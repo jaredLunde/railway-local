@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { autoSaveRefusal, autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateStartRequest } from "../src/sandbox.ts";
+import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 
 // Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
@@ -65,12 +65,6 @@ test("an automatic template that carries data is never started from by default: 
   // A template under another name (other build inputs) is ignored; the opt-out starts from nothing without a word.
   assert.equal(chooseStart({ automatic: name, listed: [{ name: "auto-launchpad-ffffffffffffffff", volumeMountPaths: [] }], wantsVolumes: true, templateData: false }).path, "cold");
   assert.deepEqual(chooseStart({ automatic: undefined, listed: without, wantsVolumes: true, templateData: false }), { path: "cold" });
-});
-
-test("a sandbox that holds anything of the environment's is never saved as a template without being asked", () => {
-  assert.equal(autoSaveRefusal({}), undefined);
-  assert.equal(autoSaveRefusal({ volumes: {} }), undefined);
-  assert.match(autoSaveRefusal({ volumes: { db: { mountPath: "/data/db", source: "vi-1", service: "db", credentials: ["POSTGRES_PASSWORD"] } } }) ?? "", /holds the credentials that data was created with/);
 });
 
 // ---- what an automatic template is keyed on -----------------------------------------------------------------------

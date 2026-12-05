@@ -60,6 +60,9 @@ const RESTORE_RESTARTS = (start: boolean): string =>
     ...(start ? [`if [ "$running" = true ] && [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = false ]; then docker start "$id" >/dev/null; fi`] : []),
     `done < "$H"; fi; rm -f "$H" "$H.n"`,
   ].join("\n");
+// What must be on the disk before it is copied: the record, and Docker's own note of each container's policy. Only
+// those are flushed (a whole-disk sync waits for everything else the machine is writing); if that cannot be done, everything is.
+const FLUSH = `sync "$H" "$H.n" /var/lib/docker/containers/*/hostconfig.json /var/lib/docker/containers/*/ 2>/dev/null || sync`;
 /** One hold or release at a time in a machine (two copies can be asked for at once). */
 const locked = (script: string): string => `${WHERE}\n(if command -v flock >/dev/null 2>&1; then flock 9; fi\n${script}\n) 9>"$H.lock"`;
 
@@ -67,7 +70,7 @@ const locked = (script: string): string => `${WHERE}\n(if command -v flock >/dev
  * Shell, run in a machine BEFORE a copy of it is asked for: record every container's restart policy, set all to
  * `no`, count this copy, flush to the disk. Exits non-zero if it could not: the copy must then not be taken.
  */
-export const HOLD_SHELL = locked(`${RECORD_AND_STOP_RESTARTS} || exit 1\nn=$(cat "$H.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$H.n"\nsync`);
+export const HOLD_SHELL = locked(`${RECORD_AND_STOP_RESTARTS} || exit 1\nn=$(cat "$H.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$H.n"\n${FLUSH}`);
 
 /**
  * Shell, run in the machine that was copied once the copy has been taken: when no other copy is still in flight, put

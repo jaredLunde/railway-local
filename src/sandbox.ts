@@ -1062,20 +1062,6 @@ export function buildInputs(project: ProjectDefinition, root: string, slug: stri
 
 const relativeTo = (root: string, path: string): string => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path);
 
-/**
- * Why a sandbox is NOT saved as an automatic template, or undefined when it may be. Pure: the rule, unit-tested.
- *
- * A template is a copy of the disk, kept in the environment for as long as it exists. A sandbox that mounts forks of
- * the environment's volumes holds, on its disk, the credentials that data was created with (in rlocal's state there,
- * in the compose file, in Docker's records of the containers that run on the data). A template made without asking
- * must hold nothing of the environment's: so only a sandbox that was handed nothing from the environment is saved.
- */
-export function autoSaveRefusal(saved: Pick<Saved, "volumes">): string | undefined {
-  const names = Object.keys(saved.volumes ?? {});
-  if (names.length === 0) return undefined;
-  return `it mounts forks of the environment's volumes (${names.join(", ")}), so its disk holds the credentials that data was created with, and a template saved without being asked for must hold nothing of the environment's. The next first bring-up starts from nothing, as this one did.`;
-}
-
 /** Marks a template as rlocal's own, so cleaning up old ones never touches a template a person saved. */
 const AUTO_PREFIX = "auto-";
 const autoStem = (slug: string): string => `${AUTO_PREFIX}${slug.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 32)}-`;
@@ -1137,14 +1123,10 @@ function saveAutomaticLater(loaded: Loaded, name: string): void {
   }
 }
 
-export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, givenArgs: string[]): Promise<number> {
+export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs: string[]): Promise<number> {
   const cwd = loaded.evaluated.root;
   let saved = readSaved(loaded);
   mark("sandbox-up:start");
-  // Two words of this command's own may arrive among the arguments for the rlocal inside (until `rlocal sandbox` parses them itself).
-  const rlocalArgs = givenArgs.filter(arg => arg !== "--no-auto-template" && arg !== "--template-data");
-  if (givenArgs.includes("--no-auto-template")) flags = { ...flags, autoTemplate: false };
-  if (givenArgs.includes("--template-data")) flags = { ...flags, templateData: true };
 
   if (flags.box) {
     // A fork that already exists: sync the tree into it and bring the slice up there.
@@ -1227,8 +1209,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, givenArgs: 
       mark("volumes:resolved", { count: volumes.length });
       const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData) });
       if (named) began = { path: "template", template: named };
-      // Said only when it will be: a sandbox on forked data is not saved by itself (autoSaveRefusal).
-      else began = choice.path === "cold" && choice.saves && volumes.length ? { path: "cold", ...(choice.reason ? { reason: choice.reason } : {}) } : choice;
+      else began = choice;
       if (choice.path === "automatic-template") template = choice.template;
       // Fresh forks of the environment's volumes need the environment's credentials for them: read while the machine boots.
       if (volumes.length && !(choice.path === "automatic-template" && choice.data === "template")) environmentFacts = readEnvironmentFor({ ...(home.project ? { project: home.project } : {}), environment, volumes: Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }])) });
@@ -1410,11 +1391,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, givenArgs: 
   await reachable(record, flags.idleMinutes, probes);
   mark("preview:probed", { box: record.id });
   // Verified ready: what was built here is saved for the next first bring-up, by a process of its own that this one does not wait for.
-  if (automatic && !(began.path === "automatic-template" && began.template === automatic) && !readTemplates(loaded)[automatic]) {
-    const refusal = autoSaveRefusal(record);
-    if (!refusal) saveAutomaticLater(loaded, automatic);
-    else if (began.path !== "reused") out(c.dim(`  No automatic template is saved from this sandbox: ${refusal}`));
-  }
+  if (automatic && !(began.path === "automatic-template" && began.template === automatic) && !readTemplates(loaded)[automatic]) saveAutomaticLater(loaded, automatic);
   return 0;
 }
 
@@ -1454,26 +1431,35 @@ interface PreviewProbes {
  */
 function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewProbes {
   const framing = saved.previewHeaders === "app" ? [] : dashboardOrigins(backend.target);
-  let started: Promise<string[]> | undefined;
-  let tail = "";
-  const start = (): Promise<string[]> =>
-    (started ??= Promise.all(
-      Object.entries(box.domains).filter(([name]) => name !== "canvas").map(async ([name, domain]) => {
-        const own = framePolicy(await headersOf(`https://${domain.split("@")[0]}/`));
-        if (!own) return [];
-        return [framing.length ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`];
-      }),
-    ).then(found => {
-      mark("preview:answered", { box: box.id, count: found.length });
-      return found.flat();
+  const asked = new Map<string, Promise<string[]>>();
+  const ask = (name: string): void => {
+    const domain = box.domains[name];
+    if (!domain || name === "canvas" || asked.has(name)) return;
+    asked.set(name, headersOf(`https://${domain.split("@")[0]}/`).then(headers => {
+      const own = framePolicy(headers);
+      if (!own) return [];
+      return [framing.length ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`];
     }));
+  };
+  let pending = "";
   return {
     watch: text => {
-      if (started) return;
-      tail = (tail + text).slice(-200);
-      if (/Ready in \d/.test(tail)) void start();
+      // Line by line: a service is asked the moment `up` says it is healthy; whatever is left, when it says the slice is ready.
+      pending += text;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        const healthy = /^\s*\S+\s+(\S+)\s+healthy at /.exec(line.replace(/\u001b\[[0-9;]*m/g, ""));
+        if (healthy) ask(healthy[1]!);
+        else if (/Ready in \d/.test(line)) for (const name of Object.keys(box.domains)) ask(name);
+      }
     },
-    lines: start,
+    lines: async () => {
+      for (const name of Object.keys(box.domains)) ask(name);
+      const found = (await Promise.all(Object.keys(box.domains).flatMap(name => asked.get(name) ?? []))).flat();
+      mark("preview:answered", { box: box.id, count: asked.size });
+      return found;
+    },
   };
 }
 
@@ -1815,12 +1801,6 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   if (!saved.upArgs) out(`${sym.warn} ${c.dim("nothing was brought up in this sandbox yet; the template will hold the machine as it is")}`);
   const mounts = saved.volumes && Object.keys(saved.volumes).length ? saved.volumes : undefined;
   if (automatic) {
-    const refusal = autoSaveRefusal(saved);
-    if (refusal) {
-      mark("save:refused", { box: box.id, why: "holds the environment's credentials" });
-      out(`${sym.warn} no automatic template was saved: ${refusal}`);
-      return 0;
-    }
     // Saved already (by another checkout with the same build inputs, or an earlier run of this job): nothing to do.
     if ((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).some(entry => entry.name === name && entry.volumeMountPaths.length === 0)) {
       out(c.dim(`The automatic template ${name} is saved already.`));
