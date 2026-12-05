@@ -120,19 +120,29 @@ quoted or closely paraphrased from the owner.
 - Tracker and history: `docs/ubersandbox-scope.md`
 - Storyboards, proof, films: `docs/storyboards/`, `docs/proof/`, `docs/video/`
 
+## Pace
+
+14. **Always move as fast as we can.** (Owner, 2026-12-05.) Find what the work is waiting on and
+    remove it: a queue, a hand-off, an agent idle behind another, a step that could run beside
+    another. Nobody waits on something that is not actually needed. Speed never buys a wrong
+    result: correctness first (6a), then pace.
+
 ## Running on raildev (coordination, set by the coordinator 2026-12-05)
 
 The single harness lock was the build's bottleneck: agents queued 15 to 30 minutes for it.
 Rules now:
 
-- **Timing runs and real T3 threads are exclusive:** hold `/tmp/t3-harness.lock`
-  (`mkdir` to take, `rmdir` to release; never remove one you do not hold). Nothing else may be
-  running on raildev from this project while a timing run is in flight, so slot holders must
-  check the lock is free before starting and must not start while it is held.
-- **Functional runs (does it work, not how fast) may run two at a time:** take one of
-  `/tmp/raildev-slot-1` or `/tmp/raildev-slot-2` the same way, and only while
-  `/tmp/t3-harness.lock` is free. Small sandboxes only; destroy what you create; if the stacker
-  refuses for space, release the slot and wait.
+- **Only timing runs are fully exclusive:** a run whose purpose is a number that will be quoted
+  holds `/tmp/t3-harness.lock` (`mkdir` to take, `rmdir` to release; never remove one you do not
+  hold) with a file `owner` inside whose first line is `timing`, and nothing else from this
+  project runs on raildev meanwhile.
+- **A real T3 thread also holds `/tmp/t3-harness.lock`** (one T3 window at a time), with `owner`
+  first line `thread`. Functional runs MAY run beside a thread. A thread's story-level counts
+  (pass, local touches, stale reads) are what it proves; its times are reported as "under load".
+- **Functional runs (does it work, not how fast) run two at a time:** take
+  `/tmp/raildev-slot-1` or `/tmp/raildev-slot-2` the same way. They wait only when the lock's
+  `owner` says `timing` (or has no owner file). Small sandboxes only; destroy what you create;
+  if the stacker refuses for space, release the slot and wait.
 - **A Backboard reload needs the exclusive lock** and both slots free.
 - Hold anything for as short a time as the run needs. Write what you hold and why into the
   directory as a file named `owner` so others can see it.
