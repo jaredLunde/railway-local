@@ -566,3 +566,37 @@ the ready procedure's in-sandbox half (W6, W7); restart supervision under each s
 in Compose (W12); cancelling an older build; named long-running runs; `X-Rlocal-*` on public routes; any run of the
 daemon or the hold inside a sandbox. The local follower is not yet replaced by default: the daemon's watcher does
 its job only with `RLOCAL_WORKSPACE=1`.
+
+### Starting the daemon in a sandbox: one entry point (for the sandbox client owner; 2026-12-05)
+
+Per the Backboard agent's runs, in a sandbox the daemon must be the command of a durable named session, started by
+the client. The entry point is the daemon in the foreground, which reads nothing from stdin:
+
+```
+cd /work/<slug> && RLOCAL_WORKSPACE=1 /opt/rlocal/bin/rlocal up --serve --durable
+```
+
+- `--durable`: it may be started before the project is up; it waits for the project's containers (30 min at most)
+  instead of leaving, and after it has seen them it leaves when they are gone (two looks, 15 s apart), on
+  `rlocal down`, or when another daemon takes its place. "No work in hand, after the linger" (design 4.6) is not
+  built: today its life is "the project's containers exist".
+- The bring-up in the same sandbox runs with `RLOCAL_WORKSPACE=1 RLOCAL_DAEMON=external`: `rlocal up` then starts no
+  daemon of its own and waits up to 90 s for the durable one to answer before it says ready (and fails if it does
+  not).
+- On the local target nothing changes: `rlocal up` starts the daemon itself, detached.
+- Requests reach it through the relay (above) run by any later session, or on its socket.
+Not run in a sandbox: this entry point has only been started by hand on this machine.
+
+### Snapshots (design 3.2; `src/workspace.ts` `snapshot`; route `/snapshot`)
+
+The daemon takes the snapshot on every generation, coalesced, off the request path: one commit of everything git
+would track (tracked files as they are, untracked files that are not ignored and not secret-named), parent HEAD, at
+`refs/rlocal/wip/<branch>` in the workspace's own repository. Built with an index of its own
+(`.railway/local/workspace/snapshot.index`) by `git commit-tree`, hooks off, a fixed identity: the user's index,
+tree and configuration are untouched. Snapshots of branches that no longer exist are dropped first, then the new
+one is written. With nothing in progress the branch has no snapshot; a detached HEAD has none.
+`POST /snapshot` flushes, takes it now, and replies `{ where, branch, ref?, commit?, leftOut, dropped, branches,
+generation }`: `branches` is what an export sends with each bundle; `leftOut` names the untracked secret-named files
+that were not included. Tests: three named "W3 (daemon's half)…" (the commit and what it leaves untouched; branches
+named `wip`, `wip/main`, `old`, `foo.1`, `rlocal/x`, and the drop-then-write order across deletes and renames; the
+daemon taking it by itself) and "W5…". The client's half of W3 (bundles, the fetch, `old/<n>/`) is not this agent's.

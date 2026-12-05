@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, workspaceFiles } from "./workspace.ts";
-import type { EditOperation, EditResult } from "./workspace.ts";
+import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshot, workspaceFiles } from "./workspace.ts";
+import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
 
 // The workspace core's request side (docs/design/workspace.md, sections 4.2 and 7.2): what the daemon answers on
 // `POST /read`, `/edit`, `/search`, `/list` and `/run`, the generation each answer names, builds started by a new
@@ -116,6 +116,14 @@ export class WorkspaceCore {
   private onGeneration(generation: number, changed: string[] = []): void {
     this.wanted = Math.max(this.wanted, generation);
     for (const path of changed) this.pendingPaths.add(path);
+    // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
+    if (!this.snapshotDue) {
+      this.snapshotDue = true;
+      setTimeout(() => {
+        this.snapshotDue = false;
+        this.takeSnapshot();
+      }, 0);
+    }
     if (this.options.autoBuild !== false) this.pump();
     for (const waiter of this.waiters.splice(0)) waiter();
   }
@@ -152,6 +160,21 @@ export class WorkspaceCore {
       renameSync(temp, this.stateFile);
     } catch {}
     for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  private snapshotDue = false;
+  /** The last snapshot taken, and the generation it is of. */
+  lastSnapshot: (SnapshotResult & { generation: number }) | undefined;
+
+  /** Takes the snapshot of the workspace as it is now (src/workspace.ts `snapshot`). Never throws. */
+  takeSnapshot(): SnapshotResult & { generation: number } {
+    const generation = this.workspace.generation;
+    try {
+      this.lastSnapshot = { ...snapshot(this.options.root, { stateDir: this.options.stateDir, generation }), generation };
+    } catch {
+      this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation };
+    }
+    return this.lastSnapshot;
   }
 
   /** The generation an apply started outside this class is building (the old path's `POST /apply`): flushes first. */
@@ -276,6 +299,11 @@ export class WorkspaceCore {
       return { status: 200, reply: { where: this.where(), ...this.search(body) } };
     }
     if (route === "/run") return { status: 200, reply: await this.run(body as RunRequest) };
+    if (route === "/snapshot") {
+      // For the exporter: the snapshot of the tree as it is after a flush, with every branch the repository has.
+      await this.workspace.flush();
+      return { status: 200, reply: { where: this.where(), ...this.takeSnapshot() } };
+    }
     if (route === "/wait") {
       const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);
       return { status: 200, reply: { where: this.where(), ...passed } };

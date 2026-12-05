@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
@@ -441,4 +442,84 @@ export class Workspace {
   relative(path: string): string {
     return relative(this.root, path).split(sep).join("/");
   }
+}
+
+// ---- snapshots: the work in progress, as a commit nothing else in the repository can see ---------------------------
+
+/** Where a branch's work-in-progress commit is kept in the workspace's own repository. No branch name can enter this namespace. */
+export const WIP_PREFIX = "refs/rlocal/wip/";
+
+export interface SnapshotResult {
+  /** The branch checked out ("" when HEAD is detached or the directory is not a repository: nothing is snapshotted). */
+  branch: string;
+  /** The work-in-progress commit, when the tree differs from HEAD; absent when there is nothing in progress. */
+  commit?: string;
+  ref?: string;
+  /** Untracked files left out because their names say they hold secrets. Named, never read. */
+  leftOut: string[];
+  /** Snapshot refs removed because their branch no longer exists. */
+  dropped: string[];
+  /** Every branch of the repository: what an export sends with each bundle. */
+  branches: string[];
+}
+
+/** Files that are not git's to know about yet and whose name says they hold secrets (src/sync.ts has the same idea for uploads). */
+const SECRET_NAME = /(^|\/)(\.env(\..+)?|local\.env|\.npmrc|\.netrc|id_(rsa|ed25519|ecdsa)|[^/]*\.(pem|key|p12|pfx|keystore)|credentials[^/]*\.json|secrets?\.[^/]+)$/i;
+
+/**
+ * Takes the snapshot of the workspace as it is: one commit of everything git would track (tracked files as they are
+ * now, and untracked files that are not ignored and not secret-named), with HEAD as its parent, at
+ * `refs/rlocal/wip/<branch>`. Built with an index of its own, by `git commit-tree`: the user's index and working tree
+ * are not touched, no hook runs, and no configuration is read for an identity. Snapshots of branches that no longer
+ * exist are dropped FIRST (a branch `wip` cannot be snapshotted while `wip/main`'s snapshot is in the way; the other
+ * order fails with "cannot lock ref"). With nothing in progress the branch has no snapshot.
+ */
+export function snapshot(root: string, options: { stateDir: string; generation?: number; now?: Date }): SnapshotResult {
+  const env = {
+    ...process.env,
+    GIT_INDEX_FILE: join(resolve(options.stateDir), "snapshot.index"),
+    GIT_AUTHOR_NAME: "rlocal",
+    GIT_AUTHOR_EMAIL: "rlocal@localhost",
+    GIT_COMMITTER_NAME: "rlocal",
+    GIT_COMMITTER_EMAIL: "rlocal@localhost",
+    GIT_OPTIONAL_LOCKS: "0",
+    ...(options.now ? { GIT_AUTHOR_DATE: options.now.toISOString(), GIT_COMMITTER_DATE: options.now.toISOString() } : {}),
+  };
+  const git = (args: string[], own = true): { ok: boolean; out: string } => {
+    const ran = spawnSync("git", ["-C", root, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 256 * 1024 * 1024 });
+    return { ok: ran.status === 0, out: (ran.stdout ?? "").trim() };
+  };
+  const result: SnapshotResult = { branch: "", leftOut: [], dropped: [], branches: [] };
+  if (!git(["rev-parse", "--is-inside-work-tree"], false).ok) return result;
+  result.branches = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], false).out.split("\n").filter(Boolean);
+  // First: snapshots whose branch is gone. Their names may be in the way of the ones about to be written.
+  const branches = new Set(result.branches);
+  for (const ref of git(["for-each-ref", "--format=%(refname)", WIP_PREFIX], false).out.split("\n").filter(Boolean)) {
+    if (!branches.has(ref.slice(WIP_PREFIX.length)) && git(["update-ref", "-d", ref], false).ok) result.dropped.push(ref);
+  }
+  result.branch = git(["symbolic-ref", "--short", "-q", "HEAD"], false).out;
+  if (!result.branch) return result;
+  const head = git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], false);
+  mkdirSync(resolve(options.stateDir), { recursive: true });
+  rmSync(env.GIT_INDEX_FILE, { force: true });
+  if (head.ok && !git(["read-tree", "HEAD"]).ok) return result;
+  // Untracked, not ignored, and secret by name: left out and named.
+  result.leftOut = git(["ls-files", "--others", "--exclude-standard", "-z"], false).out.split("\0").filter(path => path && SECRET_NAME.test(path)).sort();
+  const added = git(["add", "-A", "--", ".", ...result.leftOut.map(path => `:(exclude,literal)${path}`)]);
+  if (!added.ok) return result;
+  const tree = git(["write-tree"]);
+  rmSync(env.GIT_INDEX_FILE, { force: true });
+  if (!tree.ok) return result;
+  const ref = `${WIP_PREFIX}${result.branch}`;
+  if (head.ok && git(["rev-parse", "HEAD^{tree}"], false).out === tree.out) {
+    // Nothing in progress: the branch's commits say it all.
+    if (git(["rev-parse", "-q", "--verify", ref], false).ok) git(["update-ref", "-d", ref], false);
+    return result;
+  }
+  const was = git(["rev-parse", "-q", "--verify", `${ref}^{tree}`], false);
+  const wasParent = git(["rev-parse", "-q", "--verify", `${ref}^`], false);
+  if (was.ok && was.out === tree.out && (!head.ok || wasParent.out === head.out)) return { ...result, commit: git(["rev-parse", ref], false).out, ref };
+  const commit = git(["commit-tree", tree.out, ...(head.ok ? ["-p", head.out] : []), "-m", `rlocal: work in progress on ${result.branch}${options.generation ? ` (generation ${options.generation})` : ""}`]);
+  if (!commit.ok || !git(["update-ref", ref, commit.out], false).ok) return result;
+  return { ...result, commit: commit.out, ref };
 }

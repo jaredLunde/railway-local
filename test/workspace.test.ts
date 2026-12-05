@@ -510,3 +510,134 @@ test("ready is never reported before the daemon answers: up waits for a request 
   for (const later of ["heading(`Ready in", "live in ${duration(", "watching.appliedLine("]) assert.ok(wait < apply.indexOf(later), `the daemon answers before ${later}`);
   assert.ok(apply.indexOf("up:wave-end") < wait);
 });
+
+test("W3 (daemon's half): the snapshot is a commit at refs/rlocal/wip/<branch> that holds the work in progress, and taking it touches neither the index, the tree, nor any hook or configuration", async () => {
+  const { snapshot, WIP_PREFIX } = await import("../src/workspace.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  // A hook that would leave a mark if anything ran it, and a staged change the snapshot must not disturb.
+  writeFileSync(join(root, ".git", "hooks", "pre-commit"), "#!/bin/sh\ntouch \"$(git rev-parse --show-toplevel)/HOOK-RAN\"\n");
+  chmodSync(join(root, ".git", "hooks", "pre-commit"), 0o755);
+  writeFileSync(join(root, ".git", "hooks", "post-commit"), "#!/bin/sh\ntouch \"$(git rev-parse --show-toplevel)/HOOK-RAN\"\n");
+  chmodSync(join(root, ".git", "hooks", "post-commit"), 0o755);
+  const clean = snapshot(root, { stateDir: state });
+  assert.deepEqual([clean.branch, clean.commit, clean.branches], ["main", undefined, ["main"]], "nothing in progress: no snapshot");
+
+  writeFileSync(join(root, "src", "f0.ts"), "export const wip = 1;\n");
+  git(root, "add", "src/f0.ts");
+  writeFileSync(join(root, "src", "f1.ts"), "export const unstaged = 1;\n");
+  writeFileSync(join(root, "src", "untracked.ts"), "export const fresh = 1;\n");
+  mkdirSync(join(root, "node_modules", "dep"), { recursive: true });
+  writeFileSync(join(root, "node_modules", "dep", "i.js"), "ignored");
+  const index = readFileSync(join(root, ".git", "index"));
+  const config = readFileSync(join(root, ".git", "config"));
+  const status = git(root, "status", "--porcelain");
+  const taken = snapshot(root, { stateDir: state, generation: 7 });
+  assert.equal(taken.ref, `${WIP_PREFIX}main`);
+  assert.equal(git(root, "rev-parse", `${WIP_PREFIX}main`).trim(), taken.commit);
+  assert.equal(git(root, "rev-parse", `${taken.commit}^`).trim(), git(root, "rev-parse", "HEAD").trim(), "its parent is HEAD");
+  const files = git(root, "ls-tree", "-r", "--name-only", taken.commit!).split("\n");
+  assert.ok(files.includes("src/untracked.ts") && !files.some(path => path.startsWith("node_modules")), "untracked files are in; ignored ones are not");
+  assert.equal(git(root, "show", `${taken.commit}:src/f0.ts`), "export const wip = 1;\n");
+  assert.equal(git(root, "show", `${taken.commit}:src/f1.ts`), "export const unstaged = 1;\n");
+  assert.match(git(root, "log", "-1", "--format=%an <%ae> %s", taken.commit!), /^rlocal <rlocal@localhost> rlocal: work in progress on main \(generation 7\)/);
+  // Nothing of the user's moved: index, configuration, status, and no hook ran.
+  assert.ok(readFileSync(join(root, ".git", "index")).equals(index), "the index is byte-identical");
+  assert.ok(readFileSync(join(root, ".git", "config")).equals(config));
+  assert.equal(git(root, "status", "--porcelain"), status);
+  assert.equal(existsSync(join(root, "HOOK-RAN")), false, "no hook ran");
+  assert.ok(!git(root, "branch", "-a").includes("rlocal"), "no branch listing shows it");
+  // The same tree again is the same snapshot; a commit of all of it leaves nothing in progress.
+  assert.equal(snapshot(root, { stateDir: state }).commit, taken.commit);
+  git(root, "add", "-A");
+  git(root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "two");
+  assert.equal(snapshot(root, { stateDir: state }).commit, undefined);
+  assert.equal(git(root, "for-each-ref", WIP_PREFIX).trim(), "");
+});
+
+test("W3 (daemon's half): branches named wip, wip/main, old, foo.1 and rlocal/x are all snapshotted; a snapshot whose branch is gone is dropped before the new one is written", async () => {
+  const { snapshot, WIP_PREFIX } = await import("../src/workspace.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const wipOn = (branch: string, create = true) => {
+    git(root, "checkout", "-q", ...(create ? ["-b", branch] : [branch]));
+    writeFileSync(join(root, "src", "f0.ts"), `export const on = ${JSON.stringify(branch)};\n`);
+    const taken = snapshot(root, { stateDir: state });
+    assert.equal(taken.ref, `${WIP_PREFIX}${branch}`, branch);
+    assert.equal(git(root, "show", `${taken.commit}:src/f0.ts`), `export const on = ${JSON.stringify(branch)};\n`);
+    git(root, "checkout", "-q", "--", "src/f0.ts");
+    git(root, "checkout", "-q", "main");
+    return taken;
+  };
+  for (const branch of ["wip/main", "old", "foo.1", "rlocal/x"]) wipOn(branch);
+  // main's own snapshot sits beside the snapshot of a branch called wip/main.
+  writeFileSync(join(root, "src", "f1.ts"), "export const main = true;\n");
+  assert.equal(snapshot(root, { stateDir: state }).ref, `${WIP_PREFIX}main`);
+  assert.deepEqual(git(root, "for-each-ref", "--format=%(refname)", WIP_PREFIX).trim().split("\n").sort(), ["foo.1", "main", "old", "rlocal/x", "wip/main"].map(name => `${WIP_PREFIX}${name}`));
+  git(root, "checkout", "-q", "--", "src/f1.ts");
+
+  // wip/main is deleted and a branch wip is created: its snapshot can only be written once wip/main's is out of the way.
+  git(root, "branch", "-q", "-D", "wip/main");
+  const replaced = wipOn("wip");
+  assert.deepEqual(replaced.dropped, [`${WIP_PREFIX}wip/main`], "the vanished branch's snapshot was dropped");
+  assert.ok(replaced.commit, "and the new branch's snapshot written, in that order");
+  // A rename the other way round, and a branch deleted with nothing in its place.
+  git(root, "branch", "-q", "-m", "wip", "wip/again");
+  git(root, "branch", "-q", "-D", "old");
+  const after = wipOn("wip/again", false);
+  assert.deepEqual(after.dropped.sort(), [`${WIP_PREFIX}old`, `${WIP_PREFIX}wip`]);
+  assert.deepEqual(after.branches.sort(), ["foo.1", "main", "rlocal/x", "wip/again"]);
+  // A detached HEAD has no branch to snapshot under: nothing is written, nothing breaks.
+  git(root, "checkout", "-q", "--detach");
+  assert.deepEqual([snapshot(root, { stateDir: state }).branch, snapshot(root, { stateDir: state }).commit], ["", undefined]);
+});
+
+test("W5: an untracked secret-named file is in no snapshot, and is named", async () => {
+  const { snapshot } = await import("../src/workspace.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const secret = "sk_live_THIS_MUST_NOT_BE_IN_ANY_OBJECT";
+  writeFileSync(join(root, ".env"), `KEY=${secret}\n`);
+  mkdirSync(join(root, "config"), { recursive: true });
+  writeFileSync(join(root, "config", "server.pem"), `-----BEGIN PRIVATE KEY-----\n${secret}\n`);
+  writeFileSync(join(root, "src", "ordinary.ts"), "export {};\n");
+  const taken = snapshot(root, { stateDir: state });
+  assert.deepEqual(taken.leftOut, [".env", "config/server.pem"], "both are named");
+  const files = git(root, "ls-tree", "-r", "--name-only", taken.commit!).split("\n");
+  assert.ok(files.includes("src/ordinary.ts") && !files.includes(".env") && !files.includes("config/server.pem"));
+  // No object the snapshot reaches holds the value.
+  for (const object of git(root, "rev-list", "--objects", taken.commit!).split("\n").map(line => line.split(" ")[0]!).filter(Boolean)) {
+    assert.ok(!execFileSync("git", ["-C", root, "cat-file", "-p", object], { encoding: "latin1", maxBuffer: 64 * 1024 * 1024 }).includes(secret), `object ${object}`);
+  }
+  // A secret-named file the user chose to track is the user's decision and stays in (it is in HEAD already).
+  assert.ok(existsSync(join(root, ".env")), "the file itself is left where it is");
+});
+
+test("W3 (daemon's half): the daemon snapshots every generation by itself, and /snapshot answers with the snapshot of the tree as it is", async () => {
+  const { WIP_PREFIX } = await import("../src/workspace.ts");
+  const { root, core: daemon } = await core();
+  try {
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "one");
+    writeFileSync(join(root, "src", "f0.ts"), "export const wip = 1;\n");
+    await daemon.workspace.flush();
+    await sleep(150);
+    assert.equal(git(root, "show", `${WIP_PREFIX}main:src/f0.ts`), "export const wip = 1;\n", "taken without anyone asking");
+    assert.equal(daemon.lastSnapshot?.generation, daemon.workspace.generation);
+    writeFileSync(join(root, "src", "f0.ts"), "export const wip = 2;\n");
+    const { reply } = await daemon.handle("/snapshot", {});
+    const taken = reply as { ref: string; commit: string; branches: string[]; generation: number; where: { generation: number } };
+    assert.deepEqual([taken.ref, taken.branches, taken.generation], [`${WIP_PREFIX}main`, ["main"], taken.where.generation]);
+    assert.equal(git(root, "show", `${taken.commit}:src/f0.ts`), "export const wip = 2;\n", "a write made just before the request is in it");
+    assert.equal(git(root, "status", "--porcelain").trim(), "M src/f0.ts", "the working tree and index are the user's");
+  } finally {
+    daemon.close();
+  }
+});

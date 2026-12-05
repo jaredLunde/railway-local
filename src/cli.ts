@@ -135,6 +135,8 @@ interface Flags extends Options {
   reapply?: boolean;
   /** up: be the project's apply server (src/apply-client.ts): stay, and apply when asked. */
   serve?: boolean;
+  /** up --serve: started as the command of a durable session in a sandbox, possibly before the project is up: wait for it instead of leaving. */
+  durable?: boolean;
   events?: string;
   /** check: run only these groups' probes. */
   groups?: Array<CheckResult["group"]>;
@@ -205,6 +207,7 @@ function parse(argv: string[]): { command: string; flags: Flags } {
     else if (arg === "--no-watch") flags.noWatch = true;
     else if (arg === "--reapply") flags.reapply = true;
     else if (arg === "--serve") flags.serve = true;
+    else if (arg === "--durable") flags.durable = true;
     else if (arg === "--groups") flags.groups = parseGroups(value());
     else if (arg === "--volumes" || arg === "-v") flags.volumes = true;
     else if (arg === "-h" || arg === "--help") command ||= "help";
@@ -580,6 +583,9 @@ const pidAlive = (pid: number): boolean => {
 /** Makes sure this project has an apply server from this code and with these arguments. Returns at once. */
 function ensureServer(flags: Flags, loaded: Loaded): void {
   if (process.env.RLOCAL_NO_SERVER) return;
+  // In a sandbox the daemon is the command of a durable session the client starts (`rlocal up --serve --durable`):
+  // `up` does not start one of its own, it only waits for that one to answer.
+  if (process.env.RLOCAL_DAEMON === "external") return;
   try {
     const args = reapplyArgs(flags);
     const record = readServer(loaded.state.dir);
@@ -803,19 +809,25 @@ async function serve(flags: Flags): Promise<void> {
   // Another server took this project while this one was starting, or the project was stopped meanwhile: nothing to serve.
   const announced = readServer(stateDir);
   if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) leave();
-  if (first.compose.ps().length === 0) leave();
+  if (!flags.durable && first.compose.ps().length === 0) leave();
   const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
 
   // The server goes when what it serves is gone, or when another has taken its place.
   let gone = 0;
+  let seenRunning = false;
+  const bornAt = Date.now();
   setInterval(() => {
     // Never in the middle of an apply: whoever asked is owed its answer.
     if (busy) return;
     if (!existsSync(stateDir) || !mine() || sourceStamp() !== stamp) leave();
     const rows = spawnSync("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
-    gone = rows.status === 0 && rows.stdout.trim() === "" ? gone + 1 : 0;
+    const none = rows.status === 0 && rows.stdout.trim() === "";
+    if (!none) seenRunning = true;
+    // A durable daemon may be started before the project is brought up: it waits for it (half an hour at most).
+    if (flags.durable && !seenRunning && Date.now() - bornAt < 30 * 60_000) return;
+    gone = none ? gone + 1 : 0;
     if (gone >= 2) leave();
   }, 15_000);
   await new Promise<never>(() => {});
@@ -1143,7 +1155,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   // here, and has answered a request, before anything below says the project is ready.
   if (serverMode() && !flags.serve && !served) {
     ensureServer(flags, loaded);
-    const answers = await waitForServer(state.dir);
+    const answers = await waitForServer(state.dir, process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000);
     mark("up:daemon-answers", { ok: answers });
     if (!answers) throw new Error("the project's services are up, but rlocal's daemon did not answer within 20 s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.");
   }
