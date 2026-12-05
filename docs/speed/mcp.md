@@ -337,3 +337,20 @@ One run each (`scratchpad/mcp/local-two.ts`, `local-check.ts`; launchpad copy, s
 - `railway_check` sent at once after an edit: 6.8 s (the rebuild), first line "In local …, generation 2 (live).
   The check below ran on generation 2.", then "Wiring: all n checks passed". With a build that fails the check
   answers "NOT CHECKED: generation n failed to build" with the lines (unit test; not run live).
+
+### Fork, sweep and keep in workspace mode against the old fork machinery (functional run, raildev slot, 2026-12-05)
+
+One run (`scratchpad/mcp/fork-live.ts`; a small sandbox, api on a forked db, two small forks; a functional run, so
+the times are what it took, not a timing), 8 of 8 steps as expected:
+
+| Step | Took | Result |
+|---|---|---|
+| `railway_status`, one call from `railway_up` to READY | 344 s (the cold build on a 1 vCPU sandbox) | home line first, then READY. One call, where the old loop made 11 |
+| `railway_sweep`, one call with two candidates and no forks | 106 s in all; the candidates themselves "all at once in 15.1 s (27.2 s of runs)" | "2 forks were made by this call"; a verdict per fork with its numbers (both FAIL: the candidates fail on the real duplicate handles, which is the fixture's point) |
+| `railway_down keep=sweep-1` | 1.2 s | "Kept sweep-1 … Home is now sweep-1", the new preview address, "the address you had open … is the base", the other fork deleted and "not exported as branches: these forks were made the old way", "It cannot be removed on its own yet" |
+| `railway_status` naming no fork | 3.6 s | describes fork sweep-1 |
+| `railway_run` naming no fork / `fork="base"` | 4.0 s / 3.2 s | ran in sweep-1 / ran in the base |
+
+What the v5 shapes cannot say on forks made the old way, and do not: a branch per fork, generations per sweep
+row, what was exported, removing the base alone. Sandbox 4aa004c5 (inherited earlier) and everything this run
+created were destroyed by id and checked gone.
