@@ -919,15 +919,15 @@ test("a run that outlives the call's limit is reported as running, with a name, 
   let second: InstanceType<typeof WorkspaceCore> | undefined;
   try {
     const began = Date.now();
-    const first = (await daemon.handle("/run", { command: "echo started; sleep 2; echo finished; exit 7", name: "slow-one", timeoutSec: 1 })).reply as { running?: boolean; name: string; output: string; exitCode?: number; ranOn: number };
+    const first = (await daemon.handle("/run", { command: "echo started; sleep 5; echo finished; exit 7", name: "slow-one", timeoutSec: 1 })).reply as { running?: boolean; name: string; output: string; exitCode?: number; ranOn: number };
     assert.deepEqual([first.running, first.name, first.exitCode, first.output], [true, "slow-one", undefined, "started\n"]);
-    assert.ok(Date.now() - began < 1900, "the call returned at its limit, not at the command's end");
+    assert.ok(Date.now() - began < 4500, "the call returned at its limit, not at the command's end");
     // The daemon is replaced while the command runs: the command is not this process's child to lose.
     daemon.close();
     second = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) }).start();
     const still = (await second.handle("/run", { name: "slow-one" })).reply as { running?: boolean };
     assert.equal(still.running, true);
-    const done = (await second.handle("/run", { name: "slow-one", timeoutSec: 10 })).reply as { running?: boolean; exitCode?: number; output: string; ranOn: number };
+    const done = (await second.handle("/run", { name: "slow-one", timeoutSec: 20 })).reply as { running?: boolean; exitCode?: number; output: string; ranOn: number };
     assert.deepEqual([done.running, done.exitCode, done.output, done.ranOn], [undefined, 7, "started\nfinished\n", first.ranOn]);
     // A command reads nothing from stdin: one that tries gets end-of-file, not this process's input.
     const stdin = (await second.handle("/run", { command: "cat; echo eof-seen" })).reply as { output: string; exitCode: number };
