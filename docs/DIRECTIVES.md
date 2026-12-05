@@ -84,6 +84,12 @@ quoted or closely paraphrased from the owner.
    same story to the same outcome. A story is not done until both films exist and both runs
    are green. (2026-12-05)
 
+7e. **We are designing user experience, not sandbox security.** Where the agent's model login
+   lives in a sandbox is not a design concern and is not to be raised with the owner, made a
+   blocker, or designed around: the agent logs in where it runs, as it would on any machine.
+   Do not bring security pedantry to the owner. (Production is still never written and a
+   sandbox's data is still a fork: those are product behaviour, not up for debate.) (2026-12-05)
+
 ## How to work
 
 8. **Commit as you go.** Local checkpoint commits at every milestone, on a branch, without
