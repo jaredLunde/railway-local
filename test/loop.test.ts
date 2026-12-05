@@ -187,3 +187,31 @@ test("a file .dockerignore keeps out of the build context is not a build input; 
   assert.equal(contextExcludes(undefined)("anything"), false);
   assert.equal(contextExcludes("")("anything"), false);
 });
+
+test("a project with no Railway file still has a root, a lock and a scope: what the follower needs to follow it", async () => {
+  const { mkdirSync } = await import("node:fs");
+  const { applyLock, contextsOf, followingHere, projectRoot } = await import("../src/watch.ts");
+  const { affectsStack, classifyPaths } = await import("../src/sync.ts");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-nofile-"));
+  // Nothing of rlocal's here yet: no root, and the lock is nothing.
+  assert.equal(projectRoot(join(root, "apps", "api")), undefined);
+  // Linked to an environment (src/link.ts keeps its record under .railway/local): that directory is the root, from anywhere inside.
+  mkdirSync(join(root, ".railway", "local"), { recursive: true });
+  mkdirSync(join(root, "apps", "api"), { recursive: true });
+  const { realpathSync, existsSync } = await import("node:fs");
+  assert.equal(realpathSync(projectRoot(join(root, "apps", "api"))!), realpathSync(root));
+  assert.equal(projectRoot(root, "nope/railway.ts"), undefined, "a named file that is not there is not replaced by a guess");
+  // One apply at a time holds for it too.
+  const release = await applyLock(join(root, "apps", "api"));
+  assert.ok(existsSync(join(root, ".railway", "local", "apply.lock")), "the lock is taken in the project's state directory");
+  release();
+  assert.ok(!existsSync(join(root, ".railway", "local", "apply.lock")));
+  assert.equal(followingHere(root), undefined, "no follower recorded yet, and asking does not throw");
+
+  // The scope comes from the plan: a service built from the tree is followed; one that runs a deployed image is not.
+  const contexts = contextsOf(root, [{ name: "api", build: { context: join(root, "apps", "api") } }, { name: "web" }, { name: "worker", fallback: { build: { context: join(root, "apps", "worker") } } }, { name: "elsewhere", build: { context: "/somewhere/else" } }]);
+  assert.deepEqual(contexts, { api: "apps/api", worker: "apps/worker", elsewhere: "" });
+  const scope = { iac: ".railway", contexts: { api: "apps/api" } };
+  assert.equal(affectsStack(classifyPaths(["apps/api/src/index.ts"], scope)), true, "an edit to the api's source is the stack's");
+  assert.equal(affectsStack(classifyPaths(["apps/web/server.js"], scope)), false, "an edit to a service that runs its deployed image is not");
+});

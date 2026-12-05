@@ -134,22 +134,14 @@ export function following(stateDir: string, sandbox?: FollowOptions["sandbox"]):
 
 /** The follower of the project `cwd` is in, found without evaluating its IaC file (which may be the thing that is broken). */
 export function followingHere(cwd: string, file?: string): (FollowStatus & { alive: boolean }) | undefined {
-  try {
-    const directory = dirname(findConfigFile(cwd, file));
-    return following(STATE(directory.endsWith(".railway") ? dirname(directory) : directory));
-  } catch {
-    return undefined;
-  }
+  const root = projectRoot(cwd, file);
+  return root ? following(STATE(root)) : undefined;
 }
 
 /** Every follower of the project `cwd` is in, found without evaluating its IaC file. */
 export function followersHere(cwd: string, file?: string): Array<FollowStatus & { alive: boolean }> {
-  try {
-    const directory = dirname(findConfigFile(cwd, file));
-    return allFollowing(STATE(directory.endsWith(".railway") ? dirname(directory) : directory));
-  } catch {
-    return [];
-  }
+  const root = projectRoot(cwd, file);
+  return root ? allFollowing(STATE(root)) : [];
 }
 
 /** Every follower recorded for a project: this machine's and each sandbox's. */
@@ -301,14 +293,8 @@ export function editInFlight(status: (FollowStatus & { alive: boolean }) | undef
  * no project here there is nothing to lock.
  */
 export async function applyLock(cwd: string, file?: string, name = "apply"): Promise<() => void> {
-  let root: string;
-  try {
-    const found = findConfigFile(cwd, file);
-    const directory = dirname(found);
-    root = directory.endsWith(".railway") ? dirname(directory) : directory;
-  } catch {
-    return () => {};
-  }
+  const root = projectRoot(cwd, file);
+  if (!root) return () => {};
   const lock = join(STATE(root), `${name}.lock`);
   const deadline = Date.now() + 30 * 60_000;
   for (;;) {
@@ -390,21 +376,58 @@ export function failureOf(output: string): string {
 
 const RLOCAL = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "rlocal");
 
-/** What the services are made from, read from the IaC file without touching Docker. */
-async function scopeOf(options: FollowOptions): Promise<{ scope: Scope; slug: string; file: string }> {
-  const file = findConfigFile(options.root, options.file);
-  const evaluated = evaluate(file, { environment: options.environment ?? "local" });
-  const { planInSandbox } = await import("./sandbox.ts");
-  const plan = planInSandbox(evaluated.project, evaluated.root, { environment: options.environment ?? "local" });
+/**
+ * The root of the project `cwd` is in: the directory that holds `.railway/` with the Railway file, or, for a project
+ * with no Railway file (linked to an environment, src/link.ts), the nearest directory that rlocal keeps state in.
+ * Undefined when there is neither.
+ */
+export function projectRoot(cwd: string, file?: string): string | undefined {
+  try {
+    const directory = dirname(findConfigFile(cwd, file));
+    return directory.endsWith(".railway") ? dirname(directory) : directory;
+  } catch {
+    if (file) return undefined;
+    for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, ".railway", "local"))) return dir;
+      if (dirname(dir) === dir) return undefined;
+    }
+  }
+}
+
+/** Which directories a plan's services are built from, relative to the root ("" when the source is not under it as planned). Pure. */
+export function contextsOf(root: string, services: Array<{ name: string; build?: { context: string }; fallback?: { build: { context: string } } }>): Record<string, string> {
   const contexts: Record<string, string> = {};
-  for (const service of plan.services) {
+  for (const service of services) {
     const context = service.build?.context ?? service.fallback?.build.context;
     if (!context) continue;
-    const inside = relative(evaluated.root, context);
+    const inside = relative(root, context);
     // Source that is not under the root as planned here (a repository that is this checkout): anything may be its source.
     contexts[service.name] = inside.startsWith("..") || inside.startsWith(".railway/local") ? "" : inside;
   }
-  return { scope: { iac: relative(evaluated.root, dirname(file)) || ".", contexts }, slug: projectSlug(evaluated.project.name, options.instance), file };
+  return contexts;
+}
+
+/**
+ * What the services are made from. With a Railway file: read from it without touching Docker. With none (the
+ * project is linked to an environment): from the same plan `rlocal up` runs, which is what says where each
+ * service's code is (`--tree`, remembered in the state directory).
+ */
+async function scopeOf(options: FollowOptions): Promise<{ scope: Scope; slug: string }> {
+  let file: string | undefined;
+  try {
+    file = findConfigFile(options.root, options.file);
+  } catch (error) {
+    if (options.file || options.sandbox) throw error;
+  }
+  if (!file) {
+    const { load } = await import("./load.ts");
+    const loaded = await load({ cwd: options.root, environment: options.environment ?? "local", maxReplicas: options.maxReplicas ?? 2, ...(options.instance ? { instance: options.instance } : {}) });
+    return { scope: { iac: ".railway", contexts: contextsOf(loaded.evaluated.root, loaded.plan.services) }, slug: loaded.plan.slug };
+  }
+  const evaluated = evaluate(file, { environment: options.environment ?? "local" });
+  const { planInSandbox } = await import("./sandbox.ts");
+  const plan = planInSandbox(evaluated.project, evaluated.root, { environment: options.environment ?? "local" });
+  return { scope: { iac: relative(evaluated.root, dirname(file)) || ".", contexts: contextsOf(evaluated.root, plan.services) }, slug: projectSlug(evaluated.project.name, options.instance) };
 }
 
 function run(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; onText: (text: string) => void; timeoutMs: number }): Promise<{ status: number; output: string }> {
@@ -510,9 +533,15 @@ async function follow(options: FollowOptions): Promise<void> {
     const current = scan();
     const diff = diffManifests(baseline, current);
     const files = [...diff.send, ...diff.remove].sort();
-    const paths = classifyPaths(files, scope);
+    let paths = classifyPaths(files, scope);
     // Whatever happens next, this content has had its turn: the same bytes are not applied twice.
     baseline = current;
+    // Which directories are a service's source may have changed since this follower started (another `rlocal up --tree`):
+    // before a change is called nobody's, ask again.
+    if (files.length && !affectsStack(paths)) {
+      await rescope();
+      paths = classifyPaths(files, scope);
+    }
     if (files.length === 0 || !affectsStack(paths)) {
       status.unchanged += 1;
       save();

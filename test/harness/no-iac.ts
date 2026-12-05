@@ -280,6 +280,49 @@ async function main(): Promise<void> {
     report.check("rlocal check passes on the tree build with the environment's credentials", check.status === 0 && Boolean(verdict) && verdict![1] === verdict![2], verdict?.[0] ?? oneLine(check.out.slice(-300)));
   });
 
+  await report.scenario("Following: with no Railway file, an edit saved after up goes live by itself", async () => {
+    // Every other scenario here runs rlocal with no follower. This one leaves it on, as a person's `rlocal up` does.
+    const up = rlocal(["up"], { env: { RLOCAL_NO_WATCH: "" } });
+    report.check("rlocal up (follower on) succeeds and says it is following", up.status === 0 && /Following the project|Still following the project/.test(up.out), `exit ${up.status}${up.status ? `: ${oneLine(up.out.slice(-300), 200)}` : ""}`);
+    const followFile = join(DIR, ".railway", "local", "follow.json");
+    const follower = (): { state?: string; applies?: number; watching?: string[]; stoppedBecause?: string; last?: { ok?: boolean; error?: string; ms?: number; what?: string } } => {
+      try {
+        return JSON.parse(readFileSync(followFile, "utf8"));
+      } catch {
+        return {};
+      }
+    };
+    const startBy = Date.now() + 20_000;
+    while (follower().state === "starting" && Date.now() < startBy) await new Promise(resolve => setTimeout(resolve, 200));
+    const started = follower();
+    report.check("the follower is watching the api's directory (it did not stop for want of a Railway file)", started.state === "watching" && (started.watching ?? []).includes("apps/api"), `state ${started.state}; watching ${(started.watching ?? []).join(", ")}${started.stoppedBecause ? `; stopped: ${started.stoppedBecause}` : ""}`);
+    const json = planJson();
+    const api = json?.plan.services.find(service => service.name === "api");
+    const source = join(DIR, "apps", "api", "src", "index.ts");
+    const value = `noiac-${Date.now().toString(36)}`;
+    const before = readFileSync(source, "utf8");
+    const edited = before.replace("return json({ ok, ...checks, replica }", `return json({ ok, ...checks, replica, edit: "${value}" }`);
+    report.check("the copy's api has the /health this scenario edits", edited !== before, "");
+    const savedAt = Date.now();
+    writeFileSync(source, edited);
+    let liveMs = 0;
+    while (!liveMs && Date.now() - savedAt < 90_000) {
+      const health = await httpRequest(json!.plan.router.port, api!.publicDomain!, "/health").catch(() => undefined);
+      if (health?.status === 200 && health.text.includes(value)) liveMs = Date.now() - savedAt;
+      else await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    timings.editLiveSeconds = Number((liveMs / 1000).toFixed(1));
+    report.check("HTTP: the saved edit is live on /health, with no command run", liveMs > 0, liveMs ? `after ${seconds(liveMs)}` : `not after 90 s; follower: ${JSON.stringify(follower().last ?? follower().stoppedBecause ?? follower().state)}`);
+    const settleBy = Date.now() + 15_000;
+    while (!(follower().applies ?? 0) && Date.now() < settleBy) await new Promise(resolve => setTimeout(resolve, 100));
+    const after = follower();
+    report.check("the follower records the apply: ok, api source", after.last?.ok === true && /api source/.test(after.last?.what ?? ""), JSON.stringify(after.last ?? {}).slice(0, 200));
+    // Leave the stack as the next scenarios expect it: the file as it was, applied, and no follower.
+    writeFileSync(source, before);
+    const quiet = rlocal(["up"]);
+    report.check("the follower is stopped again for the scenarios that follow", quiet.status === 0 && follower().state === "stopped", `exit ${quiet.status}; follower ${follower().state}`);
+  });
+
   await report.scenario("A second run needs no flags at all", async () => {
     const plan = rlocal(["plan"]);
     report.check("rlocal plan, no flags: the same slice, api from ./apps/api, db and cache deployed", plan.status === 0 && /api\s+service\s+railpack \.\/apps\/api/.test(plan.out) && /db\s+postgres\s+deployed/.test(plan.out) && !/\n {2}web\s/.test(plan.out) && /^Planned from the linked environment/m.test(plan.out), oneLine(plan.out.split("\n").slice(3, 7).join(" | "), 220));

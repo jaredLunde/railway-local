@@ -116,7 +116,7 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const log = createWriteStream(logFile);
   const finish = (ok: boolean, extra: Partial<BuildResult> = {}): BuildResult => {
     log.end();
-    const pinned = ok ? pin(build.tag) : undefined;
+    const pinned = ok ? pin(build.tag, previousImage(service, state)) : undefined;
     if (pinned) rememberBuild(service, state, pinned.image);
     return {
       key: service.key,
@@ -349,6 +349,15 @@ function buildInputs(service: LocalService): BuildInputs {
   return inputs;
 }
 
+/** The image the last build of this service recorded, if any. */
+function previousImage(service: LocalService, state: StateDir): string | undefined {
+  try {
+    return (JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord).image;
+  } catch {
+    return undefined;
+  }
+}
+
 function rememberBuild(service: LocalService, state: StateDir, image: string): void {
   try {
     const build = service.build!;
@@ -399,7 +408,7 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
 // container whenever its image ID changes. So the image is tagged by what is
 // in it. Unchanged source resolves to the tag, and the image, that is already
 // running, and `up` leaves that container alone.
-function pin(tag: string): { image: string; existed: boolean } | undefined {
+function pin(tag: string, previous?: string): { image: string; existed: boolean } | undefined {
   const inspect = spawnSync("docker", ["image", "inspect", tag, "--format", "{{json .RootFS.Layers}}\n{{json .Config}}"], { encoding: "utf8" });
   if (inspect.status !== 0) return undefined;
   const [layers, rawConfig] = inspect.stdout.split("\n");
@@ -411,9 +420,9 @@ function pin(tag: string): { image: string; existed: boolean } | undefined {
     .digest("hex")
     .slice(0, 12);
   const pinned = `${tag.replace(/:[^:/]+$/, "")}:${fingerprint}`;
-  const existed = spawnSync("docker", ["image", "inspect", pinned, "--format", "{{.Id}}"], { encoding: "utf8" }).status === 0;
-  if (!existed && spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
-  return { image: pinned, existed };
+  // Tagging is idempotent, so the tag is simply made; "identical to the previous one" is read from what the last build recorded.
+  if (spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
+  return { image: pinned, existed: previous === pinned };
 }
 
 /** Drops this service's image tags from earlier builds. */
