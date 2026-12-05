@@ -178,3 +178,35 @@ two callers at once.
 (An independent reviewer that did not write this records here: date, what it checked against the
 research and the code, objections, and whether each was resolved. Building starts when this section
 shows no open objection.)
+
+**2026-12-05, independent review. Verdict: build after the listed changes; do not build as
+written. Open objections: 23 (4 blockers, 13 major, 6 minor). None resolved yet.** Full text,
+evidence and the required change for each: `docs/design/workspace-review.md`.
+
+Checked: the public sources the research cites; the sandbox product's page, schema, controllers,
+exec and file channels in the monorepo, and the public SDK; each of the nine jobs walked; each
+invariant against a concrete failure; owners and duplicates; where a session can live. Nothing was
+run live, so no latency in the review is measured.
+
+The root decision stands: the sandbox holds the code, the agent works there through tools, a fork
+carries code and data, work leaves by git, and the agent's loop stays outside.
+
+Blockers:
+- B1. Nothing enforces "local files are not the workspace"; the host's native file tools stay
+  pointed at an identical checkout, and the design keeps a second pattern as a fallback.
+- B2. "Nothing is stranded" is enforced only in rlocal's destroy. The idle timer (5 minutes on
+  Free, 30 on Pro), dashboard or CLI destroy and environment deletion bypass it.
+- B3. Where exported work goes is undefined when there is no checkout, which rule 7 allows; the
+  transport is unstated.
+- B4. Seed and work-in-progress commits drop the secret filter the old upload had; an untracked
+  `.env` becomes a git object that is exported and can be pushed.
+
+Major: M1 the session belongs to the client over tcp-proxy's reusable socket (already in the SDK),
+not to Backboard, and must be measured first; M2 no mechanism for "never older than the last
+edit"; M3 a fork is disk plus data taken at different instants, restarted, with no ready state;
+M4 two callers and destroy racing an edit; M5 sandbox names and labels do not exist in Backboard's
+API; M6 hidden refs, and S4's "verified is what merges" is false for squash or a moved base; M7 no
+stated source for a git credential; M8 seed-once conflates import with overwrite and is slow for
+large repositories; M9 S8 is a second model; M10 S6 has no defined outcome; M11 S7 depends on a
+disk-only checkpoint that does not exist; M12 long or retried commands can run twice; M13 the
+research section misstates four sources.
