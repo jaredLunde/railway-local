@@ -8,4 +8,14 @@ while [ -L "$self" ]; do
     *) self="$(dirname "$self")/$target" ;;
   esac
 done
-exec node --experimental-strip-types --disable-warning=ExperimentalWarning "$(cd "$(dirname "$self")/.." && pwd)/src/cli.ts" "$@"
+root="$(cd "$(dirname "$self")/.." && pwd)"
+# `rlocal up --reapply` (an edit to a project that is up): ask the project's apply server, which is already running
+# (src/apply-client.ts). 76 means there is none to ask; then the command runs the long way, below.
+if [ "$1" = "up" ] && [ "$2" = "--reapply" ] && [ -z "$RLOCAL_NO_SERVER" ]; then
+  shift 2
+  node --experimental-strip-types --disable-warning=ExperimentalWarning "$root/src/apply-client.ts" "$@"
+  status=$?
+  [ "$status" -ne 76 ] && exit "$status"
+  set -- up --reapply "$@"
+fi
+exec node --experimental-strip-types --disable-warning=ExperimentalWarning "$root/src/cli.ts" "$@"

@@ -6,6 +6,7 @@ import { guardState, privateNetwork, resolvePrivate } from "./isolation.ts";
 import type { GuardState } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
 import type { LocalPlan } from "./plan.ts";
+import { mark } from "./timing.ts";
 
 // Proof that the graph is wired, independent of any app: for every variable
 // that references another resource, open a connection to that resource from
@@ -27,9 +28,16 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
   const rows = compose.ps();
   const byName = new Map(plan.services.map(service => [service.name, service]));
   const routeOf = new Map(plan.router.routes.map(route => [route.upstream, route]));
-  // Before the probes fan out: one pull, tried again once, instead of a failed reference per probe when the registry hiccups.
-  await ensureProbeImage();
+  mark("check:start");
   const jobs: Array<Promise<CheckResult | CheckResult[]>> = [];
+  // Every plain "does it connect" of one consumer goes into one probe container, side by side: asked for here, run below.
+  const batches = new Map<string, Batch>();
+  const connect = (network: string, host: string, port: number): Promise<{ ok: boolean; detail: string }> => {
+    const batch = batches.get(network) ?? { targets: [], result: undefined };
+    batches.set(network, batch);
+    const index = batch.targets.push({ host, port }) - 1;
+    return new Promise(resolve => queueMicrotask(() => void (batch.result ??= connectAll(network, batch.targets)).then(results => resolve(results[index] ?? { ok: false, detail: "could not connect" }))));
+  };
 
   for (const service of plan.services) {
     const container = rows.find(row => row.service === service.key && row.state === "running");
@@ -74,16 +82,18 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
       const what = entry.variables.length > 2 ? `${entry.variables[0]} +${entry.variables.length - 1} more` : entry.variables.join(", ");
       const direct = entry.login ? authenticate(network, entry.login) : connect(network, entry.host, entry.port);
       const behind = entry.behind;
+      // Asked at the same time as the edge itself, in the same probe: used only if the edge does not answer.
+      const viaRouter = behind ? connect(network, behind.host, behind.port) : undefined;
       const run = behind
         ? direct.then(async result => {
             if (result.ok) return result;
-            const router = await connect(network, behind.host, behind.port);
+            const router = await viaRouter!;
             return router.ok
               ? { ok: true, detail: `the edge is not reachable from inside this network; the router behind it (port ${behind.port}) connected` }
               : result;
           })
         : direct;
-      jobs.push(run.then(result => ({ group: "Reference" as const, ok: result.ok, subject: service.name, what, target: endpoint, detail: result.detail })));
+      jobs.push(run.then(result => (mark("check:reference", { subject: service.name, ok: result.ok }), { group: "Reference" as const, ok: result.ok, subject: service.name, what, target: endpoint, detail: result.detail })));
     }
   }
 
@@ -127,7 +137,42 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
     jobs.push(isolation(plan, inside ? `container:${inside.name}` : `${plan.slug}_default`));
   }
 
-  return (await Promise.all(jobs)).flat() as CheckResult[];
+  const results = (await Promise.all(jobs)).flat() as CheckResult[];
+  mark("check:end", { checks: results.length });
+  return results;
+}
+
+interface Batch {
+  targets: Array<{ host: string; port: number }>;
+  result: Promise<Array<{ ok: boolean; detail: string }>> | undefined;
+}
+
+/** The image the probes run in: rlocal's own router's, which a project that is up always has on the machine, so a check pulls nothing. It has busybox's nc and ping. */
+export const PROBE_IMAGE = IMAGES.router;
+
+/** The script one probe container runs: every target tried at the same time, one marked line each. Pure. */
+export function connectScript(targets: Array<{ host: string; port: number }>): string {
+  return `${targets.map((target, index) => (/^[A-Za-z0-9_.:-]+$/.test(target.host) && Number.isInteger(target.port) ? `(nc -z -w 3 ${target.host} ${target.port} >/dev/null 2>&1 && echo "__ok|${index}" || echo "__no|${index}") &` : `echo "__no|${index}";`)).join(" ")} wait`;
+}
+
+/** What a probe container printed, as one verdict per target, in order. Pure. */
+export function connectVerdicts(count: number, stdout: string, failure = ""): Array<{ ok: boolean; detail: string }> {
+  const ok = new Set([...stdout.matchAll(/^__ok\|(\d+)$/gm)].map(match => Number(match[1])));
+  const answered = new Set([...stdout.matchAll(/^__(?:ok|no)\|(\d+)$/gm)].map(match => Number(match[1])));
+  return Array.from({ length: count }, (_, index) => (ok.has(index) ? { ok: true, detail: "resolved and connected" } : { ok: false, detail: answered.has(index) ? "could not connect" : failure || "could not connect" }));
+}
+
+/** Opens a connection to each target from inside `network`, all at once, in one probe container. */
+function connectAll(network: string, targets: Array<{ host: string; port: number }>): Promise<Array<{ ok: boolean; detail: string }>> {
+  return new Promise(resolve => {
+    const child = spawn("docker", ["run", "--rm", "--network", network, "--entrypoint", "sh", PROBE_IMAGE, "-c", connectScript(targets)], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", chunk => (stdout += chunk));
+    child.stderr.on("data", chunk => (stderr += chunk));
+    child.on("error", error => resolve(connectVerdicts(targets.length, "", error.message)));
+    child.on("close", () => resolve(connectVerdicts(targets.length, stdout, lastWord(stderr))));
+  });
 }
 
 /** One private address of the environment that a connection is tried to. */
@@ -215,17 +260,16 @@ async function isolation(plan: LocalPlan, network: string): Promise<CheckResult[
   for (const service of plan.services) if (service.port) wanted.set(service.privateDomain, { name: service.name, port: service.port });
   for (const reference of plan.offRefs) if (reference.port && !attached.has(reference.target)) wanted.set(reference.host, { name: reference.target, port: reference.port });
   const probes: Probe[] = [...wanted].flatMap(([host, { name, port }]) => resolvePrivate(host).map(address => ({ name, address, port })));
+  mark("check:isolation-resolved", { names: wanted.size });
   const names = [...new Set(plan.offRefs.filter(reference => !reference.attached).map(reference => reference.host))];
 
   const fromMachine = await Promise.all(probes.map(probe => accepts(probe.address, probe.port).then(open => (open ? `${probe.address}:${probe.port}` : ""))));
-  const script = [
-    ...probes.map(probe => `nc -z -w 3 ${probe.address} ${probe.port} 2>/dev/null && echo "__open|${probe.address}:${probe.port}"`),
-    ...names.map(name => `ping -c 1 -W 1 ${name} 2>&1 | grep -q "bad address" || echo "__resolves|${name}"`),
-    "echo __isolation_done",
-  ].join("; ");
+  const script = isolationScript(probes, names);
   // A probe that joins a service's container resolves as that service does; one that joins the project's network is given the same resolvers.
   const dns = network.startsWith("container:") ? [] : (isolatedDns() ?? []).flatMap(address => ["--dns", address]);
-  const ran = await output(["run", "--rm", "--network", network, ...dns, IMAGES.probe, "sh", "-c", script]);
+  mark("check:isolation-machine", { probes: probes.length });
+  const ran = await output(["run", "--rm", "--network", network, ...dns, "--entrypoint", "sh", PROBE_IMAGE, "-c", script]);
+  mark("check:isolation-container", { names: names.length });
   return isolationResults(plan, {
     guard: guardState(),
     probes,
@@ -235,6 +279,20 @@ async function isolation(plan: LocalPlan, network: string): Promise<CheckResult[
     resolved: [...ran.matchAll(/^__resolves\|(.+)$/gm)].map(match => match[1]!.trim()),
     asked: ran.includes("__isolation_done"),
   });
+}
+
+/**
+ * What the isolation probe runs inside the slice's network: a connection tried to every environment address and a
+ * lookup of every private name left out of the slice, all at the same time (each is a wait of up to 3 s when the answer
+ * is silence, and one after the other that was the whole check's time), then the line that says every one was tried.
+ * Pure.
+ */
+export function isolationScript(probes: Probe[], names: string[]): string {
+  return [
+    ...probes.map(probe => `(nc -z -w 3 ${probe.address} ${probe.port} 2>/dev/null && echo "__open|${probe.address}:${probe.port}") &`),
+    ...names.map(name => `(ping -c 1 -W 1 ${name} 2>&1 | grep -q "bad address" || echo "__resolves|${name}") &`),
+    "wait; echo __isolation_done",
+  ].join(" ");
 }
 
 function accepts(host: string, port: number): Promise<boolean> {
@@ -286,13 +344,6 @@ function authenticate(network: string, login: Login): Promise<{ ok: boolean; det
   );
 }
 
-function connect(network: string, host: string, port: number): Promise<{ ok: boolean; detail: string }> {
-  return docker(["run", "--rm", "--network", network, IMAGES.probe, "nc", "-z", "-w", "3", host, String(port)], {}).then(result => ({
-    ok: result.ok,
-    detail: result.ok ? "resolved and connected" : result.error || "could not connect",
-  }));
-}
-
 function docker(args: string[], env: Record<string, string>): Promise<{ ok: boolean; error: string }> {
   return new Promise(resolve => {
     const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
@@ -307,11 +358,6 @@ function docker(args: string[], env: Record<string, string>): Promise<{ ok: bool
 export function lastWord(stderr: string): string {
   const lines = stderr.trim().split("\n").map(line => line.trim()).filter(line => line && !/^(Run|See) 'docker [a-z ]*--help'/.test(line));
   return (lines.pop() ?? "").replace(/^docker: /, "");
-}
-
-async function ensureProbeImage(): Promise<void> {
-  if ((await docker(["image", "inspect", IMAGES.probe], {})).ok) return;
-  for (let attempt = 0; attempt < 2; attempt += 1) if ((await docker(["pull", "-q", IMAGES.probe], {})).ok) return;
 }
 
 // `*.localhost` names are for browsers; from Node the request goes to the

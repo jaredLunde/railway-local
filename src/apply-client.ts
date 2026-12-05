@@ -1,0 +1,126 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir, userInfo } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The asking half of the apply server (src/cli.ts, `rlocal up --serve`).
+//
+// A project that is up keeps one long-lived rlocal process beside it. An edit
+// is applied by asking that process, which has Node, rlocal's modules and the
+// Docker plugin checks behind it already, instead of starting a new rlocal for
+// every save. This file is all a caller needs, and imports nothing of rlocal:
+// run as a script it starts in a few tens of milliseconds.
+//
+// bin/rlocal runs it first for `rlocal up --reapply [...]`, with the arguments
+// after those two:
+//
+//   node apply-client.ts [--file ...] [--environment ...] [--max-replicas ...]
+//
+// It prints what the apply prints and exits with its status, or with NO_SERVER
+// when no server of this project (started with these same arguments) answers:
+// bin/rlocal then runs the command the long way, which also starts a server
+// for the next time.
+
+/** Exit status of the script when there is no server to ask. */
+export const NO_SERVER = 76;
+
+/** The last line the server writes: the status the apply ended with. */
+export const EXIT_MARK = "@exit ";
+
+/** The server's record, in the project's state directory. */
+export const SERVER_FILE = "apply-server.json";
+
+export interface ServerRecord {
+  pid: number;
+  socket: string;
+  /** What rlocal's own source looked like when the server started: a server from older code is not asked. */
+  stamp: string;
+  startedAt: string;
+  /** The arguments and instance the server applies with: it declines an `up --reapply` asked with others. */
+  args: string[];
+  instance: string;
+}
+
+/** The variables an apply reads anew on every run; a caller's values for them travel with the request. */
+export const PER_APPLY_ENV = ["RLOCAL_START_TIMEOUT_SCALE", "RLOCAL_START_TIMEOUT", "RLOCAL_TIMING_FILE", "RLOCAL_ALWAYS_BUILD", "RLOCAL_PREDEPLOY"];
+
+/** The state directory of the project `cwd` is in, if a server is recorded there. */
+export function serverStateDir(cwd: string): string | undefined {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const stateDir = join(dir, ".railway", "local");
+    if (existsSync(join(stateDir, SERVER_FILE))) return stateDir;
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** Where a project's server listens. Not in the state directory: a Unix socket's path may be about 100 bytes at most. */
+export function socketPath(stateDir: string): string {
+  let user = "user";
+  try {
+    user = String(userInfo().uid);
+  } catch {}
+  return join(tmpdir(), `rlocal-${user}-${createHash("sha256").update(stateDir).digest("hex").slice(0, 16)}.sock`);
+}
+
+export function readServer(stateDir: string): ServerRecord | undefined {
+  try {
+    const record = JSON.parse(readFileSync(join(stateDir, SERVER_FILE), "utf8")) as ServerRecord;
+    return record && typeof record.pid === "number" && typeof record.socket === "string" ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Asks the project's server to apply the working tree as it is now. Resolves
+ * with the apply's exit status once the server has said it, or `undefined`
+ * when there is no server (none recorded, or it did not answer): nothing was
+ * applied then. `env` holds the few variables an apply reads per run (the
+ * start timeout scale, the benchmark's timing file). Never rejects.
+ */
+export function askServer(stateDir: string, options: { args?: string[]; instance?: string; env?: Record<string, string>; onText?: (text: string) => void } = {}): Promise<number | undefined> {
+  return new Promise(resolve => {
+    const record = readServer(stateDir);
+    if (!record) return resolve(undefined);
+    let settled = false;
+    let answered = false;
+    let tail = "";
+    const finish = (status: number | undefined) => {
+      if (settled) return;
+      settled = true;
+      resolve(status);
+    };
+    const req = request({ socketPath: record.socket, path: "/apply", method: "POST", headers: { "content-type": "application/json" } }, response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return finish(undefined);
+      }
+      answered = true;
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => {
+        tail = `${tail}${chunk}`.slice(-200);
+        options.onText?.(chunk);
+      });
+      const end = () => {
+        const exit = new RegExp(`${EXIT_MARK}(\\d+)\\s*$`).exec(tail);
+        // A server that died mid-apply: something was started, and how it ended is not known.
+        finish(exit ? Number(exit[1]) : 1);
+      };
+      response.on("end", end);
+      response.on("close", end);
+      response.on("error", end);
+    });
+    req.on("error", () => finish(answered ? 1 : undefined));
+    req.end(JSON.stringify({ args: options.args ?? [], instance: options.instance ?? "", env: options.env ?? {} }));
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const args = process.argv.slice(2);
+  const stateDir = serverStateDir(process.cwd());
+  const env = Object.fromEntries(PER_APPLY_ENV.flatMap(name => (process.env[name] ? [[name, process.env[name]!]] : [])));
+  const status = stateDir ? await askServer(stateDir, { args, instance: process.env.RLOCAL_INSTANCE ?? "", env, onText: text => void process.stdout.write(text.replace(new RegExp(`${EXIT_MARK}\\d+\\s*$`), "")) }) : undefined;
+  process.exit(status ?? NO_SERVER);
+}

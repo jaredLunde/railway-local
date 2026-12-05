@@ -3,6 +3,7 @@ import { caddyFramedProxy } from "./preview-headers.ts";
 import type { Attached } from "./isolation.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
+import type { Container } from "./docker.ts";
 
 // local plan -> a Docker Compose project. The output is plain Compose (JSON
 // is valid YAML), so it also runs anywhere `docker compose` does without this
@@ -12,7 +13,6 @@ export const IMAGES = {
   router: "caddy:2-alpine",
   storage: "versity/versitygw:v1.11.0",
   cron: "docker:28-cli",
-  probe: "busybox:1.36",
 };
 
 export interface ComposeService {
@@ -280,4 +280,23 @@ function caddyfile(plan: LocalPlan): string {
 // Compose interpolates `$VAR` in every string; `$$` is a literal dollar.
 function escape(value: string): string {
   return value.replaceAll("$", "$$$$");
+}
+
+/**
+ * What an apply may leave to itself: the compose keys whose rendered definition is the one last applied and whose
+ * containers are all there, running and not failing a healthcheck. `structural` is true when a service left the file or a
+ * container of none of its services is around: Compose is then handed everything, to remove what no longer belongs.
+ * With no changes given (a person's `rlocal up`), nothing is settled. Pure.
+ */
+export function settledKeys(changes: Array<{ service: string; kind: string }>, containers: Container[], services: Record<string, unknown>, replicasOf: (key: string) => number): { keys: Set<string>; structural: boolean } {
+  const keys = new Set<string>();
+  if (changes.length === 0) return { keys, structural: true };
+  const structural = changes.some(change => change.kind === "remove" || change.kind === "add") || containers.some(row => !(row.service in services));
+  for (const change of changes) {
+    if (change.kind !== "same") continue;
+    const mine = containers.filter(row => row.service === change.service);
+    if (mine.length !== replicasOf(change.service)) continue;
+    if (mine.every(row => row.state === "running" && (row.health === "" || row.health === "healthy"))) keys.add(change.service);
+  }
+  return { keys, structural };
 }

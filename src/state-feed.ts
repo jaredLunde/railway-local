@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { existsSync, mkdirSync, readFileSync, renameSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statfsSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CheckResult } from "./check.ts";
@@ -380,11 +381,11 @@ function address(service: LocalService): string | undefined {
  * The document with its runtime half replaced by what Docker reports now.
  * Everything static (the plan, the last check) is kept as it was.
  */
-export function withRuntime(doc: FeedDocument, facts: Record<string, Facts>, containers: Container[], phase: FeedPhase, now: Date, builds: Record<string, FeedBuild> = {}, preDeploy: Record<string, string> = {}, lastLines: Record<string, string[]> = {}, more: { timings?: Record<string, FeedTiming>; http?: Record<string, FeedHttp> } = {}): FeedDocument {
+export function withRuntime(doc: FeedDocument, facts: Record<string, Facts>, containers: Container[], phase: FeedPhase, now: Date, builds: Record<string, FeedBuild> = {}, preDeploy: Record<string, string> = {}, lastLines: Record<string, string[]> = {}, more: { timings?: Record<string, FeedTiming>; http?: Record<string, FeedHttp>; stages?: Record<string, Said> } = {}): FeedDocument {
   const services = doc.services.map(service => {
     if (service.state === "off") return service;
     const { build: _was, lastLines: _said, timing: _when, http: _heard, ...rest } = service;
-    const state = serviceState(service, facts[service.key], containers.filter(row => row.service === service.key), phase, builds[service.key]);
+    const state = serviceState(service, facts[service.key], containers.filter(row => row.service === service.key), phase, builds[service.key], fresh(more.stages?.[service.key], now.getTime()));
     // Its pre-deploy command (a migration) is running: more than waiting, and worth saying.
     const migrating = preDeploy[service.key] !== undefined && phase === "starting" && state.state === "waiting";
     // What `up` read from the container when it gave up on it: shown while the service is still down, gone once it is not.
@@ -408,7 +409,48 @@ export function withRuntime(doc: FeedDocument, facts: Record<string, Facts>, con
   return { ...next, overall: overallOf(next) };
 }
 
-function serviceState(service: FeedService, facts: Facts | undefined, mine: Container[], phase: FeedPhase, build?: FeedBuild): Pick<FeedService, "state" | "detail" | "replicas" | "build"> {
+/** The last stage `up` reported for a service, and when. */
+export interface Said {
+  stage: string;
+  at: string;
+}
+
+/** How long `up`'s own word about a container stands in for Docker's: Docker probes a starting container at least this often. */
+export const SAID_FRESH_MS = 6000;
+
+// What `up` saw is true of the moment it saw it; after that Docker's word is the only one.
+function fresh(said: Said | undefined, now: number): string | undefined {
+  if (!said) return undefined;
+  const age = now - Date.parse(said.at);
+  return age >= -1000 && age <= (said.stage === "crashed" ? CRASH_FRESH_MS : SAID_FRESH_MS) ? said.stage : undefined;
+}
+
+/** How long a container that exited non-zero and was restarted is still called crashed while it starts again (Docker's restart backoff grows to this and beyond). */
+export const CRASH_FRESH_MS = 30_000;
+
+/**
+ * What the refresher has seen containers do, as stages a document can use: a
+ * container that exited non-zero is `crashed` from that moment; one that
+ * Docker then calls healthy (or that was replaced by a new start that stayed
+ * up past `CRASH_FRESH_MS`) no longer is. Pure: events in, stages out.
+ */
+export function crashStages(was: Record<string, Said>, events: Array<{ action: string; service: string; exitCode?: number; at: number }>): Record<string, Said> {
+  const next = { ...was };
+  for (const event of events) {
+    if (!event.service) continue;
+    if (event.action === "die" && (event.exitCode ?? 0) !== 0) next[event.service] = { stage: "crashed", at: new Date(event.at).toISOString() };
+    else if (event.action === "health_status: healthy" || event.action === "destroy") delete next[event.service];
+  }
+  return next;
+}
+
+/**
+ * `said` is the last stage `up` reported for the service in its current run (src/progress.ts), when there is one. It
+ * settles two things Docker's own word lags behind on: a new container whose healthcheck `up` asked itself and saw pass
+ * is healthy although Docker has not probed it yet, and one that `up` saw exit non-zero is crashed although Docker has
+ * restarted it and calls it starting again.
+ */
+function serviceState(service: FeedService, facts: Facts | undefined, mine: Container[], phase: FeedPhase, build?: FeedBuild, said?: string): Pick<FeedService, "state" | "detail" | "replicas" | "build"> {
   const running = mine.filter(row => row.state === "running");
   const healthy = running.filter(row => row.health === "healthy");
   const replicas = { ...service.replicas, running: running.length, healthy: healthy.length };
@@ -446,14 +488,17 @@ function serviceState(service: FeedService, facts: Facts | undefined, mine: Cont
     const failed = exited.find(row => row.exitCode !== 0);
     if (failed) return result("crashed", `exited ${failed.exitCode}`);
     if (exited.length === mine.length) return facts?.runsOnce ? result("completed", "exited 0") : result("stopped", "exited 0");
-    return result("starting");
+    return said === "crashed" ? result("crashed", "crashed on start") : result("starting");
   }
 
   const wanted = service.replicas.wanted;
   if (running.some(row => row.health === "unhealthy")) return result("unhealthy", wanted > 1 ? `${healthy.length}/${wanted} healthy` : "healthcheck failing");
   const dead = mine.find(row => row.state === "restarting" || ((row.state === "exited" || row.state === "dead") && row.exitCode !== 0));
   if (dead) return result("crashed", `${running.length}/${wanted} running`);
-  if (running.some(row => row.health === "starting") || running.length < wanted) return result("starting", wanted > 1 ? `${healthy.length}/${wanted} ready` : undefined);
+  if (said === "crashed" && healthy.length < wanted) return result("crashed", "crashed on start; restarting");
+  const passed = (said === "healthy" || said === "ready") && running.length >= wanted;
+  if (!passed && (running.some(row => row.health === "starting") || running.length < wanted)) return result("starting", wanted > 1 ? `${healthy.length}/${wanted} ready` : undefined);
+  if (passed) replicas.healthy = Math.max(replicas.healthy, service.healthcheck ? running.length : replicas.healthy);
   return result(service.healthcheck || running.some(row => row.health === "healthy") ? "healthy" : "running");
 }
 
@@ -617,6 +662,8 @@ export interface ServiceProgress {
   lines?: string[];
   /** When this run began and ended the service's build and its deploy, from the events' own clocks. */
   timing?: FeedTiming;
+  /** When the stage was reported. */
+  at?: string;
 }
 
 const DEPLOY_ENDS = new Set(["ready", "crashed", "unhealthy", "timeout", "failed"]);
@@ -674,7 +721,7 @@ export function eventsProgress(text: string): { run?: string; services: Record<s
     const kept = tail(lines);
     const error = lines.filter(entry => /error|failed|not found|denied/i.test(entry)).pop() ?? lines.pop() ?? (typeof event.reason === "string" ? event.reason : undefined);
     const timing = timed(services[event.service]?.timing, event as { stage: string });
-    services[event.service] = { stage: event.stage, ...(error ? { error: error.replace(/^#\d+ /, "").trim().slice(0, 200) } : {}), ...(typeof event.command === "string" ? { command: event.command.slice(0, 120) } : {}), ...(kept.length ? { lines: kept } : {}), ...(timing ? { timing } : {}) };
+    services[event.service] = { stage: event.stage, ...(error ? { error: error.replace(/^#\d+ /, "").trim().slice(0, 200) } : {}), ...(typeof event.command === "string" ? { command: event.command.slice(0, 120) } : {}), ...(kept.length ? { lines: kept } : {}), ...(timing ? { timing } : {}), ...(typeof event.ts === "string" ? { at: event.ts } : {}) };
   }
   return { ...(run ? { run } : {}), services, ...(ended !== undefined ? { ended } : {}) };
 }
@@ -1022,7 +1069,8 @@ function isMountPoint(path: string): boolean {
 // The stages at which `up` gives up on a container and records what it last printed (src/progress.ts).
 const FAILURE_STAGES = new Set(["crashed", "unhealthy", "timeout", "failed", "pre-deploy-end"]);
 
-function readProgress(stateDir: string, saved: Private): { builds: Record<string, FeedBuild>; preDeploy: Record<string, string>; lastLines: Record<string, string[]>; timings: Record<string, FeedTiming> } {
+function readProgress(stateDir: string, saved: Private): { builds: Record<string, FeedBuild>; preDeploy: Record<string, string>; lastLines: Record<string, string[]>; timings: Record<string, FeedTiming>; stages: Record<string, Said> } {
+  const stages: Record<string, Said> = {};
   const builds: Record<string, FeedBuild> = {};
   const preDeploy: Record<string, string> = {};
   const lastLines: Record<string, string[]> = {};
@@ -1038,6 +1086,7 @@ function readProgress(stateDir: string, saved: Private): { builds: Record<string
     if (saved.phase === "starting" && said?.stage === "pre-deploy-start") preDeploy[service.key] = said.command ?? "";
     if (said?.lines && FAILURE_STAGES.has(said.stage)) lastLines[service.key] = said.lines;
     if (said?.timing) timings[service.key] = said.timing;
+    if (said?.stage && said.at) stages[service.key] = { stage: said.stage, at: said.at };
     if (saved.phase !== "building" && saved.phase !== "failed") continue;
     if (!saved.facts[service.key]?.builds) continue;
     let fromLog: FeedBuild | undefined;
@@ -1050,7 +1099,7 @@ function readProgress(stateDir: string, saved: Private): { builds: Record<string
     else if (said?.stage === "building") builds[service.key] = { state: "building", ...(fromLog?.stage ? { stage: fromLog.stage } : {}), ...(fromLog?.step ? { step: fromLog.step } : {}) };
     else if (fromLog && !said) builds[service.key] = fromLog;
   }
-  return { builds, preDeploy, lastLines, timings };
+  return { builds, preDeploy, lastLines, timings, stages };
 }
 
 /** The path `up` gives its events when the caller named none, emptied for a new run. */
@@ -1120,7 +1169,7 @@ function heardOf(stateDir: string, saved: Private, now: number): Record<string, 
   for (const route of saved.routes) {
     const last = known[route.key];
     if (last?.at && now - Date.parse(last.at) <= PROBE_FRESH_MS) heard[route.key] = last;
-    else if ((asking ??= alive(Number(readText(join(stateDir, PID_FILE))) || undefined))) heard[route.key] = { state: "pending" };
+    else if ((asking ??= alive(parseInt(readText(join(stateDir, PID_FILE)) ?? "", 10) || undefined))) heard[route.key] = { state: "pending" };
   }
   return heard;
 }
@@ -1147,10 +1196,13 @@ function keptTimings(stateDir: string, now: Record<string, FeedTiming>): Record<
   return { ...now, ...timings };
 }
 
-function render(saved: Private, containers: Container[], phase: FeedPhase, stateDir: string): void {
+function render(saved: Private, containers: Container[], phase: FeedPhase, stateDir: string, seen: { stages?: Record<string, Said>; lastLines?: Record<string, string[]> } = {}): void {
   const progress = readProgress(stateDir, { ...saved, phase });
   const now = new Date();
-  const doc = withRuntime(saved.doc, saved.facts, containers, phase, now, progress.builds, progress.preDeploy, progress.lastLines, { timings: keptTimings(stateDir, progress.timings), http: heardOf(stateDir, saved, now.getTime()) });
+  // Whichever spoke last about a service: `up`'s events, or what the refresher saw the container do.
+  const stages = { ...progress.stages };
+  for (const [key, said] of Object.entries(seen.stages ?? {})) if (!stages[key] || Date.parse(said.at) >= Date.parse(stages[key]!.at)) stages[key] = said;
+  const doc = withRuntime(saved.doc, saved.facts, containers, phase, now, progress.builds, progress.preDeploy, { ...seen.lastLines, ...progress.lastLines }, { timings: keptTimings(stateDir, progress.timings), http: heardOf(stateDir, saved, now.getTime()), stages });
   const changes = changesSummary(stateDir);
   writeAtomic(join(stateDir, FEED_FILE), serialize(changes ? { ...doc, changes } : doc, saved.secrets));
 }
@@ -1213,9 +1265,9 @@ export function templateOf(root: string, read: (file: string) => string | undefi
 }
 
 /** `up` begins: record the plan, and keep the document fresh from here on. */
-export function begin(source: FeedSource): void {
-  publishChanges(source as FeedSource & { evaluated: { root?: string; file?: string } });
-  publish(source, { phase: source.plan.services.some(service => service.build && !service.prebuilt) ? "building" : "starting", fresh: true });
+export function begin(source: FeedSource, containers?: Container[]): void {
+  // The changes document is written when the apply is over (src/cli.ts): it is not what an apply waits on.
+  publish(source, { phase: source.plan.services.some(service => service.build && !service.prebuilt) ? "building" : "starting", fresh: true, ...(containers ? { containers } : {}) });
   startRefresher(source.state.dir, source.plan.slug);
 }
 
@@ -1227,12 +1279,12 @@ export function begin(source: FeedSource): void {
  * same container and leaves it alone. Resolves when the router is up or the
  * attempt is over; never rejects, and gives up after a minute.
  */
-export function serveEarly(source: FeedSource & { rendered: { compose: { name: string; services: Record<string, unknown> }; caddyfile: string }; state: { dir: string } }, site?: string): Promise<boolean> {
+export function serveEarly(source: FeedSource & { rendered: { compose: { name: string; services: Record<string, unknown> }; caddyfile: string }; state: { dir: string } }, site?: string, containers?: Container[]): Promise<boolean> {
   return new Promise(resolve => {
     try {
       const { plan, state, rendered } = source;
       const key = plan.router.key;
-      if (source.compose.ps().some(row => row.service === key && row.state === "running")) return resolve(true);
+      if ((containers ?? source.compose.ps()).some(row => row.service === key && row.state === "running")) return resolve(true);
       const router = rendered.compose.services[key];
       if (!router) return resolve(false);
       writeAtomic(join(state.dir, "router", "Caddyfile"), rendered.caddyfile);
@@ -1334,14 +1386,28 @@ function effectivePhase(saved: Private, containers: Container[]): FeedPhase {
   return saved.phase;
 }
 
-function startRefresher(stateDir: string, slug: string): void {
+/** What the refresher's own code looks like now: one started from older code is replaced. */
+function refresherStamp(): string {
   try {
-    if (alive(Number(readFileSync(join(stateDir, PID_FILE), "utf8")) || undefined)) return;
+    return String(statSync(fileURLToPath(import.meta.url)).mtimeMs);
+  } catch {
+    return "";
+  }
+}
+
+function startRefresher(stateDir: string, slug: string): void {
+  const stamp = refresherStamp();
+  try {
+    const [pid, was] = readFileSync(join(stateDir, PID_FILE), "utf8").split("\n");
+    if (alive(Number(pid) || undefined)) {
+      if ((was ?? "") === stamp) return;
+      // From older code: the one started below takes over (the old one sees the pid file change and goes).
+    }
   } catch {}
   try {
     const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), "--refresh", stateDir, slug], { detached: true, stdio: "ignore" });
     child.unref();
-    if (child.pid) writeAtomic(join(stateDir, PID_FILE), `${child.pid}\n`, 0o600);
+    if (child.pid) writeAtomic(join(stateDir, PID_FILE), `${child.pid}\n${stamp}\n`, 0o600);
   } catch {}
 }
 
@@ -1475,24 +1541,72 @@ export function refresherIsDone(idleLooks: number, routerRuns: boolean): boolean
   return idleLooks >= 2 && !routerRuns;
 }
 
-// Re-reads Docker on an interval and publishes the document again. It knows
-// nothing about the IaC file: the plan and the last check are whatever the
-// last rlocal command recorded. It lives as long as anything of the stack
-// does, the router included: while the router serves the document, the
-// document is kept current, so a reader can tell a stack that settled (a
-// failed up, with only the router left) from a machine that went away.
+// Publishes the document again whenever something it describes changes: a
+// container starts, dies or turns healthy (Docker's own events), or `up`
+// reports a stage (its events file grows). So a reader sees FAILED, or
+// healthy, when it happens, not at the next tick; with nothing happening it
+// still looks every INTERVAL_MS, which is what catches anything the events
+// missed. It knows nothing about the IaC file: the plan and the last check
+// are whatever the last rlocal command recorded. It lives as long as anything
+// of the stack does, the router included: while the router serves the
+// document, the document is kept current, so a reader can tell a stack that
+// settled (a failed up, with only the router left) from a machine that went
+// away.
 async function refresh(stateDir: string, slug: string): Promise<void> {
-  const { containers } = await import("./docker.ts");
+  const { ContainerEvents, containerLogs, containers } = await import("./docker.ts");
+  const events = new ContainerEvents(slug);
+  // `up`'s stages and the builder's logs land in files: a change to either is something to show.
+  let wake: (() => void) | undefined;
+  let dirty = false;
+  const watchers: FSWatcher[] = [];
+  const watchFile = (path: string) => {
+    try {
+      watchers.push(
+        fsWatch(path, (_event, name) => {
+          // Not this process's own writes (what it heard from the front pages).
+          if (name && String(name).startsWith(PROBES_FILE)) return;
+          dirty = true;
+          wake?.();
+        }),
+      );
+    } catch {}
+  };
+  watchFile(stateDir);
+  watchFile(join(stateDir, "build"));
+  const done = () => {
+    events.close();
+    for (const watcher of watchers) watcher.close();
+  };
   let empty = 0;
   let asked = 0;
+  let last = 0;
+  let crashed: Record<string, Said> = {};
+  const crashLines: Record<string, string[]> = {};
   for (;;) {
-    await new Promise(resolve => setTimeout(resolve, INTERVAL_MS));
+    // At most ten documents a second, however fast things happen.
+    const since = Date.now() - last;
+    if (since < 100) await new Promise(resolve => setTimeout(resolve, 100 - since));
+    else if (!dirty) await Promise.race([events.wait(INTERVAL_MS), new Promise<void>(resolve => (wake = resolve))]);
+    wake = undefined;
+    dirty = false;
+    last = Date.now();
     const saved = readJson<Private>(join(stateDir, PRIVATE_FILE));
-    if (!saved?.doc || saved.doc.slug !== slug) return;
+    if (!saved?.doc || saved.doc.slug !== slug) return done();
     try {
       // Another refresher has taken over this stack.
-      if (Number(readFileSync(join(stateDir, PID_FILE), "utf8")) !== process.pid) return;
+      if (parseInt(readFileSync(join(stateDir, PID_FILE), "utf8"), 10) !== process.pid) return done();
     } catch {}
+    // A container that exits non-zero has crashed, whatever its restart policy then does: said from that moment, with what it last printed.
+    const happened = events.drain();
+    crashed = crashStages(crashed, happened);
+    for (const event of happened) {
+      if (event.action !== "die" || (event.exitCode ?? 0) === 0 || !event.service || !event.name) continue;
+      try {
+        const lines = [...new Set(containerLogs(event.name, 60).split("\n").map(text => text.trimEnd()))].filter(Boolean).slice(-12);
+        if (lines.length) crashLines[event.service] = lines;
+      } catch {}
+    }
+    for (const key of Object.keys(crashLines)) if (!crashed[key]) delete crashLines[key];
     const rows = containers(slug);
     const now = effectivePhase(saved, rows);
     // Nothing of the project runs and no `up` is at work.
@@ -1518,9 +1632,9 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     }
     try {
       // A failed up stays failed for whoever reads it next; only a stack that is gone is stopped.
-      render(saved, rows, empty >= 2 && now !== "failed" ? "stopped" : now, stateDir);
+      render(saved, rows, empty >= 2 && now !== "failed" ? "stopped" : now, stateDir, { stages: crashed, lastLines: crashLines });
     } catch {}
-    if (refresherIsDone(empty, served)) return;
+    if (refresherIsDone(empty, served)) return done();
   }
 }
 

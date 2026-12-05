@@ -79,7 +79,36 @@ export function railpackBuilder(): string[] {
   return (builderArgs = ["--builder", name]);
 }
 
-export async function buildService(service: LocalService, state: StateDir, railpack: string | undefined): Promise<BuildResult> {
+// ---- the Railpack frontend, by digest ---------------------------------------------
+//
+// BuildKit resolves the frontend image by its tag on every build: a round trip to the registry (0.5 to 1.5 s) before
+// anything is built. A release tag names one image, so once a build has resolved it, the digest BuildKit printed is kept,
+// and the builds that re-apply an edit ask for that digest: the same frontend, found on this machine. A person's
+// `rlocal up` still asks by tag, and refreshes what is kept.
+
+const FRONTEND_FILE = "railpack-frontend.json";
+const FRONTEND_DIGEST = new RegExp(`docker-image://${RAILPACK_FRONTEND.replace(/[.\\/]/g, "\\$&")}@(sha256:[0-9a-f]{64})`);
+
+/** The digest a build's output says the frontend tag resolved to, if it says. */
+export function frontendDigest(output: string): string | undefined {
+  return FRONTEND_DIGEST.exec(output)?.[1];
+}
+
+/** The frontend reference to build with: by digest when one is known for this version and the caller may use it. */
+export function frontendRef(known: { version?: string; digest?: string } | undefined, pinned: boolean): string {
+  return pinned && known?.version === RAILPACK_VERSION && /^sha256:[0-9a-f]{64}$/.test(known.digest ?? "") ? `${RAILPACK_FRONTEND}@${known.digest}` : RAILPACK_FRONTEND;
+}
+
+function knownFrontend(state: StateDir): { version?: string; digest?: string } | undefined {
+  try {
+    return JSON.parse(readFileSync(state.path("build", FRONTEND_FILE), "utf8")) as { version?: string; digest?: string };
+  } catch {
+    return undefined;
+  }
+}
+
+/** `options.pinFrontend`: this build re-applies an edit, and may use the frontend digest an earlier build resolved. */
+export async function buildService(service: LocalService, state: StateDir, railpack: string | undefined, options: { pinFrontend?: boolean } = {}): Promise<BuildResult> {
   const build = service.build!;
   const started = performance.now();
   const logFile = state.path("build", `${service.key}.log`);
@@ -146,18 +175,36 @@ export async function buildService(service: LocalService, state: StateDir, railp
   // the service has: a new runtime variable must not redo the install.
   const inputs = buildInputs(service);
   const secretsHash = createHash("sha256").update(JSON.stringify(inputs.variables.map(name => [name, env[name] ?? ""]))).digest("hex");
-  const args = [
-    "buildx", "build", ...railpackBuilder(), "--load", "--provenance=false", "--progress", "plain",
-    "--build-arg", `BUILDKIT_SYNTAX=${RAILPACK_FRONTEND}`,
-    "--build-arg", `secrets-hash=${secretsHash}`,
-    "--build-arg", `cache-key=${service.build!.tag}`,
-    "-f", planFile,
-    "-t", build.tag,
-  ];
-  for (const name of Object.keys(env)) args.push("--secret", `id=${name},env=${name}`);
-  args.push(build.context);
+  const frontend = frontendRef(knownFrontend(state), Boolean(options.pinFrontend));
+  const argsWith = (syntax: string) => {
+    const list = [
+      "buildx", "build", ...railpackBuilder(), "--load", "--provenance=false", "--progress", "plain",
+      "--build-arg", `BUILDKIT_SYNTAX=${syntax}`,
+      "--build-arg", `secrets-hash=${secretsHash}`,
+      "--build-arg", `cache-key=${service.build!.tag}`,
+      "-f", planFile,
+      "-t", build.tag,
+    ];
+    for (const name of Object.keys(env)) list.push("--secret", `id=${name},env=${name}`);
+    list.push(build.context);
+    return list;
+  };
+  let args = argsWith(frontend);
   const seen: string[] = [];
-  let code = await run("docker", args, { ...process.env, ...env }, log, seen);
+  let resolved: string | undefined;
+  const scan = (text: string) => (resolved ??= frontendDigest(text));
+  let code = await run("docker", args, { ...process.env, ...env }, log, seen, scan);
+  // A digest this machine no longer has (its cache was pruned) and cannot fetch says nothing about the code: ask by tag.
+  if (code !== 0 && frontend !== RAILPACK_FRONTEND && /railpack-frontend/.test(seen.join("").slice(-4000))) {
+    log.write("\nThe frontend could not be had by its digest. Building once more, asking for it by tag.\n\n");
+    args = argsWith(RAILPACK_FRONTEND);
+    code = await run("docker", args, { ...process.env, ...env }, log, seen, scan);
+  }
+  if (resolved && frontend === RAILPACK_FRONTEND) {
+    try {
+      writeFileSync(state.path("build", FRONTEND_FILE), `${JSON.stringify({ version: RAILPACK_VERSION, digest: resolved })}\n`);
+    } catch {}
+  }
   // The builder's own process going away (a starved or freshly started machine) says nothing about the code: build once more.
   if (code !== 0 && builderWentAway(seen.join(""))) {
     log.write("\nThe builder stopped answering before it built anything (not an error in this service). Building once more.\n\n");
@@ -339,7 +386,7 @@ export function pruneImages(repository: string, keep: string): void {
   }
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, seen?: string[]): Promise<number> {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, seen?: string[], scan?: (text: string) => void): Promise<number> {
   return new Promise(resolve => {
     // Variable values stay out of the build log.
     const shown = args.map((arg, index) => (args[index - 1] === "--env" ? `${arg.split("=")[0]}=…` : /\s/.test(arg) ? JSON.stringify(arg) : arg));
@@ -348,6 +395,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJ
     child.stdout.on("data", chunk => log.write(chunk));
     child.stderr.on("data", chunk => {
       log.write(chunk);
+      scan?.(String(chunk));
       // Kept short: only the end of what the builder said is ever looked at.
       if (seen) {
         seen.push(String(chunk));

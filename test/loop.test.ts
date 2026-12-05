@@ -1,0 +1,145 @@
+// The edit -> rebuild -> redeploy -> healthy loop: the pure rules it runs on. Each behaviour-preserving claim of the
+// fast path (same image, same pre-deploy semantics, nothing skipped that an edit could have touched) has its test here.
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { EXIT_MARK, SERVER_FILE, askServer, serverStateDir, socketPath } from "../src/apply-client.ts";
+import { RAILPACK_VERSION, frontendDigest, frontendRef } from "../src/build.ts";
+import { settledKeys } from "../src/compose.ts";
+import { parseContainerEvent } from "../src/docker.ts";
+import type { Container } from "../src/docker.ts";
+import { wentLive } from "../src/watch.ts";
+
+const row = (service: string, overrides: Partial<Container> = {}): Container => ({ id: `${service}-1`, service, name: `p-${service}-1`, state: "running", health: "healthy", exitCode: 0, root: "/p", ...overrides });
+const same = (service: string) => ({ service, kind: "same" });
+
+test("an apply leaves a service alone only when its definition is the one applied and every replica is up and not failing", () => {
+  const services = { db: {}, api: {}, "api-predeploy": {}, web: {}, "railway-router": {} };
+  const replicas = (key: string) => (key === "api" ? 2 : 1);
+  const all = [row("db"), row("api"), row("api", { id: "api-2" }), row("web"), row("railway-router", { health: "" })];
+  const changes = [same("db"), { service: "api", kind: "change" }, { service: "api-predeploy", kind: "change" }, same("web"), same("railway-router")];
+
+  // The edit changed api: db, web and the router are left alone; api and its pre-deploy step are not.
+  const settled = settledKeys(changes, all, services, replicas);
+  assert.deepEqual([...settled.keys].sort(), ["db", "railway-router", "web"]);
+  assert.equal(settled.structural, false);
+
+  // The same definition is not enough: a replica missing, stopped, restarting, still starting or unhealthy goes to Compose.
+  const web = (overrides: Partial<Container>) => settledKeys(changes, [row("db"), row("web", overrides)], services, replicas).keys.has("web");
+  assert.equal(web({ state: "exited" }), false);
+  assert.equal(web({ state: "restarting" }), false);
+  assert.equal(web({ health: "starting" }), false);
+  assert.equal(web({ health: "unhealthy" }), false);
+  assert.equal(settledKeys([same("api")], [row("api")], services, replicas).keys.has("api"), false, "one of two replicas");
+  assert.equal(settledKeys([same("api")], [row("api"), row("api", { id: "api-2" }), row("api", { id: "api-3" })], services, replicas).keys.has("api"), false, "a replica too many");
+
+  // A service that came or went, or a container of no service in the file: Compose is handed everything.
+  assert.equal(settledKeys([...changes, { service: "old", kind: "remove" }], all, services, replicas).structural, true);
+  assert.equal(settledKeys([...changes, { service: "new", kind: "add" }], all, services, replicas).structural, true);
+  assert.equal(settledKeys(changes, [...all, row("orphan")], services, replicas).structural, true);
+
+  // A person's `rlocal up` gives no changes: nothing is settled, everything goes to Compose as it always did.
+  assert.deepEqual(settledKeys([], all, services, replicas), { keys: new Set(), structural: true });
+});
+
+test("the Railpack frontend is asked for by digest only when re-applying, only for this version, and it is the digest BuildKit resolved", () => {
+  const digest = `sha256:${"ab".repeat(32)}`;
+  const tag = `ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION}`;
+  const log = `#1 resolve image config for docker-image://${tag}\n#1 DONE 0.5s\n\n#2 docker-image://${tag}@${digest}\n#2 CACHED\n`;
+  assert.equal(frontendDigest(log), digest);
+  assert.equal(frontendDigest("#1 resolve image config for docker-image://docker.io/docker/dockerfile:1@sha256:" + "cd".repeat(32)), undefined, "another frontend's digest is not ours");
+  assert.equal(frontendRef({ version: RAILPACK_VERSION, digest }, true), `${tag}@${digest}`);
+  // Same image either way: the reference still names the release tag, and adds only the digest that tag resolved to.
+  assert.ok(frontendRef({ version: RAILPACK_VERSION, digest }, true).startsWith(tag));
+  assert.equal(frontendRef({ version: RAILPACK_VERSION, digest }, false), tag, "a person's up asks by tag");
+  assert.equal(frontendRef({ version: "0.0.1", digest }, true), tag, "a digest kept for another version is not used");
+  assert.equal(frontendRef({ version: RAILPACK_VERSION, digest: "latest" }, true), tag);
+  assert.equal(frontendRef(undefined, true), tag);
+});
+
+test("Docker's events are read as what happened to which service's container", () => {
+  const die = parseContainerEvent(JSON.stringify({ Type: "container", Action: "die", Actor: { ID: "0123456789abcdef", Attributes: { "com.docker.compose.service": "api", name: "p-api-1", exitCode: "1" } }, timeNano: 1796503316105000000 }));
+  assert.deepEqual(die, { action: "die", service: "api", name: "p-api-1", id: "0123456789ab", exitCode: 1, at: 1796503316105 });
+  assert.equal(parseContainerEvent(JSON.stringify({ Action: "health_status: healthy", Actor: { ID: "ab", Attributes: { "com.docker.compose.service": "api", name: "p-api-1" } }, timeNano: 1e15 }))?.action, "health_status: healthy");
+  assert.equal(parseContainerEvent(JSON.stringify({ Action: "exec_start: /bin/sh -c x", Actor: { ID: "ab", Attributes: {} } })), undefined, "the healthcheck's own execs are not events to act on");
+  assert.equal(parseContainerEvent("not json"), undefined);
+});
+
+test("the follower calls an edit applied when the apply says it is live, not before", () => {
+  assert.equal(wentLive('  ✓  api  railpack  built in 2.1s\n'), false);
+  assert.equal(wentLive('  @applied {"kind":"source","added":[],"removed":[],"rebuilt":["api"],"restarted":[]}\n'), false, "the summary line is still to come");
+  assert.equal(wentLive('  @applied {"kind":"source","added":[],"removed":[],"rebuilt":["api"],"restarted":[]}\n  ✓  live in 3.2s: api (rebuilt from changed source)\n'), true);
+  assert.equal(wentLive('  @applied {"kind":"none","added":[],"removed":[],"rebuilt":[],"restarted":[]}\n  ✓  nothing to replace (0.4s)\n'), true);
+  assert.equal(wentLive("  ✓  live in 3.2s: api\n"), false, "an up that was not a re-apply");
+});
+
+test("asking a project's apply server: its output as it comes, its exit status, and nothing at all when there is no server", async () => {
+  const stateDir = join(mkdtempSync(join(tmpdir(), "rlocal-apply-")), ".railway", "local");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(stateDir, { recursive: true });
+  assert.equal(await askServer(stateDir), undefined, "no record: nothing was asked");
+  const socket = socketPath(stateDir);
+  assert.ok(socket.length < 100, "a Unix socket's path is short whatever the project's is");
+  let asked: unknown;
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", chunk => (body += chunk));
+    request.on("end", () => {
+      asked = JSON.parse(body);
+      if ((asked as { args: string[] }).args.includes("--environment")) return void response.writeHead(412).end();
+      response.writeHead(200);
+      response.write("  @applied {}\n");
+      response.end(`\n${EXIT_MARK}3\n`);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  try {
+    writeFileSync(join(stateDir, SERVER_FILE), JSON.stringify({ pid: process.pid, socket, stamp: "x", startedAt: new Date().toISOString(), args: [], instance: "" }));
+    assert.equal(serverStateDir(join(stateDir, "..", "..")), stateDir);
+    let text = "";
+    assert.equal(await askServer(stateDir, { args: [], instance: "i", env: { RLOCAL_START_TIMEOUT_SCALE: "2" }, onText: chunk => (text += chunk) }), 3);
+    assert.ok(text.includes("@applied"));
+    assert.deepEqual(asked, { args: [], instance: "i", env: { RLOCAL_START_TIMEOUT_SCALE: "2" } });
+    // A server that applies with other arguments declines: the caller runs the apply itself.
+    assert.equal(await askServer(stateDir, { args: ["--environment", "staging"] }), undefined);
+  } finally {
+    server.close();
+  }
+  // The record outlived its server: nothing answers, nothing was applied, the caller runs the apply itself.
+  assert.equal(await askServer(stateDir), undefined);
+});
+
+test("the follower calls an edit failed when the apply says so, with its reasons and without the marks", async () => {
+  const { failedLine, failureOf, wentWrong } = await import("../src/watch.ts");
+  const output = `  ✓  web  railpack  no change\n  ✗  api        crashed on start\n    error: boom\n\n  rlocal logs api   for the full log\n  ${failedLine()}\n`;
+  assert.equal(wentWrong(output), true);
+  assert.equal(wentWrong("  ✗  api        crashed on start\n"), false, "the reasons are still being printed");
+  assert.equal(wentLive(output), false);
+  assert.equal(failureOf(`${output}\n@exit 1\n`), "  ✗  api        crashed on start\n    error: boom\n  rlocal logs api   for the full log");
+});
+
+test("check's probes are tried at the same time and each still gets its own verdict; the isolation probe still tries every address and name", async () => {
+  const { PROBE_IMAGE, connectScript, connectVerdicts, isolationScript } = await import("../src/check.ts");
+  const { IMAGES } = await import("../src/compose.ts");
+  // No image is pulled to check: the probes run in the router's image, which a project that is up has.
+  assert.equal(PROBE_IMAGE, IMAGES.router);
+  const targets = [{ host: "db.railway.internal", port: 5432 }, { host: "storage.railway.internal", port: 7070 }, { host: "bad host; rm -rf /", port: 1 }];
+  const script = connectScript(targets);
+  assert.equal((script.match(/nc -z -w 3 /g) ?? []).length, 2, "one connection per well-formed target");
+  assert.ok(!script.includes("rm -rf"), "a host that is not a host is never put in a shell");
+  assert.ok(script.trimEnd().endsWith("wait"), "the probe waits for every connection it started");
+  assert.deepEqual(connectVerdicts(3, "__ok|0\n__no|1\n__no|2\n").map(verdict => verdict.ok), [true, false, false]);
+  // A probe container that never ran says so for every target, with Docker's own reason; silence is never a pass.
+  assert.deepEqual(connectVerdicts(2, "", "network not found"), [{ ok: false, detail: "network not found" }, { ok: false, detail: "network not found" }]);
+  assert.deepEqual(connectVerdicts(2, "__ok|1\n"), [{ ok: false, detail: "could not connect" }, { ok: true, detail: "resolved and connected" }]);
+
+  const probes = [{ name: "api", address: "10.1.2.3", port: 8080 }, { name: "db", address: "fd12::5", port: 5432 }];
+  const isolation = isolationScript(probes, ["unfurl.railway.internal"]);
+  for (const probe of probes) assert.ok(isolation.includes(`nc -z -w 3 ${probe.address} ${probe.port}`), `${probe.name} is tried`);
+  assert.ok(isolation.includes("ping -c 1 -W 1 unfurl.railway.internal"));
+  // "done" is printed only after every probe has ended: a verdict of "refused" is never given for one still in flight.
+  assert.match(isolation, /wait; echo __isolation_done$/);
+});

@@ -1,13 +1,17 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, watch as fsWatch } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath } from "./apply-client.ts";
+import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check } from "./check.ts";
-import { containerName, render } from "./compose.ts";
+import { containerName, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { containerLogs, dockerAvailable, restartCount, sleep } from "./docker.ts";
+import { ContainerEvents, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -126,6 +130,8 @@ interface Flags extends Options {
   noWatch?: boolean;
   /** up, as run by the follower: quiet, only while the project is running, and it starts no follower of its own. */
   reapply?: boolean;
+  /** up: be the project's apply server (src/apply-client.ts): stay, and apply when asked. */
+  serve?: boolean;
   events?: string;
   positional: string[];
 }
@@ -193,6 +199,7 @@ function parse(argv: string[]): { command: string; flags: Flags } {
     else if (arg === "--watch" || arg === "-w") flags.watch = true;
     else if (arg === "--no-watch") flags.noWatch = true;
     else if (arg === "--reapply") flags.reapply = true;
+    else if (arg === "--serve") flags.serve = true;
     else if (arg === "--volumes" || arg === "-v") flags.volumes = true;
     else if (arg === "-h" || arg === "--help") command ||= "help";
     else if (arg.startsWith("-")) throw new Error(`Unknown option ${arg}`);
@@ -474,6 +481,7 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
 
 async function up(flags: Flags): Promise<void> {
   requireDocker();
+  if (flags.serve) return serve(flags);
   // One apply of a project at a time: this one and the follower's (src/watch.ts) take turns.
   const release = await watching.applyLock(flags.cwd, flags.file);
   let loaded: Loaded | undefined;
@@ -482,7 +490,10 @@ async function up(flags: Flags): Promise<void> {
   } finally {
     release();
   }
-  if (!loaded || flags.reapply) return;
+  if (!loaded) return;
+  // The next edit is applied by a process that is already running.
+  ensureServer(flags, loaded);
+  if (flags.reapply) return;
   if (flags.watch) {
     // Exactly one watcher per project: the foreground one replaces a background follower.
     watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
@@ -495,12 +506,200 @@ async function up(flags: Flags): Promise<void> {
   }
 }
 
-async function upOnce(flags: Flags): Promise<Loaded | undefined> {
+// ---- the apply server ------------------------------------------------------
+//
+// A project that is up keeps one rlocal process beside it (`rlocal up --serve`,
+// detached, started by `up`). It applies the working tree when asked over a
+// Unix socket (src/apply-client.ts; bin/rlocal asks it for `up --reapply`), so
+// an edit does not pay for starting Node, loading rlocal and checking Docker's
+// plugins every time. It runs the same `upOnce` a fresh `rlocal up --reapply`
+// runs, one request at a time, under the same lock. It goes when the project
+// is stopped, when rlocal's own source changes (the next `up` starts a new
+// one), or when another server takes its place.
+
+/** What rlocal's own source looks like now: a server started from other code does not answer for this one. */
+function sourceStamp(): string {
+  const directory = dirname(fileURLToPath(import.meta.url));
+  try {
+    return String(Math.max(...readdirSync(directory).filter(name => name.endsWith(".ts")).map(name => statSync(join(directory, name)).mtimeMs)));
+  } catch {
+    return "unknown";
+  }
+}
+
+/** The arguments an `up --reapply` for these flags carries after those two words (src/watch.ts builds the same list). */
+function reapplyArgs(flags: Flags): string[] {
+  return [...(flags.file ? ["--file", flags.file] : []), ...(flags.environment !== "local" ? ["--environment", flags.environment] : []), ...(flags.maxReplicas !== 2 ? ["--max-replicas", String(flags.maxReplicas)] : [])];
+}
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Makes sure this project has an apply server from this code and with these arguments. Returns at once. */
+function ensureServer(flags: Flags, loaded: Loaded): void {
+  if (process.env.RLOCAL_NO_SERVER) return;
+  try {
+    const args = reapplyArgs(flags);
+    const record = readServer(loaded.state.dir);
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && existsSync(record.socket)) return;
+    // One starting already (an `up` and the follower's first apply can both get here).
+    if (record && record.pid === 0 && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args)) return;
+    if (record && pidAlive(record.pid) && record.pid !== process.pid) {
+      try {
+        process.kill(record.pid, "SIGTERM");
+      } catch {}
+    }
+    const { FORCE_COLOR: _colour, RLOCAL_TIMING_FILE: _timing, RLOCAL_EVENTS: _events, ...env } = process.env;
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), "up", "--serve", ...args], { cwd: flags.cwd, detached: true, stdio: "ignore", env: { ...env, NO_COLOR: "1", RLOCAL_INSTANCE: flags.instance ?? "", RLOCAL_NO_WATCH: "1" } });
+    child.unref();
+  } catch {
+    // Without a server an edit is applied the long way.
+  }
+}
+
+function stopServer(stateDir: string): void {
+  const record = readServer(stateDir);
+  if (record && pidAlive(record.pid)) {
+    try {
+      process.kill(record.pid, "SIGTERM");
+    } catch {}
+  }
+  rmSync(join(stateDir, SERVER_FILE), { force: true });
+}
+
+async function serve(flags: Flags): Promise<void> {
+  const first = await load(flags);
+  const stateDir = first.state.dir;
+  const slug = first.plan.slug;
+  const socket = socketPath(stateDir);
+  const stamp = sourceStamp();
+  const recordFile = join(stateDir, SERVER_FILE);
+  const mine = () => readServer(stateDir)?.pid === process.pid;
+  const leave = (code = 0): never => {
+    if (mine()) rmSync(recordFile, { force: true });
+    rmSync(socket, { force: true });
+    process.exit(code);
+  };
+  process.on("SIGTERM", () => leave());
+  process.on("SIGINT", () => leave());
+
+  let queue: Promise<void> = Promise.resolve();
+  let busy = 0;
+  const applyOnce = async (env: Record<string, string>, write: (text: string) => void): Promise<number> => {
+    const saved = Object.fromEntries(PER_APPLY_ENV.map(name => [name, process.env[name]]));
+    for (const name of PER_APPLY_ENV) {
+      if (env[name] !== undefined) process.env[name] = env[name];
+      else delete process.env[name];
+    }
+    const stdout = process.stdout.write;
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      write(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
+      return true;
+    }) as typeof process.stdout.write;
+    let status = 0;
+    const release = await watching.applyLock(flags.cwd, flags.file);
+    try {
+      process.exitCode = 0;
+      await upOnce({ ...flags, serve: false, reapply: true }, true);
+      status = Number(process.exitCode ?? 0);
+    } catch (error) {
+      write(`error ${error instanceof Error ? error.message : String(error)}\n`);
+      status = 1;
+    } finally {
+      release();
+      mark("up:exit", { code: status, served: true });
+      process.exitCode = 0;
+      process.stdout.write = stdout;
+      for (const name of PER_APPLY_ENV) {
+        if (saved[name] !== undefined) process.env[name] = saved[name];
+        else delete process.env[name];
+      }
+    }
+    return status;
+  };
+
+  const server = createServer((request, response) => {
+    if (request.method !== "POST" || request.url !== "/apply") {
+      response.writeHead(404).end();
+      return;
+    }
+    let body = "";
+    request.on("data", chunk => (body += chunk));
+    request.on("end", () => {
+      // rlocal itself changed under this process: whoever asked runs the new code, and starts its server.
+      if (sourceStamp() !== stamp || !mine()) {
+        response.writeHead(409).end();
+        return void setImmediate(() => leave());
+      }
+      let env: Record<string, string> = {};
+      let asked: { args?: string[]; instance?: string; env?: Record<string, string> } = {};
+      try {
+        asked = JSON.parse(body || "{}") as typeof asked;
+        env = asked.env ?? {};
+      } catch {}
+      // An apply with other arguments than this server's is not this server's to run.
+      let same = false;
+      try {
+        same = JSON.stringify(reapplyArgs(parse(["up", ...(asked.args ?? [])]).flags)) === JSON.stringify(reapplyArgs(flags)) && (asked.instance ?? "") === (flags.instance ?? "");
+      } catch {}
+      if (!same) {
+        response.writeHead(412).end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      response.flushHeaders();
+      busy += 1;
+      queue = queue.then(async () => {
+        const status = await applyOnce(env, text => void response.write(text)).finally(() => (busy -= 1));
+        response.end(`\n${EXIT_MARK}${status}\n`);
+        if (status === watching.NOT_RUNNING_EXIT) setImmediate(() => leave());
+      });
+    });
+  });
+  rmSync(socket, { force: true });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socket, resolve);
+  });
+  chmodSync(socket, 0o600);
+  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "" };
+  writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+  renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
+
+  // The server goes when what it serves is gone, or when another has taken its place.
+  let gone = 0;
+  setInterval(() => {
+    // Never in the middle of an apply: whoever asked is owed its answer.
+    if (busy) return;
+    if (!existsSync(stateDir) || !mine() || sourceStamp() !== stamp) leave();
+    const rows = spawnSync("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
+    gone = rows.status === 0 && rows.stdout.trim() === "" ? gone + 1 : 0;
+    if (gone >= 2) leave();
+  }, 15_000);
+  await new Promise<never>(() => {});
+}
+
+async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined> {
   stages.openEvents(flags.events ?? process.env.RLOCAL_EVENTS);
   const began = performance.now();
-  mark("up:start", { reapply: Boolean(flags.reapply), sinceProcessStartMs: Math.round(began) });
-  process.once("exit", code => mark("up:exit", { code }));
-  const loaded = await apply(flags, Boolean(flags.reapply)).catch(error => {
+  mark("up:start", { reapply: Boolean(flags.reapply), served, ...(served ? {} : { sinceProcessStartMs: Math.round(began) }) });
+  if (!served) process.once("exit", code => mark("up:exit", { code }));
+  // The moment the change is live (every wave settled): the events and the state feed say so before any housekeeping.
+  let announced = false;
+  const live = (settled: Loaded) => {
+    announced = true;
+    stages.emit({ stage: "up-end", ok: true, ms: Math.round(performance.now() - began) });
+    mark("up:applied", { ok: true });
+    feed.publish(settled, { phase: "up" });
+    mark("up:feed-published");
+  };
+  const loaded = await apply(flags, Boolean(flags.reapply), live).catch(error => {
     stages.emit({ stage: "up-end", ok: false, ms: Math.round(performance.now() - began), error: error instanceof Error ? error.message : String(error) });
     if (error instanceof watching.NotRunning) {
       out(error.message);
@@ -510,14 +709,23 @@ async function upOnce(flags: Flags): Promise<Loaded | undefined> {
     throw error;
   });
   if (loaded instanceof watching.NotRunning) return undefined;
-  stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
-  mark("up:applied", { ok: Boolean(loaded) });
-  feed.phase(loaded ? "up" : "failed");
-  mark("up:feed-published");
+  if (!announced) {
+    stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
+    mark("up:applied", { ok: Boolean(loaded) });
+    feed.phase(loaded ? "up" : "failed");
+    mark("up:feed-published");
+  }
   if (!loaded) {
     process.exitCode = 1;
+    // Why it failed is printed and the feed says so: whoever follows may call it failed now. The rest is housekeeping.
+    if (flags.reapply) {
+      out(`  ${watching.failedLine()}`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
     // The router, started first, is still up to show the failure to whatever is watching: say so.
-    const alone = feed.routerAlone(await load(flags));
+    const failed = await load(flags);
+    feed.publishChanges(failed);
+    const alone = feed.routerAlone(failed);
     if (alone) out(c.dim(`\n  ${alone[1]}`));
     return undefined;
   }
@@ -580,22 +788,30 @@ async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
   out();
 }
 
+let pluginsChecked = false;
+
 // One pass of evaluate -> plan -> build -> compose up. `quiet` is the watch
 // form: it prints only what changed.
-async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> {
+async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => void): Promise<Loaded | undefined> {
   const started = performance.now();
-  const plugins = await ensureDockerPlugins();
+  // Once per process: the apply server has looked already.
+  const plugins = pluginsChecked ? [] : await ensureDockerPlugins();
+  pluginsChecked = true;
   mark("up:docker-plugins", { installed: plugins.length });
   if (plugins.length && !quiet) out(c.dim(`Installed Docker plugins this machine was missing: ${plugins.join(", ")}`));
   const loaded = await load({ ...flags, retryImages: true, refresh: !flags.reapply });
   mark("up:loaded");
   const { plan, state, compose } = loaded;
   // The follower's apply is for a project that is running: after `down` there is nothing to re-apply to.
-  if (flags.reapply && compose.ps().length === 0) throw new watching.NotRunning(plan.project);
+  // One look at Docker serves everything up to the builds: this check, the feed's first document, the router's early start.
+  const atStart = compose.ps();
+  if (flags.reapply && atStart.length === 0) throw new watching.NotRunning(plan.project);
   // With no --events, the events go where the state feed reads them (src/state-feed.ts).
   stages.openEvents(feed.eventsFile(state.dir));
   stages.beginRun(plan, feed.secretsOf(plan, state.state.secrets));
-  feed.begin(loaded);
+  mark("up:run-begun");
+  feed.begin(loaded, atStart);
+  mark("up:feed-begun");
   const section = (text: string) => {
     if (!quiet) heading(text);
   };
@@ -630,7 +846,7 @@ async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> 
 
   // The router serves the state feed: start it before the builds, so a page watching this stack sees them.
   // Only now, once nothing above has refused the plan: an `up` that refuses starts nothing.
-  const feedServed = feed.serveEarly(loaded, renderSite(plan));
+  const feedServed = feed.serveEarly(loaded, renderSite(plan), atStart);
 
   const hadApplied = Boolean(state.state.applied);
   const print = progress(plan);
@@ -659,7 +875,7 @@ async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> 
           return kept;
         }
         stages.emit({ stage: "building", service: service.name, kind: service.kind, builder: service.build!.builder });
-        const result = await buildService(service, state, railpack);
+        const result = await buildService(service, state, railpack, { pinFrontend: Boolean(flags.reapply) });
         stages.emit({ stage: result.ok ? "built" : "build-failed", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(result.ms), cached: Boolean(result.cached), ...(result.ok ? { image: result.image } : { lastLines: tail(result.log, 25).split("\n") }) });
         const label = [service.build!.builder, result.provider && result.provider !== service.build!.builder ? c.dim(result.provider) : undefined].filter(Boolean).join(c.dim(" · "));
         line(result.ok ? sym.ok : sym.fail, service.name, label, c.dim(result.cached ? `no change, ${duration(result.ms)}` : `built in ${duration(result.ms)}`));
@@ -693,9 +909,9 @@ async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> 
   section("Start");
   await feedServed;
   mark("up:router-served");
-  feed.phase("starting");
   const startedAt = performance.now();
   const existing = compose.ps();
+  feed.publish(loaded, { phase: "starting", containers: existing });
   const before = new Set(existing.map(container => container.id));
   const running = new Set(existing.filter(container => container.state === "running").map(container => container.service));
   // A new deployment of a service: its own configuration changed, so its containers are replaced (src/diff.ts).
@@ -707,28 +923,42 @@ async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> 
   // running), as on Railway, not on every `up`.
   const isData = (key: string) => key === STORAGE_KEY || plan.services.some(service => service.key === key && service.kind === "database");
   const owner = (key: string) => key.slice(0, -"-predeploy".length);
+  // The follower's apply (an edit to a stack that is up) leaves alone what the edit cannot have touched: a service whose
+  // rendered definition is the one last applied, with every replica running and not failing its healthcheck, is not handed
+  // to Compose at all. A person's `rlocal up` hands Compose everything, as before.
+  const settled = settledKeys(flags.reapply ? changes : [], existing, rendered.compose.services, key => plan.services.find(service => service.key === key)?.replicas ?? 1);
   const waves = [
     rendered.longRunning.filter(isData),
     rendered.oneShot.filter(key => changed.has(key) || changed.has(owner(key)) || !running.has(owner(key))),
     rendered.longRunning.filter(key => !isData(key)),
   ];
+  const events = new ContainerEvents(plan.slug);
   let outcome: WatchResult = { ok: true };
-  for (const [index, wave] of waves.entries()) {
-    if (wave.length === 0) continue;
-    // State each replica count outright instead of leaving it to the
-    // compose file's `deploy.replicas`.
-    const scale = wave.flatMap(key => {
-      const service = plan.services.find(candidate => candidate.key === key);
-      return service && !service.cron ? ["--scale", `${key}=${service.replicas}`] : [];
-    });
-    const args = ["up", "-d", "--no-deps", "--quiet-pull", ...(index === waves.length - 1 ? ["--remove-orphans"] : []), ...scale, ...wave];
-    mark("up:wave-start", { wave: index, name: ["data", "pre-deploy", "services"][index] ?? String(index), count: wave.length });
-    outcome = await follow(loaded, compose.start(args), startedAt, line, before, wave, index === 1);
-    mark("up:wave-end", { wave: index, name: ["data", "pre-deploy", "services"][index] ?? String(index), ok: outcome.ok });
-    if (!outcome.ok) break;
+  try {
+    for (const [index, all] of waves.entries()) {
+      const wave = index === 1 || settled.structural ? all : all.filter(key => !settled.keys.has(key));
+      const name = ["data", "pre-deploy", "services"][index] ?? String(index);
+      if (wave.length === 0) {
+        if (all.length) mark("up:wave-skipped", { wave: index, name, count: all.length });
+        continue;
+      }
+      // State each replica count outright instead of leaving it to the
+      // compose file's `deploy.replicas`.
+      const scale = wave.flatMap(key => {
+        const service = plan.services.find(candidate => candidate.key === key);
+        return service && !service.cron ? ["--scale", `${key}=${service.replicas}`] : [];
+      });
+      const args = ["up", "-d", "--no-deps", "--quiet-pull", ...(index === waves.length - 1 && wave.length === all.length ? ["--remove-orphans"] : []), ...scale, ...wave];
+      mark("up:wave-start", { wave: index, name, count: wave.length, skipped: all.length - wave.length });
+      outcome = await follow(loaded, compose.start(args), startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2);
+      mark("up:wave-end", { wave: index, name, ok: outcome.ok });
+      if (!outcome.ok) break;
+    }
+  } finally {
+    events.close();
   }
   if (!outcome.ok) return undefined;
-  if (rendered.cron.length) {
+  if (rendered.cron.length && !(flags.reapply && rendered.cron.every(key => existing.some(row => row.service === key) && changes.find(change => change.service === key)?.kind === "same"))) {
     const created = compose.run(["create", ...rendered.cron]);
     if (created.status !== 0) {
       out(`${sym.fail} could not create cron containers\n${created.stderr}`);
@@ -743,17 +973,29 @@ async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> 
   state.state.applied = rendered.compose.services as Record<string, unknown>;
   state.save();
   mark("up:state-saved");
-  for (const service of toBuild) pruneImages(service.build!.tag.replace(/:[^:/]+$/, ""), service.image);
-  mark("up:images-pruned");
+  // What is left is housekeeping: nothing below changes what serves.
+  const tidy = () => {
+    for (const service of toBuild) pruneImages(service.build!.tag.replace(/:[^:/]+$/, ""), service.image);
+    mark("up:images-pruned");
+    feed.publishChanges(loaded);
+    mark("up:changes-published");
+  };
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];
   if (quiet) {
     const summary = touched.map(change => `${change.service} (${change.fields.join(", ")})`).join("; ");
+    // The moment the change is live: said (and the state feed told) before any housekeeping.
     if (flags.reapply) out(`  ${watching.appliedLine(classify(hadApplied ? changes : []))}`);
     out(`  ${sym.ok}  ${summary ? `live in ${duration(performance.now() - started)}: ${summary}` : c.dim(`nothing to replace (${duration(performance.now() - started)})`)}`);
+    // Let those two lines leave this process before the housekeeping (which blocks it) begins.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    live?.(loaded);
+    tidy();
     for (const note of plan.warnings) out(`  ${sym.warn}  ${c.bold(note.subject)}  ${note.message}`);
     return loaded;
   }
+  live?.(loaded);
+  tidy();
 
   heading(`Ready in ${duration(performance.now() - started)}`);
   const rows: string[][] = [];
@@ -786,7 +1028,11 @@ interface WatchResult {
 
 // Follows `docker compose up` and prints each service once, when it reaches
 // its final state: a one-shot exits 0, a service is running and, if it has a
-// healthcheck, healthy.
+// healthcheck, healthy. It looks when Docker says something happened (a
+// container started, died, turned healthy), not on a timer; a new container
+// with a healthcheck is also asked its own healthcheck directly, quickly at
+// first and then less often, so a service that is ready in 100 ms is seen
+// ready in 100 ms without Docker probing every container that often for good.
 async function follow(
   loaded: Loaded,
   upRun: Promise<{ status: number; output: string }>,
@@ -795,17 +1041,30 @@ async function follow(
   before: Set<string>,
   expected: string[],
   oneShot: boolean,
+  events: ContainerEvents,
+  /** How many times a new container may exit non-zero before the wave is called failed. */
+  crashLimit: number,
 ): Promise<WatchResult> {
   const { plan, compose } = loaded;
   const byKey = new Map(plan.services.map(service => [service.key, service]));
   const done = new Set<string>();
-  const runningSince = new Map<string, number>();
   // How long each service may take comes from its own healthcheck timeout, counted from when its container exists
   // (src/progress.ts). --start-timeout / RLOCAL_START_TIMEOUT replace it; RLOCAL_START_TIMEOUT_SCALE stretches it.
   const track = new stages.WaveTracker(plan, before, oneShot, { override: stages.startTimeoutOverride(loaded.state.state.startTimeout), scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 });
   track.begin(expected);
   let upResult: { status: number; output: string } | undefined;
-  void upRun.then(result => (upResult = result));
+  // Something to look at that Docker does not announce: `compose up` exited, or one of our own probes answered.
+  let kick: (() => void) | undefined;
+  const nudge = () => kick?.();
+  void upRun.then(result => {
+    upResult = result;
+    mark("up:compose-exit", { status: result.status });
+    nudge();
+  });
+  // Our own asking of a new container's healthcheck: id -> where it stands.
+  const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number }>();
+  const crashes = new Map<string, number>();
+  let lastInspect = 0;
 
   const label = (key: string): string[] => {
     const service = byKey.get(key);
@@ -836,8 +1095,16 @@ async function follow(
   };
 
   while (true) {
+    const now = Date.now();
+    for (const event of events.drain()) {
+      // A new container of this wave exiting non-zero is a crash, known the moment it happens.
+      if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
+    }
     const rows = compose.ps();
-    track.observe(expected, rows, Boolean(upResult));
+    // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.
+    const healthy = (row: Container) => row.health === "healthy" || probes.get(row.id)?.passed === true;
+    track.observe(expected, rows.map(row => (row.health === "starting" && healthy(row) ? { ...row, health: "healthy" } : row)), Boolean(upResult));
+    let soonest = Infinity;
     for (const key of expected) {
       if (done.has(key)) continue;
       const mine = rows.filter(row => row.service === key);
@@ -852,10 +1119,11 @@ async function follow(
         if (container.state !== "exited") continue;
         if (container.exitCode !== 0) return fail(key, container, `exited ${container.exitCode}`);
       } else {
-        const wanted = byKey.get(key)?.replicas ?? 1;
+        const service = byKey.get(key);
+        const wanted = service?.replicas ?? 1;
         // A service that is never restarted and exits 0 has finished its
         // work; that is a result, not a failure.
-        const runsOnce = byKey.get(key)?.restart === "no";
+        const runsOnce = service?.restart === "no";
         if (runsOnce && upResult && mine.length >= wanted && mine.every(row => row.state === "exited" && row.exitCode === 0)) {
           done.add(key);
           track.ready(key, { ms: performance.now() - startedAt, ranToCompletion: true });
@@ -868,19 +1136,41 @@ async function follow(
         if (unhealthy) return fail(key, unhealthy, "healthcheck failed");
         // A service that keeps exiting is restarted by its restart policy and
         // would otherwise look "starting" until the timeout.
-        const looping = mine.find(row => restartCount(row.name) >= 3);
-        if (looping) return fail(key, looping, "keeps crashing (restarted 3 times)");
-        const ready = mine.filter(row => row.state === "running" && (row.health === "" || row.health === "healthy"));
-        if (ready.length < wanted || mine.some(row => row.health === "starting")) {
-          runningSince.delete(key);
-          continue;
+        const crashed = crashes.get(key) ?? 0;
+        if (crashed >= crashLimit) return fail(key, mine.find(row => !before.has(row.id)) ?? mine[0], crashLimit === 1 ? "crashed on start" : `keeps crashing (exited ${crashed} times)`);
+        // Without Docker's events (they could not be had), its restart count says the same, a little later.
+        if (now - lastInspect > 1000) {
+          const looping = mine.find(row => restartCount(row.name) >= 3);
+          if (looping) return fail(key, looping, "keeps crashing (restarted 3 times)");
         }
-        // Without a healthcheck, "running" has to hold for a moment before
-        // it means anything.
-        const hasHealth = mine.some(row => row.health !== "");
-        const since = runningSince.get(key) ?? Date.now();
-        runningSince.set(key, since);
-        if (!hasHealth && Date.now() - since < 1500) continue;
+        // Ask a new container's healthcheck ourselves while Docker still calls it starting.
+        const test = service?.healthcheck?.test;
+        if (test) {
+          for (const row of mine) {
+            if (before.has(row.id) || row.state !== "running" || row.health !== "starting") continue;
+            const probe = probes.get(row.id) ?? { passed: false, asking: false, nextAt: now, delay: 50, asked: 0 };
+            probes.set(row.id, probe);
+            if (probe.passed) continue;
+            if (!probe.asking && now >= probe.nextAt) {
+              probe.asking = true;
+              void execOk(row.name, ["/bin/sh", "-c", test]).then(ok => {
+                probe.asking = false;
+                probe.passed = ok;
+                if (ok) mark("up:probe-passed", { service: key });
+                // Quick for the first few seconds, then less and less often: a slow starter is not asked ten times a second for long.
+                probe.asked += 1;
+                probe.delay = probe.asked < 20 ? 50 : Math.min(1000, Math.round(probe.delay * 1.5));
+                probe.nextAt = Date.now() + probe.delay;
+                nudge();
+              });
+            } else if (!probe.asking) soonest = Math.min(soonest, probe.nextAt - now);
+          }
+        }
+        const ready = mine.filter(row => row.state === "running" && (row.health === "" || healthy(row)));
+        if (ready.length < wanted || mine.some(row => row.health === "starting" && !healthy(row))) continue;
+        // A container with no healthcheck has only "running" to say for itself: it counts once Compose is done with it.
+        // If it exits right after, that is a crash like any other, and is reported as one when it happens.
+        if (!upResult && mine.some(row => row.health === "")) continue;
       }
       done.add(key);
       const [name, detail] = label(key);
@@ -888,6 +1178,7 @@ async function follow(
       track.ready(key, { ms: performance.now() - startedAt, unchanged: kept });
       line(sym.ok, name!, detail!, c.dim(kept ? "unchanged" : duration(performance.now() - startedAt)));
     }
+    if (now - lastInspect > 1000) lastInspect = now;
     if (done.size === expected.length) {
       // Every service looks ready, but Compose may still be working (removing
       // a replica that was scaled away, for one). Nothing else may touch the
@@ -904,7 +1195,9 @@ async function follow(
     }
     const late = track.overdue(expected, done, rows, Boolean(upResult));
     if (late) return fail(late.key, rows.find(row => row.service === late.key), late.reason);
-    await sleep(300);
+    // Until Docker says something changed, `compose up` exits or a probe of ours is due; a look every second regardless.
+    await Promise.race([events.wait(Math.max(20, Math.min(1000, soonest))), new Promise<void>(resolve => (kick = resolve))]);
+    kick = undefined;
   }
 }
 
@@ -1125,6 +1418,7 @@ async function down(flags: Flags): Promise<void> {
   const { plan: local, compose, state } = loaded;
   // First, so that nothing re-applies the project while it is being stopped.
   watching.stopFollowing(state.dir, undefined, "rlocal down");
+  stopServer(state.dir);
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });

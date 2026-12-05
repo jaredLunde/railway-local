@@ -4,6 +4,7 @@ import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REMOTE_TIMING_FILE, mark, timingFile } from "./timing.ts";
+import { PER_APPLY_ENV, askServer } from "./apply-client.ts";
 import type { Classified } from "./diff.ts";
 import { evaluate, findConfigFile } from "./evaluate.ts";
 import { projectSlug } from "./graph.ts";
@@ -354,6 +355,20 @@ const APPLIED_MARK = "@applied ";
 /** The line a quiet apply prints for its follower: what the apply did, as data. */
 export const appliedLine = (applied: Classified): string => `${APPLIED_MARK}${JSON.stringify(applied)}`;
 
+const FAILED_MARK = "@failed";
+
+/** The line a quiet apply prints the moment it has failed and said why: what follows it is housekeeping. */
+export const failedLine = (): string => FAILED_MARK;
+
+/** True once a quiet apply's output says it failed (its reasons are printed before the mark). */
+export const wentWrong = (output: string): boolean => new RegExp(`(^|\\n)\\s*${FAILED_MARK}\\s*\\n`).test(output);
+
+/** True once a quiet apply's output says the change is live: its `@applied` line and the summary line after it are both in. */
+export function wentLive(output: string): boolean {
+  const at = output.indexOf(APPLIED_MARK);
+  return at >= 0 && /(live in |nothing to replace)[^\n]*\n/.test(output.slice(at));
+}
+
 function parseApplied(output: string): Classified | undefined {
   const line = output.split("\n").reverse().find(text => text.trimStart().startsWith(APPLIED_MARK));
   if (!line) return undefined;
@@ -366,7 +381,7 @@ function parseApplied(output: string): Classified | undefined {
 
 /** The useful end of a failed apply's output: its error, without progress lines that succeeded. */
 export function failureOf(output: string): string {
-  const lines = output.split("\n").map(line => line.trimEnd()).filter(line => line.trim() && !line.trimStart().startsWith(APPLIED_MARK) && !/^\s*✓/.test(line));
+  const lines = output.split("\n").map(line => line.trimEnd()).filter(line => line.trim() && !line.trimStart().startsWith(APPLIED_MARK) && line.trim() !== FAILED_MARK && !/^@exit \d+$/.test(line.trim()) && !/^\s*✓/.test(line));
   const from = lines.findIndex(line => /^(error|Build failed)|✗|Could not evaluate/.test(line.trim()));
   return (from >= 0 ? lines.slice(from) : lines.slice(-8)).slice(0, 14).join("\n").replace(/^error\s+/, "");
 }
@@ -480,9 +495,10 @@ async function follow(options: FollowOptions): Promise<void> {
     save();
     log(`\n${new Date().toISOString()} ${describePaths(paths)} changed (${files.length} file${files.length === 1 ? "" : "s"})`);
   };
-  const finished = (apply: FollowApply) => {
+  // `amend`: the apply was already reported (the moment it went live) and this is how its housekeeping ended.
+  const finished = (apply: FollowApply, amend = false) => {
     status.state = "watching";
-    status.applies += 1;
+    if (!amend) status.applies += 1;
     status.last = apply;
     if (apply.ok) status.lastGoodAt = apply.at;
     save();
@@ -504,12 +520,47 @@ async function follow(options: FollowOptions): Promise<void> {
     }
     began(paths, files);
     const args = ["up", "--reapply", ...(options.file ? ["--file", options.file] : []), ...(options.environment ? ["--environment", options.environment] : []), ...(options.maxReplicas ? ["--max-replicas", String(options.maxReplicas)] : [])];
-    const result = await run(RLOCAL, args, { cwd: root, env: plainEnv({ ...process.env, RLOCAL_INSTANCE: options.instance ?? "", RLOCAL_NO_WATCH: "1" }), onText: log, timeoutMs: 45 * 60_000 });
+    // The apply says the moment the change is live (`@applied`, src/cli.ts); what it does after that is housekeeping.
+    // The status says "applied" at that moment, not when the process is gone.
+    let seen = "";
+    let early: FollowApply | undefined;
+    const report = (output: string, ok: boolean, code: number): FollowApply => {
+      const applied = parseApplied(output);
+      const summary = output.split("\n").find(line => /live in |nothing to replace/.test(line))?.replace(/^\s*✓\s*/, "").trim();
+      return { at: new Date().toISOString(), ok, ms: Math.round(performance.now() - startedAt), what: describePaths(paths), files: files.slice(0, 20), ...(applied ? { applied } : {}), ...(summary ? { summary } : {}), ...(ok ? {} : { error: failureOf(output) || `rlocal up exited ${code}` }) };
+    };
+    const onText = (text: string) => {
+      log(text);
+      if (early) return;
+      seen += text;
+      if (wentLive(seen)) {
+        early = report(seen, true, 0);
+        mark("follow:applied", { sinceChangeMs: early.ms });
+        finished(early);
+      } else if (wentWrong(seen)) {
+        early = report(seen, false, 1);
+        mark("follow:failed", { sinceChangeMs: early.ms });
+        finished(early);
+      }
+    };
+    // The project's apply server, if it has one (src/apply-client.ts); else a fresh `rlocal up --reapply`, which starts one.
+    let output = "";
+    const served = process.env.RLOCAL_NO_SERVER
+      ? undefined
+      : await askServer(stateDir, {
+          args: args.slice(2),
+          instance: options.instance ?? "",
+          env: Object.fromEntries(PER_APPLY_ENV.flatMap(name => (process.env[name] ? [[name, process.env[name]!]] : []))),
+          onText: text => {
+            output += text;
+            onText(text);
+          },
+        });
+    const result = served !== undefined ? { status: served, output } : await run(RLOCAL, args, { cwd: root, env: plainEnv({ ...process.env, RLOCAL_INSTANCE: options.instance ?? "", RLOCAL_NO_WATCH: "1" }), onText, timeoutMs: 45 * 60_000 });
     if (result.status === NOT_RUNNING_EXIT) stop("the project was stopped");
-    const applied = parseApplied(result.output);
-    const summary = result.output.split("\n").find(line => /live in |nothing to replace/.test(line))?.replace(/^\s*✓\s*/, "").trim();
     if (paths.iac.length) await rescope();
-    finished({ at: new Date().toISOString(), ok: result.status === 0, ms: Math.round(performance.now() - startedAt), what: describePaths(paths), files: files.slice(0, 20), ...(applied ? { applied } : {}), ...(summary ? { summary } : {}), ...(result.status === 0 ? {} : { error: failureOf(result.output) || `rlocal up exited ${result.status}` }) });
+    if (!early) finished(report(result.output, result.status === 0, result.status));
+    else if (early.ok && result.status !== 0) finished({ ...report(result.output, false, result.status), at: early.at }, true);
   };
 
   // ---- a sandbox: send what changed and apply there, in one exec -------------------
@@ -596,6 +647,13 @@ async function follow(options: FollowOptions): Promise<void> {
         })()
       : Promise.resolve();
     mark("follow:exec-start", { sent: diff.send.length, bytes: archive?.length ?? 0, apply, sinceChangeMs: Math.round(performance.now() - startedAt) });
+    const syncOf = () => ({ sent: diff.send.length, removed: diff.remove.length, bytes: archive?.length ?? 0, ms: syncedMs ?? Math.round(performance.now() - startedAt) });
+    const report = (ok: boolean, code: number): FollowApply => {
+      const applied = parseApplied(output);
+      const summary = output.split("\n").find(line => /live in |nothing to replace/.test(line))?.replace(/^\s*✓\s*/, "").trim();
+      return { at: new Date().toISOString(), ok, ms: Math.round(performance.now() - startedAt), what: describePaths(paths), files: files.slice(0, 20), ...(applied ? { applied } : {}), ...(summary ? { summary } : apply ? {} : { summary: "synced; no service is made from these files" }), ...(ok ? {} : { error: failureOf(output.slice(output.indexOf("@synced") + 7)) || `rlocal up exited ${code} in the sandbox` }), sync: syncOf() };
+    };
+    let early: FollowApply | undefined;
     const code = await sandbox.execStreaming(root, box, script, archive, text => {
       output += text;
       log(text);
@@ -605,13 +663,22 @@ async function follow(options: FollowOptions): Promise<void> {
         // The sandbox has the files whatever the apply then does: record that now.
         remember();
       }
+      // The apply says the moment the change is live; the status says "applied" then, not when the exec has closed.
+      if (apply && !early && syncedMs !== undefined && wentLive(output)) {
+        failures = 0;
+        early = report(true, 0);
+        mark("follow:applied", { sinceChangeMs: early.ms });
+        finished(early);
+      } else if (apply && !early && syncedMs !== undefined && wentWrong(output.slice(output.indexOf("@synced")))) {
+        failures = 0;
+        early = report(false, 1);
+        mark("follow:failed", { sinceChangeMs: early.ms });
+        finished(early);
+      }
     });
     mark("follow:exec-end", { code, sinceChangeMs: Math.round(performance.now() - startedAt) });
-    await shipped;
-    mark("follow:changes-shipped", { sinceChangeMs: Math.round(performance.now() - startedAt) });
     const exit = /@exit (\d+)/.exec(output);
     const applyStatus = apply ? (exit ? Number(exit[1]) : code || 1) : code;
-    const sync = { sent: diff.send.length, removed: diff.remove.length, bytes: archive?.length ?? 0, ms: syncedMs ?? Math.round(performance.now() - startedAt) };
     if (syncedMs === undefined) {
       failures += 1;
       const error = code === 42 ? "the sandbox no longer holds what was last synced to it; rlocal sandbox up syncs the whole tree again" : `could not reach the sandbox (railway sandbox exec exited ${code}): ${failureOf(output)}`;
@@ -621,10 +688,12 @@ async function follow(options: FollowOptions): Promise<void> {
     }
     failures = 0;
     if (applyStatus === NOT_RUNNING_EXIT) stop("the project was stopped in the sandbox");
-    const applied = parseApplied(output);
-    const summary = output.split("\n").find(line => /live in |nothing to replace/.test(line))?.replace(/^\s*✓\s*/, "").trim();
     if (paths.iac.length) await rescope();
-    finished({ at: new Date().toISOString(), ok: applyStatus === 0, ms: Math.round(performance.now() - startedAt), what: describePaths(paths), files: files.slice(0, 20), ...(applied ? { applied } : {}), ...(summary ? { summary } : apply ? {} : { summary: "synced; no service is made from these files" }), ...(applyStatus === 0 ? {} : { error: failureOf(output.slice(output.indexOf("@synced") + 7)) || `rlocal up exited ${applyStatus} in the sandbox` }), sync });
+    if (!early) finished(report(applyStatus === 0, applyStatus));
+    else if (early.ok && applyStatus !== 0) finished({ ...report(false, applyStatus), at: early.at }, true);
+    // The changes document is not what an edit waits on: it is settled before the next one is looked at, no sooner.
+    await shipped;
+    mark("follow:changes-shipped", { sinceChangeMs: Math.round(performance.now() - startedAt) });
   };
 
   if (options.sandbox) await (await import("./sandbox.ts")).useTarget(options.sandbox.target);
@@ -653,7 +722,9 @@ async function follow(options: FollowOptions): Promise<void> {
         log(`${new Date().toISOString()} ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
     },
-    { quietMs: Number(process.env.RLOCAL_WATCH_QUIET_MS) || 250, maxWaitMs: 2000 },
+    // 100 ms of quiet ends a burst: one save is a handful of events within a few milliseconds; a checkout of many files keeps
+    // touching and so keeps the burst open (up to the cap).
+    { quietMs: Number(process.env.RLOCAL_WATCH_QUIET_MS) || 100, maxWaitMs: 2000 },
   );
   watcher = fsWatch(root, { recursive: true }, (_event, changed) => {
     const path = changed ? String(changed).split("\\").join("/") : "";

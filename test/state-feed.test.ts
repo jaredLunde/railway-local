@@ -452,8 +452,8 @@ test("up's own events say where a service is: the newest run, the last word per 
   ].join("\n");
   const read = eventsProgress(text);
   assert.equal(read.run, "new");
-  assert.deepEqual(read.services.web, { stage: "built", timing: { build: { startedAt: "2026-12-04T20:00:00.000Z", finishedAt: "2026-12-04T20:00:00.000Z" } } });
-  assert.deepEqual({ ...read.services.worker, timing: undefined }, { stage: "build-failed", timing: undefined, error: "ERROR: no matching distribution found for nope", lines: ["#9 pip install", "#9 ERROR: no matching distribution found for nope", "------"] });
+  assert.deepEqual(read.services.web, { stage: "built", at: "2026-12-04T20:00:00.000Z", timing: { build: { startedAt: "2026-12-04T20:00:00.000Z", finishedAt: "2026-12-04T20:00:00.000Z" } } });
+  assert.deepEqual({ ...read.services.worker, timing: undefined, at: undefined }, { stage: "build-failed", timing: undefined, at: undefined, error: "ERROR: no matching distribution found for nope", lines: ["#9 pip install", "#9 ERROR: no matching distribution found for nope", "------"] });
   assert.deepEqual({ stage: read.services.api!.stage, command: read.services.api!.command }, { stage: "pre-deploy-start", command: "bun run src/migrate.ts" });
   assert.equal(read.ended, undefined);
   assert.equal(eventsProgress(`${text}${line({ run: "new", seq: 8, stage: "up-end", ok: false })}\n`).ended, false);
@@ -860,4 +860,37 @@ test("the feed is kept current for as long as the router serves it: a settled fa
   assert.equal(refresherIsDone(5, true), false, "nothing of the project runs, but the router still serves the document: keep writing");
   assert.equal(refresherIsDone(1, false), false, "one empty look may be a restart");
   assert.equal(refresherIsDone(2, false), true, "the stack and the router are gone: the last write was the last");
+});
+
+test("the apply's own word settles what Docker's lags on, and only for a moment: healthy the instant its probe passed, crashed the instant it exited", async () => {
+  const { crashStages, CRASH_FRESH_MS, SAID_FRESH_MS } = await import("../src/state-feed.ts");
+  const plan = demoPlan();
+  const doc = describe({ plan, resources: evaluated.project.resources });
+  const facts = factsOf(plan);
+  const wanted = named(doc, "api").replicas.wanted;
+  const rows = (health: string) => [container("db", { health: "healthy" }), ...Array.from({ length: wanted }, (_, index) => container("api", { health, id: `api-${index}` })), container("railway-router")];
+  const at = (msAgo: number) => new Date(NOW.getTime() - msAgo).toISOString();
+  const state = (health: string, stages: Record<string, { stage: string; at: string }>, phase: FeedPhase = "up") => named(withRuntime(doc, facts, rows(health), phase, NOW, {}, {}, {}, { stages }), "api").state;
+
+  // Docker has not probed the new container yet; `up` asked its healthcheck itself and it passed.
+  assert.equal(state("starting", {}), "starting");
+  assert.equal(state("starting", { api: { stage: "ready", at: at(200) } }), "healthy");
+  // ...but that word is about that moment: later, only Docker's counts (a container that restarted is starting again).
+  assert.equal(state("starting", { api: { stage: "ready", at: at(SAID_FRESH_MS + 1000) } }), "starting");
+  // It never overrules Docker saying the opposite.
+  assert.equal(state("unhealthy", { api: { stage: "ready", at: at(200) } }), "unhealthy");
+
+  // A container that exited non-zero and was restarted is running again, "starting" to Docker: it crashed.
+  const crashed = named(withRuntime(doc, facts, rows("starting"), "starting", NOW, {}, {}, { api: ["Error: boom"] }, { stages: { api: { stage: "crashed", at: at(1000) } } }), "api");
+  assert.deepEqual([crashed.state, crashed.detail, crashed.lastLines], ["crashed", "crashed on start; restarting", ["Error: boom"]]);
+  assert.equal(state("starting", { api: { stage: "crashed", at: at(CRASH_FRESH_MS + 1000) } }), "starting");
+  // Healthy by Docker's own word ends it.
+  assert.equal(state("healthy", { api: { stage: "crashed", at: at(1000) } }), "healthy");
+
+  // What the refresher keeps from Docker's events: a non-zero exit is a crash until the service is healthy or replaced.
+  const t = NOW.getTime();
+  let seen = crashStages({}, [{ action: "die", service: "api", exitCode: 1, at: t }, { action: "die", service: "web", exitCode: 0, at: t }, { action: "start", service: "api", at: t + 100 }]);
+  assert.deepEqual(seen, { api: { stage: "crashed", at: NOW.toISOString() } });
+  seen = crashStages(seen, [{ action: "health_status: healthy", service: "api", at: t + 900 }]);
+  assert.deepEqual(seen, {});
 });
