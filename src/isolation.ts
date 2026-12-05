@@ -52,13 +52,23 @@ export const HELD_FILE = "/work/.rlocal-held";
 const WHERE = `H="\${RLOCAL_HELD:-${HELD_FILE}}"`;
 
 // Only containers that have a policy are touched: one that restarts never (a one-shot, an auto-removed run) has nothing to hold, and Docker refuses to update some of those.
-const RECORD_AND_STOP_RESTARTS = `ids=$(docker ps -aq); if [ -n "$ids" ] && [ ! -s "$H" ]; then docker inspect --format '{{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.State.Running}}' $ids > "$H.tmp" && mv "$H.tmp" "$H" && held=$(awk '$2 != "" && $2 != "no" { print $1 }' "$H") && if [ -n "$held" ]; then docker update --restart=no $held >/dev/null || exit 1; fi; fi`;
+const RECORD_AND_STOP_RESTARTS = `ids=$(docker ps -aq); if [ -n "$ids" ] && [ ! -s "$H" ]; then docker inspect --format '{{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.State.Running}}' $ids > "$H.tmp" && mv "$H.tmp" "$H" && date +%s > "$H.at" && held=$(awk '$2 != "" && $2 != "no" { print $1 }' "$H") && if [ -n "$held" ]; then docker update --restart=no $held >/dev/null || exit 1; fi; fi`;
 const RESTORE_RESTARTS = (start: boolean): string =>
   [
     `if [ -s "$H" ]; then while read -r id policy max running; do`,
     `case "$policy" in ""|no) ;; on-failure) if [ "\${max:-0}" -gt 0 ]; then docker update --restart="on-failure:$max" "$id" >/dev/null; else docker update --restart=on-failure "$id" >/dev/null; fi ;; *) docker update --restart="$policy" "$id" >/dev/null ;; esac`,
-    ...(start ? [`if [ "$running" = true ] && [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = false ]; then docker start "$id" >/dev/null; fi`] : []),
-    `done < "$H"; fi; rm -f "$H" "$H.n"`,
+    // Only what the policy itself would have done while it was off: a container that DIED (no stop or kill was asked
+    // of it since the hold; and, for on-failure, it exited non-zero) is started. One that somebody stopped stays stopped.
+    ...(start
+      ? [
+          `if [ "$running" = true ] && [ -s "$H.at" ] && [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = false ]; then`,
+          `asked=$(docker events --since "$(cat "$H.at")" --until "$(date +%s)" --filter "container=$id" --filter event=kill --filter event=stop --format '{{.Action}}' 2>/dev/null | head -n 1)`,
+          `code=$(docker inspect --format '{{.State.ExitCode}}' "$id" 2>/dev/null)`,
+          `if [ -z "$asked" ] && { [ "$policy" != on-failure ] || [ "$code" != 0 ]; }; then docker start "$id" >/dev/null; fi`,
+          `fi`,
+        ]
+      : []),
+    `done < "$H"; fi; rm -f "$H" "$H.n" "$H.at"`,
   ].join("\n");
 // What must be on the disk before it is copied: the record, and Docker's own note of each container's policy. Only
 // those are flushed (a whole-disk sync waits for everything else the machine is writing); if that cannot be done, everything is.
@@ -74,8 +84,9 @@ export const HOLD_SHELL = locked(`${RECORD_AND_STOP_RESTARTS} || exit 1\nn=$(cat
 
 /**
  * Shell, run in the machine that was copied once the copy has been taken: when no other copy is still in flight, put
- * every recorded policy back, start again the containers that were running when held and died meanwhile (what the
- * policy would have done), and remove the record.
+ * every recorded policy back, start again the containers that were running when held and DIED meanwhile (what the
+ * policy would have done), and remove the record. A container that was stopped on purpose while held is left stopped:
+ * release restores what the hold changed, nothing else.
  */
 export const RELEASE_SHELL = locked(`n=$(( $(cat "$H.n" 2>/dev/null || echo 1) - 1 ))\nif [ "$n" -gt 0 ]; then echo "$n" > "$H.n"; else\n${RESTORE_RESTARTS(true)}\nfi`);
 

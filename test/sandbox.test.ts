@@ -226,10 +226,11 @@ D=${state}
 ids() { for f in "$D"/*.policy; do [ -e "$f" ] && basename "$f" .policy; done; }
 case "$1" in
   ps) if [ "$2" = "-aq" ]; then ids; else for i in $(ids); do [ "$(cat "$D/$i.running")" = true ] && echo "$i"; done; fi; exit 0 ;;
-  inspect) fmt="$3"; shift 3; for i in "$@"; do [ -e "$D/$i.policy" ] || exit 1; case "$fmt" in *RestartPolicy*) echo "$i $(cat "$D/$i.policy") $(cat "$D/$i.running")" ;; *) cat "$D/$i.running"; echo ;; esac; done ;;
+  inspect) fmt="$3"; shift 3; for i in "$@"; do [ -e "$D/$i.policy" ] || exit 1; case "$fmt" in *RestartPolicy*) echo "$i $(cat "$D/$i.policy") $(cat "$D/$i.running")" ;; *ExitCode*) cat "$D/$i.code" 2>/dev/null || echo 0 ;; *) cat "$D/$i.running"; echo ;; esac; done ;;
+  events) for a in "$@"; do case "$a" in container=*) i="\${a#container=}" ;; esac; done; [ -e "$D/$i.asked" ] && echo stop; exit 0 ;;
   update) how="\${2#--restart=}"; shift 2; for i in "$@"; do case "$how" in *:*) echo "\${how%%:*} \${how##*:}" > "$D/$i.policy" ;; *) echo "$how 0" > "$D/$i.policy" ;; esac; echo "$i"; done ;;
   start) echo true > "$D/$2.running" ;;
-  stop) shift 3; for i in "$@"; do echo false > "$D/$i.running"; done ;;
+  stop) shift 3; for i in "$@"; do echo false > "$D/$i.running"; echo 0 > "$D/$i.code"; : > "$D/$i.asked"; done ;;
   *) exit 2 ;;
 esac
 `,
@@ -258,7 +259,11 @@ esac
       return twin;
     },
     guardOn: () => writeFileSync(join(dir, "guard"), ""),
-    crash: (id: string) => writeFileSync(join(state, `${id}.running`), "false"),
+    /** The container's process dies by itself, with this exit code. Nobody asked. */
+    crash: (id: string, code = 1) => {
+      writeFileSync(join(state, `${id}.running`), "false");
+      writeFileSync(join(state, `${id}.code`), String(code));
+    },
   };
 }
 
@@ -302,6 +307,22 @@ test("a container that dies in the source while it is held is started again on r
   assert.equal(source.read("web").policy, "on-failure 10");
   // One that was not running when held is not started.
   assert.equal(source.read("migrate").running, false);
+});
+
+test("a container somebody stopped while the source was held stays stopped: release restores what the hold changed, nothing else", () => {
+  const source = machine(SLICE);
+  source.run(HOLD_SHELL);
+  // What the isolation harness does while an automatic template is being captured: stop the sandbox's own api.
+  assert.equal(source.run("docker stop -t 0 api").status, 0);
+  // And a service that exits 0 by itself: its on-failure policy would not have restarted it either.
+  source.crash("web", 0);
+  source.run(RELEASE_SHELL);
+  assert.equal(source.read("api").running, false, "release started a container that was stopped on purpose");
+  assert.equal(source.read("web").running, false, "release started a container that exited cleanly under on-failure");
+  assert.deepEqual(source.running(), ["db"]);
+  // Their policies are back all the same.
+  assert.equal(source.read("api").policy, "always 0");
+  assert.equal(source.read("web").policy, "on-failure 10");
 });
 
 test("two copies in flight: the source stays held until the last one is taken", () => {
