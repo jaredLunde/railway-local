@@ -1277,7 +1277,7 @@ start now.** Steps 3 onward wait for Q1 and Q2 and for the runs that gate each s
 
 | # | Status | Evidence |
 |---|---|---|
-| P1 | Resolved for names. One case left: Q1. | Ran the new layout: a sandbox with branches `main`, `feature`, `foo.1`, `rlocal/x`, `wip/main`, `wip2` and snapshots of `main`, `feature`, `wip/main` exported in one `--atomic` fetch, exit 0, to `refs/remotes/rlocal-<id8>/*` and `refs/rlocal/<id8>/wip/*`; the snapshot of `wip/main` landed at `refs/rlocal/<id8>/wip/wip/main` with no conflict. `refs/rlocal/` survived `gc --prune=now`; `git push -n --all` and `--mirror` to another remote listed none of them under `--all` (0 lines). |
+| P1 | Resolved for names. One case left: Q1. | Ran the new layout: a sandbox with branches `main`, `feature`, `foo.1`, `rlocal/x`, `wip/main`, `wip2` and snapshots of `main`, `feature`, `wip/main` exported in one `--atomic` fetch, exit 0, to `refs/remotes/rlocal-<id8>/*` and `refs/rlocal/<id8>/wip/*`; the snapshot of `wip/main` landed at `refs/rlocal/<id8>/wip/wip/main` with no conflict. `refs/rlocal/` survived `gc --prune=now`; a dry-run `git push origin` and `git push --all origin` listed none of them. (`--mirror` pushes every ref by definition; I did not rely on my dry run of it.) |
 | P2 | Resolved in design; rests on one run. | Read `sandbox-lifecycle/activities.ts`: `sessionRunningNow` returns `s.attached \|\| s.runState.running` for a command session, so a detached exec whose process runs counts; `hasActiveSandboxSessionsActivity` also defers on a session that ended within the idle window. Read `sandbox-lifecycle/index.ts`: on timeout the workflow calls that activity and loops if it is true; its comment names "a detached long-running exec whose client disconnected". Two caveats in the same code, both for the run: the activity returns false "when sessions can't be reported (old vm-init…)", and any error in the check reaps. v4 names the run (W17 (a), section 15 item 4) and the fallback, and sends the fallback to the owner. That is the right shape. |
 | P3 | Resolved. | The router's wait and the stale-read count (4.2, 7.3, W22). Residue: n1, n2. |
 | P4 | Adopted; one defect: Q2. | `railway_ship` on the attached client, relayed from door A (6.5, S4, W23). |
@@ -1363,7 +1363,7 @@ start now.** Steps 3 onward wait for Q1 and Q2 and for the runs that gate each s
 For the case it is built for, yes: the agent's `curl` after an edit returns the new build's answer
 or a sentence saying the build is still running or failed, never the old build's answer without a
 word. A typical rebuild in a sandbox was measured at about 39 s for a one-line change
-(`docs/ubersandbox-scope.md`, row L3 area), inside the bound. It is wrong for callers with short
+(`docs/ubersandbox-scope.md`, the edit-loop table after row L3: "the build 38.6 s"; measured by its authors, not by me), inside the bound. It is wrong for callers with short
 timeouts and for container-to-container traffic (n1). The uncovered paths (`docker exec`, a
 container's own address, a direct database connection) are named and counted, which is the honest
 treatment under rule 8.
