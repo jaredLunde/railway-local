@@ -340,3 +340,21 @@ export function settledKeys(changes: Array<{ service: string; kind: string }>, c
   }
   return { keys, structural };
 }
+
+/**
+ * Whether a pre-deploy step need not run again on a machine that is a copy of one where it ran: the step that was
+ * applied there used the same image and the same command as the one rendered now, and so did its service. Its
+ * variables may differ (a fork has its own public addresses); the image and the command are what decide what the
+ * step does to the data, and the data is a copy of data it already did it to. No record of an apply, a step that was
+ * not there, another image or command: false, and it runs. Pure.
+ */
+export function predeployHolds(applied: Record<string, unknown> | undefined, desired: Record<string, unknown>, key: string): boolean {
+  if (!applied || !key.endsWith("-predeploy")) return false;
+  const service = key.slice(0, -"-predeploy".length);
+  const same = (name: string) => {
+    const was = applied[name] as { image?: string; entrypoint?: string[] } | undefined;
+    const now = desired[name] as { image?: string; entrypoint?: string[] } | undefined;
+    return Boolean(was?.image && now?.image) && was!.image === now!.image && JSON.stringify(was!.entrypoint ?? null) === JSON.stringify(now!.entrypoint ?? null);
+  };
+  return same(key) && same(service);
+}

@@ -33,7 +33,11 @@ const scenarios: Record<string, Scenario> = {
       const left = Object.keys(project.containers());
       report.check("nothing of the project was started: rlocal's router is the only container", left.length === 1 && left[0] === `${project.slug()}-railway-router-1`, left.join(", ") || "0 containers");
       report.check("up says the router is still up, and how to stop it", up.out.includes("Only rlocal's router is up, serving that state at") && up.out.includes("rlocal down stops the router"), "last line of up");
-      const feed = JSON.parse(readFileSync(project.path(".railway", "local", "router", "site", "_rlocal", "state.json"), "utf8")) as { phase: string; overall: string; services: Array<{ name: string; state: string; detail?: string; build?: { state: string; error?: string } }> };
+      // The whole document (with the builder's error) is the one served to a holder of the stack's token; the public one says only that the build failed.
+      const open = JSON.parse(readFileSync(project.path(".railway", "local", "router", "site", "_rlocal", "state.json"), "utf8")) as { phase: string; redacted?: boolean; services: Array<{ name: string; state: string; build?: { state: string; error?: string } }> };
+      const openApp = open.services.find(service => service.name === "app");
+      report.check("the public state says the build failed and nothing of what the builder printed", open.redacted === true && open.phase === "failed" && openApp?.state === "crashed" && openApp.build?.state === "failed" && openApp.build.error === undefined && !JSON.stringify(open).includes("broken on purpose"), `phase ${open.phase}, app: ${openApp?.state} · build ${JSON.stringify(openApp?.build)}`);
+      const feed = JSON.parse(readFileSync(project.path(".railway", "local", "router", "full", "state.json"), "utf8")) as { phase: string; overall: string; services: Array<{ name: string; state: string; detail?: string; build?: { state: string; error?: string } }> };
       const app = feed.services.find(service => service.name === "app");
       report.check("the state it serves says the up failed, on the service whose build broke", feed.phase === "failed" && feed.overall === "degraded" && app?.state === "crashed" && app.detail === "build failed" && app.build?.state === "failed" && Boolean(app.build.error), `phase ${feed.phase}, app: ${app?.state} · ${app?.detail} · ${app?.build?.error}`);
       const status = project.cli("status");

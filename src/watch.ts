@@ -768,6 +768,19 @@ async function follow(options: FollowOptions): Promise<void> {
   log(`${status.startedAt} following ${watched().join(", ")} into ${options.sandbox ? `the ${options.sandbox.target} sandbox` : "this machine"} (${slug}), pid ${process.pid}`);
   // An edit made between the `up` that started this and now: a sandbox is compared with what it was sent, so it is caught here.
   if (options.sandbox) coalescer.touch(".");
+  // What the working tree changes against its HEAD, for whoever reads the sandbox's changes document: sent from here, in
+  // the background, so the `rlocal sandbox up` that started this does not wait for it.
+  if (options.sandbox) {
+    void (async () => {
+      try {
+        const sandbox = await import("./sandbox.ts");
+        const feed = await import("./state-feed.ts");
+        const loaded = sandbox.loadForSandbox({ cwd: root, ...(options.file ? { file: options.file } : {}), ...(options.instance ? { instance: options.instance } : {}), ...(options.environment ? { environment: options.environment } : {}) });
+        await feed.shipChanges(loaded as never, options.sandbox!.box ? { box: options.sandbox!.box } : {});
+        mark("follow:changes-shipped", { atStart: true });
+      } catch {}
+    })();
+  }
 
   // The follower goes when what it follows is gone, or when another has taken its place.
   let gone = 0;

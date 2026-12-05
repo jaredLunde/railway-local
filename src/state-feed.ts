@@ -165,6 +165,10 @@ export interface FeedTiming {
 /** The saved template (`rlocal sandbox save`) the machine this stack runs on was started from. */
 export interface FeedTemplate {
   name: string;
+  /** Saved by rlocal itself after a verified bring-up (as opposed to one a person saved and named). */
+  automatic?: boolean;
+  /** Whose data the machine came up on: the `template`'s own, or a fresh fork of the `environment`'s. */
+  data?: "template" | "environment";
   savedAt?: string;
   /** The sandbox it was saved from. */
   from?: string;
@@ -238,6 +242,8 @@ export interface FeedDocument {
   upStartedAt?: string;
   /** Set when the machine was started from a saved template: its name, when it was saved, and the data it brought. */
   template?: FeedTemplate;
+  /** How the machine was first brought up, as recorded beside the project then: from nothing, or from which kind of template; and why from nothing. */
+  start?: { how: "cold" | "automatic-template" | "template"; reason?: string };
   /** `running` of `total` services are in the slice; `off` names the rest. */
   slice: { running: number; total: number; off: string[]; only?: string[]; without?: string[] };
   services: FeedService[];
@@ -638,7 +644,7 @@ const IDENTIFIER_FIELDS = new Set([
   "refs", // variable NAMES, resource names and output names
   "bucket", "group", "subject", "to", "at", "services",
   "startedAt", "finishedAt", "savedAt", "from", "service", "sourceVolumeInstanceId", "frameBlockedBy", "frameAncestors", "frameAncestorsOriginal",
-  "readAt", "container", "attached",
+  "readAt", "container", "attached", "how", "data",
 ]);
 // ...except these, which are free text wherever they sit (a service's `detail`, a build's `error`).
 const FREE_TEXT_FIELDS = new Set(["detail", "error", "stage", "message", "what", "address", "patch"]);
@@ -1347,6 +1353,8 @@ export function publish(source: FeedSource, options: { phase?: FeedPhase; checks
     if (options.checks) doc = withChecks(doc, plan, options.checks, new Date());
     const template = templateOf(plan.root);
     if (template) doc = { ...doc, template };
+    const start = startOf(plan.root);
+    if (start) doc = { ...doc, start };
     const upStartedAt = startingOver && (options.fresh || !(sameStack && previous?.upPid === process.pid && previous.doc.upStartedAt)) ? new Date().toISOString() : sameStack ? previous?.doc.upStartedAt : undefined;
     if (upStartedAt) doc = { ...doc, upStartedAt };
     const containers = options.containers ?? source.compose.ps();
@@ -1455,7 +1463,7 @@ export const ORIGIN_FILE = ".rlocal-origin.json";
 /** The template the machine was started from, read from the file beside the project; undefined on a machine that was not. Pure but for the read. */
 export function templateOf(root: string, read: (file: string) => string | undefined = readText): FeedTemplate | undefined {
   try {
-    const parsed = JSON.parse(read(process.env.RLOCAL_ORIGIN_FILE ?? join(dirname(root), ORIGIN_FILE)) ?? "null") as { kind?: unknown; template?: { name?: unknown; savedAt?: unknown; from?: unknown; volumes?: unknown } } | null;
+    const parsed = JSON.parse(read(process.env.RLOCAL_ORIGIN_FILE ?? join(dirname(root), ORIGIN_FILE)) ?? "null") as { kind?: unknown; template?: { name?: unknown; savedAt?: unknown; from?: unknown; volumes?: unknown; automatic?: unknown; data?: unknown } } | null;
     const template = parsed?.kind === "rlocal.origin" ? parsed.template : undefined;
     if (!template || typeof template.name !== "string" || !template.name) return undefined;
     const volumes = Object.entries(template.volumes && typeof template.volumes === "object" ? (template.volumes as Record<string, { mountPath?: unknown; source?: unknown }>) : {}).flatMap(([service, fork]) =>
@@ -1463,10 +1471,23 @@ export function templateOf(root: string, read: (file: string) => string | undefi
     );
     return {
       name: template.name.slice(0, 64),
+      ...(typeof template.automatic === "boolean" ? { automatic: template.automatic } : {}),
+      ...(template.data === "template" || template.data === "environment" ? { data: template.data } : {}),
       ...(typeof template.savedAt === "string" && !Number.isNaN(Date.parse(template.savedAt)) ? { savedAt: template.savedAt } : {}),
       ...(typeof template.from === "string" && template.from ? { from: template.from.slice(0, 64) } : {}),
       volumes: volumes.slice(0, 16),
     };
+  } catch {
+    return undefined;
+  }
+}
+
+/** How the machine was first brought up, from the same file; undefined when it does not say. Pure but for the read. */
+export function startOf(root: string, read: (file: string) => string | undefined = readText): FeedDocument["start"] {
+  try {
+    const parsed = JSON.parse(read(process.env.RLOCAL_ORIGIN_FILE ?? join(dirname(root), ORIGIN_FILE)) ?? "null") as { kind?: unknown; start?: unknown; reason?: unknown } | null;
+    if (parsed?.kind !== "rlocal.origin" || (parsed.start !== "cold" && parsed.start !== "automatic-template" && parsed.start !== "template")) return undefined;
+    return { how: parsed.start, ...(typeof parsed.reason === "string" && parsed.reason ? { reason: parsed.reason.slice(0, 200) } : {}) };
   } catch {
     return undefined;
   }
@@ -1560,13 +1581,20 @@ export async function shipChanges(source: FeedSource & { evaluated: { root: stri
     const doc = changesOf(changesInputs({ plan: whole, evaluated: source.evaluated }, [...secretsOf(source.plan, source.state.state.secrets), ...Object.values(readOverrides(source.evaluated.root))]));
     // Only the full document travels, to where the router serves it to a holder of the token; the sandbox's own feed
     // writes the public summary into the site from it (render), within a moment.
+    // What this process already sent there, it does not send again (the document before a sync and after it are usually one).
+    const { generatedAt: _when, ...content } = doc;
+    const digest = `${box.id}:${JSON.stringify(content)}`;
+    if (shipped.has(digest)) return doc.totalFiles;
     const file = `${remoteProjectDir(source.plan.slug)}/.railway/local/${FULL_CHANGES_FILE}`;
     const result = await execIn(source.evaluated.root, box, `umask 077 && mkdir -p ${dirname(file)} && cat > ${file}.tmp && mv ${file}.tmp ${file}`, { input: Buffer.from(`${JSON.stringify(doc)}\n`), timeoutMs: 30_000 });
+    if (result.status === 0) shipped.add(digest);
     return result.status === 0 ? doc.totalFiles : undefined;
   } catch {
     return undefined;
   }
 }
+
+const shipped = new Set<string>();
 
 /** `up` moved on, or ended. Uses the project `begin` was given. */
 export function phase(next: FeedPhase): void {

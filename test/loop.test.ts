@@ -215,3 +215,37 @@ test("a project with no Railway file still has a root, a lock and a scope: what 
   assert.equal(affectsStack(classifyPaths(["apps/api/src/index.ts"], scope)), true, "an edit to the api's source is the stack's");
   assert.equal(affectsStack(classifyPaths(["apps/web/server.js"], scope)), false, "an edit to a service that runs its deployed image is not");
 });
+
+test("in a copy, a pre-deploy is not run again only when it and its service are the very image and command that already ran", async () => {
+  const { predeployHolds } = await import("../src/compose.ts");
+  const step = (image: string, command = "bun run src/migrate.ts", env: Record<string, string> = {}) => ({ image, entrypoint: ["/bin/sh", "-c", command], environment: env });
+  const applied = { api: { ...step("rlocal/app-api:aaa", "bun run src/index.ts", { PUBLIC: "base.example" }) }, "api-predeploy": step("rlocal/app-api:aaa") };
+  // The fork: same image, same commands; its own public address in the variables. Nothing for the step to do.
+  assert.equal(predeployHolds(applied, { api: step("rlocal/app-api:aaa", "bun run src/index.ts", { PUBLIC: "fork.example" }), "api-predeploy": step("rlocal/app-api:aaa", "bun run src/migrate.ts", { PUBLIC: "fork.example" }) }, "api-predeploy"), true);
+  // The tree changed (so the image did): it runs.
+  assert.equal(predeployHolds(applied, { api: step("rlocal/app-api:bbb", "bun run src/index.ts"), "api-predeploy": step("rlocal/app-api:bbb") }, "api-predeploy"), false);
+  // Another command: it runs.
+  assert.equal(predeployHolds(applied, { api: applied.api, "api-predeploy": step("rlocal/app-api:aaa", "bun run src/migrate.ts --seed") }, "api-predeploy"), false);
+  // No record of an apply, or of this step: it runs.
+  assert.equal(predeployHolds(undefined, applied, "api-predeploy"), false);
+  assert.equal(predeployHolds({ api: applied.api }, applied, "api-predeploy"), false);
+  assert.equal(predeployHolds(applied, applied, "api"), false, "only a pre-deploy step is ever held");
+});
+
+test("copy-start skips checks, never the firewall: in apply() the guard is installed before anything a copy may skip or start", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  const apply = source.slice(source.indexOf("async function apply("), source.indexOf("interface WatchResult"));
+  const at = (text: string) => {
+    const index = apply.indexOf(text);
+    assert.ok(index >= 0, `apply() still has ${text}`);
+    return index;
+  };
+  const guard = at("const guard = ensureGuard(");
+  // Unconditional: no branch on the copy (or on anything) decides whether the guard is installed.
+  const lineStart = apply.lastIndexOf("\n", guard) + 1;
+  assert.match(apply.slice(lineStart, guard), /^ {2}$/, "ensureGuard is a statement of apply() itself, not inside a condition");
+  assert.ok(!/copyOf[^\n]*ensureGuard|ensureGuard[^\n]*copyOf/.test(apply), "the guard never depends on being a copy");
+  // And it comes before everything a copy starts or is excused from.
+  for (const later of ["feed.serveEarly(", "imagesPresent(", "reportDeployed(", "buildService(", "predeployHolds(", "compose.start(", "new ContainerEvents("]) assert.ok(guard < at(later), `ensureGuard comes before ${later}`);
+});

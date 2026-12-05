@@ -10,7 +10,7 @@ import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./b
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { containerName, render, settledKeys } from "./compose.ts";
+import { containerName, predeployHolds, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -242,6 +242,8 @@ async function sandbox(argv: string[]): Promise<void> {
     else if (arg === "--size") own.size = rest[(index += 1)];
     else if (arg === "--keep" && sub === "destroy") own.keep = rest[(index += 1)];
     else if (arg === "--log-dir") own.logDir = rest[(index += 1)];
+    else if (arg === "--no-auto-template") own.autoTemplate = false;
+    else if (arg === "--template-data") own.templateData = true;
     else if (arg === "--preview-headers" || arg.startsWith("--preview-headers=")) {
       const how = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : rest[(index += 1)];
       if (how !== "app" && how !== "dashboard") throw new Error("--preview-headers takes dashboard (the default: the Railway dashboard may frame this sandbox's addresses) or app (serve the app's own headers, as production does)");
@@ -288,8 +290,6 @@ async function sandbox(argv: string[]): Promise<void> {
         }
       }
       mark("sandbox-up:end", { code: Number(process.exitCode ?? 0) });
-      await feed.shipChanges(loaded, own);
-      mark("changes:shipped-after");
       // Leave the sandbox following the working tree (raildev; --no-watch for none).
       // Not once it has forks: each fork then holds its own version, and an edit goes where `sandbox up --box` sends it.
       if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
@@ -298,7 +298,12 @@ async function sandbox(argv: string[]): Promise<void> {
         const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(instance ? { instance } : {}), sandbox: { target } }, token ? { RLOCAL_RAILDEV_TOKEN: token } : {});
         out(c.dim(`  ${started ? "Following" : "Still following"} the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it).`));
         mark("follower:started", { started });
+        // The follower sends the changes document itself as it starts: nothing here waits for it.
+        if (started) return;
       }
+      // After the sync, for a sandbox that did not exist before it; nothing is sent when it is what was sent before.
+      await feed.shipChanges(loaded, own);
+      mark("changes:shipped-after");
       return;
     case "fork":
       // Forks diverge on purpose: stop sending every edit to the sandbox they are made from.
@@ -553,8 +558,8 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     const args = reapplyArgs(flags);
     const record = readServer(loaded.state.dir);
     if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && existsSync(record.socket)) return;
-    // One starting already (an `up` and the follower's first apply can both get here).
-    if (record && record.pid === 0 && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args)) return;
+    // One starting already (an `up` and the follower's first apply can both get here): it has not opened its socket yet.
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "")) return;
     if (record && pidAlive(record.pid) && record.pid !== process.pid) {
       try {
         process.kill(record.pid, "SIGTERM");
@@ -563,6 +568,11 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     const { FORCE_COLOR: _colour, RLOCAL_TIMING_FILE: _timing, RLOCAL_EVENTS: _events, ...env } = process.env;
     const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), "up", "--serve", ...args], { cwd: flags.cwd, detached: true, stdio: "ignore", env: { ...env, NO_COLOR: "1", RLOCAL_INSTANCE: flags.instance ?? "", RLOCAL_NO_WATCH: "1" } });
     child.unref();
+    // Recorded at once, so `down` can stop it even before it has started listening; it rewrites this when it does.
+    if (child.pid) {
+      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "" };
+      writeFileSync(join(loaded.state.dir, SERVER_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+    }
   } catch {
     // Without a server an edit is applied the long way.
   }
@@ -673,6 +683,10 @@ async function serve(flags: Flags): Promise<void> {
     server.listen(socket, resolve);
   });
   chmodSync(socket, 0o600);
+  // Another server took this project while this one was starting, or the project was stopped meanwhile: nothing to serve.
+  const announced = readServer(stateDir);
+  if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) leave();
+  if (first.compose.ps().length === 0) leave();
   const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "" };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
@@ -795,12 +809,20 @@ async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
 
 let pluginsChecked = false;
 
+/** True when every one of these images is on this machine (one `docker image inspect`). */
+function imagesPresent(images: string[]): boolean {
+  const wanted = [...new Set(images)];
+  return wanted.length === 0 || spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", ...wanted], { stdio: "ignore" }).status === 0;
+}
+
 // One pass of evaluate -> plan -> build -> compose up. `quiet` is the watch
 // form: it prints only what changed.
 async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => void): Promise<Loaded | undefined> {
   const started = performance.now();
   // Once per process: the apply server has looked already.
-  const plugins = pluginsChecked ? [] : await ensureDockerPlugins();
+  // A copy of a machine where this slice was up (a fork: RLOCAL_COPY_OF names its source) has that machine's plugins.
+  const copyOf = process.env.RLOCAL_COPY_OF || undefined;
+  const plugins = pluginsChecked || copyOf ? [] : await ensureDockerPlugins();
   pluginsChecked = true;
   mark("up:docker-plugins", { installed: plugins.length });
   if (plugins.length && !quiet) out(c.dim(`Installed Docker plugins this machine was missing: ${plugins.join(", ")}`));
@@ -861,8 +883,10 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   };
 
   // Services that run what their environment already built: prove each image can be had here, or say why not (src/images.ts).
-  if (!(await reportDeployed(loaded, line, section))) return undefined;
-  mark("up:deployed-images-checked");
+  // In a copy they are on the disk already: one look says so, and only if one is missing are they proven the long way.
+  const deployedHere = Boolean(copyOf) && imagesPresent(plan.services.filter(service => !service.build).map(service => service.image));
+  if (!deployedHere && !(await reportDeployed(loaded, line, section))) return undefined;
+  mark("up:deployed-images-checked", { copy: deployedHere });
 
   // Build every code service in parallel.
   const toBuild = plan.services.filter(service => service.build);
@@ -932,9 +956,18 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   // rendered definition is the one last applied, with every replica running and not failing its healthcheck, is not handed
   // to Compose at all. A person's `rlocal up` hands Compose everything, as before.
   const settled = settledKeys(flags.reapply ? changes : [], existing, rendered.compose.services, key => plan.services.find(service => service.key === key)?.replicas ?? 1);
+  // In a copy, the data is a copy of data this very pre-deploy command already ran on, from this very image: it is not
+  // run again. Anything else (the tree changed, so the image did; another command; no record of an apply) and it runs.
+  const held = new Set(copyOf ? rendered.oneShot.filter(key => predeployHolds(state.state.applied, rendered.compose.services, key)) : []);
+  for (const key of held) {
+    const service = plan.services.find(candidate => candidate.key === owner(key));
+    stages.emit({ stage: "pre-deploy-end", service: service?.name ?? owner(key), key, exitCode: 0, skipped: true, reason: `already run on the data this machine's is a copy of (${copyOf})` });
+    line(sym.ok, service?.name ?? owner(key), c.dim(`pre-deploy: ${service?.preDeploy.join(" && ")}`), c.dim("not run again: the data is a copy it already ran on, same image"));
+  }
+  mark("up:copy-start", { copy: Boolean(copyOf), preDeployHeld: held.size });
   const waves = [
     rendered.longRunning.filter(isData),
-    rendered.oneShot.filter(key => changed.has(key) || changed.has(owner(key)) || !running.has(owner(key))),
+    rendered.oneShot.filter(key => (changed.has(key) || changed.has(owner(key)) || !running.has(owner(key))) && !held.has(key)),
     rendered.longRunning.filter(key => !isData(key)),
   ];
   const events = new ContainerEvents(plan.slug);
@@ -1031,6 +1064,9 @@ interface WatchResult {
   ok: boolean;
 }
 
+/** How long a NEW container with no healthcheck must have stayed up before it is called ready. A service with a healthcheck never waits this. */
+const UNPROBED_SETTLE_MS = 1000;
+
 // Follows `docker compose up` and prints each service once, when it reaches
 // its final state: a one-shot exits 0, a service is running and, if it has a
 // healthcheck, healthy. It looks when Docker says something happened (a
@@ -1069,6 +1105,11 @@ async function follow(
   // Our own asking of a new container's healthcheck: id -> where it stands.
   const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number }>();
   const crashes = new Map<string, number>();
+  const lastStart = new Map<string, number>();
+  const firstSeen = (id: string, now: number): number => {
+    if (!lastStart.has(id)) lastStart.set(id, now);
+    return lastStart.get(id)!;
+  };
   let lastInspect = 0;
 
   const label = (key: string): string[] => {
@@ -1104,6 +1145,8 @@ async function follow(
     for (const event of events.drain()) {
       // A new container of this wave exiting non-zero is a crash, known the moment it happens.
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
+      // When a container (last) started, by this machine's clock: what "has stayed up since" is counted from.
+      if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
     const rows = compose.ps();
     // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.
@@ -1173,9 +1216,18 @@ async function follow(
         }
         const ready = mine.filter(row => row.state === "running" && (row.health === "" || healthy(row)));
         if (ready.length < wanted || mine.some(row => row.health === "starting" && !healthy(row))) continue;
-        // A container with no healthcheck has only "running" to say for itself: it counts once Compose is done with it.
-        // If it exits right after, that is a crash like any other, and is reported as one when it happens.
-        if (!upResult && mine.some(row => row.health === "")) continue;
+        // A container with no healthcheck has only "running" to say for itself. One this wave left as it was has been
+        // saying it all along; a new one has to have stayed up for a moment since it (last) started, or a service that
+        // exits at once would be called ready between two restarts.
+        if (mine.some(row => row.health === "")) {
+          if (!upResult) continue;
+          const fresh = mine.filter(row => row.health === "" && !before.has(row.id));
+          const since = Math.max(0, ...fresh.map(row => lastStart.get(row.id) ?? firstSeen(row.id, now)));
+          if (fresh.length && now - since < UNPROBED_SETTLE_MS) {
+            soonest = Math.min(soonest, UNPROBED_SETTLE_MS - (now - since));
+            continue;
+          }
+        }
       }
       done.add(key);
       const [name, detail] = label(key);
