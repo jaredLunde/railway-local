@@ -1,77 +1,7 @@
 {
  "suite": "bench-boards",
  "what": "Scripted replays of the nine storyboards, no model in the loop (test/bench/boards.ts). One history entry per invocation.",
- "history": [
-  {
-   "id": "r2612052156",
-   "door": "old",
-   "startedAt": "2026-12-05T21:56:27.959Z",
-   "finishedAt": "2026-12-05T21:57:50.317Z",
-   "config": {
-    "only": [
-     "S8",
-     "S4",
-     "S5",
-     "S1",
-     "S3",
-     "S7",
-     "S6",
-     "S2",
-     "S9"
-    ],
-    "runs": 1
-   },
-   "note": "before: the local-edit model as it was before the speed push (1c6528d)",
-   "commitsAtStart": {
-    "railwayLocal": {
-     "head": "b8342bac8d",
-     "branch": "main",
-     "subject": "Directives: raildev run coordination, two functional slots plus an exclusive lock",
-     "dirtyFiles": 4,
-     "dirtyHash": "d36eaec2a3"
-    },
-    "monorepo": {
-     "head": "841d7fde13",
-     "branch": "jared/road-to-glory",
-     "subject": "chore(backboard): raildev benches for sandbox latency",
-     "dirtyFiles": 5,
-     "dirtyHash": "71abdb8179"
-    }
-   },
-   "boards": {
-    "S8": {
-     "runs": [
-      {
-       "board": "S8",
-       "ok": false,
-       "crashed": "the child exited 1 without a result",
-       "steps": [],
-       "measures": {},
-       "poles": {},
-       "totalMs": 0,
-       "commits": {
-        "railwayLocal": {
-         "head": "a9ab2172c7",
-         "branch": "main",
-         "subject": "MCP: the workspace tools beside the old ones (read, search, list, edit, write, run with ed",
-         "dirtyFiles": 2,
-         "dirtyHash": "105ca6a67f"
-        },
-        "monorepo": {
-         "head": "841d7fde13",
-         "branch": "jared/road-to-glory",
-         "subject": "chore(backboard): raildev benches for sandbox latency",
-         "dirtyFiles": 5,
-         "dirtyHash": "71abdb8179"
-        }
-       },
-       "startedAt": "2026-12-05T21:57:50.316Z"
-      }
-     ]
-    }
-   }
-  }
- ],
+ "history": [],
  "updatedAt": "2026-12-05T21:57:50.317Z",
  "specs": {
   "S1": {
@@ -331,5 +261,6 @@
     }
    ]
   }
- }
+ },
+ "note": "No round is recorded yet: the runs started on 12-05 were stopped before they produced a clean board."
 }

@@ -453,7 +453,7 @@ const page = `<title>Speed scoreboard</title>
   </div>
 
   <h2>Before: the first model, from reports that already exist</h2>
-  <p class="sub">No old-model round of the nine replays was run for this column: the exclusive raildev lock is the build's bottleneck and the local-edit model is being replaced. What exists is below. Of the nine replays only S4 has been run live (its plan and verification), plus one S8 smoke run on 12-05 that was not kept in the history: no file → running locally and checked took 30.3 s.</p>
+  <p class="sub">No old-model round of the nine replays was run for this column: the exclusive raildev lock is the build's bottleneck and the local-edit model is being replaced. What exists is below. The replay history is empty: the runs started on 12-05 were stopped before they produced a clean board. Two smoke runs were made that day and are not in the history: S4, live plan 9.2 to 10.5 s and live verification 13.9 to 14.6 s (against a ship copy that already holds the merge; apply 39.3 s and the two deployments 109.5 s are last night's); S8, no file → running locally and checked 30.3 s, with the "then edit → live" beat not happening (fixed since in bc293a4, not re-measured).</p>
   ${beforeTable()}
 
   <h2>The nine jobs</h2>
