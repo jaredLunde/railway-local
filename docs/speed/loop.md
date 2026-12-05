@@ -658,3 +658,41 @@ run:** that Docker leaves a `restart: no` container stopped after a daemon resta
 (restarting Docker on this machine would stop every agent's containers; a boot needs a fork); the guard preceding
 the first container start in a booted fork's event log. An apply's own readiness wait (`follow`) still counts crashes
 itself; on this path a service that exits on start is restarted by the supervisor only after the apply has ended.
+
+### Named runs, `once`, build cancellation, generation headers on public routes (2026-12-05)
+
+- **Runs** (`/run`): every command is started detached, with no stdin, its output and exit status in
+  `.railway/local/workspace/runs/<name>/` (`out`, `status`, `pid`, `ranOn`). `timeoutSec` is the call's limit, not the
+  command's: a command still running then is reported `{ running: true, name, output so far }`; `/run { name }` with
+  no command reads it later (and with `timeoutSec` waits for it). A replaced daemon reads the same files. `once: key`
+  is the same thing under the key: finished → its result with `recorded: true`; still running → running; a claim
+  with no result and no live process → `unknown: true`; only `rerun: true` starts it again. A restore onto fresh
+  data clears the claims (`/ready { freshData: true }`).
+- **Cancellation:** the build is handed a signal that is aborted when a newer generation arrives. An image build is
+  stopped (`docker buildx` gets SIGTERM) and the apply ends "abandoned for a newer generation before anything was
+  replaced" (exit 77, recorded as neither applied nor failed); once the builds are over, nothing is stopped: a
+  pre-deploy command and a container replace run to their end. Test: "W2 (b), with cancellation…".
+- **Public routes** say `X-Rlocal-Generation` and, while a newer generation is pending, `X-Rlocal-Pending`, read by
+  the router from two files the daemon keeps (`.railway/local/router/gen/applied`, `…/pending`); they never ask the
+  daemon, so a person's preview does not depend on it. Checked in a throwaway Caddy (present, pending, gone again);
+  not seen on a raildev public domain.
+- **Counted:** `/state` carries `holds: { passed, held, refused, stale }`; `stale` is a request the hold passed while
+  its generation was not applied, zero by construction. The count from the router's own log, and of commands that
+  bypass the router, is not built.
+- Live on local Docker (one run): three edits 1.2 s apart, then one `/run` in the api container: the third edit's
+  body, 11.0 s after the first; `holds.stale` 0; `refs/rlocal/wip/main` present; every workload container on Docker
+  policy `no` with its own policy in the label.
+
+### Step 5: what is left
+
+Built: watcher and generation, barrier, `edit`, read/list/search, runs with names and `once`, coalesced and
+cancellable builds, `applied`, snapshots, the lock, seal/unseal, the ready procedure, restart supervision, the
+router's hold and the public headers, the relay, the durable entry point. Not built or not run:
+- the teardown prepare file (`/etc/sandbox/pre-teardown`), which is installed at create by the client side;
+- step 8 of ready waiting for variables in `src/cli.ts` (the hook exists in the core and is tested);
+- W7 (a fork's data against the code at the seal) and the live half of W12 (Docker restart, a booted checkpoint):
+  both need a real fork or a Docker restart;
+- the local follower is still the default on the local target: the daemon's watcher replaces it only with
+  `RLOCAL_WORKSPACE=1` (the switch of the default belongs to the step that moves S8 over, with its harness run);
+- nothing but `/read`, `/edit`, `/wait` and the hold has run inside a sandbox; seal, ready, snapshots and
+  supervision have not (and snapshots cannot until the workspace there is a git repository).

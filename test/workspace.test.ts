@@ -472,6 +472,8 @@ test("W22: the router asks the daemon before a local route's service, in a route
   for (const route of plan.router.routes) {
     const site = external.slice(external.indexOf(`http://${route.host}:${route.listen} {`));
     assert.ok(!site.slice(0, site.indexOf("\n}\n")).includes("forward_auth"), `${route.host}: the public site is not held`);
+    // It says the generation from two files beside the Caddyfile, never by asking the daemon.
+    assert.ok(site.slice(0, site.indexOf("\n}\n")).includes("header X-Rlocal-Generation {file./etc/caddy/gen/applied}") && site.slice(0, site.indexOf("\n}\n")).includes("header @rlocalPending X-Rlocal-Pending {file./etc/caddy/gen/pending}"), `${route.host}: generation headers on the public site`);
     // ...and the same service has a held site on the router's loopback port, for the machine's own shell.
     const local = external.slice(external.indexOf(`http://${route.upstream}.localhost:${plan.router.port} {`));
     assert.ok(external.includes(`http://${route.upstream}.localhost:${plan.router.port} {`) && local.slice(0, local.indexOf("\n}\n")).includes(`uri /hold?service=${route.upstream}`), `${route.upstream}: held at its local name`);
@@ -955,6 +957,52 @@ test("once: a command already started is never started again: its result if it f
     // Only an explicit rerun starts it again.
     const rerun = (await daemon.handle("/run", { command: "echo y >> counter.txt; cat counter.txt", once: "migrate-10", rerun: true })).reply as { output: string; recorded?: boolean };
     assert.deepEqual([rerun.output, rerun.recorded], ["x\ny\n", undefined]);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W2 (b), with cancellation: a build of an older generation is stopped where it safely can be; the last build is of the last change and nothing is recorded as failed", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const built: string[] = [];
+  const published: Array<[number, number | undefined]> = [];
+  const daemon = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    publish: (applied, pending) => published.push([applied, pending]),
+    build: ({ signal }) =>
+      new Promise(resolve => {
+        const of = readFileSync(join(root, "src", "f0.ts"), "utf8");
+        // The "image build": it can be stopped. It answers superseded and replaces nothing.
+        const timer = setTimeout(() => {
+          built.push(of);
+          resolve({ ok: true });
+        }, 300);
+        signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve({ ok: false, superseded: true });
+        });
+      }),
+  }).start();
+  try {
+    await daemon.barrier();
+    const before = built.length;
+    for (let change = 1; change <= 10; change += 1) {
+      writeFileSync(join(root, "src", "f0.ts"), `export const change = ${change};\n`);
+      await sleep(60);
+    }
+    const passed = await daemon.barrier();
+    assert.equal(passed.buildFailed, undefined, "a superseded build is not a failed one");
+    assert.equal(passed.applied, daemon.workspace.generation);
+    assert.equal(built.at(-1), "export const change = 10;\n");
+    assert.ok(daemon.superseded >= 1, `${daemon.superseded} builds were stopped for a newer generation`);
+    assert.ok(built.length - before < 10, `${built.length - before} builds ran to the end for ten changes`);
+    // The router is told which generation is live and which is pending, and that nothing is pending at the end.
+    assert.deepEqual(published.at(-1), [daemon.applied, undefined]);
+    assert.ok(published.some(([applied, pending]) => pending !== undefined && pending > applied));
+    assert.deepEqual((daemon.state().holds as { stale: number }).stale, 0);
   } finally {
     daemon.close();
   }

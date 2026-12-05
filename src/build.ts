@@ -108,7 +108,7 @@ function knownFrontend(state: StateDir): { version?: string; digest?: string } |
 }
 
 /** `options.pinFrontend`: this build re-applies an edit, and may use the frontend digest an earlier build resolved. */
-export async function buildService(service: LocalService, state: StateDir, railpack: string | undefined, options: { pinFrontend?: boolean } = {}): Promise<BuildResult> {
+export async function buildService(service: LocalService, state: StateDir, railpack: string | undefined, options: { pinFrontend?: boolean; abort?: AbortSignal } = {}): Promise<BuildResult> {
   const build = service.build!;
   const started = performance.now();
   const logFile = state.path("build", `${service.key}.log`);
@@ -149,7 +149,7 @@ export async function buildService(service: LocalService, state: StateDir, railp
     const args = ["buildx", "build", "--load", "--provenance=false", "--progress", "plain", "-t", build.tag, "-f", join(build.context, build.dockerfile ?? "Dockerfile")];
     for (const name of Object.keys(env)) args.push("--build-arg", name);
     args.push(build.context);
-    const code = await run("docker", args, { ...process.env, ...env }, log);
+    const code = await run("docker", args, { ...process.env, ...env }, log, undefined, undefined, options.abort);
     return finish(code === 0, { provider: "dockerfile" });
   }
 
@@ -193,7 +193,7 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const seen: string[] = [];
   let resolved: string | undefined;
   const scan = (text: string) => (resolved ??= frontendDigest(text));
-  let code = await run("docker", args, { ...process.env, ...env }, log, seen, scan);
+  let code = await run("docker", args, { ...process.env, ...env }, log, seen, scan, options.abort);
   // A digest this machine no longer has (its cache was pruned) and cannot fetch says nothing about the code: ask by tag.
   if (code !== 0 && frontend !== RAILPACK_FRONTEND && /railpack-frontend/.test(seen.join("").slice(-4000))) {
     log.write("\nThe frontend could not be had by its digest. Building once more, asking for it by tag.\n\n");
@@ -433,12 +433,17 @@ export function pruneImages(repository: string, keep: string): void {
   }
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, seen?: string[], scan?: (text: string) => void): Promise<number> {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, seen?: string[], scan?: (text: string) => void, abort?: AbortSignal): Promise<number> {
   return new Promise(resolve => {
+    if (abort?.aborted) return resolve(130);
     // Variable values stay out of the build log.
     const shown = args.map((arg, index) => (args[index - 1] === "--env" ? `${arg.split("=")[0]}=…` : /\s/.test(arg) ? JSON.stringify(arg) : arg));
     log.write(`$ ${command} ${shown.join(" ")}\n`);
     const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    // A build for a generation that is no longer the latest is stopped: an image build changes nothing that runs.
+    const stop = () => child.kill("SIGTERM");
+    abort?.addEventListener("abort", stop, { once: true });
+    child.on("close", () => abort?.removeEventListener("abort", stop));
     child.stdout.on("data", chunk => log.write(chunk));
     child.stderr.on("data", chunk => {
       log.write(chunk);

@@ -291,6 +291,9 @@ function healthcheck(service: LocalService): Record<string, unknown> {
 
 // One Caddy site per public domain. `dynamic a` re-resolves the service name,
 // so a route follows restarts and spreads requests across replicas.
+/** In the state directory: where the daemon keeps the live generation (`applied`) and the pending one (`pending`, absent when none) for the router. */
+export const GENERATION_DIR = "router/gen";
+
 /** The name a service with a public address answers to on the router's loopback port, for the machine's own shell (held on the workspace path). */
 export const localHoldHost = (key: string): string => `${key}.localhost`;
 
@@ -325,7 +328,25 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     // docs/speed/loop.md, section 10, gate 2.)
     // A service with a public address is reached from outside at that address, never held; from the machine's own shell
     // it is reached at `http://<service>.localhost:<router port>`, which is held.
-    if (hold && route.external) lines.push(...heldSite(`http://${localHoldHost(route.upstream)}:${plan.router.port}`, route.upstream, proxy, hold));
+    const framedOrPlain = (framedOrigins: string[] | undefined) => (framedOrigins ? caddyFramedProxy(proxy, framedOrigins) : ["\treverse_proxy {", ...proxy, "\t}"]);
+    if (hold && route.external) {
+      // The public site is never held and never asks the daemon (a person's preview must not depend on it): it says
+      // which generation is live, and which is on its way, from two small files the daemon keeps beside this one.
+      lines.push(
+        `http://${route.host}:${route.listen} {`,
+        "\t@rlocalPending file {",
+        `\t\troot /etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}`,
+        "\t\ttry_files pending",
+        "\t}",
+        `\theader X-Rlocal-Generation {file./etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}/applied}`,
+        `\theader @rlocalPending X-Rlocal-Pending {file./etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}/pending}`,
+        ...framedOrPlain(framed),
+        "}",
+        "",
+      );
+      lines.push(...heldSite(`http://${localHoldHost(route.upstream)}:${plan.router.port}`, route.upstream, proxy, hold));
+      continue;
+    }
     if (hold && !route.external) {
       lines.push(...heldSite(`http://${route.host}:${route.listen}`, route.upstream, proxy, hold));
       continue;

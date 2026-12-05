@@ -11,7 +11,7 @@ import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./b
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { HOLD_PORT_FILE, containerName, predeployHolds, render, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, containerName, predeployHolds, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -138,6 +138,8 @@ interface Flags extends Options {
   /** up --serve: started as the command of a durable session in a sandbox, possibly before the project is up: wait for it instead of leaving. */
   durable?: boolean;
   events?: string;
+  /** up, as run by the daemon: aborted when a newer generation arrives; a build stops, anything after the builds does not. */
+  abort?: AbortSignal;
   /** check: run only these groups' probes. */
   groups?: Array<CheckResult["group"]>;
   positional: string[];
@@ -638,7 +640,7 @@ async function serve(flags: Flags): Promise<void> {
 
   let queue: Promise<void> = Promise.resolve();
   let busy = 0;
-  const applyOnce = async (env: Record<string, string>, write: (text: string) => void): Promise<number> => {
+  const applyOnce = async (env: Record<string, string>, write: (text: string) => void, signal?: AbortSignal): Promise<number> => {
     const saved = Object.fromEntries(PER_APPLY_ENV.map(name => [name, process.env[name]]));
     for (const name of PER_APPLY_ENV) {
       if (env[name] !== undefined) process.env[name] = env[name];
@@ -653,7 +655,7 @@ async function serve(flags: Flags): Promise<void> {
     const release = await watching.applyLock(flags.cwd, flags.file);
     try {
       process.exitCode = 0;
-      await upOnce({ ...flags, serve: false, reapply: true }, true);
+      await upOnce({ ...flags, serve: false, reapply: true, ...(signal ? { abort: signal } : {}) }, true);
       status = Number(process.exitCode ?? 0);
     } catch (error) {
       write(`error ${error instanceof Error ? error.message : String(error)}\n`);
@@ -679,11 +681,22 @@ async function serve(flags: Flags): Promise<void> {
     stateDir: join(stateDir, "workspace"),
     autoBuild: process.env.RLOCAL_WORKSPACE === "1",
     ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
-    build: () => {
+    publish: (applied, pending) => {
+      // For the router's public sites: two small files beside its own, read on every response.
+      try {
+        const dir = join(stateDir, GENERATION_DIR);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "applied"), String(applied));
+        if (pending) writeFileSync(join(dir, "pending"), String(pending));
+        else rmSync(join(dir, "pending"), { force: true });
+      } catch {}
+    },
+    build: ({ signal }) => {
       busy += 1;
       let said = "";
       const done = queue.then(async () => {
-        const status = await applyOnce({}, text => (said += text)).finally(() => (busy -= 1));
+        const status = await applyOnce({}, text => (said += text), signal).finally(() => (busy -= 1));
+        if (status === SUPERSEDED_EXIT) return { ok: false, superseded: true };
         const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
         const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
         return status === 0 ? { ok: true } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n") };
@@ -869,9 +882,14 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
       process.exitCode = watching.NOT_RUNNING_EXIT;
       return error;
     }
+    if (error instanceof Superseded) {
+      out(`  ${c.dim("abandoned for a newer generation before anything was replaced")}`);
+      process.exitCode = SUPERSEDED_EXIT;
+      return error;
+    }
     throw error;
   });
-  if (loaded instanceof watching.NotRunning) return undefined;
+  if (loaded instanceof watching.NotRunning || loaded instanceof Superseded) return undefined;
   if (!announced) {
     stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
     mark("up:applied", { ok: Boolean(loaded) });
@@ -952,6 +970,10 @@ async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
 }
 
 let pluginsChecked = false;
+
+/** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
+const SUPERSEDED_EXIT = 77;
+class Superseded extends Error {}
 
 /** True when every one of these images is on this machine (one `docker image inspect`). */
 function imagesPresent(images: string[]): boolean {
@@ -1049,13 +1071,15 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
           return kept;
         }
         stages.emit({ stage: "building", service: service.name, kind: service.kind, builder: service.build!.builder });
-        const result = await buildService(service, state, railpack, { pinFrontend: Boolean(flags.reapply) });
+        const result = await buildService(service, state, railpack, { pinFrontend: Boolean(flags.reapply), ...(flags.abort ? { abort: flags.abort } : {}) });
         stages.emit({ stage: result.ok ? "built" : "build-failed", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(result.ms), cached: Boolean(result.cached), ...(result.ok ? { image: result.image } : { lastLines: tail(result.log, 25).split("\n") }) });
         const label = [service.build!.builder, result.provider && result.provider !== service.build!.builder ? c.dim(result.provider) : undefined].filter(Boolean).join(c.dim(" · "));
         line(result.ok ? sym.ok : sym.fail, service.name, label, c.dim(result.cached ? `no change, ${duration(result.ms)}` : `built in ${duration(result.ms)}`));
         return result;
       }),
     );
+    // The last point at which stopping is safe: the builds are over (or were stopped) and nothing has been replaced.
+    if (flags.abort?.aborted) throw new Superseded("superseded");
     const failed = results.filter(result => !result.ok);
     if (failed.length) {
       for (const result of failed) {

@@ -23,6 +23,8 @@ export interface Where {
 
 export interface BuildOutcome {
   ok: boolean;
+  /** The build was abandoned at a safe point because a newer generation arrived: neither applied nor failed. */
+  superseded?: boolean;
   /** On failure: which service, and the end of what was printed. */
   service?: string;
   lines?: string[];
@@ -45,8 +47,14 @@ export interface CoreOptions {
   root: string;
   /** Where the generation, the flush sentinels and the kept replies live: outside the repository's content. */
   stateDir: string;
-  /** Builds and applies the workspace as it is now. Called one at a time. */
-  build: () => Promise<BuildOutcome>;
+  /**
+   * Builds and applies the workspace as it is now. Called one at a time. `signal` is aborted when a newer generation
+   * arrives: a build that can still stop safely (an image build; nothing replaced yet) stops and answers `superseded`;
+   * one that cannot (a pre-deploy command, a container mid-start) finishes.
+   */
+  build: (context: { signal: AbortSignal }) => Promise<BuildOutcome>;
+  /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
+  publish?: (applied: number, pending: number | undefined) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
   runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
   /** Proves the wiring (`rlocal check`). */
@@ -112,6 +120,11 @@ export class WorkspaceCore {
   private waiters: Array<() => void> = [];
   /** Builds started, for tests of coalescing. */
   builds = 0;
+  /** Builds abandoned for a newer generation. */
+  superseded = 0;
+  private abort: AbortController | undefined;
+  /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
+  readonly holds = { passed: 0, held: 0, refused: 0, stale: 0 };
   /** How long an edit or a run waits out a seal (tests shorten it). */
   sealedWaitMs = SEALED_WAIT_MS;
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
@@ -166,6 +179,9 @@ export class WorkspaceCore {
 
   private onGeneration(generation: number, changed: string[] = []): void {
     this.wanted = Math.max(this.wanted, generation);
+    // A build of an older generation is asked to stop where it safely can.
+    if (this.building && generation > this.buildingGeneration) this.abort?.abort();
+    this.options.publish?.(this.applied, generation > this.applied ? generation : undefined);
     for (const path of changed) this.pendingPaths.add(path);
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") for (const path of changed) this.sinceSeal.add(path);
     // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
@@ -187,12 +203,15 @@ export class WorkspaceCore {
     const generation = this.workspace.generation;
     this.buildingGeneration = generation;
     this.builds += 1;
+    this.abort = new AbortController();
     this.building = this.options
-      .build()
+      .build({ signal: this.abort.signal })
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
-        this.settle(generation, outcome);
+        this.abort = undefined;
+        if (outcome.superseded) this.superseded += 1;
+        else this.settle(generation, outcome);
         // Changes that arrived meanwhile are one more build, of the latest: never one per change.
         this.pump();
       });
@@ -212,6 +231,7 @@ export class WorkspaceCore {
       writeFileSync(temp, `${JSON.stringify({ applied: this.applied, ...(this.failure ? { failure: this.failure } : {}) })}\n`);
       renameSync(temp, this.stateFile);
     } catch {}
+    this.options.publish?.(this.applied, this.workspace.generation > this.applied ? this.workspace.generation : undefined);
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
@@ -285,7 +305,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -323,7 +343,7 @@ export class WorkspaceCore {
   /** Lifts a seal: the services are started again, and what changed while sealed is listed. */
   async unseal(): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome }> {
     if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
-    const started = await (this.options.startServices ?? this.options.build)().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
     const changed = [...this.sinceSeal].sort();
     this.sinceSeal.clear();
     this.lock = "open";
@@ -405,7 +425,7 @@ export class WorkspaceCore {
     at(8, "receive the environment's variables from a client");
     if (this.options.haveVariables && !this.options.haveVariables()) return this.state();
     at(9, "start services");
-    const started = await (this.options.startServices ?? this.options.build)().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
     const { preparing: _done, ...settled } = this.manifest();
     this.writeManifest(settled);
     this.step = undefined;
@@ -469,14 +489,21 @@ export class WorkspaceCore {
     const touched = generation > this.applied && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
     const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(this.applied), ...(this.workspace.generation > this.applied ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
     const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Generation": String(this.applied), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
-    if (!touched) return pass();
+    if (!touched) {
+      this.holds.passed += 1;
+      return pass();
+    }
+    this.holds.held += 1;
     const failed = () => (this.failure && this.failure.generation >= generation && !this.building ? refuse(`rlocal: generation ${this.failure.generation} failed to build: ${this.failure.lines.slice(-3).join(" | ") || "see railway_status"}; this is not your service answering`) : undefined);
+    if (options.wait === false) this.holds.refused += 1;
     if (options.wait === false) return failed() ?? refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}); this is not your service answering`);
     if (this.options.autoBuild !== false) {
       this.wanted = Math.max(this.wanted, generation);
       this.pump();
     }
     const passed = await this.barrier(generation, options.boundMs ?? HOLD_BOUND_MS);
+    if (!passed.buildFailed && !passed.timedOut && this.applied < generation) this.holds.stale += 1;
+    if (passed.buildFailed || passed.timedOut) this.holds.refused += 1;
     if (passed.buildFailed) return failed() ?? refuse(`rlocal: generation ${passed.buildFailed.generation} failed to build; this is not your service answering`);
     if (passed.timedOut) return refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round((options.boundMs ?? HOLD_BOUND_MS) / 1000)} s; this is not your service answering`);
     return pass();
