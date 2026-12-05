@@ -37,6 +37,13 @@ quoted or closely paraphrased from the owner.
    (2026-12-05; I misread this twice the same day: first by weighting one-edit demos, then by
    discarding realistic repetition as "synthetic". Neither.)
 
+6a. **Bulletproof. Fast, elegant, correct software.** In that order of proof: correct first
+   (every invariant has a test that fails when it is broken; failure paths are exercised, not
+   assumed: crashes, restarts, timeouts, partial failures, concurrent callers, lost connections),
+   then elegant (one model, one owner per fact, the smallest design that does the job; when a
+   model is wrong it is removed, not wrapped or kept alongside; no stand-ins, flags or fallbacks
+   left to rot), then fast (measured, at the floor). Nothing ships on "should work". (2026-12-05)
+
 ## Architecture
 
 7. **The architecture is clear, sacred and authoritative, in one place:** `docs/ARCHITECTURE.md`.
