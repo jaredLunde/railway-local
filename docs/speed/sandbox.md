@@ -144,6 +144,18 @@ carry no restart policy at all and the in-sandbox daemon restarts them (`docs/de
 is nothing to hold. Measured here for that design: a container whose policy was set to `no` before the fork was NOT
 started by Docker when the fork booted (`boot:state running=0`, five boots: three forks, two template starts).
 
+n = 4 (small, 1 vCPU / 2 GB each), one run after: **69.8 s, 4 of 4 ready** (before: 206.5 s median, 179–210 s).
+Hold 2.8 s; all four creates answered 7.3–8.5 s after the request (they no longer queue one behind the other); all
+four RUNNING by 13.4 s; all four staged by 21.5 s (one exec each, side by side, each reporting
+`guard=off running=0`); `rlocal up` inside the 1 vCPU forks 41–45 s (loop owner). Keep one, destroy the other three:
+1.0 s, one concurrent operation.
+
+n = 12: not run. The stacker had 16.3 GB available with seven VMs of other runs on it; twelve small forks need about
+28 GB plus room for the others. The one-of-twelve failure in the baseline (web and api never healthy in a fork whose
+db took 65–217 s to start and whose pre-deploy took 215 s on a stacker out of memory) is therefore not re-tested;
+what changed for it is that a fork no longer runs its containers twice (at boot, then replaced), no longer re-runs
+the pre-deploy, and waits on nothing that queues behind another fork.
+
 Across forks: every request is still sent at once; nothing in the fork job blocks any more (no `spawnSync` is left
 on the raildev path). The platform takes one checkpoint per fork, one at a time (answered after 9 s … 41 s for
 n=12): that queue is Backboard's (section 6).
