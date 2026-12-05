@@ -194,13 +194,13 @@ research and the code, objections, and whether each was resolved. Building start
 shows no open objection.)
 
 **2026-12-05, independent review. Verdict: build after the listed changes; do not build as
-written. Open objections: 23 (4 blockers, 13 major, 6 minor). None resolved yet.** Full text,
+written. Open objections: 23 (5 blockers, 12 major, 6 minor). None resolved yet.** Full text,
 evidence and the required change for each: `docs/design/workspace-review.md`.
 
 Checked: the public sources the research cites; the sandbox product's page, schema, controllers,
 exec and file channels in the monorepo, and the public SDK; each of the nine jobs walked; each
 invariant against a concrete failure; owners and duplicates; where a session can live. Nothing was
-run live, so no latency in the review is measured.
+run live by the reviewer; B5 quotes this document's own raildev measurements.
 
 The root decision stands: the sandbox holds the code, the agent works there through tools, a fork
 carries code and data, work leaves by git, and the agent's loop stays outside.
@@ -214,9 +214,15 @@ Blockers:
   transport is unstated.
 - B4. Seed and work-in-progress commits drop the secret filter the old upload had; an untracked
   `.env` becomes a git object that is exported and can be pushed.
+- B5 (was M1, raised on the measurements above). No existing path reaches interactive speed on
+  raildev: reuse is refused by the image, a new socket is ~1.08 s, a file operation 0.3 to 1 s.
+  One held-open exec stream to an in-sandbox helper is the only path left in scope. If its
+  message round trip is tens of milliseconds, it becomes the single channel; if it is ~310 ms,
+  every tool must do its whole job in one round trip and the target is restated per turn. Running
+  the agent in the sandbox is the owner's decision, not a fallback. raildev proves round-trip
+  counts, not production's absolute figure. A session never belongs in Backboard.
 
-Major: M1 the session belongs to the client over tcp-proxy's reusable socket (already in the SDK),
-not to Backboard, and must be measured first; M2 no mechanism for "never older than the last
+Major: M2 no mechanism for "never older than the last
 edit"; M3 a fork is disk plus data taken at different instants, restarted, with no ready state;
 M4 two callers and destroy racing an edit; M5 sandbox names and labels do not exist in Backboard's
 API; M6 hidden refs, and S4's "verified is what merges" is false for squash or a moved base; M7 no

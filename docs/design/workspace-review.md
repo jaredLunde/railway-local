@@ -13,7 +13,9 @@ sandbox holds the code; the agent works there through tools; a fork carries code
 leaves by git) is right and matches both the research and the sandbox product. Four objections are
 blockers: as written, the design cannot keep its own "nothing is stranded" invariant, leaves its
 largest risk to wording, does not say where exported work goes, and loses the secret filter the old
-upload had. 4 blockers, 13 major, 6 minor: 23 open.
+upload had. A fifth was raised from major the same day, on the design's own measurements: no
+existing path reaches interactive speed on raildev, and one measurement decides whether any can
+(B5, under "Major" where it was first written). 5 blockers, 12 major, 6 minor: 23 open.
 
 Paths starting `packages/` are in `~/Code/monorepo`; `sdk/` is `~/Code/railway-ts-sdk`.
 
@@ -152,41 +154,77 @@ from any exported ref.
 
 ## Major
 
-### M1. The persistent session belongs to the client, not to Backboard
+### B5 (was M1; raised to blocker 2026-12-05 on the design's own measurements). Interactive speed is unproven, and the session has the wrong owner
 
-Evidence. Backboard's exec is one request, one new WebSocket: read the sandbox, sign a token, open
-`wss://ssh…:2226/ws/exec` (DNS, TCP, TLS, upgrade, tcp-proxy's own authorisation and dial), run,
-terminate (`gateways/tcpProxy/ws.ts:107-245`; phases in `controllers/sandboxes/exec.ts:49-55`). A
+Evidence, from code. Backboard's exec is one request, one new WebSocket: read the sandbox, sign a
+token, open `wss://ssh…:2226/ws/exec`, run, terminate (`gateways/tcpProxy/ws.ts:107-245`). A
 session held inside Backboard would be per-pod memory behind a load balancer, lost on every
-deploy, and against the controller's stated rule ("without adding sandbox state to Backboard…
-pass-through", `controllers/sandboxes/CLAUDE.md`). The GraphQL `sandboxExec` path is itself
-described as deprecated in favour of the CLI and SDK (`docs/ARCHITECTURE.md`, section 3.2).
-Meanwhile tcp-proxy already supports many execs on one socket (`exec_reuse.go`,
-`execReuseVersion = 3`; `exec_pipeline.go`), and the SDK already pools those sockets
-(`sdk/src/core/exec-socket-pool.ts`: "an idle one is reused", `reuse: true, pipeline: true`) and
-pools `/ws/files` connections (`sdk/src/sandbox/files.ts:371-386`). rlocal uses none of it: it
-spawns `railway sandbox exec` per call (`src/sandbox.ts:296`, `:316`). A new socket per call is
-also rate limited: tcp-proxy allows a principal a burst of 50 opens refilled at 120 a minute
-(`packages/tcp-proxy/config/defaults.go:145-146`), so an agent doing more than two file
-operations a second on fresh sockets is refused with 429.
+deploy, and against the controller's rule ("without adding sandbox state to Backboard…
+pass-through", `controllers/sandboxes/CLAUDE.md`). So a session, if there is one, is held by the
+client (the MCP server process), straight to tcp-proxy. tcp-proxy supports many execs on one
+socket (`exec_reuse.go`, `exec_pipeline.go`) only when the guest releases streams
+(`exec_reuse.go:53`, `:274`), and the SDK's pool (`sdk/src/core/exec-socket-pool.ts`) relies on
+that. New sockets are rate limited per principal: burst 50, 120 a minute
+(`packages/tcp-proxy/config/defaults.go:145-146`).
 
-Latency floor, from the code: on a reused socket, one exec is one frame out and frames back
-through tcp-proxy's tunnel to the guest, plus the process start in the guest. That is one network
-round trip from the user's machine to the region plus a process spawn: tens of milliseconds is
-plausible. Not measured here. Two things can break it and are outside what may be changed:
-tcp-proxy closes reuse when the guest "predates stream release" (`exec_reuse.go:53`, `:274`), and
-reused sockets have an idle timeout (`WSExecReuseIdleTimeout`). If raildev's guest lacks stream
-release, every call falls back to a new session and the design fails on speed.
+Evidence, measured by the design's authors on raildev (design, "What exists in the platform at
+HEAD"; not re-run by this review). The risk this review named is confirmed: socket reuse is
+refused by raildev's sandbox image, which may not be changed. A new `/ws/exec` socket per command
+is about 1.08 s; `/ws/files` on an open socket is 0.3 to 1 s per small operation, at about 310 ms
+per gateway-to-VM request, so one file operation is two or three such requests; a token costs
+558 ms every five minutes; `/http/exec` failed. There is no batch exec in the platform (the one
+this review read at `exec-core.ts:292` is uncommitted work, as noted). At 1 s per call and 120
+opens a minute, ten verified edits in a row (directive 5b) spend most of their tool time on
+transport and can be refused with 429. **As measured today, the design's "tens of milliseconds per
+file operation" is not met by any existing path, and the design fails its own risk 2 until one
+measurement says otherwise.**
 
-Required change. In "What changes, by layer": Backboard gets nothing for sessions. The MCP server
-process owns one pooled exec connection and one files connection per sandbox, through the SDK
-(configured for raildev's endpoints: `sdk/src/core/config.ts`, `endpoint`,
-`tcpProxyWsEndpoint`). One-shot `rlocal` commands pay a cold connection and say so. First build
-step, before anything else: measure read, edit, search and run on a warm socket on raildev, three
-runs, and write the floor into the design. State the pass mark (the design's "tens of
-milliseconds") and that failing it stops the build. Decide what happens to the uncommitted
-`sandboxExecBatch` work in the monorepo (`exec-core.ts:292`): with pipelining on a pooled socket
-it is a second way to do the same thing; keep one.
+The one path left inside the allowed scope: a single exec, held open, running a helper inside the
+sandbox (the in-sandbox rlocal runtime) that takes framed requests on stdin and answers on stdout.
+It opens one stream, once, so it does not need stream release. Its message round trip is the
+number that decides this, and it is being measured.
+
+Required change. Write the decision into the design before building, both branches:
+
+- **If a message on the held-open stream costs tens of milliseconds:** that stream is the only
+  channel for read, write, edit, search, list and run (this also settles m2 and M4: every edit is
+  one atomic step inside the sandbox). The MCP server owns one stream per sandbox. Specify what
+  the measurement must also cover, because each can break it: the stream's life against the
+  300 s token (does an open stream survive expiry, or is it cut); stdin flow control (8 credits of
+  16 KiB, `exec_streams.go:23-27`) and 4 KiB output frames for a 1 MB read; the 10 s ping; the
+  exec's time limit; reconnect after a drop (requests carry ids and are safe to repeat; the helper
+  holds no state that a reconnect loses; a durable session name lets the client reattach instead
+  of starting a second helper); two clients on one sandbox (one helper each, the workspace lock of
+  M4 between them). The Files API is kept for bundles only.
+- **If a message costs the same ~310 ms as any other gateway-to-VM request:** the floor is one
+  such request per tool call, and the design changes shape, not pattern. Every tool does its whole
+  job in one round trip: read takes several paths and ranges; edit takes several edits across
+  files, all or none; search returns matches with context so no read follows; `run` can carry
+  edits to apply first and returns the check result. The skill teaches batching. The target is
+  restated as "one round trip per tool call, n ms each, measured", and the budget is argued
+  against what a turn costs (a model call is seconds; directive 5b measures time per turn and the
+  whole story, not time per file operation). State the per-turn and ten-edit story numbers that
+  result. If those are not acceptable, the remaining option is the agent running in the sandbox,
+  which removes the round trips and B1 together but gives up directive 7b, puts the user's model
+  credentials beside forked production data, and loses the host's thread and approvals. That is
+  the owner's decision under directive 9, taken once and written into the directives; it is not a
+  fallback the design carries.
+- **Is raildev the right place to judge this?** For counting round trips and our own overhead,
+  yes, and directive 3 requires it. For the absolute figure, probably not: the two things that
+  sink it (a guest too old for stream release, and a constant 310 ms per gateway-to-VM request
+  whatever its size) are properties of raildev's image and network, not of the design, and
+  tcp-proxy and the published SDK are built around reuse working. The review cannot check
+  production (directive 11). So the design must state its cost as "round trips per operation ×
+  the platform's request time", prove the first factor on raildev, and report the second as the
+  platform's floor with the evidence (directive 3 allows exactly that). Two questions go to the
+  owner, since both are outside what the agents may decide: whether raildev's sandbox image can be
+  moved to one whose vm-init releases streams (a choice of image, not a change to one), and
+  whether one read-only timing against a throwaway production sandbox is permitted. Do not design
+  around a raildev-only constant (directive 5 says the same of VM boot), and do not claim a speed
+  that only production would show.
+- In "What changes, by layer": Backboard gets nothing for sessions. The uncommitted
+  `sandboxExecBatch` in the monorepo extends a mutation `docs/ARCHITECTURE.md` section 3.2 calls
+  deprecated; with a held-open stream it has no caller. Remove it or say who needs it.
 
 ### M2. "No tool result reflects code older than the caller's last edit" has no mechanism
 
@@ -396,8 +434,8 @@ design is silent on, each with "used", "not needed because…", or "missing": fi
 - **m2. One channel for edits.** With M4, read/write/edit/search/list are all one exec to the
   in-sandbox runtime; the Files API is needed only for binary transfer (bundles). Say so, and
   write files as temporary plus rename so no reader sees half a file.
-- **m3. Delete list.** The "Backboard: sessions" bullet (M1); the checkout pointer (M5); a second
-  batching path (M1); the status-line detector for local edits (B1); the word "labels" (M5).
+- **m3. Delete list.** The "Backboard: sessions" bullet (B5); the checkout pointer (M5); a second
+  batching path (B5); the status-line detector for local edits (B1); the word "labels" (M5).
 - **m4. Keeping one of n exports n-1 forks first.** Run the exports side by side and put the time
   in S2 and S9's numbers; with B2's eager export it should be near zero.
 - **m5. Name the cases the tests cover.** Line endings (`.gitattributes`, a Windows checkout), file
@@ -411,7 +449,7 @@ design is silent on, each with "used", "not needed because…", or "missing": fi
 
 | Job | Where it breaks or drags under the design as written |
 |---|---|
-| S1 iterate | Risk 1 on every turn (B1); edit-then-run race (M2); ten edits, ten builds (M2); cold start pays a history bundle (M8). Per-edit cost should fall from a ~2.5 s sync to one call if M1 measures out. |
+| S1 iterate | Risk 1 on every turn (B1); edit-then-run race (M2); ten edits, ten builds (M2); cold start pays a history bundle (M8). Per-edit cost should fall from a ~2.5 s sync to one call if B5 measures out. |
 | S2 migration n ways | Forks restart everything and are not atomic with data (M3); a dropped connection can double-run a migration (M12); n-1 exports before keep (m4). |
 | S3 build | Same as S1, plus `run`-made changes uncounted (M2) and long installs past the call limit (M12). |
 | S4 ship | Hidden refs (M6); merged commit is not the verified one (M6); push needs a credential path (M7); seed snapshot rides into the merge (M8). |
@@ -450,8 +488,8 @@ Read directly: LangChain, Deep Agents, Docker, Vercel fork.
 
 ## Not verified
 
-- No latency was measured. M1's floor is an estimate from the code path.
-- Whether raildev's guest supports exec stream release (M1) was not checked.
+- No latency was measured by this review. B5 quotes the design's measurements; they were not re-run.
+- The round trip of a message on a held-open exec stream (B5) is not known yet.
 - What hooks T3 Code offers (B1) was not checked.
 - Whether `/ws/files` activity alone defers the idle reaper was not traced; the reaper's comment
   names exec sessions only.
