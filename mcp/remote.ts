@@ -72,6 +72,8 @@ interface TargetFile {
   volumes?: Record<string, string>;
   /** The saved template the sandbox was started from: one made in its place starts from it again. */
   template?: string;
+  /** Workspace mode: the fork that became home when it was kept (design 6.6). A call that names no fork acts there. */
+  home?: string;
 }
 
 const targetFile = (stateDir: string, instance?: string): string => join(stateDir, "mcp", `target-${instance || "default"}.json`);
@@ -347,6 +349,9 @@ export function readForkJob(site: Site): { state: "running" | "succeeded" | "fai
 export function record(site: Site): Saved | undefined {
   return readRecord(site.stateDir, sandboxBackend());
 }
+
+/** True when the recorded sandbox of a checkout has a fork with this label (read without evaluating the project). */
+export const hasFork = (stateDir: string, label: string): boolean => Boolean(readRecord(stateDir, sandboxBackend())?.forks?.some(fork => fork.label === label));
 
 /** The sandbox a call is about: the base, or the fork it names. */
 export function boxOf(site: Site, fork?: string): Box | undefined {

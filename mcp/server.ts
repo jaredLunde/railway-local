@@ -44,7 +44,7 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
-import { NO_CHANNEL, RUN_PROPERTIES, Seen, fileTool, homeLine, localChangeNote, runTool, whereLine } from "./workspace.ts";
+import { NO_CHANNEL, RUN_PROPERTIES, Seen, describeKeep, fileTool, homeLine, localChangeNote, runTool, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -974,7 +974,7 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   // of one that is gone starts on forks of the same volumes, never silently on empty ones.
   const inherited = startedAs && !prior?.volumes && existing?.volumes ? Object.fromEntries(Object.keys(existing.volumes).filter(name => plan.services.some(candidate => candidate.name === name)).map(name => [name, "fork" as const])) : undefined;
   const before = prior?.volumes ?? (inherited && Object.keys(inherited).length ? inherited : undefined);
-  remote.writeTarget(site.stateDir, site.instance, { target: "sandbox", ...(slice ? { slice } : {}), ...(template ? { template } : Object.keys(volumes).length ? { volumes } : before ? { volumes: before } : {}) });
+  remote.writeTarget(site.stateDir, site.instance, { target: "sandbox", ...(slice ? { slice } : {}), ...(template ? { template } : Object.keys(volumes).length ? { volumes } : before ? { volumes: before } : {}), ...(prior?.home && existing?.forks?.some(candidate => candidate.label === prior.home) ? { home: prior.home } : {}) });
   // The token for the platform takes a while to mint the first time; the job mints its own, and this one is ready by the time status needs it.
   void remote.connect().catch(() => {});
   // The data choice is remembered with the target: if the sandbox has gone since (idle, or the platform restarted), the one made in its place starts on the same forks.
@@ -1047,7 +1047,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const answer = sandboxResult(canvas, site, "", input.view === true, fork, Boolean(early));
   // Workspace mode: every status begins with the one instruction about the agent's home, and carries the local-change note.
   if (workspaceMode() && !input.view && answer.content[0] && canvas.sandbox?.id) {
-    const lead = [homeLine({ kind: "sandbox-outside", name: canvas.sandbox.id.slice(0, 8) }), localNote(site.root)].filter(Boolean).join("\n");
+    const lead = [homeLine({ kind: "sandbox-outside", name: `${canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
     answer.content[0].text = `${lead}\n${answer.content[0].text}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
   }
@@ -1187,6 +1187,13 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     // The address of a service that runs there: the slice's own, not every domain the sandbox publishes.
     const running = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs)).services.map(service => service.name);
     const address = running.filter(name => kept.domains[name]).map(name => `https://${kept.domains[name]!.split("@")[0]}`)[0];
+    if (workspaceMode()) {
+      // Design 6.6: the winner has the winning code and data, so home moves to it. On forks made the old way only what is true is said.
+      remote.writeTarget(site.stateDir, site.instance, { ...(remote.readTarget(site.stateDir, site.instance) ?? { target: "sandbox" }), home: keep });
+      const baseAddress = running.filter(name => saved.domains[name]).map(name => `https://${saved.domains[name]!.split("@")[0]}`)[0];
+      const words = describeKeep({ fork: keep, ...(address ? { preview: address } : {}), ...(result ? { ran: result.candidate } : {}) }, { name: saved.id.slice(0, 8), ...(baseAddress ? { preview: baseAddress } : {}), idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120 }, others.map(other => ({ label: other.label })), false);
+      return text(`${words}\nThe platform removes each deleted fork within seconds to a few minutes. The Railway environment the data was forked from was never written to.`, { project: site.evaluated.project.name, target: "sandbox", kept: keep, home: keep, deleted: others.map(other => other.label), ...(address ? { preview: address } : {}), ...(result ? { ran: result.candidate, verdict: result.verdict } : {}) });
+    }
     return text(
       `${where(site)}: kept fork ${keep}${result ? ` (it ran ${result.candidate}: ${result.label})` : ""}${address ? `, still running at ${address}` : ""}. ${others.length} other fork${others.length === 1 ? "" : "s"} deleted with their copies of the data${others.length ? ` (${others.map(other => other.label).join(", ")})` : ""}; the platform removes each within seconds to a few minutes. The base sandbox is untouched and still running; the Railway environment the data was forked from was never written to.`,
       { project: site.evaluated.project.name, target: "sandbox", kept: keep, deleted: others.map(other => other.label), ...(result ? { ran: result.candidate, verdict: result.verdict } : {}) },
@@ -1708,6 +1715,20 @@ function goesToSandbox(args: Record<string, unknown>): boolean {
   }
 }
 
+const HOME_FOLLOWS = new Set(["railway_status", "railway_check", "railway_run", "railway_logs", "railway_env", "railway_show", "railway_save", "railway_up"]);
+/** The fork that is home for this project copy, if a keep made one so and it still exists. */
+function homeFork(args: Record<string, unknown>): string | undefined {
+  try {
+    const options = toOptions({ cwd: args.cwd as string | undefined, instance: args.instance as string | undefined }, DEFAULTS);
+    const stateDir = stateDirOf(options.cwd);
+    const target = remote.readTarget(stateDir, options.instance);
+    if (target?.target !== "sandbox" || !target.home || (args.target !== undefined && args.target !== "sandbox")) return undefined;
+    return remote.hasFork(stateDir, target.home) ? target.home : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What the call in progress may use to say how far it is (MCP progress notifications, when the host asked for them). */
 const calls = new AsyncLocalStorage<{ progress?: (message: string, done?: number, total?: number) => void }>();
 const progress = (message: string, done?: number, total?: number): void => calls.getStore()?.progress?.(message, done, total);
@@ -1721,6 +1742,12 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     const args: Record<string, unknown> = input && typeof input === "object" ? { ...(input as Record<string, unknown>) } : {};
     // `view` and `forks` are how an on-screen view asks for its own data, and a view never waits. An agent that sets them
     // (it has, despite the schema's "leave it out") still means "tell me the status": it gets the text, and the wait.
+    // Workspace mode, after a keep: home is the kept fork, and a call that names no fork acts there. fork="base" is the base.
+    if (workspaceMode() && HOME_FOLLOWS.has(name) && args.destroy !== true && args.keep === undefined && args.template === undefined) {
+      const home = args.fork === undefined ? homeFork(args) : undefined;
+      if (home) args.fork = home;
+      else if (args.fork === "base") delete args.fork;
+    }
     if (name === "railway_status" && args.wait_seconds !== 0) {
       delete args.view;
       delete args.forks;

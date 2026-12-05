@@ -1328,7 +1328,7 @@ test("the local-change note is information only: it names the files changed on t
 });
 
 test("keep-one in the workspace model: home moves to the kept fork, the preview address changes, the base stays and the result says how to remove it", () => {
-  const words = describeKeep({ fork: "try-2", branch: "rlocal/try-2", preview: "https://api-222.up.railway-develop.app", ran: "sweep-02" }, { name: "pinned-posts", preview: "https://api-111.up.railway-develop.app", idleMinutes: 120 }, [{ label: "try-1", branch: "rlocal/try-1", exported: true }, { label: "try-3", branch: "rlocal/try-3", exported: true, changedSinceExport: ["apps/api/x.ts"] }], false);
+  const words = describeKeep({ fork: "try-2", branch: "rlocal/try-2", preview: "https://api-222.up.railway-develop.app", ran: "sweep-02" }, { name: "pinned-posts", preview: "https://api-111.up.railway-develop.app", idleMinutes: 120, remove: 'railway_down sandbox="pinned-posts" destroy=true' }, [{ label: "try-1", branch: "rlocal/try-1", exported: true }, { label: "try-3", branch: "rlocal/try-3", exported: true, changedSinceExport: ["apps/api/x.ts"] }], false);
   assert.match(words, /^Kept try-2 \(it ran sweep-02\)\. Home is now try-2: its code and its data\./);
   assert.match(words, /The preview is now https:\/\/api-222\S+ The address you had open, https:\/\/api-111\S+, is the base and still shows the base\./);
   assert.match(words, /Their work is in your repository as branches: rlocal\/try-1, rlocal\/try-3\./);
@@ -1336,6 +1336,12 @@ test("keep-one in the workspace model: home moves to the kept fork, the preview 
   assert.match(words, /The base \(pinned-posts\) was not destroyed\..*railway_down sandbox="pinned-posts" destroy=true removes it now\./);
   assert.match(words, /To keep the data, railway_save data=true\./);
   assert.match(describeKeep({ fork: "try-2", branch: "b" }, { name: "base", idleMinutes: 120 }, [], true), /Your agent's home is still base\..*not offered yet\./s);
+  // Against forks made the old way nothing is claimed that is not so: no branches, and the base cannot go alone.
+  const old = describeKeep({ fork: "try-2", preview: "https://api-222.x" }, { name: "4aa004c5", preview: "https://api-111.x", idleMinutes: 120 }, [{ label: "try-1" }], false);
+  assert.match(old, /Their code was not exported as branches: these forks were made the old way/);
+  assert.match(old, /It cannot be removed on its own yet: railway_down destroy=true would delete try-2 with it\./);
+  assert.match(old, /To keep the data, railway_save fork="try-2"\./);
+  assert.doesNotMatch(old, /is in your repository/);
 });
 
 test("ship: nothing merges on a tree that was not verified, and a merge needs the person's confirmation", () => {
@@ -1419,4 +1425,16 @@ test("railway_check never answers on stale code either: in workspace mode it pas
   } finally {
     done();
   }
+});
+
+test("after keep-one in workspace mode home is the kept fork: a call that names no fork acts there, and fork=\"base\" still reaches the base", async () => {
+  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
+  assert.match(source, /writeTarget\(site\.stateDir, site\.instance, \{ \.\.\.\(remote\.readTarget\(site\.stateDir, site\.instance\) \?\? \{ target: "sandbox" \}\), home: keep \}\)/);
+  assert.match(source, /if \(home\) args\.fork = home;\n\s+else if \(args\.fork === "base"\) delete args\.fork;/);
+  // The record: home is followed only while that fork exists in this checkout's sandbox.
+  const { hasFork, writeTarget, readTarget } = await import("../mcp/remote.ts");
+  const stateDir = mkdtempSync(join(tmpdir(), "mcp-home-"));
+  writeTarget(stateDir, undefined, { target: "sandbox", home: "try-2" });
+  assert.equal(readTarget(stateDir)?.home, "try-2");
+  assert.equal(hasFork(stateDir, "try-2"), false, "no sandbox recorded: nothing to follow");
 });
