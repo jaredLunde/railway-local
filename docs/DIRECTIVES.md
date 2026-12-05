@@ -44,6 +44,13 @@ quoted or closely paraphrased from the owner.
    model is wrong it is removed, not wrapped or kept alongside; no stand-ins, flags or fallbacks
    left to rot), then fast (measured, at the floor). Nothing ships on "should work". (2026-12-05)
 
+6b. **Be grounded in reality.** Nothing is stated as fact unless it was run or read first-hand,
+   and every statement to the owner says which it is: measured, read in the code, read in a
+   document, reported by another agent and unchecked, or a guess. Run the thing before designing
+   around it. A summary from another agent is a lead, not a fact (on 2026-12-05 unchecked
+   summaries produced three false claims to the owner in one afternoon). No design text ahead of
+   the measurement it depends on. (2026-12-05)
+
 ## Architecture
 
 7. **The architecture is clear, sacred and authoritative, in one place:** `docs/ARCHITECTURE.md`.
