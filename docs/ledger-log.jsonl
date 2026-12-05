@@ -86,3 +86,11 @@
 {"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G10","result":"failing","check":"G10.1","why":"no report test/reports/door-handover.json","definition":"527bc657"}
 {"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G11","result":"failing","check":"G11.1","why":"no test named /provider credential.*(never|not|no)/ in the files of npm test","definition":"4513f085"}
 {"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G12","result":"failing","check":"G12.1","why":"no report test/reports/door-a-keepalive.json","definition":"ce439220"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"A13","result":"failing","check":"A13.1","why":"test/reports/loop-iterate.json ran 2026-12-05T11:09:11.177Z, not after 2026-12-05T20:37:12Z","definition":"1dde01bd"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"A14","result":"failing","check":"A14.1","why":"row A13 is failing","definition":"ba4bd463"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"B5","result":"failing","check":"B5.2","why":"no scoreboard test/reports/bench-boards.json","definition":"60bf6128"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G2","result":"failing","check":"G2.1","why":"no report test/reports/s2-door-a.json","definition":"fe0e4e01"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G9","result":"failing","check":"G9.1","why":"no report test/reports/s9-door-a.json","definition":"74ec0f73"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G11","result":"withdrawn 2026-12-05 by directive 7e: we are designing user experience, not sandbox security; where the agent's model login lives in a sandbox is not a design concern","definition":"4703ddc1"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G13","result":"failing","check":"G13.1","why":"no report test/reports/tools-from-inside.json","definition":"d0874f2a"}
+{"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G14","result":"failing","check":"G14.1","why":"no report test/reports/s1-door-a.json","definition":"bacbd5ea"}

@@ -36,6 +36,8 @@ export interface Row {
   checks: Check[];
   /** A row is never removed. One that turned out wrong names the row that replaces it. */
   supersededBy?: string | string[];
+  /** A row that a later directive took back. It stays, with the date and the directive; its checks no longer run. */
+  withdrawn?: { on: string; by: string; why: string };
 }
 export type Check = { kind: string; note?: string } & Record<string, any>;
 export interface Ledger {
@@ -53,10 +55,13 @@ export interface CheckResult {
   result: Result;
   why: string;
 }
-export type Status = "verified" | "failing" | "not checkable" | "not re-run" | "superseded";
+export type Status = "verified" | "failing" | "not checkable" | "not re-run" | "superseded" | "withdrawn";
 /** The rows that replace a superseded row. */
 export const supersededBy = (row: Row): string[] => (row.supersededBy === undefined ? [] : Array.isArray(row.supersededBy) ? row.supersededBy : [row.supersededBy]);
 export const isSuperseded = (row: Row): boolean => row.supersededBy !== undefined;
+/** Why a row's checks no longer run, in words; undefined for a live row. */
+export const retired = (row: Row): string | undefined => (isSuperseded(row) ? `superseded by ${supersededBy(row).join(", ")}` : row.withdrawn ? `withdrawn ${row.withdrawn.on} by ${row.withdrawn.by}: ${row.withdrawn.why}` : undefined);
+export const OUTCOMES_FILE = "docs/ledger-outcomes.json";
 export interface RowResult {
   status: Status;
   checks: CheckResult[];
@@ -81,6 +86,7 @@ export const KINDS: Record<string, { required: string[]; optional: string[]; fas
   "coordinator-decision": { required: ["id"], optional: [], fast: true, what: `a dated line for the row in ${DECISIONS_FILE}, committed, stating the decision and its reason` },
   "review-verdict": { required: ["path", "subject"], optional: [], fast: true, what: "an independent review, committed, whose last dated verdict line says 0 open blocker and 0 open major objections, with the reviewed file unchanged since that verdict's commit" },
   "not-checkable": { required: ["why"], optional: [], fast: true, what: "nothing in the repository can show this; the row is shown as not checkable, never as verified" },
+  "same-outcome": { required: ["story", "a", "b"], optional: [], fast: true, what: `two reports of one story record the same outcome, on the fields ${"docs/ledger-outcomes.json"} lists for that story` },
   film: { required: ["path", "report"], optional: ["index"], fast: true, what: "a film file that is not empty, is newer than the run's report, and is named in the films index with the report and the run it was cut from" },
   "row-verified": { required: ["rows"], optional: [], fast: true, what: "other rows of this ledger are verified first" },
 };
@@ -111,7 +117,7 @@ export function validate(ledger: Ledger): string[] {
   const problems: string[] = [];
   const sections = new Set(ledger.sections.map(section => section.id));
   const ids = new Set<string>();
-  const ROW_KEYS = ["id", "section", "statement", "evidence", "checks", "supersededBy"];
+  const ROW_KEYS = ["id", "section", "statement", "evidence", "checks", "supersededBy", "withdrawn"];
   for (const row of ledger.rows) {
     const at = `row ${row.id}`;
     if (!/^[A-Z]\d+[a-z]?$/.test(row.id ?? "")) problems.push(`${at}: id must look like A12`);
@@ -151,7 +157,8 @@ export function validate(ledger: Ledger): string[] {
     });
   }
   for (const row of ledger.rows) {
-    if (isSuperseded(row) && (supersededBy(row).length === 0 || supersededBy(row).some(id => !ids.has(id) || id === row.id || isSuperseded(ledger.rows.find(other => other.id === id)!)))) problems.push(`row ${row.id}: supersededBy must name one or more other rows that are themselves live`);
+    if (row.withdrawn && (isSuperseded(row) || !/^\d{4}-\d{2}-\d{2}$/.test(row.withdrawn.on ?? "") || !row.withdrawn.by?.trim() || !row.withdrawn.why?.trim())) problems.push(`row ${row.id}: withdrawn needs a date (on), what withdrew it (by) and why, and cannot also be superseded`);
+    if (isSuperseded(row) && (supersededBy(row).length === 0 || supersededBy(row).some(id => !ids.has(id) || id === row.id || retired(ledger.rows.find(other => other.id === id)!) !== undefined))) problems.push(`row ${row.id}: supersededBy must name one or more other rows that are themselves live`);
     for (const check of row.checks ?? []) if (check.kind === "row-verified") for (const id of check.rows ?? []) if (!ids.has(id)) problems.push(`row ${row.id}: depends on unknown row ${id}`);
   }
   return problems;
@@ -671,6 +678,40 @@ function film(check: Check): CheckResult {
   return pass(`${check.path}: ${Math.round(stat.size / 1024)} KB, newer than its report, cut from run ${entry.run}`);
 }
 
+const outcomeFields = (story: string): string[] => {
+  try {
+    const fields = JSON.parse(readFileSync(join(ROOT, OUTCOMES_FILE), "utf8")).stories?.[story]?.fields;
+    return Array.isArray(fields) ? fields : [];
+  } catch {
+    return [];
+  }
+};
+/** Key order does not make two outcomes differ. */
+const canonical = (value: any): string => JSON.stringify(value, (_key, item) => (item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1))) : item));
+
+function sameOutcome(check: Check): CheckResult {
+  const fields = outcomeFields(check.story);
+  if (fields.length === 0) return fail(`${OUTCOMES_FILE} lists no outcome fields for ${check.story}`);
+  if (!git(["ls-files", "--", OUTCOMES_FILE]).stdout.trim() || git(["status", "--porcelain", "--", OUTCOMES_FILE]).stdout.trim()) return fail(`${OUTCOMES_FILE} is not committed as it stands`);
+  const outcomes: any[] = [];
+  for (const path of [check.a, check.b]) {
+    if (!existsSync(join(ROOT, path))) return fail(`no report ${path}`);
+    let report: any;
+    try {
+      report = JSON.parse(readFileSync(join(ROOT, path), "utf8"));
+    } catch {
+      return fail(`${path} is not JSON`);
+    }
+    if (!report.outcome || typeof report.outcome !== "object") return fail(`${path} records no outcome`);
+    const missing = fields.filter(field => report.outcome[field] === undefined || report.outcome[field] === null);
+    if (missing.length) return fail(`${path}: its outcome lacks ${missing.join(", ")}`);
+    outcomes.push(report.outcome);
+  }
+  const differs = fields.filter(field => canonical(outcomes[0][field]) !== canonical(outcomes[1][field]));
+  if (differs.length) return fail(`${check.story}: the two doors differ on ${differs.map(field => `${field} (${canonical(outcomes[0][field]).slice(0, 40)} against ${canonical(outcomes[1][field]).slice(0, 40)})`).join(", ")}`);
+  return pass(`${check.story}: both doors record the same ${fields.join(", ")}`);
+}
+
 function command(check: Check, context: Context): CheckResult & { output?: string } {
   if (context.fast) return { result: "skipped", why: "not re-run in fast mode" };
   const problem = readOnlyProblem(check.run);
@@ -706,11 +747,13 @@ export function runCheck(check: Check, context: Context): CheckResult {
       return reviewVerdict(check);
     case "film":
       return film(check);
+    case "same-outcome":
+      return sameOutcome(check);
     case "not-checkable":
       return { result: "uncheckable", why: oneLine(check.why) };
     case "row-verified": {
       const states = list<string>(check.rows).map(id => ({ id, status: context.statusOf(id) }));
-      const red = states.find(state => state.status === "failing" || state.status === "not checkable" || state.status === "superseded");
+      const red = states.find(state => state.status === "failing" || state.status === "not checkable" || state.status === "superseded" || state.status === "withdrawn");
       if (red) return fail(`row ${red.id} is ${red.status}`);
       if (states.some(state => state.status === "not re-run")) return { result: "skipped", why: "depends on rows not re-run in fast mode" };
       return pass(`${states.map(state => state.id).join(", ")} verified`);
@@ -739,7 +782,7 @@ export async function evaluate(ledger: Ledger, options: { fast: boolean; only?: 
     for (const check of row.checks) if (check.kind === "row-verified") for (const other of check.rows) want(other);
   };
   for (const id of options.only ?? rows.keys()) want(id);
-  if (!options.fast) await runTestFiles([...wanted].filter(id => !isSuperseded(rows.get(id)!)).flatMap(id => rows.get(id)!.checks));
+  if (!options.fast) await runTestFiles([...wanted].filter(id => !retired(rows.get(id)!)).flatMap(id => rows.get(id)!.checks));
 
   const done: Record<string, RowResult> = {};
   const running = new Set<string>();
@@ -751,7 +794,7 @@ export async function evaluate(ledger: Ledger, options: { fast: boolean; only?: 
   function run(id: string): RowResult {
     if (done[id]) return done[id]!;
     const row = rows.get(id)!;
-    if (isSuperseded(row)) return (done[id] = { status: "superseded", checks: [] });
+    if (retired(row)) return (done[id] = { status: isSuperseded(row) ? "superseded" : "withdrawn", checks: [] });
     running.add(id);
     const checks = row.checks.map(check => runCheck(check, context));
     running.delete(id);
@@ -814,6 +857,9 @@ export function describe(check: Check): string {
     case "review-verdict":
       parts.push(`\`${check.path}\` is committed; its last dated verdict line says 0 open blocker and 0 open major; \`${check.subject}\` has not changed since that line's commit`);
       break;
+    case "same-outcome":
+      parts.push(`${check.story}: \`${check.a}\` and \`${check.b}\` each record an \`outcome\`, equal on ${outcomeFields(check.story).map(field => `\`${field}\``).join(", ") || "(no fields listed)"} (\`${OUTCOMES_FILE}\`, committed)`);
+      break;
     case "film":
       parts.push(`\`${check.path}\` exists, is not empty and is newer than \`${check.report}\`; \`${check.index ?? "docs/video/films.json"}\` (committed) names that report and its run as what the film was cut from`);
       break;
@@ -842,7 +888,7 @@ export function firstFailing(row: Row, result: RowResult): { index: number; chec
 }
 
 export function statusCell(row: Row, result: RowResult | undefined, run: Run): string {
-  if (isSuperseded(row)) return `superseded by ${supersededBy(row).join(", ")}`;
+  if (retired(row)) return retired(row)!;
   if (!result) return "**failing**: not run";
   const first = firstFailing(row, result);
   if (result.status === "verified") return `**verified** at \`${run.commit}\`, ${run.at}`;
@@ -850,18 +896,18 @@ export function statusCell(row: Row, result: RowResult | undefined, run: Run): s
   return `**${result.status}**: ${row.id}.${(first?.index ?? 0) + 1} ${first?.check.kind ?? ""}: ${first?.why ?? ""}`;
 }
 
-export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; uncheckable: number; superseded: number }[] {
+export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; uncheckable: number; superseded: number; withdrawn: number }[] {
   return ledger.sections.map(section => {
     const rows = ledger.rows.filter(row => row.section === section.id);
-    const count = (status: Status) => rows.filter(row => (isSuperseded(row) ? "superseded" : (run.rows[row.id]?.status ?? "failing")) === status).length;
-    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), uncheckable: count("not checkable"), superseded: count("superseded") };
+    const count = (status: Status) => rows.filter(row => (isSuperseded(row) ? "superseded" : row.withdrawn ? "withdrawn" : (run.rows[row.id]?.status ?? "failing")) === status).length;
+    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), uncheckable: count("not checkable"), superseded: count("superseded"), withdrawn: count("withdrawn") };
   });
 }
 
 export function render(ledger: Ledger, run: Run): string {
   const out: string[] = [];
   const sum = totals(ledger, run);
-  const all = (key: "rows" | "verified" | "failing" | "uncheckable" | "superseded") => sum.reduce((total, item) => total + item[key], 0);
+  const all = (key: "rows" | "verified" | "failing" | "uncheckable" | "superseded" | "withdrawn") => sum.reduce((total, item) => total + item[key], 0);
   out.push("<!-- GENERATED by `npm run ledger` from docs/ledger.json and the results of its checks. DO NOT EDIT: `npm test` fails if this file is not what the generator writes. -->");
   out.push(`# ${ledger.title}`, "", ledger.intro, "");
   out.push("**This file is generated. Do not edit it.** The rows and their checks are in `docs/ledger.json`; the status of every row is");
@@ -871,21 +917,21 @@ export function render(ledger: Ledger, run: Run): string {
   out.push(`- This file: commit \`${run.commit}\` on \`${run.branch}\`${run.dirty ? ` with ${run.dirty} uncommitted file(s) in the tree` : ", clean tree"}, run at ${run.at}.`);
   out.push("- History: `docs/ledger-log.jsonl` gets a line (time, commit, row, result) whenever a row's result or its checks change, so it shows when each row first went green and every time it went red again.");
   out.push(`- Nothing waits on the owner. Questions that were once his (section E) are decided by the coordinator and recorded, dated and with the reason, in \`${DECISIONS_FILE}\`. A row there is verified when its decision is recorded and committed; that is a record of what was decided, not the owner's agreement.`);
+  out.push("- A row a later directive takes back is marked withdrawn, with the date and the directive. It stays in this file, its checks stop running, and it is counted on its own: never as verified, never as failing.");
   out.push("- A row can be split or replaced without losing its id: the old row stays, marked superseded by the row or rows that replace it, and its checks stop running.");
   out.push("- A row cannot be removed: `docs/ledger.rows.lock` lists every id ever created, `npm test` fails if an id that was ever in it (in any commit) is missing from `docs/ledger.json`. A row that was wrong stays, marked superseded by the row that replaces it.");
-  out.push("- A check cannot be weakened quietly: checks live only in `docs/ledger.json`, so weakening one is a diff to that file (`git log -p docs/ledger.json`), and the log records the change against the row.");
+  out.push("- A check cannot be weakened quietly: checks live only in `docs/ledger.json` (and the outcome fields two doors are compared on, in `docs/ledger-outcomes.json`, which are printed with the check below), so weakening one is a diff to those files (`git log -p docs/ledger.json docs/ledger-outcomes.json`), and the log records the change against the row.");
   out.push("- `npm test` (`test/ledger.test.ts`) fails if this file differs from what the generator writes, or if a row shown verified here has a check that fails now. Tests and commands are not re-run by `npm test`; `npm run ledger` runs them.", "");
-  out.push("| Section | Rows | Verified | Failing | Not checkable |", "|---|---|---|---|---|");
-  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.uncheckable} |`);
-  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("uncheckable")} |`, "");
+  out.push("| Section | Rows | Verified | Failing | Not checkable | Superseded | Withdrawn |", "|---|---|---|---|---|---|---|");
+  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.uncheckable} | ${item.superseded} | ${item.withdrawn} |`);
+  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("uncheckable")} | ${all("superseded")} | ${all("withdrawn")} |`, "");
   out.push("Numbers in the checks that we chose ourselves, because nobody stated them. Each is a line in `docs/ledger.json`; changing one is a diff there.", "");
   for (const threshold of ledger.thresholds ?? []) out.push(`- ${threshold}`);
   out.push("");
-  if (all("superseded")) out.push(`${all("superseded")} row(s) superseded and kept.`, "");
   out.push("## Rules", "");
   for (const rule of ledger.rules) out.push(`- ${rule}`);
   out.push("");
-  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `not checkable` (nothing in the repository can show it; never green, and not counted as failing).", "");
+  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `not checkable` (nothing in the repository can show it; never green, and not counted as failing), `superseded by …` and `withdrawn …` (kept, checks no longer run).", "");
 
   for (const section of ledger.sections) {
     const rows = ledger.rows.filter(row => row.section === section.id);
@@ -895,10 +941,10 @@ export function render(ledger: Ledger, run: Run): string {
     for (const row of rows) out.push(`| ${row.id} | ${cell(row.statement)} |${evidence ? ` ${cell(row.evidence ?? "")} |` : ""} ${cell(statusCell(row, run.rows[row.id], run))} |`);
     out.push("", `### ${section.id}: the checks`, "");
     for (const row of rows) {
-      out.push(`- **${row.id}**${isSuperseded(row) ? ` (superseded by ${supersededBy(row).join(", ")}; its checks are no longer run)` : ""}`);
+      out.push(`- **${row.id}**${retired(row) ? ` (${retired(row)}; its checks are no longer run)` : ""}`);
       row.checks.forEach((check, index) => {
         const result = run.rows[row.id]?.checks[index];
-        out.push(`  - \`${row.id}.${index + 1}\` ${isSuperseded(row) ? "" : `**${result ? MARK[result.result] : "NOT RUN"}** `}${describe(check)}${result && result.result !== "pass" ? `<br>→ ${result.why}` : ""}`);
+        out.push(`  - \`${row.id}.${index + 1}\` ${retired(row) ? "" : `**${result ? MARK[result.result] : "NOT RUN"}** `}${describe(check)}${result && result.result !== "pass" ? `<br>→ ${result.why}` : ""}`);
       });
     }
     out.push("");

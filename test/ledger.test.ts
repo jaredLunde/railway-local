@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, git, loadLedger, lockHistoryIds, lockIds, readOnlyProblem, render, statusFrom, validate } from "./ledger/lib.ts";
+import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, git, loadLedger, lockHistoryIds, lockIds, readOnlyProblem, render, retired, statusFrom, validate } from "./ledger/lib.ts";
 
 // Keeps the ledger honest under `npm test`.
 //
@@ -30,6 +30,15 @@ test("nothing waits on the owner: there is no owner check and no waiting status,
   for (const row of ledger.rows) if (row.checks.some(check => check.kind === "not-checkable")) assert.notEqual(run?.rows[row.id]?.status, "verified", `row ${row.id} cannot be checked and is shown verified`);
 });
 
+test("a withdrawn or superseded row stays, says why, runs nothing and is never shown verified", async () => {
+  const section = ledger.sections[0]!.id;
+  const probe = { ...ledger, rows: [{ id: "Z1", section, statement: "probe", checks: [{ kind: "command", run: "test -e package.json" }], withdrawn: { on: "2026-12-05", by: "directive 0", why: "probe" } }] };
+  assert.deepEqual(validate(probe), []);
+  assert.deepEqual((await evaluate(probe, { fast: false }))["Z1"], { status: "withdrawn", checks: [] });
+  assert.ok(validate({ ...probe, rows: [{ ...probe.rows[0]!, withdrawn: { on: "", by: "", why: "" } }] }).length > 0, "a withdrawal with no date, directive and reason is refused");
+  for (const row of ledger.rows) if (retired(row)) assert.ok(["superseded", "withdrawn"].includes(run?.rows[row.id]?.status ?? ""), `row ${row.id} is retired and is shown as ${run?.rows[row.id]?.status}`);
+});
+
 test("a command check can only look: anything that writes, deletes, chains or substitutes is refused", () => {
   for (const command of ["rm -rf test/reports", "git commit -m x", "git status > out", "git status; rm x", "test -e x && rm x", "git log $(rm x)", "git status & rm x", "pgrep node | xargs kill", "git diff --output=x", 'git log "x"; rm y'])
     assert.ok(readOnlyProblem(command), `should be refused: ${command}`);
@@ -49,7 +58,7 @@ test("docs/LEDGER.md is exactly what the generator writes from docs/ledger.json 
   assert.ok(run, `docs/LEDGER.md carries no recorded run: ${AGAIN}`);
   // The recorded run must be about these rows and these checks.
   for (const row of ledger.rows) {
-    if (row.supersededBy) continue;
+    if (retired(row)) continue;
     const recorded = run.rows[row.id];
     assert.ok(recorded, `row ${row.id} is in docs/ledger.json but was never run: ${AGAIN}`);
     assert.equal(recorded.checks.length, row.checks.length, `row ${row.id} has ${row.checks.length} check(s) in docs/ledger.json and ${recorded.checks.length} result(s) in docs/LEDGER.md: ${AGAIN}`);
@@ -73,7 +82,7 @@ test("the run docs/LEDGER.md records was made on HEAD or one of its ancestors", 
 
 test("no row is shown verified in docs/LEDGER.md while one of its checks fails now (cheap checks; tests and commands are not re-run here)", async () => {
   assert.ok(run, AGAIN);
-  const shown = ledger.rows.filter(row => !row.supersededBy && run.rows[row.id]?.status === "verified").map(row => row.id);
+  const shown = ledger.rows.filter(row => !retired(row) && run.rows[row.id]?.status === "verified").map(row => row.id);
   const now = await evaluate(ledger, { fast: true, only: shown });
   const lying: string[] = [];
   for (const id of shown) {

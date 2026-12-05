@@ -643,7 +643,11 @@
             "G6",
             "G7",
             "G8",
-            "G9"
+            "G9",
+            "G10",
+            "G12",
+            "G13",
+            "G14"
           ]
         }
       ]
@@ -666,7 +670,8 @@
             "G6",
             "G7",
             "G8",
-            "G9"
+            "G9",
+            "G14"
           ]
         },
         {
@@ -2170,7 +2175,10 @@
               "min": 1
             }
           ],
-          "note": "door A"
+          "note": "door A",
+          "checksNamed": [
+            "forks? reached through the tools from inside|tools from inside.*reach.*forks?"
+          ]
         },
         {
           "kind": "film",
@@ -2610,7 +2618,10 @@
               "min": 1
             }
           ],
-          "note": "door A"
+          "note": "door A",
+          "checksNamed": [
+            "forks? reached through the tools from inside|tools from inside.*reach.*forks?"
+          ]
         },
         {
           "kind": "film",
@@ -2721,7 +2732,12 @@
           ],
           "note": "one passing check per kind of copy, each having looked inside the copy for the credential"
         }
-      ]
+      ],
+      "withdrawn": {
+        "on": "2026-12-05",
+        "by": "directive 7e",
+        "why": "we are designing user experience, not sandbox security; where the agent's model login lives in a sandbox is not a design concern"
+      }
     },
     {
       "id": "G12",
@@ -2744,6 +2760,111 @@
             "idle.*(kept alive|keep-alive|not reaped)|attached.*(kept alive|not reaped)",
             "(reaped|stops).*(after|once).*(detach|session (ends|closes))"
           ]
+        }
+      ]
+    },
+    {
+      "id": "G13",
+      "section": "G",
+      "statement": "Seamless: the workspace tools run from inside a sandbox and reach its sibling forks; from inside the base sandbox the agent is simply outside each fork",
+      "evidence": "`test/reports/tools-from-inside.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/tools-from-inside.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            }
+          ],
+          "checksNamed": [
+            "fork created from inside",
+            "read.*in a fork from inside|from inside.*read.*fork",
+            "edit.*in a fork from inside|from inside.*edit.*fork",
+            "run.*in a fork from inside|from inside.*run.*fork",
+            "keep one from inside|kept one from inside"
+          ],
+          "note": "the harness does not exist yet; this is the report it must write"
+        }
+      ]
+    },
+    {
+      "id": "G14",
+      "section": "G",
+      "statement": "Each of the nine stories reaches the same outcome through both doors",
+      "evidence": "the `outcome` each door report records, compared on the fields `docs/ledger-outcomes.json` lists per story",
+      "checks": [
+        {
+          "kind": "same-outcome",
+          "story": "S1",
+          "a": "test/reports/s1-door-a.json",
+          "b": "test/reports/s1-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S2",
+          "a": "test/reports/s2-door-a.json",
+          "b": "test/reports/s2-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S3",
+          "a": "test/reports/s3-door-a.json",
+          "b": "test/reports/s3-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S4",
+          "a": "test/reports/s4-door-a.json",
+          "b": "test/reports/s4-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S5",
+          "a": "test/reports/s5-door-a.json",
+          "b": "test/reports/s5-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S6",
+          "a": "test/reports/s6-door-a.json",
+          "b": "test/reports/s6-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S7",
+          "a": "test/reports/s7-door-a.json",
+          "b": "test/reports/s7-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S8",
+          "a": "test/reports/s8-door-a.json",
+          "b": "test/reports/s8-door-b.json"
+        },
+        {
+          "kind": "same-outcome",
+          "story": "S9",
+          "a": "test/reports/s9-door-a.json",
+          "b": "test/reports/s9-door-b.json"
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "G1",
+            "G2",
+            "G3",
+            "G4",
+            "G5",
+            "G6",
+            "G7",
+            "G8",
+            "G9"
+          ],
+          "note": "equal outcomes count only when both runs are green"
         }
       ]
     }

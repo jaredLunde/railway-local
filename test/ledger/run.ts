@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { LEDGER_MD, LOCK, LOG, isSuperseded, supersededBy, definitionOf, describe, evaluate, firstFailing, head, loadLedger, lockIds, render, totals, validate } from "./lib.ts";
+import { LEDGER_MD, LOCK, LOG, retired, definitionOf, describe, evaluate, firstFailing, head, loadLedger, lockIds, render, totals, validate } from "./lib.ts";
 import type { Run } from "./lib.ts";
 
 // The ledger, computed.
@@ -42,7 +42,7 @@ if (only) {
     const result = rows[id]!;
     console.log(`\n${row.id}  ${row.statement}`);
     if (row.evidence) console.log(`evidence required: ${row.evidence}`);
-    console.log(`status: ${isSuperseded(row) ? `superseded by ${supersededBy(row).join(", ")}` : result.status}  (commit ${run.commit}${run.dirty ? `, ${run.dirty} uncommitted file(s)` : ""}, ${run.at})\n`);
+    console.log(`status: ${retired(row) ?? result.status}  (commit ${run.commit}${run.dirty ? `, ${run.dirty} uncommitted file(s)` : ""}, ${run.at})\n`);
     row.checks.forEach((check, index) => {
       const outcome = result.checks[index];
       console.log(`  ${row.id}.${index + 1}  ${(outcome?.result ?? "not run").toUpperCase().padEnd(8)}${describe(check)}`);
@@ -61,14 +61,14 @@ console.log(`${"row".padEnd(5)}${"status".padEnd(18)}first failing check`);
 for (const row of ledger.rows) {
   const result = rows[row.id]!;
   const first = firstFailing(row, result);
-  const status = isSuperseded(row) ? `superseded → ${supersededBy(row).join(", ")}` : result.status;
-  const why = result.status === "verified" || isSuperseded(row) ? "" : first ? `${row.id}.${first.index + 1} ${first.check.kind}: ${first.why}` : "";
+  const status = retired(row) ?? result.status;
+  const why = result.status === "verified" || retired(row) ? "" : first ? `${row.id}.${first.index + 1} ${first.check.kind}: ${first.why}` : "";
   const line = `${row.id.padEnd(5)}${status.padEnd(18)}${why}`;
   console.log(line.length > width ? `${line.slice(0, width - 1)}…` : line);
 }
 console.log("");
 const sum = totals(ledger, run);
-for (const item of sum) console.log(`${`${item.section.id}. ${item.section.title}`.padEnd(52).slice(0, 52)} ${String(item.verified).padStart(2)} verified  ${String(item.failing).padStart(2)} failing  ${String(item.uncheckable).padStart(2)} not checkable  (of ${item.rows})`);
+for (const item of sum) console.log(`${`${item.section.id}. ${item.section.title}`.padEnd(52).slice(0, 52)} ${String(item.verified).padStart(2)} verified  ${String(item.failing).padStart(2)} failing  ${String(item.uncheckable).padStart(2)} not checkable  ${String(item.superseded + item.withdrawn).padStart(2)} superseded or withdrawn  (of ${item.rows})`);
 const failing = sum.reduce((total, item) => total + item.failing, 0);
 const verified = sum.reduce((total, item) => total + item.verified, 0);
 const uncheckable = sum.reduce((total, item) => total + item.uncheckable, 0);
@@ -107,8 +107,8 @@ if (write) {
       commit: run.commit,
       dirty: run.dirty,
       row: row.id,
-      result: isSuperseded(row) ? `superseded by ${supersededBy(row).join(", ")}` : result.status,
-      ...(first && !isSuperseded(row) ? { check: `${row.id}.${first.index + 1}`, why: first.why } : {}),
+      result: retired(row) ?? result.status,
+      ...(first && !retired(row) ? { check: `${row.id}.${first.index + 1}`, why: first.why } : {}),
       definition: definitionOf(row),
     };
     const before = last.get(row.id);
