@@ -36,6 +36,8 @@ const FORKS = option("--forks", QUICK ? "1" : "1,4,12").split(",").map(Number).f
 /** Runs of a fork round with more than four forks (each is minutes of the shared stacker). */
 const BIG_RUNS = Number(option("--big-runs", "1"));
 const ONLY = new Set(option("--only", QUICK ? "cold,tools,iterate,forks" : "cold,tools,iterate,forks,template").split(","));
+/** `--report n12` writes test/reports/bench-speed-n12.json and leaves the main report alone (a partial run beside a full one). */
+const REPORT_NAME = argv.includes("--report") ? `bench-speed-${option("--report", "extra").replace(/[^a-z0-9-]+/gi, "-")}.json` : "bench-speed.json";
 const SLICE = ["web", "api"];
 const LOCK = "/tmp/t3-harness.lock";
 
@@ -135,19 +137,19 @@ const NAMES: Array<[RegExp, string, Owner]> = [
   [/^up:docker-plugins$/, "in sandbox: check Docker plugins (compose, buildx)", "ours"],
   [/^up:loaded$/, "in sandbox: evaluate, plan, read Docker state, image checks (load)", "ours"],
   [/^up:isolation-guard$/, "in sandbox: isolation guard", "ours"],
-  [/^up:deployed-images-checked$/, "in sandbox: router and feed start early; deployed images checked", "ours"],
+  [/^up:deployed-images-checked$/, "in sandbox: router and feed start early; images of the services that are not built are proven (pulled when absent)", "ours"],
   [/^up:builder-ready$/, "in sandbox: builder ready (railpack present or fetched)", "ours"],
   [/^ev:building:(.+)$/, "in sandbox: rebuild decision for $1 (fingerprint of what the build reads)", "ours"],
-  [/^ev:built:(.+)$/, "in sandbox: build $1 (railpack + BuildKit)", "ours"],
+  [/^ev:built:(.+)$/, "in sandbox: build of $1 done (railpack + BuildKit; builds run side by side)", "ours"],
   [/^up:built$/, "in sandbox: builds settle", "ours"],
   [/^up:router-served$/, "in sandbox: render compose, wait for the router", "ours"],
-  [/^up:wave-start$/, "in sandbox: read containers (docker compose ps)", "ours"],
+  [/^up:wave-start:(.+)$/, "in sandbox: $1 wave: read containers (docker compose ps)", "ours"],
   [/^ev:pre-deploy-start:(.+)$/, "in sandbox: start the pre-deploy wave", "ours"],
   [/^ev:pre-deploy-end:(.+)$/, "in sandbox: pre-deploy command of $1 (compose run + the command; 300 ms poll)", "ours"],
   [/^ev:starting:(.+)$/, "in sandbox: compose pulls/creates/replaces the container of $1", "ours"],
   [/^ev:healthy:(.+)$/, "in sandbox: $1 starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)", "ours"],
   [/^ev:ready:(.+)$/, "in sandbox: $1 seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)", "ours"],
-  [/^up:wave-end$/, "in sandbox: wave settles (compose exits)", "ours"],
+  [/^up:wave-end:(.+)$/, "in sandbox: $1 wave settles (docker compose up exits; 300 ms poll)", "ours"],
   [/^up:state-saved$/, "in sandbox: cron containers, save state", "ours"],
   [/^up:images-pruned$/, "in sandbox: prune old images", "ours"],
   [/^up:applied$/, "in sandbox: summary", "ours"],
@@ -199,7 +201,7 @@ function segments(marks: Mark[], from: number): Phase[] {
   let at = from;
   for (const mark of marks) {
     if (NOISE.has(mark.phase)) continue;
-    const { label, owner } = describe(mark.phase === "fork:request" && Number(mark.busy ?? 0) > 0 ? "fork:busy" : mark.phase);
+    const { label, owner } = describe(mark.phase === "fork:request" && Number(mark.busy ?? 0) > 0 ? "fork:busy" : /^up:wave-(start|end)$/.test(mark.phase) ? `${mark.phase}:${String(mark.name ?? mark.wave)}` : mark.phase);
     const ms = Math.max(0, mark.ts - at);
     at = Math.max(at, mark.ts);
     const last = phases.at(-1);
@@ -246,7 +248,8 @@ function remoteWaterfall(remote: Remote): { phases: Phase[]; totalMs: number; se
   while (first > 0 && remote.marks[first - 1]!.phase.startsWith("remote:")) first -= 1;
   const own = remote.marks.slice(first);
   const up = remote.marks[lastUp]!;
-  const processStart: Mark = { ts: up.ts - Number(up.sinceProcessStartMs ?? 0), phase: "up:process-start" };
+  // Never before the shell's own last mark: the two clocks' readings can cross by a few ms.
+  const processStart: Mark = { ts: Math.max(up.ts - Number(up.sinceProcessStartMs ?? 0), ...remote.marks.slice(first, lastUp).map(mark => mark.ts)), phase: "up:process-start" };
   const fromEvents: Mark[] = [];
   const services: Record<string, Record<string, number | boolean>> = {};
   const lastRun = remote.events.filter(event => event.stage === "up-start").at(-1)?.run;
@@ -261,10 +264,12 @@ function remoteWaterfall(remote: Remote): { phases: Phase[]; totalMs: number; se
     if (event.stage === "ready") Object.assign(entry, { readyAfterStartOfWavesMs: event.ms ?? 0, ...(event.unchanged ? { unchanged: true } : {}) });
     // A service left as it was passes through its stages in one poll: not a phase.
     if (event.unchanged || (event.stage === "built" && event.skipped)) continue;
-    if (event.stage === "starting" && remote.events.some(other => other.run === lastRun && other.service === event.service && other.stage === "ready" && other.unchanged)) continue;
+    if (["starting", "healthy", "ready"].includes(event.stage) && remote.events.some(other => other.run === lastRun && other.service === event.service && (other.stage === "ready" || other.stage === "starting") && other.unchanged)) continue;
+    if (event.stage === "building" && remote.events.some(other => other.run === lastRun && other.service === event.service && other.stage === "built" && other.skipped)) continue;
     fromEvents.push({ ts, phase: `ev:${event.stage}:${event.service}` });
   }
-  const all = [...own.filter(mark => mark.ts < processStart.ts), processStart, ...own.filter(mark => mark.ts >= processStart.ts), ...fromEvents].sort((a, b) => a.ts - b.ts);
+  // An event and the mark that follows it often carry the same millisecond: the event first.
+  const all = [...fromEvents.map(mark => ({ mark, rank: 0 })), ...[...own.filter(mark => mark.ts < processStart.ts), processStart, ...own.filter(mark => mark.ts >= processStart.ts)].map((mark, index) => ({ mark, rank: 1 + index }))].sort((a, b) => a.mark.ts - b.mark.ts || a.rank - b.rank).map(entry => entry.mark);
   const begin = all[0]!.ts;
   return { phases: segments(all.slice(1), begin), totalMs: all.at(-1)!.ts - begin, services };
 }
@@ -308,9 +313,10 @@ function summarise(runs: RunResult[]): { totalMs: number; minMs: number; maxMs: 
   const order = longest ? longest.phases.map(phase => phase.phase) : [];
   for (const run of runs) for (const phase of run.phases) if (!order.includes(phase.phase)) order.push(phase.phase);
   const phases = order.map(name => {
-    const found = runs.flatMap(run => run.phases.filter(phase => phase.phase === name));
-    const values = found.map(phase => phase.ms);
-    return { phase: name, owner: found[0]!.owner, ms: median(values), minMs: Math.min(...values), maxMs: Math.max(...values), runs: values.length };
+    // A name that comes twice in one run is one phase there; a run without it does not count.
+    const values = runs.map(run => run.phases.filter(phase => phase.phase === name)).filter(found => found.length).map(found => found.reduce((sum, phase) => sum + phase.ms, 0));
+    const owner = runs.flatMap(run => run.phases).find(phase => phase.phase === name)!.owner;
+    return { phase: name, owner, ms: median(values), minMs: Math.min(...values), maxMs: Math.max(...values), runs: values.length };
   });
   const by = (owner: Owner) => phases.filter(phase => phase.owner === owner).reduce((sum, phase) => sum + phase.ms, 0);
   const totals = runs.map(run => run.totalMs);
@@ -341,7 +347,7 @@ function writeReport(result: string, crashed?: string): void {
     templates: [...templates],
     cleanup: cleanupResult,
   };
-  writeFileSync(join(REPORTS, "bench-speed.json"), `${JSON.stringify(body, null, 2)}\n`);
+  writeFileSync(join(REPORTS, REPORT_NAME), `${JSON.stringify(body, null, 2)}\n`);
 }
 function printTables(): void {
   for (const [name, entry] of Object.entries(scenarios)) {
@@ -640,11 +646,12 @@ async function forkRound(n: number, run: number): Promise<void> {
   const capacity = await stackerFacts();
   const baseGb = base.requested?.memoryGB ?? 8;
   // What railway_fork picks by itself: the base's size up to four forks, small beyond. Small when the host could not hold that.
-  const fits = (gb: number) => !capacity.ok || capacity.memAvailableMB >= n * gb * 1024 + 6144;
+  // Small forks by the rule test/parallel/mcp.ts uses (a 2 GB fork costs its host about 1 GB: tracker O1), with 8 GB left for others; larger ones by their whole size.
+  const fits = (gb: number) => !capacity.ok || (gb <= 2 ? capacity.memAvailableMB - (n + 1) * 1024 >= 8192 : capacity.memAvailableMB >= n * gb * 1024 + 6144);
   const size = n <= 4 && !fits(baseGb) ? "small" : undefined;
   const sizeUsed = size ? "small (the host had no room for the base's size)" : n > 4 ? "small (the tool's default above four)" : `the base's (${baseGb} GB)`;
   if (!fits(size || n > 4 ? 2 : baseGb)) {
-    notes[`forks-${n}-skipped-run-${run}`] = `the stacker had ${capacity.memAvailableMB} MB available: not enough for ${n} more sandboxes with 6 GB left for others`;
+    notes[`forks-${n}-skipped-run-${run}`] = `the stacker had ${capacity.memAvailableMB} MB available: not enough for ${n} more sandboxes with room left for others`;
     console.log(`SKIP  forks n=${n}: stacker has ${capacity.memAvailableMB} MB available`);
     return;
   }
@@ -849,6 +856,23 @@ async function main(): Promise<void> {
   if (ONLY.has("tools")) {
     await followerIdle();
     for (let run = 0; run < RUNS; run += 1) {
+      // The floor under every call below: one exec session that runs nothing, and the CLI alone.
+      const id = recordOf(projectDir)!.id;
+      const e0 = Date.now();
+      await execIn(projectDir, boxOf(id), "true", { timeoutMs: 60_000 });
+      const e1 = Date.now();
+      const { raildevCli } = await import("../../src/raildev.ts");
+      const cli = await raildevCli();
+      spawnSync(cli.bin, ["--version"], { env: cli.env, stdio: "ignore" });
+      const e2 = Date.now();
+      // The same command through Backboard's own mutation (test/story/api.ts `exec`), with no CLI process between.
+      const { exec: gqlExec } = await import("../parallel/lib.ts");
+      const g0 = Date.now();
+      const viaApi = await gqlExec(id, facts.environmentId, "true", { idempotent: true }).catch(error => ({ exitCode: -1, stderr: String(error) }));
+      const g1 = Date.now();
+      (tools["(floor) the same `true` through the sandboxExec mutation, no CLI"] ??= []).push({ ms: g1 - g0, execs: 0, execMs: 0, gqlMs: g1 - g0, cliMs: 0, isError: viaApi.exitCode !== 0, ...(viaApi.exitCode !== 0 ? { says: String((viaApi as { stderr?: string }).stderr ?? "").slice(0, 160) } : {}) });
+      (tools["(floor) one `railway sandbox exec -- true`"] ??= []).push({ ms: e1 - e0, execs: 1, execMs: e1 - e0, gqlMs: 0, cliMs: 0 });
+      (tools["(floor) `railway --version`: the CLI process alone"] ??= []).push({ ms: e2 - e1, execs: 0, execMs: 0, gqlMs: 0, cliMs: 0 });
       await timed("railway_status", { wait_seconds: 0 }, "railway_status (wait_seconds=0)");
       await timed("railway_status", {}, "railway_status (default wait)");
       await timed("railway_plan", {});
@@ -958,7 +982,7 @@ try {
   const ok = !crashed && cleanupResult.environmentAsBefore === true && cleanupResult.fixtureUnchanged === true && (cleanupResult.stillLive as string[] | undefined)?.length === 0;
   writeReport(ok ? "PASS" : "FAIL", crashed);
   printTables();
-  console.log(`\n${ok ? "PASS" : "FAIL"}  bench-speed in ${Math.round((Date.now() - startedAt.getTime()) / 1000)} s; cleanup ${JSON.stringify(cleanupResult).slice(0, 600)}\nreport: test/reports/bench-speed.json; marks: ${MARKS.replace(REPO, ".")}`);
+  console.log(`\n${ok ? "PASS" : "FAIL"}  bench-speed in ${Math.round((Date.now() - startedAt.getTime()) / 1000)} s; cleanup ${JSON.stringify(cleanupResult).slice(0, 600)}\nreport: test/reports/${REPORT_NAME}; marks: ${MARKS.replace(REPO, ".")}`);
   releaseLock();
   // Whatever the server left listening must not keep this process alive.
   spawnSync("true");
