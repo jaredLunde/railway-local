@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Connection, relayCommand } from "../src/connection.ts";
+import type { Stream } from "../src/connection.ts";
+
+// Offline. The held connection against a stand-in for the daemon's relay: lines in, replies out, and streams that end.
+
+/** A relay that keeps every reply under its request id, as the daemon does, and counts how often each request really ran. */
+function daemon() {
+  const kept = new Map<string, string>();
+  const ran = new Map<string, number>();
+  const streams: Array<{ lines: string[]; end: () => void; deliver: (text: string) => void }> = [];
+  let answer = true;
+  let refuse = 0;
+  const open = async (onText: (text: string) => void): Promise<Stream> => {
+    if (refuse > 0) {
+      refuse -= 1;
+      throw new Error("no route to the sandbox");
+    }
+    let end!: () => void;
+    const ended = new Promise<void>(resolve => (end = resolve));
+    const stream = { lines: [] as string[], end, deliver: onText };
+    streams.push(stream);
+    return {
+      write: line => {
+        stream.lines.push(line);
+        const request = JSON.parse(line) as { id: string; route: string; body: { text?: string } };
+        if (!kept.has(request.id)) {
+          ran.set(request.id, (ran.get(request.id) ?? 0) + 1);
+          kept.set(request.id, `${JSON.stringify({ id: request.id, status: 200, reply: { route: request.route, echo: request.body.text ?? null } })}\n`);
+        }
+        if (answer) setImmediate(() => onText(kept.get(request.id)!));
+      },
+      ended,
+      close: end,
+    };
+  };
+  return { open, streams, ran, kept, mute: () => (answer = false), unmute: () => (answer = true), refuseNext: (times: number) => (refuse = times) };
+}
+
+test("W: one stream carries every request; replies are matched by id, whatever order and however chunked they arrive", async () => {
+  const relay = daemon();
+  relay.mute();
+  const connection = new Connection(relay.open);
+  const first = connection.request<{ echo: string }>("/read", { text: "one" }, { id: "a" });
+  const second = connection.request<{ echo: string }>("/edit", { text: "two" }, { id: "b" });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(relay.streams.length, 1, "a second stream was opened for a second request");
+  assert.equal(relay.streams[0]!.lines.length, 2, "the second request waited for the first reply instead of being pipelined");
+  // The second reply first, in two pieces, with noise between; then the first.
+  const b = relay.kept.get("b")!;
+  relay.streams[0]!.deliver(`not json\n${b.slice(0, 9)}`);
+  relay.streams[0]!.deliver(b.slice(9));
+  relay.streams[0]!.deliver(relay.kept.get("a")!);
+  assert.equal((await second).reply.echo, "two");
+  assert.equal((await first).reply.echo, "one");
+  assert.equal((await first).status, 200);
+  assert.equal(connection.streams, 1);
+  connection.close();
+});
+
+test("W: when the stream drops, a new relay is opened and unanswered requests are sent again under the same ids; nothing runs twice", async () => {
+  const relay = daemon();
+  relay.mute();
+  const connection = new Connection(relay.open);
+  const edit = connection.request<{ echo: string }>("/edit", { text: "the edit" }, { id: "edit-1" });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(relay.ran.get("edit-1"), 1, "the request reached the daemon before the drop");
+  // The client's socket drops before the reply comes back.
+  relay.unmute();
+  relay.streams[0]!.end();
+  const reply = await edit;
+  assert.equal(reply.reply.echo, "the edit");
+  assert.equal(relay.streams.length, 2);
+  assert.equal(JSON.parse(relay.streams[1]!.lines[0]!).id, "edit-1", "the request was resent under a new id");
+  assert.equal(relay.ran.get("edit-1"), 1, "the edit ran twice");
+  // The connection is as good as new: the next request rides the second stream.
+  assert.equal((await connection.request<{ echo: string }>("/read", { text: "after" })).reply.echo, "after");
+  assert.equal(connection.streams, 2);
+  connection.close();
+});
+
+test("W: an idle connection whose stream ended opens a new one only when there is something to send", async () => {
+  const relay = daemon();
+  const connection = new Connection(relay.open);
+  await connection.request("/read", {});
+  relay.streams[0]!.end();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(relay.streams.length, 1);
+  await connection.request("/read", {});
+  assert.equal(relay.streams.length, 2);
+  connection.close();
+});
+
+test("W: a sandbox that cannot be reached fails the requests in flight with what happened, and a later request tries again", async () => {
+  const relay = daemon();
+  relay.refuseNext(3);
+  const connection = new Connection(relay.open, { maxReconnects: 2 });
+  await assert.rejects(() => connection.request("/read", {}, { id: "r1" }), /no route to the sandbox \(\/read, r1\)/);
+  assert.equal((await connection.request("/read", {}, { id: "r2" })).status, 200);
+  // Two requests under one id at once are refused; a timed-out request says so; a closed connection refuses.
+  relay.mute();
+  const waiting = connection.request("/wait", {}, { id: "same", timeoutMs: 30 });
+  await assert.rejects(() => connection.request("/wait", {}, { id: "same" }), /already in flight/);
+  await assert.rejects(() => waiting, /No reply to \/wait \(same\) in 0 s/);
+  const open = connection.request("/read", {}, { id: "r3" });
+  connection.close();
+  await assert.rejects(() => open, /closed before \/read \(r3\) was answered/);
+  await assert.rejects(() => connection.request("/read", {}), /is closed/);
+});
+
+test("the stream's command is the relay, never the daemon: it starts from the project's directory and replaces its shell", () => {
+  assert.equal(relayCommand("/work/launchpad"), "cd /work/launchpad && exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client.ts --relay");
+});

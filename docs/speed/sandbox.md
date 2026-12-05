@@ -288,3 +288,37 @@ or another owner's, as the tables say.
   2.3 s is the exec. Capture: fork create 5.7–7.7 s; checkpoint with one volume 7.0 s. Ready in a fork (first exec
   answering to services healthy): 20–21 s, of which 3 s is dockerd starting.
 - Steps 3, 5, 6, 7 of the build order are not started in this area.
+
+## 10. The held connection (workspace design, build step 3): built and unit tested; not yet through to a sandbox
+
+`src/connection.ts`: `Connection` (one stream, requests with ids, pipelined; on a dropped stream a new relay and the
+unanswered requests again under the same ids; a stream that ended is reopened only when there is something to send;
+a sandbox that cannot be reached fails the requests in flight with the stream's own reason) and `sandboxStream`
+(the stream for a raildev sandbox through the public SDK: `Sandbox.connect`, then an exec with stdin open running
+`relayCommand`, i.e. `cd /work/<slug> && exec node … /opt/rlocal/src/apply-client.ts --relay`). `streamOptions` in
+`src/raildev.ts` gives the SDK this machine's Backboard, token and exec endpoint, and refuses a host that is not
+raildev. Tests: `test/connection.test.ts` (five; the `W:` ones are the pipelining, the resend-under-the-same-id and
+the reconnect rules).
+
+Live, one sandbox started from the automatic template (2026-12-05):
+
+- The daemon is up after `sandbox up` (`/work/launchpad/.railway/local/apply-server.json` present) and its relay
+  answers when run through an ordinary exec: `{"id":"x","status":200,"reply":{"where":{"sandbox":{"id":…},…}}}`.
+- The SDK's stream did NOT open: `tcp-proxy exec WebSocket connection failed; no command was sent` against
+  `wss://ssh.railway-develop.com:2226/ws/exec`, four times. So no `/read` or `/edit` has gone over a held stream from
+  this machine yet, and there is no round-trip number of this area's own. (With Node's built-in `WebSocket` the SDK
+  recurses on the socket's error event and kills the process; `sandboxStream` uses the `ws` package's.)
+
+What is needed to finish the leg:
+
+1. `ws` in this repository's `package.json` (it is not installed here; the probe borrowed the monorepo's copy).
+2. From the Backboard owner: what their passing run had that this one lacks. Same SDK call, same endpoint; the
+   difference is most likely how the process trusts raildev's certificate for `ssh.railway-develop.com` (Node does
+   not read the macOS keychain) or the token kind. `Sandbox.connect(…, { verbose: true })` prints the SDK's steps.
+3. From the daemon's owner: in a sandbox the daemon (or `rlocal-alive` beside it) started as the command of a
+   durable named session, not by `rlocal up` detaching it: a detached process defers the reaper not at all, and
+   neither does this stream.
+
+Not started: bulk through the Files API; seeding by git bundle; export; the one-exporter lock; seal/ready (the
+hold/release of section 1.1 is its forerunner); keep-one making the kept fork home; resume's three cases; identity
+by platform sandbox id; `rlocal-alive`.

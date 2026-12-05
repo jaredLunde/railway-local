@@ -522,6 +522,15 @@ export async function projectOfEnvironment(environmentId: string): Promise<strin
   return environment.projectId;
 }
 
+/**
+ * What the public SDK needs to open an exec stream to a raildev sandbox (src/connection.ts): this machine's Backboard,
+ * the developer's token, and raildev's exec endpoint. Refuses, like every request here, an endpoint that is not raildev.
+ */
+export async function streamOptions(): Promise<{ token: string; endpoint: string; tcpProxyWsEndpoint: string }> {
+  assertRaildev(ENDPOINT);
+  return { token: await mintToken(), endpoint: `${new URL(ENDPOINT).origin}/graphql/v2`, tcpProxyWsEndpoint: process.env.RLOCAL_RAILDEV_EXEC_WS ?? "wss://ssh.railway-develop.com:2226/ws/exec" };
+}
+
 /** Raw access for the harness's fixture (a project with a database on a forkable volume). Raildev only, like everything here. */
 export const raildevGql = gql;
 
