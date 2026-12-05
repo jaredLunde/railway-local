@@ -73,6 +73,12 @@ quoted or closely paraphrased from the owner.
    the mistake and is withdrawn. Research and sources: the owner's challenge of 2026-12-05 and
    `docs/design/workspace.md`. (2026-12-05)
 
+7c. **Quite possibly both patterns must be supported:** a remote environment (the host's agent
+   runs in the sandbox, as with T3 Code's remote environments) and agent outside the sandbox
+   (working through tools). Design the workspace so it is the same underneath both and neither
+   pattern owns it; decide what to build for each from evidence, not preference. (2026-12-05,
+   owner's words: "quite possibly we need to support both patterns")
+
 ## How to work
 
 8. **Commit as you go.** Local checkpoint commits at every milestone, on a branch, without
