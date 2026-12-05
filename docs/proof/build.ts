@@ -926,8 +926,15 @@ const footer = `Built by <code>docs/proof/build.ts</code>${PARTIAL ? " <code>--p
 
 // ---- assemble -------------------------------------------------------------------------------------
 
+// The page shows the first model (a local checkout synced into the sandbox), which was wrong: said first, above everything.
+// UBERSANDBOX_DESIGN_URL makes the design's name a link once that page has an address.
+const designUrl = process.env.UBERSANDBOX_DESIGN_URL?.trim();
+const designName = designUrl ? `<a href="${designUrl.replace(/"/g, "&quot;")}">UberSandbox Design</a>` : "<b>UberSandbox Design</b>";
+const superseded = `<aside class="superseded" role="note" aria-label="Superseded"><strong>Superseded.</strong> This page shows the first model, in which the agent edited a local checkout that was synced into the sandbox. That model was wrong: the sandbox is the workspace. These runs and films are being redone. See the ${designName}.</aside>`;
+
 let page = readFileSync(join(HERE, "page.template.html"), "utf8");
 const values: Record<string, string> = {
+  SUPERSEDED: superseded,
   STORY: storyBlock,
   STORY_STATS: storyStats,
   TALLY: tally,
@@ -955,7 +962,12 @@ if (leftover) throw new Error(`unfilled placeholders: ${leftover.join(", ")}`);
 page = page
   .replace(/\/Users\/[A-Za-z0-9._-]+/g, "~")
   .replace(/[A-Za-z0-9._%+-]+@(?!example\.com\b)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, "[email]")
-  .replace(/\b[a-z0-9-]+\.tail[0-9a-f]+\.ts\.net\b/g, "[tailnet host]");
+  .replace(/\b[a-z0-9-]+\.tail[0-9a-f]+\.ts\.net\b/g, "[tailnet host]")
+  // The owner's first name does not go out in the page's text (ledger row E4). Screenshots cannot be re-masked.
+  .replace(/\bJared\b/g, "the owner")
+  .replace(/jared/gi, "[owner]");
+if (/jared/i.test(page)) throw new Error("the owner's first name is still in the page text");
+if (!page.includes('class="superseded"')) throw new Error("the superseded banner is not on the page");
 const leaks = [
   ...(page.match(/\b(?:rw_[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g) ?? []),
   ...(page.match(/Bearer\s+[A-Za-z0-9._~+\/=-]{16,}/g) ?? []),

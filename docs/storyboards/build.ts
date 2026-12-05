@@ -15,7 +15,9 @@ import { join } from "node:path";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "..", "..");
-const REPORTS = join(ROOT, "test", "reports");
+// STORYBOARDS_REPORTS: another directory of reports to build from. The page is superseded and is not re-measured: it is
+// rebuilt from the reports as committed (a checkout of HEAD's test/reports), not from whatever a later run left in the tree.
+const REPORTS = process.env.STORYBOARDS_REPORTS?.trim() || join(ROOT, "test", "reports");
 const SRC_SHOTS = join(ROOT, "docs", "shots");
 const SHOTS = join(HERE, "shots");
 mkdirSync(SHOTS, { recursive: true });
@@ -628,11 +630,19 @@ where = "films";
 const reel = film("reel.mp4");
 const css = readFileSync(join(HERE, "page.css"), "utf8");
 const js = readFileSync(join(HERE, "page.js"), "utf8");
-const html = `<title>UberSandbox Storyboards</title>
+// The page shows the first model (a local checkout synced into the sandbox), which was wrong: said first, above everything.
+// UBERSANDBOX_DESIGN_URL makes the design's name a link once that page has an address.
+const designUrl = process.env.UBERSANDBOX_DESIGN_URL?.trim();
+const designName = designUrl ? `<a href="${designUrl.replace(/"/g, "&quot;")}">UberSandbox Design</a>` : "<b>UberSandbox Design</b>";
+const superseded = `<aside class="superseded" role="note" aria-label="Superseded"><strong>Superseded.</strong> This page shows the first model, in which the agent edited a local checkout that was synced into the sandbox. That model was wrong: the sandbox is the workspace. These runs and films are being redone. See the ${designName}.</aside>`;
+// The page is published: the owner's first name does not go out in its text (ledger row E4). Screenshots cannot be re-masked.
+const maskOwner = (text: string): string => text.replace(/\bJared\b/g, "the owner").replace(/jared/gi, "[owner]");
+const unmasked = `<title>UberSandbox Storyboards</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
 ${css}</style>
+${superseded}
 <div class="wall">
 <header class="opener">
   <div class="o-main">
@@ -678,6 +688,9 @@ ${next.map(boardHtml).join("\n")}
 <script>
 ${js}</script>
 `;
+const html = maskOwner(unmasked);
+if (/jared/i.test(html)) throw new Error("the owner's first name is still in the page text");
+if (!html.includes('class="superseded"')) throw new Error("the superseded banner is not on the page");
 writeFileSync(join(HERE, "index.html"), html);
 writeFileSync(join(HERE, "review", "numbers.json"), JSON.stringify(ledger, null, 1));
 

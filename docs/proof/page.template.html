@@ -39,6 +39,10 @@
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 400 16px/1.6 var(--sans); font-feature-settings: "cv11", "ss03"; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  .superseded { margin: 0; padding: 14px max(20px, env(safe-area-inset-right, 0px)) 14px max(20px, env(safe-area-inset-left, 0px)); background: var(--warn-soft); color: var(--text); border-bottom: 2px solid var(--warn-fill); font: 500 15px/1.5 var(--sans); text-align: center; text-wrap: pretty; overflow-wrap: anywhere; }
+  .superseded strong { color: var(--warn); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
+  .superseded b { font-weight: 600; }
+  .superseded a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .wrap { max-width: 1120px; margin: 0 auto; padding-block: 56px 96px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
   section { margin-top: 88px; min-width: 0; }
   h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
@@ -356,6 +360,7 @@
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
+{{SUPERSEDED}}
 <div class="wrap">
   <header class="hero">
     <div>

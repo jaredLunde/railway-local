@@ -56,10 +56,10 @@
   "where": "S2"
  },
  {
-  "shown": "62 s",
+  "shown": "57 s",
   "file": "test/reports/story.json",
   "field": "timings.createToAppMs",
-  "raw": 61695,
+  "raw": 57036,
   "where": "S2"
  },
  {
@@ -655,10 +655,10 @@
   "where": "S9"
  },
  {
-  "shown": "46.9 s",
+  "shown": "44.0 s",
   "file": "test/reports/parallel-sweep.json",
   "field": "timings.fanOutRunningMs",
-  "raw": 46906,
+  "raw": 43952,
   "where": "S9"
  },
  {
@@ -739,10 +739,10 @@
   "where": "S9"
  },
  {
-  "shown": "1058/1059",
+  "shown": "1059/1059",
   "file": "test/reports/ladder.json",
   "field": "summary.checksPassed / checksTotal",
-  "raw": "1058/1059",
+  "raw": "1059/1059",
   "where": "ladder"
  },
  {
@@ -809,10 +809,10 @@
   "where": "films"
  },
  {
-  "shown": "204/205",
+  "shown": "205/205",
   "file": "test/reports/ladder.json",
-  "field": "rungs[8].passed/total (failed)",
-  "raw": "204/205",
+  "field": "rungs[8].passed/total (proven)",
+  "raw": "205/205",
   "where": "films"
  }
 ]
