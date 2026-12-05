@@ -234,12 +234,86 @@ const REFUSED: Record<NonNullable<EditReply["refused"]>["reason"], string> = {
   binary: "a binary file cannot be edited as text",
 };
 
+/** Where in a file the text an edit looked for most nearly is: what to copy for the retry. */
+export interface Near {
+  /** 1-based line of the first line shown. */
+  from: number;
+  lines: string[];
+  /** Every line of old is there, differing only in leading or trailing whitespace. */
+  whitespaceOnly: boolean;
+  /** The first line that differs: what the file has, and what old has there. */
+  differs?: { line: number; has: string; wanted: string };
+}
+
+/**
+ * The stretch of a file nearest to a text that was not found in it: the window with the most lines equal to old's
+ * once whitespace at the ends is ignored; failing any, the line sharing the most words with old's first line.
+ * Undefined when nothing in the file resembles it. Pure.
+ */
+export function nearest(content: string, old: string): Near | undefined {
+  const file = content.split("\n");
+  const wanted = old.replace(/\n$/, "").split("\n");
+  const squeeze = (line: string): string => line.trim();
+  let best = { at: -1, score: 0 };
+  for (let at = 0; at < file.length; at += 1) {
+    let score = 0;
+    for (let offset = 0; offset < wanted.length && at + offset < file.length; offset += 1) if (squeeze(wanted[offset]!) && squeeze(file[at + offset]!) === squeeze(wanted[offset]!)) score += 1;
+    if (score > best.score) best = { at, score };
+  }
+  if (best.score === 0) {
+    // No whole line agrees: the line that shares the most words with old's first line that has any.
+    const words = (line: string): string[] => line.split(/[^A-Za-z0-9_$]+/).filter(word => word.length > 1);
+    const first = wanted.find(line => words(line).length) ?? "";
+    const want = new Set(words(first));
+    if (want.size === 0) return undefined;
+    let shared = { at: -1, count: 0 };
+    file.forEach((line, at) => {
+      const count = new Set(words(line).filter(word => want.has(word))).size;
+      if (count > shared.count) shared = { at, count };
+    });
+    if (shared.count < Math.max(1, Math.ceil(want.size / 2))) return undefined;
+    best = { at: Math.max(0, shared.at - wanted.indexOf(first)), score: 0 };
+  }
+  const lines = file.slice(best.at, best.at + Math.min(wanted.length, 12));
+  const offset = lines.findIndex((line, index) => line !== (wanted[index] ?? ""));
+  const whitespaceOnly = wanted.length <= 12 && lines.length === wanted.length && lines.every((line, index) => squeeze(line) === squeeze(wanted[index]!));
+  return { from: best.at + 1, lines, whitespaceOnly, ...(offset >= 0 ? { differs: { line: best.at + 1 + offset, has: lines[offset]!, wanted: wanted[offset] ?? "" } } : {}) };
+}
+
+/** The lines (1-based) at which a text occurs in a file. Pure. */
+export function occurrences(content: string, old: string): number[] {
+  const lines: number[] = [];
+  for (let at = content.indexOf(old); at >= 0 && old; at = content.indexOf(old, at + old.length)) lines.push(content.slice(0, at).split("\n").length);
+  return lines;
+}
+
+/** For a replacement that was refused because its old text is not there, or is there several times: what the file really has, so the next try can copy it. Pure. */
+export function refusalHelp(refused: NonNullable<EditReply["refused"]>, operation: Operation | undefined, content: string | undefined): string {
+  if (!operation || operation.op !== "replace" || content === undefined) return "";
+  const show = (text: string): string => JSON.stringify(text.length > 160 ? `${text.slice(0, 157)}...` : text);
+  if (refused.reason === "many-matches") {
+    const at = occurrences(content, operation.old);
+    return at.length ? `old occurs at lines ${at.slice(0, 12).join(", ")}${at.length > 12 ? ", …" : ""} of ${refused.path}. Extend old with the line before or after the one you mean so it is unique, or pass all=true to change every one.` : "";
+  }
+  if (refused.reason !== "no-match") return "";
+  const near = nearest(content, operation.old);
+  if (!near) return `Nothing in ${refused.path} resembles old: check the path (railway_search finds where the text is).`;
+  const shown = near.lines.map((line, index) => `${near.from + index}: ${line}`).join("\n");
+  const why = near.whitespaceOnly
+    ? `It differs from old only in whitespace (indentation or line ends)${near.differs ? `, first at line ${near.differs.line}: the file has ${show(near.differs.has)}, old has ${show(near.differs.wanted)}` : ""}.`
+    : near.differs
+      ? `First difference, at line ${near.differs.line}: the file has ${show(near.differs.has)}, old has ${show(near.differs.wanted)}.`
+      : "old continues past what the file has there.";
+  return `The nearest text in ${refused.path}, at line${near.lines.length === 1 ? "" : "s"} ${near.from}${near.lines.length === 1 ? "" : `-${near.from + near.lines.length - 1}`}, exactly as the file has it:\n${shown}\n${why} Copy old from the lines above (without the line numbers).`;
+}
+
 /** What railway_edit and railway_write return: the generation produced and what rebuilds, or exactly why nothing was changed. */
-export function describeEdit(reply: EditReply, operations: Operation[]): string {
+export function describeEdit(reply: EditReply, operations: Operation[], help = ""): string {
   if (!reply.ok) {
     const refused = reply.refused;
     const which = refused ? `operation ${refused.index + 1} of ${operations.length} (${refused.path})` : "an operation";
-    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.`].join("\n");
+    const rest = refused && operations.length > 1 ? ` The other ${operations.length - 1} operation${operations.length === 2 ? " was" : "s were"} not applied either: send the whole call again with operation ${refused.index + 1} corrected.` : "";
+    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.${rest}`, help].filter(Boolean).join("\n");
   }
   const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}` : operation.op === "delete" ? `${operation.path} (deleted)` : operation.path)))];
   const building = reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.";
@@ -383,9 +457,27 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
     const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, edits: input.edits }, seen, key);
     const reply = (await channel.request("/edit", { operations })) as EditReply;
     noteEdit(seen, key, reply);
-    return { text: describeEdit(reply, operations), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    return { text: describeEdit(reply, operations, await helpFor(reply, operations, channel)), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
+}
+
+/**
+ * A replacement whose old text was not found (or was found several times) is answered with what the file really has
+ * there, so the next try lands: seen in a real thread, an agent needed two refusals before a multi-file edit went in.
+ * This reads the file: a second request, on the refusal path only. SEAM(daemon owner): the refusal itself could carry
+ * the nearest text (`refused.near`), and then this is no request at all.
+ */
+async function helpFor(reply: EditReply, operations: Operation[], channel: Channel): Promise<string> {
+  const refused = reply.refused;
+  if (reply.ok || !refused || (refused.reason !== "no-match" && refused.reason !== "many-matches")) return "";
+  try {
+    const read = (await channel.request("/read", { files: [{ path: refused.path }] })) as { files: FileRead[] };
+    // Shown a few lines, the agent has not read the file: nothing is remembered of it, so a whole-file write is still refused.
+    return refusalHelp(refused, operations[refused.index], read.files[0]?.content);
+  } catch {
+    return "";
+  }
 }
 
 function noteEdit(seen: Seen, key: string, reply: EditReply): void {

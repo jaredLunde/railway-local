@@ -392,6 +392,8 @@ export interface SandboxView {
   /** The saved template it was started from, if it was: the volumes are then its own forks of the data the template was saved with. */
   template?: string;
   synced?: string;
+  /** Workspace mode: what the sandbox's own git says of the work in it (mcp/changes.ts). Never read from a checkout on this machine. */
+  changes?: { branch: string; head: string; base?: string; commits: number; uncommitted: number; files: string[] };
   /** Present while a follower sends working-tree edits in by itself: its own status lines. */
   following?: string[];
   idleMinutes?: number;

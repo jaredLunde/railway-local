@@ -382,3 +382,171 @@ What a result shows when the sandbox holds no repository (brought up the old way
 (this sandbox holds no git repository: its work is not being exported)" instead of an empty branch name. The
 sandbox in this run had one (`branch launchpad-da73`). Still old wording in this mode, to go with the skill rewrite:
 `railway_status`'s "your working tree is synced in on every railway_up" line.
+
+## 8. Any sandbox by name, the tools from inside, open, ship, changes (2026-12-05, second MCP agent)
+
+Each claim below is marked: **unit** (a named test under `npm test`, run), **live** (run on raildev or local Docker, with
+the run named), **read** (read in the code), or **not run**.
+
+### 8.1 Any sandbox of the environment, by name or id (`mcp/sandboxes.ts`)
+
+- `sandbox=` on `railway_read`, `_search`, `_list`, `_edit`, `_write`, `_run`, `_status`, `_check`, `_open` and `_ship`
+  names any running sandbox of the environment by the platform's `Sandbox.name`, its id, or the start of its id
+  (four characters or more; a start that fits several is refused with the candidates). It is looked up with one
+  `liveSandboxes` query (kept two seconds, shared by calls made together), not in this checkout's record. **unit**
+  (`test/mcp/sandboxes.test.ts`, six tests).
+- The environment is: `RLOCAL_RAILWAY_ENVIRONMENT`, else the recorded sandbox's (the record outlives the sandbox),
+  else the one a template here was saved in (`remote.environmentOf`). A directory with none of these cannot name a
+  sandbox, and says how to fix that. **read**. The link record (`.railway/local/link.json`) is not consulted yet.
+- The workspace inside is taken to be `/work/<this project's slug>`: a sandbox of another project in the same
+  environment would not be reached (its relay exits; the result says the daemon does not answer). **read**.
+- `railway_status` with nothing running for this checkout (no sandbox recorded, or it is gone; on the local target,
+  nothing running here or no Docker) ends with the environment's sandboxes: one line each with name and id, lineage
+  (`sourceSandboxId`, the whole line for a fork of a fork, "gone" for a source that no longer runs), and what its
+  own daemon said to one `/state` request each, all sent together: branch, generation, live or building or failed,
+  preparing with its step, sealed, closing. A sandbox whose daemon does not answer in 12 s is listed with why.
+- `railway_status sandbox=<name>` describes one: home or not, the where line, lineage, what it is doing, what
+  changed (8.5), its addresses, and how to call it.
+- `railway_check sandbox=<name>` passes the barrier (`/wait`), then asks that sandbox's own daemon for the check
+  (`/run` with `check: true`): the summary and the failures, not the per-probe view, because this checkout has no
+  plan of a sandbox it did not start.
+- What the server remembers of files it has seen is kept per sandbox id, however the sandbox was named, and per
+  caller (a call relayed from inside a sandbox never carries a hash a thread on this machine saw).
+- A name that is not running: when this checkout knew it, when it is a whole id, or when the platform holds a
+  capture or save of a sandbox of that name (`listCaptures`), the refusal says it is gone, which disk is held, until
+  when, how its last snapshot step ended, and that its data is gone (unless the disk was saved with data); then the
+  call that carries on: `railway_up target="sandbox" resume="<name>"`. **unit** for the words. `resume=` is passed
+  to the sandbox client's own resume (`RLOCAL_RESUME`); that path is **not run** here.
+- Not covered by `sandbox=`: `railway_logs`, `railway_env`, `railway_show`, `railway_save`, `railway_fork`,
+  `railway_sweep`, `railway_down`. Those still act on this checkout's sandbox and its labelled forks.
+
+### 8.2 The tools from inside a sandbox (`mcp/inside.ts`, `mcp/uplink.ts`)
+
+What is real:
+
+- The same server decides, per call, whether it leaves the sandbox it runs in (`travels`): home tools stay (the
+  local daemon on its socket, exactly the local target's path); a call with `fork=`, a `sandbox=` that is not this
+  sandbox, and `railway_fork`, `_sweep`, `_save`, `_down`, `_up`, `_ship`, `_open` go up. **unit**.
+- What goes up is `{ tool, arguments }`; the attached client runs `callTool` with it for its own checkout, as that
+  caller, and the result comes back whole. So a tool means one thing from either home. One message up per call
+  (**unit**: counted), then the client's one request to the fork's daemon.
+- With no client attached a relayed tool answers, without throwing: "No client is attached on your machine; this
+  needs it. Your work here is safe on this sandbox's disk and is not yet in your repository." Home tools still
+  work. A client that goes away mid-call: "whether it was carried out is not known". Two clients on one sandbox: one
+  answers; when it leaves, the other takes over. **unit**, against the real carrier process on a real Unix socket.
+- `railway_status` inside: with a client attached it is the client's answer (it is how an agent waits for forks and
+  a sweep), beginning "Your workspace is this sandbox …: edit it with your own file tools and shell"; with none it
+  is home's own answer and says forks are not shown. The hand-over note is shown once.
+- The door-B server attaches itself as the client when `railway_status` or `railway_open` reaches the sandbox, and
+  detaches on `railway_down destroy=true`.
+
+What is a stand-in (and out of place: `docs/ARCHITECTURE.md` section 10, M1): **the carrier**. The design sends the
+request up the stream the client already holds to the daemon. The daemon cannot send a request up yet, so
+`mcp/uplink.ts` runs in the sandbox on a second exec stream that this server opens through the SDK handle
+(`sdkSandbox`), listening on `/work/.rlocal/uplink.sock`. The cost is the same kind (one message each way). To
+replace it:
+
+- **Daemon owner:** `POST /up { tool, arguments }` on the daemon's socket: forwarded up the held stream as a line
+  `{ "up": { id, tool, arguments } }` by the relay, answered when the client writes `{ id, result }`; 503 with
+  `{ noClient: true }` when no stream is attached; `{ gone: true }` when the stream ends first. Then `sendUp` in
+  `mcp/inside.ts` becomes one `requestServer` call.
+- **Sandbox client owner:** `Connection` hands lines that carry `up` to a handler given at attach
+  (`connectionTo(target).serve(handler)`), and writes the handler's answer back. Then `attachRelay` in
+  `mcp/server.ts` is that one call and `mcp/` stops importing `sdkSandbox`.
+
+### 8.3 `railway_open` (`mcp/open.ts`)
+
+One exec in the sandbox, idempotent, each step reported: the `/root/.profile` guard as its first line; a login
+`sh` that runs and which agent CLIs it finds; this server's dependency installed beside it (`npm install
+--omit=dev` in `/opt/rlocal`) and a check that the server loads there; registration with Claude Code in the sandbox
+(`claude mcp add-json --scope user railway-dev …`, with `RAILWAY_MCP_INSIDE`, the sandbox's name and its workspace
+as the server's directory); the hand-over note at `/work/.rlocal/handover.md` (what the calling agent passed as
+`note`, what changed from the sandbox's git, the last passing check); whether T3's server is already on the disk.
+The result gives the exact SSH target (`ssh.railway-develop.com`, port 2222, `sbx:<environment>:<sandbox>`: the
+spike's measurement, raildev only) and an `~/.ssh/config` stanza for a dialog that will not take colons.
+
+Manual, and said in the result: an SSH key registered with the Railway account; adding the SSH environment in
+T3 Code's own dialog; opening the folder; signing the agent in. Not built: starting T3's server ahead of the
+host (it is the app's own launcher script), the door process that outlives the conversation, the pairing link,
+marking dead environments. Not run by anyone: the desktop app adding the environment; a real agent session
+inside finding the registered server.
+
+### 8.4 `railway_ship`, the client half (`mcp/ship.ts`, `mcp/server.ts` `toolShip`)
+
+- A passing `railway_check` in workspace mode records what it proved, read from the sandbox's git in one more
+  request: commit, tree, base (the seed's recorded head), generation, and the uncommitted paths. Kept at
+  `.railway/local/mcp/verified-<id8>.json` (a stand-in: it belongs with the sandbox's daemon, M2).
+- `railway_ship` refuses, with the way forward, when there is no such record, when the check proved uncommitted work
+  (not a commit), when the code moved since, or when the base is unknown. **unit**.
+- Then one export by rlocal's own exporter (`sandboxExport`), then the person's git (`mcp/ship.ts`, 30 tests named
+  `W23:` on real scratch repositories, **unit**): the commit must be in the repository with the verified tree; a
+  non-forced push to the branch; with `merge=true` the target is fetched into a throwaway ref, the merged tree is
+  predicted with `git merge-tree --write-tree`, and a difference or a conflict is refused naming the paths; a merge
+  is pinned to the target head seen at the prediction (`--force-with-lease`), so a push that lands in between stops
+  it; the person's HEAD, branch, index, files, refs and hooks are untouched; the three statements after a merge.
+- Confirmation: through door B the host's approval of the tool call (as the design says). Relayed from inside a
+  sandbox nothing can ask yet, so nothing merges and the pull request's address is given.
+- Needs a real hosting repository, **not run**: `gh pr create`, `gh pr merge --match-head-commit` (run against a
+  stand-in only), protected branches, the compare address opening. On the `gh` path the site pins the head, not the
+  base (the review's r1): the target is re-read just before asking and the record is reported after; the lease push
+  is exact and is used when no pull request is open.
+- **Not run end to end:** `railway_ship` against a sandbox (check, record, export, push in one flow).
+
+### 8.5 What changed, from the sandbox's git (`mcp/changes.ts`)
+
+Branch, HEAD and its tree, the base (the seed's recorded head), commits since, uncommitted changes, the stat and
+optionally the diff: one `/run` in the workspace, parsed. `railway_status` carries the summary line for home and for
+a named sandbox; the app's sandbox strip shows branch, commit, commits and uncommitted count in place of "synced"
+(`mcp/app/DESIGN.md`). No checkout on this machine is read for it. **unit**.
+
+The stand-in (M3): `/run` waits behind the build barrier and has no answer while the newest generation has failed
+to build, which is exactly when a person wants to see what changed. **Asked of the daemon owner:** a read-only
+`POST /git { diff?, paths?, diffBytes? }` outside the barrier, replying `{ where, branch, head, tree, base?,
+commits, uncommitted, stat, diff? }`. The dashboard panel's Changes tab is the feed's (`src/state-feed.ts`), not
+this layer's: it still shows what the old path computed from the local checkout.
+
+### 8.6 A refused edit helps the retry
+
+Seen in the probe's first real thread: two all-or-none refusals before a multi-file edit landed. A replacement
+refused as not found now says which operation of how many, that the others were not applied and the whole call is
+to be sent again, and shows the nearest actual text of the file with line numbers, where it first differs from
+`old`, or that it differs only in whitespace; one refused as matching several times gives the lines. **unit** (two
+tests in `test/mcp/tools.test.ts`; the copied lines are checked to match exactly once). It costs a second request
+(`/read`) on the refusal path only (M4); **asked of the daemon owner:** `refused.near` in the `/edit` reply.
+
+Wording taken from the probe's passing round: the instructions now say an edit is rebuilt by itself and that
+`railway_run` and `railway_check` wait for it (the probe's sentence; the product had no such line). One Sonnet
+thread is the evidence; nothing was changed in the skill (4 bytes of room).
+
+### 8.7 Needed from other owners
+
+| From | What | Why |
+|---|---|---|
+| Daemon | `POST /up` and the relay printing upward lines (8.2) | removes the second stream |
+| Daemon | `POST /git` outside the barrier (8.5) | changes while a build fails; no run directories for a read |
+| Daemon | the check run by the daemon records `{ generation, head, tree, clean }` and `/state` returns it | the verified commit belongs to the sandbox, not a checkout (8.4) |
+| Daemon | `refused.near` on `/edit` (8.6) | one round trip on a refusal |
+| Daemon | `where.sandbox.name`, or nothing: the name is added here from the platform | fine as is |
+| Sandbox client | `Connection.serve(handler)` (8.2) | removes `sdkSandbox` from `mcp/` |
+| Sandbox client | a live run of resume (`chooseResume`, commit `7871e5c`, reported built and unit tested, not run live): `railway_up resume=<name>` passes the name through as `RLOCAL_RESUME` | S7's second and third cases through the tools are unproven until then |
+| Sandbox client | what a fork made on the workspace path is, as facts the tools can read: its branch, whether its work is exported, whether it was destroyed with `discard`; removing the base alone | keep-one's result still says "made the old way" and cannot say which branches are in the repository |
+| Sandbox client | `rlocal sandbox open`: the door process (port forward, attached client) that outlives a conversation; an SSH key registered for the account | 8.3's "not built" |
+| Sandbox client | the project directory of a sandbox (its manifest) readable without knowing the slug | `sandbox=` across projects of one environment |
+| Feed | the changes document computed from the sandbox's git | the panel's Changes tab |
+
+### 8.8 The nine stories: what each still needs from the tools, per door
+
+"Tools" means this layer. A line is here only if something is missing or unproven; what is proven is in 8.9.
+
+| Story | Door B (home on the person's machine) | Door A (home in the base sandbox) |
+|---|---|---|
+| S1 iterate | Works with the six tools (section 7). Missing: the closing line "your work is on `rlocal-<id8>/<branch>`" is not said by any tool (export runs only inside ship). | The server starts and is registered inside by `railway_open`; home tools are the local daemon's. Unproven: a real agent session seeing them; the hand-over shown in a real thread. |
+| S2 migration three ways | `railway_fork`, `railway_sweep`, `keep` run on the old fork machinery: no branch per fork, no generation per sweep row, no per-fork edit in the sweep call (`railway_edit fork=` does it, one call per fork). `save data=true` is not an argument yet. | The same calls relayed. After keep the agent's home is still the base, and the result says so. |
+| S3 build | Works: one edit across services, failing build returned by run and check, named long runs. Missing: `railway_logs` does not pass the barrier or name a generation. | As S1. |
+| S4 ship | Check records, ship refuses or pushes and merges (8.4). Unproven end to end against a sandbox and a hosting site; `pr` and `merge` through `gh` not run for real. "Production is behind" is not in status. | Relayed; cannot confirm a merge (no door process to ask), so it stops at the pull request's address. |
+| S5 debug | Works with run, logs, edit, check. As S3 for logs. | As S1; its own shell on the data is the host's. |
+| S6 review | Status and the strip show branch, commit, counts (8.5). The diff is not drawn in the app; the panel's Changes tab is not this layer's. | The host's own diff view; nothing needed from the tools. |
+| S7 resume | Still running: `railway_status` lists it and `sandbox=` reaches it from any machine (8.1). Idled out: the tools say gone, which capture is held and until when, data gone, and `railway_up resume=<name>` hands the name to the client's resume. Unproven: any of resume's three cases run through the tools; the status after a resume saying which case applied. | Missing: `railway_open` after a resume has not been run; the environment entry in the host is the person's. |
+| S8 local, no Railway file | Works on the daemon's socket (section 7). The same six tools are the "second film". | Not applicable: one machine. |
+| S9 twelve ways | As S2. Calls to different forks are independent requests on separate connections; not timed. | As S2; twelve relayed calls share one stream up. |
+| Hand-over (G10) | B then A: `railway_open` prepares and leaves the note. A then B: any thread reaches the sandbox by name and reads the other's edits; a stale edit is refused. | Unproven: the host actually attached while a door-B thread edits. |

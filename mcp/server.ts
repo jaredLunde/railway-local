@@ -23,6 +23,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { requestServer } from "../src/apply-client.ts";
+import { sdkSandbox } from "../src/connection.ts";
 import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
@@ -33,7 +34,7 @@ import type { Loaded, Options } from "../src/load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "../src/plan.ts";
 import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
-import { MAX_FORKS, SANDBOX_SIZES, forkLabels, planInSandbox, toSandboxSize } from "../src/sandbox.ts";
+import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
 import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, logsScript, outputTail, parseRun, productionLine, runScript, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
@@ -44,6 +45,15 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
+import { NO_CLIENT, atHome, selfOf, sendUp, serveUp, travels } from "./inside.ts";
+import type { Serving } from "./inside.ts";
+import { NoSuchSandbox, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, pick, survey } from "./sandboxes.ts";
+import type { Doing, Listed } from "./sandboxes.ts";
+import { UPLINK_SOCKET } from "./uplink.ts";
+import { changesOf, describeChanges, verifiedOf } from "./changes.ts";
+import type { VerifiedRecord } from "./changes.ts";
+import { ship, userGh } from "./ship.ts";
+import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
 import { NO_CHANNEL, RUN_PROPERTIES, Seen, describeKeep, fileTool, homeLine, localChangeNote, runTool, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, Where } from "./workspace.ts";
@@ -275,7 +285,7 @@ const TOOLS = [
  * until the workspace path is the only one. Their requests and words are in mcp/workspace.ts.
  */
 const workspaceTarget = {
-  sandbox: { type: "string", description: "The sandbox to act in, by name or id. Leave it out for your home workspace." },
+  sandbox: { type: "string", description: "Any running sandbox of the environment, by its name or id (or the start of its id), whoever started it and from whichever machine. Leave it out for your home workspace. railway_status lists them when you have none." },
   fork: { type: "string", description: "A fork of the sandbox, by its label, to act in that fork instead. Leave it out for the base." },
 };
 export const WORKSPACE_TOOLS = [
@@ -344,7 +354,7 @@ export const WORKSPACE_TOOLS = [
     title: "Open the sandbox in the host",
     description:
       "Opens the sandbox as an environment in the user's coding host, so an agent can run inside it, beside the code, with its own file tools (the same sandbox, code, data and results; nothing is copied or converted). Call it only when the person asks to open the sandbox or to work inside it. Takes about 45 s the first time on a sandbox and 10 to 15 s after; the result says what the person does next (one sign-in of their agent the first time). The thread you are in stays here and keeps working through the workspace tools.",
-    inputSchema: { type: "object", properties: { ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { note: { type: "string", description: "For the agent that will run inside: what the person asked for and where things stand, in a few sentences. It is left in the sandbox as the hand-over note." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
@@ -365,9 +375,9 @@ export const WORKSPACE_TOOLS = [
 // server: what it is, and that some results are already on the user's screen.
 const INSTRUCTIONS =
   "Runs a Railway project (.railway/railway.ts in the working directory), on this machine or in a Railway sandbox on a fork of the real data. " +
-  "In a sandbox, the sandbox is the workspace: the code lives there. Read, search and edit it in the sandbox with these tools (railway_search, _read, _edit, _write, _run); files on this machine are not what runs. railway_status begins with where your workspace is and how to edit it: follow that line. " +
+  "In a sandbox, the sandbox is the workspace: the code lives there. Read, search and edit it in the sandbox with these tools (railway_search, _read, _edit, _write, _run); files on this machine are not what runs. Every edit is rebuilt there by itself; railway_run and railway_check wait for it. railway_status begins with where your workspace is and how to edit it: follow that line. " +
   // Seen in real threads: a failed server named plain `railway` in the host's list was taken for this one, and railway_plan was typed into a shell.
-  "They are MCP tools of this server (mcp__<its name>__railway_plan; ToolSearch loads them), not shell commands. This server (railway-dev) is connected; a failed server named just `railway` is another one, not needed. " +
+  "They are MCP tools (mcp__<server>__railway_plan; ToolSearch loads them), not shell commands. A failed server named just `railway` is another one, not needed. " +
   "To pick up earlier work, call railway_status first. " +
   "To try something on production's data, use these tools: they make the copies. Never ask for a connection string or credentials. " +
   "When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
@@ -664,7 +674,13 @@ async function toolUp(input: SliceInput): Promise<ToolResult> {
 
 async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (workspaceMode() && named(input)) return namedStatus(input as Record<string, unknown>);
   if (targetOf(input, options) === "sandbox") return sandboxStatus(input, options);
+  // A thread that has just arrived on a machine with nothing of this project running: what there is to pick up is in the environment.
+  if (workspaceMode() && !input.view && !dockerAvailable()) {
+    const listing = await environmentListing(options);
+    if (listing) return text(`Nothing of this project runs on this machine (Docker is not running here).\n${listing}`);
+  }
   requireDocker();
   const deadline = Date.now() + waitOf(input.wait_seconds) * 1000;
   for (;;) {
@@ -681,9 +697,13 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
       const answer = result(snapshot("railway_status", loaded, options), loaded, "", input.view === true);
       // Workspace mode: the one instruction about the agent's home comes first. Here the workspace is this directory.
       if (workspaceMode() && !input.view && answer.content[0]) {
-        const lead = `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
-        answer.content[0].text = `${lead}\n${answer.content[0].text}`;
-        if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
+        const self = selfOf();
+        // Inside a sandbox, home is this machine and the forks are the attached client's to show: said when it is not there.
+        const lead = self ? [homeLine({ kind: "sandbox-inside", name: self.name ?? self.id.slice(0, 8) }), handover(), `Forks and other sandboxes are not shown here: ${NO_CLIENT}`].filter(Boolean).join("\n") : `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
+        // Nothing runs here: what there is to pick up in the environment, in the same call.
+        const listing = !self && snapshotPhase(answer) === "stopped" ? await environmentListing(options) : "";
+        answer.content[0].text = [lead, answer.content[0].text, listing].filter(Boolean).join("\n");
+        if (answer.structuredContent) answer.structuredContent.summary = [lead, String(answer.structuredContent.summary ?? ""), listing].filter(Boolean).join("\n");
       }
       return answer;
     });
@@ -994,7 +1014,11 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   const carried = template ? {} : Object.keys(volumes).length ? volumes : fork ? {} : (before ?? {});
   // The slice goes with every start. A start again with no slice arguments keeps the last one (as the result says it does);
   // sent without it, the sandbox would bring up the whole project.
-  const job = remote.startUp(site, { ...options, ...(slice ? { slice } : {}) }, { ...(Object.keys(carried).length ? { volumes: carried } : {}), ...(fork ? { fork } : {}), ...(template ? { template } : {}), ...(size ? { size } : {}) });
+  // Workspace mode: carry on in a sandbox by its name. Only when this checkout points at none that still runs.
+  const resume = workspaceMode() && typeof (input as { resume?: unknown }).resume === "string" ? String((input as { resume?: unknown }).resume).trim() : "";
+  if (resume && (fork || template)) throw new Error("resume carries on in a sandbox by its name; it cannot be combined with fork or template.");
+  if (resume && saved?.id && !(await remote.isGone(site))) throw new Error(`This checkout already has a running sandbox (${saved.name ?? saved.id}). To work in another one, name it on the workspace tools (sandbox="${resume}"); resume is for a checkout that has none.`);
+  const job = remote.startUp(site, { ...options, ...(slice ? { slice } : {}) }, { ...(Object.keys(carried).length ? { volumes: carried } : {}), ...(fork ? { fork } : {}), ...(template ? { template } : {}), ...(size ? { size } : {}), ...(resume ? { resume } : {}) });
   const canvas = await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}) });
   // A template asked for over a record that names another sandbox got past the refusal above only because that sandbox is gone.
   const reused = Boolean(saved?.id) && !(asked && existing?.template !== asked);
@@ -1006,6 +1030,7 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   // Building from nothing while a saved state exists is a choice the agent should know it made.
   const unused = !saved?.id && !template && !fork ? (await remote.templates(site, 1500)).map(entry => `"${entry.name}"`) : [];
   const passedBy = unused.length ? ` Note: this start builds from nothing, on the environment's data as it is now; it does not use the saved template${unused.length === 1 ? "" : "s"} ${unused.join(", ")}. If the person is coming back to saved work, that is what template="<name>" is for.` : "";
+  if (resume) return sandboxResult(canvas, site, `Started in the background (job ${job.id}): carrying on in "${resume}". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it is now); if only its exported branches are left, a new sandbox is seeded from them and rebuilt. railway_status says which of the three it was.`, true, fork);
   return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}`, true, fork);
 }
 
@@ -1027,6 +1052,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   // Then one look at the sandbox (one exec: containers, mounts, guard), which is what the answer states.
   const canvas = await remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
   // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
+  // Workspace mode: what changed, from the sandbox's own git (never from this machine's checkout).
+  const changed = workspaceMode() && canvas.sandbox?.id && (canvas.phase === "ready" || canvas.phase === "degraded") ? await sandboxChanges({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }, input.view === true) : undefined;
+  if (changed && canvas.sandbox) canvas.sandbox.changes = { branch: changed.branch, head: changed.head, ...(changed.base ? { base: changed.base } : {}), commits: changed.seededUncommitted ? changed.commits.length - 1 : changed.commits.length, uncommitted: changed.uncommitted.length, files: changed.uncommitted.map(entry => entry.path) };
   const early = settled.failed?.length && canvas.phase === "starting" ? settled.failed : undefined;
   const jobId = canvas.job?.id ?? "";
   if (early && jobId) reportedFailing.set(jobId, early.map(failure => `${failure.service} ${failure.why}`).join("; "));
@@ -1050,6 +1078,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const comeBack = [
     gone ? `Sandbox ${canvas.sandbox!.id} no longer exists: a sandbox removes itself after ${canvas.sandbox!.idleMinutes ?? 120} idle minutes, with the data forks it held. Nothing is running. railway_up target="sandbox" makes a new one.` : "",
     idle && (gone || !canvas.sandbox?.id) ? savedTemplates(await remote.templates(site)) : "",
+    idle && (gone || !canvas.sandbox?.id) && workspaceMode() ? await environmentListing(options) : "",
   ].filter(Boolean).join("\n");
   const failedEarly = early ? failingNow(early, settled.seenAt, maskUrlPasswords) : "";
   const forkNews = settled.forkFailed?.length && settled.pending.length ? `Returned early: fork${settled.forkFailed.length === 1 ? "" : "s"} ${settled.forkFailed.join(", ")} failed while the others are still coming up.` : "";
@@ -1060,11 +1089,16 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const answer = sandboxResult(canvas, site, "", input.view === true, fork, Boolean(early));
   // Workspace mode: every status begins with the one instruction about the agent's home, and carries the local-change note.
   if (workspaceMode() && !input.view && answer.content[0] && canvas.sandbox?.id) {
-    const lead = [homeLine({ kind: "sandbox-outside", name: `${canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
+    const described = remote.boxOf(site, fork);
+    // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
+    if (!gone && described) attachRelay(site, described);
+    // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
+    const inside = described && calls.getStore()?.caller === described.id;
+    const lead = inside ? homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }) : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
     answer.content[0].text = `${lead}\n${answer.content[0].text}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
   }
-  const more = [failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  const more = [changed && !input.view ? describeChanges(changed) : "", failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1204,7 +1238,7 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
       // Design 6.6: the winner has the winning code and data, so home moves to it. On forks made the old way only what is true is said.
       remote.writeTarget(site.stateDir, site.instance, { ...(remote.readTarget(site.stateDir, site.instance) ?? { target: "sandbox" }), home: keep });
       const baseAddress = running.filter(name => saved.domains[name]).map(name => `https://${saved.domains[name]!.split("@")[0]}`)[0];
-      const words = describeKeep({ fork: keep, ...(address ? { preview: address } : {}), ...(result ? { ran: result.candidate } : {}) }, { name: saved.id.slice(0, 8), ...(baseAddress ? { preview: baseAddress } : {}), idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120 }, others.map(other => ({ label: other.label })), false);
+      const words = describeKeep({ fork: keep, ...(address ? { preview: address } : {}), ...(result ? { ran: result.candidate } : {}) }, { name: saved.id.slice(0, 8), ...(baseAddress ? { preview: baseAddress } : {}), idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120 }, others.map(other => ({ label: other.label })), calls.getStore()?.caller !== undefined);
       return text(`${words}\nThe platform removes each deleted fork within seconds to a few minutes. The Railway environment the data was forked from was never written to.`, { project: site.evaluated.project.name, target: "sandbox", kept: keep, home: keep, deleted: others.map(other => other.label), ...(address ? { preview: address } : {}), ...(result ? { ran: result.candidate, verdict: result.verdict } : {}) });
     }
     return text(
@@ -1226,6 +1260,7 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     if (ran.status !== 0) throw new Error(`Could not delete the sandbox: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
     remote.writeTarget(site.stateDir, site.instance, { target: "local" });
     remote.forgetJobs(site);
+    for (const gone of [saved.id, ...(saved.forks ?? []).map(candidate => candidate.id)]) detachRelay(gone);
     return text(`${where(site)}: sandbox ${saved.id} ${ran.timedOut ? "is being deleted" : "deleted"}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
   }
   const volumes = input.volumes === true;
@@ -1430,10 +1465,10 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   const data = Object.keys(saved.volumes ?? {});
   const memory = each ? SANDBOX_SIZES[each].memoryGB : undefined;
   const lead = [
-    `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: each fork gets a copy of the disk and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, then the slice is started in it.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
+    `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: ${workspaceMode() ? `each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>` : `each fork gets a copy of the disk and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, then the slice is started in it`}.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
     `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
     `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
-    "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one.",
+    "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + (workspaceMode() ? " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork." : ""),
   ].join("\n");
   return sandboxResult(canvas, site, lead);
 }
@@ -1568,8 +1603,16 @@ export const setWorkspaceChannels = (provider: ((input: Record<string, unknown>)
  * Unix socket (src/apply-client.ts `requestServer`; each request carries an id, so a retry does nothing twice). A
  * sandbox: the held connection, when src/ has one to hand in (SEAM above).
  */
-function channelFor(input: Record<string, unknown>): Channel | undefined {
+function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: string }) | undefined {
   if (handed) return handed(input);
+  // Any sandbox of the environment, by name or id: resolved through the platform when the request is made.
+  if (named(input)) {
+    return {
+      async request(route, body, options) {
+        return (await reach(input)).channel.request(route, body, options);
+      },
+    };
+  }
   let local = false;
   let stateDir = "";
   try {
@@ -1580,28 +1623,16 @@ function channelFor(input: Record<string, unknown>): Channel | undefined {
     return undefined;
   }
   if (!local) {
-    // A sandbox: the held connection to its daemon. `sandbox` names it only as this checkout's own for now (names
-    // through Backboard are the client owner's next step); `fork` picks one of its forks, and home follows a keep.
+    // A sandbox of this checkout: its base, or the fork a label names; home follows a keep. One held connection each.
     try {
       const options = toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS);
-      if (targetOf(input as SliceInput, options) !== "sandbox") return undefined;
+      if (targetOf(input as SliceInput, options) !== "sandbox" || remote.sandboxBackend() !== "raildev") return undefined;
       const site = remote.siteFor(options);
       const fork = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
-      const daemon = remote.daemonOf(site, fork);
-      if (!daemon) return undefined;
       const box = remote.boxOf(site, fork);
-      return {
-        async request(route, body, options) {
-          await remote.connect();
-          const answer = await daemon.request(route, body, { id: randomBytes(8).toString("hex"), ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) });
-          if (answer.status === 503) throw new Error(`No workspace daemon answers in sandbox ${box?.id ?? ""}${fork ? ` (fork ${fork})` : ""}. railway_up starts it; then call this again.`);
-          if (answer.status !== 200) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
-          // The daemon does not know which sandbox it is in, or its fork's label: this side does, and every result names it.
-          const reply = answer.reply as { where?: Where } | null;
-          if (reply?.where && box) reply.where = { ...reply.where, sandbox: reply.where.sandbox ?? { id: box.id }, ...(fork && !reply.where.fork ? { fork } : {}) };
-          return reply;
-        },
-      };
+      const environment = box?.environment ?? remote.record(site)?.environment;
+      if (!box || !environment) return undefined;
+      return channelOf({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` }, { name: box.name, ...(fork ? { fork } : {}) }, () => remote.connect());
     } catch {
       return undefined;
     }
@@ -1635,7 +1666,156 @@ function channelFor(input: Record<string, unknown>): Channel | undefined {
     },
   };
 }
-const seen = new Seen();
+/**
+ * What this server remembers of the files each caller has seen. A call relayed from inside a sandbox is another
+ * caller: its edits must carry the hashes IT saw, never the ones a thread on this machine did.
+ */
+const memories = new Map<string, Seen>();
+function seenNow(): Seen {
+  const caller = calls.getStore()?.caller ?? "";
+  let memory = memories.get(caller);
+  if (!memory) memories.set(caller, (memory = new Seen()));
+  return memory;
+}
+
+// ---- any sandbox of the environment, by name or id (mcp/sandboxes.ts) ---------------------------------------------------
+
+const named = (input: { sandbox?: unknown }): string => (typeof input.sandbox === "string" ? input.sandbox.trim() : "");
+
+/** The sandbox a call names: looked up among the environment's live sandboxes (one query, shared by calls made together), with the channel to its daemon. */
+async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; environment: string; site: remote.Site; live: Listed[]; home: boolean; channel: Channel & { sandboxId: string } }> {
+  const asked = named(input);
+  if (typeof input.fork === "string" && input.fork.trim()) throw new Error("Give sandbox (any sandbox of the environment, by its name or id) or fork (a fork of your home, by its label), not both.");
+  if (remote.sandboxBackend() !== "raildev") throw new Error("A sandbox can be named only where the platform names sandboxes: Railway's development environment, for now. This server's sandboxes are elsewhere.");
+  const site = remote.siteFor(toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS));
+  const environment = remote.environmentOf(site);
+  if (!environment) throw new Error(`Which environment "${asked}" would be in is not known here: this directory has no record of one. Start the server with RLOCAL_RAILWAY_ENVIRONMENT=<environment id>, or run railway_up here once.`);
+  await remote.connect();
+  const live = await liveIn(environment);
+  const saved = remote.record(site);
+  let facts: Listed;
+  try {
+    facts = pick(asked, live);
+  } catch (error) {
+    // Not running. If it is one this checkout knew, or a whole id, say what became of it (S7: resume starts here).
+    if (!(error instanceof NoSuchSandbox) || /is the start of/.test(error.message)) throw error;
+    const known = [saved, ...(saved?.forks ?? [])].find(box => box?.id && (box.id === asked || box.name === asked));
+    const id = known?.id ?? (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(asked) ? asked.toLowerCase() : undefined);
+    const captures = await capturesIn(environment);
+    const held = captures.some(entry => entry.sourceSandboxName === asked || (id && (entry.sourceSandboxId === id || entry.key === `teardown.${id}`)));
+    // Never heard of anywhere: the plain refusal. Known here or to the platform's captures: what became of it.
+    if (!known && !id && !held) throw error;
+    throw new NoSuchSandbox(`${goneWords({ ...(id ? { id } : {}), name: known?.name ?? (id ? undefined : asked) }, captures)} To carry on from what is left of it: railway_up target="sandbox" resume="${asked}". ${error.message.replace(/^No running sandbox is named[^.]*\. /, "")}`);
+  }
+  const fork = saved?.id === facts.id ? undefined : saved?.forks?.find(candidate => candidate.id === facts.id)?.label;
+  const target = remote.readTarget(site.stateDir, site.instance);
+  const home = target?.target === "sandbox" && (target.home ? fork === target.home : saved?.id === facts.id);
+  return { facts, environment, site, live, home, channel: channelOf({ sandboxId: facts.id, environmentId: environment, projectDir: `/work/${site.slug}` }, { name: facts.name, ...(fork ? { fork } : {}) }) };
+}
+
+/**
+ * The environment's running sandboxes, each asked what it is doing, in words: what a thread that has just arrived can
+ * pick up (design 6.4). Empty when there is no environment to ask about, or this server is not aimed at one.
+ */
+async function environmentListing(options: Options): Promise<string> {
+  if (!workspaceMode() || remote.sandboxBackend() !== "raildev") return "";
+  let site: remote.Site;
+  try {
+    site = remote.siteFor(options);
+  } catch {
+    return "";
+  }
+  const environment = remote.environmentOf(site);
+  if (!environment) return "";
+  try {
+    await remote.connect();
+    const live = await liveIn(environment);
+    const saved = remote.record(site);
+    const labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
+    return describeRows(await survey(live, environment, `/work/${site.slug}`, { labels }), { inside: calls.getStore()?.caller !== undefined });
+  } catch (error) {
+    return `The environment's sandboxes could not be listed: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240)}`;
+  }
+}
+
+/**
+ * What changed in a sandbox, for a status result and the app's strip: asked of the sandbox's daemon, kept briefly. A
+ * view that refreshes itself never waits for it (it shows what the last call learned); the agent's own call waits a
+ * bounded while, and says nothing about changes when the daemon cannot answer about git.
+ */
+const changesKept = new Map<string, { at: number; changes: Awaited<ReturnType<typeof changesOf>> }>();
+async function sandboxChanges(input: Record<string, unknown>, view: boolean): Promise<Awaited<ReturnType<typeof changesOf>> | undefined> {
+  const channel = handed ? undefined : channelFor(input);
+  if (!channel?.sandboxId) return undefined;
+  const kept = changesKept.get(channel.sandboxId);
+  if (kept && Date.now() - kept.at < (view ? 15_000 : 2000)) return kept.changes;
+  const asking = changesOf(channel).then(
+    changes => (changesKept.set(channel.sandboxId!, { at: Date.now(), changes }), changes),
+    () => undefined,
+  );
+  return view ? kept?.changes : Promise.race([asking, sleep(20_000).then(() => kept?.changes)]);
+}
+
+/** The phase a status answer reports, read back from what it hands the model. */
+const snapshotPhase = (answer: ToolResult): string => String((answer.structuredContent as { phase?: unknown } | undefined)?.phase ?? "");
+
+/** railway_status sandbox=<name>: one sandbox, whoever started it, from the platform and from its own daemon. One call for a newcomer. */
+async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> {
+  const reached = await reach(input);
+  const { facts } = reached;
+  let doing: Doing;
+  try {
+    const state = (await reached.channel.request("/state", {}, { timeoutMs: 20_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
+    doing = { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) };
+  } catch (error) {
+    doing = { error: error instanceof Error ? error.message : String(error) };
+  }
+  const changes = doing.where?.branch ? await changesOf(reached.channel).catch(() => undefined) : undefined;
+  const call = `sandbox="${facts.name ?? facts.id.slice(0, 8)}"`;
+  const previews = (facts.domains ?? []).map(domain => `https://${domain.domain}`);
+  const lines = [
+    reached.home ? `Sandbox ${nameOf(facts)} is your home workspace: calls that name no sandbox act there.` : `Sandbox ${nameOf(facts)} is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${call}.`,
+    doing.where ? whereLine(doing.where) : "",
+    [lineageWords(reached.live, facts), doingWords({ status: facts.status, doing })].filter(Boolean).join("; ") + ".",
+    changes ? describeChanges(changes) : "",
+    previews.length ? `Addresses: ${previews.join(", ")}.` : "",
+    doing.where ? `railway_check ${call} proves its wiring on the generation that is live; railway_run ${call} runs a command there.` : "",
+  ];
+  const body = lines.filter(Boolean).join("\n");
+  return text(body, { sandbox: { id: facts.id, ...(facts.name ? { name: facts.name } : {}), status: facts.status, ...(facts.sourceSandboxId ? { sourceSandboxId: facts.sourceSandboxId } : {}) }, ...(doing.where ? { where: doing.where } : {}), ...(doing.lock ? { lock: doing.lock } : {}), home: reached.home });
+}
+
+// ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------
+
+const relays = new Map<string, Serving>();
+const uplinkPath = (): string => process.env.RLOCAL_UPLINK || UPLINK_SOCKET;
+
+/**
+ * Attaches this server to a sandbox as the client that answers its relay: a tool call made by an agent running in
+ * that sandbox arrives here and is run here, as that caller. SEAM(daemon owner, sandbox-client owner): the carrier is
+ * mcp/uplink.ts on a stream of its own until the daemon can send a request up the held stream.
+ */
+function attachRelay(site: remote.Site, box: { id: string; environment?: string }): void {
+  const environment = box.environment ?? remote.record(site)?.environment;
+  if (relays.has(box.id) || !environment || selfOf() || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || process.env.RAILWAY_MCP_RELAY === "0") return;
+  relays.set(
+    box.id,
+    serveUp(
+      async onText => {
+        const sandbox = await sdkSandbox({ sandboxId: box.id, environmentId: environment });
+        const handle = sandbox.exec("exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/uplink.ts", { stdin: true, ephemeral: true, captureOutput: false, onStdout: onText });
+        return { write: line => handle.stdin.write(line), ended: Promise.resolve(handle).then(() => {}, () => {}), close: () => void handle.stdin.end().catch(() => {}) };
+      },
+      call => callTool(call.tool, { ...call.arguments, cwd: site.root, ...(site.instance ? { instance: site.instance } : { instance: undefined }) }, undefined, box.id),
+    ),
+  );
+}
+/** The relay this server holds to a sandbox, for a harness and for railway_down. */
+export const relayOf = (sandboxId: string): Serving | undefined => relays.get(sandboxId);
+function detachRelay(sandboxId: string): void {
+  relays.get(sandboxId)?.stop();
+  relays.delete(sandboxId);
+}
 
 /** The checkout as it is now: HEAD and the hash of every file git lists as changed. No process watches the tree. */
 function checkoutBaseline(cwd: string): Baseline | undefined {
@@ -1676,10 +1856,21 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
     const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] } };
     if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
     lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
+    // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
+    if (named(input)) {
+      const ran = await runTool({ command: "true", check: true, timeout_seconds: 600 }, channel, seenNow());
+      const body = ran.text.split("\n").filter(line => /^(Check:|  FAIL )/.test(line)).join("\n") || ran.text;
+      return { ...text(`${lead}\n${body}`, ran.structured), ...(ran.isError || (ran.structured.check as { failed?: number } | undefined)?.failed ? { isError: true } : {}) };
+    }
   }
   const remote_ = goesToSandbox(input);
   const answer = remote_ ? await toolCheck(input as SliceInput) : await serial(() => toolCheck(input as SliceInput));
   const note = remote_ ? localNote(cwd) : "";
+  // What a passing check proved is a commit and a tree: recorded, so "ship it" ships exactly that (design 6.5).
+  if (channel?.sandboxId && !answer.isError && (answer.structuredContent as { checks?: { failed?: number } } | undefined)?.checks?.failed === 0) {
+    const changes = await changesOf(channel).catch(() => undefined);
+    if (changes) writeVerified(cwd, verifiedOf(changes, channel.sandboxId));
+  }
   if (answer.content[0] && (lead || note)) {
     answer.content[0].text = [lead, answer.content[0].text, note].filter(Boolean).join("\n");
     if (answer.structuredContent) answer.structuredContent.summary = [lead, String(answer.structuredContent.summary ?? ""), note].filter(Boolean).join("\n");
@@ -1687,14 +1878,136 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   return answer;
 }
 
+// ---- ship (design 6.5; the git is mcp/ship.ts) ---------------------------------------------------------------------------
+
+/**
+ * SEAM(daemon owner): what the last green check verified belongs with the sandbox (its daemon should record it when
+ * it runs the check). Until it does, this server keeps it for the checkout the check was asked from.
+ */
+const verifiedPath = (cwd: string, sandbox: string): string => join(stateDirOf(cwd), "mcp", `verified-${sandbox.slice(0, 8)}.json`);
+function writeVerified(cwd: string, record: VerifiedRecord): void {
+  try {
+    mkdirSync(dirname(verifiedPath(cwd, record.sandbox)), { recursive: true });
+    writeFileSync(verifiedPath(cwd, record.sandbox), `${JSON.stringify(record, null, 2)}\n`);
+  } catch {
+    // Ship then says no check is on record, which is true for it.
+  }
+}
+function readVerified(cwd: string, sandbox: string): VerifiedRecord | undefined {
+  try {
+    const record = JSON.parse(readFileSync(verifiedPath(cwd, sandbox), "utf8")) as VerifiedRecord;
+    return record.sandbox === sandbox ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Why the verified record cannot be shipped as it is, or "" when it can: only a commit the check proved, still where the workspace is. Pure. */
+export function notShippable(record: VerifiedRecord | undefined, now: { head: string; uncommitted: string[] } | undefined, who: string): string {
+  if (!record) return `No passing railway_check is on record for ${who}, so there is no verified commit to ship. Run railway_check; when it passes, ship.`;
+  if (record.uncommitted.length) return `The last passing check of ${who} proved a tree with ${record.uncommitted.length} uncommitted change${record.uncommitted.length === 1 ? "" : "s"} (${record.uncommitted.slice(0, 6).join(", ")}${record.uncommitted.length > 6 ? ", …" : ""}): that is not a commit, so it cannot be pushed as the verified commit. Commit in the sandbox (railway_run command="git add -A && git commit -m '<what changed>'"), railway_check again, then ship.`;
+  if (now && (now.head !== record.commit || now.uncommitted.length)) return `The code in ${who} has moved since the check that passed (${record.commit.slice(0, 8)} was verified at ${record.at.slice(11, 19)} UTC; ${now.head !== record.commit ? `the branch is now at ${now.head.slice(0, 8)}` : `${now.uncommitted.length} file${now.uncommitted.length === 1 ? " has" : "s have"} changed since`}). What would ship is no longer what was verified: railway_check again, then ship.`;
+  if (!record.base) return `${who} has no record of the commit it was started from, so the base of the verified commit is not known and a merge could not be predicted. Nothing was pushed.`;
+  return "";
+}
+
+async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
+  const reached = !handed && named(input) ? await reach(input) : undefined;
+  const channel = reached?.channel ?? channelFor(input);
+  if (!channel?.sandboxId) return { content: [{ type: "text", text: "railway_ship ships a sandbox's verified commit, and no sandbox is reachable for this call. Nothing was pushed or merged." }], isError: true };
+  const who = `sandbox ${channel.sandboxId.slice(0, 8)}`;
+  const record = readVerified(cwd, channel.sandboxId);
+  const now = record ? await changesOf(channel).catch(() => undefined) : undefined;
+  const refusal = notShippable(record, now ? { head: now.head, uncommitted: now.uncommitted.map(entry => entry.path) } : undefined, who);
+  if (refusal || !record) return { content: [{ type: "text", text: `${refusal} Nothing was pushed or merged.` }], isError: true };
+  const site = remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS));
+  // The verified commit has to be in the person's repository before their git can push it: one export, by rlocal's own exporter.
+  let owed = "";
+  try {
+    await remote.connect();
+    const exported = await sandboxExport(loadForSandbox({ cwd: site.root, ...(site.instance ? { instance: site.instance } : {}) }), typeof input.fork === "string" && input.fork && input.fork !== "base" ? { box: input.fork } : {});
+    if (!exported.complete) owed = exported.why ?? "the export did not complete";
+  } catch (error) {
+    owed = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300);
+  }
+  const relayed = calls.getStore()?.caller !== undefined;
+  const shipped = await ship({
+    repo: site.root,
+    verified: { commit: record.commit, tree: record.tree, base: record.base },
+    branch: typeof input.branch === "string" && input.branch.trim() ? input.branch.trim() : record.branch,
+    ...(typeof input.remote === "string" && input.remote.trim() ? { remote: input.remote.trim() } : {}),
+    ...(typeof input.into === "string" && input.into.trim() ? { into: input.into.trim() } : {}),
+    pr: input.pr === true,
+    merge: input.merge === true,
+    // Door B: the host's own approval of this tool call is the person's confirmation (design 6.5). Relayed from inside a
+    // sandbox the door's process would ask; nothing can ask yet, so nothing merges and the pull request's address is given.
+    ...(relayed ? {} : { confirm: async () => true }),
+    gh: userGh,
+  });
+  const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
+  return { ...text(`${shipped.text}${exportNote}`, { ...shipped.structured, verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
+}
+
+// ---- open (design 6.1; what the tool does itself is mcp/open.ts) -----------------------------------------------------------
+
+async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
+  const reached = !handed && named(input) ? await reach(input) : undefined;
+  const site = reached?.site ?? remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS));
+  const fork = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
+  const box = reached ? { id: reached.facts.id, name: reached.facts.name ?? undefined, environment: reached.environment, domains: {} } : remote.boxOf(site, fork);
+  const environment = box?.environment ?? remote.record(site)?.environment;
+  if (!box || !environment || remote.sandboxBackend() !== "raildev") return { content: [{ type: "text", text: "railway_open opens a sandbox, and there is none to open for this call (or this server's sandboxes are not on Railway's development environment, the only place a sandbox's SSH endpoint has been measured). Nothing was changed." }], isError: true };
+  const started = Date.now();
+  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: `/work/${site.slug}` };
+  progress("reading where the work stands, for the hand-over note", 0, 3);
+  await remote.connect();
+  const channel = reached?.channel ?? channelFor(input);
+  const changes = channel ? await changesOf(channel).catch(() => undefined) : undefined;
+  const record = readVerified(cwd, box.id);
+  const note = handoverNote({
+    sandbox: box.name ? `${box.name} (${box.id.slice(0, 8)})` : box.id.slice(0, 8),
+    ...(typeof input.note === "string" ? { asked: input.note } : {}),
+    ...(changes ? { changes: describeChanges(changes), running: `${whereLine(changes.where)} railway_status gives each service's state.` } : {}),
+    ...(record ? { check: `railway_check passed at ${record.at.slice(0, 19).replace("T", " ")} UTC on generation ${record.generation}: commit ${record.commit.slice(0, 8)}${record.uncommitted.length ? ` with ${record.uncommitted.length} uncommitted change(s)` : ""}.` } : {}),
+    from: "the person's machine",
+    at: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC",
+  });
+  progress("preparing the sandbox: login shell, the tools for the agent inside, the hand-over note", 1, 3);
+  const ran = await remote.shellIn(site, box as Parameters<typeof remote.shellIn>[1], prepareScript(target, note), 300_000);
+  const prepared = parsePrepared(ran.output);
+  if (!prepared) return { content: [{ type: "text", text: `The sandbox could not be prepared: it did not answer the whole request (${maskUrlPasswords(ran.output.trim()).split("\n").slice(-2).join(" | ").slice(0, 300) || `exit ${ran.status}`}). Nothing is known to have changed in it; railway_open again is safe.` }], isError: true };
+  // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
+  attachRelay(site, box);
+  progress("prepared", 3, 3);
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.get(box.id)?.state() ?? "not attached" });
+}
+
+/** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */
+let handoverShown = false;
+function handover(): string {
+  if (handoverShown || !existsSync(HANDOVER_PATH)) return "";
+  handoverShown = true;
+  try {
+    return readFileSync(HANDOVER_PATH, "utf8").trimEnd();
+  } catch {
+    return "";
+  }
+}
+
 async function toolWorkspace(name: string, input: Record<string, unknown>): Promise<ToolResult> {
   if (name === "railway_check") return workspaceCheck(input);
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   if (!baselines.has(cwd)) baselines.set(cwd, checkoutBaseline(cwd));
-  if (name === "railway_open" || name === "railway_ship") return { content: [{ type: "text", text: `${name} runs on the client attached to the sandbox (docs/design/workspace.md 6.1, 6.5), which is not built yet. Nothing was opened, pushed or merged.` }], isError: true };
-  const channel = channelFor(input);
+  if (name === "railway_ship") return toolShip(input);
+  if (name === "railway_open") return toolOpen(input);
+  // A named sandbox is looked up once per call; what is remembered of its files is kept under its id, however it was named.
+  const reached = !handed && named(input) ? await reach(input) : undefined;
+  const channel = reached?.channel ?? channelFor(input);
   if (!channel) return { content: [{ type: "text", text: NO_CHANNEL }], isError: true };
-  const answer = name === "railway_run" ? await runTool(input, channel, seen, output => maskUrlPasswords(tailOf(output))) : await fileTool(name, input, channel, seen);
+  const keyed = channel.sandboxId ? { ...input, sandbox: channel.sandboxId, fork: undefined } : input;
+  const answer = name === "railway_run" ? await runTool(keyed, channel, seenNow(), output => maskUrlPasswords(tailOf(output))) : await fileTool(name, keyed, channel, seenNow());
   // The note is about a checkout that is not the workspace: on the local target the checkout IS the workspace.
   const note = name === "railway_run" && (input.sandbox || input.fork || goesToSandbox(input)) ? localNote(cwd) : "";
   return { ...text([answer.text, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
@@ -1769,10 +2082,33 @@ function homeFork(args: Record<string, unknown>): string | undefined {
 }
 
 /** What the call in progress may use to say how far it is (MCP progress notifications, when the host asked for them). */
-const calls = new AsyncLocalStorage<{ progress?: (message: string, done?: number, total?: number) => void }>();
+const calls = new AsyncLocalStorage<{ progress?: (message: string, done?: number, total?: number) => void; caller?: string }>();
 const progress = (message: string, done?: number, total?: number): void => calls.getStore()?.progress?.(message, done, total);
 
-export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void): Promise<ToolResult> {
+/**
+ * `caller` is set when the call was relayed from inside a sandbox (that sandbox's id): it is run here exactly as a
+ * call made here would be, as another caller.
+ */
+export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void, caller?: string): Promise<ToolResult> {
+  // Inside a sandbox (design 6.3): home stays here; a fork, another sandbox and the client's own work go to the attached client.
+  const self = workspaceMode() && caller === undefined ? selfOf() : undefined;
+  if (self) {
+    const args: Record<string, unknown> = input && typeof input === "object" ? { ...(input as Record<string, unknown>) } : {};
+    const known = name in HANDLERS || WORKSPACE_TOOLS.some(tool => tool.name === name);
+    // Status is how an agent waits for forks and a sweep, which only the client can see: with one attached it answers; without, home answers and says so.
+    const status = name === "railway_status" && args.view !== true && existsSync(uplinkPath());
+    if (known && (status || travels(name, args, self))) {
+      const started = Date.now();
+      const { cwd: _here, ...sent } = args;
+      const result = await sendUp({ tool: name, arguments: sent }, { socket: uplinkPath() });
+      trace({ tool: name, arguments: input, ms: Date.now() - started, relayed: true, isError: result.isError === true });
+      if (!(status && result.isError && result.content[0]?.text.includes(NO_CLIENT))) {
+        const note = name === "railway_status" && !result.isError ? handover() : "";
+        return note && result.content[0] ? { ...result, content: [{ type: "text", text: `${result.content[0].text}\n${note}` }, ...result.content.slice(1)] } : result;
+      }
+    }
+    input = atHome(args);
+  }
   const workspace = workspaceMode() && (WORKSPACE_TOOLS.some(tool => tool.name === name) || name === "railway_check" || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
   const handler = workspace ? (args: Record<string, unknown>) => toolWorkspace(name, args) : HANDLERS[name];
   if (!handler) return { content: [{ type: "text", text: `Unknown tool ${name}.` }], isError: true };
@@ -1797,7 +2133,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     // and the variables each go to the sandbox in their own exec and wait for nobody (three railway_run fork=… at once
     // take the time of one). On this machine every call shares state.json and the Docker project, so all queue.
     const alone = workspace || name === "railway_status" || name === "railway_sweep" || (CONCURRENT_IN_SANDBOX.has(name) && goesToSandbox(args));
-    let output = await calls.run({ ...(notify ? { progress: notify } : {}) }, () => (alone ? handler(args) : serial(() => handler(args))));
+    let output = await calls.run({ ...(notify ? { progress: notify } : {}), ...(caller ? { caller } : {}) }, () => (alone ? handler(args) : serial(() => handler(args))));
     output = remindOfSkill(name, args as Record<string, unknown>, output);
     const canvas = output.structuredContent as Partial<Canvas> | undefined;
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: false, framed: framed(name), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : undefined, states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length });
@@ -1812,7 +2148,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
 export function createServer(): Server {
   const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: WORDS().instructions });
   // In workspace mode the six tools are listed, and railway_run gains where, edits, check, once, rerun and name.
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: !workspaceMode() ? localEditTools(TOOLS) : workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES }, required: [] } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: !workspaceMode() ? localEditTools(TOOLS) : workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES, sandbox: workspaceTarget.sandbox }, required: [] } } : tool.name === "railway_status" || tool.name === "railway_check" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, sandbox: workspaceTarget.sandbox } } } : tool.name === "railway_up" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, resume: { type: "string", description: 'Sandbox only: carry on in a sandbox by its name or id instead of starting a new one. Still running: this directory points at it. Gone: a new sandbox from the disk the platform captured, on a fresh fork of the data. Only its exported branches left: a new sandbox seeded from them. railway_status lists what there is.' } } } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const token = request.params._meta?.progressToken;
     const notify = token === undefined ? undefined : (message: string, done = 0, total?: number) => void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: done, ...(total === undefined ? {} : { total }), message } }).catch(() => {});

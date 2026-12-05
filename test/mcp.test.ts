@@ -1202,8 +1202,9 @@ test("the file tools reach the sandbox: read several files and ranges, search wi
     assert.equal(daemon.generation, 2);
     const written = await call("railway_write", { files: [{ path: "apps/api/migrations/003.sql", content: "alter table posts add pinned boolean;\n" }] });
     assert.match(written.text, /apps\/api\/migrations\/003\.sql\. That is generation 3/);
-    // One request per call, nothing else.
-    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/edit"]);
+    // One request per call. The one exception is a replacement refused for text that is not there: the file is read once, to show what it really has.
+    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/read", "/edit"]);
+    assert.match(refused.text, /The other 1 operation was not applied either: send the whole call again with operation 2 corrected\./);
   } finally {
     done();
   }
@@ -1479,7 +1480,7 @@ test("in workspace mode nothing the server says is the old model: instructions, 
     for (const [name, words] of Object.entries(now)) assert.doesNotMatch(words, OLD_WORDING, `${name} in workspace mode`);
     assert.doesNotMatch(now.instructions, /Edit code in your own working tree/);
     assert.match(now.instructions, /the sandbox is the workspace: the code lives there\. Read, search and edit it in the sandbox with these tools/);
-    assert.match(now.instructions, /files on this machine are not what runs\. railway_status begins with where your workspace is and how to edit it/);
+    assert.match(now.instructions, /files on this machine are not what runs\. Every edit is rebuilt there by itself; railway_run and railway_check wait for it\. railway_status begins with where your workspace is and how to edit it/);
     assert.ok(now.instructions.length < 2050, `instructions are ${now.instructions.length} characters`);
     assert.match(now.tools, /you then edit the code in the sandbox with the workspace tools/);
     assert.match(now.skill, /In a sandbox, the sandbox is the workspace/);
@@ -1497,3 +1498,9 @@ test("in workspace mode nothing the server says is the old model: instructions, 
   assert.match(sandboxLine(view), /your working tree is synced in on every railway_up \(last: no changes\)/);
   assert.ok(then.instructions.length < 2050);
 });
+
+// The tools built after the six: each in its own file beside this one, run as part of this file.
+import "./mcp/sandboxes.test.ts";
+import "./mcp/inside.test.ts";
+import "./mcp/ship.test.ts";
+import "./mcp/tools.test.ts";

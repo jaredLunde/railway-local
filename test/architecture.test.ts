@@ -99,7 +99,7 @@ test("nothing in src/ or mcp/ names a file under test/ as something to run or re
 const MCP_ENTRY_POINTS: Record<string, string[]> = {
   "src/apply-client.ts": ["requestServer"],
   "src/check.ts": ["check"],
-  "src/connection.ts": ["connectionTo"],
+  "src/connection.ts": ["connectionTo", "sdkSandbox"],
   "src/diff.ts": ["diffApplied"],
   "src/docker.ts": ["containerLogs", "dockerAvailable", "sleep"],
   "src/evaluate.ts": ["evaluate", "findConfigFile"],
@@ -107,8 +107,8 @@ const MCP_ENTRY_POINTS: Record<string, string[]> = {
   "src/link.ts": ["projectRoot", "warmToken"],
   "src/load.ts": ["load"],
   "src/plan.ts": ["CRON_KEY", "ROUTER_KEY", "STORAGE_KEY"],
-  "src/raildev.ts": ["heldToken", "listTemplates", "liveSandboxes", "mintToken", "panelUrl", "sandboxRoom", "templateName"],
-  "src/sandbox.ts": ["MAX_FORKS", "SANDBOX_SIZES", "describeTemplate", "execIn", "forkLabels", "pickBox", "planInSandbox", "readRecord", "readTemplateRecords", "remoteRlocal", "toSandboxSize", "treeDifference", "useTarget"],
+  "src/raildev.ts": ["heldToken", "listCaptures", "listTemplates", "liveSandboxes", "mintToken", "panelUrl", "sandboxRoom", "templateName"],
+  "src/sandbox.ts": ["MAX_FORKS", "SANDBOX_SIZES", "describeTemplate", "execIn", "forkLabels", "loadForSandbox", "pickBox", "planInSandbox", "readRecord", "readTemplateRecords", "remoteRlocal", "sandboxExport", "toSandboxSize", "treeDifference", "useTarget"],
   // The path only: the MCP server reads the feed a sandbox publishes; it never writes one.
   "src/state-feed.ts": ["FEED_PATH", "FULL_FEED_FILE"],
   "src/state.ts": ["StateDir"],

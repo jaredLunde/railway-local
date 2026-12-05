@@ -28,7 +28,6 @@ import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTempl
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
-import { connectionTo } from "../src/connection.ts";
 import { StateDir } from "../src/state.ts";
 import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
 import type { FeedDocument } from "../src/state-feed.ts";
@@ -237,7 +236,7 @@ function childEnv(site: Site): NodeJS.ProcessEnv {
   return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(process.env.RAILWAY_MCP_WORKSPACE === "1" ? { RLOCAL_WORKSPACE: "1" } : {}), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
-function spawnJob(site: Site, name: string, args: string[], file: string): JobFile {
+function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {
   const id = randomBytes(4).toString("hex");
   mkdirSync(mcpDir(site), { recursive: true });
   const job: JobFile = { id, pid: 0, startedAt: new Date().toISOString(), args, log: join(mcpDir(site), `${name}-${id}.log`), exit: join(mcpDir(site), `${name}-${id}.exit`) };
@@ -245,7 +244,7 @@ function spawnJob(site: Site, name: string, args: string[], file: string): JobFi
     cwd: site.root,
     detached: true,
     stdio: "ignore",
-    env: { ...childEnv(site), RLOCAL_JOB_LOG: job.log, RLOCAL_JOB_EXIT: job.exit },
+    env: { ...childEnv(site), ...env, RLOCAL_JOB_LOG: job.log, RLOCAL_JOB_EXIT: job.exit },
   });
   child.unref();
   job.pid = child.pid ?? 0;
@@ -253,7 +252,7 @@ function spawnJob(site: Site, name: string, args: string[], file: string): JobFi
   return job;
 }
 
-export function startUp(site: Site, options: Options, extra: { volumes?: Record<string, string>; fork?: string; template?: string; size?: string }): JobView {
+export function startUp(site: Site, options: Options, extra: { volumes?: Record<string, string>; fork?: string; template?: string; size?: string; resume?: string }): JobView {
   const args = toSandboxUpArgs(options, {
     backend: sandboxBackend(),
     idleMinutes: Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120,
@@ -263,7 +262,8 @@ export function startUp(site: Site, options: Options, extra: { volumes?: Record<
     ...(extra.size ? { size: extra.size } : {}),
     ...(process.env.RLOCAL_RAILWAY_PROJECT && process.env.RLOCAL_RAILWAY_ENVIRONMENT ? { project: process.env.RLOCAL_RAILWAY_PROJECT, environment: process.env.RLOCAL_RAILWAY_ENVIRONMENT } : {}),
   });
-  const job = spawnJob(site, `sandbox-up-${extra.fork ?? "base"}`, args, jobPath(site, extra.fork));
+  // Resume by name (design 5.3) is the sandbox client's: it is told which name, and its output says which of the three cases applied.
+  const job = spawnJob(site, `sandbox-up-${extra.fork ?? "base"}`, args, jobPath(site, extra.fork), extra.resume ? { RLOCAL_RESUME: extra.resume } : {});
   psCache.clear();
   mountedCache.clear();
   return { id: job.id, state: "running", startedAt: job.startedAt, elapsedMs: 0, progress: { step: "plan", built: [], buildFailed: [], started: [] }, sandbox: { reused: false, volumes: [], credentials: {}, inside: false, step: "create" } };
@@ -350,21 +350,6 @@ export function readForkJob(site: Site): { state: "running" | "succeeded" | "fai
 
 export function record(site: Site): Saved | undefined {
   return readRecord(site.stateDir, sandboxBackend());
-}
-
-/**
- * The held connection to the daemon of a sandbox (or one fork of it): one stream per sandbox per process, requests
- * pipelined on it, a dropped stream reopened and a resent id answered from the daemon's stored reply
- * (src/connection.ts). One request is one round trip. Undefined when there is no such sandbox, or not on raildev.
- */
-export function daemonOf(site: Site, fork?: string): { request(route: string, body: Record<string, unknown>, options?: { id?: string; timeoutMs?: number }): Promise<{ status: number; reply: unknown; ms: number }> } | undefined {
-  if (sandboxBackend() !== "raildev") return undefined;
-  const saved = record(site);
-  if (!saved?.id) return undefined;
-  const box = pickBox(saved, fork);
-  const environment = box.environment ?? saved.environment;
-  if (!environment) return undefined;
-  return connectionTo({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` });
 }
 
 /** True when the recorded sandbox of a checkout has a fork with this label (read without evaluating the project). */
@@ -815,8 +800,11 @@ export interface TemplateView {
 
 let templateCache: { at: number; key: string; list: TemplateView[] } | undefined;
 
-/** The environment templates live in: the one the server is aimed at, else the recorded sandbox's, else the one a template here was saved in. */
-function templateEnvironment(site: Site): string | undefined {
+/**
+ * The environment a call is about when it names no sandbox of this checkout: the one the server is aimed at, else the
+ * recorded sandbox's (the record outlives the sandbox), else the one a template here was saved in.
+ */
+export function environmentOf(site: Site): string | undefined {
   return process.env.RLOCAL_RAILWAY_ENVIRONMENT || record(site)?.environment || Object.values(readTemplateRecords(site.stateDir, sandboxBackend()))[0]?.environment;
 }
 
@@ -829,7 +817,7 @@ function templateEnvironment(site: Site): string | undefined {
  */
 export async function templates(site: Site, waitMs = 25_000): Promise<TemplateView[]> {
   if (sandboxBackend() !== "raildev") return [];
-  const environment = templateEnvironment(site);
+  const environment = environmentOf(site);
   const known = readTemplateRecords(site.stateDir, "raildev");
   const local = (): TemplateView[] => Object.values(known).filter(entry => !environment || entry.environment === environment).map(entry => ({ name: entry.name, savedAt: entry.savedAt, what: describeTemplate(entry), record: entry }));
   if (!environment) return local();

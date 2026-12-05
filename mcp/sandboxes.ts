@@ -1,0 +1,229 @@
+// Any sandbox of the environment, by name or id (docs/design/workspace.md 3.3, 6.4): the platform's sandbox id is the
+// identity and `Sandbox.name` its name, so a tool call can name a sandbox this checkout never started, and a thread
+// that arrives with no record of anything can ask what there is to pick up.
+//
+// Two halves. Pure: which sandbox a name means, its lineage, and the words. Impure, at the bottom: one query to
+// Backboard for the environment's live sandboxes (`liveSandboxes`, src/raildev.ts) and, per sandbox, one request to
+// its daemon on the held connection (`connectionTo`, src/connection.ts). No fact about a sandbox is read from this
+// checkout except, for a sandbox this checkout did start, the label its fork was given here.
+import { connectionTo } from "../src/connection.ts";
+import { listCaptures, liveSandboxes } from "../src/raildev.ts";
+import type { Channel, Where } from "./workspace.ts";
+
+// ---- pure ------------------------------------------------------------------------------------------------------
+
+/** A sandbox as the platform lists it. */
+export interface Listed {
+  id: string;
+  name?: string | null;
+  /** The sandbox it was forked from. */
+  sourceSandboxId?: string | null;
+  status: string;
+  domains?: Array<{ prefix: string; port: number; domain: string }>;
+}
+
+/** What a sandbox's own daemon said when asked (`/state`), or why it did not. */
+export interface Doing {
+  where?: Where & { failed?: { generation: number; service?: string } };
+  /** preparing, open, sealing, sealed, closing, failed. */
+  lock?: string;
+  step?: { n?: number; what?: string; reason?: string };
+  /** The daemon could not be asked, in its own words. */
+  error?: string;
+}
+
+export interface Row extends Listed {
+  doing: Doing;
+  /** What this checkout calls it, when this checkout made it: "base", or a fork's label. */
+  label?: string;
+  /** This server's home workspace. */
+  home?: boolean;
+}
+
+const id8 = (id: string): string => id.slice(0, 8);
+/** "name (id8)", or the id8 alone for a sandbox with no name. */
+export const nameOf = (sandbox: Pick<Listed, "id" | "name">): string => (sandbox.name ? `${sandbox.name} (${id8(sandbox.id)})` : id8(sandbox.id));
+
+export class NoSuchSandbox extends Error {}
+
+/**
+ * The live sandbox a name means: its name, its id, or the first characters of its id when only one starts so. Names
+ * are unique among an environment's live sandboxes (the platform keeps them so); a prefix that fits several is
+ * refused with the candidates, never guessed. Pure.
+ */
+export function pick(asked: string, live: Listed[]): Listed {
+  const wanted = asked.trim();
+  const listing = live.length ? `Running in this environment: ${live.map(nameOf).join(", ")}.` : "No sandbox is running in this environment.";
+  if (!wanted) throw new NoSuchSandbox(`sandbox needs a name or an id. ${listing}`);
+  const exact = live.find(sandbox => sandbox.id === wanted) ?? live.find(sandbox => sandbox.name === wanted);
+  if (exact) return exact;
+  const starts = /^[0-9a-f-]{4,}$/i.test(wanted) ? live.filter(sandbox => sandbox.id.startsWith(wanted.toLowerCase())) : [];
+  if (starts.length === 1) return starts[0]!;
+  if (starts.length > 1) throw new NoSuchSandbox(`"${wanted}" is the start of ${starts.length} sandbox ids (${starts.map(nameOf).join(", ")}). Give the name or more of the id.`);
+  throw new NoSuchSandbox(`No running sandbox is named "${wanted}" or has that id. ${listing}`);
+}
+
+/** A sandbox's line of descent among the live ones, oldest first, ending with itself. A source that is gone ends the line. Pure. */
+export function lineage(live: Listed[], id: string): Listed[] {
+  const line: Listed[] = [];
+  const seen = new Set<string>();
+  for (let at = live.find(sandbox => sandbox.id === id); at && !seen.has(at.id); at = at.sourceSandboxId ? live.find(sandbox => sandbox.id === at!.sourceSandboxId) : undefined) {
+    seen.add(at.id);
+    line.unshift(at);
+  }
+  return line;
+}
+
+/** "fork of web-ab12 (1f2e3d4c)", "fork of 9a8b7c6d (gone)", or "" for a sandbox that was not forked. Pure. */
+export function lineageWords(live: Listed[], sandbox: Listed): string {
+  if (!sandbox.sourceSandboxId) return "";
+  const line = lineage(live, sandbox.id);
+  const source = live.find(candidate => candidate.id === sandbox.sourceSandboxId);
+  if (!source) return `fork of ${id8(sandbox.sourceSandboxId)} (gone)`;
+  // A fork of a fork: the whole line is said, so the base is never mistaken for the intermediate.
+  return line.length > 2 ? `fork of ${nameOf(source)}, in the line ${line.slice(0, -1).map(nameOf).join(" -> ")}` : `fork of ${nameOf(source)}`;
+}
+
+/** What a sandbox is doing, from the platform's status and its daemon's own answer. Only what was read is said. Pure. */
+export function doingWords(row: Pick<Row, "status" | "doing">): string {
+  const { where, lock, step, error } = row.doing;
+  if (row.status !== "RUNNING") return `${row.status.toLowerCase()} (the platform's word; it was not asked anything)`;
+  if (!where) return error ? `its workspace daemon did not answer (${error.split("\n")[0]!.slice(0, 160)})` : "its workspace daemon was not asked";
+  const branch = where.branch ? `branch ${where.branch}` : "no branch (it holds no git repository: brought up the old way)";
+  const generation =
+    where.failed && where.failed.generation >= where.generation
+      ? `generation ${where.generation} FAILED to build${where.failed.service ? ` (${where.failed.service})` : ""}; generation ${where.applied} is what runs`
+      : where.applied >= where.generation
+        ? `generation ${where.generation}, live`
+        : `generation ${where.generation} is building; ${where.applied} is live`;
+  const state =
+    lock === "preparing"
+      ? `not ready yet: step ${step?.n ?? 0} (${step?.what ?? "starting"})`
+      : lock === "failed"
+        ? `FAILED to become ready at step ${step?.n ?? "?"} (${step?.what ?? "?"}${step?.reason ? `: ${step.reason}` : ""}); it can only be destroyed`
+        : lock === "sealing" || lock === "sealed"
+          ? "sealed for a fork or a save; reads are served, edits and runs wait"
+          : lock === "closing"
+            ? "being destroyed"
+            : "";
+  return [branch, generation, state].filter(Boolean).join(", ");
+}
+
+/**
+ * The environment's sandboxes for a thread that has just arrived: one line each with its name, where it came from,
+ * its branch and generation and what it is doing, then the one way to reach any of them. Forks are listed under
+ * their source. Pure.
+ */
+export function describeRows(rows: Row[], options: { inside?: boolean } = {}): string {
+  if (rows.length === 0) return "No sandbox is running in this environment.";
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const depth = (row: Row): number => lineage(rows, row.id).length - 1;
+  // Each line of descent together, roots first; a fork whose source is gone stands as a root and says so.
+  const ordered: Row[] = [];
+  const place = (row: Row): void => {
+    ordered.push(row);
+    for (const child of rows.filter(candidate => candidate.sourceSandboxId === row.id)) place(child);
+  };
+  for (const root of rows.filter(row => !row.sourceSandboxId || !byId.has(row.sourceSandboxId))) place(root);
+  const lines = ordered.map(row => {
+    const marks = [row.home ? "your home" : "", row.label && row.label !== "base" ? `fork "${row.label}" of this checkout` : row.label === "base" ? "started from this checkout" : ""].filter(Boolean).join("; ");
+    const from = lineageWords(rows, row);
+    return `${"  ".repeat(depth(row) + 1)}${nameOf(row)}${marks ? ` [${marks}]` : ""}: ${[from, doingWords(row)].filter(Boolean).join("; ")}`;
+  });
+  const example = ordered.find(row => !row.home) ?? ordered[0]!;
+  return [
+    `${rows.length} sandbox${rows.length === 1 ? " is" : "es are"} running in this environment:`,
+    ...lines,
+    `Any of them is reached by name with the workspace tools, from any machine: sandbox="${example.name ?? id8(example.id)}" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there.${options.inside ? " From inside a sandbox those calls travel through the client attached on the person's machine." : ""}`,
+  ].join("\n");
+}
+
+/** A disk the platform holds of a sandbox that is gone (src/raildev.ts `CaptureFacts`). */
+export interface Capture {
+  key: string;
+  createdAt: string;
+  expiresAt?: string | null;
+  sourceSandboxId?: string | null;
+  sourceSandboxName?: string | null;
+  teardownPrepare?: string | null;
+  volumeMountPaths: string[];
+}
+
+/**
+ * What to say of a sandbox that is not running any more, by its id or its name: gone; the newest capture or save the
+ * platform holds of it (a teardown capture is kept seven days), until when, and whether its own prepare step
+ * finished; and that its data is gone unless the disk was saved with data. Pure.
+ */
+export function goneWords(sandbox: { id?: string; name?: string | null }, captures: Capture[]): string {
+  const fits = captures.filter(entry => (sandbox.id && (entry.sourceSandboxId === sandbox.id || entry.key === `teardown.${sandbox.id}`)) || (sandbox.name && entry.sourceSandboxName === sandbox.name)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const capture = fits[0];
+  const several = new Set(fits.map(entry => entry.sourceSandboxId ?? entry.key)).size > 1;
+  const when = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  const who = sandbox.id ? nameOf({ id: sandbox.id, name: sandbox.name }) : String(sandbox.name);
+  return [
+    `Sandbox ${who} is not running any more (it idled out, or it was destroyed).`,
+    capture
+      ? `Its disk was ${capture.key.startsWith("teardown.") ? "captured before the teardown" : "saved"} at ${when(capture.createdAt)} as "${capture.key}"${capture.expiresAt ? `, kept until ${when(capture.expiresAt)}` : ""}: the code, the uncommitted changes and the build cache as they were${capture.teardownPrepare && capture.teardownPrepare !== "ok" ? ` (its last snapshot step before the teardown was ${capture.teardownPrepare.replace("_", " ")}: uncommitted files are on the disk as files)` : ""}.${several ? ` ${fits.length} disks of sandboxes of that name are held; this is the newest.` : ""}`
+      : "No capture of its disk is listed in the environment (none was taken, or it has expired). What it exported is still in the repository it exported to, as branches rlocal-<id8>/<branch>.",
+    capture?.volumeMountPaths.length ? "That disk was saved with its data." : "Its data is gone with it: a sandbox started again gets a fresh fork of the environment's data as it is now.",
+  ].join(" ");
+}
+
+// ---- reaching one --------------------------------------------------------------------------------------------------
+
+/** The daemon's answer as a tool result needs it: the reply, or an error in words. A refusal is never returned as a reply. */
+function answerOf(route: string, answer: { status: number; reply: unknown }, who: string): unknown {
+  const said = (answer.reply as { error?: unknown } | null)?.error;
+  // The relay's own 503 (no daemon on the other side of it) is told apart from the daemon's (not ready, failed): the daemon's carries its lock.
+  if (answer.status === 503 && (answer.reply as { lock?: unknown } | null)?.lock === undefined) throw new Error(`No workspace daemon answers in sandbox ${who}. It is started by the bring-up (railway_up); a sandbox brought up before the workspace path has none.`);
+  if (answer.status !== 200) throw new Error(`Sandbox ${who} refused ${route}${said ? `: ${String(said).slice(0, 400)}` : ` (${answer.status}): ${JSON.stringify(answer.reply).slice(0, 300)}`}`);
+  return answer.reply;
+}
+
+/**
+ * The channel to one sandbox's daemon: one request, one round trip on the connection held to it. The daemon knows its
+ * own id; the name is the platform's and the fork's label is this checkout's, so those two are added to `where` here.
+ */
+export function channelOf(target: { sandboxId: string; environmentId: string; projectDir: string }, known: { name?: string | null; fork?: string } = {}, before: () => Promise<void> = async () => {}): Channel & { sandboxId: string } {
+  const who = known.name ? `${known.name} (${id8(target.sandboxId)})` : id8(target.sandboxId);
+  return {
+    sandboxId: target.sandboxId,
+    async request(route, body, options) {
+      await before();
+      const reply = answerOf(route, await connectionTo(target).request(route, body, { ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) }), who) as { where?: Where } | null;
+      if (reply?.where) reply.where = { ...reply.where, sandbox: { id: target.sandboxId, ...(known.name ? { name: known.name } : reply.where.sandbox?.name ? { name: reply.where.sandbox.name } : {}) }, ...(known.fork && !reply.where.fork ? { fork: known.fork } : {}) };
+      return reply;
+    },
+  };
+}
+
+/** The environment's live sandboxes, asked of the platform at most once every two seconds per environment. */
+const asked = new Map<string, { at: number; list: Promise<Listed[]> }>();
+export function liveIn(environment: string, maxAgeMs = 2000): Promise<Listed[]> {
+  const held = asked.get(environment);
+  if (held && Date.now() - held.at < maxAgeMs) return held.list;
+  const list = liveSandboxes(environment);
+  asked.set(environment, { at: Date.now(), list });
+  list.catch(() => asked.get(environment)?.list === list && asked.delete(environment));
+  return list;
+}
+export const forgetLive = (): void => asked.clear();
+
+/** Asks each running sandbox's daemon what it is doing, all at once: a sandbox that does not answer in time is listed with why, never left out. */
+export async function survey(live: Listed[], environment: string, projectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string } = {}): Promise<Row[]> {
+  return Promise.all(
+    live.map(async (sandbox): Promise<Row> => {
+      const marks = { ...(options.labels?.[sandbox.id] ? { label: options.labels[sandbox.id]! } : {}), ...(options.home === sandbox.id ? { home: true } : {}) };
+      if (sandbox.status !== "RUNNING") return { ...sandbox, ...marks, doing: {} };
+      try {
+        const state = (await channelOf({ sandboxId: sandbox.id, environmentId: environment, projectDir }, { name: sandbox.name ?? undefined }).request("/state", {}, { timeoutMs: options.timeoutMs ?? 12_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
+        return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
+      } catch (error) {
+        return { ...sandbox, ...marks, doing: { error: error instanceof Error ? error.message : String(error) } };
+      }
+    }),
+  );
+}
+
+/** The captures and saves the environment holds, for what to say of a sandbox that is gone. Empty when the platform cannot say. */
+export const capturesIn = (environment: string): Promise<Capture[]> => listCaptures(environment).catch(() => []);
