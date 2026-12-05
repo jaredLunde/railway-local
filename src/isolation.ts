@@ -33,6 +33,65 @@ export const ISOLATED_RESOLVERS = ["8.8.8.8", "1.1.1.1"] as const;
 
 export const GUARD_TABLE = "rlocal_guard";
 
+// ---- copies of a machine: nothing runs before the guard ---------------------------------
+//
+// The guard lives in the kernel, not on the disk. A fork or a template is a copy of the DISK, booted fresh: the Docker
+// engine there starts again every container that has a restart policy, before anyone can install the guard. So a
+// machine is never copied while its disk says "restart these": whoever asks for the copy (src/sandbox.ts) first HOLDS
+// the containers (records each one's restart policy in a file on the disk, sets every policy to `no`, flushes), has
+// the copy taken, then RELEASES them (puts the policies back, starts any that died meanwhile). The copy boots with
+// nothing running and the file still there. Its first exec puts the policies back too, which starts nothing, and the
+// `rlocal up` that follows installs the guard before it starts the first container (src/cli.ts, `apply`).
+//
+// The fragments are shell because they run through one exec from outside the machine. `docker` is the only
+// program they use; test/sandbox.test.ts runs them against a stand-in.
+
+/** On the disk, so a copy of it carries the record: `<id> <policy> <max retries> <was running>` per container. `.n` beside it counts the copies in flight. */
+export const HELD_FILE = "/work/.rlocal-held";
+/** Every fragment starts with this: where the record is (RLOCAL_HELD moves it, for the tests). */
+const WHERE = `H="\${RLOCAL_HELD:-${HELD_FILE}}"`;
+
+// Only containers that have a policy are touched: one that restarts never (a one-shot, an auto-removed run) has nothing to hold, and Docker refuses to update some of those.
+const RECORD_AND_STOP_RESTARTS = `ids=$(docker ps -aq); if [ -n "$ids" ] && [ ! -s "$H" ]; then docker inspect --format '{{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.State.Running}}' $ids > "$H.tmp" && mv "$H.tmp" "$H" && held=$(awk '$2 != "" && $2 != "no" { print $1 }' "$H") && if [ -n "$held" ]; then docker update --restart=no $held >/dev/null || exit 1; fi; fi`;
+const RESTORE_RESTARTS = (start: boolean): string =>
+  [
+    `if [ -s "$H" ]; then while read -r id policy max running; do`,
+    `case "$policy" in ""|no) ;; on-failure) if [ "\${max:-0}" -gt 0 ]; then docker update --restart="on-failure:$max" "$id" >/dev/null; else docker update --restart=on-failure "$id" >/dev/null; fi ;; *) docker update --restart="$policy" "$id" >/dev/null ;; esac`,
+    ...(start ? [`if [ "$running" = true ] && [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = false ]; then docker start "$id" >/dev/null; fi`] : []),
+    `done < "$H"; fi; rm -f "$H" "$H.n"`,
+  ].join("\n");
+/** One hold or release at a time in a machine (two copies can be asked for at once). */
+const locked = (script: string): string => `${WHERE}\n(if command -v flock >/dev/null 2>&1; then flock 9; fi\n${script}\n) 9>"$H.lock"`;
+
+/**
+ * Shell, run in a machine BEFORE a copy of it is asked for: record every container's restart policy, set all to
+ * `no`, count this copy, flush to the disk. Exits non-zero if it could not: the copy must then not be taken.
+ */
+export const HOLD_SHELL = locked(`${RECORD_AND_STOP_RESTARTS} || exit 1\nn=$(cat "$H.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$H.n"\nsync`);
+
+/**
+ * Shell, run in the machine that was copied once the copy has been taken: when no other copy is still in flight, put
+ * every recorded policy back, start again the containers that were running when held and died meanwhile (what the
+ * policy would have done), and remove the record.
+ */
+export const RELEASE_SHELL = locked(`n=$(( $(cat "$H.n" 2>/dev/null || echo 1) - 1 ))\nif [ "$n" -gt 0 ]; then echo "$n" > "$H.n"; else\n${RESTORE_RESTARTS(true)}\nfi`);
+
+/**
+ * Shell for the first exec in a booted COPY, before anything else is done there. Prints one line,
+ * `guard=<on|off> running=<n> stopped=<n>`: what the machine was doing when the exec reached it. A copy taken under a
+ * hold boots with nothing running. If containers do run with no guard in the kernel (the copy was taken some other
+ * way), they are held and stopped at once. Then the recorded policies are put back, which starts nothing: the
+ * `rlocal up` that follows installs the guard before it starts the first container.
+ */
+export const COPY_BOOT_SHELL = [
+  WHERE,
+  `g=off; if nft list table inet ${GUARD_TABLE} >/dev/null 2>&1; then g=on; fi`,
+  `r=$(docker ps -q 2>/dev/null | wc -l | tr -d ' '); s=0`,
+  `if [ "$g" = off ] && [ "$r" -gt 0 ]; then ${RECORD_AND_STOP_RESTARTS}; docker stop -t 0 $(docker ps -q) >/dev/null 2>&1; s=$r; fi`,
+  RESTORE_RESTARTS(false),
+  `echo "guard=$g running=$r stopped=$s"`,
+].join("\n");
+
 export function hostResolvConf(): string | undefined {
   try {
     return readFileSync("/etc/resolv.conf", "utf8");

@@ -1,0 +1,339 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { test } from "node:test";
+import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
+import { sandboxCreateInput } from "../src/raildev.ts";
+import { autoSaveRefusal, autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateStartRequest } from "../src/sandbox.ts";
+import { StateDir } from "../src/state.ts";
+
+// Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
+// its one exec runs, run here against directories on this machine.
+
+const REPO = join(import.meta.dirname, "..");
+const temp = (prefix: string): string => realpathSync(mkdtempSync(join(tmpdir(), `${prefix}-`)));
+
+/** A copy of launchpad/ as a checkout of its own (the IaC file finds the SDK through a symlink, as the harnesses' copies do). */
+function checkout(): string {
+  const project = join(temp("rlocal-sandbox-test"), "launchpad");
+  const source = join(REPO, "launchpad");
+  cpSync(source, project, { recursive: true, filter: from => !relative(source, from).startsWith(join(".railway", "local")) && !relative(source, from).startsWith("node_modules") });
+  if (!existsSync(join(project, "node_modules"))) symlinkSync(join(REPO, "node_modules"), join(project, "node_modules"));
+  return project;
+}
+
+// ---- the hard rule: a template-started sandbox is on the environment's data as it is now ------------------------
+
+const ENVIRONMENT_VOLUMES = [{ volumeInstanceId: "vi-production-db", mountPath: "/data/db" }];
+const base = { environmentId: "e", idleTimeoutMinutes: 60, domains: [{ prefix: "api", port: 8102 }], volumes: ENVIRONMENT_VOLUMES };
+
+test("a sandbox started from an automatic template forks the environment's current volumes, exactly as a start from nothing does", () => {
+  const cold = sandboxCreateInput(templateStartRequest(base));
+  const fromTemplate = sandboxCreateInput(templateStartRequest(base, { name: "auto-launchpad-0123456789abcdef", explicit: false, templateData: false }));
+  // The same volumes, by the environment's own volume instance ids, at the same paths: nothing of the data is the template's.
+  assert.deepEqual(fromTemplate.volumes, cold.volumes);
+  assert.deepEqual(fromTemplate.volumes, ENVIRONMENT_VOLUMES);
+  assert.deepEqual(fromTemplate.template, { name: "auto-launchpad-0123456789abcdef" });
+  // Everything else about the request is the cold start's.
+  const { template: _template, ...rest } = fromTemplate;
+  assert.deepEqual(rest, cold);
+});
+
+test("the template's own data is mounted only when it was asked for in so many words, or the template was named by the person", () => {
+  const asked = sandboxCreateInput(templateStartRequest(base, { name: "auto-x-0123456789abcdef", explicit: false, templateData: true }));
+  assert.equal("volumes" in asked, false);
+  const named = sandboxCreateInput(templateStartRequest(base, { name: "pinned-posts", explicit: true, templateData: false }));
+  assert.equal("volumes" in named, false);
+  // And the request builder still refuses the two together unless the caller said the template holds no data.
+  assert.throws(() => sandboxCreateInput({ environmentId: "e", template: "t", volumes: ENVIRONMENT_VOLUMES }), /carries the volumes it was saved with/);
+});
+
+test("an automatic template that carries data is never started from by default: the start is cold, and says why", () => {
+  const name = "auto-launchpad-0123456789abcdef";
+  const withData = [{ name, volumeMountPaths: ["/data/db"] }];
+  const without = [{ name, volumeMountPaths: [] }];
+  const cold = chooseStart({ automatic: name, listed: withData, wantsVolumes: true, templateData: false });
+  assert.equal(cold.path, "cold");
+  assert.match((cold as { reason: string }).reason, /data as it was when it was saved/);
+  // Even a sandbox that asks for no volumes does not get a disk that would mount stale data.
+  assert.equal(chooseStart({ automatic: name, listed: withData, wantsVolumes: false, templateData: false }).path, "cold");
+  assert.deepEqual(chooseStart({ automatic: name, listed: withData, wantsVolumes: true, templateData: true }), { path: "automatic-template", template: name, data: "template" });
+  assert.deepEqual(chooseStart({ automatic: name, listed: without, wantsVolumes: true, templateData: false }), { path: "automatic-template", template: name, data: "environment" });
+  assert.deepEqual(chooseStart({ automatic: name, listed: without, wantsVolumes: false, templateData: false }), { path: "automatic-template", template: name, data: "none" });
+  // A template under another name (other build inputs) is ignored; the opt-out starts from nothing without a word.
+  assert.equal(chooseStart({ automatic: name, listed: [{ name: "auto-launchpad-ffffffffffffffff", volumeMountPaths: [] }], wantsVolumes: true, templateData: false }).path, "cold");
+  assert.deepEqual(chooseStart({ automatic: undefined, listed: without, wantsVolumes: true, templateData: false }), { path: "cold" });
+});
+
+test("a sandbox that holds anything of the environment's is never saved as a template without being asked", () => {
+  assert.equal(autoSaveRefusal({}), undefined);
+  assert.equal(autoSaveRefusal({ volumes: {} }), undefined);
+  assert.match(autoSaveRefusal({ volumes: { db: { mountPath: "/data/db", source: "vi-1", service: "db", credentials: ["POSTGRES_PASSWORD"] } } }) ?? "", /holds the credentials that data was created with/);
+});
+
+// ---- what an automatic template is keyed on -----------------------------------------------------------------------
+
+test("an automatic template's name follows what decides the built images, not ordinary source", () => {
+  const project = checkout();
+  const name = (args = ["--only", "web,api"], volumes = ["db"]) => autoTemplateName(loadForSandbox({ cwd: project }), args, volumes);
+  const first = name();
+  assert.match(first, /^auto-launchpad-[0-9a-f]{16}$/);
+  assert.equal(name(), first);
+  // Ordinary source, a mount and --no-watch change nothing.
+  appendFileSync(join(project, "apps", "api", "src", "index.ts"), "\n// an edit\n");
+  assert.equal(name(["--mount", "db=/data/db", "--only", "web,api", "--no-watch"]), first);
+  // The slice and the volumes do.
+  assert.notEqual(name(["--only", "api"]), first);
+  assert.notEqual(name(["--only", "web,api"], []), first);
+  // A dependency manifest does.
+  const manifest = join(project, "apps", "api", "package.json");
+  const before = readFileSync(manifest, "utf8");
+  writeFileSync(manifest, before.replace(/\}\s*$/, ', "x-changed": true }\n'));
+  const afterManifest = name();
+  assert.notEqual(afterManifest, first);
+  writeFileSync(manifest, before);
+  assert.equal(name(), first);
+  // A Dockerfile in a build context does.
+  writeFileSync(join(project, "apps", "web", "Dockerfile.extra"), "FROM scratch\n");
+  assert.notEqual(name(), first);
+  // The Railway file's own services do (here: the api's build command).
+  const lines = buildInputs(loadForSandbox({ cwd: project }).evaluated.project, project, "launchpad", ["--only", "web,api"], ["db"]);
+  assert.ok(lines.some(line => /^service api railpack context apps\/api/.test(line)), lines.join("\n"));
+  assert.ok(lines.some(line => /^service db image /.test(line)));
+  assert.ok(lines.some(line => /^file apps\/api\/package\.json [0-9a-f]{64}$/.test(line)));
+  assert.ok(!lines.some(line => /src\/index\.ts/.test(line)));
+});
+
+test("only rlocal's own older automatic templates of the same project are replaced", () => {
+  const keep = "auto-launchpad-0123456789abcdef";
+  assert.deepEqual(supersededTemplates([keep, "auto-launchpad-ffffffffffffffff", "auto-launchpad-app-ffffffffffffffff", "auto-other-ffffffffffffffff", "pinned-posts", "auto-launchpad-mine"], "launchpad", keep), ["auto-launchpad-ffffffffffffffff"]);
+});
+
+// ---- one exec carries everything --------------------------------------------------------------------------------
+
+test("marked lines are taken out of the stream wherever the chunks break, and nothing else is held back", () => {
+  const shown: string[] = [];
+  const signals: string[] = [];
+  const feed = signalFilter(text => shown.push(text), line => signals.push(line));
+  feed("building\n\u001esize 4 79");
+  feed("61\n\u001estag");
+  feed("ed\r\nReady in 3s");
+  feed("\n\u001estale tool\n");
+  feed("half a line");
+  feed.flush();
+  assert.deepEqual(signals, ["size 4 7961", "staged", "stale tool"]);
+  assert.equal(shown.join(""), "building\nReady in 3s\nhalf a line");
+  assert.equal(shown[0], "building\n");
+});
+
+test("the parts of an exec's stdin are a tar any tar reads, mode 0600", () => {
+  const archive = packParts([{ name: "snapshot.json.gz", data: Buffer.from("secret-ish") }, { name: "tool.tgz", data: Buffer.alloc(1500, 7) }]);
+  const into = temp("rlocal-parts");
+  const extracted = spawnSync("tar", ["-xvf", "-", "-C", into], { input: archive, encoding: "utf8" });
+  assert.equal(extracted.status, 0, extracted.stderr);
+  assert.equal(readFileSync(join(into, "snapshot.json.gz"), "utf8"), "secret-ish");
+  assert.equal(readFileSync(join(into, "tool.tgz")).length, 1500);
+  assert.match(spawnSync("ls", ["-l", join(into, "snapshot.json.gz")], { encoding: "utf8" }).stdout, /^-rw-------/);
+  assert.throws(() => packParts([{ name: "../x", data: Buffer.alloc(0) }]), /cannot name a part/);
+});
+
+/** Runs a staged sync's script as the sandbox would: the part unpacked into $IN, `remote` a directory here. */
+function runStaged(staged: ReturnType<typeof stageSync>): { status: number; output: string } {
+  const incoming = temp("rlocal-in");
+  if (staged.part) writeFileSync(join(incoming, staged.part.name), staged.part.data);
+  const ran = spawnSync("sh", ["-c", staged.script], { env: { ...process.env, IN: incoming }, encoding: "utf8" });
+  return { status: ran.status ?? 1, output: `${ran.stdout}${ran.stderr}` };
+}
+
+test("a sync sends the whole tree once, then only what changed, and refuses (touching nothing) when the sandbox holds something else", () => {
+  const local = temp("rlocal-local");
+  const remote = join(temp("rlocal-remote"), "work");
+  const loaded = { state: new StateDir(temp("rlocal-state")) };
+  writeFileSync(join(local, "a.txt"), "one\n");
+  writeFileSync(join(local, "b.txt"), "two\n");
+
+  const first = stageSync(loaded, "box-1", "project", local, remote, []);
+  assert.equal(first.full, true);
+  assert.equal(runStaged(first).status, 0);
+  first.commit();
+  assert.equal(readFileSync(join(remote, "a.txt"), "utf8"), "one\n");
+
+  // Nothing changed: nothing is sent, and the script only checks the marker.
+  const same = stageSync(loaded, "box-1", "project", local, remote, []);
+  assert.equal(same.part, undefined);
+  assert.equal(same.sent + same.removed, 0);
+  assert.equal(runStaged(same).status, 0);
+
+  // A copy of the machine (a fork) holds what its source held: recorded as such, it needs nothing either.
+  const state = JSON.parse(readFileSync(loaded.state.path("sandbox.sync.json"), "utf8"));
+  state["fork-1"] = state["box-1"];
+  writeFileSync(loaded.state.path("sandbox.sync.json"), JSON.stringify(state));
+  const fork = stageSync(loaded, "fork-1", "project", local, remote, []);
+  assert.equal(fork.part, undefined);
+  assert.equal(runStaged(fork).status, 0);
+
+  // One file changed, one removed: only that travels.
+  writeFileSync(join(local, "a.txt"), "one, edited\n");
+  spawnSync("rm", [join(local, "b.txt")]);
+  const delta = stageSync(loaded, "box-1", "project", local, remote, []);
+  assert.equal(delta.full, false);
+  assert.deepEqual([delta.sent, delta.removed], [1, 1]);
+
+  // The sandbox turns out to hold something else (its marker differs): the script says so, exits 42 and changes nothing.
+  mkdirSync(join(remote, ".railway", "local"), { recursive: true });
+  writeFileSync(join(remote, ".rlocal-sync"), "something-else");
+  const refused = runStaged(delta);
+  assert.equal(refused.status, 42);
+  assert.match(refused.output, /\u001estale project/);
+  assert.equal(readFileSync(join(remote, "a.txt"), "utf8"), "one\n");
+  assert.equal(existsSync(join(remote, "b.txt")), true);
+
+  // The whole tree is then staged instead, and rlocal's state inside (.railway/local) survives it.
+  writeFileSync(join(remote, ".railway", "local", "state.json"), "{}");
+  const whole = stageSync(loaded, "box-1", "project", local, remote, [], true);
+  assert.equal(whole.full, true);
+  assert.equal(runStaged(whole).status, 0);
+  assert.equal(readFileSync(join(remote, "a.txt"), "utf8"), "one, edited\n");
+  assert.equal(existsSync(join(remote, "b.txt")), false);
+  assert.equal(readFileSync(join(remote, ".railway", "local", "state.json"), "utf8"), "{}");
+});
+
+// ---- previews ----------------------------------------------------------------------------------------------------
+
+test("an app's own word on frames is read from its headers", () => {
+  assert.equal(framePolicy(["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", "X-Frame-Options: DENY"]), "frame-ancestors 'none' and X-Frame-Options: DENY");
+  assert.equal(framePolicy(["HTTP/2 200", "content-type: text/html"]), "");
+});
+
+// ---- copies of a machine: nothing runs before the guard -------------------------------------------------------------
+
+/**
+ * A machine as far as the hold, release and boot-check fragments can tell: a stand-in `docker` (containers are files:
+ * `<id>.policy` holds "name max", `<id>.running` "true" or "false") and a stand-in `nft` (the guard is in the kernel
+ * when the file `guard` exists). `boot()` is what a copy of the disk does when it starts: everything that was running
+ * is down, and the engine starts again exactly the containers whose restart policy says so.
+ */
+function machine(containers: Record<string, { policy: string; max?: number; running: boolean }>) {
+  const dir = temp("rlocal-machine");
+  const bin = join(dir, "bin");
+  const state = join(dir, "docker");
+  mkdirSync(bin);
+  mkdirSync(state);
+  for (const [id, container] of Object.entries(containers)) {
+    writeFileSync(join(state, `${id}.policy`), `${container.policy} ${container.max ?? 0}`);
+    writeFileSync(join(state, `${id}.running`), String(container.running));
+  }
+  writeFileSync(
+    join(bin, "docker"),
+    `#!/bin/sh
+D=${state}
+ids() { for f in "$D"/*.policy; do [ -e "$f" ] && basename "$f" .policy; done; }
+case "$1" in
+  ps) if [ "$2" = "-aq" ]; then ids; else for i in $(ids); do [ "$(cat "$D/$i.running")" = true ] && echo "$i"; done; fi; exit 0 ;;
+  inspect) fmt="$3"; shift 3; for i in "$@"; do [ -e "$D/$i.policy" ] || exit 1; case "$fmt" in *RestartPolicy*) echo "$i $(cat "$D/$i.policy") $(cat "$D/$i.running")" ;; *) cat "$D/$i.running"; echo ;; esac; done ;;
+  update) how="\${2#--restart=}"; shift 2; for i in "$@"; do case "$how" in *:*) echo "\${how%%:*} \${how##*:}" > "$D/$i.policy" ;; *) echo "$how 0" > "$D/$i.policy" ;; esac; echo "$i"; done ;;
+  start) echo true > "$D/$2.running" ;;
+  stop) shift 3; for i in "$@"; do echo false > "$D/$i.running"; done ;;
+  *) exit 2 ;;
+esac
+`,
+  );
+  writeFileSync(join(bin, "nft"), `#!/bin/sh\n[ -e ${join(dir, "guard")} ]\n`);
+  chmodSync(join(bin, "docker"), 0o755);
+  chmodSync(join(bin, "nft"), 0o755);
+  const read = (id: string) => ({ policy: readFileSync(join(state, `${id}.policy`), "utf8").trim(), running: readFileSync(join(state, `${id}.running`), "utf8").trim() === "true" });
+  const ids = () => readdirSync(state).filter(name => name.endsWith(".policy")).map(name => name.slice(0, -7)).sort();
+  return {
+    dir,
+    run: (script: string) => {
+      const ran = spawnSync("sh", ["-c", script], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RLOCAL_HELD: join(dir, "held") }, encoding: "utf8" });
+      return { status: ran.status ?? 1, output: `${ran.stdout}${ran.stderr}`.trim() };
+    },
+    read,
+    all: () => Object.fromEntries(ids().map(id => [id, read(id)])),
+    running: () => ids().filter(id => read(id).running),
+    /** A copy of this machine's disk, booted: the engine restarts what the disk says to restart; the kernel holds no guard. */
+    copy: () => {
+      const twin = machine(Object.fromEntries(ids().map(id => {
+        const [policy, max] = read(id).policy.split(" ");
+        return [id, { policy: policy!, max: Number(max), running: read(id).running && policy !== "no" }];
+      })));
+      if (existsSync(join(dir, "held"))) cpSync(join(dir, "held"), join(twin.dir, "held"));
+      return twin;
+    },
+    guardOn: () => writeFileSync(join(dir, "guard"), ""),
+    crash: (id: string) => writeFileSync(join(state, `${id}.running`), "false"),
+  };
+}
+
+const SLICE = { db: { policy: "on-failure", running: true }, web: { policy: "on-failure", max: 10, running: true }, api: { policy: "always", running: true }, migrate: { policy: "no", running: false } };
+
+test("the window this closes: a copy of a running sandbox's disk, taken as it is, starts its containers with no guard in the kernel", () => {
+  const source = machine(SLICE);
+  assert.deepEqual(source.copy().running(), ["api", "db", "web"]);
+});
+
+test("a copy taken under a hold boots with nothing running, and nothing runs in it before the guard", () => {
+  const source = machine(SLICE);
+  const before = source.all();
+  assert.equal(source.run(HOLD_SHELL).status, 0);
+  // Held: the disk tells the engine to restart nothing; what runs keeps running.
+  assert.ok(Object.values(source.all()).every(container => container.policy === "no 0"));
+  assert.deepEqual(source.running(), ["api", "db", "web"]);
+
+  const copy = source.copy();
+  assert.deepEqual(copy.running(), [], "a container ran in the copy before the guard was installed");
+  // The copy's first exec: says what it found, puts the policies back, starts nothing.
+  const booted = copy.run(COPY_BOOT_SHELL);
+  assert.equal(booted.status, 0, booted.output);
+  assert.equal(booted.output.split("\n").at(-1), "guard=off running=0 stopped=0");
+  assert.deepEqual(copy.running(), [], "putting the restart policies back started a container, before the guard");
+  assert.deepEqual(Object.fromEntries(Object.entries(copy.all()).map(([id, container]) => [id, container.policy])), Object.fromEntries(Object.entries(before).map(([id, container]) => [id, container.policy])));
+  assert.equal(existsSync(join(copy.dir, "held")), false);
+
+  // The source, once the copy is taken: exactly as it was.
+  assert.equal(source.run(RELEASE_SHELL).status, 0);
+  assert.deepEqual(source.all(), before);
+  assert.equal(existsSync(join(source.dir, "held")), false);
+});
+
+test("a container that dies in the source while it is held is started again on release, as its policy would have", () => {
+  const source = machine(SLICE);
+  source.run(HOLD_SHELL);
+  source.crash("web");
+  source.run(RELEASE_SHELL);
+  assert.deepEqual(source.running(), ["api", "db", "web"]);
+  assert.equal(source.read("web").policy, "on-failure 10");
+  // One that was not running when held is not started.
+  assert.equal(source.read("migrate").running, false);
+});
+
+test("two copies in flight: the source stays held until the last one is taken", () => {
+  const source = machine(SLICE);
+  source.run(HOLD_SHELL);
+  source.run(HOLD_SHELL);
+  source.run(RELEASE_SHELL);
+  assert.ok(Object.values(source.all()).every(container => container.policy === "no 0"), "the first release put the policies back while another copy was still in flight");
+  assert.deepEqual(source.copy().running(), []);
+  source.run(RELEASE_SHELL);
+  assert.equal(source.read("api").policy, "always 0");
+  assert.equal(source.read("web").policy, "on-failure 10");
+});
+
+test("a copy that was NOT taken under a hold: its containers are stopped by the first exec, and only start again under the guard", () => {
+  const copy = machine(SLICE).copy();
+  assert.deepEqual(copy.running(), ["api", "db", "web"]);
+  const booted = copy.run(COPY_BOOT_SHELL);
+  assert.equal(booted.output.split("\n").at(-1), "guard=off running=3 stopped=3");
+  assert.deepEqual(copy.running(), []);
+  // Their policies are as they were, for when `rlocal up` starts them.
+  assert.equal(copy.read("web").policy, "on-failure 10");
+  assert.equal(copy.read("api").policy, "always 0");
+  // A machine whose guard is already in the kernel is left alone.
+  const guarded = machine(SLICE);
+  guarded.guardOn();
+  assert.equal(guarded.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=on running=3 stopped=0");
+  assert.deepEqual(guarded.running(), ["api", "db", "web"]);
+});

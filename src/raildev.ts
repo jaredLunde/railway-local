@@ -226,7 +226,7 @@ async function poll(done: () => Promise<boolean>, what: string, timeoutMs = 180_
   const deadline = Date.now() + timeoutMs;
   while (!(await done())) {
     if (Date.now() >= deadline) throw new Error(`${what} after ${timeoutMs / 1000}s`);
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
 }
 
@@ -258,10 +258,11 @@ export async function cleanup(path: string): Promise<{ sandboxes: number; projec
         (
           await gql<{ sandboxes: { edges: Array<{ node: { id: string; status: string } }> } }>(`query($e: String!) { sandboxes(environmentId: $e, active: true) { edges { node { id status } } } }`, { e: environmentId })
         ).sandboxes.edges.map(edge => edge.node);
-      for (const sandbox of await live()) {
+      // All at once: each destroy is its own request, and none waits on another.
+      await Promise.all((await live()).map(async sandbox => {
         await gql(`mutation($id: String!, $e: String!) { sandboxDestroy(id: $id, environmentId: $e) { id } }`, { id: sandbox.id, e: environmentId });
         destroyed += 1;
-      }
+      }));
       // sandboxDestroy acknowledges a signal; the VM is gone when the sandbox stops being listed as live.
       await poll(async () => (await live()).length === 0, "sandboxes were still being torn down");
       saveLedger(path, ledger, "deleting_project");
@@ -318,6 +319,12 @@ export interface SandboxCreate {
   sourceSandboxId?: string;
   /** Start from the saved template (a named checkpoint) of this environment: its disk, and a fork of each volume it recorded. */
   template?: string;
+  /**
+   * With `template` and `volumes`: the template is one saved WITHOUT data (`saveTemplate(…, { includeVolumes: false })`),
+   * and the sandbox mounts fresh forks of the environment's volumes named here, exactly as a start from nothing does.
+   * Said outright because the two together are otherwise a mistake: a template that carries data cannot be given volumes.
+   */
+  environmentData?: true;
 }
 
 const SANDBOX_FIELDS = "id status region domains { prefix port domain } volumes { mountPath volumeInstanceId sourceVolumeInstanceId }";
@@ -326,7 +333,7 @@ const SANDBOX_FIELDS = "id status region domains { prefix port domain } volumes 
 export function sandboxCreateInput(request: SandboxCreate): Record<string, unknown> {
   if (request.sourceSandboxId && request.volumes?.length) throw new Error("A fork carries its source's volumes; it cannot name volumes of its own.");
   if (request.template !== undefined && !request.template.trim()) throw new Error("A template needs a name.");
-  if (request.template && request.volumes?.length) throw new Error("A template carries the volumes it was saved with; it cannot name volumes of its own.");
+  if (request.template && request.volumes?.length && !request.environmentData) throw new Error("A template carries the volumes it was saved with; it cannot name volumes of its own.");
   if (request.template && request.sourceSandboxId) throw new Error("A sandbox starts from a template or as a fork of another sandbox, not both.");
   for (const volume of request.volumes ?? []) {
     if (!/^\/[^/]/.test(volume.mountPath) || volume.mountPath !== volume.mountPath.replace(/\/+$/, "") || /\/\.\.?(\/|$)|\/\//.test(volume.mountPath)) throw new Error(`A volume's mount path must be absolute and normalized, got ${volume.mountPath}.`);
@@ -424,14 +431,26 @@ export function templateName(raw: string): string {
   return name;
 }
 
-/** Saves a running sandbox under a name. Synchronous on the platform: the disk first, then one fork per volume. Saving under a name that exists replaces it. */
-export async function saveTemplate(environmentId: string, sandboxId: string, name: string): Promise<TemplateFacts> {
+/** The platform's answer when it does not know `includeVolumes` yet: nothing was saved. */
+export const NO_DATALESS_SAVE = /includeVolumes/;
+
+/**
+ * Saves a running sandbox under a name. Synchronous on the platform: the disk first, then one fork per volume.
+ * Saving under a name that exists replaces it. With `includeVolumes: false` the disk alone is saved: the template
+ * holds no data, and a sandbox started from it is given volumes like one started from nothing. A platform that does
+ * not know the argument refuses the request (`NO_DATALESS_SAVE`) and saves nothing.
+ */
+export async function saveTemplate(environmentId: string, sandboxId: string, name: string, options: { includeVolumes?: boolean } = {}): Promise<TemplateFacts> {
+  const dataless = options.includeVolumes === false;
   const { sandboxCheckpointCreate } = await gql<{ sandboxCheckpointCreate: { key: string; createdAt: string; volumeMountPaths: string[] } }>(
-    `mutation($e: String!, $s: String!, $n: String!) { sandboxCheckpointCreate(environmentId: $e, sandboxId: $s, name: $n) { ${TEMPLATE_FIELDS} } }`,
+    `mutation($e: String!, $s: String!, $n: String!) { sandboxCheckpointCreate(environmentId: $e, sandboxId: $s, name: $n${dataless ? ", includeVolumes: false" : ""}) { ${TEMPLATE_FIELDS} } }`,
     { e: environmentId, s: sandboxId, n: templateName(name) },
     300_000,
   );
-  return templateOf(sandboxCheckpointCreate);
+  const saved = templateOf(sandboxCheckpointCreate);
+  // The one thing a data-less save must never do quietly.
+  if (dataless && saved.volumeMountPaths.length) throw new Error(`The platform saved template ${saved.name} WITH ${saved.volumeMountPaths.length} volume(s) although it was asked not to.`);
+  return saved;
 }
 
 export async function listTemplates(environmentId: string): Promise<TemplateFacts[]> {

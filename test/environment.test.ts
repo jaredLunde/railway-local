@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { databaseEngine, differences, fetchEnvironment, isSnapshotPath, looksSecret, parseRef, readSnapshot, toProject, withTree } from "../src/environment.ts";
+import { databaseEngine, differences, fetchEnvironment, isSnapshotPath, looksSecret, parseRef, readSnapshot, scopeSnapshot, toProject, withTree } from "../src/environment.ts";
+import type { EnvironmentFacts } from "../src/environment.ts";
 import type { Gql } from "../src/environment.ts";
 import { evaluate } from "../src/evaluate.ts";
 import { applyRemembered, chooseImage, remember, resolveDeployed } from "../src/images.ts";
@@ -264,6 +265,15 @@ test("fetching asks only queries, checks the project, and picks the deployment t
         },
       } as T;
     }
+    // The second request: the project's name, every service's variables and the proxied services' TCP proxies, in one document.
+    if (query.includes("v0: variables(")) {
+      assert.match(query, /project\(id: \$p\) \{ name \}/);
+      assert.match(query, /v1: variables\(/);
+      assert.match(query, /t0: tcpProxies\(/);
+      assert.ok(!/t1: tcpProxies\(/.test(query), "TCP proxies were asked for a service that has none");
+      assert.deepEqual(variables, { p: "p-1", e: environment, s0: "s-api", s1: "s-old" });
+      return { project: { name: "acme" }, v0: { A: "rendered" }, v1: { A: "rendered" }, t0: [{ domain: "proxy.example", proxyPort: 1234, applicationPort: 5432 }] } as T;
+    }
     if (query.includes("project(id")) return { project: { name: "acme" } } as T;
     if (query.includes("tcpProxies(")) return { tcpProxies: [{ domain: "proxy.example", proxyPort: 1234, applicationPort: 5432 }] } as T;
     if (query.includes("deployments(")) return { deployments: { edges: variables.input && (variables.input as { serviceId: string }).serviceId === "s-old" ? [{ node: { id: "d-7", status: "SUCCESS", meta: { image: "old:7" } } }] : [] } } as T;
@@ -283,7 +293,17 @@ test("fetching asks only queries, checks the project, and picks the deployment t
   assert.deepEqual(read.services.find(service => service.name === "old")!.deployed, { id: "d-7", status: "SUCCESS", image: "old:7" });
   assert.deepEqual(read.volumes, [{ id: "v-1", name: "data", instanceId: "vi-1", externalId: "rbsv_1", mountPath: "/data", serviceId: "s-api", sizeMB: 5000, region: "us-west1", state: "READY" }]);
   assert.deepEqual(read.buckets, [{ id: "b-1", name: "uploads", region: "sjc" }]);
+  // Two requests for the whole environment, and one more only for the service with no active successful deployment.
+  assert.equal(asked.length, 3);
+  assert.equal(asked.filter(query => query.includes("deployments(")).length, 1);
   await assert.rejects(() => fetchEnvironment({ project: "someone-else", environment }, gql, "test"), /belongs to project p-1/);
+
+  // An API that refuses the combined document is asked piece by piece, with the same result.
+  const pieces: Gql = async <T>(query: string, variables: Record<string, unknown> = {}) => {
+    if (query.includes("v0: variables(")) throw new Error("Railway GraphQL (400): query is too complex");
+    return gql<T>(query, variables);
+  };
+  assert.deepEqual({ ...(await fetchEnvironment({ environment }, pieces, "test")), fetchedAt: "" }, { ...read, fetchedAt: "" });
 });
 
 // ---- the file and the environment side by side -----------------------------
@@ -765,4 +785,61 @@ test("flags that cannot mean anything are refused with the reason", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- what a sandbox is handed ------------------------------------------------------------------------------------
+
+test("a sandbox is handed the mounted data's own credentials and no other secret of the environment", () => {
+  const service = (name: string, more: Partial<EnvironmentFacts["services"][number]>): EnvironmentFacts["services"][number] => ({ id: `s-${name}`, name, config: {}, instance: {}, serviceDomains: [], customDomains: [], tcpProxies: [], rendered: {}, sealed: [], ...more });
+  const facts: EnvironmentFacts = {
+    version: 1,
+    fetchedAt: "2026-12-05T00:00:00.000Z",
+    endpoint: "test",
+    project: { id: "p", name: "acme" },
+    environment: { id: "e", name: "production" },
+    services: [
+      service("api", {
+        config: { variables: { STRIPE_SECRET_KEY: { value: "sk_live_THIRDPARTY" }, LOG_LEVEL: { value: "info" }, DATABASE_URL: { value: "${{db.DATABASE_URL}}" }, LEGACY_DB: { value: "postgres://app:INLINEPASSWORD@10.0.0.9:5432/x" }, SESSION_SECRET: { value: "GENERATEDSESSION", generator: "${{ secret(32) }}" }, SEALED_ONE: {} } },
+        rendered: { STRIPE_SECRET_KEY: "sk_live_THIRDPARTY", LOG_LEVEL: "info", DATABASE_URL: "postgresql://postgres:DBPASSWORD@db.railway.internal:5432/railway", SESSION_SECRET: "GENERATEDSESSION" },
+        sealed: ["SEALED_ONE"],
+        deployed: { id: "d-1", status: "SUCCESS", image: "img:1" },
+      }),
+      service("db", {
+        config: { source: { image: "ghcr.io/railwayapp-templates/postgres-ssl:18" }, variables: { POSTGRES_PASSWORD: { value: "DBPASSWORD", generator: "${{ secret(32) }}" }, POSTGRES_DB: { value: "railway" } } },
+        rendered: { POSTGRES_PASSWORD: "DBPASSWORD", POSTGRES_USER: "postgres", POSTGRES_DB: "railway", PGDATA: "/var/lib/postgresql/data/pgdata", PGPASSWORD: "DBPASSWORD", DATABASE_URL: "postgresql://postgres:DBPASSWORD@db.railway.internal:5432/railway", DATABASE_PUBLIC_URL: "postgresql://postgres:DBPASSWORD@proxy.example:31337/railway" },
+        tcpProxies: [{ domain: "proxy.example", proxyPort: 31337, applicationPort: 5432 }],
+      }),
+      service("cache", { config: { source: { image: "redis:8.2" } }, rendered: { REDIS_PASSWORD: "CACHEPASSWORD", REDIS_URL: "redis://default:CACHEPASSWORD@cache.railway.internal:6379" } }),
+    ],
+    volumes: [{ id: "v-1", name: "db-volume", instanceId: "vi-1", mountPath: "/var/lib/postgresql/data", serviceId: "s-db" }],
+    buckets: [],
+    sharedVariables: { SHARED_API_TOKEN: { value: "SHAREDTOKENVALUE" }, REGION: { value: "us-west1" } },
+  };
+  const scoped = scopeSnapshot(facts, ["db"]);
+  const text = JSON.stringify(scoped.facts);
+  // Every secret that is not the mounted data's own stays on the machine that read it: third-party keys, other
+  // services' passwords, generated secrets, credentials inside URLs, shared secrets.
+  for (const secret of ["sk_live_THIRDPARTY", "INLINEPASSWORD", "GENERATEDSESSION", "CACHEPASSWORD", "SHAREDTOKENVALUE"]) assert.ok(!text.includes(secret), `${secret} would be handed to the sandbox`);
+  // The data's own: what the volume was initialised with, and nothing that carries an address of the environment.
+  const db = scoped.facts.services.find(candidate => candidate.name === "db")!;
+  assert.deepEqual(db.rendered, { PGDATA: "/var/lib/postgresql/data/pgdata", POSTGRES_DB: "railway", POSTGRES_USER: "postgres", POSTGRES_PASSWORD: "DBPASSWORD" });
+  assert.ok(!text.includes("proxy.example:31337/railway"), "the public URL of production's database would be handed to the sandbox");
+  assert.equal(text.split("DBPASSWORD").length - 1, 1, "the data's password appears once, as POSTGRES_PASSWORD");
+  assert.deepEqual(scoped.kept, { db: ["PGDATA", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"] });
+  assert.ok(scoped.withheld >= 12);
+  // What is withheld reads as "kept on Railway", like a sealed variable; what is not a secret is still there to compare.
+  const api = scoped.facts.services.find(candidate => candidate.name === "api")!;
+  assert.deepEqual(api.rendered, {});
+  assert.deepEqual([...api.sealed].sort(), ["LEGACY_DB", "SEALED_ONE", "SESSION_SECRET", "STRIPE_SECRET_KEY"]);
+  assert.deepEqual(Object.keys(api.config.variables ?? {}).sort(), ["DATABASE_URL", "LOG_LEVEL", "SEALED_ONE"]);
+  assert.deepEqual(scoped.facts.sharedVariables, { REGION: { value: "us-west1" } });
+  // The plan the sandbox makes from it still gets the data's credentials, and the same shape of project.
+  const converted = toProject(scoped.facts);
+  assert.equal(converted.credentials.db?.POSTGRES_PASSWORD, "DBPASSWORD");
+  assert.deepEqual(converted.project.resources.map(resource => resource.address).sort(), toProject(facts).project.resources.map(resource => resource.address).sort());
+  assert.deepEqual(converted.deployed, toProject(facts).deployed);
+  // Nothing was changed in what was read.
+  assert.equal(facts.services[0]!.rendered.STRIPE_SECRET_KEY, "sk_live_THIRDPARTY");
+  // A service that is not a database the recipes know keeps nothing.
+  assert.deepEqual(scopeSnapshot(facts, ["api"]).facts.services.find(candidate => candidate.name === "api")!.rendered, {});
 });

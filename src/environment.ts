@@ -242,14 +242,16 @@ const deploymentFacts = (node: DeploymentNode): DeploymentFacts => ({
   ...(node.meta?.imageDigest ? { imageDigest: node.meta.imageDigest } : {}),
 });
 
-/** Reads one environment. Read-only: every operation is a query. */
+/** The second answer of a read: the project's name, and per service (by its index) `v<i>` its rendered variables and `t<i>` its TCP proxies. */
+type Details = { project: { name: string } } & Record<string, unknown>;
+
+/** Reads one environment. Read-only: every operation is a query. Two requests, plus one per service that has no active successful deployment. */
 export async function fetchEnvironment(ref: EnvironmentRef, gql: Gql, endpoint: string): Promise<EnvironmentFacts> {
   const { environment } = await gql<EnvironmentAnswer>(ENVIRONMENT_QUERY, { id: ref.environment });
   if (ref.project && environment.projectId !== ref.project) {
     throw new Error(`Environment ${ref.environment} belongs to project ${environment.projectId}, not ${ref.project}.`);
   }
   const projectId = environment.projectId;
-  const { project } = await gql<{ project: { name: string } }>(`query($id: String!) { project(id: $id) { name } }`, { id: projectId });
 
   const sealed = new Map<string, string[]>();
   for (const { node } of environment.variables.edges) {
@@ -257,16 +259,44 @@ export async function fetchEnvironment(ref: EnvironmentRef, gql: Gql, endpoint: 
   }
   const branches = new Map(environment.deploymentTriggers.edges.flatMap(({ node }) => (node.serviceId ? [[node.serviceId, node.branch] as const] : [])));
 
+  // Everything else the environment's answer calls for, in ONE request: the project's name, every service's rendered
+  // variables and, for the services that have them, their TCP proxies. One round trip instead of one per service
+  // (ten for a seven-service project). An API that refuses the combined document is asked piece by piece, as before.
+  const instances = environment.serviceInstances.edges.map(edge => edge.node);
+  const proxied = instances.map(node => Object.keys(environment.config.services?.[node.serviceId]?.networking?.tcpProxies ?? {}).length > 0);
+  let details: Details;
+  try {
+    details = await gql<Details>(
+      `query($p: String!, $e: String!${instances.map((_node, index) => `, $s${index}: String!`).join("")}) {
+  project(id: $p) { name }
+${instances.map((_node, index) => `  v${index}: variables(projectId: $p, environmentId: $e, serviceId: $s${index})${proxied[index] ? `\n  t${index}: tcpProxies(environmentId: $e, serviceId: $s${index}) { domain proxyPort applicationPort }` : ""}`).join("\n")}
+}`,
+      { p: projectId, e: environment.id, ...Object.fromEntries(instances.map((node, index) => [`s${index}`, node.serviceId])) },
+    );
+  } catch (error) {
+    if (/not found|unauthori[sz]ed|not authori[sz]ed/i.test(String(error))) throw error;
+    const [{ project }, ...pieces] = await Promise.all([
+      gql<{ project: { name: string } }>(`query($id: String!) { project(id: $id) { name } }`, { id: projectId }),
+      ...instances.map(async (node, index) => {
+        const [rendered, tcpProxies] = await Promise.all([
+          gql<{ variables: Record<string, string> | null }>(`query($p: String!, $e: String!, $s: String!) { variables(projectId: $p, environmentId: $e, serviceId: $s) }`, { p: projectId, e: environment.id, s: node.serviceId }),
+          proxied[index]
+            ? gql<{ tcpProxies: ServiceFacts["tcpProxies"] }>(`query($e: String!, $s: String!) { tcpProxies(environmentId: $e, serviceId: $s) { domain proxyPort applicationPort } }`, { e: environment.id, s: node.serviceId })
+            : Promise.resolve({ tcpProxies: [] }),
+        ]);
+        return { [`v${index}`]: rendered.variables, [`t${index}`]: tcpProxies.tcpProxies };
+      }),
+    ]);
+    details = Object.assign({ project }, ...pieces) as Details;
+  }
+  const project = details.project;
+
   const services = await Promise.all(
-    environment.serviceInstances.edges.map(async ({ node }): Promise<ServiceFacts> => {
+    environment.serviceInstances.edges.map(async ({ node }, index): Promise<ServiceFacts> => {
       const { serviceId, serviceName, latestDeployment, activeDeployments, domains, ...instance } = node;
       const config = environment.config.services?.[serviceId] ?? {};
-      const [rendered, tcpProxies] = await Promise.all([
-        gql<{ variables: Record<string, string> | null }>(`query($p: String!, $e: String!, $s: String!) { variables(projectId: $p, environmentId: $e, serviceId: $s) }`, { p: projectId, e: environment.id, s: serviceId }),
-        Object.keys(config.networking?.tcpProxies ?? {}).length
-          ? gql<{ tcpProxies: ServiceFacts["tcpProxies"] }>(`query($e: String!, $s: String!) { tcpProxies(environmentId: $e, serviceId: $s) { domain proxyPort applicationPort } }`, { e: environment.id, s: serviceId })
-          : Promise.resolve({ tcpProxies: [] }),
-      ]);
+      const rendered = { variables: (details[`v${index}`] as Record<string, string> | null | undefined) ?? null };
+      const tcpProxies = { tcpProxies: (details[`t${index}`] as ServiceFacts["tcpProxies"] | undefined) ?? [] };
       // What runs is the newest active deployment that succeeded. The latest
       // deployment may be a failed build on top of it.
       let deployed = (activeDeployments ?? []).find(deployment => deployment.status === "SUCCESS") ?? (latestDeployment?.status === "SUCCESS" ? latestDeployment : undefined);
@@ -315,6 +345,56 @@ export async function fetchEnvironment(ref: EnvironmentRef, gql: Gql, endpoint: 
     buckets: environment.bucketInstances.edges.map(({ node }) => ({ id: node.bucket.id, name: node.bucket.name, region: node.region ?? null })),
     sharedVariables: environment.config.sharedVariables ?? {},
   };
+}
+
+// ---- what leaves this machine ----------------------------------------------------
+
+/**
+ * The part of an environment's facts a sandbox is handed. A sandbox runs the project's own file on forks of some of
+ * the environment's volumes; the one thing it needs from the environment's secrets is what each mounted volume's data
+ * was initialised with (a Postgres volume keeps its password). So of every variable VALUE that was read:
+ *
+ *   - for a service in `keep` (one whose volume the sandbox mounts a fork of): only the database recipe's own
+ *     variables are kept in `rendered` (the generated password, the user and database names, the data directory).
+ *     Nothing that carries an address of the environment (DATABASE_URL, DATABASE_PUBLIC_URL, a proxy);
+ *   - for every other service: nothing of `rendered`;
+ *   - as written (`config.variables`, shared variables): anything generated, anything that looks like a credential
+ *     and any URL with credentials in it is taken out. A service's withheld names join its `sealed` list, which the
+ *     planner already reads as "kept on Railway"; a withheld shared variable is simply absent.
+ *
+ * Structure, deployments, images, domains and volumes are untouched: the plan's shape does not change.
+ * Pure. Returns what it kept and how much it withheld, by NAME only.
+ */
+export function scopeSnapshot(facts: EnvironmentFacts, keep: string[]): { facts: EnvironmentFacts; kept: Record<string, string[]>; withheld: number } {
+  const kept: Record<string, string[]> = {};
+  let withheld = 0;
+  const secretAsWritten = (name: string, entry: ConfigVariable | string | null): boolean => {
+    const config = variableOf(entry);
+    const text = config.value ?? config.defaultValue ?? "";
+    return Boolean(config.generator) || looksSecret(name, text) || /:\/\/[^/\s@]*:[^/\s@]*@/.test(text);
+  };
+  const services = facts.services.map(service => {
+    const written = service.config.variables ?? {};
+    const hidden = Object.entries(written).filter(([name, entry]) => secretAsWritten(name, entry)).map(([name]) => name);
+    let rendered: Record<string, string> = {};
+    if (keep.includes(service.name)) {
+      const image = service.config.source?.image ?? service.instance.source?.image ?? service.deployed?.image;
+      const engine = databaseEngine(image ?? undefined, Object.keys({ ...written, ...service.rendered }), true);
+      const own = Object.entries(DATABASE_RECIPES[engine ?? ""]?.variables ?? {}).filter(([, entry]) => entry.generator !== undefined || !(entry.value ?? "").includes("${{")).map(([name]) => name);
+      rendered = Object.fromEntries(own.filter(name => typeof service.rendered[name] === "string").map(name => [name, service.rendered[name]!]));
+      kept[service.name] = Object.keys(rendered).sort();
+    }
+    withheld += Object.keys(service.rendered).length - Object.keys(rendered).length + hidden.length;
+    return {
+      ...service,
+      config: { ...service.config, ...(service.config.variables ? { variables: Object.fromEntries(Object.entries(written).filter(([name]) => !hidden.includes(name))) } : {}) },
+      rendered,
+      sealed: [...new Set([...service.sealed, ...hidden])],
+    };
+  });
+  const shared = Object.entries(facts.sharedVariables).filter(([name, entry]) => !secretAsWritten(name, entry));
+  withheld += Object.keys(facts.sharedVariables).length - shared.length;
+  return { facts: { ...facts, services, sharedVariables: Object.fromEntries(shared) }, kept, withheld };
 }
 
 // ---- facts -> graph --------------------------------------------------------

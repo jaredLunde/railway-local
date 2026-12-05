@@ -1,17 +1,20 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate, findConfigFile } from "./evaluate.ts";
 import { projectSlug } from "./graph.ts";
+import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
+import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE, dashboardOrigins } from "./preview-headers.ts";
 import type { LocalPlan, Slice } from "./plan.ts";
-import { FORK_BUSY, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, listTemplates, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
-import type { SandboxFacts, TemplateFacts } from "./raildev.ts";
+import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, listTemplates, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
+import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
 import { StateDir, readOverrides } from "./state.ts";
 import { mark, remoteTimingEnv, shellMark } from "./timing.ts";
 import { createIgnore, excludedBy, manifestDigest, manifestOf as filesOf } from "./sync.ts";
@@ -88,6 +91,8 @@ export interface Box {
   /** What was asked of the platform for it. A fork does not inherit a size, so this is what a fork asks for again. */
   requested?: { cpu: number; memoryGB: number };
   createdAt?: string;
+  /** SHA-256 of the environment snapshot this machine was handed (or, for a fork, holds as a copy of its source's disk). Never the snapshot. */
+  snapshot?: string;
 }
 
 export interface MountedFork {
@@ -148,6 +153,10 @@ export interface TemplateRecord {
   size?: { cpu: number; memoryMb: number };
   /** Milliseconds the platform took to save it. */
   savedInMs?: number;
+  /** Saved by rlocal itself after a verified bring-up, under a name that says what its built images depend on (`autoTemplateName`). */
+  automatic?: boolean;
+  /** False when it was saved without the data: a sandbox started from it mounts fresh forks of the environment's volumes. */
+  data?: boolean;
 }
 
 export interface SandboxFlags {
@@ -176,6 +185,10 @@ export interface SandboxFlags {
   deleteTemplate?: string;
   /** `sandbox up --preview-headers app|dashboard`: whose frame headers the sandbox's addresses serve. Remembered. */
   previewHeaders?: "app" | "dashboard";
+  /** `sandbox up --no-auto-template`: neither start from an automatic template nor save one. Default: both. */
+  autoTemplate?: boolean;
+  /** `sandbox up --template-data`: when the automatic template carries data, start on the template's copy of it instead of fresh forks of the environment's volumes. Only ever by this explicit word. */
+  templateData?: boolean;
 }
 
 function scope(saved: { project?: string; environment?: string }): string[] {
@@ -319,6 +332,80 @@ export function execIn(cwd: string, saved: Box, command: string, options: { inpu
   });
 }
 
+// ---- one exec carries everything ------------------------------------------------
+//
+// An exec into a sandbox costs about 2.3 s before its command runs (the CLI's
+// session through Backboard to the VM), whatever the command. So a bring-up is
+// ONE exec: its stdin is a tar of everything the sandbox lacks (the changed
+// files of rlocal and of the project, the environment's snapshot), its script
+// puts each part in place and then runs `rlocal up`, and what this side needs
+// to learn on the way (the machine's size, that the parts are in place, that
+// the sandbox did not hold what was assumed) comes back as marked lines in the
+// output stream, taken out before anything is shown.
+
+/** Starts a marked line. A control character no tool prints at the start of a line. */
+const SIGNAL = "\u001e";
+/** The shell fragment that prints one marked line. `words` is shell text (it may expand variables). */
+const signal = (words: string): string => `printf '\\036%s\\n' "${words}"`;
+
+/**
+ * Splits a stream into marked lines (handed to `onSignal`, without the mark) and everything else (handed to `sink`
+ * as it arrives, never held back unless it could be the start of a marked line). Returns the function to feed chunks
+ * to, with `flush` for the end of the stream. Pure apart from the two callbacks; unit-tested.
+ */
+export function signalFilter(sink: (text: string) => void, onSignal: (line: string) => void): ((text: string) => void) & { flush: () => void } {
+  let held = "";
+  const feed = (text: string): void => {
+    let rest = held + text;
+    held = "";
+    for (;;) {
+      const at = rest.indexOf(SIGNAL);
+      if (at === -1) {
+        if (rest) sink(rest);
+        return;
+      }
+      if (at > 0) sink(rest.slice(0, at));
+      const end = rest.indexOf("\n", at);
+      if (end === -1) {
+        held = rest.slice(at);
+        return;
+      }
+      onSignal(rest.slice(at + 1, end).replace(/\r$/, ""));
+      rest = rest.slice(end + 1);
+    }
+  };
+  return Object.assign(feed, {
+    flush: () => {
+      if (held) sink(held.replace(SIGNAL, ""));
+      held = "";
+    },
+  });
+}
+
+/** A tar archive (ustar, uncompressed) of a few in-memory files: the parts one exec's stdin carries. Names are plain file names. */
+export function packParts(parts: Array<{ name: string; data: Buffer }>): Buffer {
+  const blocks: Buffer[] = [];
+  for (const part of parts) {
+    if (!/^[A-Za-z0-9._-]{1,99}$/.test(part.name)) throw new Error(`"${part.name}" cannot name a part.`);
+    const header = Buffer.alloc(512);
+    header.write(part.name, 0, "utf8");
+    header.write("0000600\0", 100, "ascii");
+    header.write("0000000\0", 108, "ascii");
+    header.write("0000000\0", 116, "ascii");
+    header.write(`${part.data.length.toString(8).padStart(11, "0")}\0`, 124, "ascii");
+    header.write(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, "0")}\0`, 136, "ascii");
+    header.write("        ", 148, "ascii");
+    header.write("0", 156, "ascii");
+    header.write("ustar\0" + "00", 257, "ascii");
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
+    blocks.push(header, part.data, Buffer.alloc((512 - (part.data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
 /** The command line that runs rlocal inside the sandbox, from the project's directory there. */
 export function remoteRlocal(slug: string, args: string[], env: Record<string, string> = {}): string {
   const vars = Object.entries({ NO_COLOR: "1", ...env }).map(([name, value]) => `${name}=${quote(value)}`).join(" ");
@@ -326,11 +413,6 @@ export function remoteRlocal(slug: string, args: string[], env: Record<string, s
 }
 
 export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
-
-function execCapture(cwd: string, saved: Box, command: string, input?: Buffer): { status: number; output: string } {
-  const result = railway(["sandbox", "exec", "--id", saved.id, ...scope(saved), "--", command], { cwd, input });
-  return { status: result.status, output: `${result.stdout}${result.stderr}`.replace(WARNING, "") };
-}
 
 // ---- syncing the working tree in -------------------------------------------
 
@@ -391,9 +473,9 @@ interface SyncState {
   [sandbox: string]: Record<string, { digest: string; files: Manifest }>;
 }
 
-const syncFile = (loaded: Loaded): string => loaded.state.path(savedName().replace(/\.json$/, ".sync.json"));
+const syncFile = (loaded: Pick<Loaded, "state">): string => loaded.state.path(savedName().replace(/\.json$/, ".sync.json"));
 
-function readSync(loaded: Loaded): SyncState {
+function readSync(loaded: Pick<Loaded, "state">): SyncState {
   try {
     return JSON.parse(readFileSync(syncFile(loaded), "utf8")) as SyncState;
   } catch {
@@ -402,7 +484,8 @@ function readSync(loaded: Loaded): SyncState {
 }
 
 function tarball(directory: string, excludes: string[], only?: string[]): Buffer {
-  const args = only ? ["-czf", "-", "-C", directory, "--null", "-T", "-"] : ["-czf", "-", ...excludes.flatMap(pattern => ["--exclude", pattern]), "--exclude", ".DS_Store", "-C", directory, "."];
+  // No extended attributes: macOS adds its own to every file, and the tar in the sandbox warns about each.
+  const args = only ? ["--no-xattrs", "-czf", "-", "-C", directory, "--null", "-T", "-"] : ["--no-xattrs", "-czf", "-", ...excludes.flatMap(pattern => ["--exclude", pattern]), "--exclude", ".DS_Store", "-C", directory, "."];
   const result = spawnSync("tar", args, {
     maxBuffer: 512 * 1024 * 1024,
     ...(only ? { input: Buffer.from(only.join("\0")) } : {}),
@@ -424,47 +507,53 @@ export interface Uploaded {
   full: boolean;
 }
 
+/** One tree's part of a bring-up: what to send, the shell that puts it in place, and what to remember once it is there. */
+export interface StagedSync {
+  /** The archive this sync sends in the exec's stdin, if it sends anything. */
+  part?: { name: string; data: Buffer };
+  /** Shell that makes the remote directory match. Exits 42, after saying `stale <name>`, when the sandbox does not hold what this side believed it did. */
+  script: string;
+  sent: number;
+  removed: number;
+  bytes: number;
+  full: boolean;
+  /** Records, on this machine, what the sandbox now holds. Called only once the sandbox said the script ran. */
+  commit: () => void;
+}
+
 // Makes the remote directory match the local one, except for `.railway/local`:
 // that is rlocal's state inside the sandbox (generated database passwords
 // among it), and the data volumes there depend on it.
 //
 // The first sync to a sandbox replaces the directory. Later ones send only
 // what changed since, and only if the sandbox still holds exactly what was
-// sent last (a marker file there carries that sync's digest); anything else
-// falls back to replacing the directory.
-function upload(loaded: Loaded, saved: Box, local: string, remote: string, excludes: string[]): Uploaded {
-  const cwd = loaded.evaluated.root;
-  const started = performance.now();
-  const state = readSync(loaded);
+// sent last (a marker file there carries that sync's digest, and the script
+// checks it before it touches anything); a sandbox that holds something else
+// says so, and the caller stages the whole tree instead (`full`).
+//
+// Nothing here talks to the sandbox: the script and the archive ride in the
+// one exec of the bring-up (see "one exec carries everything").
+export function stageSync(loaded: Pick<Loaded, "state">, boxId: string, name: string, local: string, remote: string, excludes: string[], full = false): StagedSync {
   const current = manifestOf(local, excludes);
   const digest = manifestDigest(current);
-  const last = state[saved.id]?.[remote];
-  const remember = () => {
+  const last = full ? undefined : readSync(loaded)[boxId]?.[remote];
+  const commit = () => {
     const next = readSync(loaded);
-    (next[saved.id] ??= {})[remote] = { digest, files: current };
+    (next[boxId] ??= {})[remote] = { digest, files: current };
     writeFileSync(syncFile(loaded), JSON.stringify(next));
   };
   const plan = syncPlan(last?.files, current);
+  const file = `"$IN/${name}.tgz"`;
   if (!plan.full && last) {
-    if (plan.send.length === 0 && plan.remove.length === 0) {
-      const same = execCapture(cwd, saved, `[ "$(cat ${remote}/${MARKER} 2>/dev/null)" = "${last.digest}" ]`);
-      if (same.status === 0) return { bytes: 0, ms: performance.now() - started, sent: 0, removed: 0, full: false };
-    } else {
-      const archive = plan.send.length ? tarball(local, excludes, plan.send) : Buffer.alloc(0);
-      const removals = plan.remove.map(path => `${remote}/${path}`).map(quote).join(" ");
-      const script = [
-        `[ "$(cat ${remote}/${MARKER} 2>/dev/null)" = "${last.digest}" ] || exit 42`,
-        ...(plan.send.length ? [`tar -xzf - -C ${remote}`] : []),
-        ...(removals ? [`rm -f ${removals}`] : []),
-        `printf %s ${digest} > ${remote}/${MARKER}`,
-      ].join(" && ");
-      const result = execCapture(cwd, saved, script, plan.send.length ? archive : undefined);
-      if (result.status === 0) {
-        remember();
-        return { bytes: archive.length, ms: performance.now() - started, sent: plan.send.length, removed: plan.remove.length, full: false };
-      }
-      if (result.status !== 42) throw new Error(`Sync to ${remote} failed:\n${result.output}`);
-    }
+    const archive = plan.send.length ? tarball(local, excludes, plan.send) : undefined;
+    const removals = plan.remove.map(path => `${remote}/${path}`).map(quote).join(" ");
+    const script = [
+      `{ [ "$(cat ${remote}/${MARKER} 2>/dev/null)" = "${last.digest}" ] || { ${signal(`stale ${name}`)}; exit 42; }; }`,
+      ...(archive ? [`tar -xzf ${file} -C ${remote}`] : []),
+      ...(removals ? [`rm -f ${removals}`] : []),
+      ...(archive || removals ? [`printf %s ${digest} > ${remote}/${MARKER}`] : []),
+    ].join(" && ");
+    return { ...(archive ? { part: { name: `${name}.tgz`, data: archive } } : {}), script, sent: plan.send.length, removed: plan.remove.length, bytes: archive?.length ?? 0, full: false, commit: archive || removals ? commit : () => {} };
   }
   // By list, not by letting tar walk the tree: what is sent is what the rules above chose, secrets left behind.
   const archive = tarball(local, excludes, Object.keys(current).sort());
@@ -473,14 +562,11 @@ function upload(loaded: Loaded, saved: Box, local: string, remote: string, exclu
     `rm -rf ${keep}`,
     `if [ -d ${remote}/.railway/local ]; then mv ${remote}/.railway/local ${keep}; fi`,
     `rm -rf ${remote} && mkdir -p ${remote}`,
-    `tar -xzf - -C ${remote}`,
+    `tar -xzf ${file} -C ${remote}`,
     `if [ -d ${keep} ]; then mkdir -p ${remote}/.railway && mv ${keep} ${remote}/.railway/local; fi`,
     `printf %s ${digest} > ${remote}/${MARKER}`,
   ].join(" && ");
-  const result = execCapture(cwd, saved, script, archive);
-  if (result.status !== 0) throw new Error(`Upload to ${remote} failed:\n${result.output}`);
-  remember();
-  return { bytes: archive.length, ms: performance.now() - started, sent: Object.keys(current).length, removed: 0, full: true };
+  return { part: { name: `${name}.tgz`, data: archive }, script, sent: Object.keys(current).length, removed: 0, bytes: archive.length, full: true, commit };
 }
 
 const TOOL_EXCLUDES = ["./node_modules", "./.git", "./demo", "./test", "./docs", ".railway/local"];
@@ -573,7 +659,8 @@ async function waitRunning(id: string, environment: string, domains: number, tim
     seen = now;
     if (last?.status === "RUNNING" && last.domains.length >= domains) return last;
     if (last && /FAILED|DESTROY|ERROR|STOPPED/.test(last.status)) throw new Error(`Sandbox ${id} is ${last.status}.`);
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    // The read itself is the pace (it takes 50 ms to over a second); a short breath between two keeps a dozen waits from flooding the API.
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
   throw new Error(`Sandbox ${id} did not reach RUNNING with its domains in ${Math.round(timeoutMs / 1000)} s (last seen ${last?.status ?? "nothing"}).`);
 }
@@ -584,13 +671,6 @@ function domainsOf(loaded: Loaded, facts: { domains: Array<{ prefix: string; por
   const found: Record<string, string> = {};
   for (const domain of facts.domains) found[byKey.get(domain.prefix) ?? domain.prefix] = `${domain.domain}@${domain.port}`;
   return found;
-}
-
-/** What the machine says it is, from inside. */
-function measure(cwd: string, box: Box): { cpu: number; memoryMb: number } | undefined {
-  const facts = execCapture(cwd, box, `echo "$(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"`);
-  const match = /(\d+) (\d+)\s*$/.exec(facts.output.trim());
-  return facts.status === 0 && match ? { cpu: Number(match[1]), memoryMb: Number(match[2]) } : undefined;
 }
 
 const sizeWords = (size?: { cpu: number; memoryMb: number }): string => (size ? `${size.cpu} vCPU / ${(size.memoryMb / 1024).toFixed(size.memoryMb >= 10 * 1024 ? 0 : 1)} GB` : "size unknown");
@@ -614,27 +694,66 @@ async function resolveVolumes(loaded: Loaded, environment: string, wanted: Recor
   });
 }
 
-/** Where the environment snapshot is kept in the sandbox: under rlocal's state, which a sync never replaces. */
-const snapshotPath = (slug: string): string => `${remoteProjectDir(slug)}/.railway/local/environment.snapshot.json`;
+/**
+ * Where the environment snapshot is put in the sandbox: in memory (a tmpfs), never on the machine's disk. A fork or a
+ * template is a copy of the DISK, so no copy of a sandbox carries the file; whoever starts one hands it over again.
+ * `$SNAP` is set by the exec's script (`snapshotDirScript`) to a directory it has checked is memory-backed.
+ */
+const SNAPSHOT_NAME = "environment.snapshot.json";
+/** Shell: sets SNAP to a 0700 directory on a tmpfs, or refuses (exit 45) on a machine that has none. Exported for its test. */
+export const snapshotDirScript = (slug: string): string =>
+  `SNAP=""; for d in /run /dev/shm; do if [ "$(stat -f -c %T "$d" 2>/dev/null)" = tmpfs ]; then SNAP="$d/rlocal/${slug}"; break; fi; done; ` +
+  `{ [ -n "$SNAP" ] && mkdir -p "$SNAP" && chmod 700 "$SNAP"; } || { ${signal("failed no memory-backed directory for the environment's snapshot")}; exit 45; }`;
+
+/** The snapshot as it was handed to a sandbox (or saved with a template), kept on THIS machine, mode 0600, so a copy of that sandbox can be handed the same one. */
+interface Handed {
+  sha256: string;
+  /** The scoped facts (src/environment.ts, `scopeSnapshot`), as JSON text. Holds the mounted data's own credentials. */
+  body: string;
+}
+const handedFile = (loaded: Pick<Loaded, "state">): string => loaded.state.path(savedName().replace(/\.json$/, ".handed.json"));
+function readHanded(loaded: Pick<Loaded, "state">): Record<string, Handed> {
+  try {
+    return JSON.parse(readFileSync(handedFile(loaded), "utf8")) as Record<string, Handed>;
+  } catch {
+    return {};
+  }
+}
+function writeHanded(loaded: Pick<Loaded, "state">, change: (now: Record<string, Handed>) => void): void {
+  const now = readHanded(loaded);
+  change(now);
+  const file = handedFile(loaded);
+  if (Object.keys(now).length === 0) return rmSync(file, { force: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(now), { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
+}
 
 /**
  * Forked data brings its own passwords: a Postgres volume keeps the one it was
  * initialised with. The rlocal inside learns them the way rlocal does anywhere
  * (`--from-environment`): the environment the data came from is read here,
- * where the token is, and handed over as a snapshot file, over stdin, mode
- * 0600. `--truth file` keeps the plan the project's own file; only the mounted
- * data's credentials come from the snapshot. Returns, per forked service, the
- * NAMES of the credentials the environment supplies. Never a value.
+ * where the token is, and handed over as a snapshot file, mode 0600, in the
+ * bring-up's one exec. `--truth file` keeps the plan the project's own file;
+ * only the mounted data's credentials come from the snapshot.
+ *
+ * Reading the environment is started as early as possible (while the machine
+ * boots) and awaited only when the exec is assembled.
  */
-async function handOverEnvironment(loaded: Loaded, saved: Saved, box: Box): Promise<Record<string, string[]> | undefined> {
-  const names = Object.keys(saved.volumes ?? {});
-  if (names.length === 0 || !saved.environment || backend.target !== "raildev") return undefined;
-  const { clientFor, fetchEnvironment, toProject } = await import("./environment.ts");
-  const { gql, endpoint } = await clientFor("raildev");
-  const facts = await fetchEnvironment({ ...(saved.project ? { project: saved.project } : {}), environment: saved.environment }, gql, endpoint);
-  const file = snapshotPath(loaded.plan.slug);
-  const result = execCapture(loaded.evaluated.root, box, `mkdir -p ${dirname(file)} && umask 077 && cat > ${file} && chmod 600 ${file}`, Buffer.from(JSON.stringify(facts)));
-  if (result.status !== 0) throw new Error(`Could not hand the environment's snapshot to rlocal in the sandbox (exit ${result.status}).`);
+export function readEnvironmentFor(saved: { project?: string; environment?: string; volumes?: Saved["volumes"] }): Promise<EnvironmentFacts> | undefined {
+  if (Object.keys(saved.volumes ?? {}).length === 0 || !saved.environment || backend.target !== "raildev") return undefined;
+  const reading = (async () => {
+    const { clientFor, fetchEnvironment } = await import("./environment.ts");
+    const { gql, endpoint } = await clientFor("raildev");
+    return fetchEnvironment({ ...(saved.project ? { project: saved.project } : {}), environment: saved.environment! }, gql, endpoint);
+  })();
+  // Awaited later; a failure is reported there, not as an unhandled rejection in the meantime.
+  reading.catch(() => {});
+  return reading;
+}
+
+/** Per forked service, the NAMES of the credentials the environment supplies for the data. Never a value. */
+async function adoptedCredentials(loaded: Loaded, facts: EnvironmentFacts, names: string[]): Promise<Record<string, string[]>> {
+  const { toProject } = await import("./environment.ts");
   const whole = planInSandbox(loaded.evaluated.project, loaded.evaluated.root);
   const theirs = toProject(facts).credentials;
   const adopted: Record<string, string[]> = {};
@@ -645,36 +764,56 @@ async function handOverEnvironment(loaded: Loaded, saved: Saved, box: Box): Prom
   return adopted;
 }
 
-/** Syncs rlocal and the project into a sandbox and runs `rlocal up` there. */
-async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (text: string) => void, saved?: Saved): Promise<number> {
+/** What a bring-up may be told beyond the slice. */
+interface BringUpOptions {
+  /** The environment's facts, being read since before the machine was up. Without it they are read when needed. */
+  environment?: Promise<EnvironmentFacts> | undefined;
+  /**
+   * This machine's disk is a copy of one that was handed the snapshot with this SHA-256 (a fork of the base, or the
+   * base itself on a later `up`), and its data is a copy of that machine's data: the snapshot it holds is the right
+   * one, so it is checked in place (by its hash, in the same exec) instead of being read and sent again.
+   */
+  holdsSnapshot?: string | undefined;
+  /**
+   * This machine's data is a copy of the data of the sandbox (or template) recorded under this key in this checkout's
+   * record of what was handed over: it is handed the same snapshot, from that record, without asking the environment
+   * (whose credentials may have been rotated since that data was forked).
+   */
+  handedFrom?: string | undefined;
+  /** Shell run in the exec before anything is synced (a template's identity check, waiting for Docker), with the parts it needs. Each must exit non-zero, after a `stale …` line, to refuse. */
+  before?: { scripts: string[]; parts?: Array<{ name: string; data: Buffer }> };
+  /** Told the machine's size as soon as it reports it (the first line the exec prints). */
+  onSize?: (size: { cpu: number; memoryMb: number }) => void;
+  /** Environment variables for the `rlocal up` inside (names and values this side chose; never a secret). */
+  env?: Record<string, string>;
+  /** Called with each line of `rlocal up`'s own output, as it arrives (after the marked lines are taken out). */
+  onOutput?: (text: string) => void;
+}
+
+/** What a bring-up learned, beyond its exit status. */
+export interface BroughtUp {
+  status: number;
+  /** The SHA-256 of the environment snapshot the machine holds, when it holds one. */
+  snapshot?: string;
+  size?: { cpu: number; memoryMb: number };
+  /** `stale …` when the sandbox refused a `before` script: nothing was synced or started. */
+  refused?: string;
+}
+
+/**
+ * Syncs rlocal and the project into a sandbox and runs `rlocal up` there, in one exec (two when the sandbox turns
+ * out not to hold what this machine believed it did: the first refuses before touching anything, the second sends
+ * the whole of what was stale).
+ */
+async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (text: string) => void, saved?: Saved, options: BringUpOptions = {}): Promise<BroughtUp> {
   const cwd = loaded.evaluated.root;
   const say = sink ? (text = "") => sink(`${text}\n`) : out;
   const tool = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const slug = loaded.plan.slug;
   mark("bringup:start", { box: box.id });
-  const toolUpload = upload(loaded, box, tool, TOOL_DIR, TOOL_EXCLUDES);
-  mark("sync:tool", { box: box.id, ms: Math.round(toolUpload.ms), bytes: toolUpload.bytes, sent: toolUpload.sent, full: toolUpload.full });
-  const projectUpload = upload(loaded, box, cwd, remoteProjectDir(loaded.plan.slug), PROJECT_EXCLUDES);
-  mark("sync:project", { box: box.id, ms: Math.round(projectUpload.ms), bytes: projectUpload.bytes, sent: projectUpload.sent, full: projectUpload.full });
-  const what = (sync: Uploaded) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
-  say(`${sym.ok} synced rlocal ${c.dim(`(${what(toolUpload)})`)} and the project ${c.dim(`(${what(projectUpload)}) in ${duration(toolUpload.ms + projectUpload.ms)}`)}`);
-  let environmentArgs: string[] = [];
-  if (saved?.volumes && Object.keys(saved.volumes).length) {
-    const adopted = await handOverEnvironment(loaded, saved, box);
-    mark("environment:handed-over", { box: box.id });
-    if (adopted) {
-      // The file stays the truth and every code service is built from the working tree, as without a snapshot.
-      const tree = planInSandbox(loaded.evaluated.project, loaded.evaluated.root).services.filter(service => service.build).map(service => service.name);
-      environmentArgs = ["--from-environment", snapshotPath(loaded.plan.slug), "--truth", "file", ...(tree.length ? ["--tree", tree.join(",")] : [])];
-      for (const [name, names] of Object.entries(adopted)) {
-        if (saved.volumes[name]) saved.volumes[name]!.credentials = names;
-        say(names.length ? `${sym.ok} ${c.bold(name)} ${c.dim(`uses the credentials its data was created with (${names.join(", ")}, from the environment; values not shown)`)}` : `${sym.warn} ${c.bold(name)} ${c.dim("the environment's service has none of the generated credentials; the fork may refuse rlocal's own")}`);
-      }
-    }
-  }
 
   // The dashboard this sandbox is looked at from may frame its addresses, unless the app's own headers were asked for (src/preview-headers.ts).
   const framing = saved?.previewHeaders === "app" ? [] : dashboardOrigins(backend.target);
-  say(framing.length ? `${sym.ok} preview ${c.dim(`framing allowed for the Railway dashboard (${framing.join(", ")}) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers`)}` : `${sym.ok} preview ${c.dim("each app's own frame headers are served, as in production (--preview-headers app); --preview-headers dashboard lets the dashboard frame them")}`);
   const domains = [...Object.entries(box.domains).flatMap(([name, domain]) => ["--public-domain", `${name}=${domain}`]), "--frame-origin", framing.join(",") || "none"];
   // Dependencies of the config file itself; skipped once they are there and package.json has not changed since.
   // A project with no package.json of its own still imports the IaC SDK from its config file (here it is found in a parent
@@ -687,20 +826,325 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
   }
   const install = existsSync(join(cwd, "package.json")) ? "{ [ node_modules -nt package.json ] || npm install --no-audit --no-fund --silent; } && " : `{ [ -d node_modules/railway ] || npm install --no-save --no-package-lock --no-audit --no-fund --silent ${quote(`railway@${sdk}`)}; } && `;
   // A small machine builds and starts slowly: give `up` proportionally longer to see each service ready.
-  const scale = box.size && box.size.cpu >= 4 ? 2 : box.size && box.size.cpu >= 2 ? 3 : 6;
-  const command = `${shellMark("remote:shell")}cd ${remoteProjectDir(loaded.plan.slug)} && ${install}${shellMark("remote:deps-ready")}${remoteTimingEnv()}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${[...domains, ...environmentArgs, ...rlocalArgs].map(quote).join(" ")}`;
-  say(c.dim(`  running rlocal up inside the sandbox`));
-  say();
-  mark("remote:exec-start", { box: box.id });
-  const status = await execStreaming(cwd, box, command, undefined, sink);
-  mark("remote:exec-end", { box: box.id, status });
-  return status;
+  const scale = `$(n=$(nproc); if [ "$n" -ge 4 ]; then echo 2; elif [ "$n" -ge 2 ]; then echo 3; else echo 6; fi)`;
+
+  const forked = Object.keys(saved?.volumes ?? {});
+  const wantsSnapshot = forked.length > 0 && Boolean(saved?.environment) && backend.target === "raildev";
+  // The file stays the truth and every code service is built from the working tree, as without a snapshot.
+  const tree = planInSandbox(loaded.evaluated.project, loaded.evaluated.root).services.filter(service => service.build).map(service => service.name);
+  // `$SNAP` is the shell's (see snapshotDirScript): the one argument that is not a literal.
+  const environmentArgs = wantsSnapshot ? `--from-environment "$SNAP/${SNAPSHOT_NAME}" ${["--truth", "file", ...(tree.length ? ["--tree", tree.join(",")] : [])].map(quote).join(" ")} ` : "";
+
+  const whole = new Set<string>();
+  let trust = options.holdsSnapshot;
+  let result: BroughtUp = { status: 1 };
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const began = performance.now();
+    const syncs = [
+      stageSync(loaded, box.id, "tool", tool, TOOL_DIR, TOOL_EXCLUDES, whole.has("tool")),
+      stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
+    ];
+    const parts = [...(options.before?.parts ?? []), ...syncs.flatMap(sync => (sync.part ? [sync.part] : []))];
+    const stage: string[] = [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
+    let snapshot: string | undefined;
+    let credentials: Record<string, string[]> | undefined;
+    let handing: Handed | undefined;
+    if (wantsSnapshot) stage.push(snapshotDirScript(slug));
+    if (wantsSnapshot && trust) {
+      // The same machine as last time, still running: checked where it lies (in memory), by its hash. Nothing is read from the environment, nothing sent.
+      stage.push(`{ [ "$(sha256sum < "$SNAP/${SNAPSHOT_NAME}" 2>/dev/null | cut -d' ' -f1)" = "${trust}" ] || { ${signal("stale snapshot")}; exit 44; }; }`);
+      snapshot = trust;
+    } else if (wantsSnapshot) {
+      handing = readHanded(loaded)[box.id] ?? (options.handedFrom ? readHanded(loaded)[options.handedFrom] : undefined);
+      if (!handing) {
+        const { scopeSnapshot } = await import("./environment.ts");
+        // Only what the mounted data was initialised with leaves this machine; every other secret of the environment stays here.
+        const scoped = scopeSnapshot(await (options.environment ?? readEnvironmentFor(saved!)!), forked);
+        const body = JSON.stringify(scoped.facts);
+        handing = { sha256: createHash("sha256").update(body).digest("hex"), body };
+        mark("environment:read", { box: box.id, bytes: body.length, withheld: scoped.withheld });
+      }
+      snapshot = handing.sha256;
+      credentials = await adoptedCredentials(loaded, JSON.parse(handing.body) as EnvironmentFacts, forked);
+      parts.push({ name: "snapshot.json.gz", data: gzipSync(Buffer.from(handing.body)) });
+      stage.push(`(umask 077 && gunzip -c "$IN/snapshot.json.gz" > "$SNAP/${SNAPSHOT_NAME}.tmp") && mv "$SNAP/${SNAPSHOT_NAME}.tmp" "$SNAP/${SNAPSHOT_NAME}"`);
+      // An earlier rlocal put the snapshot under the project's state, on the disk: it is not left there.
+      stage.push(`rm -f ${remoteProjectDir(slug)}/.railway/local/${SNAPSHOT_NAME}`);
+    }
+    const input = parts.length ? packParts(parts) : undefined;
+    const command = [
+      // A machine made from nothing has no ${WORK_DIR} yet.
+      `mkdir -p ${WORK_DIR}`,
+      shellMark("remote:shell").replace(/ && $/, ""),
+      `IN=$(mktemp -d) || exit 1`,
+      `trap 'rm -rf "$IN"' EXIT`,
+      ...(input ? [`tar -xf - -C "$IN" || { ${signal("failed unpacking what was sent")}; exit 1; }`] : []),
+      signal(`size $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)`),
+      ...stage.map(script => `${script} || exit $?`),
+      `rm -rf "$IN"`,
+      signal("staged"),
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+    ].filter(Boolean).join("\n");
+
+    let staged = false;
+    let reached = false;
+    let stale: string | undefined;
+    const what = (sync: StagedSync) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
+    const onSignal = (line: string): void => {
+      const size = /^size (\d+) (\d+)$/.exec(line);
+      if (size) {
+        reached = true;
+        result.size = { cpu: Number(size[1]), memoryMb: Number(size[2]) };
+        mark("vm:reachable", { box: box.id, ok: true });
+        options.onSize?.(result.size);
+      } else if (line.startsWith("boot ")) {
+        // What a machine booted from a copy of a disk was doing when the first exec reached it: is the guard in the kernel, how many containers run.
+        const seen = /^boot guard=(\w+) running=(\d+) stopped=(\d+)/.exec(line);
+        mark("boot:state", { box: box.id, guard: seen?.[1] ?? "?", running: Number(seen?.[2] ?? -1), stopped: Number(seen?.[3] ?? -1) });
+        if (Number(seen?.[3] ?? 0) > 0) say(`${sym.warn} ${c.dim(`${seen![3]} container(s) were running in this copy before the isolation guard was in place (it was not copied by rlocal); they were stopped at once and are started again under the guard`)}`);
+      } else if (line === "staged") {
+        staged = true;
+        for (const sync of syncs) sync.commit();
+        if (handing) writeHanded(loaded, now => void (now[box.id] = handing!));
+        mark("remote:staged", { box: box.id, ms: Math.round(performance.now() - began), bytes: input?.length ?? 0, toolSent: syncs[0]!.sent, toolFull: syncs[0]!.full, projectSent: syncs[1]!.sent, projectFull: syncs[1]!.full, snapshot: wantsSnapshot ? (trust ? "held" : "sent") : "none" });
+        say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)})`)} and the project ${c.dim(`(${what(syncs[1]!)}) in ${duration(performance.now() - began)}`)}`);
+        for (const name of forked) {
+          const names = credentials?.[name] ?? saved!.volumes![name]?.credentials ?? [];
+          if (credentials && saved!.volumes![name]) saved!.volumes![name]!.credentials = names;
+          say(names.length ? `${sym.ok} ${c.bold(name)} ${c.dim(`uses the credentials its data was created with (${names.join(", ")}, from the environment; values not shown)`)}` : `${sym.warn} ${c.bold(name)} ${c.dim("the environment's service has none of the generated credentials; the fork may refuse rlocal's own")}`);
+        }
+        say(framing.length ? `${sym.ok} preview ${c.dim(`framing allowed for the Railway dashboard (${framing.join(", ")}) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers`)}` : `${sym.ok} preview ${c.dim("each app's own frame headers are served, as in production (--preview-headers app); --preview-headers dashboard lets the dashboard frame them")}`);
+        say(c.dim(`  running rlocal up inside the sandbox`));
+        say();
+      } else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
+    };
+    const filter = signalFilter(text => {
+      (sink ?? (shown => void process.stdout.write(shown)))(text);
+      options.onOutput?.(text);
+    }, onSignal);
+    mark("remote:exec-start", { box: box.id, attempt, bytes: input?.length ?? 0 });
+    const status = await execStreaming(cwd, box, command, input, filter);
+    filter.flush();
+    mark("remote:exec-end", { box: box.id, status, staged });
+    result = { ...result, status };
+    if (staged) return { ...result, ...(snapshot ? { snapshot } : {}) };
+    // Not staged: the sandbox was not touched beyond what a refused script does (nothing), or could not be reached.
+    if (stale === "stale tool" || stale === "stale project") {
+      whole.add(stale.slice(6));
+      say(c.dim(`  the sandbox does not hold what was last synced there (${stale.slice(6)}); sending the whole tree`));
+      continue;
+    }
+    if (stale === "stale snapshot") {
+      trust = undefined;
+      say(c.dim("  the sandbox no longer holds the environment's snapshot (it is kept in memory only); handing it over again"));
+      continue;
+    }
+    if (stale) return { ...result, refused: stale };
+    // The exec never reached a shell in the machine (it is RUNNING but not answering yet, or the API dropped the session): nothing ran, so asking again is safe.
+    if (!reached && attempt < 3) {
+      say(c.dim(`  the sandbox did not answer (exit ${status}); asking again`));
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      continue;
+    }
+    return result;
+  }
+  return result;
 }
 
-export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs: string[]): Promise<number> {
+// ---- how a first bring-up begins: from nothing, or from what was already built ----------
+//
+// Nobody waits for a build that has already been done. After a bring-up is
+// verified ready, the sandbox's disk (the synced tree, the images built there,
+// the pulled images, rlocal's state) is saved as an AUTOMATIC template, by a
+// process of its own that the bring-up does not wait for. Its name says what
+// its built images depend on. The next first bring-up whose inputs give the
+// same name starts from it, syncs the working tree as it is now and applies
+// only the difference.
+//
+// The data is never the template's. An automatic template is saved WITHOUT the
+// volumes (`saveTemplate(…, { includeVolumes: false })`); a sandbox started
+// from it mounts fresh forks of the environment's volumes as they are now,
+// exactly as a start from nothing does. One that does carry data (the platform
+// could not save it without) is not started from unless `--template-data` says so.
+
+/** How a sandbox began. Said in the output, and written beside the project for the state feed (`start` in ORIGIN_FILE). */
+export type Began =
+  | { path: "reused" }
+  | { path: "cold"; reason?: string; saves?: string }
+  | { path: "automatic-template"; template: string; data: "environment" | "template" | "none" }
+  | { path: "template"; template: string };
+
+/**
+ * Whether a first bring-up starts from the environment's automatic template. Pure: the rule, unit-tested.
+ * A template that carries data is started from only when the caller explicitly asked for the template's data.
+ */
+export function chooseStart(input: { automatic?: string | undefined; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths">>; wantsVolumes: boolean; templateData: boolean }): Began {
+  if (!input.automatic) return { path: "cold" };
+  const match = input.listed.find(entry => entry.name === input.automatic);
+  if (!match) return { path: "cold", reason: "nothing built for this slice and these build inputs is saved yet", saves: input.automatic };
+  if (match.volumeMountPaths.length > 0) {
+    if (input.templateData) return { path: "automatic-template", template: match.name, data: "template" };
+    return { path: "cold", reason: `the automatic template ${match.name} carries a copy of the data as it was when it was saved, and a sandbox starts on the environment's data as it is now (--template-data starts on the template's)`, saves: input.automatic };
+  }
+  return { path: "automatic-template", template: match.name, data: input.wantsVolumes ? "environment" : "none" };
+}
+
+/**
+ * The create request of a sandbox started from a template. Pure: the hard rule, unit-tested. From an AUTOMATIC
+ * template the volumes are the ones a start from nothing would fork (`base.volumes`: the environment's volume
+ * instances, read just now), unless the template's own data was explicitly asked for. A template named by the
+ * person (`--from-template`) brings the data it was saved with: that is what naming it asks for.
+ */
+export function templateStartRequest(base: SandboxCreate, from?: { name: string; explicit: boolean; templateData: boolean }): SandboxCreate {
+  if (!from) return base;
+  if (from.explicit || from.templateData) return { ...base, volumes: [], template: from.name };
+  return { ...base, template: from.name, ...(base.volumes?.length ? { environmentData: true as const } : {}) };
+}
+
+function beganLines(began: Began, restored: TemplateInside | undefined, mounted: Saved["volumes"]): string[] {
+  const when = restored ? `saved ${restored.savedAt.slice(0, 16).replace("T", " ")} UTC from sandbox ${restored.from.slice(0, 8)}` : undefined;
+  const volumes = Object.entries(mounted ?? {});
+  if (began.path === "template") {
+    return [
+      `${sym.ok} started from template ${c.bold(began.template)} ${c.dim(when ? `(${when}): its disk, with the images already built there` : "(not saved by rlocal: its disk as it was, nothing known about what ran on it)")}`,
+      ...volumes.map(([name, fork]) => `${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the template's copy of the data, mounted at ${fork.mountPath}; this sandbox's own fork, writes stay in it`)}`),
+    ];
+  }
+  if (began.path === "automatic-template") {
+    return [
+      `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the disk of an earlier bring-up with the same build inputs, its images already built; the working tree is synced as it is now and only the difference applied (--no-auto-template starts from nothing)`)}`,
+      ...volumes.map(([name, fork]) => (began.data === "template"
+        ? `${sym.warn} volume ${c.bold(name)} ${c.dim(`forked from the TEMPLATE's copy of the data (--template-data), mounted at ${fork.mountPath}; not the environment's data as it is now`)}`
+        : `${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the environment as it is now, mounted at ${fork.mountPath}; nothing of the data is the template's; writes stay in the sandbox`)}`)),
+    ];
+  }
+  return [
+    ...(began.path === "cold" && began.reason ? [`${sym.ok} starting from nothing ${c.dim(`(${began.reason})${began.saves ? "; what is built here is saved as an automatic template once it is ready" : ""}`)}`] : []),
+    ...volumes.map(([name, fork]) => `${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the environment, mounted at ${fork.mountPath}; writes stay in the sandbox`)}`),
+  ];
+}
+
+/** Files of a build context that decide its image beyond ordinary source: the build recipe, and what dependencies are installed. Top level of the context. */
+const BUILD_INPUT = /^(Dockerfile.*|.*\.dockerfile|\.dockerignore|package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|bunfig\.toml|deno\.(json|jsonc|lock)|requirements.*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|mix\.(exs|lock)|railpack\.json|nixpacks\.toml|\.tool-versions|mise\.toml|\.nvmrc|\.node-version|\.python-version|\.ruby-version)$/;
+
+/**
+ * What decides whether a saved disk's built images are worth starting from, as a list of lines (hashed into the
+ * automatic template's name). The slice and the volumes; per service of the Railway file, what it runs or how it is
+ * built; per build context, its recipe and dependency files. Not ordinary source: that is synced and rebuilt on top.
+ */
+export function buildInputs(project: ProjectDefinition, root: string, slug: string, rlocalArgs: string[], volumes: string[]): string[] {
+  const whole = planInSandbox(project, root);
+  const lines = [`slug ${slug}`, `slice ${withoutMounts(rlocalArgs).filter(arg => arg !== "--no-watch").join(" ")}`, `volumes ${[...volumes].sort().join(",")}`];
+  for (const service of [...whole.services].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!service.build) {
+      lines.push(`service ${service.name} image ${service.image}`);
+      continue;
+    }
+    const context = service.build.context;
+    lines.push(`service ${service.name} ${service.build.builder} context ${relativeTo(root, context)} dockerfile ${service.build.dockerfile ? relativeTo(root, service.build.dockerfile) : ""} build ${service.build.buildCommand ?? ""}${service.build.clone ? ` clone ${service.build.clone.repo}#${service.build.clone.branch ?? ""}` : ""}`);
+    const files = new Set<string>();
+    try {
+      for (const entry of readdirSync(context, { withFileTypes: true })) if (entry.isFile() && BUILD_INPUT.test(entry.name)) files.add(join(context, entry.name));
+    } catch {
+      // A context that is not there (cloned inside the sandbox): its repository and branch are in the line above.
+    }
+    if (service.build.dockerfile) files.add(service.build.dockerfile.startsWith("/") ? service.build.dockerfile : join(context, service.build.dockerfile));
+    for (const file of [...files].sort()) {
+      try {
+        lines.push(`file ${relativeTo(root, file)} ${createHash("sha256").update(readFileSync(file)).digest("hex")}`);
+      } catch {
+        lines.push(`file ${relativeTo(root, file)} missing`);
+      }
+    }
+  }
+  return lines;
+}
+
+const relativeTo = (root: string, path: string): string => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path);
+
+/**
+ * Why a sandbox is NOT saved as an automatic template, or undefined when it may be. Pure: the rule, unit-tested.
+ *
+ * A template is a copy of the disk, kept in the environment for as long as it exists. A sandbox that mounts forks of
+ * the environment's volumes holds, on its disk, the credentials that data was created with (in rlocal's state there,
+ * in the compose file, in Docker's records of the containers that run on the data). A template made without asking
+ * must hold nothing of the environment's: so only a sandbox that was handed nothing from the environment is saved.
+ */
+export function autoSaveRefusal(saved: Pick<Saved, "volumes">): string | undefined {
+  const names = Object.keys(saved.volumes ?? {});
+  if (names.length === 0) return undefined;
+  return `it mounts forks of the environment's volumes (${names.join(", ")}), so its disk holds the credentials that data was created with, and a template saved without being asked for must hold nothing of the environment's. The next first bring-up starts from nothing, as this one did.`;
+}
+
+/** Marks a template as rlocal's own, so cleaning up old ones never touches a template a person saved. */
+const AUTO_PREFIX = "auto-";
+const autoStem = (slug: string): string => `${AUTO_PREFIX}${slug.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 32)}-`;
+
+/** The automatic template of this checkout's bring-up: `auto-<project>-<hash of buildInputs>`. Same inputs, same name, from any checkout. */
+export function autoTemplateName(loaded: Pick<Loaded, "evaluated" | "plan">, rlocalArgs: string[], volumes: string[]): string {
+  const lines = buildInputs(loaded.evaluated.project, loaded.evaluated.root, loaded.plan.slug, rlocalArgs, volumes);
+  return `${autoStem(loaded.plan.slug)}${createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 16)}`;
+}
+
+/** Other automatic templates of the same project: the ones a new one replaces. Pure. */
+export function supersededTemplates(listed: string[], slug: string, keep: string): string[] {
+  const stem = autoStem(slug);
+  return listed.filter(name => name !== keep && name.startsWith(stem) && /^[0-9a-f]{16}$/.test(name.slice(stem.length)));
+}
+
+/** The first things the exec does in a sandbox started from a template. */
+function templateChecks(restored: TemplateInside | undefined): string[] {
+  return [
+    // The disk must be the template this side believes it is, before anything is sent on that belief.
+    ...(restored ? [`{ grep -q ${quote(`"savedAt":"${restored.savedAt}"`)} ${TEMPLATE_FILE} 2>/dev/null || { ${signal("stale template")}; exit 43; }; }`] : []),
+    // The machine was started from a disk image: its Docker engine takes a moment to answer.
+    `for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`,
+    BOOT_STATE,
+  ];
+}
+
+/**
+ * Shell: the first thing done in a machine booted from a copy of a disk (src/isolation.ts, COPY_BOOT_SHELL), its
+ * answer sent back as a marked line: nothing ran there before the guard, or what did was stopped.
+ */
+const BOOT_STATE = `printf '\\036boot %s\\n' "$(\n${COPY_BOOT_SHELL}\n)"`;
+
+/** Where this checkout keeps what a template's disk was last synced (in the sync state, beside the sandboxes'). */
+const templateSyncKey = (name: string, savedAt: string): string => `template:${name}@${savedAt}`;
+
+/**
+ * Saves the sandbox as the automatic template, in a process of its own (`rlocal sandbox save`, told it is this job).
+ * Returns at once: nothing here is waited for, and its outcome is in `.railway/local/auto-template.log`.
+ */
+function saveAutomaticLater(loaded: Loaded, name: string): void {
+  try {
+    const tool = join(dirname(fileURLToPath(import.meta.url)), "..");
+    const log = loaded.state.path("auto-template.log");
+    const fd = openSync(log, "w");
+    const token = heldToken();
+    const child = spawn(join(tool, "bin", "rlocal"), ["sandbox", "save", name, "--target", backend.target], {
+      cwd: loaded.evaluated.root,
+      detached: true,
+      stdio: ["ignore", fd, fd],
+      env: { ...process.env, NO_COLOR: "1", RLOCAL_AUTO_TEMPLATE_JOB: "1", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) },
+    });
+    child.unref();
+    closeSync(fd);
+    mark("auto-template:scheduled", { name });
+    out(c.dim(`  Saving what was built here as the automatic template ${name}, in the background: the next first bring-up with the same build inputs starts from it.`));
+  } catch (error) {
+    out(c.dim(`  The automatic template could not be scheduled (${error instanceof Error ? error.message : String(error)}); nothing else is affected.`));
+  }
+}
+
+export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, givenArgs: string[]): Promise<number> {
   const cwd = loaded.evaluated.root;
   let saved = readSaved(loaded);
   mark("sandbox-up:start");
+  // Two words of this command's own may arrive among the arguments for the rlocal inside (until `rlocal sandbox` parses them itself).
+  const rlocalArgs = givenArgs.filter(arg => arg !== "--no-auto-template" && arg !== "--template-data");
+  if (givenArgs.includes("--no-auto-template")) flags = { ...flags, autoTemplate: false };
+  if (givenArgs.includes("--template-data")) flags = { ...flags, templateData: true };
 
   if (flags.box) {
     // A fork that already exists: sync the tree into it and bring the slice up there.
@@ -708,9 +1152,11 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     const box = pickBox(saved, flags.box);
     const args = forkUpArgs(saved, rlocalArgs);
     out(`${sym.ok} sandbox ${c.bold(box.id)} ${c.dim(`reused (${flags.box})`)}`);
-    const status = await bringUp(loaded, box, args, undefined, saved);
-    if (status === 0) reachable(box, flags.idleMinutes);
-    return status;
+    const probes = previewProbes(box, saved);
+    const up = await bringUp(loaded, box, args, undefined, saved, { holdsSnapshot: box.snapshot, onOutput: probes.watch });
+    if (up.snapshot && up.snapshot !== box.snapshot && box.id !== saved.id) updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === box.id ? { ...fork, snapshot: up.snapshot! } : fork)) }));
+    if (up.status === 0) await reachable(box, flags.idleMinutes, probes);
+    return up.status;
   }
 
   if (saved?.id) {
@@ -743,17 +1189,24 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     writeSaved(loaded, saved);
   }
 
-  const template = flags.template ? templateName(flags.template) : undefined;
-  if (template && saved?.id && saved.template !== template) {
+  const named = flags.template ? templateName(flags.template) : undefined;
+  if (named && saved?.id && saved.template !== named) {
     throw new Error(`This project already runs in sandbox ${saved.id}${saved.template ? `, started from template ${saved.template}` : ""}. A template starts a new sandbox: destroy this one first (rlocal sandbox destroy), or start from the template in another checkout.`);
   }
-  if (template && !saved?.id) {
+  if (named && !saved?.id) {
     if (backend.target !== "raildev") throw new Error("Starting from a template needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
-    if (Object.keys(flags.volumes ?? {}).length) throw new Error(`Template ${template} brings the data it was saved with: each sandbox started from it gets its own fork of those volumes. --volume cannot be combined with it.`);
+    if (Object.keys(flags.volumes ?? {}).length) throw new Error(`Template ${named} brings the data it was saved with: each sandbox started from it gets its own fork of those volumes. --volume cannot be combined with it.`);
   }
 
   const wantedForks = Object.entries(flags.volumes ?? {}).filter(([, how]) => how === "fork").map(([name]) => name);
-  /** What the template says about itself, once a sandbox started from it can be asked. */
+  /** The automatic template this bring-up would be saved as, and is started from when the environment holds it. */
+  const automatic = backend.target === "raildev" && !named && flags.autoTemplate !== false && process.env.RLOCAL_AUTO_TEMPLATE !== "off" ? autoTemplateName(loaded, rlocalArgs, wantedForks) : undefined;
+  /** How this sandbox began, said in the output and written beside the project for the state feed. */
+  let began: Began = { path: "reused" };
+  /** Shell and parts for the first exec of a sandbox started from a template. */
+  let before: BringUpOptions["before"];
+  let environmentFacts: Promise<EnvironmentFacts> | undefined;
+  /** What the template says about itself (from this checkout's record, or read from its disk). */
   let restored: TemplateInside | undefined;
   if (!saved?.id) {
     const home = saved ?? flags;
@@ -763,15 +1216,27 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     const started = performance.now();
     let info: SandboxInfo;
     let mounted: Saved["volumes"];
+    let template = named;
     if (backend.target === "raildev") {
       const environment = home.environment!;
-      const volumes = template ? [] : await resolveVolumes(loaded, environment, flags.volumes ?? {});
+      // At once: which volumes to fork, and whether the environment holds this bring-up's automatic template.
+      const [volumes, listed] = await Promise.all([
+        named ? Promise.resolve([]) : resolveVolumes(loaded, environment, flags.volumes ?? {}),
+        automatic ? listTemplates(environment).catch(() => [] as TemplateFacts[]) : Promise.resolve([] as TemplateFacts[]),
+      ]);
       mark("volumes:resolved", { count: volumes.length });
-      const request = { environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })), ...(template ? { template } : {}) };
-      const named = toSandboxSize(flags.size);
-      const size = named ? { ...SANDBOX_SIZES[named], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
+      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData) });
+      if (named) began = { path: "template", template: named };
+      // Said only when it will be: a sandbox on forked data is not saved by itself (autoSaveRefusal).
+      else began = choice.path === "cold" && choice.saves && volumes.length ? { path: "cold", ...(choice.reason ? { reason: choice.reason } : {}) } : choice;
+      if (choice.path === "automatic-template") template = choice.template;
+      // Fresh forks of the environment's volumes need the environment's credentials for them: read while the machine boots.
+      if (volumes.length && !(choice.path === "automatic-template" && choice.data === "template")) environmentFacts = readEnvironmentFor({ ...(home.project ? { project: home.project } : {}), environment, volumes: Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }])) });
+      const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named, templateData: Boolean(flags.templateData) } : undefined);
+      const sized = toSandboxSize(flags.size);
+      const size = sized ? { ...SANDBOX_SIZES[sized], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
       let asked: Box["requested"];
-      const create = async (sized: boolean): Promise<SandboxFacts> => {
+      const create = async (withSize: boolean): Promise<SandboxFacts> => {
         if (saved?.ledger) markPending(saved.ledger, true);
         let made: SandboxFacts | undefined;
         try {
@@ -779,11 +1244,17 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
           // That is its own word that nothing was created, so asking again is safe; an error with no answer is not retried.
           for (let attempt = 1; !made; attempt += 1) {
             try {
-              mark("create:request", { attempt, sized });
-              made = await createSandbox({ ...request, ...(sized && size ? { resources: { cpu: size.cpu, memoryGB: size.memoryGB }, region: size.region } : {}) });
+              mark("create:request", { attempt, sized: withSize, from: template ? (template === named ? "template" : "automatic-template") : "nothing" });
+              made = await createSandbox({ ...requestFor(template), ...(withSize && size ? { resources: { cpu: size.cpu, memoryGB: size.memoryGB }, region: size.region } : {}) });
               mark("create:answered", { box: made.id, status: made.status, volumes: made.volumes.length, domains: made.domains.length });
-              asked = sized && size ? { cpu: size.cpu, memoryGB: size.memoryGB } : undefined;
+              asked = withSize && size ? { cpu: size.cpu, memoryGB: size.memoryGB } : undefined;
             } catch (error) {
+              if (template && template !== named && /^raildev GraphQL/.test(error instanceof Error ? error.message : "") && !/please try again/i.test(String(error))) {
+                // The platform's own word that it made nothing from the automatic template (gone, or it cannot be given these volumes): a cold start is always right.
+                began = { path: "cold", reason: `the automatic template ${template} could not be started from (${String(error instanceof Error ? error.message : error).split("\n")[0]!.replace(/^raildev GraphQL \(\d+\): /, "")})`, ...(automatic ? { saves: automatic } : {}) };
+                template = undefined;
+                continue;
+              }
               if (template && /checkpoint not found/i.test(String(error))) {
                 const others = await listTemplates(environment).then(found => found.map(entry => entry.name)).catch(() => [] as string[]);
                 throw new Error(`No template named "${template}" is saved in this environment. ${others.length ? `Saved there: ${others.join(", ")}.` : "None is saved there."} A template is made from a running sandbox with: rlocal sandbox save <name>`);
@@ -799,8 +1270,10 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
         saved = { ...saved!, id: made.id, ...(asked ? { requested: asked } : {}) };
         if (!asked) delete saved.requested;
         writeSaved(loaded, saved);
-        if (saved.ledger) await recordVm(saved.ledger, made.id);
+        // Beside the wait, not before it: the ledger's note of the VM is for a later cleanup.
+        const noted = saved.ledger ? recordVm(saved.ledger, made.id) : undefined;
         const running = await waitRunning(made.id, environment, prefixes.length, 180_000);
+        await noted;
         mark("vm:running", { box: made.id, volumes: running.volumes.length, domains: running.domains.length });
         return running;
       };
@@ -825,21 +1298,37 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
         facts = await create(false);
       }
       info = facts;
-      if (volumes.length) mounted = Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }]));
+      /** On the template's own copy of the data (a named template, or --template-data), not on fresh forks of the environment's. */
+      const templatesData = Boolean(template) && (template === named || (began.path === "automatic-template" && began.data === "template"));
+      if (volumes.length && !templatesData) mounted = Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }]));
       if (template) {
-        restored = readTemplateInside(cwd, { id: facts.id, ...(home.project ? { project: home.project } : {}), environment, domains: {} });
-        mark("template:read", { box: facts.id, found: Boolean(restored) });
+        const box: Box = { id: facts.id, ...(home.project ? { project: home.project } : {}), environment, domains: {} };
+        // This checkout's own record of the template says what its disk holds; a template saved elsewhere is asked (one exec).
+        const known = readTemplates(loaded)[template];
+        const knownSync = known ? readSync(loaded)[templateSyncKey(template, known.savedAt)] : undefined;
+        restored = known && knownSync ? { ...known, sync: knownSync } : await readTemplateInside(cwd, box);
+        mark("template:read", { box: facts.id, found: Boolean(restored), how: known && knownSync ? "record" : "exec" });
         if (restored && restored.slug !== loaded.plan.slug) {
           await destroySandbox(facts.id, environment).catch(() => {});
           throw new Error(`Template ${template} holds the project "${restored.slug}", not this one ("${loaded.plan.slug}"). The sandbox made from it was destroyed again.`);
         }
-        // Only what the platform really mounted counts: each is this sandbox's own fork of the volume the template holds.
-        const paths = new Set(facts.volumes.map(volume => volume.mountPath));
-        const carried = Object.entries(restored?.volumes ?? {}).filter(([, fork]) => paths.has(fork.mountPath));
-        if (carried.length) mounted = Object.fromEntries(carried.map(([name, fork]) => [name, { ...fork, credentials: [] }]));
+        if (templatesData) {
+          // The template's own data: only what the platform really mounted counts, each this sandbox's own fork of the volume the template holds.
+          const paths = new Set(facts.volumes.map(volume => volume.mountPath));
+          const carried = Object.entries(restored?.volumes ?? {}).filter(([, fork]) => paths.has(fork.mountPath));
+          if (carried.length) mounted = Object.fromEntries(carried.map(([name, fork]) => [name, { ...fork, credentials: [] }]));
+        }
+        if (restored?.sync) {
+          // The disk holds what was last synced into the sandbox the template was saved from: send only what differs from that.
+          const sync = readSync(loaded);
+          sync[info.id] = restored.sync;
+          writeFileSync(syncFile(loaded), JSON.stringify(sync));
+        }
+        before = { scripts: templateChecks(restored) };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
+      began = { path: "cold" };
       const created = railway(
         ["sandbox", "create", "--private-network", "--idle-timeout-minutes", String(flags.idleMinutes), ...prefixes.flatMap(prefix => ["--domain", `${prefix}:${portOf.get(prefix)}`]), "--json", ...scope(home)],
         { cwd },
@@ -866,27 +1355,14 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       ...(mounted ? { volumes: mounted } : {}),
       ...(template ? { template } : {}),
     };
-    const size = measure(cwd, saved);
-    mark("vm:reachable", { box: info.id, ok: Boolean(size) });
-    if (size) saved.size = size;
     writeSaved(loaded, saved);
-    out(`${sym.ok} sandbox ${c.bold(info.id)} ${c.dim(`running in ${info.region ?? "?"} after ${duration(performance.now() - started)}, ${sizeWords(size)}, ${info.domains.length} domains published`)}`);
-    if (template) {
-      out(`${sym.ok} started from template ${c.bold(template)} ${c.dim(restored ? `(saved ${restored.savedAt.slice(0, 16).replace("T", " ")} UTC from sandbox ${restored.from.slice(0, 8)}): its disk, with the images already built there` : "(not saved by rlocal: its disk as it was, nothing known about what ran on it)")}`);
-      for (const [name, fork] of Object.entries(mounted ?? {})) out(`${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the template's copy of the data, mounted at ${fork.mountPath}; this sandbox's own fork, writes stay in it`)}`);
-      // For the state feed inside (src/state-feed.ts, ORIGIN_FILE): which template this machine came from, and what each volume began as.
-      execCapture(cwd, saved, `cat > ${WORK_DIR}/.rlocal-origin.json`, Buffer.from(JSON.stringify({ kind: "rlocal.origin", template: { name: template, ...(restored ? { savedAt: restored.savedAt, from: restored.from } : {}), volumes: Object.fromEntries(Object.entries(mounted ?? {}).map(([name, fork]) => [name, { mountPath: fork.mountPath, source: fork.source }])) } })));
-      if (restored?.sync) {
-        // The disk holds what was last synced into the sandbox the template was saved from: send only what differs from that.
-        const sync = readSync(loaded);
-        sync[info.id] = restored.sync;
-        writeFileSync(syncFile(loaded), JSON.stringify(sync));
-      }
-      // The machine was started from a disk image: its Docker engine takes a moment to answer.
-      mark("template:origin-written", { box: info.id });
-      execCapture(cwd, saved, `for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done`);
-      mark("docker:ready", { box: info.id });
-    } else for (const [name, fork] of Object.entries(mounted ?? {})) out(`${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the environment, mounted at ${fork.mountPath}; writes stay in the sandbox`)}`);
+    // The size in this line is the one asked for; what the machine itself reports is recorded when its first exec answers.
+    const askedWords = saved.requested ? `${saved.requested.cpu} vCPU / ${saved.requested.memoryGB} GB` : "size unknown";
+    out(`${sym.ok} sandbox ${c.bold(info.id)} ${c.dim(`running in ${info.region ?? "?"} after ${duration(performance.now() - started)}, ${askedWords}, ${info.domains.length} domains published`)}`);
+    for (const line of beganLines(began, restored, mounted)) out(line);
+    // For the state feed inside (src/state-feed.ts, ORIGIN_FILE): how this machine began, and what each volume began as.
+    const origin = { kind: "rlocal.origin", start: began.path, ...(began.path === "cold" && began.reason ? { reason: began.reason } : {}), ...(template ? { template: { name: template, automatic: template !== named, data: template !== named && began.path === "automatic-template" ? began.data : "template", ...(restored ? { savedAt: restored.savedAt, from: restored.from } : {}), volumes: Object.fromEntries(Object.entries(mounted ?? {}).map(([name, fork]) => [name, { mountPath: fork.mountPath, source: fork.source }])) } } : {}) };
+    before = { scripts: [...(before?.scripts ?? []), `cp "$IN/origin.json" ${WORK_DIR}/.rlocal-origin.json`], parts: [{ name: "origin.json", data: Buffer.from(JSON.stringify(origin)) }] };
   } else {
     const missing = wantedForks.filter(name => !saved!.volumes?.[name]);
     if (missing.length) throw new Error(`This sandbox was created without a fork of ${missing.join(", ")}: volumes are attached when a sandbox is created. Destroy it (rlocal sandbox destroy) and start again with the volumes you want.`);
@@ -903,12 +1379,42 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
   else if (flags.previewHeaders === "dashboard") delete saved.previewHeaders;
   writeSaved(loaded, saved);
 
-  const status = await bringUp(loaded, saved, args, undefined, saved);
+  const record = saved;
+  const probes = previewProbes(record, record);
+  let up = await bringUp(loaded, record, args, undefined, record, {
+    environment: environmentFacts,
+    // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.
+    holdsSnapshot: began.path === "reused" ? record.snapshot : undefined,
+    // On a template's own data: the snapshot that data came with, if this checkout saved the template (another checkout asks the environment).
+    handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined,
+    before,
+    onSize: size => {
+      record.size = size;
+    },
+    onOutput: probes.watch,
+  });
+  if (up.refused === "stale template" && record.template) {
+    // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.
+    restored = await readTemplateInside(cwd, record);
+    mark("template:read", { box: record.id, found: Boolean(restored), how: "exec" });
+    const sync = readSync(loaded);
+    if (restored?.sync) sync[record.id] = restored.sync;
+    else delete sync[record.id];
+    writeFileSync(syncFile(loaded), JSON.stringify(sync));
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, before: { scripts: [...templateChecks(restored), ...(before?.scripts ?? []).filter(script => script.startsWith("cp "))], ...(before?.parts ? { parts: before.parts } : {}) }, onSize: size => void (record.size = size), onOutput: probes.watch });
+  }
+  if (up.refused) throw new Error(`Sandbox ${record.id} is not what this checkout's record of template ${record.template ?? "?"} says (${up.refused}); nothing was started in it. Destroy it (rlocal sandbox destroy) and start again.`);
   // The names of the credentials taken over are part of the record (never a value).
-  writeSaved(loaded, { ...(readSaved(loaded) ?? saved), volumes: saved.volumes, upArgs: args });
-  if (status !== 0) return status;
-  reachable(saved, flags.idleMinutes);
-  mark("preview:probed", { box: saved.id });
+  writeSaved(loaded, { ...(readSaved(loaded) ?? record), volumes: record.volumes, upArgs: args, ...(record.size ? { size: record.size } : {}), ...(up.snapshot ? { snapshot: up.snapshot } : {}) });
+  if (up.status !== 0) return up.status;
+  await reachable(record, flags.idleMinutes, probes);
+  mark("preview:probed", { box: record.id });
+  // Verified ready: what was built here is saved for the next first bring-up, by a process of its own that this one does not wait for.
+  if (automatic && !(began.path === "automatic-template" && began.template === automatic) && !readTemplates(loaded)[automatic]) {
+    const refusal = autoSaveRefusal(record);
+    if (!refusal) saveAutomaticLater(loaded, automatic);
+    else if (began.path !== "reused") out(c.dim(`  No automatic template is saved from this sandbox: ${refusal}`));
+  }
   return 0;
 }
 
@@ -924,39 +1430,69 @@ export function forkUpArgs(saved: Pick<Saved, "volumes" | "upArgs">, rlocalArgs:
   return [...mounts, ...inner];
 }
 
-function reachable(box: Box, idleMinutes: number): void {
+async function reachable(box: Box, idleMinutes: number, probes: PreviewProbes): Promise<void> {
   heading(backend.target === "raildev" ? "Reachable from this machine, through raildev" : "Reachable from the internet");
   out(table(Object.entries(box.domains).map(([name, domain]) => [c.bold(name), c.cyan(`https://${domain.split("@")[0]}`)])));
-  for (const line of previewLines(box)) out(line);
+  for (const line of await probes.lines()) out(line);
   out();
   out(c.dim(`  rlocal sandbox exec <rlocal args>   run rlocal inside it      rlocal sandbox destroy   delete it`));
   out(c.dim(`  The sandbox is destroyed after ${idleMinutes} idle minutes.`));
 }
 
+interface PreviewProbes {
+  /** Fed `rlocal up`'s output: the probes start the moment it says the slice is ready, while it finishes up. */
+  watch: (text: string) => void;
+  /** The lines, once every probe has answered or run out of time (all at once, 4 s each). */
+  lines: () => Promise<string[]>;
+}
+
 /**
  * What each app says about frames, read from its own headers (a request the router answers without its replacement),
  * and what the sandbox serves in their place: "Preview: …; the app's own policy is …". Nothing for an app that
- * forbids nothing. Never throws; an address that does not answer in time is left out.
+ * forbids nothing. Never throws; an address that does not answer in time is left out. Every address is asked at the
+ * same time, and from the moment the slice is ready inside rather than after the exec has closed.
  */
-function previewLines(box: Box): string[] {
-  const saved = box as Saved;
+function previewProbes(box: Box, saved: Pick<Saved, "previewHeaders">): PreviewProbes {
   const framing = saved.previewHeaders === "app" ? [] : dashboardOrigins(backend.target);
-  const lines: string[] = [];
-  for (const [name, domain] of Object.entries(box.domains)) {
-    if (name === "canvas") continue;
-    try {
-      const got = spawnSync("curl", ["-sS", "-D", "-", "-o", "/dev/null", "--max-time", "6", "-H", `${AS_IS_HEADER}: ${AS_IS_VALUE}`, `https://${domain.split("@")[0]}/`], { encoding: "utf8" });
-      const headers = (got.stdout ?? "").split(/\r?\n/);
-      const policy = headers.filter(line => /^content-security-policy:/i.test(line)).flatMap(line => line.slice(line.indexOf(":") + 1).split(/[;,]/)).map(part => part.trim()).find(part => /^frame-ancestors(\s|$)/i.test(part));
-      const options = headers.find(line => /^x-frame-options:/i.test(line))?.trim();
-      const own = [policy, options].filter(Boolean).join(" and ");
-      if (!own) continue;
-      lines.push(framing.length ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`);
-    } catch {
-      // Said nothing: nothing to report.
-    }
-  }
-  return lines;
+  let started: Promise<string[]> | undefined;
+  let tail = "";
+  const start = (): Promise<string[]> =>
+    (started ??= Promise.all(
+      Object.entries(box.domains).filter(([name]) => name !== "canvas").map(async ([name, domain]) => {
+        const own = framePolicy(await headersOf(`https://${domain.split("@")[0]}/`));
+        if (!own) return [];
+        return [framing.length ? `  ${c.dim(`Preview: ${name} may be framed by the Railway dashboard on this sandbox's address; the app's own policy is ${own}`)}` : `  ${c.dim(`Preview: ${name} serves its own policy, ${own}; the dashboard opens it in a tab of its own`)}`];
+      }),
+    ).then(found => {
+      mark("preview:answered", { box: box.id, count: found.length });
+      return found.flat();
+    }));
+  return {
+    watch: text => {
+      if (started) return;
+      tail = (tail + text).slice(-200);
+      if (/Ready in \d/.test(tail)) void start();
+    },
+    lines: start,
+  };
+}
+
+/** An app's own word on frames, from response header lines: its CSP `frame-ancestors` and its `X-Frame-Options`. Pure. */
+export function framePolicy(headers: string[]): string {
+  const policy = headers.filter(line => /^content-security-policy:/i.test(line)).flatMap(line => line.slice(line.indexOf(":") + 1).split(/[;,]/)).map(part => part.trim()).find(part => /^frame-ancestors(\s|$)/i.test(part));
+  const options = headers.find(line => /^x-frame-options:/i.test(line))?.trim();
+  return [policy, options].filter(Boolean).join(" and ");
+}
+
+/** The response header lines of a GET that asks the router for the app's own headers. Empty when it does not answer in 4 s. */
+function headersOf(url: string): Promise<string[]> {
+  return new Promise(resolve => {
+    const child = spawn("curl", ["-sS", "-D", "-", "-o", "/dev/null", "--max-time", "4", "-H", `${AS_IS_HEADER}: ${AS_IS_VALUE}`, url], { stdio: ["ignore", "pipe", "ignore"] });
+    let text = "";
+    child.stdout.on("data", chunk => (text += chunk));
+    child.on("error", () => resolve([]));
+    child.on("close", () => resolve(text.split(/\r?\n/)));
+  });
 }
 
 /** How one fork of a `sandbox fork` is coming along; written to `<logDir>/fork-<label>.json` for whatever follows it. */
@@ -1062,7 +1598,7 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
   out(`${sym.ok} asking for ${labels.length === 1 ? "1 fork" : `${labels.length} forks at once`} of ${c.bold(source.id)}${resources ? c.dim(`, each ${resources.cpu} vCPU / ${resources.memoryGB} GB`) : ""}`);
   if (saved.ledger) markPending(saved.ledger, true);
 
-  const one = async (label: string): Promise<number> => {
+  const one = async (label: string, copyTaken: () => void): Promise<number> => {
     const log = fileOf(label, "log");
     const lines: string[] = [];
     const sink = (text: string) => {
@@ -1086,7 +1622,8 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
           if (answered && FORK_BUSY.test(message) && performance.now() - began < FORK_WAIT_MS) {
             busy += 1;
             note(label, { busy });
-            await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2000));
+            // The platform itself queued this request for up to a minute before refusing it: ask again at once (jittered, so twelve do not land together).
+            await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 350));
             continue;
           }
           if (answered) throw error;
@@ -1100,6 +1637,8 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
           if (!created) throw error;
         }
       }
+      // The platform has answered: this fork's copy of the disk is taken.
+      copyTaken();
       // Recorded as soon as it exists, so a destroy takes it along whatever happens next.
       const record: ForkRecord = { id: created.id, label, parent: source.id, domains: {}, createdAt: new Date().toISOString(), ...(resources ? { requested: resources } : {}) };
       recorded = record;
@@ -1111,20 +1650,33 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
       record.domains = domainsOf(loaded, facts);
       record.region = facts.region;
       const box: Box = { ...record, project: saved.project, environment };
-      const size = await measureLater(cwd, box);
-      mark("fork:reachable", { label, box: created.id, ok: Boolean(size) });
-      if (size) record.size = size;
-      updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === record.id ? record : fork)) }));
-      // The fork's disk is the source's: it already holds what was last synced there.
+      // The fork's disk is the source's: it already holds what was last synced there, and the environment snapshot
+      // the source was handed. Neither is sent or asked about on its own: the one exec below checks both where they
+      // lie (the sync markers, the snapshot's hash) before it does anything, and says so if either is not as believed.
       const sync = readSync(loaded);
       if (sync[source.id]) {
         sync[record.id] = JSON.parse(JSON.stringify(sync[source.id])) as SyncState[string];
         writeFileSync(syncFile(loaded), JSON.stringify(sync));
       }
-      out(`${sym.ok} fork ${c.bold(label)} ${c.dim(`${created.id} running in ${facts.region} ${duration(performance.now() - began)} after the request${busy ? ` (the platform was busy ${busy} time${busy === 1 ? "" : "s"})` : ""}, ${sizeWords(size)}, ${facts.volumes.length} volume fork(s) carried`)}`);
+      updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === record.id ? record : fork)) }));
+      out(`${sym.ok} fork ${c.bold(label)} ${c.dim(`${created.id} running in ${facts.region} ${duration(performance.now() - began)} after the request${busy ? ` (the platform was busy ${busy} time${busy === 1 ? "" : "s"})` : ""}, ${facts.volumes.length} volume fork(s) carried`)}`);
       note(label, { step: "starting", runningAt: new Date().toISOString() });
       if (log) writeFileSync(log, "");
-      const status = await bringUp(loaded, box, args, sink, saved);
+      const up = await bringUp(loaded, box, args, sink, saved, {
+        // Its data is a copy of the source's data: the same snapshot, from this checkout's record of what the source was handed.
+        handedFrom: source.id,
+        // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
+        before: { scripts: [`for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`, BOOT_STATE] },
+        // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
+        env: { RLOCAL_COPY_OF: source.id },
+        onSize: size => {
+          record.size = size;
+          mark("fork:reachable", { label, box: created!.id, ok: true });
+        },
+      });
+      const status = up.status;
+      if (up.snapshot) record.snapshot = up.snapshot;
+      updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === record.id ? record : fork)) }));
       mark("fork:up-end", { label, box: created.id, status });
       const exit = fileOf(label, "exit");
       if (exit) writeFileSync(exit, `${status}\n`);
@@ -1144,9 +1696,40 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
     }
   };
 
+  // Nothing may run in a copy before the guard is in its kernel, so the source is not copied while its disk says
+  // "restart these containers" (src/isolation.ts): held now, released when the last copy has been taken.
+  const held = await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
+  mark("copy:held", { box: source.id, ok: held.status === 0 });
+  if (held.status !== 0) {
+    for (const label of labels) {
+      release(label);
+      note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source could not be prepared for copying" });
+    }
+    if (saved.ledger) markPending(saved.ledger, false);
+    throw new Error(`Sandbox ${source.id} could not be prepared for copying (its containers' restart policies could not be held, exit ${held.status}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
+  }
+  let copies = labels.length;
+  let released: Promise<unknown> | undefined;
+  const copied = (): void => {
+    copies -= 1;
+    if (copies === 0) released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 }));
+  };
+
   let results: number[];
   try {
-    results = await Promise.all(labels.map(one));
+    results = await Promise.all(labels.map(async label => {
+      let counted = false;
+      const once = (): void => {
+        if (!counted) copied();
+        counted = true;
+      };
+      try {
+        return await one(label, once);
+      } finally {
+        once();
+      }
+    }));
+    await released;
   } finally {
     if (saved.ledger) markPending(saved.ledger, false);
   }
@@ -1155,17 +1738,11 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
   return up === labels.length ? 0 : 1;
 }
 
-/** `measure`, without holding this process up: forks are measured while others are still being made. */
-async function measureLater(cwd: string, box: Box): Promise<{ cpu: number; memoryMb: number } | undefined> {
-  const facts = await execIn(cwd, box, `echo "$(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"`, { timeoutMs: 60_000 });
-  const match = /(\d+) (\d+)\s*$/.exec(facts.output.trim());
-  return facts.status === 0 && match ? { cpu: Number(match[1]), memoryMb: Number(match[2]) } : undefined;
-}
-
 // ---- templates ---------------------------------------------------------------------
 
 /** The template's own description of itself, on its disk: the record, and what was last synced there. */
 type TemplateInside = TemplateRecord & { sync?: SyncState[string] };
+
 
 const TEMPLATE_FILE = `${WORK_DIR}/.rlocal-template.json`;
 const templatesFile = (loaded: Loaded): string => loaded.state.path(savedName().replace(/^sandbox/, "templates"));
@@ -1188,8 +1765,8 @@ function writeTemplates(loaded: Loaded, records: Record<string, TemplateRecord>)
   else rmSync(templatesFile(loaded), { force: true });
 }
 
-function readTemplateInside(cwd: string, box: Box): TemplateInside | undefined {
-  const got = execCapture(cwd, box, `cat ${TEMPLATE_FILE} 2>/dev/null`);
+async function readTemplateInside(cwd: string, box: Box): Promise<TemplateInside | undefined> {
+  const got = await execIn(cwd, box, `cat ${TEMPLATE_FILE} 2>/dev/null`, { timeoutMs: 120_000 });
   const start = got.output.indexOf("{");
   if (got.status !== 0 || start === -1) return undefined;
   try {
@@ -1228,11 +1805,28 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   if (backend.target !== "raildev") throw new Error("Saving a sandbox as a template needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   if (!rawName) throw new Error("Give the template a name: rlocal sandbox save <name>");
   const name = templateName(rawName);
+  /** The job `sandbox up` leaves behind after a verified bring-up (`saveAutomaticLater`): the disk without the data, old ones replaced. */
+  const automatic = process.env.RLOCAL_AUTO_TEMPLATE_JOB === "1";
+  if (!automatic && name.startsWith(AUTO_PREFIX)) throw new Error(`Names that begin with "${AUTO_PREFIX}" are for the templates rlocal saves by itself; pick another.`);
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to save. Create one with: rlocal sandbox up");
   const box = pickBox(saved, flags.box);
   const cwd = loaded.evaluated.root;
   if (!saved.upArgs) out(`${sym.warn} ${c.dim("nothing was brought up in this sandbox yet; the template will hold the machine as it is")}`);
+  const mounts = saved.volumes && Object.keys(saved.volumes).length ? saved.volumes : undefined;
+  if (automatic) {
+    const refusal = autoSaveRefusal(saved);
+    if (refusal) {
+      mark("save:refused", { box: box.id, why: "holds the environment's credentials" });
+      out(`${sym.warn} no automatic template was saved: ${refusal}`);
+      return 0;
+    }
+    // Saved already (by another checkout with the same build inputs, or an earlier run of this job): nothing to do.
+    if ((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).some(entry => entry.name === name && entry.volumeMountPaths.length === 0)) {
+      out(c.dim(`The automatic template ${name} is saved already.`));
+      return 0;
+    }
+  }
   const record: TemplateRecord = {
     name,
     savedAt: new Date().toISOString(),
@@ -1241,31 +1835,75 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
     environment: saved.environment,
     slug: loaded.plan.slug,
     upArgs: withoutMounts(saved.upArgs ?? []).filter(arg => arg !== "--no-watch"),
-    ...(saved.volumes && Object.keys(saved.volumes).length ? { volumes: saved.volumes } : {}),
+    // An automatic template holds no data: nothing to say about volumes.
+    ...(mounts && !automatic ? { volumes: mounts } : {}),
     ...(box.size ? { size: box.size } : {}),
+    ...(automatic ? { automatic: true, data: false } : {}),
   };
   // Written to the disk that is about to be saved, and flushed: the platform copies the disk as it is.
-  const insideCopy: TemplateInside = { ...record, ...(readSync(loaded)[box.id] ? { sync: readSync(loaded)[box.id]! } : {}) };
-  const wrote = execCapture(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} && sync`, Buffer.from(JSON.stringify(insideCopy)));
+  const held = readSync(loaded)[box.id];
+  const insideCopy: TemplateInside = { ...record, ...(held ? { sync: held } : {}) };
+  // In the same exec the containers are held (src/isolation.ts): a sandbox started from the template boots with nothing running, so nothing runs there before the guard.
+  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
   mark("save:record-written", { box: box.id });
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   const started = performance.now();
   let facts: TemplateFacts | undefined;
+  const letGo = async (): Promise<void> => {
+    const done = await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 });
+    mark("copy:released", { box: box.id, ok: done.status === 0 });
+    if (done.status !== 0) out(`${sym.warn} ${c.dim(`the containers' restart policies could not be put back in sandbox ${box.id} (exit ${done.status}); the next rlocal sandbox up there does it`)}`);
+  };
   // One checkpoint of a sandbox at a time: a fork or another save in flight makes the platform say so.
   for (let attempt = 1; !facts; attempt += 1) {
     try {
-      mark("save:request", { box: box.id, attempt });
-      facts = await saveTemplate(saved.environment, box.id, name);
+      mark("save:request", { box: box.id, attempt, automatic });
+      facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: facts.volumeMountPaths.length });
     } catch (error) {
-      if (attempt >= 4 || !/in progress|try again|busy/i.test(String(error))) throw error;
-      out(c.dim(`  the platform is busy with this sandbox; trying again in 10 s (${attempt} of 3)`));
-      await new Promise(resolve => setTimeout(resolve, 10_000));
+      if (automatic && NO_DATALESS_SAVE.test(String(error))) {
+        // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.
+        mark("save:refused", { box: box.id, why: "no data-less save" });
+        out(`${sym.warn} no automatic template was saved: this sandbox mounts ${Object.keys(mounts ?? {}).join(", ")}, and the platform cannot yet save a sandbox without its data. ${c.dim("The next first bring-up starts from nothing, on fresh forks of the environment's volumes, as this one did.")}`);
+        await letGo();
+        return 0;
+      }
+      if (attempt >= 4 || !/in progress|try again|busy/i.test(String(error))) {
+        await letGo();
+        throw error;
+      }
+      out(c.dim(`  the platform is busy with this sandbox; trying again in ${automatic ? 2 : 10} s (${attempt} of 3)`));
+      await new Promise(resolve => setTimeout(resolve, automatic ? 2000 : 10_000));
     }
   }
   record.savedInMs = Math.round(performance.now() - started);
-  writeTemplates(loaded, { ...readTemplates(loaded), [name]: record });
-  out(`${sym.ok} template ${c.bold(name)} ${c.dim(`saved from sandbox ${box.id} in ${duration(record.savedInMs)}: its disk (the tree, the built images) and ${facts.volumeMountPaths.length ? `a fork of ${facts.volumeMountPaths.length === 1 ? "its volume" : `each of its ${facts.volumeMountPaths.length} volumes`} (${facts.volumeMountPaths.join(", ")})` : "no data volumes"}`)}`);
+  await letGo();
+  // What the template's disk was last synced, kept here too: a start from it by this checkout needs no exec to learn it.
+  const sync = readSync(loaded);
+  for (const key of Object.keys(sync)) if (key.startsWith(`template:${name}@`)) delete sync[key];
+  if (held) sync[templateSyncKey(name, record.savedAt)] = held;
+  writeFileSync(syncFile(loaded), JSON.stringify(sync));
+  // And, for a template that carries data, the snapshot that data came with: a start from it by this checkout hands the same one over.
+  writeHanded(loaded, now => {
+    for (const key of Object.keys(now)) if (key.startsWith(`template:${name}@`)) delete now[key];
+    if (!automatic && mounts && now[box.id]) now[templateSyncKey(name, record.savedAt)] = now[box.id]!;
+  });
+  let records = { ...readTemplates(loaded), [name]: record };
+  if (automatic) {
+    // The new one replaces the project's older automatic templates (other build inputs, or the same from before).
+    const old = supersededTemplates((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).map(entry => entry.name), loaded.plan.slug, name);
+    await Promise.all(old.map(async other => {
+      const gone = await deleteTemplate(saved.environment!, other).catch(() => false);
+      mark("auto-template:cleaned", { name: other, gone });
+      if (gone) out(c.dim(`  older automatic template ${other} deleted`));
+    }));
+    records = Object.fromEntries(Object.entries(records).filter(([key]) => !old.includes(key)));
+    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => old.some(other => key.startsWith(`template:${other}@`))));
+  }
+  writeTemplates(loaded, records);
+  mark("save:end", { box: box.id, automatic });
+  out(`${sym.ok} ${automatic ? "automatic template" : "template"} ${c.bold(name)} ${c.dim(`saved from sandbox ${box.id} in ${duration(record.savedInMs)}: its disk (the tree, the built images) and ${facts.volumeMountPaths.length ? `a fork of ${facts.volumeMountPaths.length === 1 ? "its volume" : `each of its ${facts.volumeMountPaths.length} volumes`} (${facts.volumeMountPaths.join(", ")})` : automatic && mounts ? "none of its data (a sandbox started from it forks the environment's volumes as they are then)" : "no data volumes"}`)}`);
+  if (automatic) return 0;
   out(c.dim(`  ${describeTemplate(record)}. The sandbox keeps running; what it writes from now on is not in the template.`));
   out(c.dim(`  rlocal sandbox up --from-template ${name}   start a new sandbox from it      rlocal sandbox templates --delete ${name}   delete it`));
   return 0;
@@ -1283,6 +1921,7 @@ export async function sandboxTemplates(loaded: Loaded, flags: Partial<SandboxFla
     const deleted = await deleteTemplate(environment, name);
     const { [name]: _gone, ...rest } = known;
     writeTemplates(loaded, rest);
+    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => key.startsWith(`template:${name}@`)));
     out(deleted ? `${sym.ok} template ${c.bold(name)} deleted, with the volume forks it held ${c.dim("(sandboxes already started from it keep their own)")}` : c.dim(`No template named ${name} in this environment.`));
     return 0;
   }
@@ -1317,6 +1956,9 @@ export async function sandboxShell(loaded: Loaded, command: string, flags: Parti
 }
 
 function forgetSync(loaded: Loaded, ids: string[]): void {
+  writeHanded(loaded, now => {
+    for (const id of ids) delete now[id];
+  });
   const sync = readSync(loaded);
   for (const id of ids) delete sync[id];
   if (Object.keys(sync).length) writeFileSync(syncFile(loaded), JSON.stringify(sync));
@@ -1376,14 +2018,15 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
     out(`${sym.ok} sandbox ${c.bold(saved.id || "(none)")} destroyed${saved.forks?.length ? ` with ${saved.forks.length} fork(s)` : ""}, raildev project ${c.bold(cleaned.project)} deleted`);
     return;
   }
-  for (const id of ids) {
+  // Every sandbox at once: each destroy is its own request and none waits on another.
+  await Promise.all(ids.map(async id => {
     mark("destroy:request", { box: id });
     if (backend.target === "raildev" && saved.environment) await destroySandbox(id, saved.environment);
     else {
       const result = railway(["sandbox", "destroy", id, ...scope(saved)], { cwd: loaded.evaluated.root });
       if (result.status !== 0 && !/not found|already/i.test(result.stderr + result.stdout)) throw new Error(`railway sandbox destroy failed:\n${result.stderr || result.stdout}`);
     }
-  }
+  }));
   mark("destroy:acknowledged", { count: ids.length });
   rmSync(savedPath(loaded), { force: true });
   forgetSync(loaded, ids);
