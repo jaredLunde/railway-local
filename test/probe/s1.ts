@@ -153,9 +153,12 @@ function timedSteps(session: Session, base: string): Timed[] {
 }
 function nativeKind(step: Step): Timed["native"] {
   if (step.tool.startsWith("railway_") || /^(ToolSearch|ReadMcpResource|ListMcpResources|TodoWrite|Skill|Task|Agent)/.test(step.tool) || /mcp/i.test(step.kind)) return "";
+  // T3's own step before a thread's first turn, not the agent's.
+  if (step.kind === "shell" && /^"?Preparing workspace"?$/.test(inputText(step).trim())) return "";
   if (step.kind === "shell") return "shell";
   if (step.kind === "file_change" || /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/i.test(step.tool)) return "write";
-  if (/^(Read|Grep|Glob|LS)$/i.test(step.tool) || /read|search|list/i.test(step.kind)) return "read";
+  // A read of something that is not the project (T3's own snapshot files under its data directory) is not a read of local code.
+  if (/^(Read|Grep|Glob|LS)$/i.test(step.tool) || /read|search|list/i.test(step.kind)) return /\/base\/userdata\//.test(inputText(step)) ? "" : "read";
   return "";
 }
 
