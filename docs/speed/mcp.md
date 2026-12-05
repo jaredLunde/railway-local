@@ -322,3 +322,18 @@ Measured once, live, on local Docker (launchpad copy, slice api; scratch script
 The floor for the file tools here is the daemon's own work (tens of ms); for a run after an edit it is the rebuild
 (6.3 s for this api, the loop owner's number). Not exercised live: `once`/`rerun`, a named long run (the daemon
 does not keep one yet), a stale-hash refusal by a second writer, and anything on a sandbox (no held connection yet).
+
+### Two writers on one daemon, and the check, live on local Docker (2026-12-05)
+
+One run each (`scratchpad/mcp/local-two.ts`, `local-check.ts`; launchpad copy, slice api), every step as expected:
+
+- Writer A is the MCP server; writer B is a second channel straight to the daemon's socket. A reads; B reads and
+  edits (applied, generation 2); A's edit from the hash it saw is refused ("NOTHING WAS CHANGED … changed since you
+  last read it") and the file on disk is B's. B's request resent with the same id returns the kept reply, same
+  generation, and the change is on disk once. A reads again and its edit lands on top of B's.
+- A native write on disk (an editor, the other door's own tools), then A's edit from its old hash: refused; the
+  native write survives.
+- A `railway_run` through A then sees everyone's changes and names the generation: 7 of 7 steps.
+- `railway_check` sent at once after an edit: 6.8 s (the rebuild), first line "In local …, generation 2 (live).
+  The check below ran on generation 2.", then "Wiring: all n checks passed". With a build that fails the check
+  answers "NOT CHECKED: generation n failed to build" with the lines (unit test; not run live).

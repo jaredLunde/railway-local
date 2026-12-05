@@ -133,6 +133,10 @@ export class StandInDaemon implements Channel {
       }
       return { where: this.at(), entries: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)) };
     }
+    if (route === "/wait") {
+      const failure = await this.barrier();
+      return { where: this.at(), ...(failure ? { buildFailed: { generation: failure.generation, service: failure.service, lines: failure.lines } } : {}) };
+    }
     if (route === "/run") {
       const reply: RunReply = { where: this.at(), output: "" };
       if (body.edit) {

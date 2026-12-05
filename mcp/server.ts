@@ -44,8 +44,8 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
-import { NO_CHANNEL, RUN_PROPERTIES, Seen, fileTool, homeLine, localChangeNote, runTool } from "./workspace.ts";
-import type { Baseline, Channel } from "./workspace.ts";
+import { NO_CHANNEL, RUN_PROPERTIES, Seen, fileTool, homeLine, localChangeNote, runTool, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -1616,7 +1616,33 @@ function localNote(cwd: string): string {
   return localChangeNote(baselines.get(cwd), checkoutBaseline(cwd));
 }
 
+/**
+ * railway_check in workspace mode. The check never answers on stale code: with a daemon to ask it first passes the
+ * barrier (`/wait`: the newest generation is applied, or its build failed, which is returned instead of an older
+ * result), and its result names where it acted and the generation it proved. When home is a sandbox it carries the
+ * local-change note. The probes themselves are the same check as before.
+ */
+async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResult> {
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
+  const channel = channelFor(input);
+  let lead = "";
+  if (channel) {
+    const waited = (await channel.request("/wait", {}, { timeoutMs: 15 * 60_000 })) as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] } };
+    if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
+    lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
+  }
+  const remote_ = goesToSandbox(input);
+  const answer = remote_ ? await toolCheck(input as SliceInput) : await serial(() => toolCheck(input as SliceInput));
+  const note = remote_ ? localNote(cwd) : "";
+  if (answer.content[0] && (lead || note)) {
+    answer.content[0].text = [lead, answer.content[0].text, note].filter(Boolean).join("\n");
+    if (answer.structuredContent) answer.structuredContent.summary = [lead, String(answer.structuredContent.summary ?? ""), note].filter(Boolean).join("\n");
+  }
+  return answer;
+}
+
 async function toolWorkspace(name: string, input: Record<string, unknown>): Promise<ToolResult> {
+  if (name === "railway_check") return workspaceCheck(input);
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   if (!baselines.has(cwd)) baselines.set(cwd, checkoutBaseline(cwd));
   if (name === "railway_open" || name === "railway_ship") return { content: [{ type: "text", text: `${name} runs on the client attached to the sandbox (docs/design/workspace.md 6.1, 6.5), which is not built yet. Nothing was opened, pushed or merged.` }], isError: true };
@@ -1687,7 +1713,7 @@ const calls = new AsyncLocalStorage<{ progress?: (message: string, done?: number
 const progress = (message: string, done?: number, total?: number): void => calls.getStore()?.progress?.(message, done, total);
 
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void): Promise<ToolResult> {
-  const workspace = workspaceMode() && (WORKSPACE_TOOLS.some(tool => tool.name === name) || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
+  const workspace = workspaceMode() && (WORKSPACE_TOOLS.some(tool => tool.name === name) || name === "railway_check" || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
   const handler = workspace ? (args: Record<string, unknown>) => toolWorkspace(name, args) : HANDLERS[name];
   if (!handler) return { content: [{ type: "text", text: `Unknown tool ${name}.` }], isError: true };
   const started = Date.now();

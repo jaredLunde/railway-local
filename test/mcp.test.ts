@@ -1400,3 +1400,23 @@ test("the local target: the six tools reach the daemon on this machine over its 
     rm(project, { recursive: true, force: true });
   }
 });
+
+test("railway_check never answers on stale code either: in workspace mode it passes the barrier first, and a failed build is returned instead of a check of the version before", async () => {
+  const daemon = tree();
+  daemon.buildMs = 60;
+  daemon.failBuild = generation => (generation === 2 ? ["src/index.ts(2,1): error TS1128"] : undefined);
+  const { call, done } = await workspaceServer(daemon);
+  try {
+    await call("railway_read", { path: "apps/api/src/index.ts" });
+    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = }" });
+    const checked = await call("railway_check", {});
+    assert.equal(checked.isError, true);
+    assert.match(checked.text, /^In sandbox pinned-posts .*\nNOT CHECKED: generation 2 failed to build \(api\), so there is no running code for it to check\. This is the build failing, not the wiring:\n {2}src\/index\.ts\(2,1\): error TS1128/);
+    assert.equal(daemon.requests.at(-1)!.route, "/wait");
+    const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
+    assert.match(source, /The check below ran on generation \$\{waited\.where\.applied\}/, "a check that runs names the generation it proved");
+    assert.match(source, /const note = remote_ \? localNote\(cwd\) : ""/, "and carries the local-change note when home is a sandbox");
+  } finally {
+    done();
+  }
+});
