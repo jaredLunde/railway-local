@@ -1,0 +1,14 @@
+{
+  "what": "Per storyboard, the fields of a door report's `outcome` object that state the story's result. The ledger's `same-outcome` check (docs/ledger.json, row G14) passes for a story only when the door A report and the door B report both carry every field listed here and the values are equal. The fields are results of the story, not of how the agent got there: two real threads do not write the same code, so no field is a hash of the agent's own edits.",
+  "stories": {
+    "S1": { "result": "the feature is live on production's data and production did not change", "fields": ["pinnedPostId", "pinShownOnProfile", "wiringChecksPassed", "productionChanged"] },
+    "S2": { "result": "which fix survives production's data, and the data it leaves", "fields": ["naiveMigrationFailed", "keptFix", "verdicts", "keptDataChecksum", "productionChanged"] },
+    "S3": { "result": "the app builds and boots the way Railway will run it", "fields": ["servicesHealthy", "buildFailuresFixed", "wiringChecksPassed"] },
+    "S4": { "result": "the merge is live and verified", "fields": ["schemaVersion", "servicesDeployed", "verified"] },
+    "S5": { "result": "the bug is reproduced on real data and the fix holds on it", "fields": ["reproduced", "failingCaseBefore", "failingCaseAfter", "productionChanged"] },
+    "S6": { "result": "the reviewer sees the teammate's change running on real data", "fields": ["sandboxReviewed", "changedServices", "previewAnswered"] },
+    "S7": { "result": "work resumes where it was left, code and data", "fields": ["resumedFrom", "codeTreeAsLeft", "dataChecksum", "servicesHealthy"] },
+    "S8": { "result": "the api runs locally against its real configuration with no IaC file", "fields": ["servicesHealthy", "wiringChecksPassed", "configSource"] },
+    "S9": { "result": "n alternatives were tried, each on its own code and data, and one was kept", "fields": ["candidates", "verdicts", "kept", "keptDataChecksum", "forksLeft"] }
+  }
+}
