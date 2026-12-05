@@ -94,3 +94,13 @@
 {"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G11","result":"withdrawn 2026-12-05 by directive 7e: we are designing user experience, not sandbox security; where the agent's model login lives in a sandbox is not a design concern","definition":"4703ddc1"}
 {"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G13","result":"failing","check":"G13.1","why":"no report test/reports/tools-from-inside.json","definition":"d0874f2a"}
 {"at":"2026-12-05T21:20:00Z","commit":"6717b88acd","dirty":15,"row":"G14","result":"failing","check":"G14.1","why":"no report test/reports/s1-door-a.json","definition":"bacbd5ea"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"A2","result":"verified","definition":"77dc1523"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"A7","result":"verified","definition":"4a70f6ea"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"A15","result":"failing","check":"A15.7","why":"test/reports/bench-boards.json: no step by a tool /^railway_\\w*(read)/ in any job's latest round","definition":"87695f28"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"B1","result":"failing","check":"B1.2","why":"test/reports/bench-boards.json: S1: not on the scoreboard; S2: not on the scoreboard; S3: not on the scoreboard; S4: not on the scoreboard; S5: not on the scoreboard; S6: not on the scoreboard; S7: not on the scoreboard; S8: not on the scoreboard; S9: not on …","definition":"06c4c461"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"D5","result":"verified","definition":"8cf68668"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"E4","result":"verified","definition":"88b89f83"}
+{"at":"2026-12-05T22:04:05Z","commit":"f2691c758d","dirty":9,"row":"F12","result":"verified","definition":"9fa86dd0"}
+{"at":"2026-12-05T22:08:33Z","commit":"1d92168680","dirty":15,"row":"C1","result":"failing","check":"C1.2","why":"package.json has uncommitted changes; evidence is what is committed","definition":"380f702b"}
+{"at":"2026-12-05T22:08:33Z","commit":"1d92168680","dirty":15,"row":"C2","result":"failing","check":"C2.2","why":"package.json has uncommitted changes; evidence is what is committed","definition":"f58d56f5"}
+{"at":"2026-12-05T22:08:33Z","commit":"1d92168680","dirty":15,"row":"D4","result":"failing","check":"D4.1","why":"`test ! -e /tmp/t3-harness.lock` exited 1, expected 0","definition":"499752ea"}

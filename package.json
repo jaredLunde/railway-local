@@ -27,6 +27,7 @@
     "bench": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/bench/speed.ts",
     "bench:boards": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/bench/boards.ts",
     "ledger": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/ledger/run.ts",
+    "strays": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/ledger/strays.ts",
     "speed": "node --experimental-strip-types --disable-warning=ExperimentalWarning docs/speed/build.ts",
     "bench:threads": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/bench/threads.ts"
   },

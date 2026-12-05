@@ -1644,13 +1644,24 @@
       "checks": [
         {
           "kind": "command",
-          "run": "test ! -e /tmp/t3-harness.lock"
+          "run": "test ! -e /tmp/t3-harness.lock",
+          "note": "the harness lock is not held"
         },
         {
           "kind": "command",
-          "run": "pgrep -fl '[t]est/(bench|loops|story|parallel|harness|t3)/|[t]est/ladder\\.ts'",
+          "run": "test ! -e /tmp/raildev-slot-1",
+          "note": "slot 1 is free"
+        },
+        {
+          "kind": "command",
+          "run": "test ! -e /tmp/raildev-slot-2",
+          "note": "slot 2 is free"
+        },
+        {
+          "kind": "command",
+          "run": "pgrep -fl '[t]est/(bench|loops|story|parallel|harness|t3|probe)/|[t]est/ladder\\.ts|^([^ ]*/)?node .*-Users-jaredlunde-Code/[^ ]*[s]cratchpad/'",
           "expectExit": 1,
-          "note": "no harness process is running"
+          "note": "no harness, probe or scratchpad driver process is running"
         },
         {
           "kind": "report-green",
@@ -1660,7 +1671,7 @@
             "sandbox",
             "template"
           ],
-          "note": "listing the fixture environment needs raildev, which the ledger does not call; a verifier writes this report and it counts for 12 hours"
+          "note": "written by `npm run strays` (test/ledger/strays.ts), which needs raildev up; the ledger does not call raildev, it reads this report and counts it for 12 hours. One automatic template per project (`auto-<project>-<hash>`) is rlocal's by design and is not a stray; a second one in a project, or any other template, is"
         }
       ]
     },
