@@ -1,0 +1,53 @@
+# Standing directives
+
+These are the owner's instructions for this project. They outlive any one session or agent.
+Read them before starting work; do not trade them away for convenience. Dated entries are
+quoted or closely paraphrased from the owner.
+
+## What we are doing
+
+1. **Nine jobs, not one.** The storyboards (S1 iterate, S2 verify a migration n ways, S3 build,
+   S4 ship, S5 debug, S6 review, S7 resume, S8 no-IaC local, S9 n ways) are nine different user
+   jobs. Do the right thing for each job. Do not apply one generic optimisation and call it done,
+   and do not rank the jobs against each other to decide which ones matter. (2026-12-05)
+2. **Every job as fast as possible.** Every long pole in every job gets cut. Theory of
+   constraints and Amdahl's law: measure where the time goes, cut the constraint, re-measure,
+   take the next. (2026-12-05)
+3. **Provably.** Every speed claim has a before and after measured on raildev, and every path
+   has a stated floor: the time that remains, with evidence that it is the platform or the real
+   build or command itself. (2026-12-05)
+4. **Do not stop until there is nothing left on the bones** in the code we may touch. (2026-12-05)
+5. **What we may touch:** Backboard, the MCP server, rlocal. Nothing else: not the orchestrator,
+   stacker, runtime or VM image. No warm pool of VMs. Do not optimise around VM boot; it is
+   faster in production. (2026-12-05)
+6. **Fix product bugs; do not log them and move on.** The storyboards must actually happen for
+   real, and the films must tell the story. (2026-12-04)
+
+## Architecture
+
+7. **The architecture is clear, sacred and authoritative, in one place:** `docs/ARCHITECTURE.md`.
+   We must be able to define and describe this system. Everything in its right place. A change
+   that crosses a boundary updates that document in the same commit; work that would put
+   something in the wrong layer is not done that way. (2026-12-05)
+
+## How to work
+
+8. **Commit as you go.** Local checkpoint commits at every milestone, on a branch, without
+   asking, so the work can be rolled back. Pushing and merging need the owner's say. (2026-12-05)
+9. **Keep the owner informed with push notifications:** milestones, results worth seeing, and
+   decisions that are the owner's. Bring a decision only when it trades something the owner
+   cares about (correctness, isolation, honesty) against speed; otherwise act. (2026-12-05)
+10. **Report honestly.** Measured, not assumed. Say what is not verified. Never present cached
+    or stale state as verified.
+11. **raildev only.** Never staging or production. Never modify or destroy the fixture projects.
+    Never write `~/.railway/config.json`. Never print secrets. Ask before destroying a live
+    sandbox or preview URL the owner may have shared.
+12. **Safety is not traded for speed.** Production is never written. A sandbox's data is a fork.
+    The isolation guard is in place before any workload container starts.
+
+## Where things live
+
+- Architecture: `docs/ARCHITECTURE.md`
+- Speed scoreboard and per-area residuals: `docs/speed/`
+- Tracker and history: `docs/ubersandbox-scope.md`
+- Storyboards, proof, films: `docs/storyboards/`, `docs/proof/`, `docs/video/`
