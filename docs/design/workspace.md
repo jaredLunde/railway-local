@@ -48,15 +48,29 @@ ways. Keep the winner." Its quick start:
 The code is in the sandbox from the first step. This design is that, with the app's services and
 forked production data running beside the code. Other Railway products are out of scope here.
 
-**Capabilities that already exist in the platform and must be used, not rebuilt:** durable,
-resumable exec sessions (reattach by name) and WebSocket exec (`/ws/exec`); `sandboxExecBatch`
-(1–100 commands in one call); a Files API (read, write, list, stat, mkdir, rename, remove) over
-SFTP-on-WebSocket (`/ws/files`, scoped tokens); SSH, scp and port forwarding; preview domains;
-named checkpoints, templates built from instructions, and forks of disk plus volume forks; a base
-image with git, gh, rg, fd and the coding-agent CLIs; `safe-clone`. There is no repository
-parameter at create: cloning is an exec after boot. Sandboxes idle out to destroy, not sleep.
-This project used none of the session, batch or file capabilities: it opened a new exec per call
-(about 2.1 s each) and built its own upload.
+**What exists in the platform at HEAD, measured from an outside client on raildev 2026-12-05**
+(medians, n=20, one warm sandbox). An earlier version of this section listed a batch exec and
+socket reuse as existing; both claims were wrong (the batch was another agent's uncommitted code;
+reuse is refused by the sandbox image's vm-init on raildev).
+
+| Path | Works on raildev | Latency |
+|---|---|---|
+| Token mint (`POST /api/v1/shell-sessions`), valid 300 s | yes | 558 ms |
+| `/ws/exec`, new socket per command | yes | 1,076 ms (socket open alone ~490 ms) |
+| `/ws/exec` with socket reuse | no: needs a newer vm-init in the image (outside our scope) | n/a |
+| `/http/exec` | failed, cause being captured | n/a |
+| `/ws/files` on one open socket | yes | stat 314 ms; read 1 KB 640; write 1 KB 946; list 785; read 1 MB 904; write 1 MB 1,975 |
+| `sandboxExec` mutation via Backboard (deprecated) | yes | 1,891 ms |
+| `railway sandbox exec` CLI (what rlocal uses today) | yes | ~2,300 ms |
+
+Each gateway-to-VM request costs about 310 ms on raildev whatever its size; whether that is per
+stream opened or per message, and what production's figure is, is being measured. The open
+question that decides the client design: the round-trip time of messages on one held-open exec
+stream to a helper process inside the sandbox.
+
+Also available: SSH, scp and port forwarding; preview domains; named checkpoints, templates built
+from instructions, forks of disk plus volume forks; a base image with git, gh, rg and fd. There is
+no repository parameter at create: cloning is an exec after boot. Sandboxes idle out to destroy.
 
 ## The model
 
