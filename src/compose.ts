@@ -32,6 +32,22 @@ function feedToken(stateDir: string): string | undefined {
   }
 }
 
+/**
+ * In the state directory: the port the daemon answers the router's "may this request pass" on (src/workspace-server.ts
+ * `hold`). There only on the workspace path; with it, requests to a service on the router's own loopback port (the
+ * machine's own shell) are held until the generation that rebuilds the service is applied.
+ */
+export const HOLD_PORT_FILE = "hold-port";
+
+function holdPort(stateDir: string): number | undefined {
+  try {
+    const port = Number(readFileSync(join(stateDir, HOLD_PORT_FILE), "utf8").trim());
+    return Number.isInteger(port) && port > 1023 && port < 65536 ? port : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface ComposeService {
   image: string;
   entrypoint?: string[];
@@ -218,6 +234,8 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
       ...[...new Set([...plan.router.routes, ...plan.router.canvasSites].filter(site => site.external && site.listen !== plan.router.port).map(site => site.listen))].map(port => `${port}:${port}`),
     ],
     volumes: [`${stateDir}/router:/etc/caddy:ro`],
+    // Only on the workspace path: the router asks the daemon, which runs on the machine itself.
+    ...(holdPort(stateDir) ? { extra_hosts: ["host.docker.internal:host-gateway"] } : {}),
     restart: "on-failure",
     labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "router" },
     stop_grace_period: "1s",
@@ -226,7 +244,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
 
   // See isolatedDns: on a Railway private network no container may resolve a name through the machine's resolver.
   if (options.dns?.length) for (const service of Object.values(services)) service.dns = [...options.dns];
-  if (options.extraHosts?.length) for (const service of Object.values(services)) service.extra_hosts = [...options.extraHosts];
+  if (options.extraHosts?.length) for (const service of Object.values(services)) service.extra_hosts = [...(service.extra_hosts ?? []), ...options.extraHosts];
 
   const volumes: ComposeFile["volumes"] = {};
   for (const volume of plan.volumes) volumes[volume] = {};
@@ -239,7 +257,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
 
   return {
     compose: { name: plan.slug, services, volumes },
-    caddyfile: caddyfile(plan, feedToken(stateDir)),
+    caddyfile: caddyfile(plan, feedToken(stateDir), holdPort(stateDir)),
     crontab: crontab ? `${crontab}\n` : "",
     longRunning,
     oneShot,
@@ -262,12 +280,35 @@ function healthcheck(service: LocalService): Record<string, unknown> {
 
 // One Caddy site per public domain. `dynamic a` re-resolves the service name,
 // so a route follows restarts and spreads requests across replicas.
-export function caddyfile(plan: LocalPlan, token?: string): string {
+export function caddyfile(plan: LocalPlan, token?: string, hold?: number): string {
   const lines = ["{", "\tauto_https off", "\tadmin off", "}", ""];
   for (const route of plan.router.routes) {
     const proxy = ["\t\tdynamic a {", `\t\t\tname ${route.upstream}`, `\t\t\tport ${route.port}`, "\t\t\trefresh 1s", "\t\t}", "\t\tlb_policy round_robin", "\t\tlb_try_duration 5s", "\t\tlb_try_interval 250ms"];
     // A sandbox's published addresses may be framed by the dashboard it belongs to (src/preview-headers.ts); a local route never is.
     const framed = route.external && plan.router.frameOrigins?.length ? plan.router.frameOrigins : undefined;
+    // The workspace path: a request to a local route (the machine's own shell; a public address forwards to another
+    // site) asks the daemon first, and is held there while a generation that rebuilds this service is pending. In a
+    // `route` block, in this order: Caddy's own order would strip the daemon's header after it was set. (Measured:
+    // docs/speed/loop.md, section 10, gate 2.)
+    if (hold && !route.external) {
+      lines.push(
+        `http://${route.host}:${route.listen} {`,
+        "\troute {",
+        "\t\trequest_header -X-Rlocal-Generation",
+        `\t\tforward_auth host.docker.internal:${hold} {`,
+        `\t\t\turi /hold?service=${encodeURIComponent(route.upstream)}`,
+        "\t\t\tcopy_headers X-Rlocal-Generation",
+        "\t\t}",
+        "\t\treverse_proxy {",
+        ...proxy.map(text => `\t${text}`),
+        "\t\t\theader_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+      );
+      continue;
+    }
     lines.push(`http://${route.host}:${route.listen} {`, ...(framed ? caddyFramedProxy(proxy, framed) : ["\treverse_proxy {", ...proxy, "\t}"]), "}", "");
   }
   // The canvas site also serves the live state feed (src/state-feed.ts). A

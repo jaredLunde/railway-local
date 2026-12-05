@@ -60,6 +60,9 @@ export interface CoreOptions {
   fork?: string;
 }
 
+/** The longest the router holds a request for a pending generation. */
+export const HOLD_BOUND_MS = 60_000;
+
 /** How many replies are kept for a caller that asks again with the same request id, and for how long. */
 export const KEPT_REPLIES = { count: 400, ms: 60 * 60_000 };
 
@@ -79,12 +82,14 @@ export class WorkspaceCore {
   private waiters: Array<() => void> = [];
   /** Builds started, for tests of coalescing. */
   builds = 0;
+  /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
+  private readonly pendingPaths = new Set<string>();
 
   constructor(options: CoreOptions) {
     this.options = options;
     this.stateFile = join(options.stateDir, "applied.json");
     this.replies = join(options.stateDir, "replies");
-    this.workspace = new Workspace({ root: options.root, stateDir: options.stateDir, ...(options.quietMs ? { quietMs: options.quietMs } : {}), onGeneration: generation => this.onGeneration(generation) });
+    this.workspace = new Workspace({ root: options.root, stateDir: options.stateDir, ...(options.quietMs ? { quietMs: options.quietMs } : {}), onGeneration: (generation, changed) => this.onGeneration(generation, changed) });
   }
 
   start(): this {
@@ -108,8 +113,9 @@ export class WorkspaceCore {
 
   // ---- builds: one at a time, always of the latest generation ----
 
-  private onGeneration(generation: number): void {
+  private onGeneration(generation: number, changed: string[] = []): void {
     this.wanted = Math.max(this.wanted, generation);
+    for (const path of changed) this.pendingPaths.add(path);
     if (this.options.autoBuild !== false) this.pump();
     for (const waiter of this.waiters.splice(0)) waiter();
   }
@@ -135,6 +141,8 @@ export class WorkspaceCore {
   settle(generation: number, outcome: BuildOutcome): void {
     if (outcome.ok) {
       this.applied = Math.max(this.applied, generation);
+      // What was pending is applied, unless the tree moved on while it was being built.
+      if (this.workspace.generation <= generation) this.pendingPaths.clear();
       if (this.failure && this.failure.generation <= generation) this.failure = undefined;
     } else if (generation >= (this.failure?.generation ?? 0)) this.failure = { generation, ...(outcome.service ? { service: outcome.service } : {}), lines: (outcome.lines ?? []).slice(-40) };
     try {
@@ -173,6 +181,30 @@ export class WorkspaceCore {
         });
       });
     }
+  }
+
+  /**
+   * The router's question for a request from the machine's own shell to `service` (design 4.2): may it pass now? It is
+   * held while a generation that rebuilds that service is pending, for at most `boundMs`, and then passed with the
+   * generation that is live; or refused in words when the build failed, the bound passed, or the caller will not wait.
+   * A service the pending generation does not rebuild is never held.
+   */
+  async hold(service: string, options: { wait?: boolean; boundMs?: number } = {}): Promise<{ status: 200 | 503; headers: Record<string, string>; body: string }> {
+    const generation = await this.workspace.flush();
+    const touched = generation > this.applied && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
+    const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(this.applied), ...(this.workspace.generation > this.applied ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
+    const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Generation": String(this.applied), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
+    if (!touched) return pass();
+    const failed = () => (this.failure && this.failure.generation >= generation && !this.building ? refuse(`rlocal: generation ${this.failure.generation} failed to build: ${this.failure.lines.slice(-3).join(" | ") || "see railway_status"}; this is not your service answering`) : undefined);
+    if (options.wait === false) return failed() ?? refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}); this is not your service answering`);
+    if (this.options.autoBuild !== false) {
+      this.wanted = Math.max(this.wanted, generation);
+      this.pump();
+    }
+    const passed = await this.barrier(generation, options.boundMs ?? HOLD_BOUND_MS);
+    if (passed.buildFailed) return failed() ?? refuse(`rlocal: generation ${passed.buildFailed.generation} failed to build; this is not your service answering`);
+    if (passed.timedOut) return refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round((options.boundMs ?? HOLD_BOUND_MS) / 1000)} s; this is not your service answering`);
+    return pass();
   }
 
   where(): Where {

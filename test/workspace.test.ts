@@ -398,3 +398,76 @@ test("the daemon's routes: an edit is one generation, returned in its reply; a r
   const kept = JSON.parse(readFileSync(join(state, "applied.json"), "utf8")) as { applied: number };
   assert.equal(kept.applied, daemon.applied);
 });
+
+test("W22: a request from inside the machine never gets the previous build's answer without being told: held until its generation is applied, or refused in words", async () => {
+  let failing = false;
+  const { root, core: daemon } = await core({ buildMs: 150, fail: () => failing });
+  try {
+    await daemon.barrier();
+    // Nothing pending: passes at once, with the generation that is live.
+    const idle = await daemon.hold("api");
+    assert.deepEqual([idle.status, idle.headers["X-Rlocal-Generation"], idle.headers["X-Rlocal-Pending"]], [200, String(daemon.applied), undefined]);
+
+    // Edit natively, ask at once with the build slowed: held, then passed with the edit's generation.
+    writeFileSync(join(root, "src", "f0.ts"), "export const held = 1;\n");
+    const began = Date.now();
+    const held = await daemon.hold("api");
+    assert.equal(held.status, 200);
+    assert.ok(Date.now() - began >= 100, "it waited for the build");
+    assert.equal(held.headers["X-Rlocal-Generation"], String(daemon.workspace.generation), "the response carries the generation of the edit");
+
+    // X-Rlocal-Wait: 0 gets the 503 at once, naming the generation; and a service the pending generation does not rebuild is not held.
+    writeFileSync(join(root, "src", "f0.ts"), "export const held = 2;\n");
+    const at = Date.now();
+    const noWait = await daemon.hold("api", { wait: false });
+    assert.deepEqual([noWait.status, noWait.headers["Retry-After"], Date.now() - at < 120], [503, "2", true]);
+    assert.match(noWait.body, /^rlocal: generation \d+ is still building \((building|queued)\); this is not your service answering\n$/);
+    assert.equal(noWait.headers["X-Rlocal-Pending"], String(daemon.workspace.generation));
+    await daemon.barrier();
+    writeFileSync(join(root, "README.md"), "docs only\n");
+    const other = Date.now();
+    const untouched = await daemon.hold("api");
+    assert.deepEqual([untouched.status, Date.now() - other < 120], [200, true]);
+    assert.equal(untouched.headers["X-Rlocal-Pending"], String(daemon.workspace.generation), "passed, and told a newer generation is on its way");
+    await daemon.barrier();
+
+    // The build made to exceed the bound: 503 naming the generation and that it is still building.
+    writeFileSync(join(root, "src", "f0.ts"), "export const held = 3;\n");
+    const late = await daemon.hold("api", { boundMs: 30 });
+    assert.equal(late.status, 503);
+    assert.match(late.body, /^rlocal: generation \d+ is still building \(building\) after 0 s; this is not your service answering\n$/);
+    await daemon.barrier();
+
+    // A failing build: 503 with the failure, never the old build's answer.
+    failing = true;
+    writeFileSync(join(root, "src", "f0.ts"), "this does not build\n");
+    const broken = await daemon.hold("api");
+    assert.equal(broken.status, 503);
+    assert.match(broken.body, /^rlocal: generation \d+ failed to build: npm error 404 \| ERROR: failed to build; this is not your service answering\n$/);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W22: the router asks the daemon before a local route's service, in a route block in the one order that works; public routes and the old path are untouched", async () => {
+  const { caddyfile } = await import("../src/compose.ts");
+  const { evaluate } = await import("../src/evaluate.ts");
+  const { planLocal } = await import("../src/plan.ts");
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  const without = caddyfile(plan);
+  assert.ok(!without.includes("forward_auth") && !without.includes("X-Rlocal"), "no hold on the old path");
+  const held = caddyfile(plan, undefined, 41234);
+  const local = plan.router.routes.filter(route => !route.external);
+  assert.ok(local.length > 0);
+  for (const route of local) {
+    const site = held.slice(held.indexOf(`http://${route.host}:${route.listen} {`));
+    const block = site.slice(0, site.indexOf("\n}\n"));
+    const order = ["route {", "request_header -X-Rlocal-Generation", "forward_auth host.docker.internal:41234 {", `uri /hold?service=${route.upstream}`, "copy_headers X-Rlocal-Generation", "reverse_proxy {", "header_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}"].map(text => block.indexOf(text));
+    assert.ok(order.every(index => index >= 0), `${route.host}: every directive is there`);
+    assert.deepEqual(order, order.slice().sort((a, b) => a - b), `${route.host}: strip the caller's header, ask the daemon, then proxy`);
+  }
+  // A site a public address forwards to is never held: a person's preview sees what runs.
+  const external = caddyfile({ ...plan, router: { ...plan.router, routes: plan.router.routes.map(route => ({ ...route, external: true })) } }, undefined, 41234);
+  assert.ok(!external.includes("forward_auth"));
+});

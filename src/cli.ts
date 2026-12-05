@@ -11,7 +11,7 @@ import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./b
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { containerName, predeployHolds, render, settledKeys } from "./compose.ts";
+import { HOLD_PORT_FILE, containerName, predeployHolds, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -547,6 +547,25 @@ function reapplyArgs(flags: Flags): string[] {
   return [...(flags.file ? ["--file", flags.file] : []), ...(flags.environment !== "local" ? ["--environment", flags.environment] : []), ...(flags.maxReplicas !== 2 ? ["--max-replicas", String(flags.maxReplicas)] : [])];
 }
 
+/** The port in HOLD_PORT_FILE, chosen (a free one) and written if there is none yet. */
+async function ensureHoldPort(stateDir: string): Promise<number> {
+  const file = join(stateDir, HOLD_PORT_FILE);
+  try {
+    const have = Number((await import("node:fs")).readFileSync(file, "utf8").trim());
+    if (Number.isInteger(have) && have > 1023) return have;
+  } catch {}
+  const port = await new Promise<number>((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "0.0.0.0", () => {
+      const chosen = (probe.address() as { port: number }).port;
+      probe.close(() => resolve(chosen));
+    });
+  });
+  writeFileSync(file, `${port}\n`, { mode: 0o600 });
+  return port;
+}
+
 const serverMode = (): string => (process.env.RLOCAL_WORKSPACE === "1" ? "workspace" : "");
 
 const pidAlive = (pid: number): boolean => {
@@ -759,6 +778,22 @@ async function serve(flags: Flags): Promise<void> {
     });
   });
   core.start();
+  // The router's question, and nothing else, on a port the router's container can reach: "may a request to this
+  // service pass now". It answers with the generation that is live, after holding while one is pending. No route that
+  // reads or changes anything is served here.
+  if (serverMode()) {
+    const port = await ensureHoldPort(stateDir);
+    const holder = createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://rlocal");
+      if (request.method !== "GET" || url.pathname !== "/hold") return void response.writeHead(404).end();
+      void core.hold(url.searchParams.get("service") ?? "", { wait: request.headers["x-rlocal-wait"] !== "0" }).then(answer => {
+        response.writeHead(answer.status, answer.headers);
+        response.end(answer.body);
+      });
+    });
+    holder.on("error", () => {});
+    holder.listen(port, "0.0.0.0");
+  }
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -1008,6 +1043,8 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
 
   mark("up:built", { services: toBuild.length });
   // Built images are known now, so this is the compose file that will run.
+  // The workspace path: the port the daemon answers the router's hold on is chosen before the router's file is written.
+  if (process.env.RLOCAL_WORKSPACE === "1") await ensureHoldPort(state.dir);
   const rendered = (loaded.rendered = render(plan, state.dir));
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 

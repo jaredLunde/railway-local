@@ -501,3 +501,25 @@ counts generations and answers the routes.
   `timeoutSec`); `once` records "unknown" if the daemon dies mid-command but nothing reads that back specially;
   older builds are not cancelled, only coalesced; no lock states, snapshots, seal/ready, restart supervision, or
   router hold.
+
+### The router's hold (W22), built on gate 2 (2026-12-05)
+
+On the workspace path (`RLOCAL_WORKSPACE=1`) the Caddyfile's local routes (the router's loopback port: the
+machine's own shell) ask the daemon first, in a `route` block: strip the caller's `X-Rlocal-Generation`;
+`forward_auth host.docker.internal:<port>` with `uri /hold?service=<key>` and `copy_headers X-Rlocal-Generation`;
+`reverse_proxy` with `header_down X-Rlocal-Generation`. The port is in `.railway/local/hold-port`, chosen before the
+router's file is written; the daemon serves only `GET /hold` there (nothing that reads or changes anything is on that
+port, which workload containers can reach). `WorkspaceCore.hold`: passes at once when no generation that rebuilds
+that service is pending; else holds up to 60 s for it to be applied; 503 with `Retry-After` and words when the build
+failed, the bound passed, or the request carries `X-Rlocal-Wait: 0`.
+
+Live on local Docker (launchpad, one run): idle request 200 in 19 ms with `X-Rlocal-Generation: 2`; a native edit of
+the api's source, then at once `curl -H 'X-Rlocal-Wait: 0'`: 503 in 0.29 s, "rlocal: generation 3 is still building
+(building); this is not your service answering"; the same without the header: held 6.9 s, then 200 with the new body
+and `X-Rlocal-Generation: 3`; a request to web (not rebuilt): 200 in 13 ms.
+
+Tests: "W22: a request from inside the machine never gets the previous build's answer…" (the daemon's answer in each
+case) and "W22: the router asks the daemon before a local route's service…" (the Caddyfile). Not built: on public
+routes `X-Rlocal-Generation` / `X-Rlocal-Pending` (asking the daemon there would make a person's preview depend on
+it; needs a way that fails open); the stale-read count from the router's log; a run of it in a sandbox (whether the
+guard lets the router's container reach the machine's gateway address is not known).

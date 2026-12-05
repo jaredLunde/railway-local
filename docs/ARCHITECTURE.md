@@ -179,7 +179,9 @@ never do. "Runs" says where its processes execute.
     coalesced on the latest generation, `applied`, the barrier, and the routes `/read`, `/edit`, `/list`, `/search`,
     `/run`, `/wait` served on the apply server's socket, with replies kept by request id. `src/apply-client.ts
     --relay` is the one-line-in, one-line-out relay a held stream runs. With `RLOCAL_WORKSPACE=1` the daemon builds
-    each generation itself and `up` starts no follower.
+    each generation itself and `up` starts no follower. On that path the router holds a request to a local route on the daemon's answer
+    (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
+    `GET /hold` only).
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
   writes the Railway CLI's config (`src/link.ts` reads it); prints a secret value without
   `--show-values`; starts a container on a Railway private network without the guard.

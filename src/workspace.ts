@@ -277,7 +277,8 @@ export interface WorkspaceOptions {
   stateDir: string;
   /** How long without an event ends a burst. */
   quietMs?: number;
-  onGeneration?: (generation: number) => void;
+  /** Called when a generation is raised, with the paths whose content changed since the one before. */
+  onGeneration?: (generation: number, changed: string[]) => void;
 }
 
 /**
@@ -291,7 +292,8 @@ export class Workspace {
   private readonly stateFile: string;
   private readonly flushDir: string;
   private readonly quietMs: number;
-  private readonly onGeneration: ((generation: number) => void) | undefined;
+  private readonly onGeneration: ((generation: number, changed: string[]) => void) | undefined;
+  private manifest: Record<string, string> = {};
   private readonly watches = new Map<string, FSWatcher>();
   private flushWatch: FSWatcher | undefined;
   private ignored: (path: string, isDirectory?: boolean) => boolean;
@@ -304,8 +306,12 @@ export class Workspace {
 
   /** The content of the workspace as one digest; a file whose size and time have not moved is not read again. */
   private scan(): string {
-    return manifestDigest(manifestOf(this.root, this.ignored, { cache: this.cache }));
+    const now = manifestOf(this.root, this.ignored, { cache: this.cache });
+    this.changed = [...new Set([...Object.keys(now), ...Object.keys(this.manifest)])].filter(path => now[path] !== this.manifest[path]).sort();
+    this.manifest = now;
+    return manifestDigest(now);
   }
+  private changed: string[] = [];
   generation = 0;
 
   constructor(options: WorkspaceOptions) {
@@ -353,7 +359,7 @@ export class Workspace {
     const temp = `${this.stateFile}.tmp-${process.pid}`;
     writeFileSync(temp, `${JSON.stringify({ generation: this.generation, digest: this.digest })}\n`);
     renameSync(temp, this.stateFile);
-    this.onGeneration?.(this.generation);
+    this.onGeneration?.(this.generation, this.changed);
   }
 
   private add(directory: string): void {
