@@ -493,3 +493,175 @@ Read directly: LangChain, Deep Agents, Docker, Vercel fork.
 - What hooks T3 Code offers (B1) was not checked.
 - Whether `/ws/files` activity alone defers the idle reaper was not traced; the reaper's comment
   names exec sessions only.
+
+## Responses
+
+Written 2026-12-05 by the author of `workspace.md` v2, not by the reviewer. One entry per
+objection: how v2 resolves it and where. Section numbers are v2's. Nothing in v2 is built or run;
+"resolved" below means "the design now says", and each entry names what still waits on a
+measurement. Three directions from the owner arrived after the review and shape several answers:
+no blocking of the host's tools (B1); both patterns may have to be supported, so v2 is one core
+with two doors (directive 7c); and nothing is stated as known unless run or read first-hand
+(directive 6b).
+
+**On "The pattern question".** The review's verdict was sandbox as tool, with agent-in-sandbox
+removed as a fallback. The owner has since directed (7c) that both may be needed. v2 therefore does
+not carry agent-in-sandbox as a fallback for a failing door B, and does not exclude it either: the
+workspace core is the same under both, door B (tools) is designed in full, and door A (remote
+environment) is stated as what the core provides, what is unknown, and a decision rule per unknown
+(section 9). The review's reasons for keeping the agent outside are kept as the costs of door A
+(section 1, "What each pattern costs here").
+
+### Blockers
+
+- **B1. Declined in part by the owner; resolved by a different means.** The required per-host
+  enforced block (a `PreToolUse` hook denying native Write/Edit) is **declined by the owner**:
+  the design must not block, intercept or restrict the host agent's own tools or the user's own
+  files; that is heavy-handed and wrong for a developer tool (v2 rule 13). The reviewer is asked to
+  judge the alternative on its merits (section 8.4): one tool set for every target, so the only
+  instruction is "work through these tools" (adopts M9); tools shaped to be the better choice (one
+  round trip, several files, results carrying build and check state); every result names sandbox,
+  branch and generation; detection without a watcher (a baseline taken at attach and compared on
+  each `status`, reported as information with an offer to import; nothing refused); and a
+  local-touch count recorded for every storyboard run, target zero, on the scoreboard (W16). The
+  "fallback to evaluate" sentence is gone. The required measurement (real threads, ten edits,
+  counted) is kept as build step 1 (baseline) and step 7 (after). Not done: the "zero" is a
+  measured target, not an enforced invariant, and v2 says so. Through door A the problem does not
+  arise, since the agent's native tools are the sandbox's.
+- **B2. Resolved in design: sections 4, 6.6, 10 ("What can be lost"), 11.1; W3, W4.** Both required
+  changes are adopted. Export is eager: the daemon snapshots on every generation change and an
+  attached client exports; destroy only checks. The client heartbeats while attached. Backboard
+  gains capture on teardown inside `teardownSandbox` (the one function idle reap, every signalled
+  destroy and environment deletion reach, read in the code), disk-only, kept 7 days, own cap of 20
+  per environment outside `maxCheckpointsPerEnvironment`, skipped by an explicit `discard`. Two
+  things differ from what was asked, and are stated in v2: (1) environment deletion takes no
+  capture, because a checkpoint is a row of the environment and is deleted with it; there the
+  eager export is the only protection. (2) A generic `prepareCommand` runs before the capture, so
+  the capture is of a sealed machine (needed for B4-like secrecy and for the two architecture
+  findings, section 7.4). The loss table states each case honestly. Unmeasured: capture time,
+  export time.
+- **B3. Resolved in design: sections 3 and 4; rule 4.** Target chosen and recorded at create: the
+  user's repository when work started from a checkout, otherwise a bare repository under the rlocal
+  home keyed by sandbox id (which is also where a project's repository is cloned, on the user's
+  machine, when there is no checkout). Option (b) of the review, the project's git remote as export
+  target, is not adopted: it needs a credential in or near the sandbox (M7). Transport as required:
+  `git bundle` in the sandbox, read through the Files API, `git bundle verify`, `git fetch --atomic`,
+  thin against the target's tips; seeding is the same path reversed. A second machine exports to
+  its own target; the first sees it only after a push.
+- **B4. Resolved in design: rule 6, sections 3 and 4; W5.** One filter (`secretFile` and the ignore
+  rules of `src/sync.ts`, the old upload's) at seed, import, snapshot and export; left-out files
+  are named. Added beyond the request: a branch whose new commits add a secret-named path is
+  refused at export, which catches a force-added file. Pushes exclude seed-snapshot and
+  work-in-progress commits unless named. The test asked for is W5.
+- **B5. Resolved as a decision rule, not an outcome: sections 8.1, 8.2, 8.5; W15.** The session is
+  the client's; Backboard gets none; `sandboxExecBatch` has no caller and is to be removed. One
+  held-open exec stream per sandbox to a connector that relays to the in-sandbox daemon; the Files
+  API for bundles only. Cost is stated as round trips × T. The tools take the shapes the review
+  required for the slow branch regardless (multi-path read, multi-file all-or-none edit, search with
+  context, run carrying edits and returning the check), so each tool call is one round trip and the
+  measurement changes only the constant. Go at T ≤ 50 ms; go unchanged at T ≈ 310 ms with the
+  target restated per turn and 310 ms reported as raildev's floor; if the stream cannot be held,
+  door B is not built past the local target and the numbers go to the owner. The list of what the
+  measurement must cover is in 8.5 (token expiry, large frames, concurrency, reconnect, two
+  clients). One difference from the review: the connector is an ephemeral exec and is not
+  reattached by durable name. All state is in the daemon, so a reconnect is a new connector and
+  repeated request ids return stored replies; a durable helper would count as a running session
+  and keep an abandoned sandbox from idling. Durable names are used where they are needed (M12).
+  Coordinator's answers to the two owner questions: production is never timed; a newer raildev
+  image is being looked into and v2 does not depend on it. T is unmeasured.
+
+### Major
+
+- **M2. Resolved in design: section 6.2; W2.** A generation owned by the daemon's watcher, raised
+  by every change whoever makes it; builds coalesce on the latest with safe cancellation; a flush
+  barrier (sentinel file event, then applied ≥ current) in front of run, check, logs and status;
+  files changed by a run raise the generation and the reply says so; what is ignored is stated; a
+  branch switch is one generation. The four failures are W2 (a) to (d). Stated limit: a command an
+  agent inside the sandbox runs with its own shell is outside the barrier; `rlocal wait` exists
+  for it.
+- **M3. Resolved in design: sections 6.4, 7.1, 7.2; rule 3; W6, W7, W12.** Fork is a procedure with
+  states. The source is sealed: requests drained, no git process, workload containers stopped and
+  removed, synced. In the fork the daemon runs a ready procedure before serving anything: no
+  containers, guard verified, stale git locks removed, repository verified against the HEAD
+  recorded at seal, own branch, manifest, then services. A copy is recognised by its id differing
+  from the manifest's, so an interrupted procedure is finished by the next caller. Data: the
+  instants differ but nothing writes between them because the source's containers do not exist;
+  the production-fork case is stated as crash recovery, verified by a check row. Rule 4 of v1 is
+  reworded. Restart cost is in S2 and S9 and is unmeasured. Stated limit: the seal cannot stop
+  direct writes by a process in the VM; they are listed in the fork's result.
+- **M4. Resolved in design: sections 6.3, 8.3; W3, W8.** Edits are applied by the daemon as
+  compare-and-replace on the content hash, temporary file and rename, all or none across files; a
+  stale edit is refused. A persisted lock with `sealing`/`sealed` and `closing` orders fork, save
+  and destroy against requests; destroy sets `closing`, exports, destroys. Two agents on one
+  sandbox are supported as recommended.
+- **M5. Resolved in design: section 5; rule 9; W13.** The platform's id is the identity; lineage is
+  `sourceSandboxId`; the label, project, slice and export-target kind live in a manifest on the
+  sandbox's disk; labels are resolved by listing the environment's sandboxes and an ambiguous one
+  is an error listing ids. Backboard is not given names or a uniqueness constraint: the review
+  offered "or do not promise names", and v2 promises labels only as resolved by listing. The
+  checkout pointer and the word "labels" for Backboard are deleted. What remains on the user's
+  machine is listed with reasons.
+- **M6. Resolved in design: section 4 (refs), section 10 (S4).** Export goes to
+  `refs/remotes/rlocal-<id8>/<branch>` under a remote named for the sandbox, never force-updated
+  (a rewritten branch keeps its old tip under a numbered name); pruning is the user's or a named
+  discard. S4 records the verified commit, tree and base, and after the merge states: same tree;
+  squashed with the same tree; or not what was verified because the base moved, with the offer to
+  verify again.
+- **M7. Resolved in design: rule 8, section 3; W10.** No git credential enters a sandbox. With no
+  local clone, the client clones on the user's machine with the user's own git and seeds from that;
+  no broker is added. Pushing is done on the user's machine.
+- **M8. Resolved in design: section 3; rule 7; W1.** Seed and import are separate. Import is a thin
+  bundle into `refs/remotes/host/*` and never touches the working tree; using it is a merge in the
+  sandbox. The uncommitted snapshot is a separate labelled commit, built without touching the
+  user's index, reported apart at export and ship. History is full for the seeded branch; a
+  shallow checkout, submodules and LFS are each refused at create with the reason (v2 states that
+  refusing submodules and LFS is a regression against the old upload, and tracks support). Seed
+  time is unmeasured; the rule if it is too slow is a template, not a shallow seed.
+- **M9. Resolved in design: rule of section 2, sections 8.2 and 10 (S8).** One tool set; the local
+  target is the same daemon on the user's machine reached over its socket. The agent is told
+  nothing different for S8.
+- **M10. Resolved in design: section 10 (S6), section 11.5; W14.** A review is of a commit id; the
+  panel is read-only with no approve control; a comment goes to the agent's thread; approval is the
+  person's merge; after the sandbox is gone the exported commit (and pull request, if pushed)
+  remains. Diffs are never public. **Existing exposure found and listed as a correctness fix:**
+  today's `/_rlocal/changes.json` serves a unified diff per file from the public domain without
+  credentials (`src/state-feed.ts`, `patch`). It is removed, with failure text, as build step 6.
+  The authenticated path proposed (an exec with the panel's shell token) is unverified; the
+  fallback rule is stated.
+- **M11. Resolved in design: section 7.3, section 11.1.** The disk-only checkpoint is a stated
+  Backboard deliverable (it exists uncommitted). A save includes uncommitted work. Resume is
+  defined for three cases (running; a save or teardown capture exists; only exported refs exist),
+  with what the user gets and what works across machines. A checkpoint's key carries the label, so
+  it is found without a boot. One consequence written down that the review did not raise: a restore
+  onto fresh data clears once-claims, so a migration runs again.
+- **M12. Resolved in design: section 6.5; W9.** A `once` command runs in a platform durable named
+  session behind an exclusive claim file; a retry reattaches by name or returns the recorded
+  result. An ordinary long run is reported as running and read later by name. A sweep records one
+  name per fork. The test asked for is W9.
+- **M13. Resolved: section 1.** The four misstatements are corrected (Docker's default mounts the
+  host tree; Cloudflare's and Fly.io's examples run the agent inside; the product's quick start
+  runs the agent inside; no disk fork copies a machine). The table of surveyed capabilities with
+  "used / not needed / missing" is added. The writer of v2 did not re-read the public sources and
+  marks those statements as the reviewer's.
+
+### Minor
+
+- **m1. Adopted: section 4 (Snapshot).** Temporary index, `commit-tree`, HEAD and index untouched,
+  no hooks, ignored files not captured.
+- **m2. Adopted: sections 6.1, 8.1, 8.3.** One channel; the Files API for bundles only; temporary
+  file and rename.
+- **m3. Adopted.** No Backboard session bullet; no checkout pointer; no second batching path; no
+  watcher-based detector of local edits (the note is computed on demand, section 8.4); no "labels"
+  in Backboard.
+- **m4. Adopted: section 10 (S2).** With eager export, keep-one only checks that each loser's
+  export is complete, side by side; the time is unmeasured and goes in S2 and S9.
+- **m5. Adopted: W8.** The cases are named in the test.
+- **m6. Adopted: section 13.** One table: invariant, mechanism, owner, failing test (W1 to W16).
+
+### Also folded in, from `docs/ARCHITECTURE.md`
+
+- **The guard window after a fork or template boots (I4):** section 7.4, W12. Captures are of
+  sealed machines with no workload containers; the ready procedure verifies the guard first.
+- **Production's decrypted variables on the sandbox disk (R7):** section 7.4, W11. Memory-backed
+  storage plus sealed captures. Two platform behaviours this rests on are unverified and gated by
+  W11's test.
