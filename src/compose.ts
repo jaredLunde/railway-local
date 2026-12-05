@@ -280,6 +280,28 @@ function healthcheck(service: LocalService): Record<string, unknown> {
 
 // One Caddy site per public domain. `dynamic a` re-resolves the service name,
 // so a route follows restarts and spreads requests across replicas.
+/** The name a service with a public address answers to on the router's loopback port, for the machine's own shell (held on the workspace path). */
+export const localHoldHost = (key: string): string => `${key}.localhost`;
+
+function heldSite(address: string, upstream: string, proxy: string[], hold: number): string[] {
+  return [
+    `${address} {`,
+    "\troute {",
+    "\t\trequest_header -X-Rlocal-Generation",
+    `\t\tforward_auth host.docker.internal:${hold} {`,
+    `\t\t\turi /hold?service=${encodeURIComponent(upstream)}`,
+    "\t\t\tcopy_headers X-Rlocal-Generation",
+    "\t\t}",
+    "\t\treverse_proxy {",
+    ...proxy.map(text => `\t${text}`),
+    "\t\t\theader_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}",
+    "\t\t}",
+    "\t}",
+    "}",
+    "",
+  ];
+}
+
 export function caddyfile(plan: LocalPlan, token?: string, hold?: number): string {
   const lines = ["{", "\tauto_https off", "\tadmin off", "}", ""];
   for (const route of plan.router.routes) {
@@ -290,23 +312,11 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     // site) asks the daemon first, and is held there while a generation that rebuilds this service is pending. In a
     // `route` block, in this order: Caddy's own order would strip the daemon's header after it was set. (Measured:
     // docs/speed/loop.md, section 10, gate 2.)
+    // A service with a public address is reached from outside at that address, never held; from the machine's own shell
+    // it is reached at `http://<service>.localhost:<router port>`, which is held.
+    if (hold && route.external) lines.push(...heldSite(`http://${localHoldHost(route.upstream)}:${plan.router.port}`, route.upstream, proxy, hold));
     if (hold && !route.external) {
-      lines.push(
-        `http://${route.host}:${route.listen} {`,
-        "\troute {",
-        "\t\trequest_header -X-Rlocal-Generation",
-        `\t\tforward_auth host.docker.internal:${hold} {`,
-        `\t\t\turi /hold?service=${encodeURIComponent(route.upstream)}`,
-        "\t\t\tcopy_headers X-Rlocal-Generation",
-        "\t\t}",
-        "\t\treverse_proxy {",
-        ...proxy.map(text => `\t${text}`),
-        "\t\t\theader_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}",
-        "\t\t}",
-        "\t}",
-        "}",
-        "",
-      );
+      lines.push(...heldSite(`http://${route.host}:${route.listen}`, route.upstream, proxy, hold));
       continue;
     }
     lines.push(`http://${route.host}:${route.listen} {`, ...(framed ? caddyFramedProxy(proxy, framed) : ["\treverse_proxy {", ...proxy, "\t}"]), "}", "");

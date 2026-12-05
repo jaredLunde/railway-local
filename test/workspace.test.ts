@@ -469,7 +469,13 @@ test("W22: the router asks the daemon before a local route's service, in a route
   }
   // A site a public address forwards to is never held: a person's preview sees what runs.
   const external = caddyfile({ ...plan, router: { ...plan.router, routes: plan.router.routes.map(route => ({ ...route, external: true })) } }, undefined, 41234);
-  assert.ok(!external.includes("forward_auth"));
+  for (const route of plan.router.routes) {
+    const site = external.slice(external.indexOf(`http://${route.host}:${route.listen} {`));
+    assert.ok(!site.slice(0, site.indexOf("\n}\n")).includes("forward_auth"), `${route.host}: the public site is not held`);
+    // ...and the same service has a held site on the router's loopback port, for the machine's own shell.
+    const local = external.slice(external.indexOf(`http://${route.upstream}.localhost:${plan.router.port} {`));
+    assert.ok(external.includes(`http://${route.upstream}.localhost:${plan.router.port} {`) && local.slice(0, local.indexOf("\n}\n")).includes(`uri /hold?service=${route.upstream}`), `${route.upstream}: held at its local name`);
+  }
 });
 
 test("ready is never reported before the daemon answers: up waits for a request to be answered, and its source says ready only after", async () => {
