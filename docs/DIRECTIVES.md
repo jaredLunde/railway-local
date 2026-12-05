@@ -74,7 +74,15 @@ quoted or closely paraphrased from the owner.
 12. **Safety is not traded for speed.** Production is never written. A sandbox's data is a fork.
     The isolation guard is in place before any workload container starts.
 
+## Accountability
+
+13. **`docs/LEDGER.md` is how the owner knows it was done.** Every request has a row with the
+    evidence required. Rows are closed only by an independent verifier that runs the evidence,
+    never by whoever did the work. Keep it current; never delete rows. (2026-12-05)
+
 ## Where things live
+
+- Ledger of everything asked and its proof: `docs/LEDGER.md`
 
 - Architecture: `docs/ARCHITECTURE.md`
 - Speed scoreboard and per-area residuals: `docs/speed/`
