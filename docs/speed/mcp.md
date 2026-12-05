@@ -154,20 +154,23 @@ opened when `railway_up` first reaches the sandbox or on the first call, reopene
 ### Per tool over the channel
 
 "Inside" is the time the command takes in the sandbox, measured today as (tool time − 2.3 s exec floor). "Channel"
-is one request and its reply on an open socket: expected tens of milliseconds on raildev, to be replaced by the
-measured number from `docs/speed/backboard.md`.
+is one request and its reply on the held-open stream, measured by the Backboard owner on this raildev: 316 ms per
+message (geography: the gateway VM is in Amsterdam), 21.7 ms per request when pipelined; the token is needed only
+at connect and the stream survives a Backboard reload. So each row below is inside + about 0.3 s here, and the 0.3 s
+is the network path, not ours. One exec per call (part 1) is the state of the code today, not the end state: the
+end state is one round trip per call on that stream, and `mcp/` reaches it by changing the bodies named below.
 
 | Tool | Over the channel | Expected | The floor that remains |
 |---|---|---|---|
-| `railway_status`, nothing in flight | no request at all: a `follow` on the feed file (`tail -F` of `state.json`'s directory, or `inotifywait`) keeps the last document in memory; mounts and guard join the feed (asked of the feed owner) or are one pipelined `exec` | 0–0.3 s | none, or the mount read (0.3 s) |
+| `railway_status`, nothing in flight | no request at all: a `follow` on the feed file (`tail -F` of `state.json`'s directory, or `inotifywait`) keeps the last document in memory; mounts and guard join the feed (asked of the feed owner) or are one pipelined `exec` | 0 s from the subscription; 0.3–0.6 s if mounts are asked for | the round trip |
 | `railway_status`, waiting | the same subscription: READY, a crash or a failed build arrives as the feed line is written (today: a GET a second and a 2.5 s refresher) | the event + 0 s | the refresher's interval, until the feed is written on events |
-| `railway_run` | one `exec` of today's script; output streamed (`onOutput`) so a long command shows progress through MCP progress notifications | command + 0.4 s | the command; `docker exec` start (0.1–0.2 s) |
-| `railway_logs` | one `exec`; with `follow`, a later call can return only what is new since the last | 0.2–0.3 s | `docker logs` |
-| `railway_check`, every probe | one `exec` of `rlocal check --json` | 16.5 s | the check itself (`src/check.ts`) |
+| `railway_run` | one `exec` of today's script; output streamed (`onOutput`) so a long command shows progress through MCP progress notifications | command + 0.4 s inside + 0.3 s round trip | the command; `docker exec` start; the round trip |
+| `railway_logs` | one `exec`; with `follow`, a later call can return only what is new since the last | 0.5–0.6 s | `docker logs`; the round trip |
+| `railway_check`, every probe | one `exec` of `rlocal check --json` | the check + 0.3 s | the check itself (`src/check.ts`) |
 | `railway_check`, unchanged | no request when the feed carries mounts and guard; else one `exec` | 0–0.3 s | |
-| `railway_env` | one `exec`; or a file read of what `rlocal up` already wrote, if it writes the masked variables | 0.7 s / 0.05 s | node starting inside, unless it becomes a file read |
+| `railway_env` | one `exec`; or a file read of what `rlocal up` already wrote, if it writes the masked variables | 1.0 s / 0.3 s | node starting inside, unless it becomes a file read; the round trip |
 | `railway_show` | from the subscription | 0 s | none |
-| `railway_sweep` | one channel per fork, the script as today; verdicts as each `exec` returns | slowest candidate + measure + 0.4 s | the candidate |
+| `railway_sweep` | one channel per fork, the script as today; verdicts as each `exec` returns | slowest candidate + measure + 0.7 s | the candidate |
 | `railway_fork`, `railway_save`, `railway_down`, `railway_up` (create) | platform GraphQL; unchanged | as today | platform |
 | `railway_up` (existing sandbox), the follower's apply | Files API for what changed (or nothing, under the workspace design), then one `exec` | apply + transfer | build and start |
 
@@ -196,7 +199,7 @@ Noted here only, not built (the workspace design is under review):
 
 | Item | Seconds | State |
 |---|---|---|
-| The exec floor under every sandbox call | 2.3 s per call | Not ours to cut per call any further (one exec each). Removed by part 2's channel |
+| The exec floor under every sandbox call | 2.3 s per call today; 0.3 s on the held-open stream | One exec per call is today's state, not the end state. Part 2's channel replaces it once the workspace design's review has passed |
 | `railway_check` with every probe | 16.5 s inside | `src/check.ts` owner. From here it is one exec |
 | On-screen views refreshing: an exec about every 3 s while a view is open | no agent latency; load on Backboard | Should read the feed (`feedOf` exists). Needs the feed to carry enough for the canvas, or an adapter from feed services to container rows. Not built |
 | Status/show at zero execs | 2.7 s | Needs mounts and the network guard in the feed (asked of the feed owner; relayed), or the DATA and PRODUCTION lines would have to say "not verified just now" |
