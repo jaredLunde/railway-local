@@ -1,9 +1,8 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v3, proposed 2026-12-05. Replaces v2. v3 answers the fourteen objections left open by the
-re-review of v2 (`docs/design/workspace-review.md`, "Re-review of v2"; the "Responses to the
-re-review" section there says where each is resolved), follows directives 7c, 7d and 7e as they
-now stand, and folds in the T3 remote-environment spike (`docs/design/t3-remote-spike.md`) and
+Status: v4, proposed 2026-12-05. Replaces v3. v4 answers the six majors and eight minors of the
+re-review of v3 (`docs/design/workspace-review.md`, "Re-review of v3"; "Responses to the re-review
+of v3" there says where each is resolved), follows directives 7c, 7d and 7e, and folds in the T3 remote-environment spike (`docs/design/t3-remote-spike.md`) and
 what was built since v2 (the apply server, commit `1b7ab54`; the public feed fix, commit
 `75706c2`). Not final until the review recorded at the bottom passes it. `docs/ARCHITECTURE.md`
 becomes the authority as each build step lands (section 14). Paths starting `packages/` are in
@@ -21,7 +20,7 @@ it has been run, except where a mark says otherwise. Every statement about what 
 filesystem, Docker, T3 Code or the platform does carries one of these marks; a statement with no
 mark is a proposal.
 
-- `[ran]`: run by the writer of v3 on 2026-12-05 in a scratch repository on macOS, git 2.54.0. No
+- `[ran]`: run by the writer on 2026-12-05 in a scratch repository on macOS, git 2.54.0. No
   raildev run.
 - `[code]`: read first-hand in the code by the writer, at the file named.
 - `[measured-A]`: measured on raildev 2026-12-05 by the authors of v1 and reported to the writer.
@@ -151,9 +150,13 @@ Read in the code `[code]` unless marked:
 3. **Same data.** One set of forked volumes. A migration run through one door has been run.
 4. **Same results.** A check, a log, a run give the same answer through either door, at the same
    generation.
-5. **No setup the user has to think about.** Opening a door is one request. rlocal prepares the
+5. **Same life.** A sandbox with work in hand stays alive, and an abandoned one idles out,
+   whichever door is in use and whether or not the user's laptop is awake (4.6).
+6. **Same ship.** "Ship it" is one request with one meaning from either home (6.5).
+7. **Same next step.** After "keep that one", "carry on" works from either home (6.6).
+8. **No setup the user has to think about.** Opening a door is one request. rlocal prepares the
    sandbox for the host; the user signs the agent in where it runs, as on any machine.
-6. **The work is always in the user's repository**, as branches, whichever door made it.
+9. **The work is always in the user's repository**, as branches, whichever door made it.
 
 **The core, the same through both doors.**
 
@@ -168,16 +171,19 @@ Read in the code `[code]` unless marked:
    change, exported to the user's repository by an attached client (section 3.2).
 5. **Nothing is stranded**: eager export, plus Backboard's capture of the disk before a destroy
    that no client has declared safe (section 5.4, section 8 "What can be lost").
-6. **An idle host keeps no sandbox alive.** Lifetime is extended only by work in hand (4.6).
+6. **Lifetime is owned from inside the sandbox.** Work in hand keeps it alive; nothing else does:
+   not an open host, and not a sleeping laptop taking it away (4.6).
 7. **The platform's sandbox id is the identity and `Sandbox.name` its name.** No fact about a
    sandbox is owned by a checkout, and nothing is written to the user's git configuration.
 8. **Nothing blocks or intercepts the host's own tools or the user's own files.**
 
 **The agent and the tools.**
 
-9. **An agent has one home.** Home is where it runs: the user's machine (door B) or the base
-   sandbox (door A). In its home it uses whatever is natural there: its own file tools if home is
-   the sandbox; the workspace tools if home is the user's machine.
+9. **An agent has one home, and one instruction about it.** Every `railway_status` result begins
+   with it: "Your workspace is `<where>`. Edit it with `<your own file tools | the workspace
+   tools>`." Own file tools when the agent runs beside the workspace (door A; and the local
+   target, where the workspace is the user's directory). The workspace tools when the workspace is
+   a sandbox the agent is not running in (door B).
 10. **Any sandbox the agent is not running in is reached through the workspace tools**, the same
     six, wherever the agent runs. A fork is always such a sandbox. So S2 and S9 are the same story
     through either door: fork, work in each fork through the tools, compare, keep one.
@@ -228,12 +234,14 @@ After creation nothing outside overwrites the working tree. There is no re-seed.
 | History | Full history of the seeded branch. Seed time is unmeasured (build step 1). Rule: if a large repository's seed is over the budget set from that measurement, the remedy is a template that already holds the history, not a shallow seed. |
 | Shallow checkout | Refused at create with "run `git fetch --unshallow`". A bundle made in a depth-1 clone was created without error and then failed to fetch `[ran]`. |
 | Submodules | **Supported: each submodule's repository is seeded the same way** and placed at its path at the recorded commit. Rebuilt this way with the submodule's URL unreachable, `git submodule status` showed the recorded commit, the superproject was clean and `git submodule update` exited 0 `[ran]`. Nested submodules `[unverified]`. An uninitialized submodule stays uninitialized and is named. Each submodule exports to the user's submodule repository under the same ref prefix. |
-| Git LFS | **Supported: the LFS objects the seeded commit names travel with the seed**, as files from the checkout's `.git/lfs/objects` into the sandbox's; new ones travel out with export. A needed object missing from the checkout refuses create, naming it. All `[unverified]`: git-lfs is not on the writer's machine and whether the sandbox image has it is not known. Rule: build step 6 runs it; if the image lacks git-lfs the daemon installs it at seed; if that cannot be done, LFS projects stay on the old upload. |
+| Git LFS | **Supported: the LFS objects the seeded commit names travel with the seed**, as files from the checkout's `.git/lfs/objects` into the sandbox's; new ones travel out with export. A needed object missing from the checkout refuses create, naming it. All `[unverified]`: git-lfs is not on the writer's machine and whether the sandbox image has it is not known. Rule: build step 8 runs it; if the image lacks git-lfs the daemon installs it at seed; if that cannot be done, a project with LFS is refused at create with the reason and the finding goes to the owner. The old upload is not kept for it. |
 | Not a git repository | The client makes one in the rlocal home from the directory's files, one root commit. |
 
-**No regression is an end state.** Until build step 6 lands, a project with submodules or LFS is
-refused at create with the reason and keeps working on the old upload, which is not deleted
-before then.
+**One model, and no silent regression.** While the workspace path is being built beside the old
+one (build steps 7 to 11), nothing is deleted and every project keeps working. Submodules and LFS
+are proven in step 8. The old upload is deleted in step 12 for every project; it is not retained
+as a fallback for any. If LFS could not be made to work by then, such projects are refused at
+create with the reason, and that refusal is the owner's to accept or not before step 12 lands.
 
 ### 3.2 Work out
 
@@ -253,25 +261,39 @@ and created neither `[ran]`. The refs in the target are the record of what was e
 
 **What the user sees in their repository: branches, and no remote.**
 
-- `refs/remotes/rlocal-<first 8 of sandbox id>/<branch>`: commits. Never force-updated; a
-  rewritten branch keeps its old tip as `<branch>.<n>`.
-- `refs/remotes/rlocal-<id8>/wip/<branch>`: the work in progress. Replaced each time.
+- `refs/remotes/rlocal-<first 8 of sandbox id>/<branch>`: commits, and nothing else. Shown by
+  `git branch -r`. Never force-updated.
+- `refs/rlocal/<id8>/wip/<branch>`: the work in progress. Replaced each time.
+- `refs/rlocal/<id8>/old/<n>/<branch>`: the earlier tip of a branch the sandbox rewrote.
 
-No remote is configured and `.git/config` is not touched (v2's made-up remote URL made git dial
-ssh `[reviewer]`). With no remote of that name, `git branch -r` listed both refs, and
-`git fetch --all --prune`, `git remote update --prune` and `git gc --prune=now` left them in place
-`[ran]`. Editors and hosting sites were not checked `[unverified]`. The refs are removed by the
-user (`rlocal forget <sandbox>`) or by a destroy with `discard`.
+The last two are in a namespace no branch name can enter, so no branch can collide with them.
+`status` names them; `git branch -r` does not show them. The collision the reviewer found in v3's
+layout, reproduced: with the snapshot at `refs/remotes/rlocal-<id8>/wip/main`, fetching a branch
+named `wip` failed ("cannot lock ref"), and under `--atomic` the other branch in the fetch was not
+created `[ran]`. With the v4 layout the same fetch, with branches named `wip`, `old`, `foo.1` and
+`feature`, exited 0 and created all of them; a sandbox with a branch named `wip/main` and one named
+`rlocal/x` exported both beside the snapshots of `main` and of `wip/main` `[ran]`. The
+`refs/rlocal/` refs and their objects survived `git gc --prune=now` and `git fetch --all --prune`,
+and a plain `git push origin` did not send them `[ran]`.
+
+No remote is configured and `.git/config` is not touched. With no remote of that name,
+`git branch -r` listed the exported branches, and `git fetch --all --prune`,
+`git remote update --prune` and `git gc --prune=now` left them in place `[ran]`. Editors and
+hosting sites were not checked `[unverified]`. The refs are removed by the user
+(`rlocal forget <sandbox>`) or by a destroy with `discard`.
 
 Switching to a branch that conflicts with the user's uncommitted changes is refused by git and
 changes nothing `[ran]`, so the tools never check an exported branch out in the user's tree; they
-say how to look at it (`git worktree add`, `git diff main...<ref>`). Pushing is the user's act.
+say how to look at it (`git worktree add`, `git diff main...<ref>`). Shipping is section 6.5.
 
 **Who exports.** The **attached client**: one loop of client code on the user's machine (connect,
-export on notification, heartbeat while work is in hand, relay for the tools of 6.3). Through door
-B it runs inside the MCP server. Through door A it is the process that holds the door open
-(section 6.1). With no client attached there is no export; the snapshot on disk and the teardown
-capture protect the work, and `status` says so.
+export on notification, relay for the tools of 6.3, ship). Through door B it runs inside the MCP
+server. Through door A it is the process that holds the door open (6.1). **One exporter per
+target:** when two clients on one machine are attached to the same sandbox (a door-B MCP server and
+a door-A process), the first to take a lock file in the target's git directory
+(`rlocal-export.lock`, naming its process) is the exporter and the one that answers relayed
+requests; the other reads the result. If the holder exits, the other takes the lock. What having
+no attached client means is stated once, in 6.3.
 
 ### 3.3 Identity
 
@@ -293,7 +315,7 @@ newest first, with id and time, and asks for the id if there is more than one.
 On the user's machine: the export target's refs; `.railway/local/link.json` (which environment
 this directory means); MCP job logs; and, in the attached client's memory only, the connection,
 the last generation and hashes seen, and the local-change baseline. The checkout's sandbox, sync
-and template records and the MCP server's `target-<instance>.json` are deleted (build step 10).
+and template records and the MCP server's `target-<instance>.json` are deleted (build step 12).
 
 ## 4. Core: the daemon
 
@@ -330,10 +352,34 @@ MCP server when home is here), and the **connector** (7.1) for callers elsewhere
 - After a command run through the daemon exits, the daemon flushes again and reports a new
   generation if the command changed files.
 
-**Through door A** the agent's own shell commands do not pass through the daemon: they see the
-files as they are, but a service they call may still be on the previous build. `railway_run`,
-`railway_check` and `railway_logs`, present in that home too, pass the barrier; `rlocal wait` is
-the barrier alone. The skill says: to see your change running, ask through these.
+**Verification from the agent's own shell (door A) must not silently hit the previous build.**
+After a native edit the agent's reflex is `curl` or its test command in its own shell. Two things
+make that right without the agent remembering anything:
+
+1. **The router waits.** Inside the VM every service is reached at the address `railway_status`
+   gives (`http://localhost:<port>`, served by rlocal's own router). A request arriving there from
+   inside the VM while `applied` is behind `generation` is held until the current generation is
+   applied, for at most 60 s. Then it is passed on, with the response header
+   `X-Rlocal-Generation: <n>`. If the bound passes, or the build failed, the router answers 503
+   with a body the agent can read: "rlocal: generation `<n>` is still building (`<stage>`)" or
+   "generation `<n>` failed to build: `<first lines>`; this is not your service answering". So an
+   own-shell `curl` or test sees its change, or an explicit "still building". Requests from
+   outside the VM (the person's preview) are not held; they see the running version, as today.
+   The router is rlocal's (`src/compose.ts` `[code]`), so nothing of the host's is touched. That
+   the router (Caddy) can hold a request on an answer from the daemon is `[unverified]`; rule: if
+   it cannot, a small rlocal proxy in front of it does the holding.
+2. **`railway_run`, `railway_check`, `railway_logs`** pass the barrier, as through door B, and
+   `rlocal wait` is the barrier alone.
+
+**Not covered, said plainly:** a command that bypasses the router: `docker exec` into a container,
+a container's own address, a direct database connection, a process the agent started itself. Those
+see whatever is running.
+
+**Counted.** Every story run records a **stale-read count**: requests that reached a service from
+inside the VM while `applied` was behind `generation` (zero by construction through the router;
+the router's log proves it) plus own-shell commands that bypassed the router while a build was
+pending (from the transcript and the daemon's build log). A run with a non-zero count is not
+green. First measured by the probe (7.3).
 
 ### 4.3 The lock
 
@@ -381,40 +427,90 @@ The same name with a different command hash is refused. A fork inherits claims (
 the command run); a restore onto fresh data clears them. That a durable exec keeps the reaper from
 firing mid-run is `[unverified]` (W9).
 
-### 4.6 Lifetime: only work in hand keeps a sandbox alive
+### 4.6 Lifetime: owned from inside, by work in hand
 
-The attached client calls `sandboxHeartbeat` (at most once a minute per sandbox) only while: a
-request to that sandbox is in flight; or its daemon reports a build, a run, an export, or (door A)
-generation changes or agent activity in the last minute; or the user has said
-`hold minutes=<n>`, bounded by the plan's maximum and shown in `status` with its end time.
-Otherwise nothing is sent, and the sandbox lives for its idle timeout after the last work, as the
-platform intends. A fork nobody touches idles out by itself. A host left open keeps nothing alive.
+**Who keeps a sandbox alive.** The daemon, from inside, by a means the platform's reaper already
+counts. When a client first attaches it starts one durable named exec session, `rlocal-alive`,
+running `rlocal alive`: a process that asks the daemon whether there is work in hand and exits when
+there has been none for the linger time. A durable session outlives the client that started it
+(`sandboxes[.]md.ts`: "Commands outlive the client" `[code]`), and the reaper defers while the
+guest reports a command session whose process is running, attached or not
+(`sandbox-lifecycle/activities.ts`, `sessionRunningNow`; the workflow's comment names "a detached
+long-running exec whose client disconnected" as the case `[code]`). The spike saw every exec
+listed as a session `[measured-S]`. That a detached durable session holds the reaper off for
+longer than the idle timeout has not been run; it is the first leg of W17. Rule: if it does not,
+the same `rlocal alive` decision drives `sandboxHeartbeat` from the attached client instead, and
+door A then needs the user's machine awake; that outcome goes to the owner, because it breaks the
+experience below.
+
+**So the user's laptop sleeping does not destroy a working agent's sandbox.** Through door A the
+agent, the host's server and `rlocal alive` are all in the VM. The tunnel drops, the turn carries
+on, the sandbox stays, and when the laptop wakes the door reconnects to the same threads.
+
+**Work in hand**, as the daemon can observe it, the same through both doors:
+
+| Work | How the daemon sees it | Counts until |
+|---|---|---|
+| A build, a start, a `run` through the daemon, an export | its own state | it ends |
+| A request from a tool | it arrives at the daemon | 10 minutes after the last one (the agent thinking between calls) |
+| A file change | the watcher | 10 minutes after the last one |
+| **A door-A agent turn in flight, a long think included** | the host's server has an agent process that is running a turn. Candidate signal: a provider process under the host's server whose output or CPU time advanced. Which signal is reliable for each provider is `[unverified]` and is item 10 of section 15. | 10 minutes after the last sign of it |
+| **A long command in the agent's own shell** (a ten-minute test run that changes no file) | a process descended from the host's server, other than the server and the provider process themselves, is running | it exits; at most 2 hours, so a forgotten `sleep` does not hold a sandbox for ever |
+| A person attached through door A | the host's server has a connected client | while connected; this alone lingers 10 minutes, so an open but untouched window does not hold it |
+| An explicit hold | `hold minutes=<n>`, bounded by the plan's maximum, shown in `status` with its end | the hold ends |
+
+**When it stops.** With none of the above for 10 minutes, `rlocal alive` exits. The platform's
+idle timer then runs as it always has; the sandbox is reaped at its idle timeout, prepared,
+captured (5.4). An abandoned sandbox, an untouched fork, a host left open on an idle thread: all
+idle out. The attached client's own heartbeat covers only what the daemon cannot see: a request
+that has been sent and has not arrived.
+
+**Starting again without a client** cannot happen: work starts from a person or an agent, and both
+reach the sandbox through a client or the door, which starts `rlocal alive` again on connect.
 
 **What the user sees after an idle-out.** The next call that names the sandbox returns: "sandbox
 `<name>` idled out at `<time>`. Its disk was captured (kept until `<date>`); your repository has
-its work up to generation `<n>`. To carry on: `railway_up resume=<name>`: code, uncommitted changes
-and build cache come back; data will be a fresh fork of the environment as it is now." Resume is
-not automatic, because the data changes. Through door A the host shows the environment as
-disconnected; the same message is what `railway_status` says from the user's machine, and resume
-followed by opening the door again (6.1) returns the user to the same code `[the host's behaviour
-on a vanished environment is unverified]`.
+its work up to generation `<n>`. **Its data is gone**: resume gives a fresh fork of the environment
+as it is now. To carry on: `railway_up resume=<name>`: code, uncommitted changes and build cache
+come back." Resume is not automatic, because the data changes. Through door A the host shows the
+environment as disconnected `[unverified]`; `railway_status` from the user's machine gives the
+same message, and resume followed by `railway_open` returns the user to the same code and, from
+the captured disk, the same threads `[unverified]`.
 
 ## 5. Core: fork, save, resume, teardown
 
 ### 5.1 Fork
 
-Source: `open → sealing → sealed → (platform forks) → open`. Fork: `booting → preparing → open`
-or `failed`. Seal the source; `sandboxCreate(sourceSandboxId)` per fork (Backboard checkpoints the
-disk and forks each volume, one after another `[code]`); unseal; each fork runs the ready
-procedure.
+Source: `open → sealing → sealed → (one platform fork) → open`. Fork: `booting → preparing → open`
+or `failed`.
+
+**The base is down for one fork, however many are asked for.**
+
+1. Seal the base.
+2. Take **one** platform fork of it, F1: `sandboxCreate(sourceSandboxId: base)`.
+3. Unseal the base. Its services are back.
+4. F1 has booted and started nothing: it is in `preparing` and already quiet. Take the other n−1
+   forks from F1 (`sourceSandboxId: F1`), before F1's ready procedure starts any service.
+5. All n run the ready procedure, side by side.
+
+The platform's own description allows a fork of a fork ("a sandbox fork re-forks each fork its
+source holds", `controllers/sandboxes/CLAUDE.md` `[code]`); it has not been run by anyone the
+writer knows of `[unverified]`. Lineage then reads base → F1 → the rest; the tools show all n as
+forks of the base and say which was the intermediate. Rule: build step 1 measures both ways (n
+forks under one seal; one fork under the seal and n−1 from it). If a fork of a not-yet-ready fork
+does not work, n forks are taken under the seal and the downtime is n checkpoints; the story
+numbers say which.
+
+**What the preview shows while the base is sealed:** the router stays up and answers 503 with
+"sealed for a fork; back in a moment", not a connection error.
 
 The disk checkpoint and each volume fork are taken at different instants `[code]`. The source is
-sealed across all of them: no workload container exists, so nothing writes to a volume in between.
-The instants differ; the contents do not; databases were shut down cleanly. The first sandbox is
-different by nature: its volumes are forks of production's, which cannot be sealed; they are
-filesystem-consistent where the platform could freeze the volume, crash-consistent otherwise
-`[code]`, and a database recovers on first start. `rlocal check` proves it accepted connections,
-and the DATA line states the consistency.
+sealed, or has not started anything, across all of them: no workload container exists, so nothing
+writes to a volume in between. The instants differ; the contents do not; databases were shut down
+cleanly. The first sandbox is different by nature: its volumes are forks of production's, which
+cannot be sealed; they are filesystem-consistent where the platform could freeze the volume,
+crash-consistent otherwise `[code]`, and a database recovers on first start. `rlocal check` proves
+it accepted connections, and the DATA line states the consistency.
 
 A door-A agent writing files while its own sandbox is forked is not stopped. The fork's result
 lists files that changed during the capture.
@@ -437,9 +533,15 @@ tells a copy from an original. The id comes from `RAILWAY_SANDBOX_ID` if the sta
 | 8. Receive the environment's variables from a client. | waits in `preparing` for a client; not a failure |
 | 9. Start services; `open`. | a service that fails is reported as today |
 
-Whether Docker on the image starts a restored container at boot, ahead of step 1, is
-`[unverified]`; sealed captures and the teardown prepare leave none on the disk, and W12 measures
-it.
+**A container found on a booted disk never runs before the guard.** Sealed captures and a
+completed teardown prepare leave no workload container on the disk. A capture whose prepare was
+cut short can hold some. The rule that covers that case does not depend on the capture: workload
+containers are created with Docker's restart policy `no` (today `on-failure`, `src/compose.ts`
+`[code]`), and the daemon, which already follows container events, restarts a service that
+crashes. Docker then starts no workload container by itself at boot, and step 1 removes what it
+finds before step 2 verifies the guard. That Docker on the sandbox image leaves a `restart: no`
+container stopped after a boot from a checkpoint is `[unverified]`; W12 runs exactly that case, on
+a flagged capture.
 
 ### 5.3 Save and resume
 
@@ -470,15 +572,16 @@ captures and evicts none.
 
 `railway_open <sandbox>` (or `rlocal sandbox open`), on a sandbox started either way, does:
 
-1. **Prepares the sandbox for the host**, idempotently. At creation rlocal already wrote the
-   `/root/.profile` guard line the stock image needs (`[ -n "${BASH_VERSION:-}" ] || return 0`
-   `[measured-S]`), so a fork, save or capture carries it. `T3CODE_SERVER_BROWSER_SANDBOX=0` is set
+1. **Prepares the sandbox for the host**, idempotently. Proposal: rlocal writes, at creation, the
+   `/root/.profile` guard line the spike found the stock image needs
+   (`[ -n "${BASH_VERSION:-}" ] || return 0` `[measured-S]`), so a fork, save or capture carries
+   it. `T3CODE_SERVER_BROWSER_SANDBOX=0` is set
    for the server because the sandbox runs as root (T3's documented switch; not run).
 2. **Starts or reuses the host's server in the sandbox**, working directory `/work/<project>`, by
    T3's own launch script (cold 43 s, warm 9 to 14 s `[measured-S]`).
 3. **Holds the door open**: one process on the user's machine holds the port forward and is the
-   attached client (export, heartbeat with work in hand, relay). When it exits the door is closed;
-   the sandbox and its work are untouched.
+   attached client (export, relay, ship). When it exits the door's UI disconnects; the sandbox,
+   its work, and an agent turn in flight are untouched (4.6).
 4. **Adds the environment to the host.** T3 has no command for adding an SSH environment
    `[measured-S]`. The route that needs no typing: create a pairing in the sandbox and open the
    `t3code://pair` link for the forwarded server, so the desktop app adds it with at most one
@@ -494,6 +597,26 @@ captures and evicts none.
 
 The user signs the agent in on first use, where it runs, as on any machine; a sign-in is on the
 sandbox's disk and so is there after a resume.
+
+**What the user sees during the first open.** `railway_open` reports each stage as it happens, in
+the thread or terminal that asked: "preparing the sandbox", "installing the host's server
+(185 MB)", "starting it", "forwarding", "pairing", "open: `<name>`". The first open on a disk took
+43 s in the spike `[measured-S]`; later opens 9 to 14 s, because the server is then on the disk.
+A save is a copy of the disk, so a sandbox resumed from a save or a capture opens warm; rlocal's
+automatic template is saved after the first open when door A has been used in the project, so new
+sandboxes open warm too.
+
+**Arriving with context.** `railway_open` writes a hand-over note the door-A agent is shown by its
+first `railway_status`: what the user asked for, what has been done (commits and uncommitted
+changes since the base), what is running, and the last check. It lives at
+`/work/.rlocal/handover.md`, outside the repository.
+
+**Dead environments in the host's list.** A destroyed sandbox leaves an entry in T3's list, and T3
+has no command to remove one `[measured-S]`. `railway_status` on the user's machine lists the
+environments rlocal added and marks the dead ones, with the one action that removes each in the
+host's UI. Whether a sandbox resumed from a capture reappears to the host as the same environment
+(its `environment-id` is on the captured disk) is `[unverified]`; if it does, resume reuses the
+entry and leaves no dead one.
 
 For a host that is a terminal program (Claude Code), door A is `railway_open --terminal`: an SSH
 session in `/work/<project>` running the agent, with the same tools configured; the session it
@@ -511,9 +634,9 @@ holds is the attached client's work in hand.
 ### 6.3 The tools from inside a sandbox
 
 An agent whose home is the base sandbox is outside every fork. It reaches them with the same six
-tools. Inside a sandbox the MCP server has no Railway login and needs none: every request that
-concerns Backboard or another sandbox is **relayed through the attached client** on the user's
-machine, over the stream that client already holds to this sandbox's daemon.
+tools. Every request from inside that concerns Backboard or another sandbox is **relayed through
+the attached client** on the user's machine, over the stream that client already holds to this
+sandbox's daemon.
 
 ```
 agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -> attached client
@@ -521,27 +644,27 @@ agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -
                                                                                     -> fork's daemon
 ```
 
-- The user's existing Railway login is used; there is nothing to sign into in the sandbox for
-  Railway, and it works the same on raildev, where Backboard's and the proxy's addresses resolve
-  to the developer's own machine `[measured-S: ssh.railway-develop.com is 127.0.0.1]` and would not
-  be reachable from a VM directly.
-- Cost: a tool call on a fork from inside is two messages by this route: sandbox to client, then
-  client to fork, about twice the user's round trip (unmeasured). Tool calls on home are local.
-- **The alternative, and the rule that chooses.** The MCP server in the sandbox could open its own
-  stream to a fork: sandbox to gateway to fork, with no hop to the user's machine. Its cost is the
-  sandbox's round-trip time to the gateway plus the gateway's to the fork, which should be small
-  when both are in one region; it is unmeasured, and it needs the sandbox to reach the gateway and
-  hold a Railway login (the agent's user logs in where it runs). Rule: build step 1 measures both
-  routes from inside a raildev sandbox. If the direct route works and is faster, it is the one
-  built and the relay carries only what must run on the user's machine (export, Backboard calls
-  made as the user); if it does not work on raildev, the relay is the one built. One route is
-  built, not both.
-- With no attached client (the door's process is not running) the tools that need the relay
-  answer: "no client is attached on your machine; forks and Backboard are unreachable from here".
-  Home keeps working.
-- To be run before this is built: the daemon sending a request to the client on the held stream
-  and getting a reply (the stream is bidirectional; the pattern is unmeasured); the MCP server
-  starting inside the sandbox image; the host's agent seeing it.
+**Why the relay is the one route built**, on what is known, not on a race that cannot be run
+fairly: it needs no second Railway login inside the sandbox (seamless, item 8); it works on
+raildev, where the gateway's address resolves to the developer's own machine and a VM cannot reach
+it `[measured-S]`, so a direct route would fail there by topology whatever production would show;
+and export and ship need the client anyway. A direct route (sandbox to gateway to fork) is not
+built. Cost of the relay: two messages per tool call on a fork, about twice the user's round trip,
+with independent calls pipelined (unmeasured).
+
+**With no client attached, in one place:**
+
+| Still works | Waits for a client |
+|---|---|
+| The agent's home: its files, builds, the barrier, the router, `railway_status`, `check`, `logs`, `run` on home | Tools on a fork; `railway_fork`, `sweep`, `save`, `down`, `ship` |
+| Snapshots on the disk | Export to the user's repository |
+| The sandbox's life while there is work in hand (4.6) | |
+
+A tool that waits says: "no client is attached on your machine; this needs it. Your work here is
+safe on this sandbox's disk and is not yet in your repository."
+
+To be run before this is built: the daemon sending a request up the held stream and getting a
+reply; the MCP server starting inside the sandbox image; the host's agent seeing it.
 
 ### 6.4 Moving between doors on one sandbox
 
@@ -560,10 +683,69 @@ agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -
   (the repository's commits and uncommitted changes, the data, the check results), not the
   transcript. `railway_status` in either home gives the newcomer the state in one call: branch,
   commit, what changed since the base, what is running, last check.
-- **Forks.** A fork's disk is a copy of its source's, so it carries the host's state too. Forks are
-  reached through the tools (rule 10) and nothing in the n-way stories opens door A onto one.
-  Opening door A onto a fork as an environment of its own is not offered until it has been run: a
-  fork carries the same `~/.t3/userdata/environment-id` as its source `[measured-S: by reading]`.
+- **Forks.** A fork's disk is a copy of its source's, so it carries the host's state too. During
+  an n-way story forks are reached through the tools (rule 10). Making a kept fork the agent's
+  home is 6.6.
+
+### 6.5 Ship: one operation, the same from either home
+
+`railway_ship` runs on the attached client, on the user's machine, with the user's own git and the
+user's own login to their hosting site. From door B it is called directly; from door A it is
+relayed (6.3). The agent calls it when the user says "ship it".
+
+1. It takes the verified commit of the named sandbox (the commit, tree and base that the last
+   green `railway_check` recorded) and makes sure it is exported.
+2. It pushes that commit to a branch on the user's remote:
+   `git push <remote> <sha>:refs/heads/<branch>`. Pushing a commit from an exported ref this way
+   put exactly that commit on the remote and left the user's branch, index and uncommitted changes
+   untouched `[ran]`. A seed-snapshot or work-in-progress commit is pushed only if the user names
+   it.
+3. `pr=true`: it opens a pull request with the user's own `gh`, if present; otherwise it prints
+   the URL to open one. `merge=true`: it merges the pull request the same way. Each is the user's
+   ask, passed through.
+4. It returns one statement: "pushed `<sha>` to `<branch>`: this is the verified commit", and after
+   a merge one of: "merged tree equals the verified tree"; "squashed: a different commit, the same
+   tree"; "not what was verified: the base moved from Y to Y′", with the offer to import the new
+   base, merge in the sandbox and verify again.
+
+A door-A agent's repository has no remote of its own (code came in as a bundle), so `git push`
+there has nowhere to go; the skill in that home says: to ship, call `railway_ship`.
+
+### 6.6 After keep-one: the kept fork becomes home
+
+"Keep that one, and carry on" is one request: `railway_down keep=<fork>`. The winner has the
+winning code **and** the winning data, so home moves to it; the code alone could be merged back,
+the data cannot.
+
+**Through door B** home is only the tools' target. The result says "home is now `<fork>`", and
+every later tool call without a name acts there. Nothing else changes.
+
+**Through door A** the host's environment has to follow the work:
+
+1. Before the base is touched, the daemon in the base writes the hand-over note for the fork: what
+   was asked, the candidates, each verdict, why this one was kept.
+2. The kept fork's ready procedure already rewrote its identity (manifest, branch). For door A it
+   also gives the fork its own host environment identity, because its disk carries a copy of the
+   base's `~/.t3/userdata/environment-id` `[measured-S: by reading]`. How T3 takes a changed or
+   regenerated identity is `[unverified]`.
+3. `railway_open <fork>` runs: the fork appears in the host as a new environment. The host's
+   server is already on the fork's disk, so the open should be a warm one (9 to 14 s on an
+   unforked disk `[measured-S]`; on a fork unmeasured).
+4. **The thread.** A thread lives with its server. The fork's disk holds the base's threads as
+   they were when the fork was taken; the base's thread, with the sweep and the decision in it,
+   stays in the base. So the user sees: a new environment named for the fork, a first thread that
+   starts from the hand-over note, and, if T3 shows them on a copied disk `[unverified]`, the
+   earlier threads up to the moment of the fork. The conversation does not move; the note carries
+   what matters of it.
+5. The base stays until the user closes it or it idles out, so its thread can still be read.
+
+**Until this has been run** (section 15, item 14), this is what a door-A user gets after keep,
+said plainly in the result: "kept `<fork>`. Your agent's home is still `<base>`. It can carry on
+in `<fork>` through the tools from here (each file operation is a relayed call), or you can
+continue from your machine through door B. Opening `<fork>` as its own environment is not offered
+yet." Both of those work by this design without the run. The hand-over is tested (W24).
+
+
 
 ## 7. The workspace tools (door B's home tools; every agent's fork tools)
 
@@ -582,7 +764,7 @@ the daemon can also send a request up the stream (the relay of 6.3).
 - Neither socket reuse nor a batch exec is needed.
 - The client uses the SDK: `Sandbox.connect`, `exec` with `stdin: true` and `ephemeral: true`,
   `files`, `heartbeat`. A single exec with open stdin needs no socket reuse `[reviewer]`. That the
-  SDK's public surface holds one against raildev is `[unverified]` (build step 3). Rule: if it
+  SDK's public surface holds one against raildev is `[unverified]`; build step 3 establishes it. Rule: if it
   cannot, the SDK is changed; rlocal grows no second client.
 - The connector is ephemeral and exits when its stdin closes; it is not in the guest's session
   list `[reviewer]`, so it keeps nothing alive.
@@ -621,7 +803,10 @@ For the local target (S8) the same tools reach the daemon on the user's machine 
 
 The host's own Read, Edit and Bash stay enabled and point at local files; nothing blocks them.
 
-1. One instruction: work through these tools. The same six serve every target.
+1. One instruction, stated by `railway_status` on every call (rule 9): for a sandbox, "edit it
+   with the workspace tools"; for the local target, "edit it with your own file tools". The six
+   tools also work on the local target, and the second film of S8 uses them because the user asks
+   for it in that story's prompt.
 2. The tools are the better choice: one round trip, several files per call, results that carry
    build and check state and say where they acted.
 3. **The note, where the mismatch bites.** At attach the MCP server records a baseline of the
@@ -632,11 +817,13 @@ The host's own Read, Edit and Bash stay enabled and point at local files; nothin
    Nothing is refused.
 4. **The probe, before anything is switched (build step 2).** A thin prototype of the six tools,
    in `test/`, over today's exec, against a sandbox whose workspace was seeded as a repository by
-   hand; good enough for real threads. S1 by real threads in T3 Code and Claude Code, ten edits
-   each, three runs per host. Recorded here: the **local-touch count** per run (local project
-   files modified, by tree comparison; native file-tool calls on project paths, from the
-   transcript).
-5. **The rule.** A story run with a non-zero local-touch count is not green. The response is a
+   hand; good enough for real threads. Three kinds of thread, in T3 Code and Claude Code, three
+   runs each: S1 from the user's machine, ten edits; **S8 and then S1 in one thread**, which is
+   where a habit of native edits would carry over; and S1 with the agent started inside the
+   sandbox by hand, with the router's wait prototyped. Recorded here per run: the **local-touch
+   count** (local project files modified, by tree comparison; native file-tool calls on project
+   paths, from the transcript) and the **stale-read count** of 4.2.
+5. **The rule.** A story run with a non-zero local-touch count or stale-read count is not green. The response is a
    change to tool design or wording, tracked on the scoreboard with the count before and after.
 
 Through door A there is no second copy of the code for the agent to touch, so the count is zero by
@@ -678,9 +865,9 @@ round trip is VM to gateway to VM; unmeasured.
 (directive 5b): 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s
 `[measured-A]`. A model call takes seconds.
 
-**The gate is passed on what it was set to decide**: one message on a held stream costs one
-round trip and nothing else; the stream holds without reuse; Backboard is not on the path. The
-legs still to run before build step 3 starts are: two clients on one sandbox; a drop and the time
+**The gate: passed on the round trip; four legs open.** Measured: one message on a held stream
+costs one round trip and nothing else; the stream holds without reuse; Backboard is not on the
+path. Not yet run, and required before build step 3 starts: two clients on one sandbox; a drop and the time
 until requests are served again; 330 s with no traffic; a request sent up the stream by the
 daemon. Rule: if a leg fails, the fix is in the client's reconnect or keep-alive, and step 3 does
 not start until the leg passes. A tool call that needs more than one round trip is a defect in the
@@ -696,7 +883,8 @@ Times marked "real" are the build or command itself. Times with no mark are unme
 **What is identical in every story, through both doors:** the sandbox, its repository and
 branch; the generation each edit produces and the build that follows it; the barrier in front of
 every check, log and run; the work-in-progress snapshot and the export to the user's repository;
-the fork procedure; the isolation guard; the wording of `railway_*` results.
+the fork procedure; the isolation guard; what keeps the sandbox alive; what "ship" and "keep" do;
+the wording of `railway_*` results.
 
 **Bring-up, common to S1, S2, S3, S5, S9** (the first beat of each):
 
@@ -715,7 +903,8 @@ the fork procedure; the isolation guard; the wording of `railway_*` results.
 | The agent reads the code | `search`, `read`: R each | its own tools: milliseconds |
 | The agent edits | `edit`: R; the reply says "generation n" | a native write; the watcher makes it generation n |
 | The edit is built | the same build of the touched service: real | the same |
-| The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied" | the same tools, local: the build's remaining time |
+| The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied" | the same tools, local; or its own `curl` or test, which the router holds for the build's remaining time and answers with `X-Rlocal-Generation: n`, or with "still building" after 60 s |
+| The user closes the laptop mid-turn | the thread is on the laptop: the turn pauses with it; the sandbox lives 10 minutes past the last call, then its idle timeout | the turn carries on in the sandbox; the sandbox stays while it does; on waking, the door reconnects to the same thread |
 | The user sees it | the preview updates when the build finishes | the same |
 | Per turn, on top of the model and the build | about 2R to 4R | about nothing |
 | It ends | "your work is on `rlocal-<id8>/<branch>` in your repository" | the same line, from the attached client |
@@ -727,11 +916,13 @@ Identical through both doors after the first beat: the forks are sandboxes the a
 | Beat | The user sees | Waits for |
 |---|---|---|
 | Bring-up with `volumes={"db":"fork"}` | DATA line: what is mounted, its consistency; PRODUCTION line: unreachable | adds the volume fork |
-| "fork it three ways" | the fork tree filling in: sealing, forking 1..3, preparing, ready | seal (one clean stop of the services); three platform forks, one at a time `[code]`; three ready procedures side by side; unseal |
-| the agent prepares each candidate | per fork: `edit` in that fork, naming it | R each from B, pipelined across forks; from A by the route of 6.3 (unmeasured) |
+| "fork it three ways" | the fork tree filling in: sealing, forking, preparing, ready; the preview says "sealed for a fork" for one fork's time | seal (one clean stop of the services); one platform fork; unseal; two more forks from the first (5.1); three ready procedures side by side |
+| the agent prepares each candidate | per fork: `edit` in that fork, naming it | R each from B, pipelined across forks; from A by the relay, about 2R (unmeasured) |
 | `railway_sweep` | a table: one row per fork, command, exit, verdict, the generation it ran on | each migration's real time, side by side; each runs `once` |
 | the connection drops mid-migration | on retry: the same rows, each reattached or finished; none run twice | |
-| "keep the second" | "kept `<name>`; branches of all three are in your repository" | a verification that each loser's export is complete, then destroy with `discard` |
+| "keep the second, and carry on" | "kept `<name>`; home is now `<name>`; branches of all three are in your repository. Its data lasts as long as it runs: `save data=true` keeps it." | a verification that each loser's export is complete, then destroy with `discard` |
+| carrying on, through B | the next tool call acts in the kept fork | nothing |
+| carrying on, through A | once 6.6 has been run: the kept fork opens as a new environment with the hand-over note (a warm open). Until then: the agent continues in the kept fork through the tools from the base, and the result says so. | a warm open; or 2R per file operation |
 
 ### S3 Build: "build this feature", across services, through failures
 
@@ -743,19 +934,22 @@ Identical through both doors after the first beat: the forks are sandboxes the a
 | fix, repeat until green | per round: R or 2R plus the real build | the real build |
 | It ends | as S1 | as S1 |
 
-### S4 Ship: "merge it"
+### S4 Ship: "ship it"
 
-Identical through both doors; it happens on the user's machine.
+The same through both doors, beat for beat: the agent calls one tool, and the tool runs on the
+user's machine with the user's git (6.5).
 
 | Beat | The user sees | Waits for |
 |---|---|---|
-| verification | "verified: commit X on base Y, tree Z" | the check |
-| the user pushes the exported branch and merges, as they always do | their own git and hosting site | theirs |
-| after the merge, `railway_status` | one of: "merged tree equals the verified tree"; "squashed: a different commit, the same tree"; "not what was verified: the base moved from Y to Y′", with the offer to import the new base, merge in the sandbox and verify again | a fetch of the target branch |
-| production | changed by the platform's own deploy; `status` says when the copy is behind | the platform |
+| "ship it" | the agent calls `railway_ship`; the host asks approval as for any tool | |
+| verification | "verified: commit X on base Y, tree Z" (the last green check; run again if the code moved since) | the check, if it has to run |
+| push | "pushed X to `<branch>` on `<remote>`: this is the verified commit" | an export if one is owed; the user's `git push` |
+| pull request, if asked | its URL | the user's `gh`, or a link to open one |
+| merge, if asked, or done by the person on the site | one of: "merged tree equals the verified tree"; "squashed: a different commit, the same tree"; "not what was verified: the base moved from Y to Y′", with the offer to import the new base, merge in the sandbox and verify again | a fetch of the target branch |
+| production | changed by the platform's own deploy; `railway_status` says when the copy is behind | the platform |
 
-Through A the agent can commit in its home; pushing is still from the user's machine, from the
-exported branch, so the user does it the same way.
+Through A the call is relayed to the client on the user's machine: R more, and it needs that
+client attached; without it the tool says so (6.3).
 
 ### S5 Debug: "production does X; why"
 
@@ -784,7 +978,7 @@ A review is of a commit id.
 | Beat | Through B | Through A |
 |---|---|---|
 | the sandbox is still running | the thread continues; `railway_status`: R | the environment reconnects (9 to 14 s `[measured-S]`); its threads are there |
-| it idled out overnight (the usual case) | the first call returns the idled-out message (4.6); the user says resume | the host shows the environment disconnected `[unverified]`; `railway_status` from the user's machine gives the same message |
+| it idled out overnight (the usual case) | the first call returns the idled-out message (4.6), which says the data is gone; the user says resume | the host shows the environment disconnected `[unverified]`; `railway_status` from the user's machine gives the same message |
 | resume from the capture | "resuming `<name>` from its capture of `<time>`: code, uncommitted changes, build cache; data is a fresh fork" | the same, then `railway_open`; threads saved on the disk are there again |
 | ready | VM boot from the disk, fresh volume forks, the ready procedure, service start with no build | plus the warm open |
 | only exported refs exist | a new sandbox seeded from them and rebuilt; uncommitted changes restored | the same; earlier door-A threads are not restored |
@@ -810,20 +1004,22 @@ twelve forks and works in each through the tools.
 
 | Beat | The user sees | Waits for |
 |---|---|---|
-| "fork it twelve ways" | the fork tree: twelve forks, each sealing → forking → preparing → ready | one seal; twelve platform forks one at a time `[code]`; ready procedures side by side |
-| the agent writes each approach | `edit` in fork k, naming it; calls to different forks run in parallel | R per call from B, pipelined; from A by the route of 6.3 (unmeasured) |
+| "fork it twelve ways" | the fork tree: one fork under the seal, then eleven from it, each preparing → ready; the preview says "sealed for a fork" for one fork's time | one seal; twelve platform forks, one at a time `[code]`, of which the base is down for one (5.1); ready procedures side by side |
+| the agent writes each approach | `edit` in fork k, naming it; calls to different forks are pipelined | about R for all twelve from B; about 2R from A (unmeasured) |
 | each is verified | `railway_sweep`: twelve rows, each with its generation | builds and checks, side by side |
-| compare | diffs between forks' branches, already in the user's repository | none |
-| keep one | "kept `<name>`"; eleven destroyed with `discard` after export is verified; no captures taken | eleven verifications |
+| compare | diffs between the forks' branches, already in the user's repository | none |
+| "keep the fourth, and carry on" | "kept `<name>`; home is now `<name>`"; eleven destroyed with `discard` after export is verified; no captures taken | eleven verifications |
+| carrying on | as S2's last two beats | |
 | untouched forks | idle out by themselves | |
 
 **What can be lost.**
 
 | Event | Lost |
 |---|---|
-| Destroy through rlocal with export verified and no file changed since the final snapshot | Nothing. Destroyed with `discard`. |
-| Destroy through rlocal when a file changed after the final snapshot (a native write), or export could not be verified | Nothing from the disk: no `discard`, so Backboard captures first. The files are listed. |
-| No client attached; idle reap, or destroy from the dashboard, CLI, API or SDK | Nothing from the disk when the capture succeeds (7 days). In the user's repository: up to the last finished export. |
+| Destroy through rlocal with export verified and no file changed since the final snapshot | No code. Destroyed with `discard`. |
+| Destroy through rlocal when a file changed after the final snapshot (a native write), or export could not be verified | No code from the disk: no `discard`, so Backboard captures first. The files are listed. |
+| No client attached; idle reap, or destroy from the dashboard, CLI, API or SDK | No code from the disk when the capture succeeds (7 days). In the user's repository: up to the last finished export. |
+| **Any idle-out or destroy: the data** | **The sandbox's volumes are discarded with it.** A capture is of the disk only. A kept winner's migrated data, or the state S5 reproduced, is gone at the first idle-out; resume gives a fresh fork of the environment as it is now. To keep data: `railway_save data=true` (offered in the result of every `keep`), which checkpoints the volumes too; or `hold`. |
 | The teardown prepare did not finish | The capture is still taken, flagged with the skipped steps; uncommitted files are on it as files. |
 | No capture: the machine was not running; the capture failed or passed its limit; the checkpoint lock was not free in 60 s; it was evicted or expired; `discard` without verification | Changes after the last finished export. |
 | Environment deleted | The capture too `[code]`. What was exported remains. |
@@ -861,21 +1057,22 @@ Not added: any session, batch or file API. Removed: the uncommitted `sandboxExec
 
 ### 9.2 rlocal client (`src/`, user's machine)
 
-Added: the SDK-based connection and held stream; the attached-client loop (export, heartbeat with
-work in hand, `hold`, the relay); seed and import by bundle with submodules and LFS; refs without a
+Added: the SDK-based connection and held stream; the attached-client loop (export under the
+target's lock, the relay, starting `rlocal-alive`, `ship`); seed and import by bundle with submodules and LFS; refs without a
 remote; verified destroy with `discard`; resume; names through Backboard; `open` (door A: prepare,
 launch, forward, pair).
 
-Deleted at build step 8, never before step 6: the sandbox follower (`src/watch.ts`); whole-tree
+Deleted at build step 12 and not before: the sandbox follower (`src/watch.ts`); whole-tree
 upload, sync manifests, `treeDifference` (`src/sandbox.ts`); `shipChanges`; every spawn of
-`railway sandbox exec`; use of the deprecated `sandboxExec`. At step 10: the checkout's records.
+`railway sandbox exec`; use of the deprecated `sandboxExec`; the checkout's records.
 
 ### 9.3 In-sandbox runtime: the core (`src/`, in the VM and on the local machine)
 
 Added to the apply server: watcher, generation, barrier, lock with `failed`, work-in-progress
 commits, bundles, once-claims, manifest, `edit`; the connector with upstream requests; seal and
-unseal; the ready procedure; `rlocal wait`; `/etc/sandbox/pre-teardown`; the `/root/.profile`
-guard at create. `rlocal up` builds from the workspace instead of receiving a tree. The local
+unseal; the ready procedure; `rlocal wait`; `rlocal alive` and the work-in-hand table; the router's
+wait for requests from inside the VM; workload containers with restart policy `no`, restarted by
+the daemon; the hand-over note; `/etc/sandbox/pre-teardown`; the `/root/.profile` guard at create. `rlocal up` builds from the workspace instead of receiving a tree. The local
 follower is replaced by the daemon's watcher. The changes document is computed from the sandbox's
 git.
 
@@ -883,9 +1080,10 @@ git.
 
 Runs in either home. Added: the six workspace tools, each taking a sandbox by name or id, a fork,
 or the local target; when the server runs in a sandbox, "home" resolves to the local daemon and
-everything else to the relay. `railway_open`. `railway_run` gains `where`, `edit`, `check`,
+everything else to the relay. `railway_open`; `railway_ship`. `railway_run` gains `where`, `edit`, `check`,
 `once`, `rerun`. `railway_fork` reports each fork's branch and state. `railway_sweep` takes a
-command per fork. `railway_down` reports what is exported; `keep=`; `discard=`. `railway_status`
+command per fork. `railway_down` reports what is exported; `keep=` moves home to the kept fork and offers
+`save data=true`; `discard=`. `railway_status`
 carries the local-change note, a hold's end, captures near the cap, verified-versus-merged; `run`
 and `check` carry the local-change note. Instructions and skill say one thing per home: "your
 workspace is `<where>`; reach any other sandbox through the tools". Deleted: `editInFlight`
@@ -904,14 +1102,17 @@ The panel stays read-only.
 | Failure | What happens |
 |---|---|
 | Client crashes mid-export | The target is unchanged: the SHA-256 or the fetch rejects an incomplete bundle, and `--atomic` updates all refs or none `[ran]`. The next export starts from the target's tips. |
-| The host sits open, idle | No heartbeat. The sandbox idles out; Backboard prepares, captures, destroys. The next call says so and offers resume. |
+| The host sits open, idle | No work in hand: `rlocal alive` exits after 10 minutes. The sandbox idles out; Backboard prepares, captures, destroys. The next call says so and offers resume. |
+| The user's laptop sleeps while a door-A agent is mid-turn | The turn, the host's server and `rlocal alive` are in the VM and carry on. The sandbox stays. Export and relayed tools wait. On waking, the door reconnects and export catches up. |
 | The teardown prepare hangs or fails; the daemon is hung | Cut at 30 s. The capture is taken anyway and flagged. |
 | Backboard restarts | It holds no session. Token mint and heartbeat are retried. |
 | The connection drops, or tcp-proxy restarts | A new connector to the same daemon; unanswered requests are resent by id; stored replies are returned. Through door A the host's own tunnel reconnects by its own means `[unverified]`; the workspace is unaffected. |
-| The door-A process on the user's machine exits | The door is closed: no export, no relay, no heartbeat. The agent in the sandbox keeps its home; fork tools answer "no client attached". The sandbox idles out on the platform's timer and is captured. |
+| The door-A process on the user's machine exits | No export and no relay until it is back (6.3). The agent in the sandbox keeps its home and the sandbox lives while it has work in hand; with none for 10 minutes it idles out and is captured. |
+| Two clients on one machine attach to one sandbox | One holds the target's export lock and exports and answers the relay; the other does neither. |
 | The daemon crashes or is replaced by new code | The next caller starts it; generation, lock and claims are on disk; an interrupted build runs again; an `edit` either renamed its files or did not. |
 | Two callers edit one file; a native write races an `edit` | The later `edit` carries a stale hash and is refused with the current one. |
 | Two callers, one runs | The barrier waits for the generation current at its flush; the reply names it. |
+| A branch in the sandbox is named `wip`, `old`, `foo.1` or `wip/main` | Exported like any branch; snapshots and old tips are outside the branch namespace `[ran]`. |
 | A fork is requested mid-write, mid-commit, mid-build | The seal waits, then stops the containers; if it cannot, no fork is made. A native write or commit during the capture is reported by the fork. |
 | A ready step cannot be completed | `failed`: listed, serving nothing, running nothing, destroyable only. The source is unaffected. |
 | The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. |
@@ -930,22 +1131,25 @@ at once; the results must be the same.
 |---|---|---|---|
 | W1 | After creation nothing outside overwrites the working tree. | daemon | Import a bundle whose branch conflicts with uncommitted work: tree and index byte-identical before and after. |
 | W2 | No core result reflects code older than the generation current when asked; every result states its generation. | daemon | (a) run immediately after a change, builds slowed, 1,000 times: reply's generation ≥ the change's (also tests the sentinel's ordering). (b) Ten changes in a row: the last build is of the tenth; fewer than ten complete. (c) A run that writes a file reports a new generation. (d) Two callers. (e) A failed build returns the failure. (f) A flush raises no generation and is in no snapshot. |
-| W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. |
+| W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. Two clients on one target: one exporter. |
 | W4 | A destroy without `discard` captures the disk first, whatever the prepare does. | Backboard | Unit: idle path; explicit destroy; `discard`; prepare ok, failing, hanging, absent (a capture in all four, outcome recorded); capture failure; lock held; expiry; cap and eviction; added time ≤ 210 s. Live: kill the client, let a short idle timer fire, boot the capture, find the uncommitted file. |
 | W5 | An untracked secret-named file is in no snapshot and no exported object, and is named. | daemon, client | An untracked `.env` in the checkout at seed and one created in the sandbox: no exported ref reaches either blob; both are named in the result. |
 | W6 | A copied disk serves nothing and runs nothing until it is on its own branch behind a verified guard; an impossible step ends in `failed`. | daemon | Client withheld: no container, all requests refused. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
 | W7 | A fork's data matches the code applied at the seal. | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file; the database starts without recovery. |
 | W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. |
 | W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. |
-| W12 | No workload container starts before the guard is verified. | daemon | Live: boot a fork, a save and a teardown capture with the client withheld 60 s; record whether any workload container runs; connect; the guard precedes the first container start in the event log. |
+| W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. |
 | W13 | No sandbox fact is owned by a checkout; the user's git configuration is untouched. | client | Create from one directory; attach, edit, export, destroy from an empty one by name. The target's `.git/config` byte-identical across an export. |
 | W14 | The public feed serves no source or logs. | runtime | The test of `75706c2`, re-run after the changes document is computed in the sandbox. |
-| W15 | Every workspace tool call is one round trip, by whichever route 6.3 selects. | MCP, client | Count frames per tool call in the story harness. |
+| W15 | Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox. | MCP, client | Count frames per tool call in the story harness. |
 | W16 | A story run is green only with a local-touch count of zero. | harness | Recorded per run, per door; first measured by the probe. |
-| W17 | An idle host keeps no sandbox alive. | client | Unit: no work, no heartbeat for a simulated hour; a hold ends on time. Live: no tool call for longer than a short idle timeout: reaped, captured, and the next call returns the idled-out message. |
-| W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. The old upload is not deleted until this passes. |
+| W17 | Work in hand keeps a sandbox alive without the user's machine; nothing else does. | daemon | Live, short idle timeout: (a) a detached `rlocal-alive` session alone holds the reaper off for three idle timeouts; (b) door A, client killed, agent mid-turn (and, separately, a ten-minute own-shell command) for longer than the idle timeout: not reaped; (c) then no work: `rlocal alive` exits after the linger, the sandbox is reaped and captured, and the next call returns the idled-out message; (d) an open host with an idle thread: reaped; (e) a `sleep` left in the agent's shell stops counting after 2 hours (unit, simulated time). |
+| W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. |
 | W19 | **The core cannot tell the doors apart.** | harness | Each of the nine stories is run through both doors against the same fixture. Compared: the sequence of generations and builds per logical edit, the check results, the fork states, the branch and tree exported to the user's repository. They must match; what may differ is listed per story (timings, thread location). |
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused. |
+| W22 | A request from inside the VM never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. A request from outside the VM is not held. The stale-read count of every story run is recorded and zero. |
+| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. With no client attached, from A: "needs your machine". |
+| W24 | After keep-one, "carry on" works from either home. | harness | B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep, keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
 
 W10 and W11 of v2 (no git credential in a sandbox; no production variable on a captured disk) are
@@ -967,47 +1171,61 @@ agent has one home; the core does not depend on which".
 
 ## 13. Build order
 
-Every step leaves the system working and has its own tests. Per the re-review, nothing after step 1
-starts until its open count is zero.
+Every step leaves the system working and has its own tests. The new path is built beside the old
+one and chosen per sandbox at create by the harnesses until step 12; **nothing is deleted until
+every story that depended on it passes on the new path through both doors.** Per the re-review,
+nothing after step 1 starts until its open count is zero.
 
-1. **Measure. No product code.** The remaining legs of the held-stream measurement (7.4), and
-   both routes from inside a sandbox to a fork (6.3); Files API bundle times; seed time for a small and a large repository; seal, unseal
-   and capture times; whether an exec gets `RAILWAY_SANDBOX_ID`; whether the watcher orders events
-   across two directories. For door A, run what the spike left unrun (section 15, items 9 to 14).
-2. **The probe (7.3).** A thin prototype of the six tools in `test/`; real threads on S1 in both
-   hosts; the local-touch count recorded here. No product path changes.
+1. **Measure. No product code.** The remaining legs of the held-stream measurement (7.4) and a
+   request sent up the stream; a detached durable session against the reaper (4.6); Files API
+   bundle times; seed time for a small and a large repository; seal, unseal and capture times; n
+   forks under one seal against one fork and n−1 from it (5.1); whether an exec gets
+   `RAILWAY_SANDBOX_ID`; whether the watcher orders events across two directories; whether the
+   router can hold a request. For door A, what the spike left unrun (section 15, items 10 to 15).
+2. **The probe (7.3).** A thin prototype of the six tools and of the router's wait, in `test/`;
+   real threads: S1 from the user's machine, S8 then S1 in one thread, S1 with the agent inside;
+   the local-touch and stale-read counts recorded here. No product path changes.
 3. **The connection.** The SDK-based client and the connector; today's exec-based operations move
-   onto the held stream; every existing harness passes. Not started until the remaining legs of
-   7.4 pass.
+   onto the held stream; every existing harness passes. Not started until the legs of 7.4 pass.
 4. **Backboard.** Disk-only checkpoint; `Sandbox.name`; capture on teardown with the pre-teardown
-   file, `discard`, expiry, cap, sweep; the controller's `CLAUDE.md`; remove `sandboxExecBatch`.
+   file, `discard`, expiry, cap, sweep; the controller's `CLAUDE.md`; `sandboxExecBatch` reverted.
    W4's unit tests.
 5. **The daemon on the local target, and sealed captures on today's model.** Watcher, generation,
    barrier, lock, `edit`; the six tools for `target=local`; the local follower replaced by the
-   daemon's watcher; seal, unseal, the ready procedure with `failed`. S8 runs on the new model,
-   with native edits and with the tools. W2, W6, W7, W8, W12.
-6. **Submodules and LFS in the seed** (W18), proven on fixtures before anything is deleted. If LFS
-   cannot be made to work in the image, the old upload stays for LFS projects and that is reported
-   as open.
-7. **Lifetime with work in hand** (W17): no heartbeat without work; `hold`; the idled-out message.
-8. **The switch.** Seed and import by bundle; snapshot and export; refs without a remote; the six
-   tools for sandboxes; `closing`; verified destroy with `discard`; capture requested at create;
-   the fork's own branch; the local-change note. The follower, upload and "edit locally" wording
-   are deleted in the same series. W1, W3, W5, W13, W15, W16. The nine story harnesses pass through
-   door B with a local-touch count of zero.
-9. **Door A.** The `.profile` guard at create; `railway_open` (launch, forward, pair, the attached
-   client); the MCP server and skill in the sandbox; the relay and the tools from inside (W21);
-   hand-over (W20).
-10. **Identity and the remaining jobs.** Names through Backboard, the checkout's records deleted;
-    `once` with the unknown-outcome state (W9); sweep with per-fork edits and keep-one; the three
-    resume cases; verified-versus-merged.
+   daemon's watcher (its replacement, S8, passes in this step); seal, unseal, the ready procedure
+   with `failed`; restart policy `no` with daemon restarts. W2, W6, W7, W8, W12.
+6. **Lifetime from inside** (W17): `rlocal alive`, the work-in-hand table, `hold`, the idled-out
+   message. On today's model first, so no later step ships "alive while the host is open" or
+   "dead when the laptop sleeps".
+7. **The workspace path for sandboxes, beside the old one.** Seed and import by bundle; snapshot
+   and export under the target's lock; refs in the two namespaces; the six tools for sandboxes;
+   `closing`; verified destroy with `discard`; capture requested at create; the fork's own branch;
+   the local-change note; names through Backboard. S1, S3, S5 and S6 pass on it through door B.
+   W1, W3, W5, W13, W15, W16.
+8. **Submodules and LFS in the seed** (W18), now that the seed exists. Rule, leaving one model: if
+   LFS cannot be made to work in the sandbox image, a project with LFS is refused at create with
+   the reason, and that is reported to the owner as a regression awaiting a decision; the old
+   upload is not kept for it.
+9. **The remaining jobs on the workspace path.** `once` with the unknown-outcome state (W9); fork
+   with one sealed fork and n−1 from it; sweep with per-fork edits; keep-one with home moving;
+   `save data=true`; the three resume cases; `railway_ship` (W23). S2, S4, S7 and S9 pass through
+   door B.
+10. **Door A.** The `.profile` guard at create; `railway_open` with its progress, pairing and
+    hand-over note; the MCP server and skill in the sandbox; the relay and the tools from inside
+    (W21); the router's wait (W22); hand-over between doors (W20); the kept fork as home (W24).
 11. **Both doors, every story.** The storyboard harnesses run each of the nine stories through
-    door A and through door B against the same fixtures, and compare them (W19). A story is green
-    only when both runs are.
-12. **Films and proof (directive 7d).** Each story filmed twice, once per door, as a real thread
-    on the real app reaching the same outcome; story numbers measured three times per door and put
-    on the scoreboard with floors; both published pages redone; ledger rows opened for an
-    independent verifier. A story is not done until both films exist and both runs are green.
+    door A and through door B against the same fixtures on the workspace path, and compare them
+    (W19). A story is green only when both runs are, with local-touch and stale-read counts of
+    zero.
+12. **The deletion, after step 11 is green.** The workspace path becomes the only path: the
+    sandbox follower, whole-tree upload, sync manifests, `treeDifference`, `shipChanges`, the
+    checkout's records, the per-call `railway sandbox exec` spawns and the "edit locally" wording
+    are deleted in one series, and the skill and instructions say the one thing of rule 9. Every
+    harness is run again after it.
+13. **Films and proof (directive 7d).** Each story filmed twice, once per door, as a real thread on
+    the real app reaching the same outcome; story numbers measured three times per door and put on
+    the scoreboard with floors; both published pages redone; ledger rows opened for an independent
+    verifier. A story is not done until both films exist and both runs are green.
 
 Each step updates `docs/ARCHITECTURE.md` in the same commit.
 
@@ -1016,40 +1234,45 @@ Each step updates `docs/ARCHITECTURE.md` in the same commit.
 Section 2 (the held stream; the follower gone; the door-A session and its attached client),
 section 3 (layers 3.4 to 3.7; the MCP server in either home), section 4 (the table of 3.3 here),
 section 5 (flows), section 6 (the stories of section 8 here, per door), section 7 (the code model
-becomes section 2 here), section 8 (W1 to W21), section 10 (W1, R1, F1 and the I4 gap leave the
-list as their code moves). The pinned mutation list gains `sandboxHeartbeat` at step 7.
+becomes section 2 here), section 8 (W1 to W24), section 10 (W1, R1, F1 and the I4 gap leave the
+list as their code moves). The pinned mutation list gains `sandboxHeartbeat` at step 6.
 
 ## 15. Open: each needs a measurement or a run
 
 For the tools and the core:
 
 1. The remaining legs of the held-stream measurement: two clients on one sandbox; a drop and
-   reattach; 330 s with no traffic (7.4). The round trip itself is measured.
+   reattach; 330 s with no traffic; a request sent up the stream (7.4). The round trip itself is
+   measured.
 2. Whether the SDK's public surface holds the stream against raildev (7.1).
-3. The local-touch count of real threads using the tools (the probe).
-4. Whether the watcher orders events across two directories (4.2); whether an exec has
-   `RAILWAY_SANDBOX_ID` (5.2); whether a durable exec defers the reaper (4.5).
-5. Whether Docker on the image starts restored containers at boot (W12 measures it).
-6. Git LFS end to end and whether the image has git-lfs; nested submodules (3.1).
-7. Seal, unseal, capture, ready, seed and export times.
-8. How editors and hosting sites show remote-tracking-style refs with no remote; whether the panel
-   can run an exec with its shell token.
+3. The local-touch and stale-read counts of real threads (the probe).
+4. **Whether a detached durable exec session holds the reaper off past the idle timeout** (4.6).
+   Read in the code; not run. The design's lifetime rests on it.
+5. Whether the router can hold a request on the daemon's answer (4.2).
+6. Whether a fork of a fork that has not started its services works, and both fork timings (5.1).
+7. Whether the watcher orders events across two directories (4.2); whether an exec has
+   `RAILWAY_SANDBOX_ID` (5.2).
+8. Whether Docker on the image leaves a `restart: no` container stopped after a boot from a
+   checkpoint (W12 runs it).
+9. Git LFS end to end and whether the image has git-lfs; nested submodules (3.1). Seal, unseal,
+   capture, ready, seed and export times. How editors and hosting sites show remote-tracking-style
+   refs with no remote; whether the panel can run an exec with its shell token.
 
-For door A, before step 9 starts:
+For door A, before step 10 starts:
 
-9. The desktop app adding the sandbox end to end: by the pairing link, and by the SSH dialog with
-   a user name containing colons.
-10. A real agent session in the sandbox: sign-in, a turn, on the default size and on a larger one.
-11. From inside a sandbox: a stream opened directly to a fork (VM to gateway to VM), its round
-    trip, and whether it works on raildev at all; a request sent up the held stream by the daemon
-    and answered by the client (the relay). The rule of 6.3 chooses one. The MCP server starting
-    in the sandbox image; the host's agent in the sandbox seeing its tools.
-12. T3's server as root with `T3CODE_SERVER_BROWSER_SANDBOX=0`; its diff and terminal views.
-13. Idle destroy under a held tunnel, run, not read; what the host shows when its environment
-    vanishes and when it comes back after a resume.
-14. The host's state on a resumed disk (threads, sign-in); and, before it is ever offered, door A
-    opened on a fork (the copied `environment-id`).
-15. What T3 does when one of its connections hits the transient SSH key failure the spike saw.
+10. A real agent session in the sandbox: sign-in, a turn, on the default size and a larger one;
+    and **which observable tells a turn in flight** from an idle provider process, for each
+    provider (4.6).
+11. The desktop app adding the sandbox end to end: by the pairing link, and by the SSH dialog with
+    a user name containing colons.
+12. The relay: a request sent up the held stream by the daemon and answered by the client; the MCP
+    server starting in the sandbox image; the host's agent in the sandbox seeing its tools.
+13. T3's server as root with `T3CODE_SERVER_BROWSER_SANDBOX=0`; its diff and terminal views.
+14. **The kept fork as home (6.6):** a fork's copied `~/.t3` state; giving it its own environment
+    identity; `railway_open` on it; what threads the host shows there.
+15. What the host shows when its environment vanishes, when the laptop wakes after a sleep, and
+    when a sandbox resumed from a capture comes back (same environment or a new one); what T3 does
+    on the transient SSH key failure the spike saw.
 
 ## Design review
 

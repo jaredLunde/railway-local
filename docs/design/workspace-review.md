@@ -1160,3 +1160,101 @@ minor (m6).
    accepted: the old upload kept for LFS (P6).
 6. **Git spot-checks:** four of four hold; one new defect found (P1).
 7. **Build order:** not yet (P6).
+
+## Responses to the re-review of v3
+
+Written 2026-12-05 by the author of `workspace.md` v4, not by the reviewer. Section numbers are
+v4's. v4 is a design; nothing in it is built. What the author ran is listed at the end; nothing was
+run on raildev.
+
+### Majors
+
+- **P1 (ref collision). Fixed: section 3.2, W3.** Exported branches stay at
+  `refs/remotes/rlocal-<id8>/<branch>` and hold commits only. Snapshots are at
+  `refs/rlocal/<id8>/wip/<branch>` and kept old tips at `refs/rlocal/<id8>/old/<n>/<branch>`,
+  a namespace no branch name can enter. Ran: the reviewer's failure reproduced on v3's layout
+  ("cannot lock ref", and under `--atomic` the other branch not created); on v4's layout the same
+  fetch with branches named `wip`, `old`, `foo.1` and `feature` exited 0 and created all; a
+  sandbox with branches `wip/main` and `rlocal/x` exported both beside the snapshots of `main` and
+  `wip/main`; the `refs/rlocal/` refs survived `gc --prune=now` and `fetch --all --prune`, and a
+  plain `git push origin` did not send them.
+- **P2 (lifetime from inside). Adopted: rule 6, section 4.6, build step 6, W17.** The daemon owns
+  "work in hand", the same through both doors. The means is the one the reviewer proposed: one
+  durable named exec session (`rlocal-alive`) whose process runs while there is work in hand and
+  exits after a 10 minute linger. Read in the code: the reaper defers on a command session that is
+  running, attached or not, and its comment names a detached exec whose client disconnected. Not
+  run: that it holds for longer than the idle timeout; that is W17 (a) and item 4 of section 15,
+  and the design says its lifetime rests on it, with the rule if it fails. Work in hand is a
+  table: builds and runs; a request or file change in the last 10 minutes; a door-A agent turn in
+  flight including a long think (the observable is marked unverified and is a named item to run);
+  a long own-shell command (a process descended from the host's server, counted for at most 2
+  hours); a connected person; an explicit hold. When none holds, the session ends and the
+  platform's timer does the rest, so an abandoned sandbox still idles out. The laptop sleeping no
+  longer takes a working agent's sandbox. The client's heartbeat covers only a request in flight
+  before it arrives.
+- **P3 (verification through door A). Adopted, both parts: section 4.2, 7.3, W22.** (b) rlocal's
+  router holds a request arriving from inside the VM until the current generation is applied, for
+  at most 60 s, then passes it with `X-Rlocal-Generation`, or answers 503 saying "still building"
+  or "failed to build" in words. Requests from outside the VM are not held. Whether the router can
+  hold on the daemon's answer is unverified, with a rule (a small rlocal proxy in front). Not
+  covered, stated: `docker exec`, a container's own address, a direct database connection. (a) A
+  stale-read count is recorded per story run and by the probe, beside the local-touch count; a
+  non-zero count is not green.
+- **P4 (ship). Adopted: section 6.5, S4, W23.** `railway_ship` runs on the attached client with the
+  user's own git, called directly from door B and relayed from door A: push the verified commit to
+  a named branch, optionally open and merge the pull request with the user's own `gh`, return the
+  verified-versus-pushed and verified-versus-merged statement. S4 has an agent beat and reads the
+  same through both doors. Ran: pushing a commit from an exported ref to a branch on a remote put
+  exactly that commit there and left the user's branch and uncommitted changes untouched.
+- **P5 (after keep-one). Designed: section 6.6, S2, S9, W24.** `keep=<fork>` makes the kept fork
+  home, in one request. Through door B that is the tools' target. Through door A: a hand-over note
+  is written for the fork; the fork gets its own host environment identity in its ready procedure;
+  `railway_open` opens it as a new environment; the base's thread stays readable in the base, and
+  the user sees a new environment starting from the note plus whatever earlier threads the copied
+  disk shows. Everything about T3 on a copied disk is marked unverified and is item 14 of section
+  15. Until it is run, the design says plainly what the user gets, and the tool's result says it
+  too: home stays the base; the agent can carry on in the kept fork through the tools; opening the
+  fork as an environment is not offered yet. The data point is also made: only the kept fork has
+  the winning data, which is why home moves and the code is not merged back.
+- **P6 (build order). Reordered: section 13.** The workspace path is built beside the old one
+  (step 7); submodules and LFS are proven after the seed exists (step 8); `once`, sweep, keep-one,
+  resume and ship come next (step 9); door A (10); every story through both doors (11); and only
+  then the deletion (12), by step number. No second model is kept: the old upload is deleted for
+  every project in step 12; if LFS could not be made to work, such projects are refused at create
+  with the reason and that refusal goes to the owner before step 12 lands.
+
+### Minors
+
+- **m1.** Adopted: the relay is the one route built, on stated grounds (no second login, works on
+  raildev, the client is needed anyway). The "measure both" rule is gone. What no attached client
+  means is one table in 6.3.
+- **m2.** Adopted: one exporter per target, by a lock file in the target's git directory; its
+  holder also answers relayed requests (3.2).
+- **m3.** Adopted: one instruction, stated by every `railway_status` (rule 9): workspace tools for
+  a sandbox the agent is not in; own file tools when it runs beside the workspace, which includes
+  the local target. The probe gains a thread that does S8 and then S1 (7.3).
+- **m4.** Adopted: the loss table has a row for data; `save data=true` is offered at every keep;
+  the idled-out message says the data is gone (section 8, 4.6).
+- **m5.** Adopted with a mark: one fork under the seal, the base unsealed, the other n−1 taken from
+  that fork before it starts anything. The platform's own description allows a fork of a fork
+  (read); it is unrun, measured in step 1, with the rule if it fails. While sealed the preview
+  answers "sealed for a fork" (5.1).
+- **m6.** Adopted: `railway_open` reports each stage of the first open; a hand-over note is shown
+  to the arriving agent; a save and the automatic template carry the host's server so later opens
+  are warm; `railway_status` lists environments rlocal added and marks dead ones with the one
+  action to remove each, since the host has no command for it (6.1).
+- **m7.** Adopted, by a different means than the example: workload containers get Docker's restart
+  policy `no` and the daemon restarts a crashed service, so Docker starts none by itself at boot;
+  the ready procedure removes what it finds before the guard is verified. This is wholly rlocal's
+  and testable locally; a boot-time unit would depend on the image's init, which is not known.
+  That Docker leaves such a container stopped after a boot from a checkpoint is marked unverified
+  and W12 runs exactly that case (5.2).
+- **m8.** Corrected: "passed on the round trip; four legs open" (7.4); the profile line is a
+  proposal (6.1).
+
+### What the author ran for v4 (scratch repository, git 2.54.0, macOS)
+
+The P1 collision on the old layout and its absence on the new one, with branches named `wip`,
+`old`, `foo.1`, `feature`, `wip/main`, `rlocal/x`; survival of `refs/rlocal/` through gc and
+prune; that a plain push does not send them; the ship push from an exported ref. Not run: anything
+about Docker, the router, the reaper, T3 or raildev; each is marked in the design.
