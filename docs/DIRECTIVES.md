@@ -44,6 +44,12 @@ quoted or closely paraphrased from the owner.
    that crosses a boundary updates that document in the same commit; work that would put
    something in the wrong layer is not done that way. (2026-12-05)
 
+7a. **The experience is part of the system.** Where the agent edits, which copy of the code is
+   the truth, what a fork means for code, what the user sees and waits for: these are
+   architecture. Design them deliberately per job, write them down (`docs/design/`, then
+   `docs/ARCHITECTURE.md`), and build them. Do not treat them as someone else's question.
+   (2026-12-05)
+
 ## How to work
 
 8. **Commit as you go.** Local checkpoint commits at every milestone, on a branch, without
