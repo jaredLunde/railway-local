@@ -73,11 +73,16 @@ quoted or closely paraphrased from the owner.
    the mistake and is withdrawn. Research and sources: the owner's challenge of 2026-12-05 and
    `docs/design/workspace.md`. (2026-12-05)
 
-7c. **Quite possibly both patterns must be supported:** a remote environment (the host's agent
-   runs in the sandbox, as with T3 Code's remote environments) and agent outside the sandbox
-   (working through tools). Design the workspace so it is the same underneath both and neither
-   pattern owns it; decide what to build for each from evidence, not preference. (2026-12-05,
-   owner's words: "quite possibly we need to support both patterns")
+7c. **Both patterns are supported, seamlessly:** a remote environment (the host's agent runs in
+   the sandbox, as with T3 Code's remote environments) and agent outside the sandbox (working
+   through tools). The workspace is the same underneath both and neither owns it; a user can
+   use either, and move between them, on the same sandbox, without the workspace caring.
+   (2026-12-05: first "quite possibly we need to support both patterns", then "we must support
+   both patterns seamlessly")
+7d. **Video evidence of both patterns driving the same user stories.** Each of the nine
+   storyboards is filmed twice, once per pattern, as a real thread on the real app, doing the
+   same story to the same outcome. A story is not done until both films exist and both runs
+   are green. (2026-12-05)
 
 ## How to work
 
