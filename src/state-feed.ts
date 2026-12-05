@@ -1618,6 +1618,8 @@ export function wakes(name: string): boolean {
   return name === EVENTS_FILE || name === PRIVATE_FILE || name === "changes.json" || name.endsWith(".log");
 }
 
+/** The least time between two documents from the refresher. */
+const RENDER_GAP_MS = 250;
 /** How often the refresher asks the kernel whether the network guard is in place. */
 const GUARD_EVERY_MS = 5000;
 
@@ -1838,10 +1840,12 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   // The machine's own facts: mounts when a container starts or goes, the guard every few seconds; both at once to begin with.
   let guardReadAt = 0;
   let firstLook = true;
+  let rows: Container[] | undefined;
+  let askedDocker = 0;
   for (;;) {
-    // At most ten documents a second, however fast things happen.
+    // At most four documents a second, however fast things happen (a container event still gets its document within 250 ms).
     const since = Date.now() - last;
-    if (since < 100) await new Promise(resolve => setTimeout(resolve, 100 - since));
+    if (since < RENDER_GAP_MS) await new Promise(resolve => setTimeout(resolve, RENDER_GAP_MS - since));
     else if (!dirty) await Promise.race([events.wait(INTERVAL_MS), new Promise<void>(resolve => (wake = resolve))]);
     wake = undefined;
     dirty = false;
@@ -1870,7 +1874,12 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
       if (guardDue) guardReadAt = Date.now();
       firstLook = false;
     }
-    const rows = containers(slug);
+    // Docker is asked only when it said something happened, or the fallback interval has passed: a build that prints
+    // a hundred lines a second moves the document's build step, not the containers.
+    if (happened.length || !rows || Date.now() - askedDocker >= INTERVAL_MS) {
+      rows = containers(slug);
+      askedDocker = Date.now();
+    }
     const now = effectivePhase(saved, rows);
     // Nothing of the project runs and no `up` is at work.
     const idle = ofProject(rows).length === 0 && now !== "building" && now !== "starting";
