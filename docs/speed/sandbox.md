@@ -354,6 +354,31 @@ What is ours in the 4.1 s open: `Sandbox.connect`'s read (about 0.5 s, could be 
 without reading) and the relay being a Node process (its start; the Backboard owner's shell relay answered in the
 same 316 ms). Not cut yet.
 
+### Requests coming UP the stream: `Connection.serve(handler)` (for the daemon's `/up` and the tools from inside)
+
+Built in `src/connection.ts`, unit tested (`test/connection.test.ts`, "a request the daemon sends up the
+stream…"); not run against a daemon, because the daemon's end does not exist yet. The line format this side speaks,
+for the daemon's owner to build `POST /up` to (and to correct here if it must differ):
+
+| Direction | Line (one JSON object, newline-terminated, on the relay's stdout or stdin) |
+|---|---|
+| daemon -> client (relay stdout) | `{ "up": "<id>", "route": "<what is asked>", "body": { … } }` |
+| client -> daemon (relay stdin) | `{ "up": "<id>", "status": <http-like number>, "reply": … }` |
+
+- A line with `up` is a request from the sandbox; a line with `id` (and no `up`) is a reply to a request this side
+  sent. The two never share a field, so the relay can tell them apart on both pipes: on its stdin, a line with `up`
+  is an ANSWER to hand back to whoever is waiting in the daemon, anything else is a request for the daemon.
+- The id is the daemon's choice. The client keeps its answers by id (the last 1,024). If the stream drops before
+  the answer arrives, the daemon sends the same line again on the next relay and gets the kept answer; the handler
+  does not run twice.
+- With no handler set (no attached client that serves): `status: 501`, `reply.error` "no client on your machine is
+  serving requests from this sandbox", at once, and not kept. A handler that throws: `status: 500` with its message.
+- `route` and `body` are the tools owner's to define; the connection passes them through. The handler is
+  `(route, body) => Promise<reply | { status, reply }>`, set with `connectionTo(target).serve(handler)`.
+- What the relay needs that it does not have (the daemon owner's `src/apply-client.ts`): to write the daemon's
+  upward requests to its stdout, and to route stdin lines carrying `up` back to the daemon instead of treating
+  them as requests. With no relay attached the daemon knows no client is there (design 6.3's "no client attached").
+
 ### Limits found
 
 - Read in the SDK: a fresh durable exec is always named `sdk-<uuid>`; the public surface has no way to choose the
@@ -442,4 +467,75 @@ a client killed after each step, the target sound and the next export complete, 
 on one target), W5 for a file created in the sandbox, F13 (discard only after a verified, quiet export; a native
 write after the final snapshot, an unreachable sandbox and a failed export are all "not verified"), and the loop.
 
-LIVE-REST-PENDING
+### Identity and lifetime (design 3.3, 4.6)
+
+- The platform's id is the identity and `Sandbox.name` the name: given at create (`sandboxName`: the project's slug
+  and four hex characters; a fork is `<base name>-<label>`), and it is also the workspace's branch (`workBranch`).
+  `captureOnTeardown` is sent with every create and fork.
+- The checkout's record (`sandbox.raildev.json`) is still written, as a pointer with the old path's fields. It is
+  not removed (that is the last build step). What no longer depends on it: `attachByName(environment, name)` finds
+  the sandbox by one platform query and reads where its workspace is from the sandbox's own `seed.json`; export
+  takes its state from the target's refs; resume takes it from the platform and the refs.
+- Lifetime: the daemon is the command of a durable session started by the client (`startDurable`); measured twice
+  (runs 1 and 2): RUNNING after 202 s with a 1 minute idle timeout and nothing attached; DESTROYED 116 s after the
+  daemon left, both times; after the reap the checkpoint `teardown.<id>` existed (run 2). This is design W17 (a)
+  and the platform's half of (c) and (f). The linger and "work in hand" are decided in the daemon and are not built
+  there; the idle timeout is in `seed.json` for it. The client's own heartbeat for "a request sent that has not
+  arrived" is not built.
+
+### Forks and keep-one (design 5.1, 5.2, 6.6): built; the live run is in progress as this is written
+
+`sandboxFork` on this path: `/seal` on the base (in place of the old hold), ONE fork of the base, `/unseal` as soon
+as that create is answered, the other forks asked for together from the first fork once it is RUNNING and before
+anything starts in it, then in each fork one exec (the old path's checks, the inherited seed mark, the snapshot
+handed again), the daemon started as a durable session, `/ready { kind: "fork", branch: <the fork's name> }`, and
+`rlocal up` only after the daemon says open. Each fork is named `<base name>-<label>` and is on a branch of that
+name. `sandbox destroy --keep <fork>` destroys the others through `destroyBox` (export verified, then `discard`)
+and records the kept fork as home. FORK-RESULTS
+
+### Resume by name (design 5.3): built, not run live
+
+`sandbox up` with no sandbox recorded and a name to resume (`SandboxFlags.resume`; until `src/cli.ts` passes a flag,
+`RLOCAL_RESUME=<name or id>`): `chooseResume` (unit tested) picks, in order: (1) a live sandbox of that name: this
+checkout's record becomes a pointer to it and the bring-up finds its seed held; (2) gone, with a teardown capture
+or a save of a sandbox of that name (`listCaptures`: `sourceSandboxName`, `sourceSandboxId`, `teardownPrepare`): a
+new sandbox of the same name from that disk, on fresh forks of the environment's volumes unless it was saved with
+data, brought up as a copy with `/ready { kind: "restore", freshData }`; two destroyed sandboxes that shared the
+name are listed with their ids and nothing is guessed; (3) only refs in this repository: a new sandbox seeded from
+the exported branch's commit, the snapshot put back as uncommitted changes with
+`git restore --source=<wip> --worktree -- .` (unit tested: modified, deleted and new files). The output says which
+case applied and, in cases 2 and 3, that the data is a fresh fork. None of the three has been run on raildev.
+
+### Not built, or not as the design has it (this area)
+
+- A project that is a subdirectory of its repository is refused on this path. Submodules are named and not
+  carried; LFS is not looked at (design build step 8).
+- "Not a git repository" is refused with the two commands that make one; the design's repository under the rlocal
+  home is not built, nor a second machine's own export target.
+- Import after create (a thin bundle into `refs/remotes/host/*`) is not built.
+- The attached client's loop is not started by anything; `rlocal forget` does not exist (`forgetRefs` does).
+- The teardown prepare file (`/etc/sandbox/pre-teardown`) and the `/root/.profile` guard are not installed at create.
+- The checkout's sync and handed-snapshot records are still written (rlocal's own tree is still synced by them).
+- A raildev project rlocal created itself is not deleted while a running sandbox's work could not be exported;
+  there is no flag yet to say "delete it anyway".
+
+### For other owners
+
+- **Daemon:** (1) a `/bundle` route (list, rewritten, thin bundle and SHA-256 in one reply) would take an export
+  from about 4 s to about 1 s plus the transfer; `exportScript` in `src/export.ts` is the shell it would replace.
+  (2) A way to wait for "a ref or snapshot changed" (a commit raises no generation, so a commit made in the
+  sandbox is exported only with the next generation or at destroy). (3) `/ready` starts the services with the
+  arguments stored on the copied disk, which carry the SOURCE's public addresses; the fork's bring-up then runs
+  `rlocal up` with its own, so web and api start twice. `/ready { start: false }`, or taking the arguments, would
+  remove the first start. (4) The snapshot's secret rule (`SECRET_NAME` in `src/workspace.ts`) and the seed's
+  (`secretFile` in `src/sync.ts`, with the private-key test for `.pem`/`.key`) are two lists; they should be one.
+  (5) `seed.json` (`/work/.rlocal/seed.json`) holds the export target, the seeded commits and the idle timeout, for
+  the manifest and the linger.
+- **CLI (`src/cli.ts`):** `sandbox up --resume <name>` -> `SandboxFlags.resume`; `sandbox export [--fork x]` ->
+  `sandboxExport`; `forget <sandbox>` -> `forgetRefs`.
+- **MCP:** `channelTo(targetOf(box, slug))`; `attachExporter(farOf(box, slug), repo, waitForNext)` is the loop the
+  server should hold per sandbox (for `waitForNext`, `/wait { needs: generation + 1, timeoutSec: 25 }` on the
+  channel is the long poll that exists today); `pickBox(saved)` with no name now returns the kept fork after
+  keep-one (`saved.home`).
+- **SDK:** a fresh durable exec cannot be given a name (`sdk-<uuid>` always); `Sandbox.connect` always reads the
+  sandbox first (about 0.5 s of the 3.7 to 4.1 s stream open).

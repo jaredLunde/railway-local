@@ -112,3 +112,39 @@ test("W: a sandbox that cannot be reached fails the requests in flight with what
 test("the stream's command is the relay, never the daemon: it starts from the project's directory and replaces its shell", () => {
   assert.equal(relayCommand("/work/launchpad"), "cd /work/launchpad && exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client.ts --relay");
 });
+
+test("W: a request the daemon sends up the stream is answered on the same stream; asked again under its id after a drop, it gets the kept reply and the handler does not run twice", async () => {
+  const relay = daemon();
+  const connection = new Connection(relay.open);
+  await connection.request("/read", { text: "open the stream" });
+  const down = (): string[] => relay.streams.at(-1)!.lines.filter(line => line.includes('"up"'));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+  // Nobody serving: answered at once with 501, and that answer is not kept.
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "u0", route: "/tool", body: {} })}\n`);
+  await settle();
+  assert.equal(JSON.parse(down()[0]!).status, 501);
+
+  let ran = 0;
+  connection.serve(async (route, body) => {
+    ran += 1;
+    if (route === "/boom") throw new Error("the fork is gone");
+    return { route, got: body, n: ran };
+  });
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "u0", route: "/tool", body: { tool: "railway_read" } })}\n${JSON.stringify({ up: "u1", route: "/boom", body: {} })}\n`);
+  await settle();
+  const answers = down().map(line => JSON.parse(line) as { up: string; status: number; reply: { n?: number; error?: string; got?: unknown } });
+  assert.deepEqual(answers.find(answer => answer.up === "u0" && answer.status === 200)?.reply, { route: "/tool", got: { tool: "railway_read" }, n: 1 }, "served now that a handler is set");
+  assert.deepEqual([answers.find(answer => answer.up === "u1")?.status, answers.find(answer => answer.up === "u1")?.reply.error], [500, "the fork is gone"]);
+
+  // The stream drops; on the next one the daemon asks again under the same id.
+  relay.streams[0]!.end();
+  await connection.request("/read", { text: "a new stream" });
+  relay.streams[1]!.deliver(`${JSON.stringify({ up: "u0", route: "/tool", body: { tool: "railway_read" } })}\n`);
+  await settle();
+  assert.deepEqual(JSON.parse(down()[0]!).reply, { route: "/tool", got: { tool: "railway_read" }, n: 1 }, "the kept reply, on the new stream");
+  assert.equal(ran, 2, "the handler ran once for u0 and once for u1");
+  // Requests going down still work beside them.
+  assert.equal((await connection.request<{ echo: string }>("/read", { text: "beside" })).reply.echo, "beside");
+  connection.close();
+});

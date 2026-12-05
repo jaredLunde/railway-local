@@ -454,7 +454,7 @@ export const sandboxName = (slug: string): string => `${slug.replace(/[^A-Za-z0-
  * is through), asking through the relay with a new request id each time. A daemon that says `failed` ends it at once
  * (exit 48): a copy that could not be made ready runs nothing.
  */
-const untilOpen = (slug: string): string =>
+export const untilOpen = (slug: string): string =>
   [
     `i=0; while :; do`,
     `  s=$(printf '{"id":"open-%s-%s","route":"/state","body":{}}\n' "$$" "$i" | node --experimental-strip-types --disable-warning=ExperimentalWarning ${TOOL_DIR}/src/apply-client.ts --relay ${remoteProjectDir(slug)} 2>/dev/null)`,

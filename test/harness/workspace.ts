@@ -378,6 +378,12 @@ try {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.error(crashed);
 }
+const mine = staged ? [recordOf(staged.copy.project)].flatMap(saved => (saved ? [saved.id, ...(saved.forks ?? []).map(fork => fork.id)] : [])) : [];
 await cleanup(run, staged, undefined).catch(error => void console.error(error));
+// The harness's own destroys are sent without `discard`, so the platform captures each disk first: those captures are this run's to remove.
+if (staged && !run.keep) {
+  await sleep(15_000);
+  for (const id of mine) await deleteTemplate(staged.facts.environmentId, `teardown.${id}`).catch(() => {});
+}
 releaseSlot();
 run.finish({ workspace: "sandbox", size: SIZE, idleTimeoutMinutes: IDLE_MINUTES }, crashed);

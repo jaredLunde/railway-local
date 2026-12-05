@@ -171,10 +171,15 @@ export class Connection {
       const line = this.buffer.slice(0, end).trim();
       this.buffer = this.buffer.slice(end + 1);
       if (!line.startsWith("{")) continue;
-      let parsed: { id?: unknown; status?: unknown; reply?: unknown };
+      let parsed: { id?: unknown; status?: unknown; reply?: unknown; up?: unknown; route?: unknown; body?: unknown };
       try {
         parsed = JSON.parse(line) as typeof parsed;
       } catch {
+        continue;
+      }
+      // A request coming UP the stream: the daemon asks, this side answers (`serve`).
+      if (typeof parsed.up === "string") {
+        void this.answerUp(parsed.up, String(parsed.route ?? ""), parsed.body);
         continue;
       }
       const entry = typeof parsed.id === "string" ? this.pending.get(parsed.id) : undefined;
@@ -186,6 +191,52 @@ export class Connection {
       const ms = Math.round(performance.now() - entry.began);
       mark("stream:reply", { route: entry.route, ms, status: Number(parsed.status) });
       entry.resolve({ id: parsed.id as string, status: Number(parsed.status), reply: parsed.reply, ms });
+    }
+  }
+
+  // ---- requests that come up the stream ----
+  //
+  // The daemon can ask too: a line `{ "up": "<id>", "route": "…", "body": … }` on the relay's output is a request
+  // from inside the sandbox (a tool run by an agent whose home is that sandbox, aimed at a fork or at Backboard). It
+  // is answered with ONE line down the same stream, `{ "up": "<id>", "status": <n>, "reply": … }`. The id is the
+  // daemon's. A reply is kept under its id (the last 1,024): when the stream drops before the answer arrives, the
+  // daemon asks again under the same id on the next relay and gets the kept reply; the handler does not run twice.
+  // With no handler set the answer is 501, so a daemon never waits on a client that cannot serve it.
+
+  private handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined;
+  private readonly upReplies = new Map<string, Promise<string>>();
+
+  /** Serves the requests the daemon sends up this connection. One handler; setting it again replaces it. */
+  serve(handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined): void {
+    this.handler = handler;
+  }
+
+  private async answerUp(id: string, route: string, body: unknown): Promise<void> {
+    let line = this.upReplies.get(id);
+    if (!line) {
+      const handler = this.handler;
+      line = (async () => {
+        if (!handler) return `${JSON.stringify({ up: id, status: 501, reply: { error: "no client on your machine is serving requests from this sandbox" } })}\n`;
+        try {
+          const answer = await handler(route, body);
+          const shaped = answer && typeof answer === "object" && typeof (answer as { status?: unknown }).status === "number" && "reply" in (answer as object) ? (answer as { status: number; reply: unknown }) : { status: 200, reply: answer };
+          return `${JSON.stringify({ up: id, status: shaped.status, reply: shaped.reply ?? null })}\n`;
+        } catch (error) {
+          return `${JSON.stringify({ up: id, status: 500, reply: { error: error instanceof Error ? error.message : String(error) } })}\n`;
+        }
+      })();
+      // Only an answer a handler gave is kept: "nobody is serving" must not outlive the moment it was true.
+      if (handler) {
+        this.upReplies.set(id, line);
+        if (this.upReplies.size > 1024) this.upReplies.delete(this.upReplies.keys().next().value!);
+      }
+    }
+    const text = await line;
+    mark("stream:up", { route });
+    try {
+      await this.stream?.write(text);
+    } catch {
+      // The stream is ending: the daemon asks again on the next one, and the kept reply answers it.
     }
   }
 
