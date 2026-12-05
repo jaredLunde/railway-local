@@ -1,5 +1,23 @@
 # UberSandbox: scope tracker
 
+## What changed on 2026-12-05: read this first
+
+**The root error.** The first build of this project had the agent edit a local checkout that a follower synced into the sandbox (the Okteto pattern). That was wrong at the root, and `docs/design/code-model.md`, which repeated it, is withdrawn.
+
+**The corrected model: the sandbox is the workspace.** The code lives in the sandbox; the agent reads, edits and runs it there. A fork of a sandbox is a fork of the workspace, code and data together. Work leaves a sandbox through git.
+
+**Both patterns are supported, on the same workspace:** a remote environment (the host's agent runs in the sandbox) and agent outside the sandbox (its loop and keys run outside and it works in the sandbox through tools). Neither owns the workspace; a user can move between them on the same sandbox. Every storyboard is to be run and filmed once per pattern.
+
+**The documents that now govern:**
+
+- `docs/DIRECTIVES.md`: the owner's standing directives (binding).
+- `docs/design/workspace.md`: the workspace design, with its review in `docs/design/workspace-review.md`.
+- `docs/ARCHITECTURE.md`: the architecture, in one place.
+- `docs/LEDGER.md`: everything asked and the evidence for it (built from `docs/ledger.json` by `npm run ledger`). Whether something is done is read there, not here.
+- `docs/decisions.md`: dated decisions.
+
+**Everything below this section is history from the first model unless it is marked otherwise.** The runs, numbers, storyboards and films it records were measured on the local-checkout model and are being redone (directive 7d). Nothing below was rewritten when this section was added on 2026-12-05, except that three later sections whose names repeated an earlier one were given a suffix (`N4b`, `H-use`, and "Review 2 fixes (Go), requests"); their content is unchanged.
+
 Single source of truth for what is in scope, what state each piece is in, and what has been proven. Update the status and evidence columns whenever something changes; never mark a row "proven" without a run that showed it.
 
 Last updated: 2026-12-05.
@@ -571,7 +589,7 @@ Sandbox size on raildev: dev plans cap factory VMs at 1 vCPU / 1 GB (`factoryVMS
 
 The Go e2e ran at the same time as `sandbox-volumes` run 1 and the start of hardening. Outputs: `test/reports/ladder-0-sandbox.log`, `ladder-2-sandbox-volumes.log` (run 2), `ladder-2-factoryvm-volumes.log`, `final-platform-sandbox-volumes-run1.log`, `final-platform-sandbox-volumes-hardening.log`, `final-platform-rbs-environment-fork.log`, `go-e2e-final-12-05.json` (= `factoryvm-volumes-last-run.json`), ledgers in `final-platform-ledgers/` (all `cleaned`). Everything created was destroyed.
 
-### Review 2 fixes (Go): requests from the Backboard review-2 agent (12-05 08:50 UTC)
+### Review 2 fixes (Go), requests: requests from the Backboard review-2 agent (12-05 08:50 UTC)
 
 For the Go agent. Review finding F2 (`docs/platform-review-2.md`), confirmed against the code and live. Backboard now protects itself (see "Review 2 fixes (Backboard)"), so none of this blocks; items 1 and 2 let Backboard stop matching error text, item 3 closes the hole at its source.
 
@@ -740,7 +758,7 @@ Things a T3 harness must know (measured tonight):
 - A fork does not carry the source's size; `rlocal sandbox fork` asks again for what the base has (G3 will make that unnecessary).
 
 
-### H: how to use (for the MCP integration agent; appended by the H agent 12-04, updated as items land)
+### H-use: how to use (for the MCP integration agent; appended by the H agent 12-04, updated as items land)
 
 Everything below is plain `rlocal` (local Docker or inside a sandbox). Nothing in `mcp/**` or `src/sandbox.ts` was touched. `src/sandbox.ts` `planInSandbox` calls `planLocal` with its own inputs: to get deployed images and mounted-data credentials there, pass `deployed` and `credentials` from `toProject(facts)` in its `PlanInputs`, or simply run `rlocal up --from-environment <snapshot>` inside the sandbox.
 
@@ -1254,7 +1272,7 @@ One film per board and a reel, in `docs/video/` (`README.md` there: which run ea
 - **Check changes.** `test/story/t3.ts`: "tried a fix in each of three forks" also counts the forks a `railway_sweep` result names (ERROR rows do not count); "deleted two forks, by name" also accepts one `railway_down keep=<label>` when the tool says it kept that fork and deleted exactly the two other recorded forks and the label is the fork that holds the rename. `test/loops/debug.ts`: the two fork-row checks compare production's rows on the fork (counts and checksums over ids up to the recorded count) and allow rows the agent added; production's own check is unchanged. `test/parallel/t3.ts`: thread cap raised from 10 to 14 for the panel run (11 used). `test/loops/template.ts`: `--model2`.
 - **Reports and screenshots.** A green run became the board's report (S3, S8, S6/S7 API level); older reports are kept under run-numbered names. For runs that were not green the earlier report and `docs/shots` pictures were put back from `docs/shots/_prev/`; the filmed run's report is in `docs/video/runs/`. Green-runs pass: S1, S5 and S9's green runs are the boards' reports and `docs/shots` pictures. S2 and S7: the earlier report is back in place (`story-t3.json` 01:40, `loop-template.json` 05:55) and the runs of this pass are under run-numbered names; S7's pictures were put back from `docs/shots/_prev/before-final-pass/`; S2's `docs/shots/story-t3-*.png` are the 11:32 run's, because its second run copied the first run's pictures over the 01:40 ones in `_prev` (older copies are in `docs/proof/shots/`). After 13:25: S2's and S7's green runs (12:57, 12:38) are now their reports and `docs/shots` pictures too; the earlier ones are `story-t3-run-0140.json` and `loop-template-run2.json`.
 
-### N4: templates and review, S7 and S6 (templates agent, 12-05 06:00 UTC)
+### N4b: templates and review, S7 and S6 (templates agent, 12-05 06:00 UTC)
 
 **What a template is here.** The platform's named checkpoint (`sandboxCheckpointCreate`: the disk, and a fork of every mounted volume) plus one file rlocal writes on that disk before the save, `/work/.rlocal-template.json`: the project's slug, the slice that was running, which service each volume belongs to, and the manifest of what was last synced. Whoever starts from the template (the same checkout or a teammate's) reads that file from the new sandbox, so the slice comes up without being named and the working tree is synced by difference, not sent whole. The checkout that saved it also keeps `.railway/local/templates.raildev.json` (name, environment, slice), so `rlocal sandbox up --from-template <name>` needs no project flags there.
 
