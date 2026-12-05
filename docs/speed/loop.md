@@ -49,7 +49,70 @@ the process exit.
 
 ### raildev sandbox
 
-RAILDEV_RESULTS
+Measured 2026-12-05 21:40–22:25 UTC with one scratch harness (not in the repository: the edits of
+`test/bench/speed.ts`, plus a web edit, a crash, a build failure and `rlocal check` timed inside), each run a fresh
+sandbox (web + api, db forked), exclusive lock held. Before = a worktree of `1c6528d` run against today's platform;
+after = `3dc2cd3`. The machine carried four other agents' work throughout (host load 7–18), and Docker inside the VM
+was erratic (one `docker compose up` of a pre-deploy took 1.6 s to 6.6 s): read the pairs, not the absolutes. The
+morning's recorded baseline (`test/reports/bench-speed.json`, quieter machine) is given for scale.
+
+Save → follower status says applied (seconds; each number one edit):
+
+| Edit | Before, today | After, today | Recorded this morning (before) |
+|---|---|---|---|
+| api source, first after the cold start | 36.5 | 25.3 | 23.1 |
+| api source, later ones | 24.9, 21.2 | 17.1, 14.6, 24.0 | 16.5, 16.5 |
+| web source | 18.0, 27.3 | 13.5, 11.8 | not measured |
+| new migration `.sql` | 22.6, 21.9 | 17.8, 14.9 | 17.5, 17.0, 21.6 |
+| Railway-file variable | 14.0, 15.1 | 10.6, 11.6 | 12.3, 11.8, 12.5 |
+| dependency added (one run each) | 25.7 | 18.7 | 58.7 first, then 21.5, 20.3 |
+| crash on start → follower says FAILED | 62.8 ("keeps crashing (restarted 3 times)") | 45.0 ("crashed on start"), feed 43.8 | 40–55 as STARTING (reported) |
+| build failure → follower says FAILED | 11.7 (the failing build 5.6) | 17.0 (the failing build 12.5) | not measured |
+| `rlocal check --json`, inside the sandbox, 17 checks | 12.7, 9.7 | 10.6, 6.3 (earlier after-runs: 7.1, 7.8, 7.3, 7.0) | 16.5 (the MCP owner's) |
+
+What the after-waterfall of a later api edit is made of (run 3, edit 3, 14.6 s; ms on the sandbox's clock after the
+2.4 s it takes the follower's exec to connect and put the file in place):
+
+```
+ host    115  quiet period; scan; tar
+ host   2420  exec connects, file extracted in the sandbox        (platform + Backboard: not this agent's)
+      0       up:start (the apply server; no node start, no plugin check)
+    270–420   evaluate + plan
+    130–150   one docker ps, events file
+    300–380   one docker image inspect of the deployed images
+   ~5800      build: BuildKit's own steps sum to ~2.6 s (frontend by digest 0.1 s; builder/runtime tag resolve 0.3–0.8 s;
+              copy 0.4 s; export 0.7–1.2 s); the rest is railpack prepare, the buildx CLI and session, and the tag
+    260–280   render, diff, docker ps, feed
+   2000–7500  pre-deploy: one `docker compose up` (1.6–6.6 s) and the migration command; exit seen by event
+   3700–6400  replace both api replicas (compose 3.5–5.8 s) and both pass their healthcheck (asked directly)
+      0–5     state saved, applied line; the follower records it
+   then       feed 140–270, prune 320–390, changes document 6–30
+```
+
+Where the time went compared with before, same edit: rlocal start 180–210 ms and plugin check gone; guard+feed
+500–580 → 30–40; image checks 650 → 300–380; data wave 710 → 0 (skipped); the 2.3 s after "live" (prune, feed,
+exit) no longer delays "applied"; the services wave no longer holds 1.5 s on the unchanged router. What did not
+move: the exec (2.4 s), the build, and Compose's own time for the pre-deploy and the replace, which in this VM is
+several seconds and varies by a factor of three between identical edits.
+
+Honest reading: on raildev the edit loop is about a quarter to a third shorter (later api edits 21–25 s → 15–17 s
+with one 24 s outlier; web 18–27 → 12–13.5; migration 22 → 15–18; variable 14–15 → 11), not the half measured on
+local Docker, because most of what is left there is Docker inside the VM and the exec. The crash is known 5.5 s
+after the pre-deploy ends (the replace itself, then the first non-zero exit) instead of after three restarts; in all
+three after-runs the build of that one edit took 30–40 s where other api builds took 6–12 s, which is not
+understood and is most of the 45 s. The build-failure row is slower after than before in the one pair measured;
+the difference is the failing `npm install` itself (12.5 s against 5.6 s: the registry's 404 with retries), not
+rlocal: the follower said FAILED 0.3 s after the build ended in both.
+
+Two bugs of this agent's own were found by these runs and fixed before the numbers above (`762cba8`, `3dc2cd3`):
+the feed refresher woke on its own writes, and then on every build-log write, running `docker ps` ten times a
+second; in the VM that alone doubled build times. The first two after-runs are discarded for that reason.
+
+`rlocal check` floor in the sandbox: ~1.5 s to start and plan; the reference probes 1–4 s (one container per
+consumer plus one per database login); the isolation probe 3.5–4 s, which is one `docker run` plus connections that
+get no answer and wait out their 3 s (`nc -w 3`). That wait is the check being real: a shorter one is a decision
+(7), not an optimisation.
+
 
 ## 2. Floors: what is left, and whose it is
 
@@ -228,7 +291,7 @@ directories are a service's). After: the edit was live 6.7 s after the save (one
 Checks added: `test/harness/no-iac.ts` scenario "Following: with no Railway file, an edit saved after up goes live
 by itself"; `test/loop.test.ts` "a project with no Railway file still has a root, a lock and a scope".
 
-## 7. Decisions for the user (each trades fidelity or safety for speed; none is taken)
+## 7. Decisions for the user (each trades fidelity or safety for speed; only 5 and 6 are in the code)
 
 1. **Skip the pre-deploy command when "its inputs" did not change.** Today it runs on every deployment of its
    service (new image, new variables, new start command), as Railway does. Running it only when the image, the
@@ -250,6 +313,9 @@ by itself"; `test/loop.test.ts` "a project with no Railway file still has a root
    for every such container, changed or not. Zero was tried and was wrong: a crash loop was called ready between
    two restarts (`test/run.ts --suite scenarios`, "a service keeps crashing"). A service with a healthcheck never
    waits. Lower it only by accepting that.
+7. **A shorter wait in the isolation probe** (`nc -w 3` → 1 s): about 2 s off every `rlocal check` in a sandbox. A
+   connection to a private address that gets no answer in 1 s on this network would not get one in 3; but the probe
+   is the proof that production is unreachable, and its patience is part of the proof.
 
 ## 8. Storyboard beats on these code paths with no check
 
@@ -269,7 +335,15 @@ Asked after S8's "edit → live" turned out never to have been exercised. Each o
 
 ## 9. Not verified
 
-- RAILDEV_UNVERIFIED
+- On raildev: every number in section 1's raildev table is one to four edits in one sandbox on a loaded machine; no
+  run was repeated on a quiet one. The 30–40 s build of the crash edit is unexplained. Copy-start in a fork, the
+  token route on a public domain, `machine.guard`/`mounts` in a sandbox and `check --groups` were not run there.
+- The public documents on raildev: the after-runs read the canvas domain's `state.json` and found no `lastLines`
+  on a crashed service (so the redaction is live there); `/_rlocal/full/*` was not requested there.
+- `test/harness/no-iac.ts` ran once after the follower fix (70 of 71; the one failure was the config check since
+  rewritten in `05b4aed`); it has not been run again since that rewrite.
+- `test/run.ts --suite sync,scenarios` ran once in full (114 of 120) before the fixes it led to; the four failing
+  scenarios were rerun and pass; the whole suite was not rerun.
 - The panel in the dashboard was not opened against the redacted documents.
 - The no-Railway-file path of S8 was not measured separately.
 - `machine.guard` and the `fork` kind of `machine.mounts` were unit-tested and read on local Docker (where the
