@@ -27,10 +27,11 @@ quoted or closely paraphrased from the owner.
    commits recorded); break it down by pole and owning layer; state the floor; cut the largest
    pole that is ours, in the layer that owns it; re-measure; commit; update the scoreboard and
    residual list. Nothing counts as done without a row on the scoreboard. (2026-12-05)
-5b. **Optimise around the real loops.** The unit is the loop as a person actually runs it, many
-   turns, not a one-edit demo. The model is part of the loop: scripted replays locate poles,
-   but real threads in T3 on the real app are the truth, and the mix of edits, checks and forks
-   per job comes from real transcripts. (2026-12-05)
+5b. **Optimise around the real loops. Loops = user stories.** The loops are the nine
+   storyboards themselves, each run end to end as the user experiences it: from the user's ask
+   to the outcome the story promises, by a real thread in T3 on the real app. That is the thing
+   measured and the thing made fast. Do not invent synthetic loops or mixes. Scripted replays
+   of a story's steps are only an instrument for locating poles inside it. (2026-12-05)
 
 ## Architecture
 
