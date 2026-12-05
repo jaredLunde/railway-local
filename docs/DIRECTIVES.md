@@ -23,6 +23,15 @@ quoted or closely paraphrased from the owner.
 6. **Fix product bugs; do not log them and move on.** The storyboards must actually happen for
    real, and the films must tell the story. (2026-12-04)
 
+5a. **Systematic.** One cycle per job, repeated: measure the job's own number (three runs,
+   commits recorded); break it down by pole and owning layer; state the floor; cut the largest
+   pole that is ours, in the layer that owns it; re-measure; commit; update the scoreboard and
+   residual list. Nothing counts as done without a row on the scoreboard. (2026-12-05)
+5b. **Optimise around the real loops.** The unit is the loop as a person actually runs it, many
+   turns, not a one-edit demo. The model is part of the loop: scripted replays locate poles,
+   but real threads in T3 on the real app are the truth, and the mix of edits, checks and forks
+   per job comes from real transcripts. (2026-12-05)
+
 ## Architecture
 
 7. **The architecture is clear, sacred and authoritative, in one place:** `docs/ARCHITECTURE.md`.
