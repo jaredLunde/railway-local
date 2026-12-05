@@ -1,0 +1,280 @@
+<section id="background">
+<h2><span class="n">4</span>Background</h2>
+<p class="lead">A Railway sandbox already provides the machine, the copy and the channels. The design adds what makes it a workspace.</p>
+<h3>What a Railway sandbox provides</h3>
+<p>From the product's own page and controller notes <i class="k">code</i>:</p>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Capability</th><th>What the source says</th><th>Used here for</th></tr></thead>
+<tbody>
+<tr><td>The machine</td><td>“An isolated, ephemeral Linux VM scoped to a Railway environment.” Ubuntu base with git, Node and coding-agent CLIs preinstalled.</td><td>The workspace's home.</td></tr>
+<tr><td>Exec</td><td>Durable sessions: stream output, detach, reattach. “Commands outlive the client.”</td><td>The held stream; <code>once</code> commands.</td></tr>
+<tr><td>Files API</td><td>Read, write, list, stat, mkdir, rename, remove; streams for large files.</td><td>Bundles and LFS files only.</td></tr>
+<tr><td>Checkpoints</td><td>Named disk snapshots stored in the environment; boot from them by name. Deleted with the environment.</td><td>Save, resume, capture on teardown.</td></tr>
+<tr><td>Forks</td><td>“Clone a running sandbox's filesystem into a new sandbox.” The filesystem, not live processes or memory; each mounted volume is re-forked, one after another.</td><td>S2 and S9.</td></tr>
+<tr><td>Volumes</td><td>Copy-on-write forks of the environment's volumes, mounted at create. Filesystem-consistent where the platform can freeze the source, crash-consistent otherwise.</td><td>Real data without touching production.</td></tr>
+<tr><td>Networking</td><td><code>ISOLATED</code> or <code>PRIVATE</code>; public HTTPS domains need <code>PRIVATE</code>. SSH and port forwarding from the CLI.</td><td>Previews; door A.</td></tr>
+<tr><td>Idle timeout</td><td>On by default. “Sandboxes idle out to destroy, not sleep.” Reset by <code>sandboxHeartbeat</code>; deferred while the guest reports a running or recent session.</td><td>Lifetime with work in hand; capture.</td></tr>
+</tbody></table></div>
+<p>The product's own loop is “create, configure, checkpoint, create or fork, verify, destroy”, and its quick start ends by running a coding agent inside the sandbox <i class="k">code</i>.</p>
+<h3>Two patterns for pairing an agent with a sandbox</h3>
+<p>The patterns differ in where the agent's loop runs. The code is in the sandbox in both <i class="k">public doc</i>. {{ref:fig-patterns}} shows the one difference. Directive: both are supported, on the same sandbox.</p>
+<figure id="fig-patterns"><div class="pair">{{fig:patIn}}{{fig:patOut}}</div><figcaption><b>Figure {{n:fig-patterns}}. The two patterns.</b> Left: the loop runs beside the code and the user's machine shows the interface. Right: the loop runs on the user's machine and every read, edit and command is a tool call across the network. The code is in the sandbox either way.</figcaption></figure>
+<div class="scroll"><table class="w6">
+<thead><tr><th></th><th>Agent in the sandbox (door A)</th><th>Sandbox as a tool (door B)</th></tr></thead>
+<tbody>
+<tr><td>One file operation by the agent</td><td>0.004 to 2 ms <i class="k m">measured</i></td><td>One round trip: 316 ms on this raildev <i class="k m">measured</i></td></tr>
+<tr><td>What pays for distance</td><td>The interface: 315 ms per message on a held forwarded connection <i class="k m">measured</i></td><td>Every tool call</td></tr>
+<tr><td>Opening it</td><td>T3 server cold 43 s, warm 9 to 14 s; an SSH connection 2.5 s <i class="k m">measured</i></td><td>Stream open to first reply 1.3 s <i class="k m">measured</i></td></tr>
+<tr><td>Where the thread lives</td><td>In the sandbox; it goes when the sandbox goes <i class="k m">measured</i></td><td>On the user's machine; it outlives the sandbox</td></tr>
+<tr><td>Reaching forks</td><td>The six tools</td><td>The six tools</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="architecture">
+<h2><span class="n">5</span>Architecture</h2>
+<p class="lead">Four places, one core. The user's machine holds the conversation and the user's copy of the work. Railway carries requests and owns the machine's life. The sandbox holds the workspace and everything that is true of it. Production is read and forked.</p>
+<p>{{ref:fig-arch}} is the map. The accent arrows are the two doors. Everything dashed is designed and not built; the daemon is dashed because it extends a process that exists today, the apply server <i class="k">code</i>.</p>
+<figure id="fig-arch">{{fig:arch}}<figcaption><b>Figure {{n:fig-arch}}. Components and what crosses between them.</b> Nothing on the user's machine owns a fact about the sandbox. Backboard is on the path for lifecycle requests only: the held stream and the Files API run through the gateway, and the stream stayed up through a 26 s Backboard reload <i class="k m">measured</i>.</figcaption></figure>
+
+<h3>Components</h3>
+<div class="scroll"><table class="w10">
+<thead><tr><th>Component</th><th>Runs</th><th>Responsibility</th><th>Owns</th><th>Must never</th><th>Interfaces</th></tr></thead>
+<tbody>
+<tr><td>Agent host</td><td>User's machine; its server also in the sandbox for door A</td><td>The thread, approvals, inline views; the agent's loop.</td><td>The conversation.</td><td>Not ours. Nothing here blocks or intercepts its tools.</td><td>MCP over stdio; its own SSH remote environment.</td></tr>
+<tr><td>MCP server</td><td>Either home</td><td>The agent's interface: turns tool calls into requests and says back what is true. Every status result begins with where the workspace is and how to edit it.</td><td>Tool shapes and wording; the skill; job logs.</td><td>Plan or build; hold a transport of its own; return a secret; call a start “ready” before it is.</td><td>The <code>railway_*</code> tools, <code>railway_open</code> and <code>railway_ship</code> among them, and six workspace tools. At home in a sandbox, “home” is the local daemon and everything else is relayed.</td></tr>
+<tr><td>rlocal client, as the attached client</td><td>User's machine</td><td>Talks to Backboard and to sandboxes. One loop: connect, export on notification, relay, ship; holds door A's forward. One exporter per target: the first client to take a lock file in the target's git directory.</td><td>In memory only: the connection, last generation and hashes seen, the local-change baseline.</td><td>Own a sandbox fact; write the user's git configuration; check an exported branch out in the user's tree; send a mutation to anything but raildev.</td><td>GraphQL to Backboard; the SDK's sandbox client (exec with open stdin, files, heartbeat).</td></tr>
+<tr><td>Export target</td><td>User's machine</td><td>The user's copy of the work.</td><td>What has been exported: its refs are the record.</td><td>Be written by anything but a verified, atomic fetch.</td><td><code>refs/remotes/rlocal-&lt;id8&gt;/…</code>; no remote configured.</td></tr>
+<tr><td>Backboard</td><td>Railway</td><td>API and the record of who owns what: authorise, create, fork, checkpoint, destroy; the idle timer; capture before a teardown.</td><td><code>Sandbox</code> rows (id, environment, lineage, name); checkpoint rows; the lifecycle workflow.</td><td>Hold a session; store VM state or command text on a row; know anything about rlocal.</td><td>GraphQL: <code>sandboxCreate</code>, <code>sandboxDestroy</code>, <code>sandboxHeartbeat</code>, <code>sandboxCheckpointCreate</code>, queries <code>sandbox</code>, <code>sandboxes</code>.</td></tr>
+<tr><td>Gateway (tcp-proxy)</td><td>Railway</td><td>Carries exec streams, file transfers and SSH to the VM.</td><td>Nothing of ours.</td><td>Fixed for this work.</td><td><code>/ws/exec</code>, <code>/ws/files</code>, SSH.</td></tr>
+<tr><td>Platform</td><td>Railway</td><td>Runs machines and volumes.</td><td>A sandbox's existence, state, placement; volume forks; disk checkpoints.</td><td>Fixed for this work.</td><td>gRPC, consumed only by Backboard.</td></tr>
+<tr><td>Daemon</td><td>Sandbox VM; the user's machine for S8</td><td>The core: watcher, generation, build, barrier, lock, <code>edit</code>, snapshot, bundles, seal, ready; and what counts as work in hand.</td><td>Generation, applied, lock state, once-claims; the manifest.</td><td>Keep anything only in memory: it is replaced when rlocal's code changes.</td><td>HTTP on a Unix socket. Callers: anything in the same machine, and the connector.</td></tr>
+<tr><td>Connector</td><td>Sandbox VM</td><td>Turns each JSON line on its stdin into a request on the daemon's socket and each response into a line.</td><td>Nothing.</td><td>Hold state; keep the sandbox alive (it is an ephemeral exec and exits when its stdin closes).</td><td>stdin and stdout of one exec.</td></tr>
+<tr><td>Workspace</td><td>Sandbox disk</td><td>The code, with history, on a branch named for the sandbox.</td><td>Branch, commit, uncommitted changes.</td><td>Be overwritten from outside after creation.</td><td>Files; git.</td></tr>
+<tr><td>Services, router, feed</td><td>Sandbox VM</td><td>The app's containers; HTTPS routing; the state documents.</td><td>What runs now.</td><td>Start before the guard is verified; serve source or logs publicly; answer a request from inside the VM with the previous build without saying so.</td><td>Public domains; <code>/_rlocal/state.json</code>; full documents with the stack's token.</td></tr>
+<tr><td>Guard</td><td>Guest kernel</td><td>Refuses new connections from the VM and its containers to the environment's private network.</td><td>Its rule set.</td><td>Be absent when a workload container starts.</td><td>nftables.</td></tr>
+<tr><td>Production environment</td><td>Railway</td><td>The real services, variables and volumes.</td><td>Itself.</td><td>Be written by anything here.</td><td>Read with queries; volumes forked copy-on-write.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="core">
+<h2><span class="n">6</span>The workspace core</h2>
+<p class="lead">The core is everything that is true of a workspace whoever edits it. It lives with the workspace and is run by one daemon.</p>
+
+<h3>6.1 State and ownership</h3>
+<p>Each fact has one owner. {{ref:fig-owners}} places every fact where it lives. The centre column is the point: what the workspace is, is on the sandbox's own disk, so a fork or a capture carries it and no checkout has to remember it.</p>
+<figure id="fig-owners">{{fig:owners}}<figcaption><b>Figure {{n:fig-owners}}. Who owns which fact.</b> Railway owns existence, identity and name. The sandbox's disk owns the code and the core's state. The user's machine owns only the user's copy of the work and which environment a directory means.</figcaption></figure>
+<div class="scroll"><table class="w8">
+<thead><tr><th>Fact</th><th>Owner</th><th>Where</th><th>How others learn it</th></tr></thead>
+<tbody>
+<tr><td>A sandbox exists; its state, domains</td><td>Platform</td><td>Orchestrator</td><td>Through Backboard <i class="k">code</i></td></tr>
+<tr><td>Id, environment, lineage, name</td><td>Backboard</td><td><code>Sandbox</code> row. <code>name</code> exists as a column and is not yet exposed <i class="k">code</i></td><td>One query. A name is unique among an environment's live sandboxes.</td></tr>
+<tr><td>Project, slice, export-target kind, seeded-from commit, HEAD at last seal</td><td>The sandbox</td><td><code>/work/.rlocal/manifest.json</code>, written by the daemon only</td><td>Ask the daemon</td></tr>
+<tr><td>Branch, commit, uncommitted changes</td><td>The workspace's git</td><td>In the sandbox</td><td>Every tool result's first line</td></tr>
+<tr><td>Generation, applied, lock state, once-claims</td><td>The daemon</td><td><code>/work/.rlocal/state.json</code>, <code>/work/.rlocal/once/</code></td><td>Every reply carries generation and applied</td></tr>
+<tr><td>What has been exported</td><td>The export target's refs</td><td>The user's repository, or a bare repository under the rlocal home</td><td><code>git branch -r</code></td></tr>
+<tr><td>Which environment a directory means</td><td>rlocal, per directory</td><td><code>.railway/local/link.json</code></td><td><code>rlocal link</code></td></tr>
+</tbody></table></div>
+
+<h3>6.2 The lock</h3>
+<p>One lock per workspace orders requests to the daemon against fork, save and destroy. It is persisted. {{ref:fig-lock}} shows its states.</p>
+<figure id="fig-lock"><pre class="mermaid">
+stateDiagram-v2
+    [*] --> preparing: a copied disk boots
+    preparing --> open: ready procedure completes
+    preparing --> failed: a ready step cannot be completed
+    open --> sealing: fork or save
+    sealing --> sealed: drained, containers stopped and removed
+    sealing --> open: a container will not stop
+    sealed --> open: unseal
+    open --> closing: destroy
+    closing --> [*]
+    failed --> [*]: destroy only
+</pre><figcaption><b>Figure {{n:fig-lock}}. The workspace lock.</b> Requests are served in <code>open</code>. In <code>sealed</code> and <code>closing</code> reads are served and writes wait or are refused with the reason. <code>preparing</code> and <code>failed</code> serve nothing.</figcaption></figure>
+<p>The lock orders requests. It cannot stop a process in the VM writing a file directly, and the design does not try. The watcher keeps counting; if the generation moved while sealed or closing, the result lists the files that changed.</p>
+
+<h3>6.3 A change, from write to verified</h3>
+<p>The daemon owns <code>generation</code>, a counter that only increases and is persisted on every change. The watcher raises it for every change, whoever made it: a native write, an <code>edit</code>, a terminal, a <code>git checkout</code>. A burst is one generation. Builds follow the latest generation; <code>applied</code> is the newest generation whose build finished and whose containers run. {{ref:fig-gen}} is the lifecycle; {{ref:fig-change}} in section 3 is the same thing on a clock.</p>
+<figure id="fig-gen"><pre class="mermaid">
+stateDiagram-v2
+    [*] --> written: a file changes
+    written --> counted: the watcher raises the generation
+    counted --> building: the builder takes the latest generation
+    building --> superseded: a newer generation arrives and cancelling is safe
+    building --> applied: build done, containers running
+    building --> buildFailed: the build fails
+    applied --> verified: a run or check passes the barrier
+    buildFailed --> [*]: the barrier returns the failure
+    superseded --> [*]
+    verified --> [*]
+</pre><figcaption><b>Figure {{n:fig-gen}}. A generation's states.</b> A build for an older generation is cancelled when that is safe (an image build, a container replace not yet started) and left to finish when it is not (a pre-deploy command, a container mid-start). A failed build is recorded against its generation and returned by the barrier, never replaced by an older result.</figcaption></figure>
+
+<h3>6.4 Where code comes from and where work goes</h3>
+<p>Code enters once, as a git bundle made on the user's machine. Work leaves continuously, as git bundles the attached client fetches into the user's repository. {{ref:fig-codeflow}} shows the three movements. Nothing in the sandbox needs a clone URL or a sign-in for git.</p>
+<figure id="fig-codeflow">{{fig:codeflow}}<figcaption><b>Figure {{n:fig-codeflow}}. Seed, import, export.</b> The accent arrow is the one that runs all the time: every snapshot or commit is exported. The user sees branches under <code>rlocal-&lt;id8&gt;/</code> in <code>git branch -r</code>, with no remote added. Work in progress and old tips live under <code>refs/rlocal/&lt;id8&gt;/</code>, a namespace no branch name can enter.</figcaption></figure>
+<div class="scroll"><table class="w8">
+<thead><tr><th>Movement</th><th>When</th><th>What happens</th><th>Known by</th></tr></thead>
+<tbody>
+<tr><td>Seed</td><td>Once, at create</td><td>A bundle of the history reachable from the start commit, sent through the Files API with its SHA-256. The daemon checks the hash, verifies, fetches into <code>refs/remotes/host/*</code>, checks out the work branch. Uncommitted changes go as one commit built with a temporary index, labelled <code>rlocal: uncommitted at seed</code>.</td><td>The temporary-index commit left the user's HEAD, index and status unchanged and ran no hook <i class="k">ran</i></td></tr>
+<tr><td>Import</td><td>Any time after</td><td>A thin bundle of what the sandbox lacks, into <code>refs/remotes/host/*</code>. Never touches the working tree; using it is a <code>git merge</code> in the workspace. There is no re-seed.</td><td>Verified where prerequisites existed, failed where they did not <i class="k">ran</i></td></tr>
+<tr><td>Snapshot</td><td>Every generation change, coalesced</td><td>The work-in-progress commit, parent HEAD, at <code>refs/rlocal/wip/&lt;branch&gt;</code>. HEAD, index and tree are not moved. Taken whether or not a client is attached.</td><td>Design</td></tr>
+<tr><td>Export</td><td>On each new snapshot or commit; latest wins</td><td>A thin bundle against the tips the target has, with its SHA-256; the client checks, verifies and runs an atomic fetch with explicit refspecs.</td><td>An atomic fetch with one rejected ref created none <i class="k">ran</i>; a truncated bundle passed <code>git bundle verify</code> and failed at fetch, so integrity rests on the hash and the fetch <i class="k">ran</i></td></tr>
+<tr><td>What lands in the target</td><td>With each export</td><td>Commits at <code>refs/remotes/rlocal-&lt;id8&gt;/&lt;branch&gt;</code>, never force-updated. The snapshot at <code>refs/rlocal/&lt;id8&gt;/wip/&lt;branch&gt;</code>, replaced each time. A rewritten branch's earlier tip at <code>refs/rlocal/&lt;id8&gt;/old/&lt;n&gt;/&lt;branch&gt;</code>.</td><td>Branches named <code>wip</code>, <code>old</code>, <code>foo.1</code> and <code>wip/main</code> exported beside the snapshots; the refs survived <code>gc</code> and a pruning fetch; a plain <code>git push</code> did not send them <i class="k">ran</i>. Open, review Q1: a branch deleted or renamed in the sandbox can still collide with its old ref in the target and stop the export <i class="k">ran</i>.</td></tr>
+</tbody></table></div>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Case at create</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td>History</td><td>Full history of the seeded branch. Seed time <i class="k u">unknown</i>. If a large repository is over budget, the remedy is a template that already holds the history, not a shallow seed.</td></tr>
+<tr><td>Shallow checkout</td><td>Refused with “run <code>git fetch --unshallow</code>”. A bundle from a depth-1 clone is created without error and then fails to fetch <i class="k">ran</i>.</td></tr>
+<tr><td>Submodules</td><td>Each submodule's repository is seeded the same way and placed at its recorded commit <i class="k">ran</i>. Nested submodules <i class="k u">unknown</i>.</td></tr>
+<tr><td>Git LFS</td><td>The objects the seeded commit names travel with the seed as files. End to end <i class="k u">unknown</i>. If it cannot be made to work in the image, a project with LFS is refused at create with the reason and the finding goes to the owner. The old upload is not kept for it.</td></tr>
+<tr><td>Not a git repository</td><td>The client makes one under the rlocal home from the directory's files, one root commit.</td></tr>
+<tr><td>Untracked secret-named file</td><td>Left out of seed and work-in-progress snapshots, and named. A file committed deliberately is a commit like any other; no export is refused.</td></tr>
+</tbody></table></div>
+
+<h3>6.5 Fork: a copy of disk and data, restarted</h3>
+<p>A fork is taken from a sealed source and is usable only when it reports ready on its own branch. Sealing stops and removes the workload containers, so nothing writes to any volume between the disk checkpoint and the last volume fork. The instants differ; the contents do not; databases were shut down cleanly. {{ref:fig-forkstate}} shows both machines.</p>
+<p><strong>The base is down for one fork, however many are asked for.</strong> The base is sealed, one platform fork is taken, and the base is unsealed. That first fork has booted and started nothing, so the other n−1 forks are taken from it before its ready procedure starts any service. While the base is sealed its preview answers 503 with “sealed for a fork; back in a moment”. A fork of a fork that has not started anything has not been run <i class="k u">unknown</i>; if it does not work, all n are taken under the seal.</p>
+<figure id="fig-forkstate"><pre class="mermaid">
+stateDiagram-v2
+    state "Source sandbox" as src {
+        state "open" as s_open
+        state "sealing" as s_sealing
+        state "sealed" as s_sealed
+        [*] --> s_open
+        s_open --> s_sealing: fork requested
+        s_sealing --> s_sealed: requests drained, WIP commit, containers removed, sync
+        s_sealing --> s_open: seal failed, no fork is made
+        s_sealed --> s_open: unseal after one fork is taken
+    }
+    state "Each fork" as fk {
+        state "open" as f_open
+        state "failed" as f_failed
+        [*] --> booting: platform copies the disk, then each volume
+        booting --> preparing: the daemon is given an id that differs from the manifest
+        preparing --> f_open: guard verified, own branch, services started
+        preparing --> f_failed: a ready step cannot be completed
+    }
+</pre><figcaption><b>Figure {{n:fig-forkstate}}. A fork, from seal to ready.</b> The source is sealed for one copy; further forks are copied from that first fork while it is still quiet. A fork serves nothing and runs nothing until its ready procedure has finished. A fork that fails is listed as failed and can only be destroyed; the source is unaffected.</figcaption></figure>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Ready procedure, in order</th><th>If it cannot be completed</th></tr></thead>
+<tbody>
+<tr><td>1. Remove any workload container without starting it.</td><td><code>failed</code></td></tr>
+<tr><td>2. Install the guard and verify it: a probe to the private range is rejected.</td><td><code>failed</code></td></tr>
+<tr><td>3. Remove stale git lock files. Safe here: nothing has run since boot.</td><td><code>failed</code></td></tr>
+<tr><td>4. <code>git status</code> succeeds and HEAD resolves.</td><td><code>failed</code></td></tr>
+<tr><td>5. Compare HEAD with the HEAD recorded at seal.</td><td>Reported: “HEAD moved after the seal”. Continues.</td></tr>
+<tr><td>6. Fork: create its own branch at HEAD and switch, keeping uncommitted changes <i class="k">ran</i>. Restore: keep the branch.</td><td><code>failed</code></td></tr>
+<tr><td>7. Write the manifest with this id. Restore onto fresh data: clear once-claims.</td><td><code>failed</code></td></tr>
+<tr><td>8. Receive the environment's variables from a client.</td><td>Waits in <code>preparing</code>.</td></tr>
+<tr><td>9. Start services; <code>open</code>.</td><td>A failing service is reported as today.</td></tr>
+</tbody></table></div>
+
+<h3>6.6 Lifetime: owned from inside, by work in hand</h3>
+<p>The daemon keeps its sandbox alive, from inside, by a means the platform's reaper already counts. When a client first attaches it starts one durable named exec session running <code>rlocal alive</code>: a process that asks the daemon whether there is work in hand and exits when there has been none for 10 minutes. A durable session outlives the client that started it, and the reaper defers while the guest reports a session whose process is running <i class="k">code</i>. That this holds the reaper off past the idle timeout has not been run <i class="k u">unknown</i>. {{ref:fig-life}} in section 3 shows the result.</p>
+<div class="scroll"><table class="w8">
+<thead><tr><th>Work in hand</th><th>How the daemon sees it</th><th>Counts until</th></tr></thead>
+<tbody>
+<tr><td>A build, a start, a <code>run</code> through the daemon, an export</td><td>Its own state</td><td>It ends</td></tr>
+<tr><td>A request from a tool</td><td>It arrives at the daemon</td><td>10 minutes after the last one</td></tr>
+<tr><td>A file change</td><td>The watcher</td><td>10 minutes after the last one</td></tr>
+<tr><td>An inside agent's turn in flight, a long think included</td><td>A provider process under the host's server whose output or CPU time advanced. Which signal is reliable for each provider is <i class="k u">unknown</i></td><td>10 minutes after the last sign of it</td></tr>
+<tr><td>A long command in the agent's own shell</td><td>A process descended from the host's server is running</td><td>It exits; at most 2 hours</td></tr>
+<tr><td>A person attached through door A</td><td>The host's server has a connected client</td><td>While connected; this alone lingers 10 minutes</td></tr>
+<tr><td>An explicit hold</td><td><code>hold minutes=n</code>, bounded by the plan, shown in status with its end</td><td>The hold ends</td></tr>
+</tbody></table></div>
+<p>With none of these for 10 minutes, <code>rlocal alive</code> exits and the platform's idle timer runs as it always has. An abandoned sandbox, an untouched fork, a host left open on an idle thread: all idle out.</p>
+</section>
+
+<section id="doors">
+<h2><span class="n">7</span>The two doors</h2>
+<p class="lead">A door is where the agent's home is. A door owns nothing: closing it, or never opening it, leaves the workspace complete.</p>
+<p>{{ref:fig-doors}} draws both doors onto the same core. The daemon, the workspace and the services are one set of shapes. The doors differ in the two boxes on the sandbox's left edge and in what each arrow costs.</p>
+<figure id="fig-doors">{{fig:doors}}<figcaption><b>Figure {{n:fig-doors}}. Two doors, one core.</b> Through door A the agent writes files directly and the watcher counts them. Through door B every request goes through the connector to the daemon. Both times are measured on raildev and are the same distance seen on two channels.</figcaption></figure>
+<div class="scroll"><table class="w8">
+<thead><tr><th></th><th>Home on the user's machine (door B)</th><th>Home in the base sandbox (door A)</th></tr></thead>
+<tbody>
+<tr><td>Its home workspace</td><td>The base sandbox, through the six tools</td><td>The base sandbox, with its own file tools and shell</td></tr>
+<tr><td><code>railway_status</code>, <code>check</code>, <code>logs</code>, <code>run</code> on home</td><td>One round trip to the daemon</td><td>The daemon's socket, in the same machine</td></tr>
+<tr><td>A fork, or any other sandbox</td><td>The six tools, naming it</td><td>The six tools, naming it, relayed by the attached client</td></tr>
+<tr><td><code>railway_fork</code>, <code>sweep</code>, <code>save</code>, <code>down</code>, <code>up</code>, <code>ship</code></td><td>The client on the user's machine</td><td>Relayed to the client on the user's machine</td></tr>
+<tr><td>Who exports, relays and ships</td><td>The attached client, inside the MCP server</td><td>The attached client: the process that holds the door open</td></tr>
+<tr><td>What the core provides without knowing the door</td><td colspan="2">Watcher, generation, build, barrier, snapshot, seal, ready, guard, feed, lifetime</td></tr>
+<tr><td>Cost</td><td>R per tool call. 2R per turn of one edit and one verified run.</td><td>Opening: 43 s cold, 9 to 14 s warm <i class="k m">measured</i>. Then nothing per file operation.</td></tr>
+<tr><td>Risk</td><td>The host's own file tools still point at local files. Handled by tool shape and an honest note, measured as the local-touch count.</td><td>Verification from the agent's own shell. Handled by the router's wait for requests from inside the VM, and measured as the stale-read count. A command that bypasses the router (<code>docker exec</code>, a container's own address, a direct database connection) sees whatever is running.</td></tr>
+</tbody></table></div>
+
+<h3>Opening door A without hand work</h3>
+<p><code>railway_open &lt;sandbox&gt;</code>, on a sandbox started either way:</p>
+<ol class="t">
+  <li><strong>Prepares the sandbox for the host.</strong> At creation rlocal writes one guard line at the top of <code>/root/.profile</code>. Without it T3 Code's launcher exits 2 on the stock image; with it the launcher ran and the server answered through the forward <i class="k m">measured</i>.</li>
+  <li><strong>Starts or reuses the host's server</strong> in the sandbox, working directory <code>/work/&lt;project&gt;</code>, by the host's own launch script.</li>
+  <li><strong>Holds the door open.</strong> One process on the user's machine holds the port forward and is the attached client. When it exits the door's interface disconnects; the sandbox, its work, and an agent turn in flight are untouched.</li>
+  <li><strong>Adds the environment to the host</strong> by opening a pairing link for the forwarded server. That the link completes is <i class="k u">unknown</i>; T3 Code has no command to add an SSH environment <i class="k m">measured</i>. Rule in section 14.</li>
+  <li><strong>Configures the agent's tools in that home</strong>: the MCP server and the skill, pointed at the local daemon. How the host's remote server picks up the configuration is <i class="k u">unknown</i>.</li>
+</ol>
+<p>The user signs the agent in on first use, where it runs, as on any machine. For a terminal host, door A is <code>railway_open --terminal</code>: an SSH session in the workspace running the agent with the same tools.</p>
+<p><strong>Arriving with context.</strong> <code>railway_open</code> writes a hand-over note, <code>/work/.rlocal/handover.md</code>, outside the repository. The inside agent is shown it by its first status call. <strong>Dead environments.</strong> A destroyed sandbox leaves an entry in the host's list, and T3 Code has no command to remove one <i class="k m">measured</i>; status on the user's machine marks the dead ones and names the one action that removes each.</p>
+
+<h3>With no client attached</h3>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Still works</th><th>Waits for a client</th></tr></thead>
+<tbody>
+<tr><td>The agent's home: its files, builds, the barrier, the router, status, check, logs and run on home</td><td>Tools on a fork; <code>railway_fork</code>, <code>sweep</code>, <code>save</code>, <code>down</code>, <code>ship</code></td></tr>
+<tr><td>Snapshots on the disk</td><td>Export to the user's repository</td></tr>
+<tr><td>The sandbox's life while there is work in hand</td><td></td></tr>
+</tbody></table></div>
+<p>A tool that waits says: “no client is attached on your machine; this needs it. Your work here is safe on this sandbox's disk and is not yet in your repository.”</p>
+
+<h3>Ship: one operation, the same from either home</h3>
+<p><code>railway_ship</code> runs on the attached client, on the user's machine, with the user's own git and the user's own sign-in to their hosting site. From outside it is called directly; from inside it is relayed. It takes the commit the last green check verified, makes sure it is exported, and pushes exactly that commit to a branch on the user's remote. Pushing a commit from an exported ref this way left the user's branch, index and uncommitted changes untouched <i class="k">ran</i>. On request it opens a pull request and merges it with the user's own <code>gh</code>. It returns one statement, and after a merge one of three: the merged tree equals the verified tree; squashed, the same tree; or not what was verified, because the base moved. Open, review Q2: as written the third statement arrives after production has changed; the reviewer requires the comparison before the merge and a confirmation on the user's machine.</p>
+
+<h3>After keep-one: the kept fork becomes home</h3>
+<p>The winner has the winning code and the winning data. The code alone could be merged back; the data cannot. So home moves to the kept fork. From outside, home is only the tools' target, and nothing else changes. From inside, the host's environment has to follow the work: the kept fork gets a hand-over note and its own host environment identity, and <code>railway_open</code> opens it as a new environment. The conversation does not move; the note carries what matters of it. Opening a fork as its own environment has not been run <i class="k u">unknown</i>, so until it has, the result says plainly that the agent's home is still the base and that it can carry on in the kept fork through the tools.</p>
+
+<h3>What the first thread through door B is told</h3>
+<p>One instruction, stated by every status result: for a sandbox, edit it with the workspace tools. After every tool call the MCP server compares the checkout with a baseline taken at attach, off the reply path. If a project file changed locally, every <code>run</code>, <code>check</code> and <code>status</code> result says which files, that this run did not see them, and how to bring them in. Nothing is refused. A story run with a non-zero <strong>local-touch count</strong> or <strong>stale-read count</strong> is not green.</p>
+</section>
+
+<section id="protocol">
+<h2><span class="n">8</span>The protocol</h2>
+<p class="lead">One held stream per sandbox carries every tool call. Each call is one request and one reply: one round trip.</p>
+<p>The client opens one exec stream with stdin held open, running the connector. Requests and replies are one JSON object per line, each with an id, so several are in flight at once ({{ref:fig-frames}}). The stream needs its token only at connect and was still answering past the token's 300 s expiry <i class="k m">measured</i>. Bulk transfer does not use the stream: 1 MB inbound took 7.8 s against 1.98 s through the Files API <i class="k m">measured</i>.</p>
+<figure id="fig-frames">{{fig:frames}}<figcaption><b>Figure {{n:fig-frames}}. Requests and replies on the held stream.</b> Three requests in flight; replies return by id. The <code>run</code> with <code>needs 42</code> is answered last, once <code>applied</code> has reached 42 (accent). The slot labels name what a frame carries; they are not field names.</figcaption></figure>
+
+<h3>Rules of the wire</h3>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Rule</th><th>Detail</th></tr></thead>
+<tbody>
+<tr><td>Every reply carries <code>generation</code> and <code>applied</code>.</td><td>Every tool result's first line names where it acted: sandbox name and id (or “local”), branch, generation.</td></tr>
+<tr><td>The flush barrier</td><td>An operation that reads running code waits until (1) the watcher has flushed and (2) <code>applied</code> is at least the generation current after the flush, or at least a <code>needs</code> the caller passed. The daemon flushes by writing a file in <code>/work/.rlocal/flush/</code> and waiting for its own event; that directory raises no generation and is in no snapshot. That the watcher orders events across two directories is <i class="k u">unknown</i>.</td></tr>
+<tr><td><code>edit</code> is compare-and-replace</td><td>The daemon compares each file's hash with the hash the caller last saw, then writes temporary files and renames. Nothing changes if any operation fails. A stale edit is refused with the current hash, never merged. No reader sees half a file.</td></tr>
+<tr><td>The router's wait</td><td>A request to a service from inside the VM, arriving while <code>applied</code> is behind <code>generation</code>, is held until the current generation is applied, for at most 60 s, and answered with <code>X-Rlocal-Generation</code>. Past the bound or after a failed build: 503 naming the generation and stage. Requests from outside the VM are not held. That the router can hold a request on the daemon's answer is <i class="k u">unknown</i>; if it cannot, a small rlocal proxy in front of it does.</td></tr>
+<tr><td>Reconnect</td><td>A new connector to the same daemon. A resent request id returns the stored reply; the daemon keeps the last 1,024 per client.</td></tr>
+<tr><td>Long runs</td><td>A <code>run</code> that outlives the call's limit is reported as running, with a name, and read later by that name.</td></tr>
+<tr><td>Large writes</td><td>A write over about 64 KiB of new content is sent as a file through the Files API and referenced by the request.</td></tr>
+</tbody></table></div>
+
+<h3>The six workspace tools</h3>
+<div class="scroll"><table class="w8">
+<thead><tr><th>Tool</th><th>Request</th><th>Reply</th></tr></thead>
+<tbody>
+<tr><td><code>read</code></td><td>Several paths, optional line ranges</td><td>Per file: content and hash, or why not (missing, binary, over 256 KiB per file per call, outside the workspace)</td></tr>
+<tr><td><code>write</code>, <code>edit</code></td><td>One <code>edit</code> request: operations across files (create, overwrite, exact-string replace, delete, rename), each with the hash the caller last saw; all or none</td><td>The generation produced; new hashes; on refusal, which operation and the current hash</td></tr>
+<tr><td><code>search</code></td><td>Pattern, globs, context lines</td><td>Matches with context, so no read follows</td></tr>
+<tr><td><code>list</code></td><td>Directory or glob</td><td>Entries with type and size</td></tr>
+<tr><td><code>run</code></td><td>Command; where (<code>workspace</code> or a service's container); optional <code>edit</code> operations first; optional <code>check</code>; optional <code>once</code></td><td>Exit code, output, the generation it ran on, the new generation if it changed files, the check result</td></tr>
+</tbody></table></div>
+<p>Each takes a sandbox by name or id, a fork, or the local target. For a file the caller never read, an exact-string replace must match exactly once.</p>
+
+<h3>Commands that must not run twice</h3>
+<p>A migration is run with <code>once=&lt;name&gt;</code>, in one of the platform's durable named exec sessions <i class="k">code</i>. The claim is a file on the workspace's disk, <code>/work/.rlocal/once/&lt;name&gt;</code>, created with an exclusive create.</p>
+<div class="scroll"><table class="w6 plain">
+<thead><tr><th>Claim</th><th>A call with the same name</th></tr></thead>
+<tbody>
+<tr><td>Absent</td><td>Passes the barrier, creates the claim (command hash, session name, start time), runs.</td></tr>
+<tr><td>Started, session running</td><td>Reattaches by name and streams the output.</td></tr>
+<tr><td>Started, result recorded</td><td>Returns the recorded exit code and generation.</td></tr>
+<tr><td>Started, no session, no result</td><td>“Started, outcome unknown”, with the start time. Does not run. Runs again only when the user says <code>rerun=&lt;name&gt;</code>.</td></tr>
+</tbody></table></div>
+<p>The same name with a different command is refused. A fork inherits claims, because its data has had the command run. A restore onto fresh data clears them.</p>
+</section>
