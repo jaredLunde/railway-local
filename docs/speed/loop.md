@@ -600,3 +600,42 @@ generation }`: `branches` is what an export sends with each bundle; `leftOut` na
 that were not included. Tests: three named "W3 (daemon's half)…" (the commit and what it leaves untouched; branches
 named `wip`, `wip/main`, `old`, `foo.1`, `rlocal/x`, and the drop-then-write order across deletes and renames; the
 daemon taking it by itself) and "W5…". The client's half of W3 (bundles, the fetch, `old/<n>/`) is not this agent's.
+
+### The daemon and the hold inside a raildev sandbox (functional slot, 2026-12-05 22:55 UTC, one run)
+
+A sandbox brought up the old way (web + api, db forked), then inside it `RLOCAL_WORKSPACE=1 rlocal up`:
+
+- **The router's container reaches the daemon through the guard.** `host.docker.internal` resolved to the Docker
+  bridge's gateway (`fdd3:…::1`); `wget http://host.docker.internal:45855/hold?service=api` from the router
+  answered 200 with `X-Rlocal-Generation: 1`. The guard rejects `fd12::/16` and `10.0.0.0/8`; Docker's bridges there
+  are `172.17/16`, `172.18/16` and `fdd3:…/64`, none of them guarded. So the hold works in a sandbox.
+- `where.sandbox.id` was the sandbox's id, read from `RAILWAY_SANDBOX_ID` in the exec that started the daemon.
+- The first call through the relay (`/read`) answered 200 right after `up` returned.
+- Held local routes exist for services with public addresses: `http://api.localhost:80`, `http://web.localhost:80`
+  (the router's loopback port there is 80). Idle request: 200 in 143 ms, `X-Rlocal-Generation: 1`.
+- A native edit of the api's source in the sandbox (`sed -i`), then at once: with `X-Rlocal-Wait: 0`, 503 in 1.2 s,
+  "rlocal: generation 2 is still building (building); this is not your service answering", `X-Rlocal-Pending: 2`;
+  without it, held 25.5 s (the rebuild and replace in that VM), then 200 with the new body and
+  `X-Rlocal-Generation: 2`; web (not rebuilt) 200 in 17 ms. The public address then served the new body, not held.
+- **Found:** a sandbox brought up the old way has no git repository at `/work/<slug>` (the tree is uploaded, not
+  seeded), so `where.branch` is empty and no snapshot can be taken there. Snapshots and the ready procedure's git
+  steps need the seed by bundle (step 7, the client owner's).
+Sandbox destroyed; fixture verified unchanged.
+
+### The lock, seal and the ready procedure (design 4.3, 4.4, 5.2), as built
+
+Routes: `/state` (`{ lock, step?, manifest, headMoved?, changedWhileSealed? }`), `/seal`, `/unseal`, `/close`,
+`/ready` (`{ kind: "fork" | "restore", id?, branch?, freshData? }`). The manifest is
+`.railway/local/workspace/manifest.json` (`sandboxId, branch, head, generation, sealedAt, preparing?, failed?`).
+
+- **For the sandbox owner, so there is one mechanism:** on the workspace path a copy is taken between `/seal` and
+  `/unseal`. A sealed disk holds no workload container (they are stopped and removed), so there is nothing whose
+  restart policy needs holding: `/seal` replaces hold, `/unseal` replaces release, and a seal that fails names the
+  container and leaves the sandbox open (no copy is asked for). In the copy, start the daemon (it finds a manifest
+  naming another sandbox and starts in `preparing`, refusing everything) and call `/ready` once the variables are
+  there; it removes containers, installs and verifies the guard, clears stale git locks, checks the repository,
+  reports a moved HEAD, puts a fork on its own branch (`<branch>-<id8>`, or the `branch` you pass), writes the
+  manifest, and starts the services. The old path's hold/release stays as it is for sandboxes not on this path.
+- Not built: `haveVariables` is not wired in `src/cli.ts` (step 8 does not wait there yet: the bring-up already has
+  them when it starts the daemon); the teardown prepare file; W7 (a fork's data against the code at the seal) needs
+  a real fork and was not run.
