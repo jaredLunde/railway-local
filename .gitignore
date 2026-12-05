@@ -8,3 +8,8 @@ test/reports/*.log
 docs/video/raw/
 docs/video/*.mp4
 docs/shots/_prev/
+
+# screenshots each page's review.ts regenerates
+docs/design/page/review/*.png
+docs/storyboards/review/*.png
+docs/proof/review/*.png
