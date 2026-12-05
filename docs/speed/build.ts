@@ -309,6 +309,41 @@ function roundsTable(): string {
   return `<div class="scroll"><table class="grid wide left"><tr><th>Round</th><th>Started</th><th>Label</th><th>Boards (clean runs / runs)</th><th>Commits at its first board</th></tr>${body}</table></div>`;
 }
 
+// ---- the "before" column, assembled from reports that already exist (no old-model round was run for it) -------------
+const speed = read("bench-speed.json");
+const speed12 = read("bench-speed-n12.json");
+const probe = read("probe-s1.json");
+function beforeTable(): string {
+  const scenario = (report: any, name: string) => report?.scenarios?.[name]?.median;
+  const line = (jobs: string, what: string, report: any, name: string): string => {
+    const found = scenario(report, name);
+    if (!found) return "";
+    const floor = found.platform + (found.phases ?? []).filter((phase: any) => /build of|pre-deploy command/.test(phase.phase)).reduce((sum: number, phase: any) => sum + phase.ms, 0);
+    return `<tr><th>${esc(what)}<small>${esc(name)}, ${report.scenarios[name].runs.length} run(s)</small></th><td>${jobs}</td><td class="num">${secs(found.totalMs)}</td><td class="num">${secs(floor)}</td><td class="num strong">${secs(found.totalMs - floor)}</td></tr>`;
+  };
+  const body = [
+    line("S1 S3 S5 S6 S7", "Cold start: web + api on a fork of production, to READY and answering", speed, "context-cold-start"),
+    line("S1 S5", "One api source edit: save → live → verified", speed, "iterate-source"),
+    line("S1 S3", "A new SQL migration: save → applied → verified", speed, "iterate-migration"),
+    line("S3", "A Railway-file change: save → new deployment → verified", speed, "iterate-railway-file"),
+    line("S3", "A dependency change: save → rebuilt → verified", speed, "iterate-dependency"),
+    line("S2", "One fork online", speed, "forks-1-online"),
+    line("S2", "Four forks online", speed, "forks-4-online"),
+    line("S2", "railway_sweep over four forks", speed, "forks-4-sweep"),
+    line("S9", "Twelve forks online", speed12, "forks-12-online"),
+    line("S7", "railway_save", speed, "context-save-template"),
+    line("S7", "Start from the template, to READY and answering", speed, "context-template-start"),
+    line("all", "Destroy, until the platform lists nothing", speed, "context-teardown"),
+  ].join("");
+  const threadsLine = ids.map(id => model.boards?.[id]).filter(Boolean).map((entry: any) => `<tr><th>${entry.board}<small>${esc(entry.report)}</small></th><td class="num">${entry.threadWallSeconds ?? entry.mergeToLiveSeconds ?? entry.harnessWallSeconds ?? "–"} s</td><td>${esc(typeof entry.model === "string" ? entry.model : Object.values(entry.model ?? {}).join(", then "))}</td><td class="num">${esc(entry.checks)}</td><td class="num">${entry.toolCalls ? `${entry.toolCalls.railway} (${entry.toolCalls.railwayStatus} status polls)` : "–"}</td><td class="num">${entry.toolCalls ? entry.toolCalls.shell + entry.toolCalls.fileChanges : "–"}</td></tr>`).join("");
+  return `<div class="scroll"><table class="grid wide"><tr><th>First model, replayed with no model in the loop (commit 1c6528d)</th><th>Jobs</th><th>Median</th><th>Floor</th><th>Ours</th></tr>${body}</table></div>
+  <p class="sub">From <code>test/reports/bench-speed.json</code> and <code>bench-speed-n12.json</code>, measured on 1c6528d before the speed push. Floor here is the report's platform phases plus its build and pre-deploy command phases. A twelve-way sweep was not in that run.</p>
+  <div class="scroll"><table class="grid wide"><tr><th>First model, real threads (last night's green runs)</th><th>Thread wall</th><th>Model</th><th>Checks</th><th>Railway tool calls</th><th>Local touches (shell + edits)</th></tr>${threadsLine}</table></div>
+  <p class="sub">From the filmed runs' reports in <code>docs/video/runs</code>. S4 is merge → live from <code>test/reports/ship.json</code>; S6 is the review harness's own wall time. These are the one-edit stories.</p>
+  ${probe ? `<h3 class="gap">Door B: the probe's S1 runs</h3><pre>${esc(JSON.stringify(probe.summary ?? probe.numbers ?? Object.keys(probe), null, 1).slice(0, 1500))}</pre><p class="sub">From <code>test/reports/probe-s1.json</code>, as that agent recorded it.</p>` : `<p class="sub"><b>Door B and door A:</b> no numbers yet. The first corrected-model numbers will be the probe's S1 runs (<code>test/reports/probe-s1.json</code>), shown here under door B when that file exists.</p>`}
+  <p class="sub"><b>Floors known for the corrected model:</b> one round trip on a held stream to the VM is 316 ms on this raildev (distance, not code); a file operation inside the VM is about 1 ms.</p>`;
+}
+
 const measured = rows.filter(row => row.last && row.last.runs.length);
 const stillOurs = measured.reduce((sum, row) => sum + Object.values(row.last!.areas).reduce((inner, ms) => inner + ms, 0), 0);
 const unowned = measured.reduce((sum, row) => sum + (row.last!.areas.nobody ?? 0), 0);
@@ -416,6 +451,10 @@ const page = `<title>Speed scoreboard</title>
     <div><b>${(unowned / 1000).toFixed(0)} s</b><span>of that in nobody's area</span></div>
     <div><b>${history.length}</b><span>measurement round${history.length === 1 ? "" : "s"}; latest ${esc(clock(lastRound?.startedAt))}</span></div>
   </div>
+
+  <h2>Before: the first model, from reports that already exist</h2>
+  <p class="sub">No old-model round of the nine replays was run for this column: the exclusive raildev lock is the build's bottleneck and the local-edit model is being replaced. What exists is below. Of the nine replays only S4 has been run live (its plan and verification), plus one S8 smoke run on 12-05 that was not kept in the history: no file → running locally and checked took 30.3 s.</p>
+  ${beforeTable()}
 
   <h2>The nine jobs</h2>
   <p class="sub">The first line of each job is its whole story from the ask to the outcome; the lines under it are the loops and beats inside. "Still ours" is latest minus floor.</p>

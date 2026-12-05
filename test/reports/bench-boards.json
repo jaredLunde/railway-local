@@ -1,0 +1,335 @@
+{
+ "suite": "bench-boards",
+ "what": "Scripted replays of the nine storyboards, no model in the loop (test/bench/boards.ts). One history entry per invocation.",
+ "history": [
+  {
+   "id": "r2612052156",
+   "door": "old",
+   "startedAt": "2026-12-05T21:56:27.959Z",
+   "finishedAt": "2026-12-05T21:57:50.317Z",
+   "config": {
+    "only": [
+     "S8",
+     "S4",
+     "S5",
+     "S1",
+     "S3",
+     "S7",
+     "S6",
+     "S2",
+     "S9"
+    ],
+    "runs": 1
+   },
+   "note": "before: the local-edit model as it was before the speed push (1c6528d)",
+   "commitsAtStart": {
+    "railwayLocal": {
+     "head": "b8342bac8d",
+     "branch": "main",
+     "subject": "Directives: raildev run coordination, two functional slots plus an exclusive lock",
+     "dirtyFiles": 4,
+     "dirtyHash": "d36eaec2a3"
+    },
+    "monorepo": {
+     "head": "841d7fde13",
+     "branch": "jared/road-to-glory",
+     "subject": "chore(backboard): raildev benches for sandbox latency",
+     "dirtyFiles": 5,
+     "dirtyHash": "71abdb8179"
+    }
+   },
+   "boards": {
+    "S8": {
+     "runs": [
+      {
+       "board": "S8",
+       "ok": false,
+       "crashed": "the child exited 1 without a result",
+       "steps": [],
+       "measures": {},
+       "poles": {},
+       "totalMs": 0,
+       "commits": {
+        "railwayLocal": {
+         "head": "a9ab2172c7",
+         "branch": "main",
+         "subject": "MCP: the workspace tools beside the old ones (read, search, list, edit, write, run with ed",
+         "dirtyFiles": 2,
+         "dirtyHash": "105ca6a67f"
+        },
+        "monorepo": {
+         "head": "841d7fde13",
+         "branch": "jared/road-to-glory",
+         "subject": "chore(backboard): raildev benches for sandbox latency",
+         "dirtyFiles": 5,
+         "dirtyHash": "71abdb8179"
+        }
+       },
+       "startedAt": "2026-12-05T21:57:50.316Z"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "updatedAt": "2026-12-05T21:57:50.317Z",
+ "specs": {
+  "S1": {
+   "id": "S1",
+   "title": "Iterate",
+   "job": "Change the app and see it live on production's data",
+   "replayedFrom": "docs/video/runs/loop-iterate.json (run 11, Sonnet 5.5, 50/50)",
+   "measures": [
+    {
+     "key": "s1.story",
+     "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s1.ten",
+     "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+     "floor": "ten rebuilds and ten pre-deploy commands"
+    },
+    {
+     "key": "s1.edit.api",
+     "label": "save → verified, one api source edit",
+     "floor": "the api's rebuild (railpack + BuildKit) and its pre-deploy command, from the sandbox's events"
+    },
+    {
+     "key": "s1.edit.web",
+     "label": "save → verified, one web source edit",
+     "floor": "the web's rebuild, from the sandbox's events"
+    },
+    {
+     "key": "s1.edit.migration",
+     "label": "save → verified, a new SQL migration",
+     "floor": "the api's rebuild and the pre-deploy command that applies it"
+    },
+    {
+     "key": "s1.ready",
+     "label": "ask → running on forks of production and checked (context for the job)",
+     "floor": "VM create and boot, the two builds side by side, the pre-deploy command"
+    }
+   ]
+  },
+  "S2": {
+   "id": "S2",
+   "title": "Verify a migration three ways",
+   "job": "Try a migration on real data, three ways, and keep the one that works",
+   "replayedFrom": "docs/video/runs/story-t3.json (12:57 UTC, Haiku 4.5, 33/33)",
+   "measures": [
+    {
+     "key": "s2.story",
+     "label": "the whole story: local try → sandbox → three forks → verdicts → one kept → one more edit on the survivor",
+     "floor": "VM create and boot, builds, the platform's copies and boots, the candidates' own runs"
+    },
+    {
+     "key": "s2.next",
+     "label": "after keeping one: an edit, live in the surviving fork (railway_up fork=<label>)",
+     "floor": "the api's rebuild and pre-deploy command in the fork"
+    },
+    {
+     "key": "s2.job",
+     "label": "ask (sandbox) → three verdicts → one fork kept",
+     "floor": "VM create and boot, the api's build, three copies of the sandbox and their boots, the slowest candidate's own run"
+    },
+    {
+     "key": "s2.forks",
+     "label": "of which: three forks asked for → all three online",
+     "floor": "the platform's copies (one at a time) and the forks' boots"
+    },
+    {
+     "key": "s2.local",
+     "label": "the first turn: the same migration on this machine's empty database",
+     "floor": "none measured (no platform in it): local Docker's own start is not separated"
+    }
+   ]
+  },
+  "S3": {
+   "id": "S3",
+   "title": "Build a feature",
+   "job": "Does the branch build and boot the way Railway runs it; fix it; then build on it",
+   "replayedFrom": "docs/video/runs/loop-build.json (10:26 UTC, Haiku 4.5, 35/35); slice widened to web + api and a three-part edit added, to measure edit → green across api, web and a migration",
+   "measures": [
+    {
+     "key": "s3.story",
+     "label": "the whole story: ask → build failure → fix → crash → logs → fix → green → a feature across api, web and a migration → green",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s3.firstFailure",
+     "label": "ask → first failure shown (the broken build)",
+     "floor": "VM create and boot and the build up to its error"
+    },
+    {
+     "key": "s3.fixToGreen",
+     "label": "first fix saved → green (two failures fixed: build, then boot)",
+     "floor": "the rebuilds and the pre-deploy command"
+    },
+    {
+     "key": "s3.editGreen",
+     "label": "edit → green across api + web + a migration",
+     "floor": "the two rebuilds side by side and the pre-deploy command"
+    }
+   ]
+  },
+  "S4": {
+   "id": "S4",
+   "title": "Ship via merge",
+   "job": "Merge, and production changes: config applied, services deployed, migration run, verified",
+   "replayedFrom": "test/reports/ship.json (01:42 UTC, no model, 51/51)",
+   "measures": [
+    {
+     "key": "s4.job",
+     "label": "merge → production changed and verified (plan and verification live; apply and deploys recorded)",
+     "floor": "the platform's two deployments, api then web (recorded)"
+    },
+    {
+     "key": "s4.live",
+     "label": "of which measured live now: plan + verification (nothing changed)",
+     "floor": "none: both are ours (reads of the environment and of its data)"
+    }
+   ]
+  },
+  "S5": {
+   "id": "S5",
+   "title": "Debug",
+   "job": "Reproduce a production bug on production's rows, read the logs, fix it, confirm",
+   "replayedFrom": "docs/video/runs/loop-debug.json (run 6, Sonnet 5.5, 45/45)",
+   "measures": [
+    {
+     "key": "s5.story",
+     "label": "the whole story: ask → reproduced → rows and logs → a fix that does not work → the fix → confirmed → wiring checked",
+     "floor": "VM create and boot, every build and pre-deploy command"
+    },
+    {
+     "key": "s5.attempt1",
+     "label": "first fix attempt saved → seen still broken",
+     "floor": "the api's rebuild and its pre-deploy command"
+    },
+    {
+     "key": "s5.reproduce",
+     "label": "ask → the bug reproduced on a copy of production",
+     "floor": "VM create and boot, the two builds, the pre-deploy command"
+    },
+    {
+     "key": "s5.logs",
+     "label": "reproduced → the rows and the log line in hand",
+     "floor": "the query's and the log read's own time (not separated: taken as 0)"
+    },
+    {
+     "key": "s5.fix",
+     "label": "fix saved → confirmed on the same page",
+     "floor": "the api's rebuild and its pre-deploy command"
+    }
+   ]
+  },
+  "S6": {
+   "id": "S6",
+   "title": "Review in the dashboard panel",
+   "job": "Open the link: the panel shows live state and the running app, framed",
+   "replayedFrom": "test/harness/review.ts (09:56 UTC, no model, 11/11)",
+   "measures": [
+    {
+     "key": "s6.open",
+     "label": "link opened → panel showing live state and a framed preview (first load)",
+     "floor": "the dashboard's own page until the panel's shell is drawn, then the app's own page load"
+    },
+    {
+     "key": "s6.reload",
+     "label": "the same link again (warm caches)",
+     "floor": "the dashboard's own page until the panel's shell is drawn, then the app's own page load"
+    }
+   ]
+  },
+  "S7": {
+   "id": "S7",
+   "title": "Resume from a template",
+   "job": "Pick up where I left off: running again on yesterday's build and data",
+   "replayedFrom": "docs/video/runs/loop-template.json (12:38 UTC, Haiku 4.5 then Sonnet 5.5, 36/36)",
+   "measures": [
+    {
+     "key": "s7.story",
+     "label": "the whole story, day two: \"pick up where I left off\" → running, checked → one more edit live and verified",
+     "floor": "VM create from the template and boot, the pre-deploy command, the edit's rebuild"
+    },
+    {
+     "key": "s7.next",
+     "label": "then carry on: an edit, save → verified",
+     "floor": "the api's rebuild and its pre-deploy command"
+    },
+    {
+     "key": "s7.resume",
+     "label": "\"pick up where I left off\" → running on yesterday's build, checked",
+     "floor": "VM create from the template and boot, the pre-deploy command"
+    },
+    {
+     "key": "s7.save",
+     "label": "save it (railway_save)",
+     "floor": "the platform's checkpoint (disk, then a fork per volume)"
+    },
+    {
+     "key": "s7.day1",
+     "label": "day one: ask → running, migration applied (context)",
+     "floor": "VM create and boot, the two builds, the pre-deploy command, the migration's own run"
+    }
+   ]
+  },
+  "S8": {
+   "id": "S8",
+   "title": "No IaC, local Docker",
+   "job": "No Railway file: the app running on this machine from the linked environment, then an edit live",
+   "replayedFrom": "docs/video/runs/no-iac-t3.json (10:46 UTC, Haiku 4.5, 31/31); an edit added to measure edit → live",
+   "measures": [
+    {
+     "key": "s8.story",
+     "label": "the whole story: no file → running locally, checked → two edits, each live",
+     "floor": "Docker's own container start; the rebuilds are not separated"
+    },
+    {
+     "key": "s8.up",
+     "label": "no file → app running locally and checked",
+     "floor": "Docker's own start of the slowest container to healthy (docker inspect)"
+    },
+    {
+     "key": "s8.edit",
+     "label": "edits → live on this machine (two in a row; per turn = this ÷ 2)",
+     "floor": "the rebuild, where the events file gives one (else 0)"
+    }
+   ]
+  },
+  "S9": {
+   "id": "S9",
+   "title": "Try it n ways (n = 12)",
+   "job": "Twelve candidate migrations, each on its own fork of production; keep the one that works",
+   "replayedFrom": "docs/video/runs/parallel-t3.json (run 9, Haiku 4.5, 45/45)",
+   "measures": [
+    {
+     "key": "s9.story",
+     "label": "the whole story: ask → 12 forks → 12 verdicts → winner kept → one more edit on the survivor",
+     "floor": "VM create and boot, the build, twelve copies and boots, the slowest candidate's own run, the edit's rebuild"
+    },
+    {
+     "key": "s9.next",
+     "label": "after keeping the winner: an edit, live in the surviving fork (railway_up fork=<label>)",
+     "floor": "the api's rebuild and pre-deploy command in the fork"
+    },
+    {
+     "key": "s9.job",
+     "label": "ask → 12 verdicts → winner kept",
+     "floor": "VM create and boot, the api's build, twelve copies of the sandbox (one at a time) and their boots, the slowest candidate's own run"
+    },
+    {
+     "key": "s9.forks",
+     "label": "of which: 12 forks asked for → all 12 online",
+     "floor": "the platform's twelve copies and the forks' boots"
+    },
+    {
+     "key": "s9.sweep",
+     "label": "of which: railway_sweep, 12 candidates → 12 verdicts",
+     "floor": "the slowest candidate's own run"
+    }
+   ]
+  }
+ }
+}
