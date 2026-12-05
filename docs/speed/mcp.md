@@ -32,7 +32,7 @@ serial that can be concurrent.
 | `railway_check`, nothing it reads changed | 20.5 s, 4 | 19.0 s, 1 today | reuse of unchanged probes is built but off until `rlocal check --groups` exists (decision 1); then: isolation probes + one exec |
 | `railway_env` | 3.07 s, 1 | unchanged | one exec + `rlocal env` starting inside (0.7 s) |
 | `railway_plan` | 0.06 s, 0 | unchanged | none |
-| `railway_sweep` n=1 (11 s command) | 34.3 s, 9 | see "Sweep" | |
+| `railway_sweep` n=1 (11 s command) | 34.3 s, 9 | not timed; by construction 1 exec per fork + 1 in the base, concurrent | the candidate and its measurement |
 | `railway_down fork=` / `keep=` | 1.0 s, 0 | unchanged | one child CLI + one GraphQL request |
 
 ### Waiting
@@ -94,7 +94,7 @@ After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
   result says so.
 - Each verdict is written to the sweep record (which the comparison view reads) and sent as an MCP progress
   notification the moment it exists.
-- Measured: pending the run recorded under "Runs" below.
+- Not timed: the timing run was cancelled by the coordinator (the old path is being deleted). Unit-tested, and run functionally (section 7).
 
 ### Per job: the ideal sequence, and what each call waits for
 
@@ -117,8 +117,8 @@ After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
 | Cold start, `railway_status` calls until READY | 11 calls | 1 call (by construction; not re-measured cold with the new code) |
 | status / run / logs / show | see table | measured 20:37 UTC: 2.69 / 2.71, 2.69 / 2.53 / 2.89 s, 1 exec each |
 | check, all probes | 20.5 s, 4 execs | measured 20:41 UTC: 19.0 s, 1 exec |
-| save an edit, `railway_run` at once | answered "not yet the code you saved" | pending |
-| sweep n=1 including making the fork | fork 7.0 s + status polling + sweep 34.3 s | pending |
+| save an edit, `railway_run` at once | answered "not yet the code you saved" | not measured on the old path (the re-measurement was cancelled 2026-12-05: that path is being deleted). On the workspace path, local target: 6.3 s, the rebuild (section 7) |
+| sweep n=1 including making the fork | fork 7.0 s + status polling + sweep 34.3 s | not timed (cancelled, as above); run functionally in section 7 |
 
 ## 2. Design: every tool over one long-lived session per sandbox, plus the Files API
 
