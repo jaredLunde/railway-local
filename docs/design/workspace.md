@@ -33,8 +33,33 @@ one prepared state and keep the best. It works because the code is in the thing 
 for a person who wants their editor while the app runs in a cluster. It is not how agent sandboxes
 are built. The first version of this project built that pattern.
 
-**Railway's own use of sandboxes** in the monorepo: research pending; findings are added here and
-the design is re-checked against them before the review passes.
+**Railway's own use of sandboxes** (monorepo, read 2026-12-05). Railway's public copy: "Isolated
+Linux VMs for coding agents and untrusted code… run commands in it; read and write its files…
+Prepare once, branch many. Clone, install, and sign agents in once. Checkpoint the result, then
+boot or fork copies per attempt… Fork a checkpoint five ways. Keep the winner." Every existing
+consumer keeps the code in the VM and takes work out by git:
+
+| Consumer | Agent runs | Code lives | Edits | Work leaves |
+|---|---|---|---|---|
+| Cloud agent | in the VM | cloned to `/app` | in the VM | `git push`, PR |
+| Build agents | in the VM | `/app` (clone) | in the VM | push + PR, or publish |
+| Dev studio | in the VM | `/app` | in the VM | `railway up` from the VM |
+| Local Agent (remote MCP) | **outside** (the user's own Claude Code, Cursor…) | in the VM at `/app` | MCP tools `agent-bash`, `agent-read`, `agent-write`, `agent-edit` | ship |
+| Dashboard chat agent | outside, in Backboard | cloned in the sandbox | exec + write-file tools | open a PR |
+| Environment forks (MCP) | outside | cloned to `/workspace/<repo>` | `fork-exec` | `fork-push` to the fork's branch |
+
+The only thing in the monorepo that syncs an outside tree into a sandbox is this project's own
+dashboard panel. Railway's "Local Agent" is precisely the pattern this design adopts.
+
+**Capabilities that already exist in the platform and must be used, not rebuilt:** durable,
+resumable exec sessions (reattach by name) and WebSocket exec (`/ws/exec`); `sandboxExecBatch`
+(1–100 commands in one call); a Files API (read, write, list, stat, mkdir, rename, remove) over
+SFTP-on-WebSocket (`/ws/files`, scoped tokens); SSH, scp and port forwarding; preview domains;
+named checkpoints, templates built from instructions, and forks of disk plus volume forks; a base
+image with git, gh, rg, fd and the coding-agent CLIs; `safe-clone`. There is no repository
+parameter at create: cloning is an exec after boot. Sandboxes idle out to destroy, not sleep.
+This project used none of the session, batch or file capabilities: it opened a new exec per call
+(about 2.1 s each) and built its own upload.
 
 ## The model
 
@@ -96,11 +121,11 @@ directory is a workspace.
 
 ## What changes, by layer
 
-**Backboard** (generic sandbox capabilities; nothing rlocal-specific):
-- a session that stays open for many commands and file operations, so a call costs milliseconds,
-  not a new exec each time (today about 2.1 s);
-- file operations as first-class calls if the session alone is not enough;
-- checkpoint without volumes; labels and lineage queryable so a sandbox is found by name.
+**Backboard** (generic sandbox capabilities; nothing rlocal-specific). Most of what this needs
+already exists and is to be used as it is: resumable exec sessions and WebSocket exec, batch exec,
+the Files API. To add only if measurement shows a gap: checkpoint without volumes; anything
+missing for finding a sandbox by name and lineage; latency inside the existing session and file
+paths.
 
 **rlocal** (`src/`):
 - seed and clone at create; no whole-tree upload; nothing ever deletes the workspace;
