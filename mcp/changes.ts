@@ -45,7 +45,7 @@ export function changesScript(options: { diff?: boolean; diffBytes?: number; pat
     "echo __commits",
     '[ -n "$B" ] && git log --format="%h %s" -n 50 "$B..HEAD" 2>/dev/null',
     "echo __status",
-    "git status --porcelain=v1 --untracked-files=all 2>/dev/null | head -300",
+    "git -c core.quotePath=false status --porcelain=v1 --untracked-files=all 2>/dev/null | head -300",
     "echo __stat",
     `git diff --stat=100 \${B:-HEAD} -- ${paths} 2>/dev/null | tail -60`,
     ...(options.diff ? ["echo __diff", `git diff \${B:-HEAD} -- ${paths} 2>/dev/null | head -c ${Math.max(1000, Math.min(400_000, options.diffBytes ?? 60_000)) + 1}`] : []),
@@ -77,10 +77,20 @@ export function parseChanges(output: string, where: Where, diffBytes = 60_000): 
     ...(base ? { base } : {}),
     ...(commits.at(-1)?.endsWith("rlocal: uncommitted at seed") ? { seededUncommitted: true } : {}),
     commits,
-    uncommitted: section("__status", "__stat").split("\n").filter(Boolean).map(row => ({ code: row.slice(0, 2), path: row.slice(3) })),
+    uncommitted: section("__status", "__stat").split("\n").filter(Boolean).map(row => ({ code: row.slice(0, 2), path: unquoted(row.slice(3)) })),
     stat: section("__stat", output.includes("\n__diff\n") ? "__diff" : "\n__end").trimEnd(),
     ...(diff === undefined ? {} : { diff: diff.slice(0, diffBytes), ...(diff.length > diffBytes ? { diffCut: true } : {}) }),
   };
+}
+
+/** git quotes a path that holds a space or a quote, C style: the path itself is what is shown. */
+function unquoted(path: string): string {
+  if (!path.startsWith('"') || !path.endsWith('"')) return path;
+  try {
+    return JSON.parse(path) as string;
+  } catch {
+    return path.slice(1, -1);
+  }
 }
 
 export class NoChanges extends Error {}

@@ -52,7 +52,7 @@ const OUTPUT = ["__branch pinned-posts", "__head 1111111111111111111111111111111
 
 test("what changed is read from the sandbox's own git through its daemon: branch, commit, base, commits since, uncommitted changes and the diff, in one request", () => {
   const script = changesScript({ diff: true, paths: ["apps/api", "it's"] });
-  assert.match(script, /git status --porcelain=v1/);
+  assert.match(script, /status --porcelain=v1/);
   assert.match(script, /\/work\/\.rlocal\/seed\.json/);
   assert.match(script, /'it'\\''s'/);
   assert.doesNotMatch(script, /git (add|commit|checkout|reset|stash)/, "nothing is written");
@@ -135,4 +135,35 @@ test("the app's sandbox strip shows what changed from the sandbox's own git (bra
   const design = readFileSync(join(import.meta.dirname, "..", "..", "mcp", "app", "DESIGN.md"), "utf8");
   assert.match(design, /read from the sandbox's own git through its daemon \(`mcp\/changes\.ts`/);
   assert.match(design, /never from a checkout on this machine/);
+});
+
+test("what changed: the script, run by a real git in a real repository, reads branch, commit, uncommitted changes and the diff, and writes nothing", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const repo = mkdtempSync(join(tmpdir(), "rlocal-changes-"));
+  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
+  try {
+    git("init", "-q", "-b", "pinned-posts");
+    writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "first");
+    writeFileSync(join(repo, "a.ts"), "export const a = 2;\n");
+    writeFileSync(join(repo, "new file.sql"), "select 1;\n");
+    const index = readFileSync(join(repo, ".git", "index"));
+    const ran = spawnSync("sh", ["-c", changesScript({ diff: true })], { cwd: repo, encoding: "utf8" });
+    const changes = parseChanges(ran.stdout, { branch: "pinned-posts", generation: 2, applied: 2 })!;
+    assert.equal(changes.branch, "pinned-posts");
+    assert.equal(changes.head, git("rev-parse", "HEAD").stdout.trim());
+    assert.equal(changes.tree, git("rev-parse", "HEAD^{tree}").stdout.trim());
+    assert.equal(changes.base, undefined, "no seed record on this machine: no base is claimed");
+    assert.deepEqual(changes.uncommitted, [{ code: " M", path: "a.ts" }, { code: "??", path: "new file.sql" }]);
+    assert.match(changes.stat, /a\.ts \| 2 \+-/);
+    assert.match(changes.diff!, /-export const a = 1;\n\+export const a = 2;/);
+    assert.deepEqual(readFileSync(join(repo, ".git", "index")), index, "the index is untouched");
+    assert.equal(describeChanges(changes), `Changes: branch pinned-posts at ${changes.head.slice(0, 8)}. 2 uncommitted changes: M a.ts; ?? new file.sql.`);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
