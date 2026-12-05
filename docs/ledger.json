@@ -1,0 +1,1843 @@
+{
+  "title": "Ledger",
+  "intro": "Everything the owner asked for on 2026-12-05, one row each. This file is the answer to \"how do I\nknow it was actually done\".",
+  "rules": [
+    "A row is **open** until its evidence exists. Evidence is a commit, a passing test named here, a scoreboard row, or a published page. A sentence is not evidence.",
+    "Rows are closed by an **independent verifier** (an agent that did none of the work and checks the evidence against the code and by running it), never by whoever did the work. The verifier writes the date and what it ran. That verifier is now `npm run ledger`: it runs the checks below and writes the commit and the time.",
+    "Nothing is removed. A row that turns out wrong is marked wrong and replaced.",
+    "Read with `docs/DIRECTIVES.md` (the instructions) and `docs/ARCHITECTURE.md` (the system).",
+    "Status is computed by running the checks. Nobody types it."
+  ],
+  "sections": [
+    {
+      "id": "A",
+      "title": "The root error: the sandbox is the workspace",
+      "heading": "What must be true"
+    },
+    {
+      "id": "B",
+      "title": "Speed: every job as fast as possible, provably",
+      "heading": "What must be true"
+    },
+    {
+      "id": "C",
+      "title": "Architecture",
+      "heading": "What must be true"
+    },
+    {
+      "id": "D",
+      "title": "Keeping it",
+      "heading": "What must be true"
+    },
+    {
+      "id": "E",
+      "title": "Waiting on the owner",
+      "heading": "Question"
+    },
+    {
+      "id": "F",
+      "title": "Invariants (docs/ARCHITECTURE.md, section 8): each has a test that fails when it is broken",
+      "heading": "What must be true"
+    }
+  ],
+  "rows": [
+    {
+      "id": "A1",
+      "section": "A",
+      "statement": "Research is on record: what a sandbox is, the two patterns, how coding agents and Railway's own products use sandboxes, with sources",
+      "evidence": "`docs/design/workspace.md` section \"Research\", incl. the monorepo findings",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/design/workspace.md",
+          "flags": "mi",
+          "mustContain": [
+            "^#{1,4} .*research",
+            "monorepo",
+            {
+              "pattern": "https?://\\S+",
+              "min": 3
+            },
+            "sandbox[- ]as[- ]tool|two patterns"
+          ],
+          "note": "\"with sources\" is read as at least three links"
+        }
+      ]
+    },
+    {
+      "id": "A2",
+      "section": "A",
+      "statement": "A replacement design exists: code lives in the sandbox; the agent's tools read, edit, search and run there; a fork is code and data together; work leaves by git; per job, what the user and agent do and see",
+      "evidence": "`docs/design/workspace.md`, reviewed by the owner",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/design/workspace.md",
+          "flags": "m",
+          "mustContain": [
+            "\\bfork",
+            "\\bgit\\b",
+            "\\bS1\\b",
+            "\\bS2\\b",
+            "\\bS3\\b",
+            "\\bS4\\b",
+            "\\bS5\\b",
+            "\\bS6\\b",
+            "\\bS7\\b",
+            "\\bS8\\b",
+            "\\bS9\\b"
+          ]
+        },
+        {
+          "kind": "manual-owner",
+          "id": "A2"
+        }
+      ]
+    },
+    {
+      "id": "A3",
+      "section": "A",
+      "statement": "Inventory of every place the local-checkout assumption is baked in (follower, source upload, records, tools, skill, harnesses, panel, docs)",
+      "evidence": "list with file:line in `docs/ARCHITECTURE.md` \"out of place today\"",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ARCHITECTURE.md",
+          "flags": "mi",
+          "mustContain": [
+            "^## \\d+\\. Out of place today",
+            "^\\| Follower \\|.*:\\d+",
+            "^\\|[^|]*\\|[^|]*upload[^|]*\\|.*:\\d+",
+            "^\\|[^|]*\\|[^|]*record[^|]*\\|.*:\\d+",
+            "^\\| Tools \\|.*:\\d+",
+            "^\\| Skill \\|.*:\\d+",
+            "^\\| Harnesses \\|.*:\\d+",
+            "^\\| Panel \\|",
+            "^\\| (Docs|Documents|Documentation) \\|"
+          ]
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "every file path cited in docs/ARCHITECTURE.md exists"
+        }
+      ]
+    },
+    {
+      "id": "A4",
+      "section": "A",
+      "statement": "The repo is cloned into the sandbox at create, at a known commit, with the user's uncommitted work carried in once if they start from a dirty tree",
+      "evidence": "harness check; architecture test",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/workspace.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "checksNamed": [
+            "cloned? (into|in) the sandbox.*commit|at a known commit",
+            "uncommitted work.*carried|dirty tree"
+          ],
+          "note": "the workspace harness does not exist yet; this is the report it must write"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "cloned? into the sandbox|workspace is in the sandbox",
+          "note": "the architecture test for the corrected model does not exist yet"
+        }
+      ]
+    },
+    {
+      "id": "A5",
+      "section": "A",
+      "statement": "The agent has file tools in the sandbox (read, write, edit, search, list) and commands, at interactive speed",
+      "evidence": "MCP tools; unit tests; scoreboard latency rows per tool",
+      "checks": [
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(read)\\w*\"",
+          "note": "a read tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(write)\\w*\"",
+          "note": "a write tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(edit)\\w*\"",
+          "note": "a edit tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(search|grep)\\w*\"",
+          "note": "a search tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(list|ls|glob)\\w*\"",
+          "note": "a list tool is offered"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "file tools?.*sandbox|sandbox.*(read|write|edit|search|list).*(file|tree)",
+          "note": "unit tests of the file tools"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(read)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "read: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(write)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "write: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(edit)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "edit: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(search|grep)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "search: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(list|ls|glob)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "list: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        }
+      ]
+    },
+    {
+      "id": "A6",
+      "section": "A",
+      "statement": "A save in the sandbox triggers the rebuild there; no sync pipe on the path",
+      "evidence": "loop harness; scoreboard \"save → verified\" row",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-iterate.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "checksNamed": [
+            "save.*in the sandbox|edit.*in the sandbox",
+            "no (sync|follower)"
+          ]
+        },
+        {
+          "kind": "scoreboard",
+          "job": "S1",
+          "measure": "s1.edit.api",
+          "newerThan": "2026-12-05T20:37:12Z"
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A7",
+      "section": "A",
+      "statement": "No tool ever answers on stale code",
+      "evidence": "test that fails if it does",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "name": "(no|every) tool.*stale code|never answers? on stale code",
+          "note": "today's test covers the wording per follower state, not every tool"
+        }
+      ]
+    },
+    {
+      "id": "A8",
+      "section": "A",
+      "statement": "A fork carries the workspace: code alternatives can be tried n ways, each fork with its own code and its own data",
+      "evidence": "S9 story with three code alternatives, green, real thread",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/parallel-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "checksNamed": [
+            "(three|3) code alternatives",
+            "own code",
+            "own data"
+          ]
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A4",
+            "A5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A9",
+      "section": "A",
+      "statement": "Work leaves the sandbox by git: a branch the user can fetch, review and merge; nothing is stranded when a sandbox is destroyed (destroy refuses or saves unpushed work)",
+      "evidence": "harness check incl. the destroy-with-unpushed-work case",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/workspace.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "checksNamed": [
+            "branch.*fetch",
+            "destroy.*unpushed"
+          ],
+          "note": "the workspace harness does not exist yet"
+        }
+      ]
+    },
+    {
+      "id": "A10",
+      "section": "A",
+      "statement": "Resume returns to the workspace as it was left (code included)",
+      "evidence": "S7 story, green, real thread",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-template.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "checksNamed": [
+            "code.*as (it was )?left|resum.*code"
+          ]
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A11",
+      "section": "A",
+      "statement": "The local follower is either removed or kept only for the local-Docker job (S8), and the architecture says which",
+      "evidence": "architecture document; architecture test",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ARCHITECTURE.md",
+          "flags": "mi",
+          "mustContain": [
+            "follower (is|was|has been) (removed|kept only for)"
+          ]
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "follower",
+          "note": "an architecture test that pins where the follower may still be used"
+        }
+      ]
+    },
+    {
+      "id": "A12",
+      "section": "A",
+      "statement": "Skill and server instructions teach the right model; nothing tells an agent to edit locally for a sandbox",
+      "evidence": "grep-based test over `mcp/skill/**` and instructions",
+      "checks": [
+        {
+          "kind": "grep-absent",
+          "paths": [
+            "mcp/skill/**",
+            "mcp/server.ts"
+          ],
+          "flags": "i",
+          "pattern": "synced (in|over)|as last synced|carries your edits over|edits stay in your own checkout|checkout is the only|you edit here|one working tree|fix in your checkout|edit (in )?(your|its) own (tree|checkout)"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/skill/**"
+          ],
+          "flags": "i",
+          "pattern": "edit[^.\\n]*\\bin the sandbox|sandbox is the workspace"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "flags": "i",
+          "pattern": "edit[^.\\n]*\\bin the sandbox|sandbox is the workspace"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp-skill.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "A13",
+      "section": "A",
+      "statement": "All nine storyboards re-run green on the corrected model by real threads",
+      "evidence": "`test/reports/*` green; ladder",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-iterate.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S1"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/story-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S2"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-build.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S3"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/ship.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "note": "S4"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-debug.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S5"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/review.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "note": "S6"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-template.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S7"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/no-iac-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S8, local Docker"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/parallel-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S9"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/ladder.json",
+          "passField": "summary.checksPassed",
+          "totalField": "summary.checksTotal",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "fields": [
+            {
+              "path": "summary.failed",
+              "equals": 0
+            },
+            {
+              "path": "summary.failedUnclean",
+              "equals": 0
+            },
+            {
+              "path": "summary.partial",
+              "equals": 0
+            },
+            {
+              "path": "summary.notRun",
+              "equals": 0
+            },
+            {
+              "path": "summary.notBuilt",
+              "equals": 0
+            },
+            {
+              "path": "summary.boardsFailed",
+              "equals": 0
+            },
+            {
+              "path": "summary.boardsProven",
+              "min": 10
+            }
+          ]
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A4",
+            "A5",
+            "A6",
+            "A12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A14",
+      "section": "A",
+      "statement": "Storyboards page, proof page and films redone on the corrected model; the pages published today are marked as showing the superseded model until then",
+      "evidence": "republished artifacts; banner on the old versions",
+      "checks": [
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A13"
+          ]
+        },
+        {
+          "kind": "grep-absent",
+          "paths": [
+            "docs/storyboards/index.html",
+            "docs/proof/index.html"
+          ],
+          "flags": "i",
+          "pattern": "superseded model|synced in|edits stay in your own checkout"
+        },
+        {
+          "kind": "manual-owner",
+          "id": "A14",
+          "note": "republished pages and films are outside the repository; the owner says he has seen them"
+        }
+      ]
+    },
+    {
+      "id": "B1",
+      "section": "B",
+      "statement": "Scoreboard exists: per job, its own measure, baseline, latest, floor, and seconds still ours, with commits and three runs",
+      "evidence": "`docs/speed/index.html`, `test/reports/bench-boards.json`",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/index.html",
+          "flags": "mi",
+          "mustContain": [
+            "baseline",
+            "floor",
+            "\\bS1\\b",
+            "\\bS2\\b",
+            "\\bS3\\b",
+            "\\bS4\\b",
+            "\\bS5\\b",
+            "\\bS6\\b",
+            "\\bS7\\b",
+            "\\bS8\\b",
+            "\\bS9\\b"
+          ]
+        },
+        {
+          "kind": "scoreboard",
+          "jobs": [
+            "S1",
+            "S2",
+            "S3",
+            "S4",
+            "S5",
+            "S6",
+            "S7",
+            "S8",
+            "S9"
+          ],
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z"
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "section": "B",
+      "statement": "Each job measured as the user story at realistic length, by real thread and by replay",
+      "evidence": "scoreboard columns; counts stated",
+      "checks": [
+        {
+          "kind": "scoreboard",
+          "file": "test/reports/bench-boards-threads.json",
+          "shape": "threads",
+          "jobs": [
+            "S1",
+            "S2",
+            "S3",
+            "S4",
+            "S5",
+            "S6",
+            "S7",
+            "S8",
+            "S9"
+          ],
+          "newerThan": "2026-12-05T20:37:12Z"
+        },
+        {
+          "kind": "scoreboard",
+          "file": "test/reports/bench-boards-threads.json",
+          "shape": "threads",
+          "job": "S1",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "minCounts": {
+            "edits": 10
+          },
+          "note": "directive 5b: ten edits in a row is realistic"
+        },
+        {
+          "kind": "scoreboard",
+          "job": "S1",
+          "measure": "s1.ten",
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "the replay at realistic length"
+        },
+        {
+          "kind": "scoreboard",
+          "jobs": [
+            "S1",
+            "S2",
+            "S3",
+            "S4",
+            "S5",
+            "S6",
+            "S7",
+            "S8",
+            "S9"
+          ],
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z"
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "section": "B",
+      "statement": "Exec floor (2.1 s per call) broken down and cut; batch or session primitive in Backboard",
+      "evidence": "`docs/speed/backboard.md` before/after; Backboard tests; validators green",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/backboard.md",
+          "flags": "mi",
+          "mustContain": [
+            "\\bbefore\\b",
+            "\\bafter\\b",
+            {
+              "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
+              "min": 4
+            },
+            "batch|session"
+          ]
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/backboard-exec.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {
+            "repo": "monorepo"
+          },
+          "checksNamed": [
+            "unit tests?",
+            "validator"
+          ],
+          "fields": [
+            {
+              "path": "numbers.execFloorMs",
+              "max": 2099
+            }
+          ],
+          "note": "Backboard's tests and validators run in the monorepo on raildev; whoever runs them writes this report"
+        }
+      ]
+    },
+    {
+      "id": "B4",
+      "section": "B",
+      "statement": "Tool calls: one exec each; status waits on the awaited thing; failures immediate; results verified",
+      "evidence": "`docs/speed/mcp.md` before/after per tool",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/mcp.md",
+          "flags": "mi",
+          "mustContain": [
+            "\\bbefore\\b",
+            "\\bafter\\b",
+            {
+              "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
+              "min": 4
+            },
+            "railway_up",
+            "railway_status",
+            "railway_check",
+            "railway_run",
+            "railway_logs",
+            "railway_fork",
+            "railway_sweep",
+            "railway_save",
+            "railway_down",
+            "railway_plan"
+          ]
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_",
+          "maxExecsPerCall": 1,
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "a command goes to the sandbox as ONE script"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "waiting returns when the record changes, not on a timer"
+        }
+      ]
+    },
+    {
+      "id": "B5",
+      "section": "B",
+      "statement": "In-sandbox loop: save → rebuilt → live → known, each pole at its floor; web measured",
+      "evidence": "`docs/speed/loop.md` before/after",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/loop.md",
+          "flags": "mi",
+          "mustContain": [
+            "\\bbefore\\b",
+            "\\bafter\\b",
+            {
+              "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
+              "min": 4
+            },
+            "\\bweb\\b"
+          ]
+        },
+        {
+          "kind": "scoreboard",
+          "job": "S1",
+          "measure": "s1.edit.api",
+          "residualMsMax": 0,
+          "unlessOwnerDecision": "B5.api",
+          "newerThan": "2026-12-05T20:37:12Z"
+        },
+        {
+          "kind": "scoreboard",
+          "job": "S1",
+          "measure": "s1.edit.web",
+          "residualMsMax": 0,
+          "unlessOwnerDecision": "B5.web",
+          "newerThan": "2026-12-05T20:37:12Z"
+        }
+      ]
+    },
+    {
+      "id": "B6",
+      "section": "B",
+      "statement": "First bring-up: nobody waits for a build already done (automatic templates on current data; needs Backboard data-less capture)",
+      "evidence": "`docs/speed/sandbox.md`; test of the fresh-data rule",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/sandbox.md",
+          "flags": "mi",
+          "mustContain": [
+            "\\bbefore\\b",
+            "\\bafter\\b",
+            {
+              "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
+              "min": 4
+            },
+            "template"
+          ]
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/sandbox.test.ts",
+          "name": "automatic template forks the environment's current volumes"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/sandbox.test.ts",
+          "name": "automatic template that carries data is never started from by default"
+        },
+        {
+          "kind": "scoreboard",
+          "job": "S1",
+          "pole": "first bring-up",
+          "minRuns": 3,
+          "newerThan": "2026-12-05T20:37:12Z"
+        }
+      ]
+    },
+    {
+      "id": "B7",
+      "section": "B",
+      "statement": "Forks start as the copies they are; isolation guard verified before any container; the 1-of-12 failure explained and fixed",
+      "evidence": "`docs/speed/sandbox.md`; isolation harness",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/speed/sandbox.md",
+          "flags": "mi",
+          "mustContain": [
+            "\\bbefore\\b",
+            "\\bafter\\b",
+            {
+              "pattern": "\\d+(\\.\\d+)? ?(ms|s)\\b",
+              "min": 4
+            },
+            "1[ -]of[ -]12|one (in|of) twelve",
+            "\\bfork"
+          ]
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/isolation.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "checksNamed": [
+            "fork.*guard.*before|guard.*before any.*container|before any (workload )?container"
+          ]
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/parallel-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "n",
+              "min": 12
+            }
+          ],
+          "note": "twelve of twelve forks, after the fix"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the isolation guard is installed by one module"
+        }
+      ]
+    },
+    {
+      "id": "B8",
+      "section": "B",
+      "statement": "Per job, residual that is ours is zero or is a listed decision for the owner",
+      "evidence": "scoreboard residual table",
+      "checks": [
+        {
+          "kind": "scoreboard",
+          "jobs": [
+            "S1",
+            "S2",
+            "S3",
+            "S4",
+            "S5",
+            "S6",
+            "S7",
+            "S8",
+            "S9"
+          ],
+          "minRuns": 3,
+          "residualMsMax": 0,
+          "unlessOwnerDecision": "B8.{job}",
+          "newerThan": "2026-12-05T20:37:12Z"
+        }
+      ]
+    },
+    {
+      "id": "B9",
+      "section": "B",
+      "statement": "No speed change turned a storyboard red",
+      "evidence": "ladder clean after the push",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-iterate.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S1"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/story-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S2"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-build.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S3"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/ship.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S4"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-debug.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S5"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/review.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S6"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/loop-template.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S7"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/no-iac-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "fields": [
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "S8, local Docker"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/parallel-t3.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "noChangesSince": [
+            "src",
+            "mcp",
+            "bin"
+          ],
+          "note": "S9"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/ladder.json",
+          "passField": "summary.checksPassed",
+          "totalField": "summary.checksTotal",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "fields": [
+            {
+              "path": "summary.failed",
+              "equals": 0
+            },
+            {
+              "path": "summary.failedUnclean",
+              "equals": 0
+            },
+            {
+              "path": "summary.partial",
+              "equals": 0
+            },
+            {
+              "path": "summary.notRun",
+              "equals": 0
+            },
+            {
+              "path": "summary.notBuilt",
+              "equals": 0
+            },
+            {
+              "path": "summary.boardsFailed",
+              "equals": 0
+            },
+            {
+              "path": "summary.boardsProven",
+              "min": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "section": "C",
+      "statement": "`docs/ARCHITECTURE.md` exists and is true: layers, state owners, flows per job, invariants with tests, placement rules, the experience per job",
+      "evidence": "the file; verifier spot-checks 20 claims against code",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ARCHITECTURE.md",
+          "flags": "mi",
+          "mustContain": [
+            "^## \\d+\\. The layers",
+            "^## \\d+\\. The state model",
+            "^## \\d+\\. The flows",
+            "^## \\d+\\. The experience",
+            "^## \\d+\\. Invariants",
+            "^## \\d+\\. Placement rules"
+          ]
+        },
+        {
+          "kind": "file-exists",
+          "path": "package.json",
+          "mustContain": [
+            "\"test\":[^\\n]*test/architecture\\.test\\.ts"
+          ]
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/architecture-claims.json",
+          "minTotal": 20,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "noChangesSince": [
+            "docs/ARCHITECTURE.md"
+          ],
+          "note": "an independent verifier's spot-check of at least 20 claims against the code, redone whenever the document changes"
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "F1",
+            "F2",
+            "F3",
+            "F4",
+            "F5",
+            "F6",
+            "F7",
+            "F8",
+            "F9",
+            "F10",
+            "F11",
+            "F12",
+            "F13",
+            "F14",
+            "F15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "section": "C",
+      "statement": "Boundaries are enforced mechanically",
+      "evidence": "`test/architecture.test.ts` in `npm test`",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "test/architecture.test.ts"
+        },
+        {
+          "kind": "file-exists",
+          "path": "package.json",
+          "mustContain": [
+            "\"test\":[^\\n]*test/architecture\\.test\\.ts"
+          ]
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "section": "C",
+      "statement": "Everything listed \"out of place today\" is moved to its place or is a listed decision",
+      "evidence": "each item closed with a commit",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ARCHITECTURE.md",
+          "flags": "mi",
+          "rows": {
+            "section": "^## \\d+\\. Out of place today",
+            "everyRowMatches": "closed (in )?`?[0-9a-f]{7,40}|owner decision"
+          }
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "section": "C",
+      "statement": "The architecture describes the corrected model (section A), not the superseded one",
+      "evidence": "verifier read-through",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ARCHITECTURE.md",
+          "flags": "mi",
+          "mustContain": [
+            "sandbox is the workspace"
+          ],
+          "mustNotContain": [
+            "design that replaces[^\\n]*is not written",
+            "the agent edits a local checkout",
+            "\\| A checkout on the user's machine",
+            "The workspace is in the wrong place"
+          ]
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A11",
+            "C3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "section": "D",
+      "statement": "Directives written where they survive compaction",
+      "evidence": "`docs/DIRECTIVES.md`; memory entry pointing at it",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/DIRECTIVES.md",
+          "mustContain": [
+            "^# Standing directives"
+          ]
+        },
+        {
+          "kind": "file-exists",
+          "path": "~/.claude/projects/-Users-jaredlunde-Code/memory/MEMORY.md",
+          "mustContain": [
+            "ubersandbox-standing-directives\\.md"
+          ],
+          "note": "the index that is loaded into every session"
+        },
+        {
+          "kind": "file-exists",
+          "path": "~/.claude/projects/-Users-jaredlunde-Code/memory/ubersandbox-standing-directives.md",
+          "mustContain": [
+            "docs/DIRECTIVES\\.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "section": "D",
+      "statement": "All work committed locally at milestones in both repos",
+      "evidence": "`git log` in both; clean `git status` at each report",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git --no-optional-locks status --porcelain",
+          "expectStdoutEmpty": true
+        },
+        {
+          "kind": "command",
+          "run": "git --no-optional-locks -C $HOME/Code/monorepo status --porcelain",
+          "expectStdoutEmpty": true
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "section": "D",
+      "statement": "Owner gets push notifications for milestones, results and real decisions",
+      "evidence": "sent at each",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "D3",
+          "note": "nothing in the repository records a notification; only the person who receives them can say they arrive"
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "section": "D",
+      "statement": "No stray sandboxes, templates, locks or processes left by agents",
+      "evidence": "verifier lists the fixture environment and processes",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "test ! -e /tmp/t3-harness.lock"
+        },
+        {
+          "kind": "command",
+          "run": "pgrep -fl '[t]est/(bench|loops|story|parallel|harness|t3)/|[t]est/ladder\\.ts'",
+          "expectExit": 1,
+          "note": "no harness process is running"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/strays.json",
+          "maxAgeHours": 12,
+          "checksNamed": [
+            "sandbox",
+            "template"
+          ],
+          "note": "listing the fixture environment needs raildev, which the ledger does not call; a verifier writes this report and it counts for 12 hours"
+        }
+      ]
+    },
+    {
+      "id": "D5",
+      "section": "D",
+      "statement": "Tracker (`docs/ubersandbox-scope.md`) reflects the corrected model and points here",
+      "evidence": "the file",
+      "checks": [
+        {
+          "kind": "file-exists",
+          "path": "docs/ubersandbox-scope.md",
+          "flags": "mi",
+          "mustContain": [
+            "docs/LEDGER\\.md",
+            "sandbox is the workspace",
+            "docs/design/workspace\\.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "section": "E",
+      "statement": "Remove the orphan RBS volume on the dev stacker (one remove call, cannot be undone)?",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E1"
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "section": "E",
+      "statement": "Delete 3.8 GB of raw footage no film uses?",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E2"
+        }
+      ]
+    },
+    {
+      "id": "E3",
+      "section": "E",
+      "statement": "Push the monorepo branch / give railway-local a remote (off-machine backup)?",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E3"
+        }
+      ]
+    },
+    {
+      "id": "E4",
+      "section": "E",
+      "statement": "Mask the owner's first name on published pages before sharing?",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E4"
+        }
+      ]
+    },
+    {
+      "id": "E5",
+      "section": "E",
+      "statement": "Platform review design questions: host freeze; drain and failover; RBS forks product-wide and unmetered",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E5"
+        }
+      ]
+    },
+    {
+      "id": "E6",
+      "section": "E",
+      "statement": "`railway login` (CLI config was wiped earlier)",
+      "checks": [
+        {
+          "kind": "manual-owner",
+          "id": "E6"
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "section": "F",
+      "statement": "Invariant I1: production is never written through the API",
+      "evidence": "`test/architecture.test.ts`; a test for target `railway`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "production is never written: every GraphQL mutation"
+        },
+        {
+          "kind": "test-passes",
+          "name": "target .?railway.?.*(never|no) (writes?|mutations?)|production is never written.*target .?railway",
+          "note": "the document says no test covers target `railway`"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "section": "F",
+      "statement": "Invariant I2: production is never written over the network; a sandbox cannot open a connection to the environment's services",
+      "evidence": "`test/plan.test.ts`; live: `test/reports/isolation.json`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/plan.test.ts",
+          "name": "the guard: new connections to the private network are rejected"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/plan.test.ts",
+          "name": "check: the isolation rows say what was tried"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/plan.test.ts",
+          "name": "compose: on a Railway private network no container resolves names through the machine's resolver"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/isolation.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "noChangesSince": [
+            "src/isolation.ts",
+            "src/compose.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "section": "F",
+      "statement": "Invariant I3: a sandbox's data is a fork, never production's volume",
+      "evidence": "Backboard `volumeHardening.test.ts`, `volumes.test.ts`; `test/mcp.test.ts`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "starting a fork again never drops its data mounts"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "the DATA line is what the sandbox says is mounted"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/backboard-unit.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {
+            "repo": "monorepo"
+          },
+          "checksNamed": [
+            "volumeHardening",
+            "volumes\\.test"
+          ],
+          "note": "Backboard's tests need its database and are not run from here; whoever runs them writes this report"
+        }
+      ]
+    },
+    {
+      "id": "F4",
+      "section": "F",
+      "statement": "Invariant I4: the guard is in place before any workload container starts",
+      "evidence": "`test/architecture.test.ts`, `test/plan.test.ts`; a test for the window after a fork or template boots",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the isolation guard is installed by one module, and `up` installs it before"
+        },
+        {
+          "kind": "test-passes",
+          "name": "guard.*(after|when|once) a (fork|template).*boots|restored.*containers?.*guard",
+          "note": "the document's stated gap: containers restored from a fork's or template's disk can run before the guard is back"
+        }
+      ]
+    },
+    {
+      "id": "F5",
+      "section": "F",
+      "statement": "Invariant I5: a fork or checkpoint record is closed only when the fork is provably gone",
+      "evidence": "Backboard `volumeHardening.test.ts`; rlocal's own record",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/backboard-unit.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {
+            "repo": "monorepo"
+          },
+          "checksNamed": [
+            "volumeHardening"
+          ],
+          "note": "Backboard's tests need its database and are not run from here; whoever runs them writes this report"
+        },
+        {
+          "kind": "test-passes",
+          "name": "record.*(closed|removed|dropped) only (when|once).*gone",
+          "note": "the document says rlocal's own record is removed on acknowledgement, not under this rule"
+        }
+      ]
+    },
+    {
+      "id": "F6",
+      "section": "F",
+      "statement": "Invariant I6: reported state is verified, or says when it was read",
+      "evidence": "`test/mcp.test.ts`, `test/state-feed.test.ts`; beyond those cases convention",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "a railway_up that did not finish is never called ready"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "the PRODUCTION line claims only what was read or tried in the sandbox"
+        },
+        {
+          "kind": "test-passes",
+          "name": "says when it was read|container cache.*(age|when it was read)",
+          "note": "the document says the rest is convention and the container cache serves rows up to 3 s old without saying so"
+        }
+      ]
+    },
+    {
+      "id": "F7",
+      "section": "F",
+      "statement": "Invariant I7: one owner per fact",
+      "evidence": "`test/architecture.test.ts`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the state feed has one writer"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the sandbox record has one writer"
+        }
+      ]
+    },
+    {
+      "id": "F8",
+      "section": "F",
+      "statement": "Invariant I8: the agent's loop stays outside the sandbox; its process, configuration and credentials never enter it",
+      "evidence": "`test/mcp.test.ts`, `test/sync.test.ts`; that no agent runs inside is convention",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "a whole-tree sync to a sandbox never carries a .env, a private key or the agent's configuration"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/sync.test.ts",
+          "name": "what is sent to a sandbox never includes a secret file"
+        },
+        {
+          "kind": "test-passes",
+          "name": "no agent (runs|process).*(inside|in) (a|the) sandbox",
+          "note": "the document says this half is convention"
+        }
+      ]
+    },
+    {
+      "id": "F9",
+      "section": "F",
+      "statement": "Invariant I9: secrets are never in the feed or a tool result",
+      "evidence": "`test/state-feed.test.ts`, `test/mcp.test.ts`, `test/environment.test.ts`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/state-feed.test.ts",
+          "name": "the document carries no secret value"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "no canvas carries a secret"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/environment.test.ts",
+          "name": "no secret from the environment is printed by plan or env"
+        }
+      ]
+    },
+    {
+      "id": "F10",
+      "section": "F",
+      "statement": "Invariant I10: dependencies point one way (harness → MCP → rlocal → Backboard → platform); nothing imports upward",
+      "evidence": "`test/architecture.test.ts`; across repositories by search",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "rlocal \\(src/\\) never imports from the MCP server"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the MCP server \\(mcp/\\) never imports from a harness"
+        },
+        {
+          "kind": "grep-absent",
+          "paths": [
+            "~/Code/monorepo/packages/backboard/src"
+          ],
+          "pattern": "from [\"'][^\"']*(railway-local|rlocal)",
+          "note": "Backboard imports nothing of rlocal"
+        }
+      ]
+    },
+    {
+      "id": "F11",
+      "section": "F",
+      "statement": "Invariant I11: the MCP server has no API client",
+      "evidence": "`test/architecture.test.ts`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "the MCP server holds no API client of its own"
+        }
+      ]
+    },
+    {
+      "id": "F12",
+      "section": "F",
+      "statement": "Experience invariant E1: no tool answers on stale code without saying so",
+      "evidence": "`test/sync.test.ts`; a test that every tool carries it",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/sync.test.ts",
+          "name": "a result that reads the running code says so while a saved edit is not yet what runs"
+        },
+        {
+          "kind": "test-passes",
+          "name": "(no|every) tool.*stale code|never answers? on stale code",
+          "note": "the document says no test shows every tool carries it, and forks and target `railway` are not covered"
+        }
+      ]
+    },
+    {
+      "id": "F13",
+      "section": "F",
+      "statement": "Experience invariant E2: a sandbox never holds code that exists nowhere else",
+      "evidence": "none today",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "name": "never holds code that exists nowhere else|unpushed work.*(kept|saved|refus)",
+          "note": "the document says: not enforced, no test"
+        }
+      ]
+    },
+    {
+      "id": "F14",
+      "section": "F",
+      "statement": "Experience invariant E3: every wait is told, as in flight with its stage, never as done",
+      "evidence": "`test/mcp.test.ts`; otherwise convention",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "a railway_up that did not finish is never called ready"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "a fork still being brought up by railway_fork reads as a start in flight"
+        },
+        {
+          "kind": "test-passes",
+          "name": "every wait is told",
+          "note": "the document says the rest is convention: a test that every start, fork, save and apply in flight reads as in flight"
+        }
+      ]
+    },
+    {
+      "id": "F15",
+      "section": "F",
+      "statement": "Experience invariant E4: what a result claims about data and production is what was read in the sandbox for that call",
+      "evidence": "`test/mcp.test.ts`",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "the PRODUCTION line claims only what was read or tried in the sandbox"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "the DATA line is what the sandbox says is mounted"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, git, loadLedger, lockHistoryIds, lockIds, readOnlyProblem, render, statusFrom, validate } from "./ledger/lib.ts";
+
+// Keeps the ledger honest under `npm test`.
+//
+// Rows being red is not a failure here: most are, and that is the truth. What fails is the file lying:
+// docs/LEDGER.md differing from what the generator writes, a row shown verified whose checks do not pass now,
+// a row removed, or a check that could change something.
+//
+// This runs the cheap checks only (files, greps, reports, the scoreboard, the owner's file). Tests and commands are
+// not re-run here; `npm run ledger` runs them.
+//
+//   node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/ledger.test.ts
+
+const ledger = loadLedger();
+const markdown = existsSync(LEDGER_MD) ? readFileSync(LEDGER_MD, "utf8") : "";
+const run = embeddedRun(markdown);
+const AGAIN = "run `npm run ledger` and commit docs/LEDGER.md";
+
+test("docs/ledger.json is well formed: known check kinds and keys, read-only commands, no hand-written status", () => {
+  assert.deepEqual(validate(ledger), []);
+});
+
+test("a command check can only look: anything that writes, deletes, chains or substitutes is refused", () => {
+  for (const command of ["rm -rf test/reports", "git commit -m x", "git status > out", "git status; rm x", "test -e x && rm x", "git log $(rm x)", "git status & rm x", "pgrep node | xargs kill", "git diff --output=x", 'git log "x"; rm y'])
+    assert.ok(readOnlyProblem(command), `should be refused: ${command}`);
+  for (const command of ["git --no-optional-locks status --porcelain", "test ! -e /tmp/x.lock", "pgrep -fl '[t]est/(bench|loops)/|x;y'", "git -C $HOME/Code/monorepo status --porcelain"]) assert.equal(readOnlyProblem(command), undefined, command);
+});
+
+test("a row's status comes from its checks alone: one failure is failing, the owner's line missing is waiting, a check not re-run is never verified", () => {
+  const pass = { result: "pass" as const, why: "" };
+  assert.equal(statusFrom([pass, pass]), "verified");
+  assert.equal(statusFrom([pass, { result: "fail", why: "" }, { result: "waiting", why: "" }]), "failing");
+  assert.equal(statusFrom([pass, { result: "waiting", why: "" }]), "waiting on owner");
+  assert.equal(statusFrom([pass, { result: "skipped", why: "" }]), "not re-run");
+  assert.equal(statusFrom([]), "failing");
+});
+
+test("docs/LEDGER.md is exactly what the generator writes from docs/ledger.json and the run it records", () => {
+  assert.ok(run, `docs/LEDGER.md carries no recorded run: ${AGAIN}`);
+  // The recorded run must be about these rows and these checks.
+  for (const row of ledger.rows) {
+    if (row.supersededBy) continue;
+    const recorded = run.rows[row.id];
+    assert.ok(recorded, `row ${row.id} is in docs/ledger.json but was never run: ${AGAIN}`);
+    assert.equal(recorded.checks.length, row.checks.length, `row ${row.id} has ${row.checks.length} check(s) in docs/ledger.json and ${recorded.checks.length} result(s) in docs/LEDGER.md: ${AGAIN}`);
+    assert.equal(recorded.status, statusFrom(recorded.checks), `row ${row.id}: the recorded status "${recorded.status}" is not what its recorded check results give`);
+    assert.notEqual(recorded.status, "not re-run", `row ${row.id}: docs/LEDGER.md was written from a run that skipped checks`);
+  }
+  for (const id of Object.keys(run.rows)) assert.ok(ledger.rows.some(row => row.id === id), `docs/LEDGER.md has results for a row ${id} that docs/ledger.json does not have`);
+  const expected = render(ledger, run);
+  if (expected !== markdown) {
+    const want = expected.split("\n");
+    const have = markdown.split("\n");
+    const index = want.findIndex((line, at) => line !== have[at]);
+    assert.fail(`docs/LEDGER.md was edited by hand, or docs/ledger.json changed since it was generated (${AGAIN}).\nFirst difference at line ${index + 1}:\n  generator: ${(want[index] ?? "(end of file)").slice(0, 220)}\n  file:      ${(have[index] ?? "(end of file)").slice(0, 220)}`);
+  }
+});
+
+test("the run docs/LEDGER.md records was made on HEAD or one of its ancestors", () => {
+  assert.ok(run, AGAIN);
+  assert.equal(git(["merge-base", "--is-ancestor", run.commit, "HEAD"]).status, 0, `docs/LEDGER.md says it was run at commit ${run.commit}, which is not HEAD or an ancestor of it: ${AGAIN}`);
+});
+
+test("no row is shown verified in docs/LEDGER.md while one of its checks fails now (cheap checks; tests and commands are not re-run here)", async () => {
+  assert.ok(run, AGAIN);
+  const shown = ledger.rows.filter(row => !row.supersededBy && run.rows[row.id]?.status === "verified").map(row => row.id);
+  const now = await evaluate(ledger, { fast: true, only: shown });
+  const lying: string[] = [];
+  for (const id of shown) {
+    const row = ledger.rows.find(item => item.id === id)!;
+    now[id]!.checks.forEach((check, index) => {
+      if (check.result === "fail" || check.result === "waiting") lying.push(`${id} is shown verified, but ${id}.${index + 1} ${row.checks[index]!.kind} fails now: ${check.why}`);
+    });
+  }
+  assert.deepEqual(lying, [], `${AGAIN}`);
+});
+
+test("no row was ever removed: every id the lock holds, now or in any commit, is still in docs/ledger.json", () => {
+  assert.ok(existsSync(LOCK), "docs/ledger.rows.lock is missing");
+  const ids = new Set(ledger.rows.map(row => row.id));
+  const locked = lockIds(readFileSync(LOCK, "utf8"));
+  const everLocked = [...new Set([...locked, ...lockHistoryIds()])];
+  assert.deepEqual(everLocked.filter(id => !ids.has(id)), [], "rows removed from docs/ledger.json; a row is never removed, mark it supersededBy another row");
+  assert.deepEqual(lockHistoryIds().filter(id => !locked.includes(id)), [], "ids removed from docs/ledger.rows.lock; lines are only added");
+  assert.deepEqual([...ids].filter(id => !locked.includes(id)), [], `rows not yet in docs/ledger.rows.lock: ${AGAIN}`);
+});
+
+test("only the cheap kinds run here, and the ones that do not are never counted as green", async () => {
+  assert.deepEqual(Object.entries(KINDS).filter(([, kind]) => !kind.fast).map(([name]) => name).sort(), ["command", "test-passes"]);
+  const probe = { ...ledger, rows: [{ id: "Z1", section: ledger.sections[0]!.id, statement: "probe", checks: [{ kind: "command", run: "test -e package.json" }, { kind: "test-passes", file: "test/plan.test.ts" }] }] };
+  const result = (await evaluate(probe, { fast: true }))["Z1"]!;
+  assert.deepEqual(result.checks.map(check => check.result), ["skipped", "skipped"]);
+  assert.equal(result.status, "not re-run");
+});
