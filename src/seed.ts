@@ -1,0 +1,214 @@
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { neverPart, secretFile } from "./sync.ts";
+
+// Code in: how a sandbox's workspace gets its code (docs/design/workspace.md 3.1).
+//
+// The workspace in a sandbox is a real git repository. It is SEEDED once, at create, from the user's checkout: a git
+// bundle of the history of the commit they are on, and, when their tree has changes that are not committed, those
+// changes as ONE separate commit on top, labelled, so that nothing later mistakes it for a commit the user made. The
+// bundle travels through the Files API with its SHA-256; in the sandbox it is checked, fetched and checked out. No
+// clone URL and no git sign-in is needed there. After the seed nothing outside overwrites the working tree.
+//
+// Everything here runs on the user's machine and leaves the user's HEAD, index, working tree and configuration as
+// they were: the uncommitted commit is built with an index of its own and `git commit-tree` (no hook runs, nothing is
+// staged), and the only thing added to the repository is refs under `refs/rlocal/`, a namespace no branch can enter.
+//
+// An untracked file that by its name holds secrets is NOT made into a commit (the rule the old upload applied,
+// `secretFile` in src/sync.ts): it is left out and named. A file the user committed is a commit like any other.
+
+/** The message of the commit that carries what was uncommitted in the user's tree when the sandbox was seeded. */
+export const UNCOMMITTED_AT_SEED = "rlocal: uncommitted at seed";
+
+export interface Seed {
+  /** The bundle file, on this machine, until `dispose`. */
+  file: string;
+  bytes: number;
+  sha256: string;
+  /** A name for this seed alone: its refs here and its file in the sandbox carry it, so two seeds never meet. */
+  nonce: string;
+  /** The commit the user's HEAD was at. */
+  head: string;
+  /** The commit the work branch starts from: `head`, or the uncommitted-at-seed commit on top of it. */
+  start: string;
+  /** True when `start` is the labelled commit of uncommitted changes. */
+  uncommitted: boolean;
+  /** The branch the user was on ("" when HEAD is detached). */
+  branch: string;
+  /** Commits in the bundle. */
+  commits: number;
+  /** Untracked files left out because their names say they hold secrets. Named in every result; never sent. */
+  leftOut: string[];
+  /** Submodule paths the superproject records: not carried yet (design build step 8). */
+  submodules: string[];
+  /** The refs this seed made in the user's repository, to move or delete once the sandbox exists or does not. */
+  refs: { base: string; work: string };
+  ms: number;
+  dispose(): void;
+}
+
+const IDENTITY = { GIT_AUTHOR_NAME: "rlocal", GIT_AUTHOR_EMAIL: "rlocal@localhost", GIT_COMMITTER_NAME: "rlocal", GIT_COMMITTER_EMAIL: "rlocal@localhost" };
+
+/** Runs git in `cwd`. Throws, with git's own words, unless `allowFailure`. Never through a shell. */
+export function git(cwd: string, args: string[], options: { env?: Record<string, string>; input?: string | Buffer; allowFailure?: boolean } = {}): { ok: boolean; out: string; err: string } {
+  const ran = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, ...(options.input !== undefined ? { input: options.input } : {}), env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...options.env } });
+  const ok = ran.status === 0;
+  if (!ok && !options.allowFailure) throw new Error(`git ${args.slice(0, 3).join(" ")} failed in ${cwd}: ${(ran.stderr || ran.error?.message || "").trim().split("\n").slice(-3).join(" | ")}`);
+  return { ok, out: (ran.stdout ?? "").trim(), err: (ran.stderr ?? "").trim() };
+}
+
+/**
+ * True for an untracked file a seed or snapshot leaves out as a secret. `secretFile` by name, with the one change the
+ * design makes: a `*.pem` or `*.key` is left out only if it really holds a private key, so a test certificate travels.
+ */
+export function secretUntracked(root: string, path: string): boolean {
+  if (!secretFile(path)) return false;
+  if (!/\.(pem|key)$/i.test(path)) return true;
+  try {
+    return /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(readFileSync(join(root, path), "utf8"));
+  } catch {
+    return true;
+  }
+}
+
+/** Refuses, saying what to do, a directory a sandbox cannot be seeded from. Cheap: asked before a sandbox is created. */
+export function seedable(root: string): { head: string; branch: string } {
+  const inside = git(root, ["rev-parse", "--is-shallow-repository", "--show-prefix"], { allowFailure: true });
+  if (!inside.ok) throw new Error(`${root} is not a git repository. The workspace in a sandbox is a clone of yours: run \`git init && git add -A && git commit -m start\` here first.`);
+  const [shallow = "false", prefix = ""] = inside.out.split("\n");
+  if (prefix) throw new Error(`This project is the directory ${prefix} of a larger git repository. The workspace path seeds a sandbox from a repository's top directory only, for now: run from the repository's top, or without RLOCAL_WORKSPACE=1.`);
+  if (shallow === "true") throw new Error("This checkout is a shallow clone, and a sandbox is seeded with the history of your commit. Run `git fetch --unshallow`, then try again.");
+  const head = git(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"], { allowFailure: true });
+  if (!head.ok) throw new Error("This repository has no commit yet. Commit once (`git add -A && git commit -m start`), then try again: a sandbox's workspace starts from a commit.");
+  return { head: head.out, branch: git(root, ["symbolic-ref", "-q", "--short", "HEAD"], { allowFailure: true }).out };
+}
+
+/**
+ * Makes the seed of a checkout: the bundle, and what it holds. `root` must be the top of a git repository with full
+ * history. Refuses, saying what to do, a shallow clone (a bundle made there cannot be fetched from), a project that
+ * is a subdirectory of its repository, and a repository with no commit.
+ */
+export function makeSeed(root: string): Seed {
+  const began = performance.now();
+  const { head, branch } = seedable(root);
+
+  // What is uncommitted, as a tree, built in an index of its own: the user's index and `git status` do not move.
+  const scratch = mkdtempSync(join(tmpdir(), "rlocal-seed-"));
+  const index = { GIT_INDEX_FILE: join(scratch, "index") };
+  const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).out.split("\0").filter(Boolean);
+  const leftOut = untracked.filter(path => secretUntracked(root, path)).sort();
+  // Never part of a project, whatever .gitignore says: rlocal's own state, the agent's configuration, editor litter.
+  const never = untracked.filter(path => neverPart(path) && !leftOut.includes(path));
+  git(root, ["read-tree", "HEAD"], { env: index });
+  git(root, ["add", "-A", "--", ".", ...[...leftOut, ...never].map(path => `:(exclude,literal)${path}`)], { env: index });
+  const tree = git(root, ["write-tree"], { env: index }).out;
+  const uncommitted = tree !== git(root, ["rev-parse", "HEAD^{tree}"]).out;
+  const start = uncommitted ? git(root, ["commit-tree", tree, "-p", head, "-m", UNCOMMITTED_AT_SEED], { env: { ...IDENTITY } }).out : head;
+
+  // A bundle names refs, so the two commits get refs of this seed's own; they are also what keeps the uncommitted
+  // commit from being pruned before an export needs it as the base of a thin bundle.
+  const nonce = randomBytes(6).toString("hex");
+  const refs = { base: `refs/rlocal/seed/${nonce}/base`, work: `refs/rlocal/seed/${nonce}/work` };
+  git(root, ["update-ref", "--stdin"], { input: `create ${refs.base} ${head}\ncreate ${refs.work} ${start}\n` });
+  const file = join(scratch, "seed.bundle");
+  try {
+    git(root, ["bundle", "create", "-q", file, refs.base, refs.work]);
+  } catch (error) {
+    dropSeedRefs(root, refs);
+    rmSync(scratch, { recursive: true, force: true });
+    throw error;
+  }
+  const data = readFileSync(file);
+  const submodules = git(root, ["ls-files", "--stage"], { allowFailure: true }).out.split("\n").filter(line => line.startsWith("160000 ")).map(line => line.split("\t")[1] ?? "").filter(Boolean);
+  return {
+    file,
+    bytes: data.length,
+    sha256: createHash("sha256").update(data).digest("hex"),
+    nonce,
+    head: head,
+    start,
+    uncommitted,
+    branch,
+    commits: Number(git(root, ["rev-list", "--count", start]).out),
+    leftOut,
+    submodules,
+    refs,
+    ms: Math.round(performance.now() - began),
+    dispose: () => rmSync(scratch, { recursive: true, force: true }),
+  };
+}
+
+/** Deletes a seed's refs (the sandbox it was made for was never created). */
+export function dropSeedRefs(root: string, refs: Seed["refs"]): void {
+  git(root, ["update-ref", "--stdin"], { input: `delete ${refs.base}\ndelete ${refs.work}\n`, allowFailure: true });
+}
+
+/** The first eight characters of a sandbox id: how its refs are named in the user's repository. */
+export const id8 = (sandboxId: string): string => sandboxId.replace(/-/g, "").slice(0, 8);
+
+/**
+ * Once the sandbox exists: the seed's work commit is kept under the sandbox's own name (`refs/rlocal/<id8>/seed`), in
+ * one transaction. It is the record, in the user's repository, of what that sandbox started from, and the base an
+ * export's thin bundle stands on.
+ */
+export function keepSeedRef(root: string, seed: Pick<Seed, "refs" | "start">, sandboxId: string): string {
+  const kept = `refs/rlocal/${id8(sandboxId)}/seed`;
+  git(root, ["update-ref", "--stdin"], { input: `update ${kept} ${seed.start}\ndelete ${seed.refs.base}\ndelete ${seed.refs.work}\n` });
+  return kept;
+}
+
+/** Where a seed's bundle is put in a sandbox, outside the workspace. */
+export const seedPath = (nonce: string): string => `/work/.rlocal/seed-${nonce}.bundle`;
+
+/** The ref, in the SANDBOX's repository, that says this sandbox was seeded and from which commit. Named by the full id: a copy of the disk (a fork, a template) does not carry one for its own id. */
+export const seededRef = (sandboxId: string): string => `refs/rlocal/seeded/${sandboxId}`;
+
+/** What rlocal itself puts in a workspace that is not the project: kept out of every snapshot by the repository's own exclude file, never by the project's .gitignore. */
+const WORKSPACE_EXCLUDES = [".railway/local/", ".railway/local.env", ".rlocal-sync", "/node_modules/"];
+
+const quote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Shell, run in the sandbox: makes `/work/<project>` the seeded repository on the branch named for the sandbox.
+ *
+ * `say` prints a marked line the caller reads: `seed held <commit>` (this sandbox was seeded before: nothing is
+ * touched, there is no re-seed), `seed done <commit>`, `stale seed` with exit 46 (not seeded and no bundle was sent:
+ * the caller sends one and asks again), `failed …` with exit 47 (the bundle is not the one that was sent, or git
+ * refused it: nothing was checked out).
+ *
+ * With `seed`, the bundle is waited for (it is uploaded beside this exec), its SHA-256 compared, `git bundle verify`
+ * run, and the two commits fetched: the user's HEAD into `refs/remotes/host/<their branch>`, the work commit into the
+ * seeded ref. Integrity rests on the checksum and the fetch (a truncated bundle can pass `verify`). On a disk that
+ * already holds a repository (a start from a template) the same fetch and a forced checkout make the tree the seed's;
+ * that is at create, before anything in it is anyone's work. rlocal's own state under `.railway/local` survives.
+ */
+export function seedScript(input: { projectDir: string; sandboxId: string; branch: string; say: (words: string) => string; seed?: Pick<Seed, "nonce" | "sha256" | "refs" | "branch">; bundlePath?: string }): string {
+  const { projectDir, sandboxId, branch, say, seed } = input;
+  const marker = seededRef(sandboxId);
+  const held = `git -C ${projectDir} rev-parse -q --verify ${marker} >/dev/null 2>&1`;
+  if (!seed) return `{ ${held} && ${say(`seed held $(git -C ${projectDir} rev-parse HEAD)`)}; } || { ${say("stale seed")}; exit 46; }`;
+  const bundle = input.bundlePath ?? seedPath(seed.nonce);
+  const hostBranch = seed.branch || "HEAD";
+  const fail = (words: string): string => `{ ${say(`failed ${words}`)}; exit 47; }`;
+  return [
+    `if ${held}; then ${say(`seed held $(git -C ${projectDir} rev-parse HEAD)`)}; else`,
+    `  i=0; while [ ! -f ${bundle} ] && [ $i -lt 480 ]; do sleep 0.25; i=$((i+1)); done`,
+    `  [ -f ${bundle} ] || { ${say("stale seed")}; exit 46; }`,
+    `  [ "$(sha256sum < ${bundle} | cut -d' ' -f1)" = "${seed.sha256}" ] || ${fail("the seed bundle that arrived is not the one that was sent (SHA-256 differs)")}`,
+    `  mkdir -p ${projectDir} && cd ${projectDir} || ${fail("the workspace directory could not be made")}`,
+    `  [ -d .git ] || git init -q -b ${quote(branch)} . || ${fail("git init failed in the workspace")}`,
+    `  git bundle verify -q ${bundle} >/dev/null 2>&1 || ${fail("git refused the seed bundle (bundle verify)")}`,
+    `  git fetch -q --no-tags ${bundle} ${quote(`+${seed.refs.base}:refs/remotes/host/${hostBranch}`)} ${quote(`+${seed.refs.work}:${marker}.incoming`)} || ${fail("git could not fetch from the seed bundle")}`,
+    // A commit made in the sandbox needs an author; the machine has none of its own. Never over one that is set.
+    `  git config user.name >/dev/null || git config user.name rlocal; git config user.email >/dev/null || git config user.email rlocal@sandbox.invalid`,
+    `  mkdir -p .git/info && printf '%s\\n' ${WORKSPACE_EXCLUDES.map(quote).join(" ")} > .git/info/exclude`,
+    `  git checkout -q -f -B ${quote(branch)} ${marker}.incoming && git clean -q -fd || ${fail("git could not check the seed out")}`,
+    // Last: the mark that this sandbox is seeded exists only once its tree is the seed's.
+    `  git update-ref ${marker} ${marker}.incoming && git update-ref -d ${marker}.incoming && rm -f ${bundle}`,
+    `  ${say(`seed done $(git rev-parse HEAD)`)}`,
+    `fi`,
+  ].join("\n");
+}

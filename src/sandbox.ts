@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,6 +8,13 @@ import { evaluate, findConfigFile } from "./evaluate.ts";
 import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
+import { hostname } from "node:os";
+import { connectionTo, disconnect, downloadFile, execOnce, startDurable, uploadFile } from "./connection.ts";
+import type { SandboxTarget } from "./connection.ts";
+import { exportForDestroy, exportOnce } from "./export.ts";
+import type { Exported, Far } from "./export.ts";
+import { dropSeedRefs, keepSeedRef, makeSeed, seedPath, seedScript, seedable } from "./seed.ts";
+import type { Seed } from "./seed.ts";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
@@ -81,6 +88,8 @@ interface SandboxInfo {
 /** One sandbox: the one a project runs in, or a fork of it. */
 export interface Box {
   id: string;
+  /** The platform's name for it (`Sandbox.name`), given at create on the workspace path. Its workspace's branch has the same name. */
+  name?: string;
   project?: string;
   environment?: string;
   /** Service name (or "canvas") -> `domain@port`. */
@@ -413,6 +422,26 @@ export function remoteRlocal(slug: string, args: string[], env: Record<string, s
 }
 
 export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
+
+/**
+ * The workspace path (docs/design/workspace.md): the sandbox holds the workspace and its daemon builds each change.
+ * Built beside the old path and chosen by the switch the daemon itself reads, `RLOCAL_WORKSPACE=1`, until the old
+ * path is deleted (build step 12). Sandboxes on raildev only: the held connection is the SDK's, aimed there.
+ */
+export const workspacePath = (): boolean => process.env.RLOCAL_WORKSPACE === "1" && backend.target === "raildev";
+
+/**
+ * What the daemon's durable session runs in a sandbox (docs/speed/loop.md, "Starting the daemon in a sandbox"): the
+ * daemon in the foreground, reading nothing from stdin. It is the session, not a process `rlocal up` detaches,
+ * because only a durable session's running process keeps the platform's reaper off the sandbox.
+ */
+/** The branch a sandbox's workspace is on: named for the sandbox. */
+export const workBranch = (box: Pick<Box, "id" | "name">): string => box.name ?? `rlocal-${box.id.slice(0, 8)}`;
+
+/** A name for a new sandbox: the project's, and four characters that make it this one. The platform keeps it unique among the environment's live sandboxes. */
+export const sandboxName = (slug: string): string => `${slug.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 40) || "sandbox"}-${randomBytes(2).toString("hex")}`;
+
+export const daemonCommand = (slug: string): string => `cd ${remoteProjectDir(slug)} && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec ${TOOL_DIR}/bin/rlocal up --serve --durable`;
 
 // ---- syncing the working tree in -------------------------------------------
 
@@ -788,6 +817,10 @@ interface BringUpOptions {
   env?: Record<string, string>;
   /** Called with each line of `rlocal up`'s own output, as it arrives (after the marked lines are taken out). */
   onOutput?: (text: string) => void;
+  /** Workspace path: the seed of a sandbox this call created, being made since before the machine was up. Without it a sandbox that turns out not to be seeded is seeded then. */
+  seed?: Promise<Seed> | undefined;
+  /** Workspace path: this machine is a copy of a seeded one (a fork). Its workspace came with its disk; it is never seeded. */
+  copy?: boolean;
 }
 
 /** What a bring-up learned, beyond its exit status. */
@@ -798,6 +831,8 @@ export interface BroughtUp {
   size?: { cpu: number; memoryMb: number };
   /** `stale …` when the sandbox refused a `before` script: nothing was synced or started. */
   refused?: string;
+  /** Workspace path: the commit the workspace's branch is at after staging, and whether this call seeded it. */
+  workspace?: { head: string; seeded: boolean; leftOut: string[] };
 }
 
 /**
@@ -835,17 +870,53 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
   // `$SNAP` is the shell's (see snapshotDirScript): the one argument that is not a literal.
   const environmentArgs = wantsSnapshot ? `--from-environment "$SNAP/${SNAPSHOT_NAME}" ${["--truth", "file", ...(tree.length ? ["--tree", tree.join(",")] : [])].map(quote).join(" ")} ` : "";
 
+  /** On the workspace path the daemon is the command of a durable session this side starts; `rlocal up` inside waits for it. */
+  const workspace = workspacePath() && Boolean(box.environment);
   const whole = new Set<string>();
   let trust = options.holdsSnapshot;
   let result: BroughtUp = { status: 1 };
+  /** Workspace path: the seed in hand (given, or made when the sandbox said it holds none), and whether its refs here have been settled. */
+  let seeding = options.seed;
+  let seedSettled = false;
+  const settleSeed = async (keep: boolean): Promise<void> => {
+    const seed = await seeding?.catch(() => undefined);
+    if (!seed || seedSettled) return;
+    seedSettled = true;
+    if (keep) keepSeedRef(cwd, seed, box.id);
+    else dropSeedRefs(cwd, seed.refs);
+    seed.dispose();
+  };
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const began = performance.now();
+    const seed = workspace && !options.copy ? await seeding : undefined;
     const syncs = [
       stageSync(loaded, box.id, "tool", tool, TOOL_DIR, TOOL_EXCLUDES, whole.has("tool")),
-      stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
+      // On the workspace path the project is not synced: the workspace is a repository in the sandbox, seeded once.
+      workspace
+        ? { script: options.copy ? ":" : seedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, branch: workBranch(box), say: signal, ...(seed ? { seed } : {}) }), sent: 0, removed: 0, bytes: seed?.bytes ?? 0, full: false, commit: () => {} }
+        : stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
     ];
     const parts = [...(options.before?.parts ?? []), ...syncs.flatMap(sync => (sync.part ? [sync.part] : []))];
     const stage: string[] = [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
+    /** The bundle goes through the Files API, beside the exec that waits for it. */
+    let upload: Promise<string | undefined> | undefined;
+    if (workspace && !options.copy) {
+      // rlocal's own input, the one file of the project's that is not the repository's (see manifestOf): handed over as it is now.
+      if (existsSync(join(cwd, ".railway", "local.env"))) {
+        parts.push({ name: "local.env", data: readFileSync(join(cwd, ".railway", "local.env")) });
+        stage.push(`mkdir -p ${remoteProjectDir(slug)}/.railway && (umask 077 && cp "$IN/local.env" ${remoteProjectDir(slug)}/.railway/local.env)`);
+      }
+      if (seed) {
+        // What this sandbox was seeded from and where its work goes back to: the sandbox's own record, not this checkout's.
+        parts.push({ name: "seed.json", data: Buffer.from(`${JSON.stringify({ kind: "rlocal.seed", sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), head: seed.head, start: seed.start, uncommitted: seed.uncommitted, hostBranch: seed.branch, leftOut: seed.leftOut, target: { kind: "checkout", host: hostname(), path: cwd }, seededAt: new Date().toISOString() }, null, 2)}\n`) });
+        stage.push(`mkdir -p ${WORK_DIR}/.rlocal && cp "$IN/seed.json" ${WORK_DIR}/.rlocal/seed.json`);
+        const sending = performance.now();
+        upload = uploadFile({ sandboxId: box.id, environmentId: box.environment! }, seedPath(seed.nonce), readFileSync(seed.file)).then(
+          () => void mark("seed:uploaded", { box: box.id, bytes: seed.bytes, ms: Math.round(performance.now() - sending) }),
+          error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
+        );
+      }
+    }
     let snapshot: string | undefined;
     let credentials: Record<string, string[]> | undefined;
     let handing: Handed | undefined;
@@ -883,12 +954,14 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       ...stage.map(script => `${script} || exit $?`),
       `rm -rf "$IN"`,
       signal("staged"),
-      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${signal("deps")} && ${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : {}) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
     ].filter(Boolean).join("\n");
 
     let staged = false;
     let reached = false;
     let stale: string | undefined;
+    /** Workspace path: the daemon's durable session, started from here once the machine holds rlocal and the project's dependencies. */
+    let daemon: Promise<string | undefined> | undefined;
     const what = (sync: StagedSync) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
     const onSignal = (line: string): void => {
       const size = /^size (\d+) (\d+)$/.exec(line);
@@ -907,7 +980,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         for (const sync of syncs) sync.commit();
         if (handing) writeHanded(loaded, now => void (now[box.id] = handing!));
         mark("remote:staged", { box: box.id, ms: Math.round(performance.now() - began), bytes: input?.length ?? 0, toolSent: syncs[0]!.sent, toolFull: syncs[0]!.full, projectSent: syncs[1]!.sent, projectFull: syncs[1]!.full, snapshot: wantsSnapshot ? (trust ? "held" : "sent") : "none" });
-        say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)})`)} and the project ${c.dim(`(${what(syncs[1]!)}) in ${duration(performance.now() - began)}`)}`);
+        if (workspace) say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)}) in ${duration(performance.now() - began)}`)}`);
+        else say(`${sym.ok} synced rlocal ${c.dim(`(${what(syncs[0]!)})`)} and the project ${c.dim(`(${what(syncs[1]!)}) in ${duration(performance.now() - began)}`)}`);
         for (const name of forked) {
           const names = credentials?.[name] ?? saved!.volumes![name]?.credentials ?? [];
           if (credentials && saved!.volumes![name]) saved!.volumes![name]!.credentials = names;
@@ -916,6 +990,20 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         say(framing.length ? `${sym.ok} preview ${c.dim(`framing allowed for the Railway dashboard (${framing.join(", ")}) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers`)}` : `${sym.ok} preview ${c.dim("each app's own frame headers are served, as in production (--preview-headers app); --preview-headers dashboard lets the dashboard frame them")}`);
         say(c.dim(`  running rlocal up inside the sandbox`));
         say();
+      } else if (line.startsWith("seed ")) {
+        const [, how = "", head = ""] = line.split(" ");
+        result.workspace = { head, seeded: how === "done", leftOut: seed?.leftOut ?? [] };
+        mark("seed:" + how, { box: box.id, head, ...(how === "done" && seed ? { bytes: seed.bytes, commits: seed.commits, uncommitted: seed.uncommitted, makeMs: seed.ms } : {}) });
+        if (how === "done" && seed) {
+          say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is a clone of this repository: ${seed.commits} commit${seed.commits === 1 ? "" : "s"} at ${seed.head.slice(0, 8)}${seed.branch ? ` (${seed.branch})` : ""}${seed.uncommitted ? `, with your uncommitted changes as one commit on top (${seed.start.slice(0, 8)}, "rlocal: uncommitted at seed")` : ""}, on branch ${workBranch(box)}; ${kb(seed.bytes)} as a git bundle`)}`);
+          for (const path of seed.leftOut) say(`${sym.warn} ${c.dim(`${path} was not sent: an untracked file that by its name holds secrets is never made into a commit`)}`);
+          if (seed.submodules.length) say(`${sym.warn} ${c.dim(`submodules are not carried into a sandbox yet: ${seed.submodules.join(", ")}`)}`);
+        } else say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is this sandbox's own repository, at ${head.slice(0, 8)} on ${workBranch(box)}; nothing from this machine overwrites it`)}`);
+      } else if (line === "deps" && workspace) {
+        daemon = startDurable({ sandboxId: box.id, environmentId: box.environment! }, daemonCommand(slug)).then(
+          () => undefined,
+          error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
+        );
       } else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };
     const filter = signalFilter(text => {
@@ -927,7 +1015,20 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     filter.flush();
     mark("remote:exec-end", { box: box.id, status, staged });
     result = { ...result, status };
-    if (staged) return { ...result, ...(snapshot ? { snapshot } : {}) };
+    const uploadFailed = await upload;
+    if (uploadFailed) say(`${sym.fail} ${c.dim(`the seed bundle could not be sent through the Files API: ${uploadFailed}`)}`);
+    if (stale === "stale seed" && !options.copy && attempt < 3) {
+      // Not seeded (a create that was interrupted before its seed, or the bundle never arrived): make one now and send it.
+      if (seeding) await settleSeed(false);
+      seedSettled = false;
+      seeding = Promise.resolve().then(() => makeSeed(cwd));
+      say(c.dim("  the sandbox's workspace is not seeded yet; sending this repository as a git bundle"));
+      continue;
+    }
+    await settleSeed(Boolean(result.workspace?.seeded));
+    const daemonFailed = await daemon;
+    if (daemonFailed) say(`${sym.fail} ${c.dim(`rlocal's daemon could not be started in the sandbox as a durable session: ${daemonFailed}`)}`);
+    if (staged) return { ...result, ...(daemonFailed && status === 0 ? { status: 1 } : {}), ...(snapshot ? { snapshot } : {}) };
     // Not staged: the sandbox was not touched beyond what a refused script does (nothing), or could not be reached.
     if (stale === "stale tool" || stale === "stale project") {
       whole.add(stale.slice(6));
@@ -1190,6 +1291,10 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
   let environmentFacts: Promise<EnvironmentFacts> | undefined;
   /** What the template says about itself (from this checkout's record, or read from its disk). */
   let restored: TemplateInside | undefined;
+  /** Workspace path: the seed of a sandbox created here. */
+  let seedMaking: Promise<Seed> | undefined;
+  // Refused before anything is created: a checkout a sandbox cannot be seeded from.
+  if (workspacePath() && !saved?.id) seedable(cwd);
   if (!saved?.id) {
     const home = saved ?? flags;
     // One published domain per public service, each on its own router port.
@@ -1213,7 +1318,9 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       if (choice.path === "automatic-template") template = choice.template;
       // Fresh forks of the environment's volumes need the environment's credentials for them: read while the machine boots.
       if (volumes.length && !(choice.path === "automatic-template" && choice.data === "template")) environmentFacts = readEnvironmentFor({ ...(home.project ? { project: home.project } : {}), environment, volumes: Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }])) });
-      const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named, templateData: Boolean(flags.templateData) } : undefined);
+      // Workspace path: the platform holds the sandbox's name, and captures its disk before any teardown nobody declared safe.
+      const naming = workspacePath() ? { name: sandboxName(loaded.plan.slug), captureOnTeardown: true as const } : {};
+      const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ ...naming, environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named, templateData: Boolean(flags.templateData) } : undefined);
       const sized = toSandboxSize(flags.size);
       const size = sized ? { ...SANDBOX_SIZES[sized], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
       let asked: Box["requested"];
@@ -1248,7 +1355,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
         } finally {
           if (saved?.ledger) markPending(saved.ledger, false);
         }
-        saved = { ...saved!, id: made.id, ...(asked ? { requested: asked } : {}) };
+        saved = { ...saved!, id: made.id, ...(made.name ? { name: made.name } : {}), ...(asked ? { requested: asked } : {}) };
         if (!asked) delete saved.requested;
         writeSaved(loaded, saved);
         // Beside the wait, not before it: the ledger's note of the VM is for a later cleanup.
@@ -1259,6 +1366,17 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
         return running;
       };
       let facts: SandboxFacts;
+      // Workspace path: the seed is made while the platform makes the machine (the request is on its way by then).
+      if (workspacePath()) {
+        seedMaking = new Promise<Seed>((resolve, reject) => setTimeout(() => {
+          try {
+            resolve(makeSeed(cwd));
+          } catch (error) {
+            reject(error);
+          }
+        }, 20));
+        seedMaking.catch(() => {});
+      }
       try {
         try {
           facts = await create(true);
@@ -1326,6 +1444,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     }
     saved = {
       id: info.id,
+      ...(saved?.name ? { name: saved.name } : {}),
       ...(home.project ? { project: home.project } : {}),
       ...(home.environment ? { environment: home.environment } : {}),
       domains: domainsOf(loaded, info),
@@ -1373,6 +1492,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       record.size = size;
     },
     onOutput: probes.watch,
+    seed: seedMaking,
   });
   if (up.refused === "stale template" && record.template) {
     // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.
@@ -1655,6 +1775,7 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
         before: { scripts: [`for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`, BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
+        copy: true,
         onSize: size => {
           record.size = size;
           mark("fork:reachable", { label, box: created!.id, ok: true });
@@ -1950,6 +2071,71 @@ function forgetSync(loaded: Loaded, ids: string[]): void {
  * only. Forked volumes are deleted with their sandbox; the environment's own
  * volumes are never touched.
  */
+// ---- work out: the sandbox's work, in the user's repository (src/export.ts) --------------------------------------
+
+/** How this file reaches a sandbox's workspace: the platform's id, its environment, the directory inside. */
+export const targetOf = (box: Pick<Box, "id" | "environment">, slug: string): SandboxTarget => ({ sandboxId: box.id, environmentId: box.environment!, projectDir: remoteProjectDir(slug) });
+
+/** An export's three ways into a sandbox: the daemon on the held connection, one exec for the bundle, the Files API for its bytes. */
+export function farOf(box: Pick<Box, "id" | "environment">, slug: string): Far & { close(): Promise<void> } {
+  const target = targetOf(box, slug);
+  const ask = async <T>(route: string): Promise<T> => {
+    const answer = await connectionTo(target).request<T>(route, {}, { timeoutMs: 60_000 });
+    if (answer.status !== 200) throw new Error(`the sandbox's daemon answered ${route} with ${answer.status}`);
+    return answer.reply;
+  };
+  return {
+    sandboxId: box.id,
+    async snapshot() {
+      const reply = await ask<{ where: { generation: number }; leftOut?: string[] }>("/snapshot");
+      return { generation: reply.where.generation, leftOut: reply.leftOut ?? [] };
+    },
+    run: script => execOnce(target, script, { cwd: target.projectDir }),
+    read: path => downloadFile(target, path),
+    close: async () => void (await ask("/close")),
+  };
+}
+
+/** Exports a sandbox's work into this checkout's repository, once, and says what moved. */
+export async function sandboxExport(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<Exported> {
+  const saved = readSaved(loaded);
+  if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
+  const box = pickBox(saved, flags.box);
+  const exported = await exportOnce(farOf(box, loaded.plan.slug), loaded.evaluated.root);
+  for (const line of exportLines(box, exported)) out(line);
+  return exported;
+}
+
+function exportLines(box: Pick<Box, "id" | "name">, exported: Exported): string[] {
+  const refs = Object.keys(exported.updated);
+  return [
+    exported.complete
+      ? `${sym.ok} work of sandbox ${c.bold(box.name ?? box.id.slice(0, 8))} is in this repository ${c.dim(`as of its generation ${exported.generation}${refs.length ? `: ${refs.join(", ")}` : " (nothing new)"}${exported.bytes ? `; ${kb(exported.bytes)} in ${duration(exported.ms)}` : ""}`)}`
+      : `${sym.warn} work of sandbox ${c.bold(box.name ?? box.id.slice(0, 8))} could NOT be brought into this repository ${c.dim(`(${exported.why ?? "unknown"})`)}`,
+    ...Object.entries(exported.moved).map(([from, to]) => `${sym.ok} ${c.dim(`${from} is no longer a branch of the sandbox (deleted, renamed or rewritten there); its last exported tip is kept at ${to}`)}`),
+    ...exported.leftOut.map(path => `${sym.warn} ${c.dim(`${path} was not exported: an untracked file that by its name holds secrets is never made into a commit`)}`),
+  ];
+}
+
+/**
+ * Destroys one raildev sandbox. On the workspace path its work is exported first; the platform is told `discard`
+ * (no capture of the disk) ONLY when that export is verified complete with nothing changed after the final snapshot.
+ * Otherwise the destroy is sent without it, and the platform captures the disk before it tears the machine down
+ * (kept 7 days; `captureOnTeardown` was set at create). Nothing is stranded either way.
+ */
+async function destroyBox(loaded: Loaded, box: Pick<Box, "id" | "name" | "environment">, options: { say?: boolean } = {}): Promise<void> {
+  if (!workspacePath()) return destroySandbox(box.id, box.environment!);
+  const began = performance.now();
+  const safe = await exportForDestroy(farOf(box, loaded.plan.slug), loaded.evaluated.root).catch(error => ({ verified: false, complete: false, generation: 0, updated: {}, moved: {}, leftOut: [], bytes: 0, ms: 0, why: error instanceof Error ? error.message.split("\n")[0] : String(error) }) as Exported & { verified: boolean });
+  mark("destroy:exported", { box: box.id, verified: safe.verified, ms: Math.round(performance.now() - began) });
+  if (options.say !== false) {
+    for (const line of exportLines(box, safe)) out(line);
+    if (!safe.verified) out(`${sym.warn} ${c.dim(`not verified to be complete in this repository (${safe.why ?? "unknown"}): the platform captures the sandbox's disk before destroying it, and keeps the capture 7 days as teardown.${box.id}`)}`);
+  }
+  disconnect(targetOf(box, loaded.plan.slug));
+  await destroySandbox(box.id, box.environment!, { discard: safe.verified });
+}
+
 export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<void> {
   const saved = readSaved(loaded);
   if (!saved) {
@@ -1965,7 +2151,7 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
     const failed: string[] = [];
     await Promise.all(others.map(async fork => {
       try {
-        if (backend.target === "raildev" && saved.environment) await destroySandbox(fork.id, saved.environment);
+        if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...fork, environment: saved.environment });
         else railway(["sandbox", "destroy", fork.id, ...scope(saved)], { cwd: loaded.evaluated.root });
       } catch (error) {
         failed.push(`${fork.label}: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`);
@@ -1981,7 +2167,7 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
   if (flags.box && flags.box !== "base" && flags.box !== saved.id) {
     const fork = pickBox(saved, flags.box) as ForkRecord;
     mark("destroy:request", { box: fork.id });
-    if (backend.target === "raildev" && saved.environment) await destroySandbox(fork.id, saved.environment);
+    if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...fork, environment: saved.environment });
     else railway(["sandbox", "destroy", fork.id, ...scope(saved)], { cwd: loaded.evaluated.root });
     mark("destroy:acknowledged", { count: 1 });
     writeSaved(loaded, { ...saved, forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id) });
@@ -1991,7 +2177,16 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
   }
   const ids = [saved.id, ...(saved.forks ?? []).map(fork => fork.id)].filter(Boolean);
   if (saved.ledger) {
-    // The project is rlocal's own: take the sandboxes and the project with it.
+    // The project is rlocal's own: take the sandboxes and the project with it. Deleting an environment takes its captures
+    // too, so on the workspace path each sandbox's work is exported first, and the deletion is refused if one could not be.
+    if (workspacePath() && saved.environment) {
+      for (const box of [saved, ...(saved.forks ?? [])].filter(each => each.id)) {
+        const exported = await exportOnce(farOf({ id: box.id, environment: saved.environment }, loaded.plan.slug), loaded.evaluated.root).catch(error => ({ complete: false, why: String(error instanceof Error ? error.message : error).split("\n")[0] }) as Exported);
+        // A sandbox that is already gone has nothing more to give; one that runs and could not be exported is not deleted.
+        if (!exported.complete && (await stillThere(box.id, saved.environment).catch(() => true))) throw new Error(`The work of sandbox ${box.name ?? box.id} could not be brought into this repository (${exported.why ?? "unknown"}), and deleting its project would delete it for good, captures included. Nothing was destroyed; try again.`);
+        disconnect(targetOf({ id: box.id, environment: saved.environment }, loaded.plan.slug));
+      }
+    }
     const cleaned = await cleanup(saved.ledger);
     rmSync(savedPath(loaded), { force: true });
     forgetSync(loaded, ids);
@@ -2001,7 +2196,7 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
   // Every sandbox at once: each destroy is its own request and none waits on another.
   await Promise.all(ids.map(async id => {
     mark("destroy:request", { box: id });
-    if (backend.target === "raildev" && saved.environment) await destroySandbox(id, saved.environment);
+    if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...[saved, ...(saved.forks ?? [])].find(box => box.id === id)!, environment: saved.environment });
     else {
       const result = railway(["sandbox", "destroy", id, ...scope(saved)], { cwd: loaded.evaluated.root });
       if (result.status !== 0 && !/not found|already/i.test(result.stderr + result.stdout)) throw new Error(`railway sandbox destroy failed:\n${result.stderr || result.stdout}`);

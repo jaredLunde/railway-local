@@ -4,6 +4,7 @@ import { lookup } from "node:dns/promises";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import tls from "node:tls";
 import { mark } from "./timing.ts";
 
 // `rlocal sandbox --target raildev`: the sandbox is created on Railway's local
@@ -301,6 +302,10 @@ export interface SandboxVolumeFact {
 
 export interface SandboxFacts {
   id: string;
+  /** The platform's name for it, when it was given one at create. */
+  name?: string | null;
+  /** The sandbox it was forked from. */
+  sourceSandboxId?: string | null;
   status: string;
   region: string;
   domains: Array<{ prefix: string; port: number; domain: string }>;
@@ -325,9 +330,13 @@ export interface SandboxCreate {
    * Said outright because the two together are otherwise a mistake: a template that carries data cannot be given volumes.
    */
   environmentData?: true;
+  /** The sandbox's name: unique among the environment's live sandboxes, fixed at create. */
+  name?: string;
+  /** Before any teardown that was not sent with `discard`, the platform captures the disk (kept 7 days). */
+  captureOnTeardown?: true;
 }
 
-const SANDBOX_FIELDS = "id status region domains { prefix port domain } volumes { mountPath volumeInstanceId sourceVolumeInstanceId }";
+const SANDBOX_FIELDS = "id name sourceSandboxId status region domains { prefix port domain } volumes { mountPath volumeInstanceId sourceVolumeInstanceId }";
 
 /** The `sandboxCreate` input for a request. Pure: the contract in docs/ubersandbox-scope.md, unit-tested. */
 export function sandboxCreateInput(request: SandboxCreate): Record<string, unknown> {
@@ -356,6 +365,8 @@ export function sandboxCreateInput(request: SandboxCreate): Record<string, unkno
     ...(request.template ? { template: { name: request.template.trim() } } : {}),
     ...(request.volumes?.length ? { volumes: request.volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) } : {}),
     ...(request.sourceSandboxId ? { sourceSandboxId: request.sourceSandboxId } : {}),
+    ...(request.name ? { name: request.name } : {}),
+    ...(request.captureOnTeardown ? { captureOnTeardown: true } : {}),
   };
 }
 
@@ -398,9 +409,10 @@ export async function sandboxRoom(environmentId: string, projectId?: string): Pr
 }
 
 /** Asks for the sandbox to be destroyed. Its volume forks are deleted with it. Already gone counts as done. */
-export async function destroySandbox(id: string, environmentId: string): Promise<void> {
+export async function destroySandbox(id: string, environmentId: string, options: { discard?: boolean } = {}): Promise<void> {
   try {
-    await gql(`mutation($id: String!, $e: String!) { sandboxDestroy(id: $id, environmentId: $e) { id } }`, { id, e: environmentId });
+    // `discard` says no capture is needed: only ever sent once the sandbox's work is verified to be in the user's repository.
+    await gql(`mutation($id: String!, $e: String!) { sandboxDestroy(id: $id, environmentId: $e${options.discard ? ", discard: true" : ""}) { id } }`, { id, e: environmentId });
   } catch (error) {
     if (!/not found|already|destroyed/i.test(String(error))) throw error;
   }
@@ -523,11 +535,33 @@ export async function projectOfEnvironment(environmentId: string): Promise<strin
 }
 
 /**
- * What the public SDK needs to open an exec stream to a raildev sandbox (src/connection.ts): this machine's Backboard,
- * the developer's token, and raildev's exec endpoint. Refuses, like every request here, an endpoint that is not raildev.
+ * Makes this process trust what the machine trusts. raildev's gateway (`ssh.railway-develop.com`) presents a
+ * certificate signed by raildev's local CA, which `raildev tls setup` puts in the system's trust store; Node verifies
+ * against its bundled roots only and refuses it ("unable to verify the first certificate"), which the SDK reports as
+ * "tcp-proxy exec WebSocket connection failed". Verification stays on: the system's roots are added to Node's, once.
+ * A Node too old to do that in process (before 22.19) is started with `--use-system-ca` or `NODE_EXTRA_CA_CERTS`.
+ */
+let trusted = false;
+export function trustSystemCertificates(): void {
+  if (trusted) return;
+  trusted = true;
+  const { getCACertificates, setDefaultCACertificates } = tls as typeof tls & { getCACertificates?: (kind: "default" | "system") => string[]; setDefaultCACertificates?: (certificates: string[]) => void };
+  if (typeof getCACertificates !== "function" || typeof setDefaultCACertificates !== "function") return;
+  const began = performance.now();
+  const now = getCACertificates("default");
+  const added = getCACertificates("system").filter(certificate => !now.includes(certificate));
+  if (added.length) setDefaultCACertificates([...now, ...added]);
+  mark("trust:system", { added: added.length, ms: Math.round(performance.now() - began) });
+}
+
+/**
+ * What the public SDK needs to reach a raildev sandbox (src/connection.ts): this machine's Backboard, the developer's
+ * token, and raildev's exec endpoint (the Files API's is derived from it). Refuses, like every request here, an
+ * endpoint that is not raildev.
  */
 export async function streamOptions(): Promise<{ token: string; endpoint: string; tcpProxyWsEndpoint: string }> {
   assertRaildev(ENDPOINT);
+  trustSystemCertificates();
   return { token: await mintToken(), endpoint: `${new URL(ENDPOINT).origin}/graphql/v2`, tcpProxyWsEndpoint: process.env.RLOCAL_RAILDEV_EXEC_WS ?? "wss://ssh.railway-develop.com:2226/ws/exec" };
 }
 

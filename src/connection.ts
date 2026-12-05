@@ -16,11 +16,10 @@ import { mark } from "./timing.ts";
 //     is answered from the kept reply and does nothing twice.
 //   - Bulk (a file of megabytes) does not belong on this stream; it goes through the Files API. Not built here.
 //   - A held stream does NOT keep a sandbox alive: the platform's reaper does not count it (measured by the Backboard
-//     owner). Lifetime is `rlocal-alive`'s job (a durable session), which is a later step; until it exists, a
-//     sandbox held only by a stream is reaped at its idle timeout.
+//     owner). What does is a durable session whose process runs: the daemon itself is started as one (`startDurable`).
 //
-// This file knows nothing of how a stream is made: `Connection` is given a function that opens one. `sandboxStream`
-// is that function for a Railway sandbox, through the public SDK (`railway`), which already speaks the exec protocol.
+// `Connection` knows nothing of how a stream is made: it is given a function that opens one. `sandboxStream` is that
+// function for a Railway sandbox, through the public SDK (`railway`), which already speaks the exec protocol.
 
 /** One open stream: lines go in, text comes out, and it ends. */
 export interface Stream {
@@ -204,22 +203,46 @@ export class Connection {
 export const relayCommand = (projectDir: string, toolDir = "/opt/rlocal"): string =>
   `cd ${projectDir} && exec node --experimental-strip-types --disable-warning=ExperimentalWarning ${toolDir}/src/apply-client.ts --relay`;
 
+/** One raildev sandbox, as this file reaches it: the platform's id, its environment, and where the workspace is inside. */
+export interface SandboxTarget {
+  sandboxId: string;
+  environmentId: string;
+  /** The workspace inside: `/work/<project>`. */
+  projectDir: string;
+}
+
 /**
- * Opens streams to one raildev sandbox through the public SDK: `Sandbox.connect`, then an exec with its stdin kept
- * open. Each call of the returned function is a new connection with a fresh session (a socket opened with an expired
- * session token is refused, so a reconnect never reuses one).
+ * The public SDK's handle on a sandbox (`railway` on npm). One per sandbox per process: `Sandbox.connect` is a read
+ * of the sandbox through Backboard, and every socket the handle opens afterwards mints its own session token, so a
+ * reconnect never presents an expired one. The SDK's own socket (Node's `https`) is used: nothing is handed in.
  */
-export function sandboxStream(target: { sandboxId: string; environmentId: string; projectDir: string; webSocket?: unknown }): (onText: (text: string) => void) => Promise<Stream> {
+const handles = new Map<string, Promise<SdkSandbox>>();
+export function sdkSandbox(target: Pick<SandboxTarget, "sandboxId" | "environmentId">): Promise<SdkSandbox> {
+  const key = `${target.environmentId}/${target.sandboxId}`;
+  let handle = handles.get(key);
+  if (!handle) {
+    handle = (async () => {
+      const [{ Sandbox }, { streamOptions }] = await Promise.all([import("railway") as unknown as Promise<{ Sandbox: { connect(id: string, options: Record<string, unknown>): Promise<SdkSandbox> } }>, import("./raildev.ts")]);
+      return Sandbox.connect(target.sandboxId, { ...(await streamOptions()), environmentId: target.environmentId });
+    })();
+    handles.set(key, handle);
+    // A failed connect is not kept: the next caller asks again.
+    handle.catch(() => handles.get(key) === handle && handles.delete(key));
+  }
+  return handle;
+}
+
+/**
+ * Opens streams to one raildev sandbox: an EPHEMERAL exec with its stdin kept open, running the relay. Ephemeral
+ * because the relay is nothing to come back to (it holds no state, and it is not what keeps the sandbox alive);
+ * each call of the returned function is a new socket and a new relay.
+ */
+export function sandboxStream(target: SandboxTarget): (onText: (text: string) => void) => Promise<Stream> {
   return async onText => {
-    // The exec endpoint wants request headers on the socket, which Node's built-in WebSocket cannot send (and the SDK
-    // recurses on its error event): the `ws` package's is the one that works. A caller may hand one in.
-    const webSocket = target.webSocket ?? (await import("ws" as string).then(module => (module as { WebSocket?: unknown; default?: unknown }).WebSocket ?? (module as { default?: unknown }).default).catch(() => undefined));
-    if (!webSocket) throw new Error("The held connection to a sandbox needs the `ws` package, which is not installed here (npm install ws).");
-    const [{ Sandbox }, { streamOptions }] = await Promise.all([import("railway") as Promise<{ Sandbox: { connect(id: string, options: Record<string, unknown>): Promise<SdkSandbox> } }>, import("./raildev.ts")]);
-    const sandbox = await Sandbox.connect(target.sandboxId, { ...(await streamOptions()), environmentId: target.environmentId, webSocketImpl: webSocket });
+    const sandbox = await sdkSandbox(target);
     let stderr = "";
     let why: string | undefined;
-    const handle = sandbox.exec(relayCommand(target.projectDir), { stdin: true, captureOutput: false, onStdout: onText, onStderr: (chunk: string) => (stderr = (stderr + chunk).slice(-600)) });
+    const handle = sandbox.exec(relayCommand(target.projectDir), { stdin: true, ephemeral: true, captureOutput: false, onStdout: onText, onStderr: (chunk: string) => (stderr = (stderr + chunk).slice(-600)) });
     const ended = Promise.resolve(handle).then(
       result => void (why = `the relay exited ${(result as { exitCode?: number | null } | undefined)?.exitCode ?? "?"}${stderr.trim() ? `: ${stderr.trim().split("\n").slice(-3).join(" | ")}` : ""}`),
       error => void (why = error instanceof Error ? error.message : String(error)),
@@ -233,6 +256,99 @@ export function sandboxStream(target: { sandboxId: string; environmentId: string
   };
 }
 
-interface SdkSandbox {
-  exec(command: string, options: { stdin: boolean; captureOutput: boolean; onStdout: (chunk: string) => void; onStderr?: (chunk: string) => void }): PromiseLike<unknown> & { stdin: { write(data: string): Promise<void>; end(): Promise<void> } };
+/**
+ * Starts a command in a sandbox as a DURABLE session and leaves it running there: the session outlives this socket
+ * and this process, and while its process runs the platform's reaper does not take the sandbox (the only thing
+ * besides a heartbeat that holds it: measured, docs/speed/backboard.md). This is how the workspace daemon is started
+ * (`daemonCommand`): it reads nothing from stdin, which is closed at once. Resolves, once the platform has confirmed
+ * the session, with the session's name (the SDK's choice, `sdk-<uuid>`; `sandbox.sessions()` lists it while it runs).
+ */
+export async function startDurable(target: Pick<SandboxTarget, "sandboxId" | "environmentId">, command: string): Promise<{ session: string; ms: number }> {
+  const began = performance.now();
+  const sandbox = await sdkSandbox(target);
+  const handle = sandbox.exec(command, { captureOutput: false });
+  // Settled by the detach with what was captured (nothing); a failure to start is the detach's to report.
+  Promise.resolve(handle).catch(() => {});
+  const session = await handle.detach();
+  const ms = Math.round(performance.now() - began);
+  mark("durable:started", { box: target.sandboxId, ms });
+  return { session, ms };
+}
+
+/**
+ * Bulk goes through the Files API, never the stream (the stream's stdin is flow controlled: 1 MB took 7.8 s there
+ * against 2.0 s here, docs/speed/backboard.md). The file appears under its name only when it is whole: it is written
+ * beside it and renamed.
+ */
+export async function uploadFile(target: Pick<SandboxTarget, "sandboxId" | "environmentId">, path: string, data: Uint8Array): Promise<void> {
+  const files = (await sdkSandbox(target)).files;
+  await files.write(`${path}.part`, data);
+  await files.rename(`${path}.part`, path);
+}
+
+/** Reads a file of the sandbox whole, as bytes, through the Files API. */
+export async function downloadFile(target: Pick<SandboxTarget, "sandboxId" | "environmentId">, path: string): Promise<Buffer> {
+  return Buffer.from(await (await sdkSandbox(target)).files.read(path, { format: "bytes" }));
+}
+
+/**
+ * One command in a sandbox, its output returned: an ephemeral exec on a socket of its own (about a second on raildev,
+ * most of it the socket). For work that is off any reply path and is not a request to the daemon (an export's bundle).
+ */
+export async function execOnce(target: Pick<SandboxTarget, "sandboxId" | "environmentId">, command: string, options: { cwd?: string; timeoutSec?: number } = {}): Promise<{ status: number; output: string }> {
+  const sandbox = await sdkSandbox(target);
+  const result = (await sandbox.exec(command, { ephemeral: true, captureOutput: true, ...(options.cwd ? { cwd: options.cwd } : {}), timeoutSec: options.timeoutSec ?? 120 })) as { exitCode: number | null; stdout: string; stderr: string };
+  return { status: result.exitCode ?? 1, output: `${result.stdout}${result.stderr}` };
+}
+
+/**
+ * The channel the workspace tools use for a sandbox (mcp/workspace.ts `Channel`): one request to the daemon, one
+ * reply, on the held connection. Rejects when the daemon cannot be reached or refuses the request.
+ */
+export function channelTo(target: SandboxTarget): { request(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<unknown> } {
+  return {
+    async request(route, body, options = {}) {
+      const answer = await connectionTo(target).request(route, body, options);
+      if (answer.status === 503) throw new Error(`No workspace daemon is answering in sandbox ${target.sandboxId.slice(0, 8)}. railway_up starts it; then call this again.`);
+      if (answer.status !== 200 && answer.status !== 423) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
+      return answer.reply;
+    },
+  };
+}
+
+/** The sessions of a sandbox the platform lists (durable execs and shells, running or recently ended). */
+export async function sessionsOf(target: Pick<SandboxTarget, "sandboxId" | "environmentId">): Promise<Array<{ name: string; running: boolean; exitCode: number | null }>> {
+  return (await (await sdkSandbox(target)).sessions()) ?? [];
+}
+
+/**
+ * The connection to one sandbox's daemon, one per sandbox per process: every caller in this process (the tools, the
+ * exporter) shares the one held stream and its pipelining.
+ */
+const connections = new Map<string, Connection>();
+export function connectionTo(target: SandboxTarget): Connection {
+  const key = `${target.environmentId}/${target.sandboxId}`;
+  let connection = connections.get(key);
+  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target))));
+  return connection;
+}
+
+/** Closes and forgets the connection to a sandbox (it was destroyed, or this process is done with it). */
+export function disconnect(target: Pick<SandboxTarget, "sandboxId" | "environmentId">): void {
+  const key = `${target.environmentId}/${target.sandboxId}`;
+  connections.get(key)?.close();
+  connections.delete(key);
+  handles.delete(key);
+}
+
+export interface SdkSandbox {
+  exec(command: string, options: { stdin?: boolean; ephemeral?: boolean; captureOutput: boolean; cwd?: string; timeoutSec?: number; onStdout?: (chunk: string) => void; onStderr?: (chunk: string) => void }): PromiseLike<unknown> & { stdin: { write(data: string): Promise<void>; end(): Promise<void> }; detach(): Promise<string> };
+  sessions(): Promise<Array<{ name: string; running: boolean; exitCode: number | null }> | null>;
+  heartbeat(): Promise<unknown>;
+  files: {
+    read(path: string, options: { format: "bytes" }): Promise<Uint8Array>;
+    write(path: string, data: Uint8Array | string, options?: Record<string, unknown>): Promise<unknown>;
+    rename(from: string, to: string): Promise<void>;
+    remove(path: string): Promise<void>;
+  };
 }

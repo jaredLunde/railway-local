@@ -289,36 +289,81 @@ or another owner's, as the tables say.
   answering to services healthy): 20–21 s, of which 3 s is dockerd starting.
 - Steps 3, 5, 6, 7 of the build order are not started in this area.
 
-## 10. The held connection (workspace design, build step 3): built and unit tested; not yet through to a sandbox
+## 10. The held connection (workspace design, build step 3): through to a sandbox
 
-`src/connection.ts`: `Connection` (one stream, requests with ids, pipelined; on a dropped stream a new relay and the
-unanswered requests again under the same ids; a stream that ended is reopened only when there is something to send;
-a sandbox that cannot be reached fails the requests in flight with the stream's own reason) and `sandboxStream`
-(the stream for a raildev sandbox through the public SDK: `Sandbox.connect`, then an exec with stdin open running
-`relayCommand`, i.e. `cd /work/<slug> && exec node … /opt/rlocal/src/apply-client.ts --relay`). `streamOptions` in
-`src/raildev.ts` gives the SDK this machine's Backboard, token and exec endpoint, and refuses a host that is not
-raildev. Tests: `test/connection.test.ts` (five; the `W:` ones are the pipelining, the resend-under-the-same-id and
-the reconnect rules).
+Everything in this section marked "measured" was run by this area's agent on raildev on 2026-12-05 with
+`test/harness/workspace.ts` (one small sandbox, 1 vCPU / 2 GB, in the fixture environment, a functional slot; one
+run, so each number is one run's median or a single value, not a scoreboard row). "Read" means read in the code named.
 
-Live, one sandbox started from the automatic template (2026-12-05):
+### Why the stream did not open, and what opens it
 
-- The daemon is up after `sandbox up` (`/work/launchpad/.railway/local/apply-server.json` present) and its relay
-  answers when run through an ordinary exec: `{"id":"x","status":200,"reply":{"where":{"sandbox":{"id":…},…}}}`.
-- The SDK's stream did NOT open: `tcp-proxy exec WebSocket connection failed; no command was sent` against
-  `wss://ssh.railway-develop.com:2226/ws/exec`, four times. So no `/read` or `/edit` has gone over a held stream from
-  this machine yet, and there is no round-trip number of this area's own. (With Node's built-in `WebSocket` the SDK
-  recurses on the socket's error event and kills the process; `sandboxStream` uses the `ws` package's.)
+Measured: `ssh.railway-develop.com:2226` presents a certificate signed by raildev's local CA. Node verifies against
+its bundled roots and answers `UNABLE_TO_VERIFY_LEAF_SIGNATURE`; the SDK reports that as "tcp-proxy exec WebSocket
+connection failed; no command was sent". With raildev's CA trusted the same handshake is `authorized: true`. The
+Backboard owner's bench passed because it runs under `raildev run_cmd`, and the probe because it starts Node with
+`--use-system-ca`. The token kind was not the cause.
 
-What is needed to finish the leg:
+Fix: `trustSystemCertificates()` in `src/raildev.ts`, called by `streamOptions()`: the system trust store's roots
+are added to Node's defaults in process (`tls.setDefaultCACertificates`, Node 22.19 or later; 93 ms measured, once
+per process). Verification stays on. An older Node needs `--use-system-ca` or `NODE_EXTRA_CA_CERTS`.
 
-1. `ws` in this repository's `package.json` (it is not installed here; the probe borrowed the monorepo's copy).
-2. From the Backboard owner: what their passing run had that this one lacks. Same SDK call, same endpoint; the
-   difference is most likely how the process trusts raildev's certificate for `ssh.railway-develop.com` (Node does
-   not read the macOS keychain) or the token kind. `Sandbox.connect(…, { verbose: true })` prints the SDK's steps.
-3. From the daemon's owner: in a sandbox the daemon (or `rlocal-alive` beside it) started as the command of a
-   durable named session, not by `rlocal up` detaching it: a detached process defers the reaper not at all, and
-   neither does this stream.
+`ws` is not needed and was not installed. Read in `node_modules/railway/dist/index.js` (`src/core/node-websocket.ts`,
+`ExecSocketPool`): when no `webSocketImpl` is passed, the SDK uses a socket of its own built on `node:https`, which
+honours Node's default roots. Passing Node's global `WebSocket` is what recursed; nothing is passed now.
 
-Not started: bulk through the Files API; seeding by git bundle; export; the one-exporter lock; seal/ready (the
-hold/release of section 1.1 is its forerunner); keep-one making the kept fork home; resume's three cases; identity
-by platform sandbox id; `rlocal-alive`.
+### What is built (`src/connection.ts`)
+
+| Function | What it is |
+|---|---|
+| `Connection` | one stream, requests with ids, pipelined; a dropped stream is replaced when there is something to send and the unanswered requests go again under the same ids (five unit tests, `test/connection.test.ts`) |
+| `sandboxStream(target)` | the stream for a raildev sandbox: `Sandbox.connect`, then an EPHEMERAL exec with stdin open running the relay (`relayCommand`) |
+| `connectionTo(target)` | the one `Connection` per sandbox per process; `disconnect(target)` closes and forgets it |
+| `channelTo(target)` | the same, in the shape the workspace tools take (`request(route, body, { timeoutMs }) -> reply`, throws when the daemon is not there or refuses; a 423 from the lock is returned as its reply) |
+| `startDurable(target, command)` | starts a command as a durable session and detaches: how the daemon is started (`daemonCommand` in `src/sandbox.ts`) |
+| `execOnce(target, command)` | one ephemeral exec, output returned |
+| `uploadFile`, `downloadFile` | the Files API; an upload appears under its name only when whole |
+
+`target` is `{ sandboxId, environmentId, projectDir }`; `targetOf(box, slug)` in `src/sandbox.ts` makes one.
+
+**For the MCP owner (`setWorkspaceChannels`)**: `channelTo(targetOf(box, slug))` is a `Channel`. The tools owner has
+already wired `connectionTo` (reported by the coordinator; pinned in `test/architecture.test.ts`); `channelTo` is the
+same connection with the refusals turned into errors.
+
+In the bring-up (`bringUp` in `src/sandbox.ts`, workspace path only): the inner `rlocal up` runs with
+`RLOCAL_WORKSPACE=1 RLOCAL_DAEMON=external`; when the one exec says the project's dependencies are in place (a
+marked line, `deps`), this side starts `cd /work/<slug> && RLOCAL_WORKSPACE=1 exec /opt/rlocal/bin/rlocal up --serve
+--durable` as a durable session, and `up` inside waits for it before it says ready.
+
+### Measured (run 1, sandbox 2dbff96d, 17 of 18 checks; the one failure was the harness reading a path that does not exist in the fixture app, fixed)
+
+| What | Result |
+|---|---|
+| The daemon as a durable session | the platform's session list showed `sdk-4ea4f0e0…` running after the bring-up's own exec had ended; `rlocal up` inside said Ready having waited for it. First run of `up --serve --durable` in a sandbox |
+| `/edit` then `/read` over one stream | generation 2 from the edit; the read returned the edit's content at generation 2 |
+| Stream open to first reply | 4130 ms: `Sandbox.connect` (a GraphQL read), a token, the socket, the relay's start (a Node process) and one round trip. Paid once per sandbox per process |
+| One request, one at a time (`/read`, n=30) | median 328 ms, p90 376, min 320 (the Backboard owner's 316 ms for a bare echo; the difference is the daemon and the relay) |
+| 50 requests sent together | 1287 ms in all: 25.7 ms each |
+| The socket destroyed under the stream (no close frame) | next request opened a second stream; the SAME request id sent again got the kept reply (same generation); a new id for the same write was refused as stale, so the first really ran once; daemon pid the same before and after; 1545 ms from the resend to its reply |
+| Five requests in flight when the socket is destroyed | five of five answered on the next stream |
+| Idle timeout 1 minute, nothing attached, no heartbeat | RUNNING after 202 s (three idle timeouts and more), held by the daemon's session alone |
+| `rlocal down` inside (the daemon leaves), then nothing | DESTROYED 116 s later (bound: 2.5 idle timeouts = 150 s) |
+| First bring-up, cold, small, no template, another sandbox building beside it | 277 s (not a timing run) |
+
+Floor: one request is one round trip, 320 ms on this raildev (the gateway's distance, `docs/speed/backboard.md`).
+What is ours in the 4.1 s open: `Sandbox.connect`'s read (about 0.5 s, could be skipped if the SDK took a known id
+without reading) and the relay being a Node process (its start; the Backboard owner's shell relay answered in the
+same 316 ms). Not cut yet.
+
+### Limits found
+
+- Read in the SDK: a fresh durable exec is always named `sdk-<uuid>`; the public surface has no way to choose the
+  name. So the daemon's session is not called `rlocal-alive`. Nothing depends on the name: whether a daemon is
+  there is asked of the relay.
+- "No work in hand, after the linger" is the daemon's to decide and is not built there (its life today is "the
+  project's containers exist"), so the lifetime rows above show the platform's half: a running durable session
+  holds, an ended one does not.
+
+## 11. The workspace is a repository in the sandbox: seed and export (build step 7's client half)
+
+Built behind `RLOCAL_WORKSPACE=1`; nothing of the old path is removed. Unit tests: `test/seed.test.ts` (7),
+`test/export.test.ts` (10). LIVE-SEED-EXPORT-PENDING
