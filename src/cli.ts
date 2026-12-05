@@ -1188,6 +1188,9 @@ async function follow(
   // Our own asking of a new container's healthcheck: id -> where it stands.
   const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number }>();
   const crashes = new Map<string, number>();
+  const lastExit = new Map<string, number>();
+  /** Services whose first crash of a first bring-up has been reported while they retry. */
+  const said = new Set<string>();
   const lastStart = new Map<string, number>();
   const firstSeen = (id: string, now: number): number => {
     if (!lastStart.has(id)) lastStart.set(id, now);
@@ -1227,7 +1230,10 @@ async function follow(
     const now = Date.now();
     for (const event of events.drain()) {
       // A new container of this wave exiting non-zero is a crash, known the moment it happens.
-      if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
+      if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
+        crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
+        lastExit.set(event.service, event.exitCode ?? 1);
+      }
       // When a container (last) started, by this machine's clock: what "has stayed up since" is counted from.
       if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
@@ -1268,6 +1274,16 @@ async function follow(
         // A service that keeps exiting is restarted by its restart policy and
         // would otherwise look "starting" until the timeout.
         const crashed = crashes.get(key) ?? 0;
+        // A first bring-up lets a service that exits once try again under its restart policy; what was seen is said
+        // at once, as what it is, and taken back in so many words if the service then comes up.
+        if (crashed >= 1 && crashed < crashLimit && !said.has(key)) {
+          said.add(key);
+          const container = mine.find(row => !before.has(row.id)) ?? mine[0];
+          const reason = `exited ${lastExit.get(key) ?? 1} on start; restarting under its restart policy (seen once, still trying)`;
+          track.failed(key, container, reason);
+          line(sym.warn, label(key)[0]!, c.red(reason));
+          if (container) for (const text of stages.lastLines(container.name, 6)) out(`    ${c.dim(text.length > 200 ? `${text.slice(0, 197)}…` : text)}`);
+        }
         if (crashed >= crashLimit) return fail(key, mine.find(row => !before.has(row.id)) ?? mine[0], crashLimit === 1 ? "crashed on start" : `keeps crashing (exited ${crashed} times)`);
         // Without Docker's events (they could not be had), its restart count says the same, a little later.
         if (now - lastInspect > 1000) {
@@ -1316,7 +1332,8 @@ async function follow(
       const [name, detail] = label(key);
       const kept = !oneShot && mine.every(row => before.has(row.id));
       track.ready(key, { ms: performance.now() - startedAt, unchanged: kept });
-      line(sym.ok, name!, detail!, c.dim(kept ? "unchanged" : duration(performance.now() - startedAt)));
+      const recovered = said.has(key) ? ` (recovered: it exited ${crashes.get(key)} time${crashes.get(key) === 1 ? "" : "s"} on start, then came up)` : "";
+      line(sym.ok, name!, `${detail!}${recovered ? c.dim(recovered) : ""}`, c.dim(kept ? "unchanged" : duration(performance.now() - startedAt)));
     }
     if (now - lastInspect > 1000) lastInspect = now;
     if (done.size === expected.length) {

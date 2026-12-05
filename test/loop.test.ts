@@ -138,7 +138,7 @@ test("check's probes are tried at the same time and each still gets its own verd
 
   const probes = [{ name: "api", address: "10.1.2.3", port: 8080 }, { name: "db", address: "fd12::5", port: 5432 }];
   const isolation = isolationScript(probes, ["unfurl.railway.internal"]);
-  for (const probe of probes) assert.ok(isolation.includes(`nc -z -w 3 ${probe.address} ${probe.port}`), `${probe.name} is tried`);
+  for (const probe of probes) assert.equal(isolation.split(`nc -z -w 1 ${probe.address} ${probe.port}`).length - 1, 2, `${probe.name} is tried, twice, a second each`);
   assert.ok(isolation.includes("ping -c 1 -W 1 unfurl.railway.internal"));
   // "done" is printed only after every probe has ended: a verdict of "refused" is never given for one still in flight.
   assert.match(isolation, /wait; echo __isolation_done$/);
@@ -248,4 +248,38 @@ test("copy-start skips checks, never the firewall: in apply() the guard is insta
   assert.ok(!/copyOf[^\n]*ensureGuard|ensureGuard[^\n]*copyOf/.test(apply), "the guard never depends on being a copy");
   // And it comes before everything a copy starts or is excused from.
   for (const later of ["feed.serveEarly(", "imagesPresent(", "reportDeployed(", "buildService(", "predeployHolds(", "compose.start(", "new ContainerEvents("]) assert.ok(guard < at(later), `ensureGuard comes before ${later}`);
+});
+
+test("the isolation probe at one second tells reachable from refused from silent, also on a busy machine", async () => {
+  const { accepts, ISOLATION_WAIT_SEC } = await import("../src/check.ts");
+  const { createServer } = await import("node:net");
+  assert.equal(ISOLATION_WAIT_SEC, 1);
+  // Reachable: a listener that is there.
+  const server = createServer(socket => socket.destroy());
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port;
+  // A busy machine: the event loop is kept spinning while the probes run.
+  let spinning = true;
+  const spin = () => {
+    const until = Date.now() + 20;
+    while (Date.now() < until);
+    if (spinning) setImmediate(spin);
+  };
+  spin();
+  try {
+    for (let round = 0; round < 20; round += 1) assert.equal(await accepts("127.0.0.1", port), true, `round ${round}: a listener is reported reachable`);
+    // Refused: nothing listens there; answered at once, never "reachable".
+    server.close();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const began = Date.now();
+    assert.equal(await accepts("127.0.0.1", port), false);
+    assert.ok(Date.now() - began < 1500, "a refusal does not wait");
+    // Silent: an address that answers nothing (TEST-NET-1) is waited out twice, then reported not reachable.
+    const silent = Date.now();
+    assert.equal(await accepts("192.0.2.1", 81), false);
+    assert.ok(Date.now() - silent <= 2 * ISOLATION_WAIT_SEC * 1000 + 1500, `silence costs two waits, not more (${Date.now() - silent} ms)`);
+  } finally {
+    spinning = false;
+    server.close();
+  }
 });

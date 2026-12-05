@@ -296,29 +296,37 @@ async function isolation(plan: LocalPlan, network: string): Promise<CheckResult[
 
 /**
  * What the isolation probe runs inside the slice's network: a connection tried to every environment address and a
- * lookup of every private name left out of the slice, all at the same time (each is a wait of up to 3 s when the answer
- * is silence, and one after the other that was the whole check's time), then the line that says every one was tried.
+ * lookup of every private name left out of the slice, all at the same time (each is a wait when the answer is silence,
+ * and one after the other that was the whole check's time), then the line that says every one was tried.
  * Pure.
  */
+/** How long one connection attempt to an environment address may go unanswered; each address is tried twice. */
+export const ISOLATION_WAIT_SEC = 1;
+
 export function isolationScript(probes: Probe[], names: string[]): string {
   return [
-    ...probes.map(probe => `(nc -z -w 3 ${probe.address} ${probe.port} 2>/dev/null && echo "__open|${probe.address}:${probe.port}") &`),
+    // Two tries of ISOLATION_WAIT_SEC each: a refusal answers at once; silence is waited out twice, so one lost packet on a
+    // busy machine is not read as "blocked"; and anything that connects, on either try, is reported open.
+    ...probes.map(probe => `({ nc -z -w ${ISOLATION_WAIT_SEC} ${probe.address} ${probe.port} 2>/dev/null || nc -z -w ${ISOLATION_WAIT_SEC} ${probe.address} ${probe.port} 2>/dev/null; } && echo "__open|${probe.address}:${probe.port}") &`),
     ...names.map(name => `(ping -c 1 -W 1 ${name} 2>&1 | grep -q "bad address" || echo "__resolves|${name}") &`),
     "wait; echo __isolation_done",
   ].join(" ");
 }
 
-function accepts(host: string, port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const socket = tcpConnect({ host, port });
-    const done = (open: boolean) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.setTimeout(3000, () => done(false));
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-  });
+/** True when a connection to `host:port` is accepted, on either of two tries of ISOLATION_WAIT_SEC each. */
+export async function accepts(host: string, port: number): Promise<boolean> {
+  const once = (): Promise<boolean> =>
+    new Promise(resolve => {
+      const socket = tcpConnect({ host, port });
+      const done = (open: boolean) => {
+        socket.destroy();
+        resolve(open);
+      };
+      socket.setTimeout(ISOLATION_WAIT_SEC * 1000, () => done(false));
+      socket.once("connect", () => done(true));
+      socket.once("error", () => done(false));
+    });
+  return (await once()) || (await once());
 }
 
 function output(args: string[]): Promise<string> {
