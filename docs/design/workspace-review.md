@@ -966,3 +966,197 @@ reattach, 330 s without traffic). Bulk transfer stays on the Files API because t
 inbound (1 MB in 7.8 s). For an agent inside a sandbox reaching a fork, section 6.3 now names two
 routes (direct, VM to gateway to VM; or relayed through the client on the user's machine), both
 unmeasured, and the rule that builds one of them.
+
+## Re-review of v3
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `c664325`, the
+author's "Responses to the re-review", `docs/design/t3-remote-spike.md` and `docs/DIRECTIVES.md`
+(7c, 7d, 7e as they now stand). **Read** means I read the file today; **ran** means I ran it today
+in a scratch repository (git 2.54.0, macOS). Nothing was run on raildev; the spike's and the
+Backboard agent's numbers are quoted, not re-run. No objection below rests on where a credential
+or secret lives (directive 7e).
+
+**2026-12-05 verdict on v3: not yet; 0 open blocker, 6 open major, 8 open minor.**
+
+All fourteen objections left open on v2 are resolved. The six majors are new: one is a git defect
+I ran, one is in the build order, and four are places where the story through door A is not the
+same story, which is what 7c now asks of the design.
+
+### The fourteen objections left open on v2
+
+| # | Status | Evidence |
+|---|---|---|
+| B1 | Resolved. | The probe is build step 2, before anything is switched; the note is on every `run`, `check` and `status`; a run with a non-zero count is not green (7.3, W16). One residue: m3. |
+| B2 | Resolved. | The teardown prepare is separate from the seal, bounded, and decides nothing; the capture is taken whatever it does; verified destroys pass `discard`, so keep-one takes no capture; every no-capture case has a row (4.4, 5.4, 9.1, W4). A boolean on the row and a file convention keep Backboard generic and store no command. |
+| M8 | Resolved in design. | Submodules seeded per repository (`[ran]` by the author); LFS objects travel as files, marked unverified with a rule; step 6 precedes the deletion (3.1, W18). The rule's fallback is in P6. |
+| N1 | Resolved for door B. | Heartbeat only with work in hand; `hold`; the idled-out message (4.6, W17). Door A: P2. |
+| N2 | Resolved. | No remote; refs only (3.2, W13). Ran: with an `origin` configured, `git fetch --all --prune`, `git remote update --prune` and `git gc --prune=now` left `refs/remotes/rlocal-1a2b3c4d/main` in place and `git branch -r` listed it. |
+| N3 | Superseded by 7c; door A re-reviewed below. | |
+| N4, N5, N6, N8, N9 | Resolved. | Marks added, including `[reported]` and the reuse row's unknown cause; no export is refused; the unknown-outcome state and command hash (4.5); `Sandbox.name` through Backboard (3.3, 9.1); the 210 s bound and the lock (9.1). |
+| N7 | Resolved. | `failed` state; HEAD moved is reported; the sentinel is outside the repository, with its ordering marked unverified and W2 (a) as the test. Residue: m7. |
+
+### The git behaviour, spot-checked
+
+| Claim in v3 | Ran |
+|---|---|
+| `git bundle verify` passes a truncated bundle; the fetch fails and creates no ref (3.1) | True. A 1,011,630-byte bundle cut by 5,000 bytes at the tail, and cut in half: `verify` exit 0 both times; `fetch` exit 1 both times; zero refs. The SHA-256 is needed, as v3 says. |
+| Refs under `refs/remotes/<name>/` with no such remote survive prune and gc (3.2) | True (above). |
+| `git restore --source=<wip> --worktree -- .` reproduces modified, deleted and untracked files (5.3) | True: status before the snapshot and after the restore in a fresh clone were identical (` M f1`, ` D f2`, `?? untracked.txt`). |
+| `--atomic` creates no ref when one update is rejected (3.2) | True, and it is what turns P1 from a nuisance into a stop. |
+
+### Is it seamless (7c)
+
+For the workspace, yes, and for a good reason: rule 2. The core hears of a change from its watcher,
+so a native write and an `edit` request are the same event; generation, build, barrier, snapshot
+and seal follow from that with no knowledge of the door. W19 (same story, both doors, compared
+outcome fields) and W20 (hand-over, both attached) are the right tests. Both attached at once is
+sound: a stale `edit` is refused, and the reverse is the host's own stale-file check.
+
+It is not yet seamless in four places, each a story beat a user would hit: the sandbox's life
+through door A hangs on a process on the user's machine (P2); the commonest way a door-A agent
+verifies is outside the barrier (P3); shipping is not something the agent can do through door A
+(P4); and after keep-one the door-A agent's home is not the winner (P5). The conversation does not
+move between doors; v3 says so plainly and 7c's own words are about the workspace, so that is a
+minor (m6).
+
+### New objections: major
+
+- **P1. The work-in-progress refs collide with ordinary branch names, and one collision stops all
+  export.** Section 3.2 exports commits to `refs/remotes/rlocal-<id8>/<branch>` and work in
+  progress to `refs/remotes/rlocal-<id8>/wip/<branch>`. Ran: with
+  `refs/remotes/rlocal-1a2b3c4d/wip/main` present, fetching a branch named `wip` fails with
+  "cannot lock ref … 'wip/main' exists; cannot create 'wip'", and under `--atomic` the other
+  branch in the same fetch (`feature`) was not created either. A branch called `wip/main` is the
+  same ref as the snapshot of `main`. `wip` and `wip/…` are everyday branch names; the first one
+  an agent or user creates silently ends export for that sandbox. `<branch>.<n>` for a rewritten
+  tip has the same problem with a branch named `foo.1`. Required: snapshots and kept old tips live
+  in namespaces no branch can enter, for example `refs/remotes/rlocal-<id8>/<branch>` for commits
+  only, `refs/rlocal/<id8>/wip/<branch>` and `refs/rlocal/<id8>/old/<n>/<branch>` for the rest
+  (they need not show in `git branch -r`; `status` names them). Add the case to W3.
+- **P2. Through door A the sandbox lives only while a process on the user's machine is awake.**
+  4.6 makes the attached client the only thing that extends lifetime. The spike found a held
+  tunnel does not defer the reaper, and an agent running under the host's server is not an exec
+  session. So: the laptop sleeps, or the door's process exits (10, "The door-A process … exits"),
+  and a sandbox whose agent is in the middle of a turn is destroyed at the idle timeout (5 minutes
+  on Free, 30 on Pro), thread and all. It is captured, and resume brings back a new sandbox with
+  fresh data, but a remote environment that dies under a working agent is a broken S1, S3 and S5.
+  Also undefined: "agent activity in the last minute" when the agent thinks for three minutes or
+  runs a ten-minute test in its own shell, neither of which changes a file. Required: the daemon
+  owns lifetime from inside. While it has work in hand (a build, a run, a generation change, a
+  live agent turn, defined by something the daemon can observe, such as the host server's child
+  processes), it holds one platform durable exec session open; with none for the stated time it
+  ends it. The spike saw every exec listed as an `EXEC` session, which is what the reaper defers
+  on `[measured-S]`; that a durable one defers it is already item 4 of section 15 to run. The
+  client's heartbeat then only covers what the daemon cannot see (a request in flight before it
+  arrives, `hold`). One owner of "work in hand", the same through both doors. Test: door A, client
+  killed, agent mid-turn for longer than the idle timeout: not reaped; then idle: reaped and
+  captured.
+- **P3. Through door A the natural verification is outside the barrier, and nothing counts it.**
+  4.2 says so: the agent's own shell sees a service that "may still be on the previous build", and
+  the remedy is a line in the skill. That is risk B1 moved to the other door: after a native edit
+  the agent's reflex is `curl localhost` or the test command in its own shell, and it gets an
+  answer from the old build with nothing to say so. "Same results through either door" (seamless,
+  item 4) then holds only when the agent remembers. Required, both: (a) measure it as 7.3 measures
+  local touches: per story run through door A, the number of own-shell calls that reached a
+  service while `applied` was behind `generation`; non-zero is not green; in the probe of step 2.
+  (b) Decide whether rlocal's own router holds a request from inside the VM until the current
+  generation is applied (bounded, with a header naming the generation). The router is rlocal's,
+  not the host's tool, so rule 8 is not touched, and it would make the result right by
+  construction. If (b) is declined, say why.
+- **P4. S4 is not a story the agent can perform, and through door A it has no way to try.** "The
+  user pushes the exported branch and merges, as they always do" (S4, 3.2 "pushing is the user's
+  act"). Through door B the agent is on the user's machine and can at least push the exported ref
+  with the user's git when asked. Through door A the agent's repository has no remote at all
+  (code came in as a bundle into `refs/remotes/host/*`), so "merge it" or "open a pull request"
+  said to the door-A thread ends in a failed `git push` and an explanation. The user has to know
+  which door they are in to know what "ship it" will do. Required: one ship operation that runs
+  on the attached client with the user's own git, reachable from either home like fork and sweep:
+  push the verified commit to a named branch on the user's remote, optionally open the pull
+  request, return the verified-versus-pushed statement. S4's table then has an agent beat that is
+  identical through both doors. W19 compares it.
+- **P5. After keep-one, a door-A agent's home is not the winner.** S2 and S9 end with "kept
+  `<name>`": the winning fork survives with its code and its data, and so does the base, where the
+  door-A agent and its thread live. The base has neither the winning code nor the winning data.
+  The next thing a user says is "good, carry on with that one". Through door B that is the same
+  tools on another name. Through door A it is every file operation through the tools at relay
+  cost, or a door opened on the fork, which 6.4 says is not offered (the copied
+  `environment-id`), or a merge of the winner's branch into home, which brings the code and not
+  the migrated data. v3 stops the two n-way stories at "keep". Required: say what "keep" leaves a
+  door-A user with and what "carry on" does, and make it one request. The ready procedure already
+  rewrites a fork's identity (manifest, branch); giving the fork its own host environment id there
+  is the obvious candidate and needs the run section 15 item 14 already lists. Until that run, S2
+  and S9 through door A are green only up to "keep", and the design must say that.
+- **P6. The build order proves the switch with things it builds later, and its LFS rule keeps two
+  models.** (a) Step 8 deletes the follower and the upload when "the nine story harnesses pass
+  through door B", but `once`, sweep with per-fork edits, keep-one and the three resume cases are
+  step 10. S2, S7 and S9 cannot pass on the new model at step 8. Either those move before the
+  deletion or the deletion moves after them. (b) Step 6 proves submodules and LFS "in the seed",
+  and the seed is built in step 8. (c) "If LFS cannot be made to work in the image, the old upload
+  stays for LFS projects" contradicts step 8's deletion and directive 6a (a wrong model is
+  removed, not kept beside the new one). Required: reorder so that every deletion follows the
+  green run of what replaces it, by step number; and replace the LFS fallback with a rule that
+  leaves one model (for example: step 8 does not land until W18 passes, and the finding goes to
+  the owner).
+
+### New objections: minor
+
+- **m1. The rule that chooses the fork route cannot be run fairly on raildev.** 6.3 will measure
+  the direct route (VM to gateway to fork) and the relay and build the faster one that works. By
+  v3's own note, raildev's Backboard and proxy addresses resolve to the developer's machine and
+  are unreachable from a VM, so the direct route fails there by topology and the relay is chosen
+  whatever production would show. Say that, and choose on what is known: the relay needs no second
+  Railway login in the sandbox (seamless, item 5), works on raildev, and export needs the client
+  anyway. State what no attached client means in one place: home keeps working; forks, fork,
+  sweep, save, down and export wait for the client; and, until P2, the sandbox's life does too.
+- **m2. Two attached clients, one target.** A door-B MCP server and a door-A process on one
+  machine both run the export loop into the same repository. Concurrent `git fetch --atomic` on
+  the same refs contend for ref locks. Name one exporter per target (a lock in the target) and
+  which client answers a relayed request.
+- **m3. What the agent is told on the local target.** Rule 9 says an agent whose home is the
+  user's machine uses the workspace tools; S8 says the local target "is door A's situation
+  exactly: it edits natively". One host then edits natively in S8 and must not in S1 through door
+  B. Say which is the instruction on the local target, and add to the probe one thread that does
+  S8 and then S1 through door B, which is where the habit carries over. S8 "through both doors"
+  as native edits versus the six tools is a fair reading of 7d, because there is one machine.
+- **m4. The loss table does not mention data.** Every idle-out or teardown discards the sandbox's
+  volumes; captures are disk-only. A kept winner's migrated data, or the reproduced state of S5,
+  is gone after the first idle timeout, and resume says "a fresh fork". That is the platform's
+  nature and 4.6's message is honest about it, but "What can be lost" says "nothing from the
+  disk" and has no row for the data. Add it, and offer "save with data" at keep.
+- **m5. The base is down for all n forks.** The seal holds the base's services stopped across n
+  platform forks taken one at a time; for twelve that is twelve checkpoints of downtime, with the
+  preview answering errors. A fork that has not started its services is already quiescent: take
+  one fork under the seal, unseal the base, and take the other n−1 from that fork before its
+  ready procedure starts anything. Measure both in step 1. Say what the preview shows while
+  sealed.
+- **m6. Arriving through door A.** The first door-A thread starts with no context and the user
+  restates the task; first open costs 43 s plus a sign-in. `railway_open` could leave a hand-over
+  note in the workspace (what was asked, what was done, the last check), and the default save
+  could carry the host's server so the next open is warm. Also: each destroyed or resumed sandbox
+  leaves a dead environment in the host's list; say who removes it.
+- **m7. A capture whose prepare was cut short can hold containers.** W12 "records whether any
+  workload container runs" on such a boot but there is no rule for when one does. The guard
+  before any workload container is one of the four fixed behaviours. State the rule (for example,
+  a boot-time unit written at create that installs the guard before Docker starts).
+- **m8. Marks.** 7.4 says "the gate is passed"; four legs are listed as not run in the same
+  paragraph. Say "passed on the round trip; four legs open". 6.1 step 1 says rlocal "already
+  wrote" the profile line at creation; nothing is built; it is a proposal.
+
+### The coordinator's seven questions, in one place
+
+1. **Seamless:** yes for the workspace (rule 2, W19, W20); not yet for lifetime, verification,
+   ship and keep-one through door A (P2 to P5).
+2. **The nine stories:** S1, S3, S5 read well through both doors once P2 and P3 are answered; the
+   waits are named and real (VM boot, seed, builds, 43 s first open). S2 and S9 are right up to
+   "keep" (P5, m5). S4 lacks an agent beat (P4). S6 is fine. S7's usual case is honest about the
+   fresh data (m4). S8 is fine with m3.
+3. **Tools from inside reaching forks:** sound as "one route, built once". The relay is the right
+   first build; the rule that chooses needs correcting (m1).
+4. **S8 through both doors:** a fair reading; one instruction must be stated (m3).
+5. **Decisions and departures in v3:** accepted: no remote; no refused export; the private-key
+   marker for `*.pem` and `*.key`; the boolean plus file convention for capture; cap 50;
+   `Sandbox.name` with a partial unique index; resume not automatic because data changes; `hold`;
+   door A not offered on forks until run (but see P5); the conversation not moving (m6). Not
+   accepted: the old upload kept for LFS (P6).
+6. **Git spot-checks:** four of four hold; one new defect found (P1).
+7. **Build order:** not yet (P6).

@@ -1057,6 +1057,32 @@ For door A, before step 9 starts:
 research and the code, objections, and whether each was resolved. Building starts when this section
 shows no open objection.)
 
+**2026-12-05 verdict on v3 (re-review, commit `c664325`): not yet; 0 open blocker, 6 open major, 8 open minor.**
+Full text: `docs/design/workspace-review.md`, "Re-review of v3".
+
+All fourteen objections left open on v2 are resolved. Checked first-hand: four of the author's git
+runs (all hold, including that `git bundle verify` passes a truncated bundle), the cited commits,
+and the spike's notes. Not checked: anything on raildev.
+
+Open major (all new):
+- P1. Work-in-progress refs under `…/wip/<branch>` collide with branches named `wip` or `wip/…`
+  (ran: "cannot lock ref"), and under `--atomic` one collision stops all export.
+- P2. Through door A the sandbox's life depends on a process on the user's machine; a working
+  agent is reaped when the laptop sleeps. The daemon should own lifetime from inside.
+- P3. Through door A the agent's own-shell verification is outside the barrier and nothing counts
+  it; measure it, and decide on a barrier in rlocal's router.
+- P4. S4 has no agent beat, and through door A the repository has no remote: "ship it" differs by
+  door. One ship operation on the attached client, from either home.
+- P5. After keep-one a door-A agent's home is not the winner; "carry on" is undefined.
+- P6. Step 8 deletes the old path on harnesses that need step 10; step 6 precedes the seed; the
+  LFS fallback keeps two models.
+
+Open minor: m1 the fork-route rule cannot be run fairly on raildev; m2 two exporters, one target;
+m3 the instruction on the local target; m4 data missing from the loss table; m5 base downtime
+across n forks; m6 arriving through door A; m7 containers on a cut-short capture; m8 two marks.
+
+Superseded, kept for the record:
+
 **2026-12-05 verdict on v2 (re-review, commit `ccb2857`): do not start building past step 1 (measure); 0 open blocker, 5 open major, 9 open minor.**
 Full text: `docs/design/workspace-review.md`, "Re-review of v2".
 
