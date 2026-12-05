@@ -1,0 +1,257 @@
+{
+  "suite": "loop-template",
+  "startedAt": "2026-12-05T05:55:17.321Z",
+  "durationMs": 431798,
+  "result": "FAIL",
+  "passed": 31,
+  "total": 32,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S7 Template",
+  "threads": 1,
+  "turns": 1,
+  "prompts": [
+    "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+  ],
+  "firstThread": "staged by the harness through the CLI in this run; the real first thread (it brought the slice up, applied the migration and called railway_save) is test/reports/loop-template-run1.json, whose second thread called no tool",
+  "timings": {
+    "coldBringUpSeconds": 179.1,
+    "thread2Seconds": 136,
+    "fromTemplateBringUpSeconds": 63
+  },
+  "numbers": {
+    "coldBringUpSeconds": 179.1,
+    "fromTemplateBringUpSeconds": 63,
+    "ratio": 2.8,
+    "coldJob": {
+      "sandbox": "?",
+      "ready": "?"
+    },
+    "fromTemplateJob": {
+      "sandbox": "14.9s",
+      "ready": "17.1s"
+    },
+    "askToReadySecondsThread2": 130,
+    "thread2Seconds": 136,
+    "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.3s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:59417"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 835dc64e-e193-46ed-9d7a-768a7b5812bb (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "staged (no LLM): the slice is up in a sandbox on a fork of production's db, through the CLI",
+      "result": "PASS",
+      "detail": "exit 0; 179.1s; //canvas-70b7a8d8ede85a2c.up.railway-develop.app rlocal sandbox exec <rlocal args> run rlocal inside it rlocal sandbox destroy delete it The sandbox is destroyed after 120 idle minutes."
+    },
+    {
+      "name": "staged (no LLM): the migration is applied there and the sandbox is saved as a template",
+      "result": "PASS",
+      "detail": "{\"ok\":true,\"name\":\"unique-handles-fix-rename\",\"duration_ms\":989,\"steps\":[{\"name\"; save exit 0: ✓ template unique-handles-fixed saved from sandbox 3d434f00-aa1d-4c22-a345-fb4c8f82fe7e in 52.4s: its disk (the tree, the built images) and a fork of its volume"
+    },
+    {
+      "name": "platform: one new template is listed in the environment, holding the db volume",
+      "result": "PASS",
+      "detail": "unique-handles-fixed [/data/db] saved 2026-12-05T05:59:38.873Z"
+    },
+    {
+      "name": "sandbox 1: when the thread ended it held the migration's result on production's rows (users | renames table | index | a renamed handle)",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2"
+    },
+    {
+      "name": "night: the first sandbox no longer exists (destroyed by id through the API, as its idle timeout would), the template does",
+      "result": "PASS",
+      "detail": "sandbox 3d434f00 gone: true; the checkout still records 3d434f00"
+    },
+    {
+      "name": "thread 2 (a new thread): the turn completed",
+      "result": "PASS",
+      "detail": "status=completed; 136s"
+    },
+    {
+      "name": "thread 2: a tool result told the agent a saved template exists, by name, before it started anything",
+      "result": "PASS",
+      "detail": "railway_status: Saved templates in this environment (sandboxes saved earlier with railway_save):\\ \\\\\"unique-handles-fixed\\\\\" (saved 2026-12-05 05:59 UTC: slice web, api, with its own copy of the data of db)\\"
+    },
+    {
+      "name": "thread 2: it started from the template: railway_up with the template's name, and no volumes",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"target\":\"sandbox\",\"template\":\"unique-handles-fixed\"}"
+    },
+    {
+      "name": "thread 2: it rebuilt nothing by hand and applied no migration again",
+      "result": "PASS",
+      "detail": "status > up > status > status > status > status"
+    },
+    {
+      "name": "thread 2: the reply says where to look (the sandbox's own web address)",
+      "result": "FAIL",
+      "detail": "Perfect! Your sandbox is **READY**. You're on the forked data from your template—the real database rows you saved yesterday. Now you can test the unique-handles migrations. **To measure a migration approach**, run this in the api service (the script will test it against the database and report lock "
+    },
+    {
+      "name": "sandbox 2: a new sandbox is recorded for the checkout, started from the template",
+      "result": "PASS",
+      "detail": "8aa83e81 (first was 3d434f00); template unique-handles-fixed; 4 vCPU"
+    },
+    {
+      "name": "sandbox 2: rlocal's own job log says it started from the template on its own fork of the template's data, and that nothing was rebuilt",
+      "result": "PASS",
+      "detail": "✓ started from template unique-handles-fixed (saved 2026-12-05 05:58 UTC from sandbox 3d434f00): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ ✓ synced rlocal (no changes) and the project (no changes) in 4.8s ‖ web service railpack ./apps/web · health /health https://web-62b22d12e3509c13.up.rai"
+    },
+    {
+      "name": "sandbox 2: the platform mounts a volume fork whose source is not production's volume (it is the template's copy)",
+      "result": "PASS",
+      "detail": "fork ee418a9d ← 9629903f; production's 1f1f84fc"
+    },
+    {
+      "name": "sandbox 2: its database holds the migration's result without anyone applying it again (a fresh fork of production would not)",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2"
+    },
+    {
+      "name": "sandbox 2: the api and the web answer over HTTPS, and the web shows a renamed account",
+      "result": "PASS",
+      "detail": "api /health 200; web /u/little_willow_2 200"
+    },
+    {
+      "name": "sandbox 2: its state feed says ready",
+      "result": "PASS",
+      "detail": "overall ready"
+    },
+    {
+      "name": "time: the start from the template was ready in less than half the time the first bring-up took",
+      "result": "PASS",
+      "detail": "cold 179.1s (sandbox ?, up ?); from the template 63s (sandbox 14.9s, up 17.1s)"
+    },
+    {
+      "name": "frame: the bring-up view in thread 2 reached Ready for the new sandbox and says it was started from the template",
+      "result": "PASS",
+      "detail": "\"Ready in 56 s\"; Sandbox 8aa83e81 4 vCPU / 7.7 GB us-west1 in sync Open in dashboard Started from template unique-handles-fixed · its disk as saved, images already built db runs on its own fork of the db data saved in template unique-handles-fixed · real ro"
+    },
+    {
+      "name": "working tree: neither thread changed a file in the checkout",
+      "result": "PASS",
+      "detail": "clean"
+    },
+    {
+      "name": "cleanup: every template the threads saved is deleted",
+      "result": "PASS",
+      "detail": "1 deleted; 0 left that were there before"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "2 destroyed in 2s: 8aa83e81, 3d434f00"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "templates in the environment before the run": [],
+    "thread 1 in this run": "not a thread: staged by the harness through rlocal's CLI. The real first thread is in the earlier run (see the tracker); this run's thread is the second one",
+    "what the agent left running after thread 1": "sandbox 3d434f00 still up",
+    "transcript2": [
+      "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+      "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/memory\"} → \"Error: File does not exist. Note: your current working directory is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop",
+      "shell \"git log --oneline -20\" → \"4bca4c1 Launchpad as production runs it\"",
+      "shell \"git branch -a && echo \\\"---\\\" && ls -la\" → \"* main\\n---\\ntotal 16\\ndrwxr-xr-x@ 10 jaredlunde staff 320 Dec 4 21:55 .\\ndrwx------@ 4 jaredlunde staff 128 Dec 4 21:55 ..\\ndrwx",
+      "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/.railway/railway.ts\"} → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/.railwa",
+      "shell \"find apps -type f -name \\\"*.ts\\\" -o -name \\\"*.js\\\" -o -name \\\"*.tsx\\\" | head -20\" → \"apps/web/server.js\\napps/web/views.js\\napps/web/static/app.js\\napps/api/src/migrate.ts\\napps/api/src/lib.ts\\napps/api/src/index.t",
+      "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/apps/api/migrations/pending/unique-handles.measu → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/apps/ap",
+      "shell \"git status --short\" → \"(Bash completed with no output)\"",
+      "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/apps/api/migrations/pending && ls -la unique-handles-*.sql → \"-rw-r--r--@ 1 jaredlunde staff 1192 Dec 4 21:55 unique-handles-fix-delete.sql\\n-rw-r--r--@ 1 jaredlunde staff 277 Dec 4 21:55 uni",
+      "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad && railway_status 2>/dev/null || echo \\\"Railway tools not  → \"Railway tools not loaded yet\"",
+      "ToolSearch {\"query\":\"select:railway_status,railway_up\"} → {\"matches\":[\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_up\"],\"query\":\"select:railway_status,railway_up\",\"total_d",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\"} → {\"content\":\"{\"summary\":\"launchpad: STOPPED (nothing is running). slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs i",
+      "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"target\":\"sandbox\",\"template\":\"unique-handles-fixed\"} → Started in the background (job 9710702f): syncing your working tree into sandbox 3d434f00-aa1d-4c22-a345-fb4c8f82fe7e. Builds can ",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad\",\"wait_seconds\":10} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox 8aa83e81-a38a"
+    ],
+    "reply2": "Perfect! Your sandbox is **READY**. You're on the forked data from your template—the real database rows you saved yesterday. Now you can test the unique-handles migrations.\n\n**To measure a migration approach**, run this in the api service (the script will test it against the database and report lock times and data safety):\n\n```bash\nbun run migrations/pending/unique-handles.measure.ts <version>\n```\n\n**Four versions to test:**\n- `naive` — simple UNIQUE constraint\n- `fix-lowercase` — adds the unique index\n- `fix-delete` — removes duplicates first\n- `fix-rename` — renames during transition\n\nLook at [/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/apps/api/migrations/pending/unique-handles.measure.ts:60-141](/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-vIgvq2/launchpad/apps/api/migrations/pending/unique-handles.measure.ts) for what the output measures—each approach gets scored on `acceptable` (passed, index exists, no data lost, checksums match) and `lock_ms` (longest write wait during the migration).\n\nReady to test—which version do you want to run first?",
+    "frames while thread 2 ran": [
+      "69s progress (sandbox creating 3d434f00)",
+      "77s progress (sandbox creating 8aa83e81)",
+      "88s progress (sandbox syncing 8aa83e81)",
+      "96s progress (sandbox starting 8aa83e81)",
+      "131s ready (sandbox running 8aa83e81)"
+    ],
+    "numbers": {
+      "coldBringUpSeconds": 179.1,
+      "fromTemplateBringUpSeconds": 63,
+      "ratio": 2.8,
+      "coldJob": {
+        "sandbox": "?",
+        "ready": "?"
+      },
+      "fromTemplateJob": {
+        "sandbox": "14.9s",
+        "ready": "17.1s"
+      },
+      "askToReadySecondsThread2": 130,
+      "thread2Seconds": 136,
+      "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+    },
+    "prompts": [
+      "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+      "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+    ]
+  },
+  "screenshots": [
+    "docs/shots/loop-template-thread-resume.png",
+    "docs/shots/loop-template-thread-resume-reply.png"
+  ]
+}

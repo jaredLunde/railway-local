@@ -1,0 +1,658 @@
+{
+  "target": "environment",
+  "startedAt": "2026-12-05T02:25:39.627Z",
+  "finishedAt": "2026-12-05T02:30:25.284Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 107,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "rlocal plan --from-environment <project>/<environment> exits 0",
+      "ok": true,
+      "detail": "2.6s"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "no IaC file was needed: the directory holds nothing but rlocal's state",
+      "ok": true,
+      "detail": "test/.tmp/henv-bare-henv-live"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "the plan has the environment's seven services",
+      "ok": true,
+      "detail": "api, cache, db, heartbeat, hello, web, worker"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "with the right kinds",
+      "ok": true,
+      "detail": "api:image cache:redis db:postgres heartbeat:function+cron hello:function web:image worker:image"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "ports: api and web 8080 (their domains' target port), hello 3000, Postgres 5432, Redis 6379",
+      "ok": true,
+      "detail": "api 8080, web 8080, hello 3000, db 5432, cache 6379"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "volumes: the environment's three, by name, at their mount paths",
+      "ok": true,
+      "detail": "cache:cache-volume@/data db:db-volume@/var/lib/postgresql/data worker:worker-journal@/data"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "api reads db and cache through references, as in the environment",
+      "ok": true,
+      "detail": "DATABASE_URL -> db.DATABASE_URL, REDIS_URL -> cache.REDIS_URL, WEB_ORIGIN -> web.RAILWAY_PUBLIC_DOMAIN, HELLO_URL -> hello.RAILWAY_PRIVATE_DOMAIN, HELLO_URL -> hello.PORT"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "private references point at the local private network",
+      "ok": true,
+      "detail": "postgresql://postgres:•••@db.railway.internal:5432/railway; redis://default:•••@cache.railway.internal:6379"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "public references point at the local routes, not the environment's domains",
+      "ok": true,
+      "detail": "http://web.launchpad-prod-fixture-e40b4761-henv-live.localhost:8880; http://api.launchpad-prod-fixture-e40b4761-henv-live.localhost:8880"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "nothing in the plan points at the live environment's own addresses",
+      "ok": true,
+      "detail": "3 live addresses checked: api-production.up.railway-develop.app, web-production.up.railway-develop.app, proxy.raildev:14000"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "every service is planned on the image its running deployment ran, pinned to its digest",
+      "ok": true,
+      "detail": "api oven/bun:1.4@3aa040e5445e, cache redis:8.2@bb3025172117, db ghcr.io/railwayapp-templates/postgres-ssl:18@0d9f6cc7c7b5, heartbeat ghcr.io/railwayapp/function-bun:1.4.0@bc9f0ffd8b84, hello ghcr.io/railwayapp/function-bun:1.4.0@bc9f0ffd8b84, web node:24-slim@f3690d9da7fc, worker python:3.13-slim@168d3a5d10f2"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "the database's password is the environment's, not a generated one",
+      "ok": true,
+      "detail": "origin: environment; nothing generated for it in state.json"
+    },
+    {
+      "suite": "environment: live: the fixture environment becomes a plan",
+      "name": "plan says it read the environment, and from where",
+      "ok": true,
+      "detail": "environment production of launchpad-prod-fixture-e40b4761"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "the environment has secrets to protect (database, cache and session)",
+      "ok": true,
+      "detail": "3 distinct secret values read"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "what was read is kept with mode 0600, beside state.json",
+      "ok": true,
+      "detail": "environment.json 0600, state.json 0600"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "state.json holds ids and names, no value",
+      "ok": true,
+      "detail": "no secret in state.json"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal plan prints no secret",
+      "ok": true,
+      "detail": "2696 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal plan --json prints no secret",
+      "ok": true,
+      "detail": "44230 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal env api prints no secret",
+      "ok": true,
+      "detail": "2006 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal env api --json prints no secret",
+      "ok": true,
+      "detail": "1798 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal env db prints no secret",
+      "ok": true,
+      "detail": "3244 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal env db --json prints no secret",
+      "ok": true,
+      "detail": "2435 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "rlocal env cache --json prints no secret",
+      "ok": true,
+      "detail": "1911 bytes searched for 3 values"
+    },
+    {
+      "suite": "environment: live: the environment's secrets stay out of what rlocal prints",
+      "name": "and prints them when --show-values asks (so the checks above can fail)",
+      "ok": true,
+      "detail": "3 of 3 found with --show-values"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "rlocal up --only api exits 0",
+      "ok": true,
+      "detail": "9.3s"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "api, db and cache are running (and the router); the other four are off",
+      "ok": true,
+      "detail": "api, cache, db, railway-router"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "each runs the image digest its deployment in the environment ran: nothing was built",
+      "ok": true,
+      "detail": "api @3aa040e5445e, db @0d9f6cc7c7b5, cache @bb3025172117"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "up said so, per service",
+      "ok": true,
+      "detail": "Images the environment deployed: api, cache, db"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "rlocal check passes",
+      "ok": true,
+      "detail": "6 of 6: api DATABASE_URL, api REDIS_URL, api GET /health, api GET /health, cache ready probe, db ready probe"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "GET /health on the api through the local router",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "the api logged in to Postgres and Redis with the environment's credentials",
+      "ok": true,
+      "detail": "PostgreSQL 18.7; redis counter 1"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "its pre-deploy command (the environment's) ran",
+      "ok": true,
+      "detail": "1 migration run"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "its Railway-provided variables describe this copy",
+      "ok": true,
+      "detail": "api.launchpad-prod-fixture-e40b4761-henv-live.localhost:8880"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "the database was initialised with the environment's password",
+      "ok": true,
+      "detail": "container's POSTGRES_PASSWORD equals the environment's (compared, not printed)"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "and accepts it over the network (password login, not loopback trust)",
+      "ok": true,
+      "detail": "select 6*7 = 42"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "the data is this machine's own, fresh volume (the fixture's rows are not here)",
+      "ok": true,
+      "detail": "fixture_marker absent; volumes cache-volume, db-volume"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "--events wrote one JSON line per stage",
+      "ok": true,
+      "detail": "21 events, up-end ok in 9070 ms"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "api: queued, image (deployed), pre-deploy start and end (exit 0), starting, healthy, ready",
+      "ok": true,
+      "detail": "queued → image → pre-deploy-start → pre-deploy-end → starting → healthy → ready"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "db and cache: queued, image, starting, healthy, ready",
+      "ok": true,
+      "detail": "queued → image → starting → healthy → ready"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "no secret in what up, status, check, the events file or the state feed printed",
+      "ok": true,
+      "detail": "7 outputs, 25999 bytes searched"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "a second up with no flag keeps the environment and the slice, and replaces nothing",
+      "ok": true,
+      "detail": "5.5s"
+    },
+    {
+      "suite": "environment: live: up --only api runs the environment's api, db and cache here",
+      "name": "the environment's deployments are the same after as before",
+      "ok": true,
+      "detail": "7 deployments unchanged"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "plan: api is built from ./apps/api, db and cache run deployed images",
+      "ok": true,
+      "detail": "api: railpack ./apps/api"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "plan shows what differs between the IaC file and the environment",
+      "ok": true,
+      "detail": "18 differences, e.g. api source: file \"code in ./apps/api\", environment \"image oven/bun:1.4\"; bucket uploads only in the file"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "the differences carry no secret",
+      "ok": true,
+      "detail": "18 rows searched"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "rlocal up exits 0",
+      "ok": true,
+      "detail": "15.6s"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "the api container runs the image built here",
+      "ok": true,
+      "detail": "rlocal/launchpad-prod-fixture-e40b4761-henv-tree-api:508946ee1f27"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "with the working tree's start and pre-deploy commands",
+      "ok": true,
+      "detail": "pre-deploy: bun run src/migrate.ts"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "events: api building then built, with the builder and the time",
+      "ok": true,
+      "detail": "built by railpack in 5194 ms"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "and it works against the deployed db and cache with the environment's credentials",
+      "ok": true,
+      "detail": "PostgreSQL 18.7; 1 migration run"
+    },
+    {
+      "suite": "environment: live: --tree api builds the api from the working tree, the rest stay deployed",
+      "name": "rlocal check passes",
+      "ok": true,
+      "detail": "6 of 6 checks passed"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "the plan is the file's project (its name, its bucket), not the environment's",
+      "ok": true,
+      "detail": "launchpad; BUCKET_NAME uploads-local"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "api is not rebuilt: it is planned on the image the environment deployed",
+      "ok": true,
+      "detail": "oven/bun:1.4@3aa040e5445e"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "the database gets the file's generated password: no data is mounted, so the environment's is not used",
+      "ok": true,
+      "detail": "origin: generated"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "rlocal up exits 0",
+      "ok": true,
+      "detail": "10.1s"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "nothing was built",
+      "ok": true,
+      "detail": "oven/bun@sha256:3aa040e5445efa09d75bb428"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "the deployed api image runs with the commands it was deployed with, on the file's wiring",
+      "ok": true,
+      "detail": "postgres true, redis true, bucket true, migrations 1, project launchpad"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "rlocal check passes",
+      "ok": true,
+      "detail": "8 of 8 checks passed"
+    },
+    {
+      "suite": "environment: live: --truth file runs the IaC file, with the environment's deployed images",
+      "name": "no secret of the environment in what was printed",
+      "ok": true,
+      "detail": "up, check, plan, env api"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "rlocal up exits 0",
+      "ok": true,
+      "detail": "14.9s"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "it says, for api, that the deployed image is not pullable and that it builds instead",
+      "ok": true,
+      "detail": "the image its deployment ran (registry.rlocal.invalid/launchpad/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) cannot be"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "and names the registry's own error",
+      "ok": true,
+      "detail": "Head https://registry.rlocal.invalid: Bad Gateway"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "db and cache still run the deployed images",
+      "ok": true,
+      "detail": "db postgres-ssl:18, cache redis:8.2"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "api was built from ./apps/api and is healthy",
+      "ok": true,
+      "detail": "rlocal/launchpad-prod-henv-pull-api:2f29191e6fbd"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "the events say the same: image (use: build, with the reason), building, built",
+      "ok": true,
+      "detail": "queued → image → building → built → pre-deploy-start → pre-deploy-end → starting → healthy → ready"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "the api authenticates to the database and cache with the environment's credentials",
+      "ok": true,
+      "detail": "PostgreSQL 18.7"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "plan afterwards describes what runs: no pending change, and the reason is still shown",
+      "ok": true,
+      "detail": "No changes to configuration; api: the image its deployment ran (registry.rlocal.invalid/launch…"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "rlocal check passes",
+      "ok": true,
+      "detail": "6 of 6 checks passed"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "a second up tries the image again, builds again from cache, and replaces nothing",
+      "ok": true,
+      "detail": "3.3s"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "an image-only service whose image cannot be pulled stops up, naming it",
+      "ok": true,
+      "detail": "✗  web        the image its deployment ran (registry.rlocal.invalid/launchpad/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "and nothing was started or replaced for it",
+      "ok": true,
+      "detail": "5 containers, as before"
+    },
+    {
+      "suite": "environment: a deployed image that cannot be pulled",
+      "name": "the events record it: image (use: fail), then up-end not ok",
+      "ok": true,
+      "detail": "queued → image(fail)"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "a normal up: the database is initialised with a generated password",
+      "ok": true,
+      "detail": "12.7s"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "rows are written to it",
+      "ok": true,
+      "detail": "5000:87517500"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the data directory is copied out of the volume",
+      "ok": true,
+      "detail": "test/.tmp/henv-data-fork: certs, pgdata"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "rlocal's state is wiped: no volume, no state.json, no remembered password",
+      "ok": true,
+      "detail": "0 volumes, .railway/local removed"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "--mount with no credentials for existing data is refused, not started",
+      "ok": true,
+      "detail": "error db: /Users/jaredlunde/Code/railway-local/test/.tmp/henv-data-fork already holds this database's data, but nothing says which credentials it was "
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "(the password it would have generated is not the data's)",
+      "ok": true,
+      "detail": "a new, different secret"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "up with --mount and the source environment exits 0",
+      "ok": true,
+      "detail": "8.8s"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the database's password is the source environment's, and none was generated",
+      "ok": true,
+      "detail": "origin: environment; state.json has no db.POSTGRES_PASSWORD"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the api's DATABASE_URL carries the same password",
+      "ok": true,
+      "detail": "postgresql://postgres:•••@db.railway.internal:5432/railway"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the database container runs on the mounted directory, not a new volume",
+      "ok": true,
+      "detail": "volume:/var/lib/docker/volumes/89dc52585432f27884788f2756a9533566b78e15bc28bbb0af24af5078a44ef9/_data->/var/lib/postgresql bind:/Users/jaredlunde/Code/railway-local/test/.tmp/henv-data-fork->/var/lib/postgresql/data"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "Postgres did not initialise again",
+      "ok": true,
+      "detail": "PostgreSQL Database directory appears to contain a database; Skipping initialization"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the rows from the first run are there",
+      "ok": true,
+      "detail": "5000:87517500; marker \"written by the first run\""
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the database accepts the source's password over the network",
+      "ok": true,
+      "detail": "password login at db.railway.internal, select 6*7 = 42"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "and rejects the password rlocal would have generated",
+      "ok": true,
+      "detail": "connection to server at \"db.railway.internal\" (192.168.156.5), port 5432 failed: FATAL:  p"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "the api authenticates and its migration ran against the existing data",
+      "ok": true,
+      "detail": "PostgreSQL 18.7; migrations ran 2 time(s) in total"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "rlocal check: api logs in to db along DATABASE_URL",
+      "ok": true,
+      "detail": "8 of 8 checks passed"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "no command printed the password",
+      "ok": true,
+      "detail": "up, check, env db, plan, status, events"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "up again on the same directory keeps the container and the data",
+      "ok": true,
+      "detail": "3.3s"
+    },
+    {
+      "suite": "environment: data brings its own credentials",
+      "name": "and after down / up: same password, same rows, no init",
+      "ok": true,
+      "detail": "6.8s"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "a service slower than its own healthcheck timeout (5s) fails by default",
+      "ok": true,
+      "detail": "exit 1 in 10.6s"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "events: starting, then unhealthy with its last log lines; up-end not ok",
+      "ok": true,
+      "detail": "queued → starting → unhealthy; last line \"warming up for 25 seconds\""
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "with --start-timeout 90 the same service comes up",
+      "ok": true,
+      "detail": "exit 0 in 30.3s"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "events: starting, healthy, ready",
+      "ok": true,
+      "detail": "queued → starting → healthy → ready"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "the longer wait is remembered: plan shows no pending change",
+      "ok": true,
+      "detail": "No changes to configuration"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "RLOCAL_START_TIMEOUT=90 does the same without the flag",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "a service that never becomes ready fails at the limit asked for",
+      "ok": true,
+      "detail": "exit 1 in 5.8s"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "the message names the service, the limit and where it came from, and how to raise it",
+      "ok": true,
+      "detail": "✗  web        did not become ready within 4s (--start-timeout 4). Give it longer with --start-timeout <seconds> or RLOCAL_START_TIMEOUT. Last thing it"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "and quotes the last thing the service logged",
+      "ok": true,
+      "detail": "Last thing it logged: 2026/12/05 02:29:58 [error] 38#38: *7 open() \"/usr/share/nginx/html/does-not-exist\" fail"
+    },
+    {
+      "suite": "environment: patience: the start deadline is the service's own, and can be raised",
+      "name": "events: a timeout stage for web with the reason and its last log lines",
+      "ok": true,
+      "detail": "timeout; 12 log lines"
+    },
+    {
+      "suite": "environment: events for the ways a bring-up fails",
+      "name": "a failing pre-deploy: pre-deploy-start, then pre-deploy-end with exit code 7 and its output",
+      "ok": true,
+      "detail": "exitCode 7; lastLines [\"running migrations\",\"migration 3 failed\"]"
+    },
+    {
+      "suite": "environment: events for the ways a bring-up fails",
+      "name": "the human output is what it was",
+      "ok": true,
+      "detail": "job  exited 7 / migration 3 failed"
+    },
+    {
+      "suite": "environment: events for the ways a bring-up fails",
+      "name": "a crash loop: crashed, with the reason and the service's last words",
+      "ok": true,
+      "detail": "keeps crashing (restarted 3 times); \"fatal: cannot open config\""
+    },
+    {
+      "suite": "environment: events for the ways a bring-up fails",
+      "name": "a failing build: building, then build-failed with the builder, the time and the log's tail",
+      "ok": true,
+      "detail": "dockerfile, 812 ms"
+    },
+    {
+      "suite": "environment: events for the ways a bring-up fails",
+      "name": "every run ends with up-end, ok false",
+      "ok": true,
+      "detail": "up-end ok:false ×3"
+    },
+    {
+      "suite": "environment: cleanup",
+      "name": "down --volumes left no container or volume of the live instance",
+      "ok": true,
+      "detail": "launchpad-prod-fixture-e40b4761-henv-live"
+    }
+  ]
+}

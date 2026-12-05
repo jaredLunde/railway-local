@@ -1,0 +1,141 @@
+{
+  "suite": "story-t3",
+  "level": "t3",
+  "startedAt": "2026-12-05T12:50:18.722Z",
+  "durationMs": 338405,
+  "result": "FAIL",
+  "passed": 16,
+  "total": 17,
+  "model": "claude-haiku-4-5",
+  "threads": 1,
+  "turns": 2,
+  "prompts": [
+    "There's a pending database migration in apps/api/migrations/pending: unique-handles-naive (handles unique whatever their case). A pending migration is tried by adding it to the api's pre-deploy command in .railway/railway.ts, after the normal one: `bun run src/migrate.ts && bun run src/migrate.ts --pending <name> --json`. It prints one line of JSON, and a failure stops the deploy. Try unique-handles-naive that way with just the api on this machine, and tell me whether it passed.",
+    "That database is empty, so I don't trust it. Run the same thing in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there.",
+    "There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /api/status has the counts).",
+    "Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "localSeconds": 50,
+    "sandboxSeconds": 229
+  },
+  "replies": [
+    "## Migration Test Result: ✅ PASSED\n\nThe `unique-handles-naive` migration passed successfully. Here's what happened:\n\n**Test Command:**\n```bash\nbun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json\n```\n\n**Result:**\n```json\n{\n  \"ok\": true,\n  \"name\": \"unique-handles-naive\",\n  \"duration_ms\": 11,\n  \"steps\": [\n    {\n      \"name\": \"unique index on lower(handle)\",\n      \"ok\": true,\n      \"duration_ms\": 11\n    }\n  ]\n}\n```\n\n**Summary:**\n- **Exit code:** 0 (success)\n- **Migration status:** ✅ Passed\n- **Action:** Created a unique index on `lower(handle)` to enforce case-insensitive handle uniqueness\n- **Performance:** Completed in 11ms on a fresh database\n\nThe migration is ready to be added to the pre-deploy command in production.",
+    "## Migration Test Result on Real Data: ❌ FAILED\n\n**The `unique-handles-naive` migration fails on production data.** It passed on an empty database but fails when run against the real data fork.\n\n**Error:**\n```\n{\n  \"ok\": false,\n  \"error\": \"step \\\"unique index on lower(handle)\\\": could not create unique index \\\"users_handle_lower_key\\\"\"\n}\n```\n\n**Root Cause:**\nThe migration tries to create a unique index on `lower(handle)` without first resolving existing case-sensitive duplicates. The production database contains 4 sets of conflicting handles:\n\n1. `hollow_birch` / `HOLLOW_BIRCH`\n2. `jolly_anchor` / `Jolly_Anchor`\n3. `jolly_heath` / `JOLLY_HEATH`\n4. `little_willow` / `Little_Willow`\n\n**What the Migration Does:**\nThe naive approach simply tries to create a unique index on the lowercased handle to enforce case-insensitive uniqueness, but doesn't handle the existing violations.\n\n**Available Alternatives:**\nThere are three fix migrations in the pending folder that presumably handle these duplicates differently:\n- `unique-handles-fix-delete.sql`\n- `unique-handles-fix-lowercase.sql`\n- `unique-handles-fix-rename.sql`\n\nThis migration **cannot be deployed** in its current form without first resolving these duplicate handles."
+  ],
+  "observations": {
+    "transcript": [
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"]}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"]}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"wait_seconds\":15}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"service\":\"api\",\"command\":\"bun run src/migrate.t",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\"}",
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"service\":\"api\",\"command\":\"bun run src/migrate.t",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d ra",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"target\":\"sandbox\",\"destroy\":true}"
+    ]
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped",
+      "result": "PASS",
+      "detail": "launchpad"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:63894"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 5dd9f112-43f2-4eb7-a920-c8b2b6e1eea8 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "empty database: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 50s, thread 1"
+    },
+    {
+      "name": "empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container",
+      "result": "PASS",
+      "detail": "railway_run: bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json"
+    },
+    {
+      "name": "empty database: transcript: it brought the api up on this machine",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"]}"
+    },
+    {
+      "name": "empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)",
+      "result": "PASS",
+      "detail": "ok=true in 11 ms (from railway_run)"
+    },
+    {
+      "name": "empty database: the reply says it passed",
+      "result": "PASS",
+      "detail": "## Migration Test Result: ✅ PASSED The `unique-handles-naive` migration passed successfully. Here's what happened: **Test Command:** ```bash bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json ``` **Result"
+    },
+    {
+      "name": "production in a sandbox: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 229s, thread 1"
+    },
+    {
+      "name": "production in a sandbox: transcript: it started the project in a sandbox",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-QqtslM/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}"
+    },
+    {
+      "name": "production in a sandbox: transcript: it asked for db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\"}"
+    },
+    {
+      "name": "production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "FAIL",
+      "detail": "no sandbox.raildev.json"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "0 sandbox(es): none were created"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0"
+    }
+  ],
+  "screenshots": [
+    "docs/shots/story-t3-1-local.png"
+  ]
+}

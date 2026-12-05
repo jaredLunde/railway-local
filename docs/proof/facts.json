@@ -1,0 +1,1077 @@
+{
+  "//": "Measured facts the proof page may quote. The builder reads each value from `source` at build time; nothing here is a number. source.file is relative to the repo. For JSON: `path` is /-separated, a segment may select from an array with [field=value] or [field^=prefix]; `span` takes two timestamp paths. `match` is a regular expression with one capture group, applied to the value (JSON) or to the whole file (logs); every match counts. unit: ms | s | duration (a Go duration such as 1.234s or 850ms) | count | text. A fact whose source is missing or does not match is left off the page and listed by the builder.",
+  "facts": [
+    {
+      "id": "fixture-orders",
+      "rung": 1,
+      "label": "seeded `orders` in the prod fixture's Postgres; `status` re-reads the counts and checksums and compares them with this record",
+      "unit": "count",
+      "suffix": "rows",
+      "source": {
+        "file": "test/fixtures/raildev-prod.json",
+        "path": "postgres/seed/orders/count"
+      }
+    },
+    {
+      "id": "rbs-fork-attached",
+      "rung": 2,
+      "label": "to fork an RBS volume while it is attached to a running VM",
+      "unit": "duration",
+      "source": {
+        "file": "test/reports/ladder-2-factoryvm-volumes.log",
+        "match": "forked from \\S+ in ([0-9.]+(?:ms|s))"
+      }
+    },
+    {
+      "id": "sandbox-fork-request",
+      "rung": 5,
+      "label": "for sandboxCreate(sourceSandboxId) to return: rootfs checkpoint plus a fork of each mounted volume",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/ladder-2-sandbox-volumes.log",
+        "match": "fork request took (\\d+)ms"
+      }
+    },
+    {
+      "id": "sandbox-volumes-run",
+      "rung": 4,
+      "label": "for the whole sandbox-volumes validator, fixture to cleanup",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/ladder-2-sandbox-volumes.log",
+        "match": "# ladder end exit=\\d+ durationMs=(\\d+)",
+        "take": "last"
+      }
+    },
+    {
+      "id": "raildev-up",
+      "rung": 3,
+      "label": "for `rlocal sandbox up --target raildev` to bring the api slice up, from no sandbox",
+      "unit": "s",
+      "source": {
+        "file": "test/reports/raildev.json",
+        "path": "checks[name=rlocal sandbox up exits 0]/detail",
+        "match": "^([0-9.]+)s"
+      }
+    },
+    {
+      "id": "raildev-machine",
+      "rung": 3,
+      "label": "the sandbox the slice was built and run in",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/raildev.json",
+        "path": "checks[name^=a Linux VM with Node]/detail"
+      }
+    },
+    {
+      "id": "raildev-wiring",
+      "rung": 3,
+      "label": "`rlocal check` from inside the sandbox",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/raildev.json",
+        "path": "checks[name=rlocal sandbox exec check passes]/detail"
+      }
+    },
+    {
+      "id": "t3-turn",
+      "rung": 6,
+      "label": "for the agent's whole turn in T3: bring up, wait, verify, show",
+      "unit": "s",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "observations/turnSeconds"
+      }
+    },
+    {
+      "id": "t3-ready",
+      "rung": 6,
+      "label": "from `railway_up` to the bring-up view reading Ready (images cached)",
+      "unit": "s",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "checks[name^=bring-up: it was seen in progress]/detail",
+        "match": "Ready in (\\d+) s"
+      }
+    },
+    {
+      "id": "t3-run",
+      "rung": 6,
+      "label": "for the whole T3 harness run, server start to teardown",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "durationMs"
+      }
+    },
+    {
+      "id": "t3-model",
+      "show": false,
+      "rung": 6,
+      "label": "the model that drove the thread",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "model"
+      }
+    },
+    {
+      "id": "t3-calls",
+      "show": false,
+      "rung": 6,
+      "label": "the railway tool calls in the transcript",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "observations/railway tool calls in the transcript"
+      }
+    },
+    {
+      "id": "t3-reply",
+      "rung": 6,
+      "label": "length of the agent's final reply: the views carry the rest",
+      "unit": "count",
+      "suffix": "characters",
+      "source": {
+        "file": "test/reports/t3-uber.json",
+        "path": "observations/agent's final reply",
+        "match": "^(\\d+) chars"
+      }
+    },
+    {
+      "id": "mutations",
+      "rung": null,
+      "label": "bugs planted in rlocal that its harness caught",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/mutations.json",
+        "path": "caught"
+      }
+    },
+    {
+      "id": "story-checks-passed",
+      "show": false,
+      "rung": 8,
+      "label": "checks passed in the story run (API level, no LLM)",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "passed"
+      }
+    },
+    {
+      "id": "story-checks-total",
+      "show": false,
+      "rung": 8,
+      "label": "checks in the story run",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "total"
+      }
+    },
+    {
+      "id": "story-held-twice",
+      "show": false,
+      "rung": 8,
+      "label": "handles in production held by two accounts, ignoring case",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/quirks/handlesHeldTwice"
+      }
+    },
+    {
+      "id": "story-posts-at-risk",
+      "show": false,
+      "rung": 8,
+      "label": "posts written by the newer account of each pair",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/quirks/postsByTheNewerAccounts"
+      }
+    },
+    {
+      "id": "story-users",
+      "show": false,
+      "rung": 8,
+      "label": "users in production",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/seed/users/count"
+      }
+    },
+    {
+      "id": "story-posts",
+      "show": false,
+      "rung": 8,
+      "label": "posts in production",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/seed/posts/count"
+      }
+    },
+    {
+      "id": "story-follows",
+      "show": false,
+      "rung": 8,
+      "label": "follows in production",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/seed/follows/count"
+      }
+    },
+    {
+      "id": "story-likes",
+      "show": false,
+      "rung": 8,
+      "label": "likes in production",
+      "unit": "count",
+      "source": {
+        "file": "test/fixtures/raildev-launchpad-app.json",
+        "path": "postgres/seed/likes/count"
+      }
+    },
+    {
+      "id": "story-local-up",
+      "show": false,
+      "rung": 8,
+      "label": "for `rlocal up` to build the api, start an empty Postgres and run the pre-deploy on this Mac",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/localUpMs"
+      }
+    },
+    {
+      "id": "story-local-users",
+      "show": false,
+      "rung": 8,
+      "label": "users in the developer's database (the app's small seed)",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/local/result/rows/before/users"
+      }
+    },
+    {
+      "id": "story-local-posts",
+      "show": false,
+      "rung": 8,
+      "label": "posts in the developer's database",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/local/result/rows/before/posts"
+      }
+    },
+    {
+      "id": "story-local-held-twice",
+      "show": false,
+      "rung": 8,
+      "label": "handles held twice in the developer's database",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/local/result/handles_held_twice/before"
+      }
+    },
+    {
+      "id": "story-local-verdict",
+      "show": false,
+      "rung": 8,
+      "label": "what the change did on the developer's database",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/local/result/verdict"
+      }
+    },
+    {
+      "id": "story-create-request",
+      "show": true,
+      "rung": 8,
+      "label": "for `sandboxCreate` with `volumes` to return: both volume forks (db and cache) are made inside the request",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/baseCreateRequestMs"
+      }
+    },
+    {
+      "id": "story-running",
+      "show": false,
+      "rung": 8,
+      "label": "from that request to the sandbox RUNNING with its public addresses",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/baseRunningMs"
+      }
+    },
+    {
+      "id": "story-first-query",
+      "show": true,
+      "rung": 8,
+      "label": "from starting Postgres on the forked volume to its first answer, crash recovery included",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/baseFirstQueryMs"
+      }
+    },
+    {
+      "id": "story-image-pull",
+      "show": false,
+      "rung": 8,
+      "label": "to pull the Postgres, Redis, Bun and Node images into the new sandbox, once",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/imagePullMs"
+      }
+    },
+    {
+      "id": "story-app-start",
+      "show": false,
+      "rung": 8,
+      "label": "for Redis, the api and the web to be healthy on the forked data",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/appStartMs"
+      }
+    },
+    {
+      "id": "story-to-app",
+      "show": true,
+      "rung": 8,
+      "label": "from `sandboxCreate` to the app answering on production's data over its public address, image pulls included",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/createToAppMs"
+      }
+    },
+    {
+      "id": "story-to-failure",
+      "show": true,
+      "rung": 8,
+      "label": "from `sandboxCreate` to the migration failing on production's data",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/createToFailureMs"
+      }
+    },
+    {
+      "id": "story-naive-error",
+      "show": false,
+      "rung": 8,
+      "label": "what Postgres said",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/naive/result/error"
+      }
+    },
+    {
+      "id": "story-pairs",
+      "show": false,
+      "rung": 8,
+      "label": "the pairs, as production holds them (older / newer)",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/production/pairsText"
+      }
+    },
+    {
+      "id": "story-profile-older",
+      "show": false,
+      "rung": 8,
+      "label": "the older account of the first pair, as the app in the sandbox serves it",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/production/profile/older"
+      }
+    },
+    {
+      "id": "story-profile-newer",
+      "show": false,
+      "rung": 8,
+      "label": "the newer account of the first pair, as the app in the sandbox serves it",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/production/profile/newer"
+      }
+    },
+    {
+      "id": "story-fork-request",
+      "show": true,
+      "rung": 8,
+      "label": "for one `sandboxCreate(sourceSandboxId)`: a checkpoint of the base's disk plus a fork of each of its two volume forks (mean of three)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/forkRequestMsEach"
+      }
+    },
+    {
+      "id": "story-fork-request-min",
+      "show": false,
+      "rung": 8,
+      "label": "fastest of the three fork requests",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/forkRequestMsMin"
+      }
+    },
+    {
+      "id": "story-fork-request-max",
+      "show": false,
+      "rung": 8,
+      "label": "slowest of the three fork requests",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/forkRequestMsMax"
+      }
+    },
+    {
+      "id": "story-three-forks",
+      "show": true,
+      "rung": 8,
+      "label": "for all three forks to be RUNNING, made one after another",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/threeForksRunningMs"
+      }
+    },
+    {
+      "id": "story-fork-first-query",
+      "show": false,
+      "rung": 8,
+      "label": "slowest of the three forks to answer its first query after Postgres was started on it",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/forkFirstQueryMsMax"
+      }
+    },
+    {
+      "id": "story-parallel-wall",
+      "show": true,
+      "rung": 8,
+      "label": "wall time for the three candidate fixes, run at once",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/parallelWallMs"
+      }
+    },
+    {
+      "id": "story-parallel-sum",
+      "show": false,
+      "rung": 8,
+      "label": "the same three runs added up",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/parallelSumMs"
+      }
+    },
+    {
+      "id": "story-total",
+      "show": true,
+      "rung": 8,
+      "label": "from the first `sandboxCreate` to a verdict on all three fixes",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/storyMs"
+      }
+    },
+    {
+      "id": "story-destroy",
+      "show": false,
+      "rung": 8,
+      "label": "to destroy the base and the two losing forks, volume forks included",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "timings/destroyLosersMs"
+      }
+    },
+    {
+      "id": "story-lower-verdict",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: verdict",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/verdict"
+      }
+    },
+    {
+      "id": "story-lower-error",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: error",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/error"
+      }
+    },
+    {
+      "id": "story-lower-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: users afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/rows/after/users"
+      }
+    },
+    {
+      "id": "story-lower-lost-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: users lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/lost/users"
+      }
+    },
+    {
+      "id": "story-lower-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: posts afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/rows/after/posts"
+      }
+    },
+    {
+      "id": "story-lower-lost-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: posts lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/lost/posts"
+      }
+    },
+    {
+      "id": "story-lower-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: follows afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/rows/after/follows"
+      }
+    },
+    {
+      "id": "story-lower-lost-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: follows lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/lost/follows"
+      }
+    },
+    {
+      "id": "story-lower-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: likes afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/rows/after/likes"
+      }
+    },
+    {
+      "id": "story-lower-lost-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: likes lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/lost/likes"
+      }
+    },
+    {
+      "id": "story-lower-ms",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: time the change took",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/duration_ms"
+      }
+    },
+    {
+      "id": "story-lower-lock",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: longest a concurrent write waited",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/lock_ms"
+      }
+    },
+    {
+      "id": "story-lower-same",
+      "show": false,
+      "rung": 8,
+      "label": "fix-lowercase: every user, post, follow and like unchanged",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-lowercase]/result/preserved/same"
+      }
+    },
+    {
+      "id": "story-delete-verdict",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: verdict",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/verdict"
+      }
+    },
+    {
+      "id": "story-delete-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: users afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/rows/after/users"
+      }
+    },
+    {
+      "id": "story-delete-lost-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: users lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/lost/users"
+      }
+    },
+    {
+      "id": "story-delete-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: posts afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/rows/after/posts"
+      }
+    },
+    {
+      "id": "story-delete-lost-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: posts lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/lost/posts"
+      }
+    },
+    {
+      "id": "story-delete-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: follows afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/rows/after/follows"
+      }
+    },
+    {
+      "id": "story-delete-lost-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: follows lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/lost/follows"
+      }
+    },
+    {
+      "id": "story-delete-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: likes afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/rows/after/likes"
+      }
+    },
+    {
+      "id": "story-delete-lost-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: likes lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/lost/likes"
+      }
+    },
+    {
+      "id": "story-delete-ms",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: time the change took",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/duration_ms"
+      }
+    },
+    {
+      "id": "story-delete-lock",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: longest a concurrent write waited",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/lock_ms"
+      }
+    },
+    {
+      "id": "story-delete-same",
+      "show": false,
+      "rung": 8,
+      "label": "fix-delete: every user, post, follow and like unchanged",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-delete]/result/preserved/same"
+      }
+    },
+    {
+      "id": "story-rename-verdict",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: verdict",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/verdict"
+      }
+    },
+    {
+      "id": "story-rename-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: users afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/rows/after/users"
+      }
+    },
+    {
+      "id": "story-rename-lost-users",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: users lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/lost/users"
+      }
+    },
+    {
+      "id": "story-rename-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: posts afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/rows/after/posts"
+      }
+    },
+    {
+      "id": "story-rename-lost-posts",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: posts lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/lost/posts"
+      }
+    },
+    {
+      "id": "story-rename-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: follows afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/rows/after/follows"
+      }
+    },
+    {
+      "id": "story-rename-lost-follows",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: follows lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/lost/follows"
+      }
+    },
+    {
+      "id": "story-rename-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: likes afterwards",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/rows/after/likes"
+      }
+    },
+    {
+      "id": "story-rename-lost-likes",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: likes lost",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/lost/likes"
+      }
+    },
+    {
+      "id": "story-rename-ms",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: time the change took",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/duration_ms"
+      }
+    },
+    {
+      "id": "story-rename-lock",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: longest a concurrent write waited",
+      "unit": "count",
+      "suffix": "ms",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/lock_ms"
+      }
+    },
+    {
+      "id": "story-rename-same",
+      "show": false,
+      "rung": 8,
+      "label": "fix-rename: every user, post, follow and like unchanged",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/variants[version=fix-rename]/result/preserved/same"
+      }
+    },
+    {
+      "id": "story-renames",
+      "show": false,
+      "rung": 8,
+      "label": "accounts renamed by the kept fix",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/kept/renames"
+      }
+    },
+    {
+      "id": "story-renames-text",
+      "show": false,
+      "rung": 8,
+      "label": "the renames the kept fix recorded",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/kept/renamesText"
+      }
+    },
+    {
+      "id": "story-kept-profile",
+      "show": false,
+      "rung": 8,
+      "label": "the renamed account, as the app on the kept fork serves it",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/kept/profile"
+      }
+    },
+    {
+      "id": "story-source-users-md5-recorded",
+      "show": false,
+      "rung": 8,
+      "label": "production users checksum, recorded before the run",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/source/recorded/users/md5Rows"
+      }
+    },
+    {
+      "id": "story-source-users-md5-live",
+      "show": false,
+      "rung": 8,
+      "label": "production users checksum, read after the run",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/source/live/users/md5Rows"
+      }
+    },
+    {
+      "id": "story-source-posts-md5-recorded",
+      "show": false,
+      "rung": 8,
+      "label": "production posts checksum, recorded before the run",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/source/recorded/posts/md5Rows"
+      }
+    },
+    {
+      "id": "story-source-posts-md5-live",
+      "show": false,
+      "rung": 8,
+      "label": "production posts checksum, read after the run",
+      "unit": "text",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/source/live/posts/md5Rows"
+      }
+    },
+    {
+      "id": "story-source-posts-live",
+      "show": false,
+      "rung": 8,
+      "label": "posts in production after the run",
+      "unit": "count",
+      "source": {
+        "file": "test/reports/story.json",
+        "path": "beats/source/live/posts/count"
+      }
+    },
+    {
+      "id": "go-boot-0",
+      "rung": 2,
+      "label": "for a sandbox-shaped VM with no volume to reach RUNNING (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/bootByVolumeCount[volumes=0]/createToRunningMs"
+      }
+    },
+    {
+      "id": "go-boot-8",
+      "rung": 2,
+      "label": "the same with 8 volumes mounted (a ninth is refused) (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/bootByVolumeCount[volumes=8]/createToRunningMs"
+      }
+    },
+    {
+      "id": "go-fork-gen1",
+      "rung": 5,
+      "label": "to fork a volume holding 256 MiB, first generation (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/forkLineage/generations[generation=1]/forkMs"
+      }
+    },
+    {
+      "id": "go-fork-gen8",
+      "rung": 5,
+      "label": "to fork the fork of the fork, eighth generation: flat (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/forkLineage/generations[generation=8]/forkMs"
+      }
+    },
+    {
+      "id": "go-freeze",
+      "rung": 5,
+      "label": "the guest filesystem was frozen for a filesystem-consistent fork of an attached volume under an fsync-heavy writer: available at the storage layer, not yet what a sandbox fork uses (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/consistentFork/frozenForks[consistency=FORK_CONSISTENCY_FILESYSTEM]/freezeWindowMs"
+      }
+    },
+    {
+      "id": "go-wake",
+      "rung": 2,
+      "label": "to wake a sleeping VM with 3 volumes (orchestrator e2e, copied from the monorepo's factoryvm-volumes-e2e/last-run.json)",
+      "unit": "ms",
+      "source": {
+        "file": "test/reports/factoryvm-volumes-last-run.json",
+        "path": "measurements/sleepWake/wakeToRunningMs"
+      }
+    }
+  ]
+}

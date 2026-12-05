@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "aa11fcce-5a86-4bbc-ae9c-4463c2b014d1",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "projectName": "rbs-environment-fork-aa11fcce",
+  "projectId": "513df99c-4a34-4cf7-89d4-7d11335dc663",
+  "environmentId": "9478962a-36d3-46a4-9e1b-a03d9f75b63a",
+  "workspaceId": "dev-seed-pro-workspace",
+  "pendingCreation": false,
+  "factoryVmIds": [
+    "5dde88a7-8f61-4063-9453-e5d9f754a608"
+  ],
+  "result": {
+    "status": "PASSED",
+    "observedAt": "2026-12-05T08:35:54.913Z"
+  },
+  "cleanup": {
+    "status": "cleaned",
+    "observedAt": "2026-12-05T08:36:43.450Z"
+  },
+  "status": "cleaned",
+  "updatedAt": "2026-12-05T08:36:43.451Z"
+}

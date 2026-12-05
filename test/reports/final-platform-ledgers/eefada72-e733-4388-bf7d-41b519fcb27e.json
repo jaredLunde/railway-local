@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "eefada72-e733-4388-bf7d-41b519fcb27e",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "projectName": "sandbox-factory-validat-eefada72",
+  "projectId": "c1682841-e112-4839-b0b9-aadee3270467",
+  "environmentId": "938fbc7d-7566-4a47-b807-5b367321924a",
+  "workspaceId": "dev-seed-pro-workspace",
+  "pendingCreation": false,
+  "factoryVmIds": [
+    "3cec981c-992a-42f4-8600-3a60cdc12fb0",
+    "1e13193f-21f0-4df4-ae65-7f0172a32861",
+    "04c3c7bc-d1d3-4416-ad32-56cf8f930830",
+    "ed942adf-770d-47f7-9002-df39d67998c3",
+    "c99d607b-d5d2-45af-8a16-e19531e6af31",
+    "9e926a69-7037-454f-8a3f-921dfde6bfa3",
+    "6a529b17-1443-43f5-9e69-abf468801fee",
+    "9a90475c-8cb8-4a8a-8503-a1ddbabe6264",
+    "e76b326d-8d69-447e-9867-beac60baf4d8",
+    "eb9e53e6-18c4-480a-8fb0-c1a2bcde45b1",
+    "8b5e932a-7381-4fcd-8473-053f7fbfd849"
+  ],
+  "result": {
+    "status": "PASSED",
+    "observedAt": "2026-12-05T08:11:32.932Z"
+  },
+  "cleanup": {
+    "status": "cleaned",
+    "observedAt": "2026-12-05T08:11:52.172Z"
+  },
+  "status": "cleaned",
+  "updatedAt": "2026-12-05T08:11:52.172Z"
+}

@@ -1,0 +1,712 @@
+{
+  "target": "linux",
+  "startedAt": "2026-12-01T22:59:03.156Z",
+  "finishedAt": "2026-12-01T23:05:15.212Z",
+  "environment": {
+    "os": "linux 7.0.11-orbstack-00360-gc9bc4d96ac70 arm64",
+    "node": "v22.23.5",
+    "docker": "28.5.2",
+    "dockerOs": "Alpine Linux v3.22 (containerized) / overlay2",
+    "compose": "2.40.3"
+  },
+  "passed": 116,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "demo: from nothing",
+      "name": "no containers or volumes before the run",
+      "ok": true,
+      "detail": "clean"
+    },
+    {
+      "suite": "demo: from nothing",
+      "name": "rlocal up exits 0",
+      "ok": true,
+      "detail": "110.4s"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "web serves the page and got API_URL from the file",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api: Railway-provided variables are set",
+      "ok": true,
+      "detail": "api.railway.internal, env local"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api: generated secret and preserve() value are present",
+      "ok": true,
+      "detail": "SESSION_SECRET, PAYMENTS_API_KEY"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "postgres: api queries it through DATABASE_URL",
+      "ok": true,
+      "detail": "PostgreSQL 18.7"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "redis: api reads and writes through REDIS_URL",
+      "ok": true,
+      "detail": "counter at 1"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "bucket: api lists objects through the bucket credentials",
+      "ok": true,
+      "detail": "uploads-local"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "function: api calls hello over the private network",
+      "ok": true,
+      "detail": "http://hello.railway.internal:3000"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "pre-deploy ran exactly once before the api started",
+      "ok": true,
+      "detail": "1 run"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "function: hello answers on its public route",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api allows the web origin the file gave it (CORS)",
+      "ok": true,
+      "detail": "http://web.launchpad-e2e.localhost"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "the canvas page is served and lists every reference",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "POST a note: row in Postgres, object in the bucket, job in Redis",
+      "ok": true,
+      "detail": "note 1, notes/1.txt"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the Python worker took the job and marked the note",
+      "ok": true,
+      "detail": "worker@404fa146d90d"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the object is in the bucket",
+      "ok": true,
+      "detail": "1 object(s)"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the worker wrote its journal to the volume",
+      "ok": true,
+      "detail": "/data/journal.log"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "requests are balanced across 2 api replicas",
+      "ok": true,
+      "detail": "60166ce5a776, b97dd96133ed"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "rlocal run heartbeat starts the cron function, which exits 0",
+      "ok": true,
+      "detail": "0.4s"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "the cron function wrote to Postgres",
+      "ok": true,
+      "detail": "0 -> 1 runs"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "the scheduler holds its schedule",
+      "ok": true,
+      "detail": "*/5 * * * *"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "Postgres accepts connections on its TCP proxy port",
+      "ok": true,
+      "detail": "localhost:5432"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "Redis accepts connections on its TCP proxy port",
+      "ok": true,
+      "detail": "localhost:6379"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "rlocal check: every reference, route and healthcheck",
+      "ok": true,
+      "detail": "17 of 17 passed"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "no generated secret appears in up, plan, env, status or check output",
+      "ok": true,
+      "detail": "5 secrets, 7 outputs scanned"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "--show-values prints them when asked",
+      "ok": true,
+      "detail": "env db --show-values"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "state.json and compose.json are readable by the owner only",
+      "ok": true,
+      "detail": "600, 600"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "env reports where each value comes from",
+      "ok": true,
+      "detail": "config, generated, override, railway"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "a second up with no changes replaces no container",
+      "ok": true,
+      "detail": "5.8s, 10 containers kept"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "and does not run the pre-deploy command again",
+      "ok": true,
+      "detail": "still 1 run"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "plan reports no changes",
+      "ok": true,
+      "detail": "0 to change"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "a change to one service replaces only that service",
+      "ok": true,
+      "detail": "api 2 -> 1 replica; 8 other containers untouched"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "the redeployed service ran its pre-deploy command again",
+      "ok": true,
+      "detail": "2 runs"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "plan shows the pending change back to 2 replicas",
+      "ok": true,
+      "detail": "~ api  replicas 1 -> 2"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "the change is reverted by running the file again",
+      "ok": true,
+      "detail": "api back to 2 replicas"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "editing one service's source rebuilds and replaces only it",
+      "ok": true,
+      "detail": "replaced: launchpad-e2e-web-1"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "the new code is being served",
+      "ok": true,
+      "detail": "<h1>Launchpad, edited</h1>"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "up names what changed",
+      "ok": true,
+      "detail": "web  rebuilt from changed source"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "down stops every container and keeps the volumes",
+      "ok": true,
+      "detail": "0 running, 4 volumes kept"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "up again: the notes are still in Postgres",
+      "ok": true,
+      "detail": "1 note(s)"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "and the database kept its generated password",
+      "ok": true,
+      "detail": "same credentials, no re-init"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "the worker's journal is still on its volume",
+      "ok": true,
+      "detail": "/data/journal.log"
+    },
+    {
+      "suite": "demo: teardown",
+      "name": "down --volumes leaves no container, volume or network behind",
+      "ok": true,
+      "detail": "nothing left"
+    },
+    {
+      "suite": "scenario: a build fails",
+      "name": "up exits non-zero",
+      "ok": true,
+      "detail": "exit 1 in 0.7s"
+    },
+    {
+      "suite": "scenario: a build fails",
+      "name": "it names the service whose build failed",
+      "ok": true,
+      "detail": "Build failed: app"
+    },
+    {
+      "suite": "scenario: a build fails",
+      "name": "it shows the build's own error",
+      "ok": true,
+      "detail": "tail of the build log"
+    },
+    {
+      "suite": "scenario: a build fails",
+      "name": "nothing was started",
+      "ok": true,
+      "detail": "0 containers"
+    },
+    {
+      "suite": "scenario: a pre-deploy command fails",
+      "name": "up exits non-zero",
+      "ok": true,
+      "detail": "exit 1 in 0.6s"
+    },
+    {
+      "suite": "scenario: a pre-deploy command fails",
+      "name": "it reports the command's exit code",
+      "ok": true,
+      "detail": "job  exited 7"
+    },
+    {
+      "suite": "scenario: a pre-deploy command fails",
+      "name": "it shows the command's output",
+      "ok": true,
+      "detail": "migration 3 failed"
+    },
+    {
+      "suite": "scenario: a pre-deploy command fails",
+      "name": "the service was not started",
+      "ok": true,
+      "detail": "0 job containers running"
+    },
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "up exits non-zero",
+      "ok": true,
+      "detail": "exit 1"
+    },
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "it gives up after three restarts instead of waiting for a timeout",
+      "ok": true,
+      "detail": "1.0s"
+    },
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "it shows the service's last words",
+      "ok": true,
+      "detail": "fatal: cannot open config"
+    },
+    {
+      "suite": "scenario: a healthcheck never passes",
+      "name": "up exits non-zero",
+      "ok": true,
+      "detail": "exit 1 in 15.2s"
+    },
+    {
+      "suite": "scenario: a healthcheck never passes",
+      "name": "it says the healthcheck failed",
+      "ok": true,
+      "detail": "web  healthcheck failed"
+    },
+    {
+      "suite": "scenario: a healthcheck never passes",
+      "name": "within the service's healthcheckTimeout, not the default five minutes",
+      "ok": true,
+      "detail": "15.2s for a 6s timeout"
+    },
+    {
+      "suite": "scenario: the config file throws",
+      "name": "plan exits non-zero",
+      "ok": true,
+      "detail": "exit 1"
+    },
+    {
+      "suite": "scenario: the config file throws",
+      "name": "the file's own error message is shown",
+      "ok": true,
+      "detail": "boom from the config file"
+    },
+    {
+      "suite": "scenario: the config file throws",
+      "name": "and the path of the file",
+      "ok": true,
+      "detail": ".railway/railway.ts"
+    },
+    {
+      "suite": "scenario: the config file throws",
+      "name": "up refuses the same way and starts nothing",
+      "ok": true,
+      "detail": "exit 1"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "up still succeeds",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "it names the preserve() secret with no local value",
+      "ok": true,
+      "detail": "API_KEY"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "it names the reference to a resource that does not exist",
+      "ok": true,
+      "detail": "${{nobody.RAILWAY_PRIVATE_DOMAIN}}"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "it names the shared variable nobody set",
+      "ok": true,
+      "detail": "TEAM_TOKEN"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "the service starts with those empty and the rest intact",
+      "ok": true,
+      "detail": "API_KEY=, FINE=yes"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "local.env supplies them, and overrides one service's variable",
+      "ok": true,
+      "detail": "API_KEY, TEAM_TOKEN, app.FINE"
+    },
+    {
+      "suite": "scenario: values the file does not carry",
+      "name": "the two warnings it resolved are gone",
+      "ok": true,
+      "detail": "only the missing resource remains"
+    },
+    {
+      "suite": "scenario: a service leaves the file",
+      "name": "up starts both services",
+      "ok": true,
+      "detail": "keeper, extra"
+    },
+    {
+      "suite": "scenario: a service leaves the file",
+      "name": "plan shows the removal before it happens",
+      "ok": true,
+      "detail": "- extra  no longer in the file"
+    },
+    {
+      "suite": "scenario: a service leaves the file",
+      "name": "up removes the service that left",
+      "ok": true,
+      "detail": "extra removed"
+    },
+    {
+      "suite": "scenario: a service leaves the file",
+      "name": "and keeps the one that stayed",
+      "ok": true,
+      "detail": "keeper running"
+    },
+    {
+      "suite": "scenario: a service that runs once",
+      "name": "up succeeds when a never-restart service exits 0",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "suite": "scenario: a service that runs once",
+      "name": "and reports that it ran to completion",
+      "ok": true,
+      "detail": "once  ran to completion"
+    },
+    {
+      "suite": "scenario: a service that runs once",
+      "name": "the container is left exited, not restarted",
+      "ok": true,
+      "detail": "Exited (0) 1 second ago"
+    },
+    {
+      "suite": "scenario: a service that runs once",
+      "name": "its output is in the logs",
+      "ok": true,
+      "detail": "did the work once"
+    },
+    {
+      "suite": "scenario: cron fires on its schedule",
+      "name": "up creates the cron container without starting it",
+      "ok": true,
+      "detail": "created"
+    },
+    {
+      "suite": "scenario: cron fires on its schedule",
+      "name": "the scheduler starts it within a minute, with no rlocal process running",
+      "ok": true,
+      "detail": "started 23:03:00 UTC"
+    },
+    {
+      "suite": "scenario: cron fires on its schedule",
+      "name": "and it ran the service's command",
+      "ok": true,
+      "detail": "tick at 23:03:00"
+    },
+    {
+      "suite": "scenario: cron fires on its schedule",
+      "name": "rlocal run returns a failing cron service's exit code",
+      "ok": true,
+      "detail": "exit 5"
+    },
+    {
+      "suite": "scenario: cron fires on its schedule",
+      "name": "rlocal run rejects a name that is not a service",
+      "ok": true,
+      "detail": "error"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "up waits for all three and exits 0",
+      "ok": true,
+      "detail": "12.3s"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "wget: healthy with busybox wget as the only HTTP client",
+      "ok": true,
+      "detail": "Up 2 seconds (healthy)"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "python: healthy with python3 urllib as the only HTTP client",
+      "ok": true,
+      "detail": "Up 2 seconds (healthy)"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "node: healthy with node fetch as the only HTTP client",
+      "ok": true,
+      "detail": "Up 2 seconds (healthy)"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "the images really lack curl",
+      "ok": true,
+      "detail": "no curl in any of them"
+    },
+    {
+      "suite": "scenario: healthchecks without curl",
+      "name": "and the python and node images lack wget too",
+      "ok": true,
+      "detail": "no wget either"
+    },
+    {
+      "suite": "scenario: a host port is already taken",
+      "name": "up succeeds with 6379 held by another process",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "suite": "scenario: a host port is already taken",
+      "name": "Redis is published on a different port",
+      "ok": true,
+      "detail": "localhost:16379"
+    },
+    {
+      "suite": "scenario: a host port is already taken",
+      "name": "and REDIS_PUBLIC_URL carries that port",
+      "ok": true,
+      "detail": "…@localhost:16379"
+    },
+    {
+      "suite": "scenario: a host port is already taken",
+      "name": "the port is kept on the next run",
+      "ok": true,
+      "detail": "still 16379"
+    },
+    {
+      "suite": "scenario: the state file is lost",
+      "name": "up starts Redis with a generated password",
+      "ok": true,
+      "detail": "first run"
+    },
+    {
+      "suite": "scenario: the state file is lost",
+      "name": "up refuses instead of starting Redis with a password its data does not know",
+      "ok": true,
+      "detail": "exit 1"
+    },
+    {
+      "suite": "scenario: the state file is lost",
+      "name": "and says how to recover",
+      "ok": true,
+      "detail": "rlocal down --volumes"
+    },
+    {
+      "suite": "scenario: the state file is lost",
+      "name": "nothing was started",
+      "ok": true,
+      "detail": "0 running"
+    },
+    {
+      "suite": "scenario: the state file is lost",
+      "name": "after down --volumes it starts cleanly again",
+      "ok": true,
+      "detail": "fresh data, fresh password"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "up exits 0",
+      "ok": true,
+      "detail": "39.0s"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "the nginx image service answers on its route",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "its custom domain is reported as mapped",
+      "ok": true,
+      "detail": "site.example.com"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "the Dockerfile service was built and runs",
+      "ok": true,
+      "detail": "probe up"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "dollar signs in a variable reach the container unchanged",
+      "ok": true,
+      "detail": "PRICE=costs $5, not ${HOME}"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "MySQL accepts its generated root password and has the database",
+      "ok": true,
+      "detail": "select 6*7 = 42"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "the consumer's MYSQL_URL points at the private name",
+      "ok": true,
+      "detail": "mysql://root:•••@mysql.railway.internal:3306/railway"
+    },
+    {
+      "suite": "scenario: MySQL, an image service, a Dockerfile build",
+      "name": "rlocal check passes",
+      "ok": true,
+      "detail": "4 of 4 checks passed"
+    },
+    {
+      "suite": "scenario: two copies of one project",
+      "name": "the first copy starts",
+      "ok": true,
+      "detail": "instance a"
+    },
+    {
+      "suite": "scenario: two copies of one project",
+      "name": "a second checkout under the same name is refused",
+      "ok": true,
+      "detail": "refused, naming the other checkout"
+    },
+    {
+      "suite": "scenario: two copies of one project",
+      "name": "and the first copy is untouched",
+      "ok": true,
+      "detail": "keeper still running"
+    },
+    {
+      "suite": "scenario: two copies of one project",
+      "name": "with its own instance name it runs beside the first",
+      "ok": true,
+      "detail": "a and b both running"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "up --watch starts the project and then watches",
+      "ok": true,
+      "detail": "Watching .railway, site"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "the first version is served",
+      "ok": true,
+      "detail": "version one"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "saving a file puts the new version live with no command",
+      "ok": true,
+      "detail": "version two after 4.0s"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "it says which file changed and what it replaced",
+      "ok": true,
+      "detail": "site (rebuilt from changed source)"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "the container was replaced",
+      "ok": true,
+      "detail": "new container id"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "a broken build is reported and the watcher keeps going",
+      "ok": true,
+      "detail": "Build failed: site"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "the last good version is still served",
+      "ok": true,
+      "detail": "version two"
+    },
+    {
+      "suite": "scenario: watch mode",
+      "name": "Ctrl-C stops watching and leaves the project running",
+      "ok": true,
+      "detail": "site still running"
+    }
+  ]
+}

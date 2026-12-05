@@ -1,0 +1,26 @@
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 60ms as "local"
+
+References (connected from inside the consuming container)
+  ✓  web        API_URL               →  api.launchpad.localhost:80     resolved and connected
+  ✓  api        DATABASE_URL          →  db.railway.internal:5432       logged in, select 1 returned
+  ✓  api        REDIS_URL             →  cache.railway.internal:6379    logged in, PING answered
+  ✓  api        BUCKET_NAME +3 more   →  storage.railway.internal:7070  resolved and connected
+  ✓  api        WEB_ORIGIN            →  web.launchpad.localhost:80     resolved and connected
+  ✓  api        HELLO_URL, HELLO_URL  →  hello.railway.internal:3000    resolved and connected
+  ✓  worker     DATABASE_URL          →  db.railway.internal:5432       logged in, select 1 returned
+  ✓  worker     REDIS_URL             →  cache.railway.internal:6379    logged in, PING answered
+  ✓  heartbeat  DATABASE_URL          →  db.railway.internal:5432       logged in, select 1 returned
+
+Public routes (requested through the local router)
+  ✓  web      GET /health  →  http://web.launchpad.localhost      HTTP 200 in 14ms
+  ✓  api      GET /health  →  http://api.launchpad.localhost      HTTP 200 in 11ms
+  ✓  hello    GET /        →  http://hello.launchpad.localhost    HTTP 200 in 14ms
+  ✓  uploads  GET /        →  http://storage.launchpad.localhost  HTTP 403 (S3 asks for a signature) in 9ms
+
+Healthchecks
+  ✓  web    GET /health  →  launchpad-web-1     1/1 healthy
+  ✓  api    GET /health  →  launchpad-api-1 ×2  2/2 healthy
+  ✓  db     ready probe  →  launchpad-db-1      1/1 healthy
+  ✓  cache  ready probe  →  launchpad-cache-1   1/1 healthy
+
+  17 of 17 checks passed

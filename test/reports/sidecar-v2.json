@@ -1,0 +1,719 @@
+{
+  "at": "2026-12-05T07:19:11.720Z",
+  "suite": "sidecar-v2",
+  "passed": 106,
+  "failed": 0,
+  "steps": [
+    "bringup",
+    "lineage",
+    "changes",
+    "forks",
+    "entry",
+    "looks",
+    "gate",
+    "cleanup",
+    "states"
+  ],
+  "facts": {
+    "base": "db0bb19d-b823-4c73-ba0b-2a80e8a1beb1",
+    "created": [
+      "db0bb19d-b823-4c73-ba0b-2a80e8a1beb1",
+      "fbc922d1-39ea-43f4-8f84-cff332bbb2d4"
+    ],
+    "sawCreating": false,
+    "bringUp": {
+      "firstCardAtSeconds": 57,
+      "readyAtSeconds": 844,
+      "stages": {
+        "worker": [
+          "Reading the source",
+          "mkdir /etc/mise",
+          "install mise packages: python",
+          "python -m venv /app/.venv",
+          "copy /mise/installs",
+          "copy /usr/local/bin/mise",
+          "copy /etc/mise/config.toml",
+          "pip install -r requirements.txt",
+          "copy / /app",
+          "Exporting the image"
+        ],
+        "api": [
+          "Reading the source",
+          "install apt packages: libatomic1",
+          "mkdir /etc/mise",
+          "install mise packages: bun, node",
+          "mkdir -p /app/node_modules/.cache",
+          "copy package.json",
+          "npm install",
+          "copy /root/.cache",
+          "Exporting the image"
+        ],
+        "web": [
+          "Reading the source",
+          "install apt packages: libatomic1",
+          "mkdir /etc/mise",
+          "install mise packages: node",
+          "mkdir -p /app/node_modules/.cache",
+          "copy /mise/shims",
+          "copy /mise/installs",
+          "copy /root/.local/state/mise",
+          "Exporting the image"
+        ]
+      }
+    },
+    "lineage": {
+      "source": "db-volume",
+      "environment": "production",
+      "mountPath": "/data/db",
+      "size": "67.3 MB of 5.4 GB used"
+    },
+    "changes": {
+      "marker": "orders-page-mx9xisq9",
+      "files": [
+        "apps/api/src/index.ts",
+        "apps/api/src/orders.ts",
+        "apps/web/index.html"
+      ]
+    },
+    "fork": "fbc922d1-39ea-43f4-8f84-cff332bbb2d4",
+    "statesSandbox": "2a77a3de-9e78-46d4-a32e-a90dfc614e94"
+  },
+  "checks": [
+    {
+      "step": "bringup",
+      "name": "rlocal created a sandbox in the fixture environment",
+      "ok": true,
+      "detail": "db0bb19d-b823-4c73-ba0b-2a80e8a1beb1 after 4.8s"
+    },
+    {
+      "step": "bringup",
+      "name": "rlocal sandbox up finished with every service up",
+      "ok": true,
+      "detail": "Ready in 13m25s"
+    },
+    {
+      "step": "bringup",
+      "name": "before anything reports from inside, the panel shows the sandbox's own status from the API",
+      "ok": true,
+      "detail": "sandbox statuses seen: RUNNING; machine step: done; stack step: active"
+    },
+    {
+      "step": "bringup",
+      "name": "the feed arrives before the builds finish: cards say Building before the stack is Ready",
+      "ok": true,
+      "detail": "first cards at 57s, Ready at 844s; built from source: worker, api, web"
+    },
+    {
+      "step": "bringup",
+      "name": "each building service shows the builder's own stage, and more than one of them",
+      "ok": true,
+      "detail": "worker: Reading the source → mkdir /etc/mise → install mise packages: python → python -m venv /app/.venv → copy /mise/installs → copy /usr/local/bin/mise ‖ api: Reading the source → install apt packages: libatomic1 → mkdir /etc/mise → install mise packages: bun, node → mkdir -p /app/node_modules/.cache → copy package.json ‖ web: Reading the source → install apt packages: libatomic1 → mkdir /etc/mise → install mise packages: node → mkdir -p /app/node_modules/.cache → copy /mise/shims"
+    },
+    {
+      "step": "bringup",
+      "name": "a built service goes Building → Queued → Deploying → Online on its card, with no reload",
+      "ok": true,
+      "detail": "api: building → queued → deploying → queued → deploying → online ‖ web: building → queued → deploying → online ‖ db: queued → deploying → online; reloaded false"
+    },
+    {
+      "step": "bringup",
+      "name": "the header went Building → Starting → Ready",
+      "ok": true,
+      "detail": "Sandbox db0bb19d → Sandbox db0bb19d Running us-west1 → launchpad 7 services Building … → launchpad 7 services Starting … → launchpad 7 services Ready"
+    },
+    {
+      "step": "bringup",
+      "name": "no page errors during the bring-up",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "lineage",
+      "name": "the API says this sandbox holds a fork of an environment volume",
+      "ok": true,
+      "detail": "{\"volumes\":[{\"mountPath\":\"/data/db\",\"volumeInstanceId\":\"2a5a4c6e-eccd-479e-b550-8358020f38be\",\"sourceVolumeInstanceId\":\"cd0f6426-1c9e-4fd0-9fe2-9dd48b044834\"}],\"source\":\"db-volume\",\"environment\":\"production\"}"
+    },
+    {
+      "step": "lineage",
+      "name": "rlocal's feed carries where that fork is attached in the sandbox, and its size, and no secret",
+      "ok": true,
+      "detail": "{\"name\":\"db-data\",\"mountPath\":\"/var/lib/postgresql/data\",\"source\":\"fork\",\"hostPath\":\"/data/db\",\"sandboxMountPath\":\"/data/db\",\"filesystem\":\"ext4\",\"usedBytes\":70545408,\"sizeBytes\":5815209984}"
+    },
+    {
+      "step": "lineage",
+      "name": "the db card's volume row names the data: Fork of <the source volume>, from <the environment>",
+      "ok": true,
+      "detail": "{\"kind\":\"fork\",\"label\":\"Fork of db-volume\",\"where\":\"production\",\"title\":\"A copy-on-write fork of db-volume in production · attached to the sandbox at /data/db · mounted in the service at /var/lib/postgresql/data · 67.3 MB of 5.4 GB used · writes stay in this sandbox\"}"
+    },
+    {
+      "step": "lineage",
+      "name": "volumes rlocal created fresh say Volume, not Fork",
+      "ok": true,
+      "detail": "cache: Volume cache-data ‖ db: Fork of db-volume production ‖ worker: Volume worker-journal"
+    },
+    {
+      "step": "lineage",
+      "name": "the Forks tab says what the data is, where it is mounted, and links the source environment",
+      "ok": true,
+      "detail": "{\"volume\":\"db-volume\",\"text\":\"Fork of db-volume from production, where db runs on it /data/db used here by db 67.3 MB of 5.4 GB used forked 14m ago\",\"size\":\"67.3 MB of 5.4 GB used\",\"link\":\"/project/66436068-b2c0-4411-8be8-3af7be28991d?environmentId=13840efe-6535-4262-b40c-5de86683560d\"}"
+    },
+    {
+      "step": "lineage",
+      "name": "the size shown is the number the sandbox reports for that filesystem, not an invented one",
+      "ok": true,
+      "detail": "panel \"67.3 MB of 5.4 GB used\"; feed 67.3 MB of 5.4 GB used / 67.3 MB of 5.4 GB used (ext4)"
+    },
+    {
+      "step": "changes",
+      "name": "the edit was synced and the stack came back up",
+      "ok": true,
+      "detail": "✓ synced rlocal (4 changed, 0 removed, 30 KB) and the project (no changes) in 6.0s | Ready in 24.3s |   Still following the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it)."
+    },
+    {
+      "step": "changes",
+      "name": "the sandbox serves a changes document computed outside from the real working tree",
+      "ok": true,
+      "detail": "files M apps/api/src/index.ts [api], A apps/api/src/orders.ts [api], M apps/web/index.html [web]; git status: apps/api/src/index.ts, apps/api/src/orders.ts, apps/web/index.html"
+    },
+    {
+      "step": "changes",
+      "name": "it carries the diff, bounded, and nothing secret or ignored",
+      "ok": true,
+      "detail": "1892 bytes; 3 patches"
+    },
+    {
+      "step": "changes",
+      "name": "the canvas marks exactly the services whose files were edited",
+      "ok": true,
+      "detail": "Edited: {\"api\":\"2\",\"web\":\"1\"}; document: {\"api\":\"2\",\"web\":\"1\"}"
+    },
+    {
+      "step": "changes",
+      "name": "the mark was already there while the edit was rebuilding",
+      "ok": true,
+      "detail": "17s: header \"launchpad 7 services Building 6s\", api \"Online\" Edited 2"
+    },
+    {
+      "step": "changes",
+      "name": "the Changes tab says what is compared with what, and which services it touches",
+      "ok": true,
+      "detail": "{\"text\":\"3 files changed in the working tree +4 −1 synced 5m ago Against 5cb27be on main · Launchpad as production runs it api 2 files web 1 file\",\"base\":\"5cb27be\",\"services\":[\"api\",\"web\"],\"files\":[\"apps/api/src/index.ts\",\"apps/api/src/orders.ts\",\"apps/web/index.html\"],\"tab\":\"Changes 3\"}"
+    },
+    {
+      "step": "changes",
+      "name": "the diff rendered is the real one: the line just written is on screen, in the dashboard's diff view",
+      "ok": true,
+      "detail": "marker \"orders-page-mx9xisq9\" found 1×; file headers: apps/api/src/index.ts, apps/api/src/orders.ts, apps/web/index.html; git diff HEAD --numstat (tracked): +3 −1"
+    },
+    {
+      "step": "changes",
+      "name": "no page errors, and the page never reloaded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "forks",
+      "name": "rlocal forked the sandbox and brought the stack up in the fork",
+      "ok": true,
+      "detail": "✓ fork try fbc922d1-39ea-43f4-8f84-cff332bbb2d4 running in us-west1 after 18.0s, 4 vCPU / 7.7 GB, 1 volume fork(s) carried |   bringing the slice up in the fork | ✓ fork try ready  https://web-d69d0c7e69e530fd.up.railway-develop.app"
+    },
+    {
+      "step": "forks",
+      "name": "the API relates them only through volumes: the fork's volume was forked from the fork the base holds",
+      "ok": true,
+      "detail": "{\"base\":[{\"mountPath\":\"/data/db\",\"volumeInstanceId\":\"2a5a4c6e-eccd-479e-b550-8358020f38be\",\"sourceVolumeInstanceId\":\"cd0f6426-1c9e-4fd0-9fe2-9dd48b044834\"}],\"fork\":[{\"mountPath\":\"/data/db\",\"volumeInstanceId\":\"ad6e1831-124c-4f80-b2d1-78894b9f6c9f\",\"sourceVolumeInstanceId\":\"2a5a4c6e-eccd-479e-b550-8358020f38be\"}]}"
+    },
+    {
+      "step": "forks",
+      "name": "the fork appeared in the tree before its stack was up, with no reload",
+      "ok": true,
+      "detail": "15s: \"Creating\""
+    },
+    {
+      "step": "forks",
+      "name": "a different change went to the fork only",
+      "ok": true,
+      "detail": "✓ synced rlocal (1 changed, 0 removed, 10 KB) and the project (1 changed, 0 removed, 10 KB) in 5.1s | Ready in 26.8s"
+    },
+    {
+      "step": "forks",
+      "name": "the tree lists the base and, under it, its fork",
+      "ok": true,
+      "detail": "[{\"id\":\"db0bb19d-b823-4c73-ba0b-2a80e8a1beb1\",\"depth\":0,\"relation\":\"base\",\"current\":true,\"state\":\"Ready\",\"slice\":\"7 services\",\"checks\":null,\"edited\":\"3 files edited in api, web\"},{\"id\":\"fbc922d1-39ea-43f4-8f84-cff332bbb2d4\",\"depth\":1,\"relation\":\"fork\",\"current\":false,\"state\":\"Ready\",\"slice\":\"7 services\",\"checks\":null,\"edited\":\"4 files edited in api, web\"}]"
+    },
+    {
+      "step": "forks",
+      "name": "each row shows what that sandbox's own feed reports: state and slice",
+      "ok": true,
+      "detail": "base \"Ready · 7 services\" vs feed ready; fork \"Ready · 7 services\" vs feed ready"
+    },
+    {
+      "step": "forks",
+      "name": "and what each one's working tree changed: the fork differs from the base",
+      "ok": true,
+      "detail": "base: 3 files edited in api, web; fork: 4 files edited in api, web"
+    },
+    {
+      "step": "forks",
+      "name": "each row carries its own sandbox's rlocal check verdict",
+      "ok": true,
+      "detail": "base \"17 checks passed\", fork \"17 checks passed\""
+    },
+    {
+      "step": "forks",
+      "name": "one click on the fork's row switches the panel to that sandbox, without a page load",
+      "ok": true,
+      "detail": "/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/fbc922d1-39ea-43f4-8f84-cff332bbb2d4/panel tab=arch; 8 cards; no reload true"
+    },
+    {
+      "step": "forks",
+      "name": "there, the db volume reads as a fork of the same source, through the base sandbox",
+      "ok": true,
+      "detail": "A copy-on-write fork of db-volume in production · through sandbox db0bb19d · attached to the sandbox at /data/db · mounted in the service at /var/lib/postgresql/data · 67.3 MB of 5.4 GB used · writes stay in this sandbox"
+    },
+    {
+      "step": "forks",
+      "name": "in the fork's panel the tree marks the fork as the one in view, and the base is one click back",
+      "ok": true,
+      "detail": "{\"current\":\"fbc922d1-39ea-43f4-8f84-cff332bbb2d4\",\"baseIsLink\":true,\"through\":\"Fork of db-volume from production, where db runs on it /data/db used here by db 67.3 MB of 5.4 GB used forked 7m ago through db0bb19d\"}"
+    },
+    {
+      "step": "forks",
+      "name": "and back to the base",
+      "ok": true,
+      "detail": "/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/db0bb19d-b823-4c73-ba0b-2a80e8a1beb1/panel"
+    },
+    {
+      "step": "forks",
+      "name": "no page errors while forking and switching",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "entry",
+      "name": "the sandbox list has an Open panel link on the sandbox's row",
+      "ok": true,
+      "detail": "/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/db0bb19d-b823-4c73-ba0b-2a80e8a1beb1/panel?environmentId=13840efe-6535-4262-b40c-5de86683560d"
+    },
+    {
+      "step": "entry",
+      "name": "clicking it opens that sandbox's panel in a tab of its own, on the stack",
+      "ok": true,
+      "detail": "/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/db0bb19d-b823-4c73-ba0b-2a80e8a1beb1/panel · 8 cards"
+    },
+    {
+      "step": "entry",
+      "name": "the sandbox's own page links to it from its header and from its console's head",
+      "ok": true,
+      "detail": "Open panel → /project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/db0bb19d-b823-4c73-ba0b-2a80e8a1beb1/panel ‖ Panel → /project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes/db0bb19d-b823-4c73-ba0b-2a80e8a1beb1/panel"
+    },
+    {
+      "step": "entry",
+      "name": "inside the panel, the console's head does not link back to the panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "entry",
+      "name": "no page errors on the list, the sandbox page or the panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "looks",
+      "name": "all seven services and the bucket are drawn, none left out",
+      "ok": true,
+      "detail": "8 cards: online, online, online, scheduled, online, online, online, online"
+    },
+    {
+      "step": "looks",
+      "name": "the feed is asked of the canvas domain alone, and the console shows no CORS or feed errors",
+      "ok": true,
+      "detail": "7 feed requests in 20 s to canvas-45e7c8fd25a4c4cd.up.railway-develop.app; console errors: 4 (Failed to load resource: the server responded with a status of 401 ()); responses ≥ 400: 401 unifyintent.com/analytics/api/v1/page"
+    },
+    {
+      "step": "looks",
+      "name": "the changes document is fetched once, not polled",
+      "ok": true,
+      "detail": "1 reads of changes.json, 6 of state.json"
+    },
+    {
+      "step": "looks",
+      "name": "at 1100 px no card overlaps another, all are in view, and no two lines share a vertical track",
+      "ok": true,
+      "detail": "{\"edges\":8,\"tracks\":[340,316,-23,352,364],\"shared\":0,\"overlaps\":[]}"
+    },
+    {
+      "step": "looks",
+      "name": "the panel renders in the light theme with every card",
+      "ok": true,
+      "detail": "{\"dark\":false,\"background\":\"rgb(255, 255, 255)\",\"cards\":8,\"badge\":\"rgb(48, 110, 232)\"}"
+    },
+    {
+      "step": "looks",
+      "name": "at 560 px every card is in view, nothing overflows, and all five tabs fit beside the canvas controls",
+      "ok": true,
+      "detail": "{\"cards\":8,\"inView\":true,\"headerOverflow\":false,\"pageOverflow\":false,\"tabs\":5,\"tabsInView\":true,\"tabsClearOfControls\":true,\"rowsInView\":true}"
+    },
+    {
+      "step": "looks",
+      "name": "at 560 px the Forks tab fits",
+      "ok": true,
+      "detail": "{\"cards\":0,\"inView\":true,\"headerOverflow\":false,\"pageOverflow\":false,\"tabs\":5,\"tabsInView\":true,\"tabsClearOfControls\":true,\"rowsInView\":true}"
+    },
+    {
+      "step": "looks",
+      "name": "at 560 px the Changes tab fits",
+      "ok": true,
+      "detail": "{\"cards\":0,\"inView\":true,\"headerOverflow\":false,\"pageOverflow\":false,\"tabs\":5,\"tabsInView\":true,\"tabsClearOfControls\":true,\"rowsInView\":true}"
+    },
+    {
+      "step": "gate",
+      "name": "?fixture=1 does nothing: the live stack is drawn and no mutation is sent, bar the keep-alive",
+      "ok": true,
+      "detail": "12 GraphQL requests: environmentConfig, environmentPendingWork, externalWorkspaces, me, platformStatus, project, projectSandbox, sandboxHeartbeat, sandboxPanelLineage, workspace"
+    },
+    {
+      "step": "gate",
+      "name": "without the agent dashboard flag the route shows no panel",
+      "ok": true,
+      "detail": "flag rewritten in 1 responses; {\"unavailable\":1,\"panel\":0}"
+    },
+    {
+      "step": "gate",
+      "name": "and the sandbox list offers no way in",
+      "ok": true,
+      "detail": "162 cells, 0 panel links"
+    },
+    {
+      "step": "cleanup",
+      "name": "every sandbox this proof created is destroyed",
+      "ok": true,
+      "detail": "db0bb19d-b823-4c73-ba0b-2a80e8a1beb1, fbc922d1-39ea-43f4-8f84-cff332bbb2d4; still live: none"
+    },
+    {
+      "step": "states",
+      "name": "a bare sandbox with canvas, api and web domains is running for the fixtures",
+      "ok": true,
+      "detail": "2a77a3de-9e78-46d4-a32e-a90dfc614e94 RUNNING; canvas, api, web"
+    },
+    {
+      "step": "states",
+      "name": "building: a progress strip counts what is ready, one segment per running service, with the up's elapsed time",
+      "ok": true,
+      "detail": "{\"count\":\"1 of 5 ready\",\"elapsed\":\"1m 20s\",\"segments\":[\"building\",\"building\",\"queued\",\"ready\",\"starting\"]}"
+    },
+    {
+      "step": "states",
+      "name": "building: each service that is not ready says what it is doing, in the builder's words, whole",
+      "ok": true,
+      "detail": "{\"web\":\"web Building · step 9npm install\",\"api\":\"api Building · step 17bun build src/server.ts --outdir dist --target bun\",\"worker\":\"worker Image builtwaiting to start\",\"cache\":\"cache Starting\"}"
+    },
+    {
+      "step": "states",
+      "name": "building: the card itself carries the step, the stage and a clock, not only a spinner",
+      "ok": true,
+      "detail": "{\"card\":\"Step 17bun build src/server.ts --outdir dist --target bun\",\"elapsed\":\"1m 20s\",\"header\":\"launchpad 5 services Building 1m 20s Updated now 2a77a3de us-west2\"}"
+    },
+    {
+      "step": "states",
+      "name": "building: the clock ticks without a reload",
+      "ok": true,
+      "detail": "1m 20s → 1m 23s"
+    },
+    {
+      "step": "states",
+      "name": "building: the Preview tab says the service is building and what at, in place of a frame that waits",
+      "ok": true,
+      "detail": "web is building npm install · 1m 23s It opens here once it is online."
+    },
+    {
+      "step": "states",
+      "name": "build failed: the card shows the builder's decisive lines whole (no ellipsis, nothing clipped), not the wrapper around them",
+      "ok": true,
+      "detail": "{\"text\":\"error: Could not resolve: \\\"./handle.ts\\\"\\nat /app/src/server.ts:4:43\",\"clipped\":false,\"ellipsis\":false,\"inWindow\":true,\"height\":54,\"status\":\"buildFailed\",\"label\":\"Build failed · step 17\",\"overlaps\":0}"
+    },
+    {
+      "step": "states",
+      "name": "build failed: the same lines stand over the canvas at reading size, with the service and the step it broke on",
+      "ok": true,
+      "detail": "{\"text\":\"error: Could not resolve: \\\"./handle.ts\\\"\\nat /app/src/server.ts:4:43\",\"clipped\":false,\"ellipsis\":false,\"inWindow\":true,\"height\":36}"
+    },
+    {
+      "step": "states",
+      "name": "build failed: \"View log\" on the card opens the log tail (every line, the decisive ones marked), and it closes again",
+      "ok": true,
+      "detail": "{\"lines\":18,\"marked\":4,\"expanded\":\"true\",\"scrolls\":\"auto\"}"
+    },
+    {
+      "step": "states",
+      "name": "build failed: the log folds away",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "states",
+      "name": "build failed: the Preview tab for that service says it failed to build, with the same lines",
+      "ok": true,
+      "detail": "{\"text\":\"error: Could not resolve: \\\"./handle.ts\\\"\\nat /app/src/server.ts:4:43\",\"clipped\":false,\"ellipsis\":false,\"inWindow\":true,\"height\":58}"
+    },
+    {
+      "step": "states",
+      "name": "build failed, no log in the feed: rlocal's whole error line is readable on the card and over the canvas, and no log is offered",
+      "ok": true,
+      "detail": "{\"chars\":139,\"height\":91,\"clipped\":false}"
+    },
+    {
+      "step": "states",
+      "name": "crashed: the service's own line is whole on the card and over the canvas (HANDLE_SALT is not set…), beside \"Crashed · keeps restarting\"",
+      "ok": true,
+      "detail": "{\"card\":{\"text\":\"error: HANDLE_SALT is not set; refusing to start (handle digests need a salt every replica shares)\",\"clipped\":false,\"ellipsis\":false,\"inWindow\":true,\"height\":65},\"label\":\"Crashed · keeps restarting\"}"
+    },
+    {
+      "step": "states",
+      "name": "crashed: the failed check is said in words over the canvas",
+      "ok": true,
+      "detail": "1 check failed web GET /api/health through the router → api: 502 from the router: nothing answers on api:8080"
+    },
+    {
+      "step": "states",
+      "name": "crashed: its log tail opens from the strip, stack frames and all",
+      "ok": true,
+      "detail": "7 lines"
+    },
+    {
+      "step": "states",
+      "name": "a project name blanked to •••: the stack is still drawn, under a fallback label",
+      "ok": true,
+      "detail": "{\"cards\":6,\"bringUp\":0,\"title\":\"Unnamed stack\",\"unnamed\":true,\"overall\":\"Ready\",\"slice\":\"5 services\",\"tabTitle\":\"Sandbox 2a77a3de\"}"
+    },
+    {
+      "step": "states",
+      "name": "no project name at all: the stack is still drawn, under a fallback label",
+      "ok": true,
+      "detail": "{\"cards\":6,\"bringUp\":0,\"title\":\"Unnamed stack\",\"unnamed\":true,\"overall\":\"Ready\",\"slice\":\"5 services\",\"tabTitle\":\"Sandbox 2a77a3de\"}"
+    },
+    {
+      "step": "states",
+      "name": "a feed that went quiet: the last reading stays drawn, and the tab says how old it is",
+      "ok": true,
+      "detail": "{\"notice\":\"Last heard from the stack 4m ago. What is drawn below is that reading; it may have changed since.\",\"age\":\"Updated 4m ago\",\"cards\":6}"
+    },
+    {
+      "step": "states",
+      "name": "long content: a 60-character project name, a 60-character service name and an unbreakable 230-character error all fit, the error whole",
+      "ok": true,
+      "detail": "{\"pageOverflow\":false,\"headerOverflow\":false,\"title\":\"launchpad-enterprise-multi-region-control-plane-long-name\",\"overall\":72.640625,\"chars\":243,\"cardClipped\":false,\"cardHeight\":116}"
+    },
+    {
+      "step": "states",
+      "name": "a sandbox that does not exist: the panel says so and offers the way back to the list",
+      "ok": true,
+      "detail": "{\"text\":\"Sandbox not found No sandbox with the id 00000000 is in this environment. It may have been destroyed, or the link may name another environment. All sandboxes\",\"link\":\"/project/66436068-b2c0-4411-8be8-3af7be28991d/sandboxes?environmentId=13840efe-6535-4262-b40c-5de86683560d\"}"
+    },
+    {
+      "step": "states",
+      "name": "no feed: Architecture, Preview, Changes and Forks each say what is missing and what would fill them",
+      "ok": true,
+      "detail": "{\"arch\":\"Sandbox running The machine is up in us-west2, created 1m 7s ago. Waiting for the stack Nothing has reported from inside yet. rlocal publishes its plan at /_rlo\",\"preview\":\":8100 :8080 :3000 canvas-1a009950efa8fffd.up.railway-develop.app Waiting for your website…\",\"changes\":\"No changes synced here yet When an agent syncs its working tree into this sandbox, what it has edited since its last commit appears here: each file's diff, and \",\"forks\":\"THIS SANDBOX'S TREE 1 2a77a3de Viewing 1m ago No stack reported This sandbox holds no volume fork, and a fork is how Railway's API relates one s"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: the Preview tab draws no frame at all for an app whose front page forbids framing",
+      "ok": true,
+      "detail": "{\"shown\":true,\"frames\":0}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: it gives the address, says in one line why it is not embedded, and quotes the app's own header",
+      "ok": true,
+      "detail": "{\"title\":\"web opens in its own tab\",\"why\":\"This app does not allow itself to be framed, so it cannot be embedded here.\",\"address\":\"web-1a009950efa8fffd.up.railway-develop.app\",\"header\":\"Content-Security-Policy: frame-ancestors 'none'\"}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: a prominent \"Open preview\" link opens the sandbox's own address for it in a new tab",
+      "ok": true,
+      "detail": "{\"href\":\"https://web-1a009950efa8fffd.up.railway-develop.app\",\"target\":\"_blank\",\"size\":[414,36]}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: the tab still says the app is alive: its HTTP status, how fast it answered, when it was last asked",
+      "ok": true,
+      "detail": "{\"pulse\":\"good\",\"status\":\"200 OK\",\"detail\":\"39 ms\",\"checked\":\"checked just now\"}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: that status is refreshed with the feed, without a reload",
+      "ok": true,
+      "detail": "39 ms → 45 ms"
+    },
+    {
+      "step": "states",
+      "name": "not frameable: when the app stops answering the tab says so (502 Bad Gateway, in red) on its own",
+      "ok": true,
+      "detail": "{\"pulse\":\"bad\",\"status\":\"502 Bad Gateway\"}"
+    },
+    {
+      "step": "states",
+      "name": "an app that allows framing (api, 404 at its root, no frame header) is still framed as before",
+      "ok": true,
+      "detail": "{\"blocked\":false,\"frames\":1,\"bar\":\"web api api-1a009950efa8fffd.up.railway-develop.app\"}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable by X-Frame-Options: SAMEORIGIN: the same state, with that header and its reason",
+      "ok": true,
+      "detail": "{\"header\":\"X-Frame-Options: SAMEORIGIN\",\"why\":\"This app only lets its own pages frame it, so it cannot be embedded here.\"}"
+    },
+    {
+      "step": "states",
+      "name": "until rlocal has asked the front page, the tab waits (\"Opening web…\") instead of framing blind, then shows what it learned",
+      "ok": true,
+      "detail": "{\"pending\":{\"checking\":\"Opening web…\",\"frames\":0},\"settled\":true}"
+    },
+    {
+      "step": "states",
+      "name": "a service that runs but whose front page answers 502 is not framed either (the router's 502 is an empty page): the tab says it is not answering, and frames it by itself once it does",
+      "ok": true,
+      "detail": "{\"unanswered\":{\"kind\":\"unanswered\",\"frames\":0,\"title\":\"web is not answering\",\"status\":\"502 Bad Gateway\",\"open\":\"https://web-1a009950efa8fffd.up.railway-develop.app\",\"header\":false},\"answered\":{\"blocked\":false,\"frames\":1}}"
+    },
+    {
+      "step": "states",
+      "name": "relaxed for the dashboard: the app is framed, and a small note in the strip says its policy was relaxed for this panel, with its own header on hover and \"Open preview\"",
+      "ok": true,
+      "detail": "{\"blocked\":false,\"frames\":1,\"note\":\"This app forbids framing in production; allowed here for this panel. Sign-in may need its own tab.Open preview\",\"title\":\"The app sends Content-Security-Policy: frame-ancestors 'none' · X-Frame-Options: DENY. On this sandbox's address the router serves it with framing allowed for the Railway dashboard and nothing else; every other header is the app's own. A browser does not send SameSite cookies inside another site's frame, so signing in may only work in a tab of its own. rlocal sandbox up --preview-headers app serves the app's headers unchanged.\",\"href\":\"htt"
+    },
+    {
+      "step": "states",
+      "name": "relaxed for the dashboard: the note belongs to the app it is about, not to one beside it that forbids nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "states",
+      "name": "relaxed for another dashboard than this page: not framed, the blocked state with the policy that is served",
+      "ok": true,
+      "detail": "{\"header\":\"Content-Security-Policy: frame-ancestors https://railway.com\",\"why\":\"This app only lets the sites it names frame it, and this page is not one of them.\"}"
+    },
+    {
+      "step": "states",
+      "name": "a failed up whose feed is still being written reads as a failure, not as a stack last heard from a while ago",
+      "ok": true,
+      "detail": "{\"quiet\":false,\"age\":\"Updated now\",\"overall\":\"Degraded\",\"strip\":\"api Build failed at bun build src/server.ts --outdir dist --target bun Log error\"}"
+    },
+    {
+      "step": "states",
+      "name": "building: a card counts from its own build's start (api, 3xs) where the feed times it, and from the up's (web, minutes) where it does not",
+      "ok": true,
+      "detail": "{\"api\":\"33s\",\"web\":\"3m 18s\",\"up\":\"3m 18s\",\"rowApi\":\"api Building · step 12 · 33sbun install --frozen-lockfile\",\"rowWorker\":\"worker Image built · in 40swaiting to start\"}"
+    },
+    {
+      "step": "states",
+      "name": "building: the strip's rows carry the same clocks, and a built image says how long its build took",
+      "ok": true,
+      "detail": "{\"api\":\"api Building · step 12 · 33sbun install --frozen-lockfile\",\"worker\":\"worker Image built · in 40swaiting to start\"}"
+    },
+    {
+      "step": "states",
+      "name": "online: each card says how long its last build and deploy took (api: build 1m 12s, deploy 8s), a card with no build only its deploy, one with no times nothing",
+      "ok": true,
+      "detail": "{\"api\":{\"text\":\"Build 1m 12s Deploy 8s\",\"title\":\"Built in 1m 12s (11:07:52 PM to 11:09:04 PM) · Deployed in 8s (11:09:05 PM to 11:09:13 PM)\",\"inCard\":true,\"label\":\"Online\"},\"web\":{\"text\":\"Build 40s Deploy 4s\",\"title\":\"Built in 40s (11:07:52 PM to 11:08:32 PM) · Deployed in 4s (11:09:13 PM to 11:09:17 PM)\",\"inCard\":true,\"label\":\"Online\"},\"worker\":{\"text\":\"Deploy 3s\",\"title\":\"Deployed in 3s (11:09:13 PM to 11:09:16 PM)\",\"inCard\":true,\"label\":\"Online\"},\"db\":null}"
+    },
+    {
+      "step": "states",
+      "name": "the lineage scenes rewrote the API's answer in the browser (this sandbox and a teammate's on forks of one template's copy)",
+      "ok": true,
+      "detail": "1 answers"
+    },
+    {
+      "step": "states",
+      "name": "template: the header says \"Started from template <name> · saved <when>\"",
+      "ok": true,
+      "detail": "{\"line\":\"Started from template unique-handles-fixed · saved 2h ago\"}"
+    },
+    {
+      "step": "states",
+      "name": "template: the db card says whose data it is (\"Fork of <volume> · <environment>\") with a line under it, \"Template <name>\", the name whole; its tooltip the whole lineage; no card overlaps another",
+      "ok": true,
+      "detail": "{\"volume\":\"Fork of db-volume\",\"where\":\"production\",\"templateRow\":{\"text\":\"Templateunique-handles-fixed\",\"whole\":true},\"overlaps\":0,\"title\":\"From template unique-handles-fixed, originally a fork of production's db-volume · attached to the sandbox at /data/db · \"}"
+    },
+    {
+      "step": "states",
+      "name": "template: the Forks tab's tree is rooted at the template, with the sandboxes started from it as siblings under it",
+      "ok": true,
+      "detail": "{\"template\":\"unique-handles-fixed Template saved 2h ago A saved disk and a copy of db-volume saved from sandbox 3d434f00\",\"rows\":[{\"id\":\"11111111-1111-4111-8111-111111111111\",\"depth\":1,\"relation\":\"template\",\"current\":false},{\"id\":\"2a77a3de-9e78-46d4-a32e-a90dfc614e94\",\"depth\":1,\"relation\":\"template\",\"current\":true}]}"
+    },
+    {
+      "step": "states",
+      "name": "template: the data's lineage is said honestly (from the template, originally a fork of the environment's volume), and nothing says \"a sandbox that is gone\"",
+      "ok": true,
+      "detail": "[{\"volume\":\"db-volume\",\"template\":\"unique-handles-fixed\",\"text\":\"From template unique-handles-fixed originally a fork of production's db-volume, where db runs on it /data/db used here by db 67.3 MB of 5.4 GB used forked 2m ago\"}]"
+    },
+    {
+      "step": "states",
+      "name": "grouping: this sandbox's tree comes first and counts only its own; every other sandbox of the environment is folded under one heading, closed",
+      "ok": true,
+      "detail": "{\"heading\":\"This sandbox's tree 2\",\"others\":{\"count\":2,\"open\":false,\"summary\":\"Other sandboxes in this environment 2\",\"rows\":[]},\"tab\":\"Forks 2\",\"realOthers\":0}"
+    },
+    {
+      "step": "states",
+      "name": "grouping: opened, the others are listed tree by tree (a base, its fork under it), and none of them is in this sandbox's tree",
+      "ok": true,
+      "detail": "{\"others\":2,\"otherRows\":[{\"depth\":0,\"relation\":\"base\"},{\"depth\":1,\"relation\":\"fork\"}],\"family\":2}"
+    },
+    {
+      "step": "states",
+      "name": "no template in the feed (an older rlocal): the two sandboxes forked from one copy are still one tree, and the source is called what it is, a copy no longer listed",
+      "ok": true,
+      "detail": "{\"rows\":[{\"id\":\"11111111-1111-4111-8111-111111111111\",\"depth\":0,\"relation\":\"detached\",\"current\":false},{\"id\":\"2a77a3de-9e78-46d4-a32e-a90dfc614e94\",\"depth\":0,\"relation\":\"detached\",\"current\":true}],\"source\":\"forked from a copy that is no longer listed\"}"
+    },
+    {
+      "step": "states",
+      "name": "the sandbox list labels a row by its lineage (\"on <volume>\" for a sandbox on its own fork of the environment's data)",
+      "ok": true,
+      "detail": "{\"label\":\"on db-volume\",\"title\":\"On its own fork of the environment's db-volume\",\"labels\":[\"0:on db-volume\"],\"pageOverflow\":false}"
+    },
+    {
+      "step": "states",
+      "name": "the failing, building and unnamed states raised no page error",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "step": "states",
+      "name": "not frameable, narrow: the state fits, the link is on screen, nothing overflows",
+      "ok": true,
+      "detail": "{\"size\":[414,36],\"overflow\":false}"
+    },
+    {
+      "step": "states",
+      "name": "template, narrow: the provenance line and the template's tree fit",
+      "ok": true,
+      "detail": "{\"pageOverflow\":false,\"headerOverflow\":false,\"rowsInView\":true,\"template\":\"Started from template unique-handles-fixed · saved 2h ago\"}"
+    },
+    {
+      "step": "states",
+      "name": "not frameable, light: the state fits, the link is on screen, nothing overflows",
+      "ok": true,
+      "detail": "{\"size\":[414,36],\"overflow\":false}"
+    },
+    {
+      "step": "states",
+      "name": "template, light: the provenance line and the template's tree fit",
+      "ok": true,
+      "detail": "{\"pageOverflow\":false,\"headerOverflow\":false,\"rowsInView\":true,\"template\":\"Started from template unique-handles-fixed · saved 2h ago\"}"
+    },
+    {
+      "step": "states",
+      "name": "at 560 px the failure's line is whole over the canvas, nothing overflows, and the canvas keeps most of the panel",
+      "ok": true,
+      "detail": "{\"pageOverflow\":false,\"strip\":169.25,\"canvas\":630.75,\"cards\":6,\"line\":36}"
+    },
+    {
+      "step": "states",
+      "name": "the fixtures' sandbox is destroyed",
+      "ok": true,
+      "detail": "2a77a3de-9e78-46d4-a32e-a90dfc614e94"
+    }
+  ]
+}

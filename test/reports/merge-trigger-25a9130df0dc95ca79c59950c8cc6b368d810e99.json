@@ -1,0 +1,195 @@
+{
+  "what": "What Railway does when a connected branch moves (deploy from the repository + sync the environment from the IaC file), performed by a test stand-in because raildev has no GitHub integration and cannot deploy built images.",
+  "target": {
+    "project": "launchpad-app-ship-330452e4",
+    "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
+  },
+  "before": "9c79a91c61d399ccbe73ccf34b6a6ff29cd24787",
+  "after": "25a9130df0dc95ca79c59950c8cc6b368d810e99",
+  "startedAt": "2026-12-05T01:22:44.315Z",
+  "dryRun": false,
+  "plan": {
+    "before": "9c79a91c61d399ccbe73ccf34b6a6ff29cd24787",
+    "after": "25a9130df0dc95ca79c59950c8cc6b368d810e99",
+    "config": [
+      {
+        "resource": "api",
+        "field": "start command",
+        "file": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…",
+        "environment": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…"
+      },
+      {
+        "resource": "api",
+        "field": "pre-deploy",
+        "file": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…",
+        "environment": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…"
+      },
+      {
+        "resource": "api",
+        "field": "variable HANDLE_RENAMES",
+        "file": "on"
+      }
+    ],
+    "source": [
+      {
+        "service": "api",
+        "paths": [
+          "apps/api/migrations/003_unique_handles.sql"
+        ]
+      }
+    ],
+    "added": [],
+    "removed": [],
+    "waves": [
+      [
+        "api"
+      ]
+    ],
+    "untouched": [
+      "cache",
+      "db",
+      "trending",
+      "unfurl",
+      "web",
+      "worker"
+    ],
+    "nothingToShip": false
+  },
+  "platformPlan": {
+    "changes": true,
+    "lines": [
+      "Plan: 0 to add, 2 to change, 0 to destroy",
+      "+ Set variable api.HANDLE_RENAMES",
+      "~ Update api deploy.preDeployCommand, deploy.startCommand"
+    ]
+  },
+  "outcome": "failed-and-restored",
+  "applied": [
+    {
+      "wave": 1,
+      "services": [
+        "api"
+      ],
+      "applySeconds": 20.8,
+      "deployments": [
+        {
+          "service": "api",
+          "from": "34f69a8a-ce45-418d-91b3-f9eb93d799b1",
+          "to": "64597fa3-2330-448a-a32e-7c99ace746a6",
+          "status": "FAILED",
+          "seconds": 44.5,
+          "retried": false,
+          "logs": [
+            "Starting Container",
+            "container event container start",
+            "container event container start",
+            "003_unique_handles failed: could not create unique index \"users_handle_lower_key\"",
+            "container event container died",
+            "container event container died"
+          ]
+        }
+      ]
+    }
+  ],
+  "untouched": {
+    "cache": {
+      "before": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "after": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "same": true
+    },
+    "db": {
+      "before": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "after": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "same": true
+    },
+    "trending": {
+      "before": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "after": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "same": true
+    },
+    "unfurl": {
+      "before": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "after": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "same": true
+    },
+    "web": {
+      "before": "5239f746-69bb-45e4-bb25-9968ce5cff8b",
+      "after": "5239f746-69bb-45e4-bb25-9968ce5cff8b",
+      "same": true
+    },
+    "worker": {
+      "before": "5072673f-7459-47b0-bd69-14fa77d39481",
+      "after": "5072673f-7459-47b0-bd69-14fa77d39481",
+      "same": true
+    }
+  },
+  "health": {
+    "before": {
+      "web /health": 200,
+      "api /health": 200
+    },
+    "after": {
+      "web /health": 200,
+      "api /health": 200
+    }
+  },
+  "timings": {
+    "planSeconds": 20.6,
+    "applySeconds": 20.8,
+    "deploySeconds": {
+      "api": 44.5
+    },
+    "verifySeconds": 13.9,
+    "totalSeconds": 169.2
+  },
+  "verdict": "NOT SHIPPED. api's deployment FAILED. Production is serving (health 200) at schema version 2 (unchanged); data unchanged. The environment's config matches the previous commit's IaC file again.",
+  "failure": {
+    "service": "api",
+    "deploymentId": "64597fa3-2330-448a-a32e-7c99ace746a6",
+    "status": "FAILED",
+    "error": [
+      "003_unique_handles failed: could not create unique index \"users_handle_lower_key\""
+    ],
+    "restored": {
+      "applied": true,
+      "applySeconds": 25.1,
+      "deployments": [
+        {
+          "service": "api",
+          "from": "64597fa3-2330-448a-a32e-7c99ace746a6",
+          "to": "9ef8f2c4-23d4-4306-95df-b4291799bbcb",
+          "status": "SUCCESS",
+          "seconds": 74,
+          "retried": false
+        }
+      ],
+      "configMatchesPreviousCommit": true,
+      "note": "The environment's config matches the previous commit's IaC file again."
+    }
+  },
+  "data": {
+    "before": {
+      "version": 2,
+      "name": "002_credentials",
+      "count": 2
+    },
+    "after": {
+      "version": 2,
+      "name": "002_credentials",
+      "count": 2
+    },
+    "ok": true,
+    "lines": [
+      "ok   users count: 5000 -> 5000",
+      "ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1",
+      "ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b",
+      "ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639",
+      "ok   same user ids: 5000 -> 5000",
+      "ok   users checksum: 6098a91b -> 6098a91b",
+      "     schema version 2 -> 2 (002_credentials); handles held twice ignoring case 4 -> 4; unique indexes on users: users_handle_key, users_pkey"
+    ],
+    "renamed": []
+  },
+  "finishedAt": "2026-12-05T01:25:33.549Z"
+}

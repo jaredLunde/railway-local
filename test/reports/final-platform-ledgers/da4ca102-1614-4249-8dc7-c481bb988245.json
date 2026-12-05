@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "da4ca102-1614-4249-8dc7-c481bb988245",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "projectName": "sandbox-volumes-harden-da4ca102",
+  "projectId": "19c17c23-bc77-42cf-8605-71d35d40d22a",
+  "environmentId": "851d5002-dfe7-455c-895c-d1950cc57242",
+  "workspaceId": "dev-seed-pro-workspace",
+  "pendingCreation": false,
+  "factoryVmIds": [
+    "ca6ab8e1-cfbf-4a89-b1a6-f47c6de884e5",
+    "5ae22210-3837-4ae2-a860-aa35fa6b4591",
+    "d7e5c639-7397-4166-b3c3-5ef32412d414",
+    "750c87b9-48a4-4ebb-8d8e-a2ddd3d7f86c",
+    "6e04783b-3c21-4e45-86a5-d343c94893ba",
+    "6d859e4b-7cb0-412e-bb26-f2b58235f927",
+    "8a11e708-9ad3-4579-8fa8-63f4b7953154",
+    "635935ee-c73a-4c91-bbbc-462e6e9ab877"
+  ],
+  "result": {
+    "status": "PASSED",
+    "observedAt": "2026-12-05T08:31:50.946Z"
+  },
+  "cleanup": {
+    "status": "cleaned",
+    "observedAt": "2026-12-05T08:31:50.583Z"
+  },
+  "status": "cleaned",
+  "updatedAt": "2026-12-05T08:31:50.946Z"
+}

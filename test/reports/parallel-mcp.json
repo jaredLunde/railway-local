@@ -1,0 +1,384 @@
+{
+  "suite": "parallel-mcp",
+  "level": "mcp tools, no model",
+  "run": "mcp-20261205T133423",
+  "startedAt": "2026-12-05T13:34:23.939Z",
+  "durationMs": 529072,
+  "result": "PASS",
+  "passed": 36,
+  "total": 36,
+  "n": 3,
+  "baseSize": "large",
+  "candidates": [
+    "sweep-01-plain-index",
+    "sweep-03-delete-newer",
+    "sweep-07-rename-newer-id"
+  ],
+  "timings": {
+    "baseReadySeconds": 168,
+    "forksReadySeconds": 118,
+    "sweepSeconds": 52,
+    "keepCallSeconds": 2,
+    "othersGoneSeconds": 5
+  },
+  "observations": {
+    "stackerBefore": {
+      "at": "2026-12-05T13:34:58.063Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 2.89,
+      "memTotalMB": 32094,
+      "memAvailableMB": 28320,
+      "vms": 0,
+      "vmRssMB": 0,
+      "rootUsedMB": 21512,
+      "rootAvailMB": 36259,
+      "depotUsedMB": 3149,
+      "depotAvailMB": 21428,
+      "ublkDevices": 11
+    },
+    "forkLead": [
+      "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 3 times at once in the background (try-1, try-2, try-3), each small (1 vCPU / 2 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it.",
+      "The platform copies one sandbox at a time (about 2 s each), so the last of 3 exists after about 10 s; each boots and starts its slice as soon as it exists.",
+      "Capacity: the plan allows 100 running sandboxes in this environment and 1 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.",
+      "Call railway_status until no fork is forking or starting. Then railway_sweep runs one candidate per fork, or railway_run fork=<label> one command in one."
+    ],
+    "stackerAtPeak": {
+      "at": "2026-12-05T13:39:58.332Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 5.99,
+      "memTotalMB": 32094,
+      "memAvailableMB": 20782,
+      "vms": 5,
+      "vmRssMB": 7844,
+      "rootUsedMB": 25465,
+      "rootAvailMB": 32305,
+      "depotUsedMB": 3166,
+      "depotAvailMB": 21411,
+      "ublkDevices": 16
+    },
+    "sweep": [
+      {
+        "fork": "try-1",
+        "candidate": "sweep-01-plain-index",
+        "exitCode": 1,
+        "ms": 8484,
+        "numbers": [
+          {
+            "name": "lock_ms",
+            "value": "45"
+          },
+          {
+            "name": "duration_ms",
+            "value": "85"
+          },
+          {
+            "name": "owners_renamed",
+            "value": "0"
+          },
+          {
+            "name": "handles_changed",
+            "value": "0"
+          },
+          {
+            "name": "lock_limit_ms",
+            "value": "2000"
+          },
+          {
+            "name": "write_probes",
+            "value": "5"
+          }
+        ],
+        "at": "2026-12-05T13:41:11.039Z",
+        "verdict": "fail",
+        "label": "Failed",
+        "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
+      },
+      {
+        "fork": "try-2",
+        "candidate": "sweep-03-delete-newer",
+        "exitCode": 0,
+        "ms": 15997,
+        "numbers": [
+          {
+            "name": "lock_ms",
+            "value": "218"
+          },
+          {
+            "name": "duration_ms",
+            "value": "3151"
+          },
+          {
+            "name": "owners_renamed",
+            "value": "0"
+          },
+          {
+            "name": "handles_changed",
+            "value": "0"
+          },
+          {
+            "name": "lock_limit_ms",
+            "value": "2000"
+          },
+          {
+            "name": "write_probes",
+            "value": "213"
+          }
+        ],
+        "at": "2026-12-05T13:41:30.387Z",
+        "verdict": "warn",
+        "label": "Changed data",
+        "note": "users 5000 → 4996, follows 150000 → 149819, posts 200000 c2ed8191d85bec345e4919a8bc377094 → 199870 c16f035184c7323b60f682f0a4a51d12, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes",
+        "changed": [
+          {
+            "name": "users",
+            "base": "5000",
+            "now": "4996"
+          },
+          {
+            "name": "follows",
+            "base": "150000",
+            "now": "149819"
+          },
+          {
+            "name": "posts",
+            "base": "200000 c2ed8191d85bec345e4919a8bc377094",
+            "now": "199870 c16f035184c7323b60f682f0a4a51d12"
+          },
+          {
+            "name": "likes",
+            "base": "600000",
+            "now": "599168"
+          }
+        ]
+      },
+      {
+        "fork": "try-3",
+        "candidate": "sweep-07-rename-newer-id",
+        "exitCode": 0,
+        "ms": 8915,
+        "numbers": [
+          {
+            "name": "lock_ms",
+            "value": "27"
+          },
+          {
+            "name": "duration_ms",
+            "value": "123"
+          },
+          {
+            "name": "owners_renamed",
+            "value": "0"
+          },
+          {
+            "name": "handles_changed",
+            "value": "4"
+          },
+          {
+            "name": "lock_limit_ms",
+            "value": "2000"
+          },
+          {
+            "name": "write_probes",
+            "value": "15"
+          }
+        ],
+        "at": "2026-12-05T13:41:27.173Z",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": "same as the base",
+        "changed": []
+      }
+    ]
+  },
+  "sandboxes": [
+    "f080f8f9-fd8b-487d-b827-8667953d44e2",
+    "3edf2953-ea44-4a33-bef3-1d6715962f0e",
+    "e8f72af3-6188-4510-b83c-906098c529cf",
+    "72ee951d-ca53-463f-a94d-14e395153819",
+    "1b815091-ed96-411e-a5b9-80bdd607ef28"
+  ],
+  "checks": [
+    {
+      "name": "setup: production holds exactly the recorded rows before anything",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "setup: the stacker has room for 4 sandboxes with 8 GB left for the others",
+      "result": "PASS",
+      "detail": "28320 MB available, 0 VMs"
+    },
+    {
+      "name": "base: railway_up target=sandbox volumes={db: fork} size=large starts",
+      "result": "PASS",
+      "detail": "Started in the background (job cf582f67): creating a sandbox, then syncing your working tree in and building there. Builds can take minutes."
+    },
+    {
+      "name": "base: the base reports READY",
+      "result": "PASS",
+      "detail": "168 s; launchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+    },
+    {
+      "name": "base: the sandbox was created at the size asked for (large)",
+      "result": "PASS",
+      "detail": "{\"cpu\":4,\"memoryGB\":8}"
+    },
+    {
+      "name": "base: its DATA line says db is a fork of the environment's volume, CHECKED in the sandbox; and it is (bind from /data/db, a mountpoint, 5,000 users)",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY  | actual: {\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
+    },
+    {
+      "name": "base: railway_run returns a 1.7 KB line whole, and says what data it ran on",
+      "result": "PASS",
+      "detail": "db in sandbox f080f8f9-fd8b-487d-b827-8667953d44e2: exit 0. Data there: db is a fork of the environment's db volume (checked: mounted from /data/db); cache is on a new empty volume, not the environment's data."
+    },
+    {
+      "name": "fan-out: railway_fork count=3 size=small is accepted in one call and says what it costs",
+      "result": "PASS",
+      "detail": "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 3 times at once in the background (try-1, try-2, try-3), each small (1 vCPU / 2 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it. | The platform copies one sandbox at a time (about 2 s each), so the last of 3 exists after about 10 s; each boots and starts its slice as soon as it exists. | Capacity: the plan allows 100 running sandboxes in this environment and 1 were running before this call. 3 forks of 2 GB can use up to 6 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance."
+    },
+    {
+      "name": "fan-out: the fork tree lists all 3 at once, each forking",
+      "result": "PASS",
+      "detail": "try-1=forking try-2=forking try-3=forking"
+    },
+    {
+      "name": "fan-out: a railway_up sent to a fork while railway_fork is still bringing it up does NOT start a second bring-up: it attaches and says so",
+      "result": "PASS",
+      "detail": "44 s after the fork call: Fork try-1 is still being brought up by railway_fork (its slice is starting on its own copy of the data); this call did not start another. Wait for it: call railway_status fork=\"try-1\" until it says READY or FAILED."
+    },
+    {
+      "name": "fan-out: railway_run in that fork meanwhile is refused as still starting, not run",
+      "result": "PASS",
+      "detail": "A railway_up is still starting this sandbox. Wait for railway_status to report READY or FAILED, then run the command."
+    },
+    {
+      "name": "fan-out: railway_status for that fork says STARTING, never STOPPED",
+      "result": "PASS",
+      "detail": "launchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending."
+    },
+    {
+      "name": "fan-out: a second railway_fork while the first is in flight adds a fork instead of being refused",
+      "result": "PASS",
+      "detail": "Forking sandbox f080f8f9-fd8b-487d-b827-8667953d44e2 once in the background (late), each large (4 vCPU / 8 GB): each fork gets a copy of the disk and its own fork of the data (db), then the slice is started in it. 3 forks were already being made; these are added."
+    },
+    {
+      "name": "fan-out: all 4 forks are READY",
+      "result": "PASS",
+      "detail": "118 s after the first fork call; late=ready try-1=ready try-2=ready try-3=ready"
+    },
+    {
+      "name": "fan-out: the API lists the base and its 4 forks RUNNING, each fork naming the base as its source",
+      "result": "PASS",
+      "detail": "try-1 3edf2953, try-2 e8f72af3, try-3 72ee951d, late 1b815091"
+    },
+    {
+      "name": "fan-out: the forks asked for small were asked of the platform as 1 vCPU",
+      "result": "PASS",
+      "detail": "try-1:1 try-2:1 try-3:1 late:4"
+    },
+    {
+      "name": "fan-out: independently: every fork's Postgres is on its own fork of the data (bind from /data/db, a mountpoint, 5,000 users), the raced one included",
+      "result": "PASS",
+      "detail": "try-1:5000 try-2:5000 try-3:5000 late:5000"
+    },
+    {
+      "name": "re-up: railway_up into a settled fork starts",
+      "result": "PASS",
+      "detail": "Started in the background (job cee94370): syncing your working tree into sandbox late. Builds can take minutes."
+    },
+    {
+      "name": "re-up: afterwards its Postgres is STILL on the fork with production's rows, and the plan inside did not move db's volume",
+      "result": "PASS",
+      "detail": "{\"mount\":\"volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":false}; status data line: DATA: db = fork of base's db data (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); c"
+    },
+    {
+      "name": "re-up: railway_run there counts 5,000 users and says the data is a fork (checked)",
+      "result": "PASS",
+      "detail": "db in sandbox 1b815091-ed96-411e-a5b9-80bdd607ef28 (fork late): exit 0. Data there: db is a fork of base's db data (checked: mounted from /data/db); cache is on a new empty volume, not the environment's data. 5000"
+    },
+    {
+      "name": "sweep: a sweep with more candidates than unused forks is refused before anything runs, with the number to make",
+      "result": "PASS",
+      "detail": "There are 5 candidates and only 4 forks that are ready and unused. Make 1 more with railway_fork (count=1), wait for them with railway_status, then call railway_sweep again with the same arguments."
+    },
+    {
+      "name": "sweep: railway_sweep ran 3 candidates, one per fork, never in the base",
+      "result": "PASS",
+      "detail": "01@try-1 03@try-2 07@try-3"
+    },
+    {
+      "name": "sweep: every candidate got the verdict the API-level sweep measured (fail on the real rows / green but data changed or not acceptable / pass)",
+      "result": "PASS",
+      "detail": "01:fail(fail) 03:warn(warn) 07:pass(pass)"
+    },
+    {
+      "name": "sweep: the candidate that goes green and deletes accounts is caught by the measurement, with both numbers",
+      "result": "PASS",
+      "detail": "users 5000 → 4996, follows 150000 → 149819, posts 200000 c2ed8191d85bec345e4919a8bc377094 → 199870 c16f035184c7323b60f682f0a4a51d12, likes 600000 → 599168. 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes"
+    },
+    {
+      "name": "sweep: a failing candidate's row quotes the database's own error",
+      "result": "PASS",
+      "detail": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
+    },
+    {
+      "name": "sweep: the fork tree the view draws carries each fork's candidate and verdict",
+      "result": "PASS",
+      "detail": "try-1:fail try-2:warn try-3:pass late:-"
+    },
+    {
+      "name": "sweep: independently (psql in each fork): a failed candidate left 5,000 users and no index; the deleting ones 4,996; a pass 5,000 with the index",
+      "result": "PASS",
+      "detail": "01:5000 03:4996+idx 07:5000+idx"
+    },
+    {
+      "name": "sweep: independently: the base still holds production's rows, no index",
+      "result": "PASS",
+      "detail": "{\"mount\":\"bind:/data/db volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data\",\"mountpoint\":true,\"users\":5000,\"index\":false}"
+    },
+    {
+      "name": "sweep: a fork that ran a candidate is not handed another one",
+      "result": "PASS",
+      "detail": "1 candidates, one per fork, all at once in 16.9 s (10.8 s of runs): 0 passed, 0 passed but should not ship, 1 failed."
+    },
+    {
+      "name": "keep: railway_down keep=<fork> answers in one call without waiting for the platform",
+      "result": "PASS",
+      "detail": "2 s: launchpad: kept fork try-3 (it ran sweep-07-rename-newer-id: Passed), still running at https://api-2a63834f5698bdb0.up.railway-develop.app. 3 other forks deleted with their copies of the data (try-1, try-2, late); the pl"
+    },
+    {
+      "name": "keep: independently: exactly the kept fork and the base are still live",
+      "result": "PASS",
+      "detail": "live forks: try-3; the others were gone 5 s after the call"
+    },
+    {
+      "name": "keep: status afterwards: the kept fork is marked kept and ready; the deleted ones stay in the comparison as gone, with what they ran",
+      "result": "PASS",
+      "detail": "try-1=gone try-2=gone try-3=ready(kept) late=gone"
+    },
+    {
+      "name": "keep: the kept fork still answers, in the state its candidate left",
+      "result": "PASS",
+      "detail": "{\"mount\":\"volume:/var/lib/docker/volumes/8f2259c1a9e063a57df6bf68dec4067450f8e11cbcb30dbab9dd0cc25bd33488/_data bind:/data/db\",\"mountpoint\":true,\"users\":5000,\"index\":true}"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what they were",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "cleanup: every sandbox this run created is destroyed, by id",
+      "result": "PASS",
+      "detail": "5: f080f8f9, 3edf2953, e8f72af3, 72ee951d, 1b815091"
+    },
+    {
+      "name": "cleanup: the fixture's source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    }
+  ]
+}

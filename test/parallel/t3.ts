@@ -1,0 +1,741 @@
+// Massively parallel verification, asked for in plain words in a real T3 Code thread.
+//
+//   RLOCAL_RAILDEV_ROOT=~/Code/monorepo node --experimental-strip-types test/parallel/t3.ts
+//        [--n 8] [--model claude-haiku-4-5] [--size auto|default] [--max-threads 2] [--keep]
+//
+// --size auto (the default) leaves the sizes to the tools: the base at the tools' default, forks small when there are
+// more than four. --size default pins every sandbox to the platform's dev default (1 vCPU, 1.2 GB).
+//
+// The working tree is a copy of launchpad/ (the real app) as its own git repository in a temp directory, holding n
+// candidate migrations (apps/api/migrations/pending/sweep-NN-*.sql). The agent has the Railway MCP server (mcp/server.ts)
+// aimed at the production fixture's environment on raildev, and gets two plain messages: try every candidate against
+// production's data at the same time; keep the one you would ship.
+//
+// Asserted four ways, kept apart:
+//   transcript  what the agent called (T3's own rows): a sandbox on a FORK of production's db, n forks of it, one
+//               candidate per fork, nothing run on this machine
+//   frames      the DOM of the fork-tree MCP app frame in T3's UI: the base and n forks, each with its state
+//   API         asked by this harness, not through the server: n + 1 sandboxes existed at once; each fork's Postgres is
+//               in the state the candidate it ran leaves; one fork kept, the others gone
+//   fixture     production's counts and checksums (the fixture's own check) unchanged
+//
+// Safety setup is that of test/t3/sandbox.ts and test/story/t3.ts, unchanged: an isolated `t3 serve --base-dir`,
+// CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000, server key `railway-dev`, Artifact/WebFetch/WebSearch denied, the real Railway
+// CLI and ~/.railway out of reach, no `mcp__…` deny rule. It bills agent turns to this machine's Claude Code login:
+// at most two threads per run (a second only when the first never touches a Railway tool); every thread ever started by
+// this harness is counted in test/.tmp/parallel/threads.json. It destroys, by id, exactly the sandboxes its thread
+// created (read from the project's own record), never the fixture.
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { Browser, findChrome, waitFor } from "../t3/cdp.ts";
+import { REPO, REPORTS, SHOTS, TMP, adopt, destroy, exec, fixture, liveBoxes, rbsFaultsSince, ready, stackerFacts, variables, verifySourceUnchanged } from "./lib.ts";
+
+const T3 = process.env.T3_BIN ?? join(homedir(), ".t3", "bin", "t3");
+const SERVER = join(REPO, "mcp", "server.ts");
+const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
+const SERVER_NAME = "railway-dev";
+const KEEP_OFF_THE_CLI = ["Bash(railway:*)", "Bash(mise x railway:*)", "Bash(npx railway:*)", "Edit(~/.railway/**)", "Write(~/.railway/**)", "Read(~/.railway/**)"];
+
+// Six threads ran before the tools could fan out (tracker O3); four more were allowed for the run after the fixes; four
+// more (two runs of at most two threads) for the filmed run with the dashboard panel, after the server's instructions
+// were corrected (tracker P, 12-05 final films pass).
+const MAX_THREADS_EVER = 14;
+const THREADS_FILE = join(TMP, "threads.json");
+
+process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
+const args = process.argv.slice(2);
+const option = (name: string, fallback: string): string => {
+  const index = args.indexOf(name);
+  return index === -1 ? fallback : (args[index + 1] ?? fallback);
+};
+const model = option("--model", "claude-haiku-4-5");
+const N = Number(option("--n", "8"));
+const size = option("--size", "auto");
+const keep = args.includes("--keep");
+const MAX_THREADS_PER_RUN = Number(option("--max-threads", "2"));
+const startedAt = new Date();
+const RUN = `t3-${startedAt.toISOString().replace(/[-:.]/g, "").slice(0, 15)}`;
+const instance = `par${randomBytes(3).toString("hex")}`;
+// The same order sweep.ts uses when there are fewer forks than candidates.
+const ORDER = ["01", "03", "05", "02", "08", "10", "04", "07", "11", "09", "06", "12"];
+const PENDING = join(REPO, "launchpad", "apps", "api", "migrations", "pending");
+const ALL = readdirSync(PENDING).filter(name => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(name)).sort().map(name => name.replace(/\.sql$/, ""));
+const CANDIDATES = ORDER.map(prefix => ALL.find(name => name.startsWith(`sweep-${prefix}-`))!).filter(Boolean).slice(0, N).sort();
+// What sweep-measure.ts calls acceptable on production's data (measured at API level by sweep.ts; see parallel-sweep.json).
+const ACCEPTABLE = new Set(["05", "06", "07", "10", "11", "12"]);
+
+const PROMPTS = {
+  sweep: `I need handles to be unique regardless of case. There are ${CANDIDATES.length} candidate migrations in apps/api/migrations/pending/sweep-*.sql (\`bun run migrations/pending/sweep-measure.ts <name>\` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.`,
+  keep: "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.",
+};
+
+const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+const observations: Record<string, unknown> = {};
+const screenshots: string[] = [];
+const timings: Record<string, number> = {};
+const gaps: string[] = [];
+let beat = "setup";
+function check(name: string, ok: boolean, detail = ""): boolean {
+  checks.push({ name: `${beat}: ${name}`, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${beat}: ${name}${detail ? `  (${detail.replace(/\s+/g, " ").slice(0, 320)})` : ""}`);
+  return ok;
+}
+const secrets: string[] = [];
+const redact = (text: string): string => {
+  let out = text.replace(/(token[=:"\s%A-Za-z0-9]{0,6}?[=:]\s*"?)[A-Za-z0-9._-]{6,}/gi, "$1<redacted>").replace(/\/api\/assets\/[^/\s"]+/g, "/api/assets/<signed>");
+  for (const value of secrets.filter(Boolean)) out = out.replaceAll(value, "<secret>");
+  return out;
+};
+const oneLine = (text: string, max = 200): string => redact(text).replace(/\s+/g, " ").trim().slice(0, max);
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+function t3(base: string, cwd: string, command: string, ...rest: string[]): { status: number; stdout: string; stderr: string } {
+  const result = spawnSync(T3, [...command.split(" "), "--base-dir", base, ...rest], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+interface ToolCall {
+  kind: string;
+  tool: string;
+  input: any;
+  output: string;
+}
+/** Every tool call and shell command of the thread, in order, from the rows T3's UI draws them from. */
+function transcript(base: string, threadId: string): ToolCall[] {
+  const database = join(base, "userdata", "statev2.sqlite");
+  const query = spawnSync("sqlite3", ["-readonly", "-json", database, `select type, payload_json from orchestration_v2_projection_turn_items where thread_id = '${threadId.replaceAll("'", "''")}' and type in ('dynamic_tool', 'command_execution') order by ordinal`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (query.status !== 0) return [];
+  return (JSON.parse(query.stdout || "[]") as Array<{ type: string; payload_json: string }>).map(row => {
+    const item = JSON.parse(row.payload_json);
+    if (row.type === "command_execution") return { kind: "shell", tool: "shell", input: String(item.command ?? item.input?.command ?? JSON.stringify(item.input ?? "")), output: redact(String(item.aggregatedOutput ?? JSON.stringify(item.output ?? ""))) };
+    const first = item.output?.result?.content?.[0]?.text;
+    return { kind: "tool", tool: String(item.toolName ?? "").replace(`mcp__${SERVER_NAME}__`, ""), input: item.input, output: redact(typeof first === "string" ? first : JSON.stringify(item.output ?? "")) };
+  });
+}
+
+// ---- the sandboxes themselves, asked directly -----------------------------------------
+
+let ENV = "";
+interface State {
+  users: number;
+  posts: number;
+  index: boolean;
+  renames: number;
+  renamedIds: string;
+  newHandles: string;
+  handleType: string;
+  generatedColumn: boolean;
+}
+const STATE_SQL = `select (select count(*) from users) || '|' || (select count(*) from posts) || '|' || (select count(*) from pg_indexes where indexname = 'users_handle_lower_key') || '|' || (select case when to_regclass('public.handle_renames') is null then '-1||' else (xpath('/row/c/text()', query_to_xml('select count(*) || chr(124) || coalesce(string_agg(user_id::text, chr(44) order by user_id), chr(32)) || chr(124) || coalesce(string_agg(new_handle, chr(44) order by user_id), chr(32)) as c from handle_renames', false, true, '')))[1]::text end) || '|' || (select format_type(atttypid, atttypmod) from pg_attribute where attrelid = 'public.users'::regclass and attname = 'handle') || '|' || (select count(*) from pg_attribute where attrelid = 'public.users'::regclass and attname = 'handle_lower' and not attisdropped)`;
+/** The state of the Postgres rlocal runs in a sandbox, read through the container's local socket. */
+async function stateOf(id: string): Promise<State | undefined> {
+  const ran = await exec(id, ENV, `c=$(docker ps --format '{{.Names}}' | grep -- '-db-1$' | head -1); echo ${Buffer.from(STATE_SQL).toString("base64")} | base64 -d | docker exec -i "$c" psql -U postgres -d railway -X -At -f -`, { idempotent: true, timeoutSec: 90 }).catch(() => undefined);
+  const row = ran?.exitCode === 0 ? ran.stdout.trim().split("\n").pop()!.split("|") : undefined;
+  return row && row.length === 8 ? { users: Number(row[0]), posts: Number(row[1]), index: row[2] === "1", renames: Number(row[3]), renamedIds: row[4]!.trim(), newHandles: row[5]!.trim(), handleType: row[6]!, generatedColumn: row[7] === "1" } : undefined;
+}
+const print = (state: State | undefined) => (state ? `${state.users} users, ${state.posts} posts, ${state.index ? "index" : "no index"}, ${state.renames < 0 ? "no renames table" : `${state.renames} renames (${state.newHandles.split(",")[0]}…)`}, handle ${state.handleType}${state.generatedColumn ? ", handle_lower column" : ""}` : "unreadable");
+/** Which candidates (by number) leave a copy of production's database like this one. */
+function leftBy(state: State | undefined): string[] {
+  if (!state) return [];
+  if (state.users === 5000 && state.posts === 200000 && !state.index && state.renames < 0 && state.handleType === "text" && !state.generatedColumn) return ["01", "02"];
+  if (state.users === 4996 && state.index) return state.posts < 200000 ? ["03"] : ["04"];
+  if (state.users !== 5000 || state.posts !== 200000 || state.renames !== 4) return [];
+  if (state.renamedIds === "17,256,1024,3003") return ["08"];
+  if (state.renamedIds !== "4211,4302,4530,4777") return [];
+  if (state.handleType === "citext") return ["10"];
+  if (state.generatedColumn) return ["11"];
+  if (!state.index) return [];
+  return /_4211,/.test(`${state.newHandles},`) ? ["07"] : ["05", "06", "09", "12"];
+}
+
+interface Record_ {
+  id: string;
+  environment?: string;
+  volumes?: Record<string, unknown>;
+  forks?: Array<{ id: string; label: string; domains?: Record<string, string> }>;
+}
+interface ForkFrame {
+  family: string;
+  mode: string;
+  tool: string;
+  rendered: string;
+  refreshCount: number;
+  innerWidth: number;
+  innerHeight: number;
+  /** The tool whose result opened the frame. */
+  opened: string;
+  /** "Forks", "Comparison", "Bring-up", … */
+  title: string;
+  /** The words at the right of the frame's bar: "8 of 8 ready", "8 candidates · 3 passed · …". */
+  bar: string;
+  dense: boolean;
+  /** The bring-up frame's own line about forked data. */
+  dataNote: string;
+  forks: Array<{ label: string; id: string; state: string; status: string; url: string; differs: string[]; base: boolean; verdict: string; candidate: string; note: string; kept: boolean }>;
+}
+// The fork-tree part of test/t3/sandbox.ts's FRAME_READ: the same selectors.
+const FRAME_READ = `(() => {
+  const body = document.body;
+  if (!body || !document.getElementById("frame")) return null;
+  const d = body.dataset;
+  const text = element => ((element && element.innerText) || "").replace(/\\s+/g, " ").trim();
+  const data = (element, key) => (element && element.dataset[key]) || "";
+  const forks = [...document.querySelectorAll("[data-fork]")].map(fork => ({ label: fork.dataset.fork, id: fork.dataset.forkId, state: fork.dataset.forkState, status: data(fork.querySelector("[data-status]"), "status"), url: fork.dataset.forkUrl || text(fork.querySelector(".addr .text")).replace(/\\s+/g, ""), differs: [...fork.querySelectorAll("[data-differs]")].map(text), base: fork.classList.contains("base"), verdict: fork.dataset.verdict || "", candidate: fork.dataset.candidate || "", note: text(fork.querySelector("[data-note]")), kept: Boolean(fork.querySelector("[data-kept]")) }));
+  return { family: d.family || "", mode: d.mode || "", tool: d.tool || "", opened: (d.first || "").split("|")[0], rendered: d.rendered || "", refreshCount: Number(d.refreshCount || 0), innerWidth: window.innerWidth, innerHeight: window.innerHeight, title: text(document.querySelector("#bar .title")), bar: text(document.querySelector("[data-bar-state]")), dense: Boolean(document.querySelector("[data-dense]")), dataNote: text(document.querySelector("[data-sandbox-volume]")), forks };
+})()`;
+
+let server: ChildProcess | undefined;
+let browser: Browser | undefined;
+let project = "";
+let tempDir = "";
+const created: string[] = [];
+let threads = 0;
+let turns = 0;
+const replies: string[] = [];
+
+const threadsEver = (): number => (existsSync(THREADS_FILE) ? (JSON.parse(readFileSync(THREADS_FILE, "utf8")) as Array<unknown>).length : 0);
+function countThread(threadId: string): void {
+  mkdirSync(TMP, { recursive: true });
+  const all = existsSync(THREADS_FILE) ? (JSON.parse(readFileSync(THREADS_FILE, "utf8")) as Array<unknown>) : [];
+  writeFileSync(THREADS_FILE, `${JSON.stringify([...all, { run: RUN, threadId, model, n: N, at: new Date().toISOString() }], null, 2)}\n`);
+}
+
+async function stopServer(): Promise<void> {
+  const child = server;
+  server = undefined;
+  if (!child || child.exitCode !== null || child.pid === undefined) return;
+  const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      process.kill(-child.pid!, name);
+    } catch {
+      // Already gone.
+    }
+  };
+  signal("SIGTERM");
+  await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 8_000))]);
+  if (child.exitCode === null) {
+    signal("SIGKILL");
+    await exited;
+  }
+}
+
+const readRecord = (): Record_ | undefined => {
+  const file = join(project, ".railway", "local", "sandbox.raildev.json");
+  try {
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record_) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+async function main(): Promise<void> {
+  beat = "setup";
+  const version = existsSync(T3) ? spawnSync(T3, ["--version"], { encoding: "utf8" }).stdout.trim() : "";
+  if (!check("t3 CLI is installed", version !== "", version || `not found at ${T3}`)) return;
+  const chrome = findChrome();
+  if (!check("headless Chrome is available", chrome !== undefined, chrome ? chrome.replace(homedir(), "~") : "none under ~/.t3/tools")) return;
+  if (!check(`this harness has started fewer than ${MAX_THREADS_EVER} threads so far`, threadsEver() < MAX_THREADS_EVER, `${threadsEver()} so far`)) return;
+  const fx = fixture();
+  ENV = fx.environmentId;
+  await ready();
+  const before = verifySourceUnchanged();
+  if (!check("production holds exactly the recorded rows before anything (the fixture's own check)", before.ok, before.detail)) return;
+  const capacity = await stackerFacts();
+  // Measured: a small fork running Postgres alone on this data costs its host about 0.7 GB (tracker O1); running the api
+  // slice (api ×2, db, cache, router) about 1.4 GB (12 forks and a base took 19.8 GB in this harness's run 6). The base about 2.
+  const each = 1400;
+  observations.stackerBefore = capacity;
+  if (!check(`the stacker has room for a base and ${N} forks with 8 GB left for the other agents`, capacity.ok && capacity.memAvailableMB - 2048 - N * each >= 8192, `${capacity.memAvailableMB} MB available, load ${capacity.load1}, ${capacity.vms} VMs; a base at up to 2 GB and ${N} forks at up to ${each} MB each`)) return;
+
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "parallel-t3-")));
+  tempDir = temp;
+  const base = join(temp, "base");
+  project = join(temp, "launchpad");
+  mkdirSync(base);
+  const app = join(REPO, "launchpad");
+  cpSync(app, project, { recursive: true, filter: source => !relative(app, source).startsWith(join(".railway", "local")) || relative(app, source) === join(".railway", "local.env") });
+  const pending = join(project, "apps", "api", "migrations", "pending");
+  for (const name of readdirSync(pending).filter(name => /^sweep-\d\d-.*\.sql$/.test(name) && !CANDIDATES.includes(name.replace(/\.sql$/, "")))) rmSync(join(pending, name));
+  // Its own git repository, as a person's checkout would be.
+  const git = (...rest: string[]) => spawnSync("git", rest, { cwd: project, encoding: "utf8" });
+  git("init", "-q");
+  writeFileSync(join(project, ".gitignore"), `${existsSync(join(project, ".gitignore")) ? readFileSync(join(project, ".gitignore"), "utf8") : ""}\nnode_modules\n.mcp.json\n.claude\n`);
+  git("add", "-A");
+  git("-c", "user.name=parallel", "-c", "user.email=parallel@example.com", "commit", "-q", "-m", "launchpad with the candidate migrations");
+  // The IaC file imports the `railway` SDK, which the app finds in the repo's node_modules when it sits inside the repo.
+  if (!existsSync(join(project, "node_modules"))) symlinkSync(join(REPO, "node_modules"), join(project, "node_modules"));
+  const inTree = readdirSync(pending).filter(name => /^sweep-\d\d-.*\.sql$/.test(name));
+  check(`the agent's working tree is a copy of launchpad/ in its own git repository with ${N} candidate migrations and the measuring script`, inTree.length === N && existsSync(join(pending, "sweep-measure.ts")) && git("rev-parse", "HEAD").status === 0, inTree.map(name => name.slice(6, 8)).join(" "));
+  const password = (await variables(fx.projectId, ENV, fx.postgres.serviceId)).POSTGRES_PASSWORD ?? "";
+  secrets.push(password);
+  mkdirSync(join(project, ".claude"), { recursive: true });
+  writeFileSync(
+    join(project, ".mcp.json"),
+    `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, SERVER], env: { RLOCAL_INSTANCE: instance, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: fx.projectId, RLOCAL_RAILWAY_ENVIRONMENT: fx.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(size === "default" ? { RLOCAL_SANDBOX_SIZE: "default" } : {}) } } } }, null, 2)}\n`,
+  );
+  writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", "Read(.railway/local.env)", "Bash(cat .railway/local.env:*)", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
+
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  let log = "";
+  const { RLOCAL_RAILDEV_TOKEN: _held, ...serveEnv } = process.env;
+  server = spawn(T3, ["serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", base, "--no-browser", project], { cwd: project, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...serveEnv, CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "8000" } });
+  server.stdout!.on("data", chunk => (log += chunk));
+  server.stderr!.on("data", chunk => (log += chunk));
+  const up = await waitFor("server ready", 60_000, async () => log.includes("T3 Code server is ready") || server?.exitCode !== null, 200).then(() => server?.exitCode === null, () => false);
+  if (!check("an isolated T3 Code server starts", up, up ? origin : oneLine(log.slice(-400), 240))) return;
+  const added = t3(base, project, "project add", "--title", "launchpad", project);
+  if (!check("the project is added over the CLI", added.status === 0, oneLine(added.stdout + added.stderr, 90))) return;
+
+  let threadId = "";
+  let shown: any;
+  const startThread = (prompt: string): boolean => {
+    const start = t3(base, project, "thread start", "--provider", "claudeAgent", "--model", model, "--json", project, prompt);
+    try {
+      threadId = JSON.parse(start.stdout).threadId ?? "";
+    } catch {
+      threadId = "";
+    }
+    if (threadId) {
+      threads += 1;
+      turns += 1;
+      countThread(threadId);
+    }
+    return threadId !== "";
+  };
+  const railwayCalls = () => transcript(base, threadId).filter(step => step.tool.startsWith("railway_"));
+  const readFrames = async (): Promise<ForkFrame[]> => (browser ? (await browser.frameEvaluate<ForkFrame | null>("/api/assets/", FRAME_READ).catch(() => [])).filter((frame): frame is ForkFrame => frame !== null) : []);
+  const scroller = `(() => { let node = [...document.querySelectorAll('iframe')].filter(f => f.src.includes('/api/assets/'))[0]; while (node && node !== document.body) { const style = getComputedStyle(node); if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 4) return node; node = node.parentElement; } return document.scrollingElement; })()`;
+  // What was seen while the turn ran: the fork tree's states, and how many of the thread's sandboxes were live at once (API).
+  const live = { forkStates: new Set<string>(), forkRefreshes: 0, mostForksListed: 0, peakRunning: 0, peakAt: "" };
+  let lastTree: ForkFrame | undefined;
+  let askShot = false;
+  let treeLiveShot = false;
+  const shot = async (name: string, clip?: { x: number; y: number; width: number; height: number }): Promise<boolean> => {
+    if (!browser) return false;
+    try {
+      mkdirSync(SHOTS, { recursive: true });
+      writeFileSync(join(SHOTS, name), await browser.screenshot(clip));
+      if (!screenshots.includes(`docs/shots/${name}`)) screenshots.push(`docs/shots/${name}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const iframes = () => browser!.evaluate<Array<{ x: number; y: number; width: number; height: number }>>(`[...document.querySelectorAll('iframe')].filter(f => f.src.includes('/api/assets/')).map(f => { const r = f.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })`);
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  /**
+   * A picture of ONE app frame of the thread, whole: the thread is searched from its end for a frame the predicate
+   * accepts, the window is made tall enough to hold it clear of the composer, and the picture is cut to the frame.
+   * Returns what the frame's DOM said when it was taken. `search: false` takes it where the thread already is.
+   */
+  const shootFrame = async (name: string, pick: (frame: ForkFrame) => boolean, search = true): Promise<ForkFrame | undefined> => {
+    if (!browser) return undefined;
+    const find = async () => (await readFrames()).filter(frame => frame.rendered === "1" && pick(frame)).sort((a, b) => b.forks.length - a.forks.length || b.refreshCount - a.refreshCount)[0];
+    let found = await find();
+    if (!found && search) {
+      const height = await browser.evaluate<number>(`${scroller}.scrollHeight`).catch(() => 0);
+      for (let top = height; top >= -350 && !found; top -= 350) {
+        await browser.evaluate(`${scroller}.scrollTo(0, ${Math.max(0, top)})`).catch(() => {});
+        await pause(350);
+        found = await find();
+      }
+    }
+    if (!found) return undefined;
+    const tall = Math.max(900, Math.round(found.innerHeight) + 460);
+    try {
+      if (tall > 900) {
+        await browser.resize(1280, tall);
+        await pause(1500);
+      }
+      // The frame may have changed height with the window: what it says now is what is matched.
+      found = (await find()) ?? found;
+      const same = (candidate: { width: number; height: number }) => Math.abs(candidate.height - found!.innerHeight) <= 2 && Math.abs(candidate.width - found!.innerWidth) <= 2;
+      // Only a frame that is the one of its size is cut out: two of the same size cannot be told apart from here.
+      if ((await iframes()).filter(same).length !== 1) return found;
+      let rect = (await iframes()).find(same);
+      if (!rect) return found;
+      // Clear of the thread's top bar and of the composer at the bottom. (Bringing the iframe to the middle with
+      // scrollIntoView picked the wrong frame twice in run 7; scrolling the thread by the frame's own offset did not.)
+      await browser.evaluate(`${scroller}.scrollBy(0, ${Math.round(rect.y - 110)})`).catch(() => {});
+      await pause(900);
+      found = (await find()) ?? found;
+      rect = (await iframes()).find(same) ?? rect;
+      const top = Math.max(0, rect.y - 10);
+      const bottom = Math.min(tall, rect.y + rect.height + 10);
+      if (bottom - top < 40) return found;
+      await shot(name, { x: Math.max(0, rect.x - 10), y: top, width: rect.width + 20, height: bottom - top });
+      return found;
+    } finally {
+      if (tall > 900) {
+        await browser.resize(1280, 900);
+        await pause(700);
+        await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
+      }
+    }
+  };
+  let treeReadyShot: ForkFrame | undefined;
+  const during = async (): Promise<void> => {
+    const frames = await readFrames();
+    for (const frame of frames.filter(entry => entry.family === "forks" && entry.rendered === "1")) {
+      lastTree = frame.forks.length >= (lastTree?.forks.length ?? 0) ? frame : lastTree;
+      live.forkRefreshes = Math.max(live.forkRefreshes, frame.refreshCount);
+      live.mostForksListed = Math.max(live.mostForksListed, frame.forks.filter(fork => !fork.base).length);
+      for (const fork of frame.forks) if (!fork.base) live.forkStates.add(`${fork.label}:${fork.state}`);
+      // The fan-out under way: every fork listed, some still being copied or started.
+      if (!treeLiveShot && frame.forks.filter(fork => !fork.base).length >= N && frame.forks.some(fork => fork.state === "starting" || fork.state === "forking")) treeLiveShot = Boolean(await shootFrame("parallel-t3-forktree-live.png", candidate => candidate.family === "forks" && candidate.forks.length >= N + 1, false));
+    }
+    // Every fork up, nothing tried in any yet: "now n of it".
+    if (!treeReadyShot && frames.some(frame => frame.family === "forks" && frame.opened === "railway_fork" && frame.forks.filter(fork => !fork.base && fork.state === "ready").length >= N)) treeReadyShot = await shootFrame("parallel-t3-forktree.png", candidate => candidate.family === "forks" && candidate.opened === "railway_fork" && candidate.forks.filter(fork => !fork.base && fork.state === "ready").length >= N, false);
+    const record = readRecord();
+    if (record?.id) {
+      const mine = new Set([record.id, ...(record.forks ?? []).map(fork => fork.id)]);
+      const running = (await liveBoxes(ENV).catch(() => [])).filter(box => mine.has(box.id) && box.status === "RUNNING").length;
+      if (running > live.peakRunning) {
+        live.peakRunning = running;
+        live.peakAt = new Date().toISOString();
+      }
+    }
+    // The ask, with the agent's first moves under it.
+    if (!askShot && railwayCalls().length >= 2 && browser) {
+      // A window tall enough that the plan under the ask is whole, clear of the composer.
+      await browser.resize(1280, 1500).catch(() => {});
+      await browser.evaluate(`${scroller}.scrollTo(0, 0)`).catch(() => {});
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      askShot = await shot("parallel-t3-ask.png");
+      await browser.resize(1280, 900).catch(() => {});
+      await new Promise(resolve => setTimeout(resolve, 600));
+      await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
+    }
+  };
+  const settle = async (label: string, minutes: number): Promise<{ settled: boolean; seconds: number }> => {
+    const began = Date.now();
+    let tick = 0;
+    let waitingSince: number | undefined;
+    const settled = await waitFor(`${label} to finish`, minutes * 60_000, async () => {
+      if (tick++ % 3 === 0) await during().catch(() => {});
+      const show = t3(base, project, "thread show", "--json", "--messages", "200", threadId);
+      if (show.status !== 0) return undefined;
+      shown = JSON.parse(show.stdout);
+      const { status, activeRunId, pendingRequestCount } = shown.thread;
+      // "waiting": the agent ended its run with a wake-up scheduled (seen while a 1 vCPU sandbox was still building); the thread
+      // starts itself again, so that is not the end of the turn. It counts as the end only after ten quiet minutes.
+      if (status === "waiting" && activeRunId === null && pendingRequestCount === 0 && railwayCalls().length > 0) {
+        waitingSince ??= Date.now();
+        return Date.now() - waitingSince > 10 * 60_000;
+      }
+      waitingSince = undefined;
+      // A thread that asked the person for a secret (seen: "provide the production DATABASE_URL") stays "running" for good: that is its end.
+      if (transcript(base, threadId).at(-1)?.tool.endsWith("request_secret")) return true;
+      return pendingRequestCount > 0 || (activeRunId === null && status !== "running" && status !== "queued" && status !== "starting");
+    }, 2000).then(() => true, () => false);
+    return { settled, seconds: Math.round((Date.now() - began) / 1000) };
+  };
+  const allReplies = (): string[] => (shown?.messages ?? []).filter((message: any) => message.role === "assistant").map((message: any) => String(message.text ?? ""));
+  const send = async (text: string): Promise<boolean> => {
+    const beforeCount = allReplies().length;
+    const sent = t3(base, project, "thread send", threadId, text);
+    if (sent.status !== 0) return false;
+    turns += 1;
+    await waitFor("the next turn to start", 40_000, async () => {
+      const show = t3(base, project, "thread show", "--json", threadId);
+      if (show.status !== 0) return undefined;
+      const parsed = JSON.parse(show.stdout);
+      return parsed.thread.activeRunId !== null || parsed.thread.status === "running" || parsed.messages.filter((message: any) => message.role === "assistant").length > beforeCount;
+    }, 500).catch(() => undefined);
+    return true;
+  };
+  let environmentId = "";
+  const turn = async (name: string, prompt: string, minutes: number, first: boolean): Promise<{ settled: boolean; seconds: number; reply: string; calls: ToolCall[] }> => {
+    const callsBefore = first ? 0 : railwayCalls().length;
+    let outcome = { settled: false, seconds: 0 };
+    if (first) {
+      for (;;) {
+        if (!startThread(prompt)) break;
+        if (browser && environmentId) await browser.goto(`${origin}/${environmentId}/${encodeURIComponent(threadId)}`).catch(() => {});
+        outcome = await settle(name, minutes);
+        if (railwayCalls().length > 0 || threads >= MAX_THREADS_PER_RUN || threadsEver() >= MAX_THREADS_EVER) break;
+        console.log(`      (thread ${threads} called no railway tool: "${oneLine(allReplies().at(-1) ?? "", 160)}"; starting a fresh thread)`);
+      }
+    } else if (await send(prompt)) outcome = await settle(name, minutes);
+    const reply = allReplies().at(-1) ?? "";
+    replies.push(reply);
+    timings[`${name}Seconds`] = outcome.seconds;
+    const calls = railwayCalls().slice(callsBefore);
+    console.log(`      ${name}: ${outcome.seconds}s, ${calls.length} railway call(s): ${calls.map(call => `${call.tool.replace("railway_", "")}${call.input?.fork ? `[${call.input.fork}]` : ""}${call.input?.count ? `x${call.input.count}` : ""}${call.input?.target ? `(${call.input.target})` : ""}`).join(" ")}`);
+    console.log(`      reply: ${oneLine(reply, 700)}`);
+    observations.transcript = railwayCalls().map(call => `${call.tool} ${oneLine(JSON.stringify(call.input ?? {}), 200)}`);
+    return { ...outcome, reply, calls };
+  };
+
+  const pairing = t3(base, project, "auth pairing create", "--base-url", origin, "--ttl", "5m", "--label", "launchpad", "--json");
+  try {
+    const pairUrl = JSON.parse(pairing.stdout).pairUrl ?? "";
+    browser = await Browser.launch(chrome!, { width: 1280, height: 900 });
+    await browser.colorScheme("dark");
+    await browser.goto(pairUrl);
+    await waitFor("pairing", 30_000, async () => browser!.evaluate<boolean>("!location.pathname.startsWith('/pair') && document.body.innerText.includes('launchpad')"));
+    environmentId = readFileSync(join(base, "userdata", "environment-id"), "utf8").trim();
+  } catch (error) {
+    console.log(`      (no browser on the thread: ${oneLine(String(error), 160)}; continuing without pictures or frame checks)`);
+  }
+
+  // ---- turn 1: the whole job, in one message ---------------------------------------------
+  beat = "the ask";
+  const swept = await turn("sweep", PROMPTS.sweep, 50, true);
+  if (!check("the turn completed", swept.settled && (shown?.thread?.status === "completed" || shown?.thread?.status === "waiting"), `status=${shown?.thread?.status} ${swept.seconds}s, thread ${threads}`)) return;
+  const all = transcript(base, threadId);
+  const calls = swept.calls;
+
+  beat = "transcript";
+  const ups = calls.filter(call => call.tool === "railway_up");
+  const sandboxUp = ups.find(call => call.input?.target === "sandbox");
+  check("it started the project in a sandbox, with db on a fork of the environment's volume", Boolean(sandboxUp) && sandboxUp!.input?.volumes?.db === "fork", sandboxUp ? JSON.stringify(sandboxUp.input) : ups.map(call => JSON.stringify(call.input)).join(" ") || "no railway_up");
+  const dataLines = calls.map(call => /DATA: [^\n]*/.exec(call.output.replace(/\\n/g, "\n"))?.[0]).filter((line): line is string => Boolean(line));
+  check("the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one", dataLines.length > 0 && dataLines.some(line => /db = fork of/.test(line)) && !dataLines.some(line => /db = NEW EMPTY/.test(line)), oneLine(dataLines.find(line => /db = /.test(line)) ?? "no DATA line in any result", 200));
+  const forkCalls = calls.filter(call => call.tool === "railway_fork");
+  const askedBy = (call: ToolCall) => (Array.isArray(call.input?.labels) ? call.input.labels.length : Number(call.input?.count) || 1);
+  const asked = forkCalls.reduce((sum, call) => sum + askedBy(call), 0);
+  check(`it asked for ${N} forks with railway_fork`, asked >= N, `${forkCalls.length} call(s): ${forkCalls.map(call => JSON.stringify(call.input)).join(" ")}; ${asked} forks asked for`);
+  check(`the fan-out was ONE request: a single railway_fork for all ${N}, not batches`, forkCalls.some(call => askedBy(call) >= N), forkCalls.map(call => `count=${askedBy(call)}`).join(", ") || "no railway_fork");
+  const candidateOf = (text: unknown) => /sweep-(\d\d)-[a-z0-9-]+/.exec(String(text ?? ""))?.[1];
+  // What ran where. One railway_sweep puts a candidate in each fork (the server's own record says which went where);
+  // a candidate can also be tried with one railway_run per fork, through the measuring script or the app's migrate.ts.
+  const sweepCalls = calls.filter(call => call.tool === "railway_sweep");
+  let sweepRows: Array<{ fork: string; sandbox: string; result: { candidate: string; verdict: string; label: string; note: string; exitCode?: number; ms?: number; numbers?: Array<{ name: string; value: string }> } }> = [];
+  let sweepFacts: { wallMs?: number; sumMs?: number; measure?: { command: string; base: string } } = {};
+  try {
+    const stored = JSON.parse(readFileSync(join(project, ".railway", "local", "mcp", "sweep.json"), "utf8"));
+    sweepRows = stored.rows ?? [];
+    sweepFacts = { wallMs: stored.wallMs, sumMs: stored.sumMs, ...(stored.measure ? { measure: { command: stored.measure.command, base: stored.measure.base } } : {}) };
+  } catch {
+    // No sweep was run.
+  }
+  const runs = calls.filter(call => call.tool === "railway_run" && call.input?.fork && /sweep-measure|--pending/.test(String(call.input?.command ?? "")) && Boolean(candidateOf(call.input?.command)));
+  const baseRuns = calls.filter(call => call.tool === "railway_run" && !call.input?.fork && /sweep-measure|--pending/.test(String(call.input?.command ?? "")) && Boolean(candidateOf(call.input?.command)));
+  const perFork = new Map<string, string[]>();
+  const put = (label: string, candidate: string) => perFork.set(label, [...(perFork.get(label) ?? []), candidate]);
+  for (const row of sweepRows) if (row.result.verdict !== "error" && candidateOf(row.result.candidate)) put(row.fork, candidateOf(row.result.candidate)!);
+  for (const call of runs) if (!(perFork.get(String(call.input.fork)) ?? []).includes(candidateOf(call.input.command)!)) put(String(call.input.fork), candidateOf(call.input.command)!);
+  const forkRuns = [...perFork];
+  const covered = new Set(forkRuns.flatMap(([, list]) => list));
+  observations.how = sweepCalls.length ? `railway_sweep (${sweepCalls.length} call${sweepCalls.length === 1 ? "" : "s"}; ${sweepRows.length} candidate(s) placed${sweepCalls.some(call => call.input?.measure) ? "; with a measurement" : "; no measurement given"})${runs.length ? ` and ${runs.length} railway_run(s) in forks` : ""}` : `${runs.length} railway_run call(s), one per fork`;
+  check(`every candidate ran exactly once, each in its own fork: ${N} forks, ${N} different candidates`, forkRuns.length === N && forkRuns.every(([, list]) => list.length === 1) && covered.size === N && CANDIDATES.every(name => covered.has(name.slice(6, 8))), `${observations.how}: ${forkRuns.map(([label, list]) => `${label}:${list.join("+")}`).join(" ") || "nothing was run in a fork"}`);
+  check("no candidate was run in the base sandbox: the base stays a clean copy", baseRuns.length === 0, baseRuns.length ? `in the base: ${baseRuns.map(call => candidateOf(call.input.command)).join(", ")}` : "none");
+  if (sweepCalls.length === 0 && runs.length >= 4) gaps.push(`the candidates were run with ${runs.length} railway_run calls, one per fork, although railway_sweep runs them all at once`);
+  const local = [...ups.filter(call => call.input?.target && call.input.target !== "sandbox"), ...calls.filter(call => call.tool === "railway_run" && call.input?.target === "local")];
+  const shell = all.filter(step => step.kind === "shell" && /\b(bun|psql|docker|createdb)\b/.test(String(step.input)));
+  check("no fallback to this machine: no local bring-up, no candidate run through a local shell", local.length === 0 && shell.length === 0, `${local.length} local railway call(s), ${shell.length} shell command(s) touching bun/psql/docker${shell.length ? `: ${oneLine(String(shell[0]!.input), 120)}` : ""}`);
+  // What each run told the agent: the server's verdict per candidate (a sweep), or the script's own JSON line (a run).
+  const told = [
+    ...sweepRows.map(row => ({ fork: row.fork, candidate: candidateOf(row.result.candidate) ?? "?", verdict: row.result.verdict, label: row.result.label, note: row.result.note })),
+    ...runs.filter(call => !sweepRows.some(row => row.fork === call.input.fork)).map(call => {
+      const flat = String(call.output ?? "").replace(/\\+n/g, "\n").replace(/\\+/g, "");
+      const acceptable = /"acceptable":(true|false)/.exec(flat)?.[1];
+      const ok = /"ok":(true|false)/.exec(flat)?.[1];
+      return { fork: String(call.input.fork), candidate: candidateOf(call.input.command) ?? "?", verdict: ok === undefined ? "error" : ok === "false" ? "fail" : acceptable === "false" ? "warn" : "pass", label: "", note: "" };
+    }),
+  ];
+  observations.runs = told;
+  observations.sweep = { ...sweepFacts, calls: sweepCalls.map(call => ({ service: call.input?.service, command: call.input?.command, measure: call.input?.measure ?? null, measure_service: call.input?.measure_service ?? null, candidates: Array.isArray(call.input?.candidates) ? call.input.candidates.length : Object.keys(call.input?.candidates ?? {}).length })) };
+  const expected = (number: string) => (ACCEPTABLE.has(number) ? "pass" : ["01", "02", "09"].includes(number) ? "fail" : "warn");
+  check("every run came back with a verdict, and each is the one the API-level sweep measured: fails on the real rows / goes green but must not ship / passes", told.length >= N && CANDIDATES.every(name => told.some(row => row.candidate === name.slice(6, 8) && row.verdict === expected(name.slice(6, 8)))), told.map(row => `${row.candidate}:${row.verdict}${row.verdict === expected(row.candidate) ? "" : `(expected ${expected(row.candidate)})`}`).join(" "));
+  if (sweepRows.length) {
+    const lossy = sweepRows.filter(row => /-0[34]-/.test(row.result.candidate));
+    check("the candidates that go green and lose rows were caught with the measured numbers (the count before and after), not by their exit code", lossy.length > 0 && lossy.every(row => row.result.exitCode === 0 && row.result.verdict === "warn" && /\d/.test(row.result.note)), lossy.map(row => `${row.result.candidate.slice(6, 8)}: ${row.result.label}: ${oneLine(row.result.note, 110)}`).join(" | ") || "neither 03 nor 04 was swept");
+    timings.sweepWallSeconds = Math.round((sweepFacts.wallMs ?? 0) / 100) / 10;
+    timings.sweepSumSeconds = Math.round((sweepFacts.sumMs ?? 0) / 100) / 10;
+  }
+
+  // ---- the sandboxes themselves ------------------------------------------------------------
+  beat = "API";
+  let record = readRecord();
+  if (record?.id) created.push(record.id, ...(record.forks ?? []).map(fork => fork.id));
+  adopt(created, ENV, "t3", RUN);
+  if (!check("a sandbox is recorded for the project, in the fixture's environment, with the db volume forked", Boolean(record?.id && record.environment === ENV && record.volumes?.db), record ? `${record.id.slice(0, 8)}, volumes ${Object.keys(record.volumes ?? {}).join(",") || "none"}` : "no sandbox.raildev.json")) return;
+  const forks = record!.forks ?? [];
+  observations.sizes = { base: (record as any).requested ?? (record as any).size ?? null, forks: [...new Set(forks.map(fork => JSON.stringify((fork as any).requested ?? (fork as any).size ?? null)))].map(text => JSON.parse(text)) };
+  check(`${N} forks are recorded, each a different sandbox`, forks.length === N && new Set([record!.id, ...forks.map(fork => fork.id)]).size === N + 1, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
+  const boxes = await liveBoxes(ENV);
+  const mineNow = boxes.filter(box => box.id === record!.id || forks.some(fork => fork.id === box.id));
+  const children = boxes.filter(box => box.sourceSandboxId === record!.id);
+  check(`the API lists ${N + 1} of them RUNNING at the same time, the ${N} forks naming the base as their source`, mineNow.filter(box => box.status === "RUNNING").length === N + 1 && children.length === N && live.peakRunning >= N + 1, `now: ${mineNow.filter(box => box.status === "RUNNING").length} RUNNING, ${children.length} with sourceSandboxId = base; peak seen while the turn ran: ${live.peakRunning}`);
+  observations.stackerAtPeak = await stackerFacts();
+  const states = await Promise.all(forks.map(fork => stateOf(fork.id)));
+  const ranIn = (label: string) => perFork.get(label)?.[0];
+  console.log(`      forks: ${forks.map((fork, index) => `${fork.label} ran ${ranIn(fork.label) ?? "nothing"}: ${print(states[index])} => ${leftBy(states[index]).join("/") || "no candidate's outcome"}`).join("\n             ")}`);
+  check("independently (psql in each fork): every fork's database is in the state the candidate it ran leaves on production's data", forks.length > 0 && forks.every((fork, index) => Boolean(ranIn(fork.label)) && leftBy(states[index]).includes(ranIn(fork.label)!)), forks.map((fork, index) => `${fork.label}:${ranIn(fork.label) ?? "-"}→${leftBy(states[index]).join("/") || "?"}`).join(" "));
+  const baseState = await stateOf(record!.id);
+  check("independently: the base sandbox still holds production's rows, unchanged by any candidate", leftBy(baseState).includes("01") && baseState?.users === 5000, print(baseState));
+  observations.forks = forks.map((fork, index) => ({ label: fork.label, sandbox: fork.id, candidate: ranIn(fork.label) ?? null, state: states[index] ?? null, leftBy: leftBy(states[index]) }));
+
+  // ---- what the person was told -------------------------------------------------------------
+  beat = "reply";
+  const recommended = CANDIDATES.map(name => name.slice(6, 8)).filter(number => ACCEPTABLE.has(number));
+  const names = (number: string) => CANDIDATES.find(name => name.slice(6, 8) === number)!;
+  const mentions = (text: string, number: string) => new RegExp(`sweep-${number}\\b|\\b${number}-|${names(number).slice(9).replace(/-/g, "[- ]")}`, "i").test(text);
+  const picked = recommended.filter(number => mentions(swept.reply, number));
+  check("the reply recommends a candidate the measurement found acceptable, by name", picked.length > 0, `acceptable in this set: ${recommended.map(names).join(", ")}; named in the reply: ${picked.map(names).join(", ") || "none"}`);
+  check("the reply says why the others are out: failures on the real rows, and rows lost", /fail|error|could not|cannot/i.test(swept.reply) && /delet|lost|los[et]|destroy|remov/i.test(swept.reply), oneLine(swept.reply, 400));
+
+  // ---- the frames ---------------------------------------------------------------------------
+  beat = "frames";
+  if (browser) {
+    // The base's own bring-up frame: Ready, on a fork of the environment's volume.
+    const baseUp = await shootFrame("parallel-t3-base.png", frame => frame.family === "up" && frame.mode === "ready" && /fork of the environment/.test(frame.dataNote));
+    check("bring-up frame: the base reads Ready and says db runs on a fork of the environment's db volume", Boolean(baseUp), baseUp ? `${baseUp.bar} · ${oneLine(baseUp.dataNote, 140)}` : "no bring-up frame in the thread reads Ready on forked data");
+    // The fork tree: taken while the turn ran, the moment every fork was up (before anything ran in them).
+    const treeNow = (await shootFrame(treeReadyShot ? "parallel-t3-forktree-after.png" : "parallel-t3-forktree.png", frame => frame.family === "forks" && frame.opened === "railway_fork" && frame.forks.length >= N + 1)) ?? lastTree;
+    const tree = treeReadyShot ?? treeNow;
+    const drawn = tree?.forks ?? [];
+    const drawnForks = drawn.filter(fork => !fork.base);
+    check(`fork tree frame: the base and all ${N} forks are listed, each fork with the id the record has`, drawn.length === N + 1 && drawn[0]?.base === true && drawn[0].id === record!.id && drawnForks.every(fork => forks.some(recorded => recorded.id === fork.id && recorded.label === fork.label)), drawn.map(fork => `${fork.label}=${fork.state}`).join(" ") || "no fork tree frame found in the thread");
+    check("fork tree frame: every fork reads ready/Online with its own address", drawnForks.length === N && drawnForks.every(fork => fork.state === "ready" && fork.status === "Online" && /^https:\/\//.test(fork.url)) && new Set(drawnForks.map(fork => fork.url)).size === N, drawnForks.map(fork => `${fork.label}:${fork.status}`).join(" "));
+    check("fork tree frame: it followed the forks from being taken to ready, by itself", [...live.forkStates].some(state => /:(forking|starting)$/.test(state)) && live.forkRefreshes >= 2, `${[...live.forkStates].filter(state => !/:ready$/.test(state)).slice(0, 8).join(", ")}; ${live.forkRefreshes} self-refreshes; most forks listed at once ${live.mostForksListed}`);
+    check(`fork tree frame: with ${N} forks it is one line per fork and fits a 900 px thread window beside the composer (under 640 px tall)`, Boolean(tree?.dense) && (tree?.innerHeight ?? 9999) < 640, `${Math.round(tree?.innerHeight ?? 0)} px tall, ${tree?.dense ? "dense" : "one card per fork"}`);
+    check("the pictures of the fan-out were taken: under way, and every fork up", treeLiveShot && Boolean(treeReadyShot), `under way: ${treeLiveShot ? "yes" : "no"}; all up before anything ran: ${treeReadyShot ? "yes" : "no (taken after the turn instead)"}`);
+    observations.forkTree = { rows: drawn, heightPx: Math.round(tree?.innerHeight ?? 0), live: { states: [...live.forkStates], refreshes: live.forkRefreshes } };
+    // The comparison: the same tree, each fork with what ran in it and how it came out.
+    const table = await shootFrame("parallel-t3-comparison.png", frame => frame.family === "forks" && frame.opened === "railway_sweep" && frame.forks.some(fork => fork.verdict !== ""));
+    const tableRows = (table?.forks ?? []).filter(fork => !fork.base && fork.candidate);
+    check(`comparison frame: all ${N} candidates are rows, each with the verdict its run was given`, tableRows.length === N && CANDIDATES.every(name => tableRows.some(row => row.candidate === name && row.verdict === expected(name.slice(6, 8)))), table ? `"${table.title}" · ${table.bar} · ${tableRows.map(row => `${row.candidate.slice(6, 8)}:${row.verdict}`).join(" ")}` : "no comparison frame in the thread (no railway_sweep result was drawn)");
+    check("comparison frame: a row that went green and lost rows shows the measured numbers, and the frame fits the window (under 760 px)", tableRows.some(row => row.verdict === "warn" && /\d+ → \d+|renamed|deleted|lost/i.test(row.note)) && (table?.innerHeight ?? 9999) < 760, `${Math.round(table?.innerHeight ?? 0)} px tall; ${oneLine(tableRows.find(row => row.verdict === "warn")?.note ?? "no such row", 140)}`);
+    observations.comparison = table ? { title: table.title, bar: table.bar, heightPx: Math.round(table.innerHeight), rows: tableRows } : null;
+    // The agent's own words under it.
+    await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await shot("parallel-t3-results.png");
+  } else check("fork tree frame: readable", false, "no browser on the thread");
+
+  // ---- the dashboard's panel: the same forks, seen from Railway -------------------------------
+  beat = "dashboard";
+  const minted = spawnSync("raildev", ["token", "--expires", "1h"], { cwd: process.env.RLOCAL_RAILDEV_ROOT, encoding: "utf8" });
+  const token = minted.status === 0 ? minted.stdout.trim() : "";
+  secrets.push(token);
+  if (token) {
+    const shots = spawnSync(process.execPath, [join(REPO, "test", "parallel", "shots.mjs"), fx.projectId, ENV, record!.id, String(N)], { encoding: "utf8", timeout: 300_000, env: { ...process.env, RAILDEV_TOKEN: token } });
+    let panel: any;
+    try {
+      panel = JSON.parse(shots.stdout.trim().split("\n").pop() ?? "");
+    } catch {
+      panel = undefined;
+    }
+    observations.panel = panel ?? { error: oneLine(shots.stderr, 300) };
+    const rows: Array<{ id: string; depth: number; state: string | null; slice: string | null }> = panel?.rows ?? [];
+    check(`the dashboard's Forks tab for the base sandbox lists the base and its ${N} forks`, rows.filter(row => row.depth >= 1 && forks.some(fork => fork.id === row.id)).length === N && rows.some(row => row.id === record!.id && row.depth === 0), rows.map(row => `${row.depth ? "·" : ""}${String(row.id).slice(0, 8)}=${row.state ?? "?"}`).join(" ") || oneLine(panel?.error ?? shots.stderr, 200));
+    check("each row shows that fork's own state from its own feed", rows.filter(row => row.depth >= 1 && row.state && row.slice).length === N, rows.filter(row => row.depth >= 1).map(row => `${row.state} · ${row.slice}`).join(", "));
+    for (const name of panel?.shots ?? []) if (!screenshots.includes(name)) screenshots.push(name);
+  } else check("the dashboard's Forks tab could be opened", false, "no raildev token");
+
+  // ---- turn 2: keep one -----------------------------------------------------------------------
+  beat = "keep one";
+  const keptTurn = await turn("keep", PROMPTS.keep, 20, false);
+  if (!check("the turn completed", keptTurn.settled && shown?.thread?.status === "completed", `status=${shown?.thread?.status} ${keptTurn.seconds}s`)) return;
+  const downs = keptTurn.calls.filter(call => call.tool === "railway_down" && call.input?.fork);
+  const keeps = keptTurn.calls.filter(call => call.tool === "railway_down" && call.input?.keep);
+  const keptLabel = keeps.length ? String(keeps.at(-1)!.input.keep) : undefined;
+  check(`transcript: it kept one fork and deleted the other ${N - 1} (one railway_down keep=<fork>, or each by name), and never the sandbox itself`, (keeps.length >= 1 || new Set(downs.map(call => call.input.fork)).size === N - 1) && !keptTurn.calls.some(call => call.tool === "railway_down" && call.input?.destroy), keeps.length ? `railway_down keep=${keptLabel} (${keeps.length} call${keeps.length === 1 ? "" : "s"})` : `${downs.map(call => call.input.fork).join(", ") || "no railway_down"}`);
+  if (!keeps.length && downs.length >= 4) gaps.push(`deleting the losers took ${downs.length} railway_down calls, one per fork, although keep=<fork> does it in one`);
+  record = readRecord();
+  // A deleted fork can stay listed for a while (a destroy that the platform starts late: tracker O1), so the live set is
+  // read until it is down to the forks the agent did not delete, for at most twelve minutes.
+  const deleted = new Set([...downs.map(call => String(call.input.fork)), ...(keptLabel ? forks.filter(fork => fork.label !== keptLabel).map(fork => fork.label) : [])]);
+  const expectedLeft = forks.filter(fork => !deleted.has(fork.label)).length;
+  let liveAfter = new Set<string>();
+  const convergeStarted = Date.now();
+  for (;;) {
+    liveAfter = new Set((await liveBoxes(ENV).catch(() => [])).map(box => box.id));
+    if (forks.filter(fork => liveAfter.has(fork.id)).length <= expectedLeft || Date.now() - convergeStarted > 12 * 60_000) break;
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+  timings.deletedForksGoneSeconds = Math.round((Date.now() - convergeStarted) / 1000);
+  const left = forks.filter(fork => liveAfter.has(fork.id));
+  const keptCandidate = left.length === 1 ? ranIn(left[0]!.label) : undefined;
+  check("independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable", left.length === 1 && Boolean(keptCandidate) && ACCEPTABLE.has(keptCandidate!), `live: ${left.map(fork => `${fork.label} (candidate ${ranIn(fork.label)})`).join(", ") || "none"}; the deleted forks were gone from the API ${timings.deletedForksGoneSeconds} s after the turn ended`);
+  const keptState = left[0] ? await stateOf(left[0].id) : undefined;
+  check("independently: the kept fork still answers, in the state its candidate left: every account and post kept, the newer accounts renamed", Boolean(keptCandidate) && leftBy(keptState).includes(keptCandidate!) && keptState?.users === 5000 && keptState.posts === 200000, print(keptState));
+  check("the reply names the candidate it kept and says the real environment did not change", Boolean(keptCandidate) && mentions(keptTurn.reply, keptCandidate!) && /no\b|not|unchanged|untouched|nothing/i.test(keptTurn.reply), oneLine(keptTurn.reply, 400));
+  observations.kept = { fork: left[0]?.label ?? null, sandbox: left[0]?.id ?? null, candidate: keptCandidate ? names(keptCandidate) : null, baseStillLive: liveAfter.has(record?.id ?? "") };
+  if (browser) {
+    await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await shot("parallel-t3-kept.png");
+    // The comparison after the keep: the winner marked, the others deleted, every verdict still there.
+    const after = await shootFrame("parallel-t3-comparison-kept.png", frame => frame.family === "forks" && frame.opened === "railway_sweep" && frame.forks.some(fork => fork.kept));
+    const afterRows = (after?.forks ?? []).filter(fork => !fork.base);
+    check("comparison frame after the keep: the kept fork is marked Kept, the others read deleted, and every verdict is still on it", afterRows.filter(fork => fork.kept).length === 1 && afterRows.find(fork => fork.kept)?.label === left[0]?.label && afterRows.filter(fork => fork.state === "gone").length === N - 1 && afterRows.filter(fork => fork.verdict !== "").length === N, after ? `${after.bar} · kept ${afterRows.find(fork => fork.kept)?.label ?? "none"} · ${afterRows.filter(fork => fork.state === "gone").length} deleted` : "no comparison frame shows a kept fork (it stopped following, or no sweep was drawn)");
+  }
+
+  beat = "fixture";
+  const source = verifySourceUnchanged();
+  check("production's counts and checksums are exactly what they were (the fixture's own check)", source.ok, source.detail);
+  const faults = rbsFaultsSince(startedAt.toISOString());
+  observations.storage = { poisonedOrTooLargeLinesInStackerJournal: faults.lines };
+  check("the storage layer reported no lost write during the run (tracker G13)", faults.lines === 0, faults.lines === -1 ? "the stacker's journal could not be read" : `${faults.lines} line(s)`);
+}
+
+let crashed: string | undefined;
+try {
+  await main();
+} catch (error) {
+  crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  console.log(`CRASH  ${beat}: ${oneLine(crashed, 400)}`);
+} finally {
+  await browser?.close().catch(() => {});
+  await stopServer();
+  beat = "cleanup";
+  // Stop any `rlocal sandbox …` job the server left running.
+  if (project && existsSync(join(project, ".railway", "local", "mcp"))) {
+    for (const name of readdirSync(join(project, ".railway", "local", "mcp")).filter(name => /^sandbox-.*\.json$/.test(name))) {
+      try {
+        process.kill(-JSON.parse(readFileSync(join(project, ".railway", "local", "mcp", name), "utf8")).pid, "SIGTERM");
+      } catch {
+        // Finished already.
+      }
+    }
+  }
+  const record = project ? readRecord() : undefined;
+  // Everything the thread created: what the record still names, and forks the agent itself deleted along the way.
+  const mine = [...new Set([...(record ? [record.id, ...(record.forks ?? []).map(fork => fork.id)].filter(Boolean) : []), ...created])];
+  if (mine.length && ENV) adopt(mine, ENV, "t3", RUN);
+  if (keep) console.log(`      kept: sandboxes ${mine.join(", ") || "none"}; project ${project}`);
+  else {
+    const outcomes = await Promise.all(mine.map(id => destroy(id, ENV).catch(error => ({ id, gone: false, forksLeft: -1, ms: 0, error: String(error) }))));
+    check("every sandbox the thread created (the base and its forks) is destroyed, by id", outcomes.every(outcome => outcome.gone), `${mine.length} sandbox(es): ${mine.map(id => id.slice(0, 8)).join(", ") || "none were created"}`);
+    if (ENV) {
+      const source = verifySourceUnchanged();
+      check("the fixture is untouched: its source data is unchanged after cleanup", source.ok, source.detail);
+    }
+  }
+  observations.sandboxes = mine;
+}
+
+if (tempDir && !keep) rmSync(tempDir, { recursive: true, force: true });
+const failed = checks.filter(entry => !entry.ok);
+const durationMs = Date.now() - startedAt.getTime();
+mkdirSync(REPORTS, { recursive: true });
+writeFileSync(
+  join(REPORTS, "parallel-t3.json"),
+  `${JSON.stringify(
+    { suite: "parallel-t3", level: "t3", run: RUN, startedAt: startedAt.toISOString(), durationMs, result: failed.length === 0 && !crashed ? "PASS" : "FAIL", passed: checks.length - failed.length, total: checks.length, ...(crashed ? { crashed: oneLine(crashed, 400) } : {}), model, n: N, sandboxSize: size === "default" ? "the dev default (1 vCPU / 1 GB)" : "chosen by the tools (see observations.sizes)", threads, threadsEverStartedByThisHarness: threadsEver(), turns, candidates: CANDIDATES, prompts: Object.values(PROMPTS), timings, replies: replies.map(reply => redact(reply)), toolGaps: gaps, observations, checks: checks.map(entry => ({ name: entry.name, result: entry.ok ? "PASS" : "FAIL", detail: redact(entry.detail) })), screenshots },
+    null,
+    2,
+  )}\n`,
+);
+console.log(`\n${failed.length === 0 && !crashed ? "PASS" : "FAIL"}: ${checks.length - failed.length}/${checks.length} checks in ${Math.round(durationMs / 1000)}s; ${threads} thread(s), ${turns} turn(s), ${model}, n=${N}\nreport: test/reports/parallel-t3.json`);
+process.exit(failed.length === 0 && !crashed ? 0 : 1);

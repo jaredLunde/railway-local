@@ -1,0 +1,274 @@
+{
+  "target": "mutation",
+  "startedAt": "2026-12-01T23:30:46.416Z",
+  "finishedAt": "2026-12-01T23:32:04.345Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.4.0",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.1.2"
+  },
+  "passed": 42,
+  "failed": 1,
+  "checks": [
+    {
+      "suite": "demo: from nothing",
+      "name": "no containers or volumes before the run",
+      "ok": true,
+      "detail": "clean"
+    },
+    {
+      "suite": "demo: from nothing",
+      "name": "rlocal up exits 0",
+      "ok": true,
+      "detail": "10.6s"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "web serves the page and got API_URL from the file",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api: Railway-provided variables are set",
+      "ok": true,
+      "detail": "api.railway.internal, env local"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api: generated secret and preserve() value are present",
+      "ok": true,
+      "detail": "SESSION_SECRET, PAYMENTS_API_KEY"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "postgres: api queries it through DATABASE_URL",
+      "ok": true,
+      "detail": "PostgreSQL 18.7"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "redis: api reads and writes through REDIS_URL",
+      "ok": true,
+      "detail": "counter at 1"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "bucket: api lists objects through the bucket credentials",
+      "ok": true,
+      "detail": "uploads-local"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "function: api calls hello over the private network",
+      "ok": true,
+      "detail": "http://hello.railway.internal:3000"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "pre-deploy ran exactly once before the api started",
+      "ok": true,
+      "detail": "1 run"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "function: hello answers on its public route",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "api allows the web origin the file gave it (CORS)",
+      "ok": true,
+      "detail": "http://web.launchpad-e2e.localhost:8080"
+    },
+    {
+      "suite": "demo: every resource, reached the way the file wires it",
+      "name": "the canvas page is served and lists every reference",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "POST a note: row in Postgres, object in the bucket, job in Redis",
+      "ok": true,
+      "detail": "note 1, notes/1.txt"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the Python worker took the job and marked the note",
+      "ok": true,
+      "detail": "worker@c2ae3abf7a8f"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the object is in the bucket",
+      "ok": true,
+      "detail": "1 object(s)"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "the worker wrote its journal to the volume",
+      "ok": true,
+      "detail": "/data/journal.log"
+    },
+    {
+      "suite": "demo: a request that crosses every service",
+      "name": "requests are balanced across 2 api replicas",
+      "ok": true,
+      "detail": "d1c778bc9a78, 799e3315d325"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "rlocal run heartbeat starts the cron function, which exits 0",
+      "ok": true,
+      "detail": "0.6s"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "the cron function wrote to Postgres",
+      "ok": true,
+      "detail": "0 -> 1 runs"
+    },
+    {
+      "suite": "demo: cron",
+      "name": "the scheduler holds its schedule",
+      "ok": true,
+      "detail": "*/5 * * * *"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "Postgres accepts connections on its TCP proxy port",
+      "ok": true,
+      "detail": "localhost:15432"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "Redis accepts connections on its TCP proxy port",
+      "ok": true,
+      "detail": "localhost:16379"
+    },
+    {
+      "suite": "demo: from this machine",
+      "name": "rlocal check: every reference, route and healthcheck",
+      "ok": true,
+      "detail": "17 of 17 passed"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "no generated secret appears in up, plan, env, status or check output",
+      "ok": false,
+      "detail": "5 secrets, 7 outputs scanned"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "--show-values prints them when asked",
+      "ok": true,
+      "detail": "env db --show-values"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "state.json and compose.json are readable by the owner only",
+      "ok": true,
+      "detail": "600, 600"
+    },
+    {
+      "suite": "demo: secrets stay out of the output",
+      "name": "env reports where each value comes from",
+      "ok": true,
+      "detail": "config, generated, override, railway"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "a second up with no changes replaces no container",
+      "ok": true,
+      "detail": "6.1s, 10 containers kept"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "and does not run the pre-deploy command again",
+      "ok": true,
+      "detail": "still 1 run"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "plan reports no changes",
+      "ok": true,
+      "detail": "0 to change"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "a change to one service replaces only that service",
+      "ok": true,
+      "detail": "api 2 -> 1 replica; 8 other containers untouched"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "the redeployed service ran its pre-deploy command again",
+      "ok": true,
+      "detail": "2 runs"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "plan shows the pending change back to 2 replicas",
+      "ok": true,
+      "detail": "~ api  replicas 1 -> 2"
+    },
+    {
+      "suite": "demo: re-running",
+      "name": "the change is reverted by running the file again",
+      "ok": true,
+      "detail": "api back to 2 replicas"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "editing one service's source rebuilds and replaces only it",
+      "ok": true,
+      "detail": "replaced: launchpad-e2e-web-1"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "the new code is being served",
+      "ok": true,
+      "detail": "<h1>Launchpad, edited</h1>"
+    },
+    {
+      "suite": "demo: a code change",
+      "name": "up names what changed",
+      "ok": true,
+      "detail": "web  rebuilt from changed source"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "down stops every container and keeps the volumes",
+      "ok": true,
+      "detail": "0 running, 4 volumes kept"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "up again: the notes are still in Postgres",
+      "ok": true,
+      "detail": "1 note(s)"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "and the database kept its generated password",
+      "ok": true,
+      "detail": "same credentials, no re-init"
+    },
+    {
+      "suite": "demo: data survives a restart",
+      "name": "the worker's journal is still on its volume",
+      "ok": true,
+      "detail": "/data/journal.log"
+    },
+    {
+      "suite": "demo: teardown",
+      "name": "down --volumes leaves no container, volume or network behind",
+      "ok": true,
+      "detail": "nothing left"
+    }
+  ]
+}

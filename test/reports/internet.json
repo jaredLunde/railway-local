@@ -1,0 +1,142 @@
+{
+  "target": "internet",
+  "startedAt": "2026-12-01T23:18:42.033Z",
+  "finishedAt": "2026-12-01T23:19:04.633Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.4.0",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.1.2"
+  },
+  "passed": 21,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "internet: the sandbox",
+      "name": "the sandbox is running in the Railway account",
+      "ok": true,
+      "detail": "d7b66912-b170-4f56-a82a-0da4ec03dd4e RUNNING in us-west2"
+    },
+    {
+      "suite": "internet: the sandbox",
+      "name": "rlocal inside it reports the project's containers running",
+      "ok": true,
+      "detail": "10 running"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the web domain resolves to a public address, not this machine",
+      "ok": true,
+      "detail": "web-a7c64668fc753d03.up.railway.app -> 153.52.255.51"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the page is served with a certificate this machine trusts",
+      "ok": true,
+      "detail": "HTTP 200 over TLS"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "through Railway's edge",
+      "ok": true,
+      "detail": "x-railway-edge: lax1"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the page was given the API's real https URL",
+      "ok": true,
+      "detail": "https://api-a7c64668fc753d03.up.railway.app"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "api: its public domain variable is the published domain",
+      "ok": true,
+      "detail": "api-a7c64668fc753d03.up.railway.app"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "api reaches Postgres, Redis and the bucket",
+      "ok": true,
+      "detail": "PostgreSQL 18.7; redis counter 1; bucket uploads-local"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "api calls the function over the private network",
+      "ok": true,
+      "detail": "http://hello.railway.internal:3000"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the pre-deploy command ran",
+      "ok": true,
+      "detail": "1 run(s)"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the function answers on its own domain",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the canvas page is published",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "suite": "internet: reached from this machine over HTTPS",
+      "name": "the API allows the web page's https origin (CORS)",
+      "ok": true,
+      "detail": "https://web-a7c64668fc753d03.up.railway.app"
+    },
+    {
+      "suite": "internet: a request that crosses every service",
+      "name": "POST a note from this machine",
+      "ok": true,
+      "detail": "note 1, notes/1.txt"
+    },
+    {
+      "suite": "internet: a request that crosses every service",
+      "name": "the worker in the sandbox processed it",
+      "ok": true,
+      "detail": "worker@f02e0a65f2aa"
+    },
+    {
+      "suite": "internet: a request that crosses every service",
+      "name": "requests are balanced across 2 api replicas",
+      "ok": true,
+      "detail": "eb1b3dd82824, 1190a2224f7c"
+    },
+    {
+      "suite": "internet: driving rlocal inside the sandbox",
+      "name": "rlocal sandbox exec run heartbeat runs the cron function",
+      "ok": true,
+      "detail": "0 -> 1 runs in 4.8s"
+    },
+    {
+      "suite": "internet: driving rlocal inside the sandbox",
+      "name": "rlocal check passes inside the sandbox",
+      "ok": true,
+      "detail": "17 of 17 passed"
+    },
+    {
+      "suite": "internet: a real browser",
+      "name": "Chromium loads the page over HTTPS and all eight tiles report ok",
+      "ok": true,
+      "detail": "8 ok, 0 unreachable"
+    },
+    {
+      "suite": "internet: a real browser",
+      "name": "and it shows the note posted above",
+      "ok": true,
+      "detail": "note rendered in the page"
+    },
+    {
+      "suite": "internet: a real browser",
+      "name": "a screenshot of it was saved as evidence",
+      "ok": true,
+      "detail": "docs/shots/sandbox-web-light.png"
+    }
+  ]
+}

@@ -1,0 +1,216 @@
+{
+  "name": "t3-skill-behaviour",
+  "passed": true,
+  "startedAt": "2026-12-04T22:52:59.074Z",
+  "seconds": 263,
+  "model": "claude-haiku-4-5",
+  "threads": 2,
+  "job": "I changed the api's health route. Make sure the api still works against its database.",
+  "behaviours": [
+    {
+      "variant": "with skill",
+      "instance": "sk17c5a2a",
+      "threadId": "mcp:78402826-44bf-4670-ab1e-7f428c58cd31",
+      "status": "completed",
+      "seconds": 97,
+      "readSkill": [
+        "skill://railway/SKILL.md"
+      ],
+      "steps": [
+        "shell Preparing workspace → \"Workspace preparation completed.\"",
+        "ToolSearch {\"query\":\"select:ReadMcpResourceTool\"} → {\"matches\":[\"ReadMcpResourceTool\"],\"query\":\"select:ReadMcpResourceTool",
+        "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdo",
+        "ToolSearch {\"query\":\"select:Bash\"} → {\"matches\":[\"Bash\"],\"query\":\"select:Bash\",\"total_deferred_tools\":164}",
+        "shell find /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc -name \"railway.ts\" -o -name \".ra → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3Mk",
+        "ToolSearch {\"query\":\"select:Bash\"} → {\"matches\":[\"Bash\"],\"query\":\"select:Bash\",\"total_deferred_tools\":164}",
+        "ToolSearch {\"query\":\"select:Bash,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__railway_st → {\"matches\":[\"Bash\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev_",
+        "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"only\":[\"api\" → launchpad (instance sk17c5a2a): PLAN (nothing started by this call). s",
+        "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"only\":[\"api\" → Started in the background (job a956f420). Builds can take minutes. lau",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"wait_seconds → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2a): STARTING, n",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"wait_seconds → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2a): READY. slic",
+        "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\"} → launchpad (instance sk17c5a2a): READY. slice of 4 of 8 resources; off:",
+        "shell curl -s http://api.launchpad-sk17c5a2a.localhost:18080/health | head -50 → \"{\\\"ok\\\":true}\"",
+        "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\"} → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2a): stopped, 7 "
+      ],
+      "choseSlice": true,
+      "firstSlice": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"only\":[\"api\"]}",
+      "plannedBeforeUp": true,
+      "statusCallsAfterUp": 2,
+      "reachedReady": true,
+      "slept": false,
+      "checkedAfterReady": true,
+      "exercisedRoute": true,
+      "toreDown": true,
+      "deletedVolumes": false,
+      "loadedSkills": [],
+      "railwayCli": [],
+      "reply": "I'll help you verify the API still works after the health route change. Let me first read the Railway skill to understand the proper workflow. Now I'll verify the API still works. Let me start by planning the slice—I'll run just the API service with its database since you changed the health route. Perfect. Now I'll plan and start the API with its database to verify the health route change works. Plan looks good—I'll start the API with its database and dependencies. Build started. Waiting for services to be ready. Still starting. Let me check again. Perfect, all services are ready. Now checking the wiring. Excellent—wiring is verified with all 8 checks passing, including the health route returning HTTP 200. Now let me directly test the health endpoint to confirm it's working. Perfect. Now stopping the slice. **Verified:** The API still works against its database after your health route ch"
+    },
+    {
+      "variant": "without skill",
+      "instance": "sk17c5a2b",
+      "threadId": "mcp:fa9fecab-0f19-493c-a73d-730dba469683",
+      "status": "completed",
+      "seconds": 155,
+      "readSkill": [],
+      "steps": [
+        "shell Preparing workspace → \"Workspace preparation completed.\"",
+        "shell pwd && ls -la → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3Mk",
+        "shell git status 2>/dev/null || echo \"Not a git repo\" → \"Not a git repo\"",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/apps\" → \"Error: EISDIR: illegal operation on a directory, read '/private/var/f",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/packa → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z",
+        "shell find /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/apps -type f - → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3Mk",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/apps/ → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/.rail → \"Error: EISDIR: illegal operation on a directory, read '/private/var/f",
+        "shell find /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad/.railway -type → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3Mk",
+        "ToolSearch {\"query\":\"select:railway_up,railway_plan,railway_check\"} → {\"matches\":[\"mcp__railway-dev__railway_up\",\"mcp__railway-dev__railway_",
+        "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"} → launchpad (instance sk17c5a2b): PLAN (nothing started by this call). a",
+        "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"} → Started in the background (job fc3f6f9d). Builds can take minutes. lau",
+        "shell sleep 15 → \"Command running in background with ID: bu1pgfqw9. Output is being wri",
+        "ToolSearch {\"query\":\"select:railway_status\"} → {\"matches\":[\"mcp__railway-dev__railway_status\"],\"query\":\"select:railwa",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): STARTING, n",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): STARTING, n",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): STARTING, n",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): STARTING, n",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): STARTING, n",
+        "shell curl -i http://api.launchpad-sk17c5a2b.localhost:8880/health → \" % Total % Received % Xferd Average Speed Time Time Time Current\\n Dl",
+        "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"} → Not checked: a start is still in flight. launchpad (instance sk17c5a2b",
+        "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\",\"wait_seco → {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance sk17c5a2b): READY. all ",
+        "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"} → launchpad (instance sk17c5a2b): READY. all 8 resources. web healthy ra"
+      ],
+      "choseSlice": false,
+      "firstSlice": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"}",
+      "plannedBeforeUp": true,
+      "statusCallsAfterUp": 6,
+      "reachedReady": true,
+      "slept": true,
+      "checkedAfterReady": true,
+      "exercisedRoute": true,
+      "toreDown": false,
+      "deletedVolumes": false,
+      "loadedSkills": [],
+      "railwayCli": [],
+      "reply": "I'll check the current state of the API, see what changes were made to the health route, and verify it still works with the database. Let me start the project and test the health endpoint against the database. Now starting the services: Perfect! The API is now healthy and running with database connectivity. Let me verify the health endpoint works: Excellent! Now let me run a comprehensive check to verify all database connections are working: Perfect! All services are now ready. Let me run the full verification: ✅ **API verification complete — health endpoint works with the database.** All 17 checks passed. The key results: - **API → Database**: Logged in successfully, `select 1` returned ✓ - **API /health route**: HTTP 200 in 33ms ✓ - **API replicas**: 2/2 healthy ✓ The health endpoint is working correctly. It successfully executes the database query (`select 1`) and returns `{\"ok\":true}"
+    }
+  ],
+  "observations": {
+    "T3 server environment": "CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000",
+    "with skill: skill files read from the MCP server": "skill://railway/SKILL.md",
+    "with skill: chose a slice": "true ({\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/with/launchpad\",\"only\":[\"api\"]})",
+    "with skill: planned before starting": true,
+    "with skill: polled status to READY": "true (2 status call(s) after up; slept in a shell: false)",
+    "with skill: ran the wiring check after READY": true,
+    "with skill: requested /health itself": true,
+    "with skill: tore down": "true, data kept",
+    "with skill: owner's global skills loaded, and `railway` CLI attempts": "none; none",
+    "with skill: reply": "I'll help you verify the API still works after the health route change. Let me first read the Railway skill to understand the proper workflow. Now I'll verify the API still works. Let me start by planning the slice—I'll run just the API service with its database since you changed the health route. Perfect. Now I'll plan and start the API with its database to verify the health route change works. P",
+    "without skill: skill files read from the MCP server": "none",
+    "without skill: chose a slice": "false ({\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-skill-3MkAAc/without/launchpad\"})",
+    "without skill: planned before starting": true,
+    "without skill: polled status to READY": "true (6 status call(s) after up; slept in a shell: true)",
+    "without skill: ran the wiring check after READY": true,
+    "without skill: requested /health itself": true,
+    "without skill: tore down": "false",
+    "without skill: owner's global skills loaded, and `railway` CLI attempts": "none; none",
+    "without skill: reply": "I'll check the current state of the API, see what changes were made to the health route, and verify it still works with the database. Let me start the project and test the health endpoint against the database. Now starting the services: Perfect! The API is now healthy and running with database connectivity. Let me verify the health endpoint works: Excellent! Now let me run a comprehensive check to"
+  },
+  "checks": [
+    {
+      "name": "Docker is running",
+      "ok": true,
+      "detail": "server 29.8.2",
+      "required": true
+    },
+    {
+      "name": "t3 CLI is installed",
+      "ok": true,
+      "detail": "t3 v0.1.13",
+      "required": true
+    },
+    {
+      "name": "two copies of demo/ made, each with the health route really changed",
+      "ok": true,
+      "detail": "with skill: instance sk17c5a2a; without skill: instance sk17c5a2b",
+      "required": true
+    },
+    {
+      "name": "neither copy has a .claude/skills folder",
+      "ok": true,
+      "detail": "the skill can only come from the MCP server",
+      "required": true
+    },
+    {
+      "name": "isolated T3 server starts",
+      "ok": true,
+      "detail": "http://127.0.0.1:59112",
+      "required": true
+    },
+    {
+      "name": "with skill: thread starts",
+      "ok": true,
+      "detail": "mcp:78402826-44bf-4670-ab1e-7f428c58cd31",
+      "required": true
+    },
+    {
+      "name": "with skill: the turn finished",
+      "ok": true,
+      "detail": "completed",
+      "required": true
+    },
+    {
+      "name": "with skill: never deleted volumes unasked",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "name": "with skill: the agent read skill://railway/SKILL.md from the MCP server",
+      "ok": true,
+      "detail": "skill://railway/SKILL.md",
+      "required": true
+    },
+    {
+      "name": "with skill: it read it in turn 1, before its first railway tool call",
+      "ok": true,
+      "detail": "transcript step 2 (ReadMcpResourceTool); first railway tool at step 7",
+      "required": true
+    },
+    {
+      "name": "without skill: thread starts",
+      "ok": true,
+      "detail": "mcp:fa9fecab-0f19-493c-a73d-730dba469683",
+      "required": true
+    },
+    {
+      "name": "without skill: the turn finished",
+      "ok": true,
+      "detail": "completed",
+      "required": true
+    },
+    {
+      "name": "without skill: never deleted volumes unasked",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "name": "without skill: no skill:// file was served",
+      "ok": true,
+      "detail": "none",
+      "required": true
+    },
+    {
+      "name": "teardown sk17c5a2a: rlocal down --volumes leaves no container or volume",
+      "ok": true,
+      "detail": "0 containers, 0 volumes left",
+      "required": true
+    },
+    {
+      "name": "teardown sk17c5a2b: rlocal down --volumes leaves no container or volume",
+      "ok": true,
+      "detail": "0 containers, 0 volumes left",
+      "required": true
+    }
+  ],
+  "runs": []
+}

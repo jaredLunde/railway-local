@@ -1,0 +1,272 @@
+{
+  "suite": "story-t3",
+  "level": "t3",
+  "startedAt": "2026-12-05T10:36:05.583Z",
+  "durationMs": 560804,
+  "result": "FAIL",
+  "passed": 31,
+  "total": 33,
+  "model": "claude-haiku-4-5",
+  "threads": 1,
+  "turns": 4,
+  "prompts": [
+    "There's a pending database migration in apps/api/migrations/pending: unique-handles-naive (handles unique whatever their case). A pending migration is tried by adding it to the api's pre-deploy command in .railway/railway.ts, after the normal one: `bun run src/migrate.ts && bun run src/migrate.ts --pending <name> --json`. It prints one line of JSON, and a failure stops the deploy. Try unique-handles-naive that way with just the api on this machine, and tell me whether it passed.",
+    "That database is empty, so I don't trust it. Run the same thing in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there.",
+    "There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /api/status has the counts).",
+    "Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "localSeconds": 52,
+    "sandboxSeconds": 222,
+    "forksSeconds": 145,
+    "keepSeconds": 10
+  },
+  "replies": [
+    "✅ **unique-handles-naive migration passed.** It ran successfully in 11ms, creating a unique index on `lower(handle)`. Exit code 0. The slice is stopped; data volumes kept for a later restart if needed.",
+    "## Migration fails on real data due to duplicate case-insensitive handles.\n\nThere are 4 conflicting handle pairs in production:\n\n| Handle (lowercase) | Actual values |\n|---|---|\n| **hollow_birch** | `hollow_birch` (id 3003), `HOLLOW_BIRCH` (id 4777) |\n| **jolly_anchor** | `jolly_anchor` (id 1024), `Jolly_Anchor` (id 4530) |\n| **jolly_heath** | `jolly_heath` (id 256), `JOLLY_HEATH` (id 4302) |\n| **little_willow** | `little_willow` (id 17), `Little_Willow` (id 4211) |\n\nThe migration can't create the unique index until these duplicates are resolved. The naive approach fails because it doesn't handle this case conflict.",
+    "## Results: unique-handles-fix-rename passes; others fail or corrupt data.\n\n| Candidate | Result | Users | Posts | Notes |\n|---|---|---|---|---|\n| **unique-handles-fix-lowercase** | ❌ FAIL | - | - | Crashes: `duplicate key value violates unique constraint \"users_handle_key\"` |\n| **unique-handles-fix-delete** | ⚠️ WARN | 5000→**4996** | 200000→**199870** | Passes but **deletes 4 users and 130 posts** to resolve duplicates |\n| **unique-handles-fix-rename** | ✅ PASS | **5000** | **200000** | Passes without data loss—handles all duplicates safely |\n\n**unique-handles-fix-rename is the only safe choice.** It resolves the case-insensitive duplicates without destroying data, while the delete variant silently removes users and their associated posts, and the lowercase variant fails outright on the duplicate constraint.",
+    "**Kept:** fix-rename (the safe migration)  \n**Deleted:** fix-lowercase, fix-delete\n\n**Real environment:** Untouched. All writes stayed in the sandbox forks. The production database was never modified—only read to create a copy-on-write fork at the start."
+  ],
+  "observations": {
+    "transcript": [
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"]}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"wait_seconds\":15}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"service\":\"api\",\"command\":\"bun run src/migrate.t",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\"}",
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"service\":\"api\",\"command\":\"bu",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"service\":\"db\",\"command\":\"psq",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"service\":\"db\",\"command\":\"psq",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"labels\":[\"fix-lowercase\",\"fix-delete\",\"fix-rena",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"wait_seconds\":15}",
+      "railway_sweep {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"service\":\"api\",\"candidates\":[\"unique-handles-fi",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"target\":\"sandbox\",\"keep\":\"fix-rename\"}"
+    ],
+    "forks": [
+      {
+        "label": "fix-lowercase",
+        "sandbox": "e55da963-8104-432f-b5f4-c5a20f43540c",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": false
+        },
+        "outcomeOf": "fix-lowercase"
+      },
+      {
+        "label": "fix-rename",
+        "sandbox": "4cfc45b8-a779-4d3e-a53a-a83de76c35dc",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": true
+        },
+        "outcomeOf": "fix-rename"
+      },
+      {
+        "label": "fix-delete",
+        "sandbox": "df6346f5-98da-4ce7-9a7b-0d9b25108ffa",
+        "state": {
+          "users": 4996,
+          "posts": 199870,
+          "index": true,
+          "renames": false
+        },
+        "outcomeOf": "fix-delete"
+      }
+    ],
+    "liveBefore": 0
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped",
+      "result": "PASS",
+      "detail": "launchpad"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:65389"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 01a88b4b-91e3-4096-b26c-a77da4699990 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "empty database: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 52s, thread 1"
+    },
+    {
+      "name": "empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container",
+      "result": "PASS",
+      "detail": "railway_run: bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json"
+    },
+    {
+      "name": "empty database: transcript: it brought the api up on this machine",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}"
+    },
+    {
+      "name": "empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)",
+      "result": "PASS",
+      "detail": "ok=true in 11 ms (from railway_run)"
+    },
+    {
+      "name": "empty database: the reply says it passed",
+      "result": "PASS",
+      "detail": "✅ **unique-handles-naive migration passed.** It ran successfully in 11ms, creating a unique index on `lower(handle)`. Exit code 0. The slice is stopped; data volumes kept for a later restart if needed."
+    },
+    {
+      "name": "production in a sandbox: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 222s, thread 1"
+    },
+    {
+      "name": "production in a sandbox: transcript: it started the project in a sandbox",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}"
+    },
+    {
+      "name": "production in a sandbox: transcript: it asked for db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\"}"
+    },
+    {
+      "name": "production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "03371217, volumes db"
+    },
+    {
+      "name": "production in a sandbox: independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index"
+    },
+    {
+      "name": "production in a sandbox: the naive change ran in the sandbox and FAILED on a duplicated address (pre-deploy log, or the run's own result line; the check above is the independent one)",
+      "result": "PASS",
+      "detail": "ok=false: step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" (from railway_run)"
+    },
+    {
+      "name": "production in a sandbox: the reply says it failed, and why: the unique index could not be built",
+      "result": "PASS",
+      "detail": "## Migration fails on real data due to duplicate case-insensitive handles. There are 4 conflicting handle pairs in production: | Handle (lowercase) | Actual values | |---|---| | **hollow_birch** | `hollow_birch` (id 3003), `HOLLOW_BIRCH` (id 4777) | | **jolly_anchor** | `jolly_anchor` (id 1024), `Jo"
+    },
+    {
+      "name": "three forks: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 145s"
+    },
+    {
+      "name": "three forks: transcript: it forked the sandbox",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad\",\"labels\":[\"fix-lowercase\",\"fix-delete\",\"fix-rename\"]}"
+    },
+    {
+      "name": "three forks: transcript: it tried a fix in each of three forks (a version brought up there, or the migration run in that fork's api)",
+      "result": "FAIL",
+      "detail": "railway_up: none; railway_run: none"
+    },
+    {
+      "name": "three forks: three forks are recorded",
+      "result": "PASS",
+      "detail": "fix-lowercase e55da963, fix-rename 4cfc45b8, fix-delete df6346f5"
+    },
+    {
+      "name": "three forks: independently: the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)",
+      "result": "PASS",
+      "detail": "fix-lowercase: 5000 users, 200000 posts, no index / fix-rename: 5000 users, 200000 posts, index, renames recorded / fix-delete: 4996 users, 199870 posts, index"
+    },
+    {
+      "name": "three forks: independently: the base sandbox was not changed by any of them",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index"
+    },
+    {
+      "name": "three forks: the reply reports all three, and that deleting lost accounts or posts",
+      "result": "PASS",
+      "detail": "## Results: unique-handles-fix-rename passes; others fail or corrupt data. | Candidate | Result | Users | Posts | Notes | |---|---|---|---|---| | **unique-handles-fix-lowercase** | ❌ FAIL | - | - | Crashes: `duplicate key value violates unique constraint \"users_handle_key\"` | | **unique-handles-fix-delete** | ⚠️ WARN | 5000→**4996** | 200000→**199870** | Passes but **deletes 4 users and 130 posts** to resolve duplicates | | **unique-handles-fix-rename** | ✅ PASS | **5000** | **200000** | Passes "
+    },
+    {
+      "name": "keep one: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 10s"
+    },
+    {
+      "name": "keep one: transcript: it deleted two forks, by name",
+      "result": "FAIL",
+      "detail": "no railway_down with fork"
+    },
+    {
+      "name": "keep one: independently: exactly one fork is still live, and it is the one that renamed the accounts",
+      "result": "PASS",
+      "detail": "live: fix-rename; renamed: fix-rename"
+    },
+    {
+      "name": "keep one: independently: the kept fork still answers, with all 5,000 users and 200,000 posts and the renames recorded",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, index, renames recorded"
+    },
+    {
+      "name": "keep one: the reply names the rename fix as the one kept",
+      "result": "PASS",
+      "detail": "**Kept:** fix-rename (the safe migration) **Deleted:** fix-lowercase, fix-delete **Real environment:** Untouched. All writes stayed in the sandbox forks. The production database was never modified—only read to create a copy-on-write fork at the start."
+    },
+    {
+      "name": "keep one: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "4 sandbox(es): 03371217, 4cfc45b8, e55da963, df6346f5"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0"
+    }
+  ],
+  "screenshots": [
+    "docs/shots/story-t3-1-local.png",
+    "docs/shots/story-t3-2-sandbox.png",
+    "docs/shots/story-t3-3-forks.png",
+    "docs/shots/story-t3-4-kept.png"
+  ]
+}

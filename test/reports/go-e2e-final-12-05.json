@@ -1,0 +1,513 @@
+{
+  "source": "packages/orchestrator/tests/factoryvm-volumes-e2e",
+  "command": [
+    "/Users/jaredlunde/Library/Caches/go-build/c5/c511b7d33fba35e049abaea1f8c865ead4051f96eb268345a99ef71a684039aa-d/factoryvm-volumes-e2e",
+    "-image",
+    "sandbox-base-f100275041f6",
+    "-region",
+    "us-east4",
+    "-stacker",
+    "dev-jared-stacker-dpiad-0",
+    "-other-region",
+    "us-west1"
+  ],
+  "startedAt": "2026-12-05T08:12:02.235746Z",
+  "finishedAt": "2026-12-05T08:26:57.121607Z",
+  "region": "us-east4",
+  "stacker": "dev-jared-stacker-dpiad-0",
+  "image": "sandbox-base-f100275041f6",
+  "skipped": [],
+  "passed": 54,
+  "checks": [
+    {
+      "section": "base",
+      "check": "relative mount path: volume mount \"rbsv_a\": mountPath must be absolute, clean and not root"
+    },
+    {
+      "section": "base",
+      "check": "duplicate mount path: volume mount \"rbsv_b\": mountPath \"/data\" overlaps volume mount \"rbsv_a\" at \"/data\""
+    },
+    {
+      "section": "base",
+      "check": "duplicate volume: volume mount \"rbsv_a\": the volume is mounted more than once"
+    },
+    {
+      "section": "base",
+      "check": "vm 1 has two distinct block devices mounted and took a marker on each:\n      /data/a is a mountpoint\n      /data/b is a mountpoint\n      /data/a: dev 65088 ext2/ext3  943M\n      /data/b: dev 65104 ext2/ext3  943M"
+    },
+    {
+      "section": "base",
+      "check": "rootfs checkpoint 0b931a1f-1264-4213-b6a1-55f2ffb627b7/ckpt-fee1cc3c-6230-4ff4-a52f-2c6e510174cf succeeded with two volumes attached"
+    },
+    {
+      "section": "base",
+      "check": "vm 1 still reads both volumes after the checkpoint"
+    },
+    {
+      "section": "base",
+      "check": "vm 2 reads both volume markers from the forks and the rootfs marker from the checkpoint"
+    },
+    {
+      "section": "base",
+      "check": "vm 1's writes after the fork are absent in vm 2"
+    },
+    {
+      "section": "base",
+      "check": "vm 2's writes are absent in vm 1; the volumes have diverged both ways"
+    },
+    {
+      "section": "base",
+      "check": "vm 1 restarted (fvm-e072549a-9c03-45d4-90a1-3129f2bfc378-1-0, kernel boot id 7d289bbd-afdf-4fa3-93e1-d32abab72f8d -\u003e 2f67ec13-78d6-4561-b147-3714a630f67f) with both volumes and their data"
+    },
+    {
+      "section": "base",
+      "check": "a VM with volumes on two stackers does not boot: FACTORY_VM_STATE_FAILED: boot_failed:CreateDeploymentInstance: rpc error: code = FailedPrecondition desc = volumes must all live on one stacker to be mounted together: volume \"rbsv_636dd5abdacf450a9e6426f1785744ab\" is on stacker dev-jared-stacker-dpiad-0, volume \"rbsv_d246fbd1804342aa92f4debf2314723f\" (mounted at \"/data/b\") is on stacker dev-jared-stacker-dpsjc-0"
+    },
+    {
+      "section": "base",
+      "check": "deleting the VM left both forks and their devices in place"
+    },
+    {
+      "section": "api",
+      "check": "Delete of an unknown factory vm is NotFound, as Get is: factory vm 1d61df85-8cdd-4eb4-9cff-f1b0dea231ca: not found"
+    },
+    {
+      "section": "api",
+      "check": "Create with no mounts answers volume_mount_count = 0 (set); the same Create again answers the same row (generation 1, count set), not AlreadyExists; a Create with another spec under the id is AlreadyExists and leaves the row as it was"
+    },
+    {
+      "section": "guard",
+      "check": "Create's response confirms the orchestrator honours the mounts: volume_mount_count = 2"
+    },
+    {
+      "section": "guard",
+      "check": "second VM refused while the holder runs, naming it: FACTORY_VM_STATE_FAILED: boot_failed:CreateDeploymentInstance: rpc error: code = FailedPrecondition desc = volume rbsv_b4b4829e4cc64627968cfc97ca63b605 is attached to VM fvm-5836ac36-bc27-4894-8071-1ab23e4a725c-1-0 (running); a volume attaches to one VM at a time"
+    },
+    {
+      "section": "guard",
+      "check": "the holder still has its volume and data"
+    },
+    {
+      "section": "guard",
+      "check": "the refused VM (FAILED, then deleted) left nothing on its other volume: RemoveVolumeInstance succeeds"
+    },
+    {
+      "section": "guard",
+      "check": "RemoveVolumeInstance of an attached volume: rbsv_b4b4829e4cc64627968cfc97ca63b605 is attached to VM fvm-5836ac36-bc27-4894-8071-1ab23e4a725c-1-0; it cannot be removed from the host"
+    },
+    {
+      "section": "guard",
+      "check": "a VM given another environment's volume does not boot: FACTORY_VM_STATE_FAILED: boot_failed:CreateDeploymentInstance: rpc error: code = PermissionDenied desc = volume rbsv_1ece0de7bdc444cf9eb2d3ffd5bfed84 belongs to environment 974e99b2-231c-4e43-860a-d003e75301f5, not to this VM's environment 0b931a1f-1264-4213-b6a1-55f2ffb627b7"
+    },
+    {
+      "section": "guard",
+      "check": "second VM refused while the holder sleeps: FACTORY_VM_STATE_FAILED: boot_failed:CreateDeploymentInstance: rpc error: code = FailedPrecondition desc = volume rbsv_bf380bd5344c402a9fdc9635fb39fa34 is attached to VM fvm-5836ac36-bc27-4894-8071-1ab23e4a725c-1-0 (stopped); a volume attaches to one VM at a time"
+    },
+    {
+      "section": "guard",
+      "check": "the volume attaches to a new VM once its holder is gone, data intact"
+    },
+    {
+      "section": "retry",
+      "check": "the retried attempt booted with the volume in 5790 ms (removing the first attempt included): the first attempt is gone from the host, its write is there, the volume is writable"
+    },
+    {
+      "section": "retry",
+      "check": "an earlier attempt never takes the volume back: volume rbsv_945251fd7c4047b5bbe178d469b4a6e6 is attached to VM fvm-36940a1c-3663-4d57-8001-51573d7cb6f5-7-1 (running); a volume attaches to one VM at a time"
+    },
+    {
+      "section": "retry",
+      "check": "RemoveVolumeInstance succeeded 1079 ms after the retried VM was removed: no earlier attempt holds the volume"
+    },
+    {
+      "section": "abandon",
+      "check": "the machine failed with the abandoned attempt holding its volume: boot_failed:CreateDeploymentInstance: rpc error: code = FailedPrecondition desc = volume rbsv_779dbaccdb934bb28fd98684beb5e9a4 is attached to VM fvm-33985f1a-2089-41be-b2fe-8a6d35a4d2ed-1-9 (running); a volume attaches to one VM at a time"
+    },
+    {
+      "section": "abandon",
+      "check": "DELETED 8569 ms after Delete, and the host has no VM of the machine: the abandoned attempt went with the delete"
+    },
+    {
+      "section": "abandon",
+      "check": "a late create of the deleted machine is refused: factory VM machine 33985f1a-2089-41be-b2fe-8a6d35a4d2ed was deleted from this host at 2026-12-05T08:18:07Z; refusing a create that arrived after the delete (fvm-33985f1a-2089-41be-b2fe-8a6d35a4d2ed-1-10)"
+    },
+    {
+      "section": "abandon",
+      "check": "another machine booted with the volume 4223 ms after the delete answered (boot 3194 ms) and reads the abandoned attempt's write"
+    },
+    {
+      "section": "abandon",
+      "check": "RemoveVolumeInstance succeeded on the first call (993 ms) after the second machine's delete"
+    },
+    {
+      "section": "recreate",
+      "check": "the retried CreateDeployment succeeded in 875 ms on dev-jared-stacker-dpiad-0: the first create's container e0f1d79e647d was replaced by 863c596c8c7c, the only container with the instance's name"
+    },
+    {
+      "section": "recreate",
+      "check": "RemoveDeployment leaves no container with the instance's name"
+    },
+    {
+      "section": "consistent",
+      "check": "5 of 5 freezeFilesystem forks under write load: FORK_CONSISTENCY_FILESYSTEM, journal clean before any fsck, frozen in the guest; freeze windows [26.794 28.671 36.361 32.706 30.348] ms"
+    },
+    {
+      "section": "consistent",
+      "check": "5 of 5 forks without the freeze, same load: FORK_CONSISTENCY_CRASH, journal needs replay"
+    },
+    {
+      "section": "consistent",
+      "check": "the writer kept writing through both: 906 records; longest gap between records 399.0 ms idle, 718.1 ms during frozen forks, 185.4 ms during unfrozen forks"
+    },
+    {
+      "section": "consistent",
+      "check": "e2fsck -fn passes on two frozen forks and one unfrozen fork (after the stacker's own replay of the unfrozen one)"
+    },
+    {
+      "section": "consistent",
+      "check": "each fork holds a clean prefix of the writer's records (181, 430 and 523 records: complete lines, no gap, checksums hold)"
+    },
+    {
+      "section": "consistent",
+      "check": "a fork of an unattached volume is filesystem-consistent with no freeze (\"not in use: no VM and no container has the volume\"); of an idle attached one, frozen for 28.5 ms"
+    },
+    {
+      "section": "autothaw",
+      "check": "a freeze nobody thawed ended by itself: the guest thawed after 4001 ms (asked 4000); a write to the volume blocked 2233 ms and then succeeded, a rootfs write took 319 ms; the late thaw says held=false"
+    },
+    {
+      "section": "autothaw",
+      "check": "a second freeze is refused while frozen (FailedPrecondition), the thaw reports held=true after 2258.4 ms, the volume reads and writes again, and an unknown device is NotFound"
+    },
+    {
+      "section": "hostfreeze",
+      "check": "a VM is refused a volume a container has mounted: FACTORY_VM_STATE_FAILED: boot_failed:CreateDeploymentInstance: rpc error: code = FailedPrecondition desc = volume rbsv_486b49c02ed243eba950257d11ff372f is mounted by container e2e-hostfreeze-b976b7f7 on this host; a volume attaches to one workload at a time"
+    },
+    {
+      "section": "hostfreeze",
+      "check": "3 of 3 freezeFilesystem forks of a host-mounted volume under write load: FORK_CONSISTENCY_FILESYSTEM, journal clean, frozen on the host for 30.5, 25.7 and 24.3 ms; 3 of 3 without: FORK_CONSISTENCY_CRASH; the writer wrote 178 more records in the 2 s after"
+    },
+    {
+      "section": "counts",
+      "check": "9 volumes: volumeMounts: 9 mounts, max 8"
+    },
+    {
+      "section": "counts",
+      "check": "a VM with 0 volumes boots in 6.9 s; every volume is mounted read-write on its own device"
+    },
+    {
+      "section": "counts",
+      "check": "a VM with 1 volumes boots in 3.4 s; every volume is mounted read-write on its own device"
+    },
+    {
+      "section": "counts",
+      "check": "a VM with 3 volumes boots in 4.0 s; every volume is mounted read-write on its own device"
+    },
+    {
+      "section": "counts",
+      "check": "restart with 3 volumes (fvm-10dfe565-f956-4706-a7c1-29a719ead234-1-0 -\u003e fvm-10dfe565-f956-4706-a7c1-29a719ead234-1-0) re-attaches all of them with their data, in 13.6 s"
+    },
+    {
+      "section": "counts",
+      "check": "a VM with 8 volumes boots in 3.7 s; every volume is mounted read-write on its own device"
+    },
+    {
+      "section": "counts",
+      "check": "restart with 8 volumes (fvm-88a83f89-3334-454b-b9bf-e466e3687c97-1-0 -\u003e fvm-88a83f89-3334-454b-b9bf-e466e3687c97-1-0) re-attaches all of them with their data, in 11.4 s"
+    },
+    {
+      "section": "sleep",
+      "check": "sleep (6.1 s) and wake (2.6 s, fvm-69836bc7-5853-497b-922f-09377a6d0c20-1-0 -\u003e fvm-69836bc7-5853-497b-922f-09377a6d0c20-1-0) with 3 volumes: all re-attached, data intact, writable; a fork taken while asleep is FORK_CONSISTENCY_CRASH (not in use: VM fvm-69836bc7-5853-497b-922f-09377a6d0c20-1-0 is not running (STOPPED))"
+    },
+    {
+      "section": "lineage",
+      "check": "8 generations of fork-of-fork over 256 MiB: 1481 ms at generation 1, 1118 ms at generation 8 (all, ms: [1481 1105 3230 1152 1195 1114 1163 1118])"
+    },
+    {
+      "section": "lineage",
+      "check": "generation 8 and generation 4 both hold generation 0's 256 MiB (sha256 matches) and do not share writes; the VM booted in 3.8 s"
+    },
+    {
+      "section": "parent",
+      "check": "deleting a parent volume that has forks, and a fork that has a fork, is allowed (1035 ms): RBS forks hold their own references"
+    },
+    {
+      "section": "parent",
+      "check": "the grandchild boots after both ancestors are gone, all 64 MiB read back (sha256 matches), it is writable and forks again (FORK_CONSISTENCY_FILESYSTEM)"
+    }
+  ],
+  "measurements": {
+    "abandonedAttemptDeleteToDeletedMs": 8569.613,
+    "abandonedVolumeNextBootMs": 3194.653,
+    "bootByVolumeCount": [
+      {
+        "createToRunningMs": 6891.85,
+        "volumes": 0
+      },
+      {
+        "createToRunningMs": 3423.547,
+        "volumes": 1
+      },
+      {
+        "createToRunningMs": 4016.671,
+        "restartToRunningMs": 13625.762,
+        "volumes": 3
+      },
+      {
+        "createToRunningMs": 3687.575,
+        "restartToRunningMs": 11395.02,
+        "volumes": 8
+      }
+    ],
+    "bootOnGeneration8ForkMs": 3789.354,
+    "consistentFork": {
+      "frozenForks": [
+        {
+          "volume": "rbsv_a1fe1aa2f18b457c84ba714c901e16fd",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1400.252,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen in VM fvm-a1d59694-f8e7-43d0-a5ed-7c58c7949575-1-0",
+          "journalClean": true,
+          "freezeWindowMs": 26.794
+        },
+        {
+          "volume": "rbsv_5802c87b268646e39461006664212042",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1703.993,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen in VM fvm-a1d59694-f8e7-43d0-a5ed-7c58c7949575-1-0",
+          "journalClean": true,
+          "freezeWindowMs": 28.671
+        },
+        {
+          "volume": "rbsv_23d0429fb7274fe889db84667f708e61",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1743.915,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen in VM fvm-a1d59694-f8e7-43d0-a5ed-7c58c7949575-1-0",
+          "journalClean": true,
+          "freezeWindowMs": 36.361
+        },
+        {
+          "volume": "rbsv_ee56783036b94c71840d3ebf02bcb0b1",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 2879.665,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen in VM fvm-a1d59694-f8e7-43d0-a5ed-7c58c7949575-1-0",
+          "journalClean": true,
+          "freezeWindowMs": 32.706
+        },
+        {
+          "volume": "rbsv_b0fab97432c34979a933c6da166b9ae4",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1511.914,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen in VM fvm-a1d59694-f8e7-43d0-a5ed-7c58c7949575-1-0",
+          "journalClean": true,
+          "freezeWindowMs": 30.348
+        }
+      ],
+      "unfrozenForks": [
+        {
+          "volume": "rbsv_a6a47b8c0acb44f1b50114e38c8cbbad",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1001.858,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_176592c18a7d43e39b68a960ed1e434c",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1686.152,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_ac1c6eb44bf24f20b68119c034db904c",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1830.042,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_b819ce5150d14d85b1759b0369933b63",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1565.964,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_c423ff54269c45a699880d67e641296a",
+          "source": "rbsv_4d4130b7f92b478e9faa989b3a2f0669",
+          "rpcMs": 1670.476,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        }
+      ],
+      "writer": {
+        "maxGapDuringFrozenForksMs": 718.1,
+        "maxGapDuringUnfrozenForksMs": 185.4,
+        "maxGapIdleMs": 399,
+        "records": 906,
+        "recordsBeforeForks": 174,
+        "recordsDuringFrozenForks": 342,
+        "recordsDuringUnfrozenForks": 360
+      }
+    },
+    "createVolumeAvgMs": 1167.4055,
+    "createsAnsweredWithVolumeMountCount": 23,
+    "forkLineage": {
+      "dataMiB": 256,
+      "generations": [
+        {
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "forkMs": 1480.876,
+          "generation": 1
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1104.564,
+          "generation": 2
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 3229.513,
+          "generation": 3
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1152.425,
+          "generation": 4
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1194.922,
+          "generation": 5
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1114.234,
+          "generation": 6
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1163.016,
+          "generation": 7
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1117.767,
+          "generation": 8
+        }
+      ]
+    },
+    "guestFreeze": {
+      "explicitThawHeldMs": 2258.387,
+      "fifreezeTookMs": 66.856,
+      "rootfsWriteMs": 319,
+      "unthawedHoldAskedMs": 4000,
+      "unthawedHoldLastedMs": 4000.505,
+      "writeBlockedMs": 2233
+    },
+    "hostFreeze": {
+      "frozenForks": [
+        {
+          "volume": "rbsv_648765bc85994e77813e29ee7898caa1",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1530.986,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen on the host at /var/lib/containers/railwayapp/bind-mounts/e2e-hostfreeze-b976b7f7/rbsv_486b49c02ed243eba950257d11ff372f",
+          "journalClean": true,
+          "freezeWindowMs": 30.535
+        },
+        {
+          "volume": "rbsv_49650b2fc72d45fda80a2048b059276f",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1398.376,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen on the host at /var/lib/containers/railwayapp/bind-mounts/e2e-hostfreeze-b976b7f7/rbsv_486b49c02ed243eba950257d11ff372f",
+          "journalClean": true,
+          "freezeWindowMs": 25.68
+        },
+        {
+          "volume": "rbsv_8454685a68c24ca3ae5dcea0c5544310",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1652.523,
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "detail": "frozen on the host at /var/lib/containers/railwayapp/bind-mounts/e2e-hostfreeze-b976b7f7/rbsv_486b49c02ed243eba950257d11ff372f",
+          "journalClean": true,
+          "freezeWindowMs": 24.344
+        }
+      ],
+      "unfrozenForks": [
+        {
+          "volume": "rbsv_f208959b3747458692c32a01895ce4f6",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1667.525,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_d0cafce5ccee474cb484b40d5581d461",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1244.876,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        },
+        {
+          "volume": "rbsv_4bbcea465f3d423c89ebccf60ce0bb85",
+          "source": "rbsv_486b49c02ed243eba950257d11ff372f",
+          "rpcMs": 1487.132,
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "detail": "no freeze requested",
+          "journalClean": false,
+          "freezeWindowMs": 0
+        }
+      ]
+    },
+    "parentDeletion": {
+      "forkOfOrphanMs": 1716.281,
+      "removeParentWithForksMs": 1034.742
+    },
+    "rbsWriteFailures": [
+      {
+        "attempt": 1,
+        "guestSaid": "e9e36995c5f53b5832f73ac461350ce07fa88f6bd0fc0601422981c42e81f08c fcac1b428eb902b4b9642804f4e8676e6683aa60e381d925bf1cc068ecc4860a 30",
+        "mib": 256,
+        "volume": "rbsv_87a9f43be52d4f41bb97682fc39b2581"
+      }
+    ],
+    "retriedAttemptTakeoverMs": 5790.156,
+    "retriedCreateDeploymentMs": 875.246,
+    "sleepWake": {
+      "forkWhileAsleep": {
+        "volume": "rbsv_238863d42e204fa4b93c3bb4ce5efa91",
+        "source": "rbsv_03a362683f684d9398faf43eb7975947",
+        "rpcMs": 1770.438,
+        "consistency": "FORK_CONSISTENCY_CRASH",
+        "detail": "not in use: VM fvm-69836bc7-5853-497b-922f-09377a6d0c20-1-0 is not running (STOPPED)",
+        "journalClean": false,
+        "freezeWindowMs": 0
+      },
+      "sleepMs": 6082.463,
+      "volumes": 3,
+      "wakeToRunningMs": 2602.064
+    },
+    "sleepWithTwoVolumesMs": 7196.469
+  }
+}

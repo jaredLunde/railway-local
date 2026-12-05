@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "b3669a4a-c94b-4398-bce9-03d8af700854",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "projectName": "sandbox-volumes-foreign-b3669a4a",
+  "projectId": "d04ba520-a5e7-4379-a163-2fc21355c21a",
+  "environmentId": "fa834c3b-c4c2-421b-9f02-be8926395418",
+  "workspaceId": "dev-seed-pro-workspace",
+  "pendingCreation": false,
+  "factoryVmIds": [],
+  "cleanup": {
+    "status": "cleaned",
+    "observedAt": "2026-12-05T08:45:28.813Z"
+  },
+  "status": "cleaned",
+  "updatedAt": "2026-12-05T08:45:28.813Z"
+}

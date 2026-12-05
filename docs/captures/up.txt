@@ -1,0 +1,48 @@
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 56ms as "local"
+
+Plan
+  web        service   railpack ./apps/web · health /health                                            http://web.launchpad.localhost
+  api        service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                  http://api.launchpad.localhost
+  worker     service   railpack ./apps/worker · volume /data                                           private
+  hello      function  ghcr.io/railwayapp/function-bun:1.4.0                                           http://hello.launchpad.localhost
+  heartbeat  cron fn   ghcr.io/railwayapp/function-bun:1.4.0 · cron */5 * * * *                        on schedule
+  db         postgres  ghcr.io/railwayapp-templates/postgres-ssl:18 · volume /var/lib/postgresql/data  localhost:5432
+  cache      redis     railwayapp/redis:8.2 · volume /bitnami                                          localhost:6379
+  uploads    bucket    S3-compatible, bucket uploads-local                                             http://storage.launchpad.localhost
+
+Build
+  ✓  worker     railpack · python 3.13                          no change, 2.3s
+  ✓  web        railpack · node 26.13                           no change, 2.5s
+  ✓  api        railpack · bun 1.4, node 26.13                  no change, 2.7s
+
+Start
+  ✓  uploads    bucket storage ready                            1.7s
+  ✓  cache      accepting connections                           2.8s
+  ✓  db         accepting connections                           3.6s
+  ✓  api        pre-deploy: bun run src/migrate.ts              4.3s
+  ✓  web        healthy at /health                              5.7s
+  ✓  api        healthy at /health (2 replicas)                 6.2s
+  ✓  worker     running                                         6.7s
+  ✓  hello      running                                         6.7s
+  ✓  scheduler  cron ready                                      6.7s
+  ✓  router     4 routes on port 80                             6.8s
+  ◷  heartbeat  scheduled */5 * * * * UTC                       rlocal run heartbeat
+
+Ready in 9.9s
+  web      http://web.launchpad.localhost
+  api      http://api.launchpad.localhost
+  hello    http://hello.launchpad.localhost
+  db       postgresql://postgres:•••@localhost:5432/railway
+  cache    redis://default:•••@localhost:6379
+  uploads  http://storage.launchpad.localhost
+  canvas   http://launchpad.localhost
+
+Different from Railway
+  ·  api          3 replicas across us-west2, europe-west4: running 2 here, behind the same
+                  load-balanced route
+  ·  public URLs  web.API_URL, api.WEB_ORIGIN point at local routes: plain http on *.localhost.
+                  Browsers, Node and Python reach them. Bun's fetch and curl resolve *.localhost to
+                  the container itself, so server code should call RAILWAY_PRIVATE_DOMAIN, as it
+                  should on Railway
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop

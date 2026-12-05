@@ -1,0 +1,194 @@
+{
+  "note": "A production-like fixture on raildev. No secrets in this file. Written by test/fixtures/raildev-prod.ts.",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "ledger": "/Users/jaredlunde/.raildev/validation/e40b4761-8b21-4ad7-9361-24fd4e49b12e.json",
+  "projectName": "launchpad-prod-fixture-e40b4761",
+  "projectId": "66436068-b2c0-4411-8be8-3af7be28991d",
+  "environmentId": "13840efe-6535-4262-b40c-5de86683560d",
+  "dashboardUrl": "https://railway-develop.com/project/66436068-b2c0-4411-8be8-3af7be28991d?environmentId=13840efe-6535-4262-b40c-5de86683560d",
+  "createdAt": "2026-12-04T21:39:03.000Z",
+  "leftOut": [
+    "bucket `uploads`: raildev cannot provision buckets (Tigris 401), so the api's bucket variables are absent and POST /api/notes fails",
+    "api replicas: 1 in us-west1 instead of 2 in us-west2 + 1 in europe-west4"
+  ],
+  "source": "api, web, worker: the demo's source files on stock public images, carried in the start command (built images cannot be pulled by raildev stackers: registry 400). db, cache, hello, heartbeat: as the demo file declares them.",
+  "services": {
+    "api": {
+      "id": "4e445fcc-8344-41c1-959f-72f9c0c6b642",
+      "image": "oven/bun:1.4",
+      "region": null,
+      "deploymentId": "2c3020d5-7ca3-4b6a-a92e-8cc348eccb5a",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": "api-production.up.railway-develop.app",
+      "privateHost": "api.railway.internal"
+    },
+    "cache": {
+      "id": "be42d758-e2e0-4776-8e88-12414835571c",
+      "image": "redis:8.2",
+      "region": null,
+      "deploymentId": "aea45948-7b6a-45c0-b691-510367c007fa",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "cache.railway.internal"
+    },
+    "db": {
+      "id": "e07765d4-5c2e-4e04-af2f-0570ee25c0be",
+      "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+      "region": null,
+      "deploymentId": "0f10207c-2cb5-49f6-8055-c40f0daaf6b0",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "db.railway.internal"
+    },
+    "heartbeat": {
+      "id": "5073c4da-aeec-4ab8-9d8c-62d65449143b",
+      "image": "ghcr.io/railwayapp/function-bun:1.4.0",
+      "region": null,
+      "deploymentId": "cd01b8fb-025e-472b-80a3-477c7f5b59d9",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "heartbeat.railway.internal"
+    },
+    "hello": {
+      "id": "7c7347e8-4b1b-4719-87da-d573eecbabe2",
+      "image": "ghcr.io/railwayapp/function-bun:1.4.0",
+      "region": null,
+      "deploymentId": "80726758-b64d-4882-ab3f-22aa0abbddab",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "hello.railway.internal"
+    },
+    "web": {
+      "id": "02685dc9-a9ea-4b70-a104-bdd6838472e6",
+      "image": "node:24-slim",
+      "region": null,
+      "deploymentId": "5960e378-b7db-40ca-bad3-1257069caef9",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": "web-production.up.railway-develop.app",
+      "privateHost": "web.railway.internal"
+    },
+    "worker": {
+      "id": "ca1d0483-a09d-4879-9393-32f9dbbf5e89",
+      "image": "python:3.13-slim",
+      "region": null,
+      "deploymentId": "2a8d3299-a242-4a9d-9e9b-e72d190c7237",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "worker.railway.internal"
+    }
+  },
+  "volumes": [
+    {
+      "service": "cache",
+      "volumeName": "cache-volume",
+      "volumeId": "de6c0c74-9662-4a86-89b4-319b7dd8c1d1",
+      "volumeInstanceId": "039630e5-0205-4ca7-9535-7c6809fe5f27",
+      "externalId": "rbsv_039630e502054ca795357c6809fe5f27",
+      "backend": "RBS",
+      "mountPath": "/data",
+      "state": "READY",
+      "region": "us-west1",
+      "sizeMB": 6000
+    },
+    {
+      "service": "db",
+      "volumeName": "db-volume",
+      "volumeId": "f8146610-71c7-4012-8899-6c88a73d587b",
+      "volumeInstanceId": "cd0f6426-1c9e-4fd0-9fe2-9dd48b044834",
+      "externalId": "rbsv_cd0f64261c9e4fd09fe29dd48b044834",
+      "backend": "RBS",
+      "mountPath": "/var/lib/postgresql/data",
+      "state": "READY",
+      "region": "us-west1",
+      "sizeMB": 6000
+    },
+    {
+      "service": "worker",
+      "volumeName": "worker-journal",
+      "volumeId": "577df3e8-7956-43aa-acba-deefd39155d9",
+      "volumeInstanceId": "299d37d2-e473-4a28-b5be-54a4d3160d2d",
+      "externalId": "rbsv_299d37d2e4734a28b5be54a4d3160d2d",
+      "backend": "RBS",
+      "mountPath": "/data",
+      "state": "READY",
+      "region": "us-west1",
+      "sizeMB": 6000
+    }
+  ],
+  "postgres": {
+    "serviceId": "e07765d4-5c2e-4e04-af2f-0570ee25c0be",
+    "database": "railway",
+    "user": "postgres",
+    "privateHost": "db.railway.internal:5432",
+    "tcpProxy": {
+      "host": "proxy.raildev",
+      "port": 14000
+    },
+    "credentials": "query($p: String!, $e: String!, $s: String!) { variables(projectId: $p, environmentId: $e, serviceId: $s) } with p = projectId, e = environmentId, s = postgres.serviceId, against the endpoint above. It returns the db service's variables: PGUSER, PGPASSWORD, PGDATABASE, DATABASE_URL (private network, db.railway.internal:5432). From the Mac use postgres.tcpProxy host and port with that user and password, sslmode=require. A fork of this volume keeps the same password.",
+    "seed": {
+      "customers": {
+        "count": 2000,
+        "md5Rows": "aaa8e637d759186fa3edb8cfd7081620"
+      },
+      "orders": {
+        "count": 20000,
+        "sumAmountCents": 204997000,
+        "md5Ids": "5f4f3335d00797d0daeb39ddc697fec7",
+        "md5Rows": "593d980c9a2f5d0a5d806f9b284d97fe"
+      },
+      "marker": "launchpad-prod-fixture:66436068-b2c0-4411-8be8-3af7be28991d:6bd7826e-f382-40a6-8bb0-d5d2277968af",
+      "seededAt": "2026-12-04T22:06:57.733301Z"
+    },
+    "checksumSession": "set time zone 'UTC'",
+    "checksumSql": {
+      "orders": "select count(*), sum(amount_cents), md5(string_agg(id::text, ',' order by id)), md5(string_agg(o::text, '|' order by id)) from orders o",
+      "customers": "select count(*), md5(string_agg(c::text, '|' order by id)) from customers c",
+      "marker": "select marker, to_char(seeded_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') from fixture_marker"
+    },
+    "seedHistory": [
+      {
+        "until": "2026-12-04T22:42:23.659Z",
+        "why": "case-variant duplicate addresses added to customers (the story's data quirk)",
+        "seed": {
+          "customers": {
+            "count": 2000,
+            "md5Rows": "1f02a5d8a0373c1fa7842ebe5072c8a8"
+          },
+          "orders": {
+            "count": 20000,
+            "sumAmountCents": 204997000,
+            "md5Ids": "5f4f3335d00797d0daeb39ddc697fec7",
+            "md5Rows": "593d980c9a2f5d0a5d806f9b284d97fe"
+          },
+          "marker": "launchpad-prod-fixture:66436068-b2c0-4411-8be8-3af7be28991d:6bd7826e-f382-40a6-8bb0-d5d2277968af",
+          "seededAt": "2026-12-04T22:06:57.733301Z"
+        }
+      }
+    ],
+    "quirks": {
+      "what": "Customers who signed up twice with the same address in a different case. customers.email is unique byte for byte, so both rows exist. Counts are unchanged (2,000 and 20,000).",
+      "caseVariantEmails": [
+        {
+          "id": 1187,
+          "twinOf": 312,
+          "email": "Customer0312@Example.com"
+        },
+        {
+          "id": 1542,
+          "twinOf": 77,
+          "email": "CUSTOMER0077@EXAMPLE.COM"
+        },
+        {
+          "id": 1903,
+          "twinOf": 841,
+          "email": "customer0841@Example.COM"
+        }
+      ],
+      "addressesHeldTwice": 3,
+      "ordersOwnedByTheNewerAccounts": 30,
+      "checkSql": "select (select count(*) from (select 1 from customers group by lower(email) having count(*) > 1) d), (select count(*) from orders where customer_id in (select id from (select id, min(id) over (partition by lower(email)) kept from customers) r where id <> kept))",
+      "appliedAt": "2026-12-04T22:42:18.494Z"
+    }
+  },
+  "verifiedAt": "2026-12-05T13:31:15.597Z"
+}

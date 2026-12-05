@@ -1,0 +1,1144 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, watch as fsWatch } from "node:fs";
+import type { FSWatcher } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
+import { ensureDockerPlugins } from "./bootstrap.ts";
+import { check } from "./check.ts";
+import { containerName, render } from "./compose.ts";
+import { classify, diffApplied, redeploys } from "./diff.ts";
+import { containerLogs, dockerAvailable, restartCount, sleep } from "./docker.ts";
+import type { Container } from "./docker.ts";
+import { reportDeployed } from "./images.ts";
+import { ensureGuard, resolveAttached } from "./isolation.ts";
+import { linkCommand, unlinkCommand } from "./link.ts";
+import { load } from "./load.ts";
+import type { Loaded, Options } from "./load.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
+import type { LocalPlan, LocalService } from "./plan.ts";
+import { mark } from "./timing.ts";
+import { loadForSandbox, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, useTarget } from "./sandbox.ts";
+import type { SandboxFlags, Target } from "./sandbox.ts";
+import { renderSite } from "./site.ts";
+import { parseFrameOrigins } from "./preview-headers.ts";
+import * as stages from "./progress.ts";
+import * as feed from "./state-feed.ts";
+import { c, duration, heading, mask, out, pad, sym, table } from "./ui.ts";
+import * as watching from "./watch.ts";
+import { heldToken } from "./raildev.ts";
+
+const HELP = `rlocal: run a Railway IaC file on this machine
+
+Usage: rlocal <command> [options]
+
+Commands:
+  up                Build and start everything in .railway/railway.ts
+                    and keep it following the project: an edit to the IaC file or to a
+                    service's source is applied as you save, by a small background process
+                    (rlocal status shows it, rlocal down stops it; --no-watch or
+                    RLOCAL_NO_WATCH=1 for none; --watch follows in the foreground instead)
+  plan              Show what would run, and what changed since the last up
+  status            Show what is running
+  check             Prove the wiring: connect along every reference in the graph
+  env <service>     Show a service's resolved variables and where each comes from
+  logs [service]    Show logs (-f to follow)
+  run <service>     Run a cron service now
+  down              Stop everything (--volumes also deletes data)
+  link [<projectId>/<environmentId>]
+                    No IaC file here? Link this directory to a Railway environment (--target
+                    raildev for the local development one); plan, up, status and check then
+                    need no flags. Without an argument: show what is linked. unlink forgets it.
+                    With no link of its own, rlocal uses the Railway CLI's (railway link).
+  drift [snapshot]  For a copy started --from-environment: has that environment changed since?
+                    (--json: { behind, config, deployments, summary })
+  sandbox up        Run the project in a Railway sandbox, reachable over the internet
+  sandbox exec ...  Run an rlocal command inside that sandbox (check, status, logs, run)
+  sandbox sh <cmd>  Run a shell command in the sandbox, in the project's directory
+  sandbox fork      Fork that sandbox (--count n up to 24, --label name, --labels a,b,c, --size small|medium|large):
+                    its disk and its volumes; the forks are made at the same time
+  sandbox destroy   Delete the sandbox and its forks (--box <label> for one fork; --keep <label> for
+                    every fork but that one)
+  sandbox save <name>  Save the running sandbox as a template: its disk and a fork of its volumes
+  sandbox templates    List the templates saved in the environment (--delete <name> removes one)
+                    (sandbox up --from-template <name> starts a new sandbox from one: nothing to
+                     build, and its own fork of the data the template was saved with)
+                    (sandbox up takes --volume <service>=fork to mount a copy-on-write fork of
+                    the environment's volume; --box <label> addresses a fork)
+                    (sandbox up --preview-headers app serves each app's own frame headers, as
+                    production does; by default the sandbox's addresses let the Railway
+                    dashboard, and nothing else, show them in a frame: frame-ancestors is
+                    replaced and X-Frame-Options dropped, every other header left alone)
+                    (sandbox commands take --target raildev, or RLOCAL_SANDBOX_TARGET=raildev,
+                    to use Railway's local development environment instead)
+
+Options:
+  -f, --file <path>         Config file (default: nearest .railway/railway.ts)
+  -e, --environment <name>  Environment the file is evaluated as (default: local)
+      --max-replicas <n>    Replicas to run for a service that declares more (default: 2)
+      --public-domain <service=domain[@port]>
+                            A real HTTPS domain that already forwards to the router, for
+                            that service (repeatable; "canvas=" for the canvas page).
+                            Remembered until --local-domains.
+      --only <a,b>          Run only these services, plus the databases they read
+      --without <a,b>       Leave these services out
+      --image <service=image>
+                            Run an existing image for a service in place of building it
+      --mount <volume=/dir> Use a directory that already holds a volume's data (a forked
+                            volume), by volume name or by its service's name
+      --attach-private-network <a,b>
+                            In a sandbox: let it reach these REAL services of the environment
+                            (left out of the slice) at their private names. Writes to them are
+                            not contained. Without it a sandbox reaches none of the environment.
+                            The five above form a slice, remembered until --all.
+      --from-environment <projectId>/<environmentId>
+                            Plan from a live Railway environment (its services, variables,
+                            volumes, domains) instead of, or beside, the IaC file. Also takes
+                            an environment id alone, or a snapshot file. Remembered, with what
+                            was read (kept like generated secrets), until --from-file.
+                            --target raildev (or RLOCAL_TARGET) reads Railway's local
+                            development environment; otherwise RAILWAY_API_TOKEN is used.
+      --truth <environment|file>
+                            Which one decides what runs when both exist (default: environment).
+                            plan shows what differs between them either way.
+      --tree <a,b>          Services you are editing: built from the working tree. Every other
+                            service runs the image its environment deployed (part of the slice)
+                            With no IaC file, --tree api=apps/api says where a service's code
+                            is when the environment does not; it is asked for only when unclear
+      --start-timeout <s>   Seconds a service may take to become ready, in place of its own
+                            healthcheck timeout (also RLOCAL_START_TIMEOUT; "auto" forgets it)
+      --frame-origin <origins|none>
+                            up: origins (comma-separated) that may frame the addresses given
+                            with --public-domain; rlocal sandbox up sets it. Remembered.
+      --events <path|fd>    up: also write one JSON line per stage each service passes through
+                            (also RLOCAL_EVENTS)
+      --instance <name>     Run beside another copy of the same project (also RLOCAL_INSTANCE)
+      --show-values         Print secret values instead of masking them
+      --json                Machine-readable output (plan, env, check)
+`;
+
+interface Flags extends Options {
+  showValues: boolean;
+  json: boolean;
+  follow: boolean;
+  volumes: boolean;
+  watch: boolean;
+  /** up: do not leave a follower behind (src/watch.ts). */
+  noWatch?: boolean;
+  /** up, as run by the follower: quiet, only while the project is running, and it starts no follower of its own. */
+  reapply?: boolean;
+  events?: string;
+  positional: string[];
+}
+
+const list = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
+
+function parse(argv: string[]): { command: string; flags: Flags } {
+  const flags: Flags = { environment: "local", maxReplicas: 2, cwd: process.cwd(), ...(process.env.RLOCAL_INSTANCE ? { instance: process.env.RLOCAL_INSTANCE } : {}), showValues: false, json: false, follow: false, volumes: false, watch: false, positional: [] };
+  let command = "";
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]!;
+    const value = () => {
+      const next = argv[(index += 1)];
+      if (next === undefined) throw new Error(`${arg} needs a value`);
+      return next;
+    };
+    if (arg === "-f" && command === "logs") flags.follow = true;
+    else if (arg === "-f" || arg === "--file") flags.file = value();
+    else if (arg === "-e" || arg === "--environment") flags.environment = value();
+    else if (arg === "--max-replicas") flags.maxReplicas = Math.max(1, Number(value()) || 1);
+    else if (arg === "--instance") flags.instance = value();
+    else if (arg === "--public-domain") {
+      const [name, domain] = value().split("=");
+      if (!name || !domain) throw new Error("--public-domain takes service=domain");
+      (flags.publicDomains ??= {})[name] = domain.replace(/^https?:\/\//, "").replace(/\/(?=@|$)/, "");
+    } else if (arg === "--local-domains") flags.publicDomains = {};
+    else if (arg === "--only") (flags.slice ??= {}).only = [...(flags.slice.only ?? []), ...list(value())];
+    else if (arg === "--without") (flags.slice ??= {}).without = [...(flags.slice.without ?? []), ...list(value())];
+    else if (arg === "--attach-private-network") (flags.slice ??= {}).attach = [...(flags.slice.attach ?? []), ...list(value())];
+    else if (arg === "--image" || arg === "--mount") {
+      const [name, ...rest] = value().split("=");
+      const target = rest.join("=");
+      if (!name || !target) throw new Error(`${arg} takes ${arg === "--image" ? "service=image" : "volume=/directory"}`);
+      if (arg === "--mount" && !target.startsWith("/")) throw new Error(`--mount needs an absolute directory, got ${target}`);
+      ((flags.slice ??= {})[arg === "--image" ? "images" : "mounts"] ??= {})[name] = target;
+    } else if (arg === "--tree") {
+      // `api` or `api=apps/api` (no IaC file: where its code is; src/link.ts).
+      for (const item of list(value())) {
+        const [name, ...rest] = item.split("=");
+        if (!name) throw new Error("--tree takes service names, or service=directory");
+        (flags.slice ??= {}).tree = [...(flags.slice.tree ?? []), name];
+        if (rest.length) (flags.treeDirs ??= {})[name] = rest.join("=");
+      }
+    }
+    else if (arg === "--from-environment") flags.fromEnvironment = value();
+    else if (arg === "--from-file") flags.fromFile = true;
+    else if (arg === "--truth") {
+      const truth = value();
+      if (truth !== "environment" && truth !== "file") throw new Error("--truth takes environment or file");
+      flags.truth = truth;
+    } else if (arg === "--target") {
+      const target = value();
+      if (target !== "railway" && target !== "raildev") throw new Error(`Unknown target "${target}". Use railway or raildev.`);
+      flags.target = target;
+    } else if (arg === "--start-timeout") {
+      const seconds = value();
+      if (seconds !== "auto" && !(Number(seconds) > 0)) throw new Error("--start-timeout takes a number of seconds, or auto");
+      flags.startTimeout = seconds === "auto" ? 0 : Number(seconds);
+    } else if (arg === "--frame-origin") flags.frameOrigins = parseFrameOrigins(value());
+    else if (arg === "--events") flags.events = value();
+    else if (arg === "--all") flags.slice = {};
+    else if (arg === "--show-values") flags.showValues = true;
+    else if (arg === "--json") flags.json = true;
+    else if (arg === "--follow") flags.follow = true;
+    else if (arg === "--watch" || arg === "-w") flags.watch = true;
+    else if (arg === "--no-watch") flags.noWatch = true;
+    else if (arg === "--reapply") flags.reapply = true;
+    else if (arg === "--volumes" || arg === "-v") flags.volumes = true;
+    else if (arg === "-h" || arg === "--help") command ||= "help";
+    else if (arg.startsWith("-")) throw new Error(`Unknown option ${arg}`);
+    else if (!command) command = arg;
+    else flags.positional.push(arg);
+  }
+  return { command: command || "help", flags };
+}
+
+// `rlocal sandbox <up|exec|status|destroy> [...]`. Arguments after the
+// subcommand go to the rlocal that runs inside the sandbox, apart from the
+// four that address the sandbox itself.
+async function sandbox(argv: string[]): Promise<void> {
+  const [sub = "status", ...rest] = argv;
+  // performance.now() counts from this process's start: what Node and the imports took.
+  mark("cli:start", { command: `sandbox ${sub}`, sinceProcessStartMs: Math.round(performance.now()) });
+  process.once("exit", code => mark("cli:exit", { command: `sandbox ${sub}`, code }));
+  const own: SandboxFlags = { idleMinutes: 120 };
+  const inner: string[] = [];
+  let target = process.env.RLOCAL_SANDBOX_TARGET || "railway";
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index]!;
+    if (arg === "--target") target = rest[(index += 1)] ?? "";
+    else if (arg === "--railway-project") own.project = rest[(index += 1)];
+    else if (arg === "--railway-environment") own.environment = rest[(index += 1)];
+    else if (arg === "--idle-minutes") own.idleMinutes = Number(rest[(index += 1)]) || 120;
+    else if (arg === "--volume") {
+      const [name, how] = (rest[(index += 1)] ?? "").split("=");
+      if (!name || !how) throw new Error("--volume takes service=fork or service=new");
+      (own.volumes ??= {})[name] = how;
+    } else if (arg === "--box") own.box = rest[(index += 1)];
+    else if (arg === "--count") own.count = Number(rest[(index += 1)]) || 1;
+    else if (arg === "--label") own.label = rest[(index += 1)];
+    else if (arg === "--labels") own.labels = (rest[(index += 1)] ?? "").split(",").map(name => name.trim()).filter(Boolean);
+    else if (arg === "--size") own.size = rest[(index += 1)];
+    else if (arg === "--keep" && sub === "destroy") own.keep = rest[(index += 1)];
+    else if (arg === "--log-dir") own.logDir = rest[(index += 1)];
+    else if (arg === "--preview-headers" || arg.startsWith("--preview-headers=")) {
+      const how = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : rest[(index += 1)];
+      if (how !== "app" && how !== "dashboard") throw new Error("--preview-headers takes dashboard (the default: the Railway dashboard may frame this sandbox's addresses) or app (serve the app's own headers, as production does)");
+      own.previewHeaders = how;
+    } else if (arg === "--from-template") {
+      own.template = rest[(index += 1)];
+      if (!own.template) throw new Error("--from-template takes the name of a saved template (rlocal sandbox templates lists them)");
+    } else if (arg === "--delete" && sub === "templates") {
+      own.deleteTemplate = rest[(index += 1)];
+      if (!own.deleteTemplate) throw new Error("--delete takes the name of the template to delete");
+    } else inner.push(arg);
+  }
+  if (target !== "railway" && target !== "raildev") throw new Error(`Unknown sandbox target "${target}". Use railway or raildev.`);
+  // Nothing runs on this machine, so this machine's Docker is not asked: a local copy of the project must not block a sandbox.
+  let loaded: Loaded;
+  try {
+    loaded = loadForSandbox({ cwd: process.cwd(), ...(process.env.RLOCAL_INSTANCE ? { instance: process.env.RLOCAL_INSTANCE } : {}) });
+  } catch (error) {
+    // A file that no longer evaluates is exactly when the follower has something to say: what failed, and what still serves.
+    const lines = sub === "status" ? watching.followersHere(process.cwd()).filter(status => status.options.sandbox?.target === target).flatMap(status => watching.followingLines(status)) : [];
+    if (lines.length === 0) throw error;
+    process.stderr.write(`${c.red("error")} ${error instanceof Error ? error.message : String(error)}\n\n`);
+    for (const text of lines) out(/FAILED/.test(text) ? c.red(text) : c.dim(text));
+    process.exitCode = 1;
+    return;
+  }
+  mark("cli:loaded");
+  if (target !== "railway") await useTarget(target as Target);
+  mark("cli:target-ready");
+  switch (sub) {
+    case "up":
+      // What the working tree changes against its git HEAD travels with the sync (src/state-feed.ts):
+      // before it for a sandbox that exists, so the edit shows while it rebuilds; after it for a new one.
+      await feed.shipChanges(loaded, own);
+      mark("changes:shipped-before");
+      {
+        // One sync-and-apply into the sandbox at a time: the follower (src/watch.ts) waits its turn too.
+        const release = await watching.applyLock(loaded.evaluated.root, undefined, "sandbox-apply");
+        mark("apply-lock:held");
+        try {
+          process.exitCode = await sandboxUp(loaded, own, inner);
+        } finally {
+          release();
+        }
+      }
+      mark("sandbox-up:end", { code: Number(process.exitCode ?? 0) });
+      await feed.shipChanges(loaded, own);
+      mark("changes:shipped-after");
+      // Leave the sandbox following the working tree (raildev; --no-watch for none).
+      // Not once it has forks: each fork then holds its own version, and an edit goes where `sandbox up --box` sends it.
+      if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
+        const token = heldToken();
+        const instance = process.env.RLOCAL_INSTANCE;
+        const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(instance ? { instance } : {}), sandbox: { target } }, token ? { RLOCAL_RAILDEV_TOKEN: token } : {});
+        out(c.dim(`  ${started ? "Following" : "Still following"} the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it).`));
+        mark("follower:started", { started });
+      }
+      return;
+    case "fork":
+      // Forks diverge on purpose: stop sending every edit to the sandbox they are made from.
+      watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox was forked: rlocal sandbox up [--box <fork>] sends the working tree where you want it");
+      mark("follower:stopped");
+      process.exitCode = await sandboxFork(loaded, own);
+      return;
+    case "save":
+      process.exitCode = await sandboxSave(loaded, own, inner[0]);
+      return;
+    case "templates":
+      process.exitCode = await sandboxTemplates(loaded, own, { json: inner.includes("--json") });
+      return;
+    case "exec":
+      // Stopping the project in the sandbox stops following it.
+      if (inner[0] === "down") watching.stopFollowing(loaded.state.dir, { target: target as Target, ...(own.box ? { box: own.box } : {}) }, "the project was stopped in the sandbox");
+      process.exitCode = await sandboxExec(loaded, inner, own);
+      return;
+    case "sh":
+      process.exitCode = await sandboxShell(loaded, inner.join(" "), own);
+      return;
+    case "status":
+      sandboxStatus(loaded);
+      for (const follower of watching.allFollowing(loaded.state.dir).filter(status => status.options.sandbox?.target === target)) for (const text of watching.followingLines(follower)) out(c.dim(text));
+      return;
+    case "destroy":
+      if (own.keep) {
+        for (const follower of watching.allFollowing(loaded.state.dir).filter(status => status.options.sandbox?.target === target && status.options.sandbox.box && status.options.sandbox.box !== own.keep)) watching.stopFollowing(loaded.state.dir, follower.options.sandbox, "the fork was destroyed");
+      } else if (own.box && own.box !== "base") watching.stopFollowing(loaded.state.dir, { target: target as Target, box: own.box }, "the fork was destroyed");
+      else for (const follower of watching.allFollowing(loaded.state.dir).filter(status => status.options.sandbox?.target === target)) watching.stopFollowing(loaded.state.dir, follower.options.sandbox, "the sandbox was destroyed");
+      mark("follower:stopped");
+      return sandboxDestroy(loaded, own);
+    default:
+      throw new Error(`Unknown sandbox command "${sub}". Use up, fork, save, templates, exec, sh, status or destroy.`);
+  }
+}
+
+async function main(): Promise<void> {
+  if (process.argv[2] === "sandbox") return sandbox(process.argv.slice(3));
+  const { command, flags } = parse(process.argv.slice(2));
+  switch (command) {
+    case "help":
+      out(HELP);
+      return;
+    case "up":
+      return up(flags);
+    case "plan":
+      return plan(flags);
+    case "status":
+    case "ps":
+      return status(flags);
+    case "check":
+      return runCheck(flags);
+    case "env":
+      return env(flags);
+    case "logs":
+      return logs(flags);
+    case "run":
+      return runCron(flags);
+    case "down":
+      return down(flags);
+    case "link":
+      for (const text of await linkCommand({ cwd: flags.cwd, ...(flags.positional[0] ? { ref: flags.positional[0] } : {}), ...(flags.target ? { target: flags.target } : {}) })) out(text);
+      return;
+    case "unlink":
+      for (const text of unlinkCommand({ cwd: flags.cwd, ...(flags.target ? { target: flags.target } : {}) })) out(text);
+      return;
+    case "drift": {
+      // "Production moved": the snapshot this copy started from (--from-environment), compared with the environment now.
+      const result = await (await import("./drift.ts")).readDrift(flags.positional[0] ?? flags.cwd, flags.target ?? ((process.env.RLOCAL_TARGET || process.env.RLOCAL_SANDBOX_TARGET || "railway") as "railway" | "raildev"));
+      if (flags.json) out(JSON.stringify(result, null, 2));
+      else for (const text of [result.behind ? `${result.environment.name} of ${result.project.name} moved since this copy was started (${result.snapshotAt}):` : `Up to date with ${result.environment.name} of ${result.project.name} (as read ${result.snapshotAt}).`, ...result.summary.map(line => `  ${line}`)]) out(text);
+      return;
+    }
+    default:
+      throw new Error(`Unknown command "${command}". Run rlocal --help.`);
+  }
+}
+
+function requireDocker(): void {
+  if (!dockerAvailable()) throw new Error("Docker is not running. rlocal needs a Docker daemon with Compose (Docker Desktop, OrbStack, Colima).");
+}
+
+function banner(loaded: Loaded): void {
+  const { evaluated, plan } = loaded;
+  const count = evaluated.project.resources.filter(resource => resource.type !== "group").length;
+  const live = loaded.environment;
+  if (live?.truth === "environment") {
+    // Planned from a live environment: say which, and how old what was read is.
+    out(
+      `${c.bold(plan.project)}  ${sym.dot}  environment ${c.bold(live.environment.name)} of ${live.project.name}  ${sym.dot}  ${count} resources  ${sym.dot}  ` +
+        c.dim(live.fresh ? `read from ${live.endpoint} just now` : `as read from ${live.endpoint} at ${live.fetchedAt.replace(/\.\d+Z$/, "Z")}`),
+    );
+    // No IaC file: one line on which link named the environment (src/link.ts).
+    if (live.linked) out(c.dim(live.linked.notice));
+    return;
+  }
+  out(
+    `${c.bold(plan.project)}  ${sym.dot}  ${relative(process.cwd(), evaluated.file) || evaluated.file}  ${sym.dot}  ${count} resources  ${sym.dot}  ` +
+      c.dim(`evaluated offline in ${duration(evaluated.ms)} as "${plan.environment}"`),
+  );
+}
+
+function describe(service: LocalService, root: string): string {
+  const parts: string[] = [];
+  if (service.build?.clone) {
+    parts.push(`${service.build.builder} ${c.dim(`github.com/${service.build.clone.repo}`)}`);
+  } else if (service.build) {
+    parts.push(`${service.build.builder} ${c.dim(`./${relative(root, service.build.context) || "."}`)}`);
+  } else if (service.deployed) {
+    parts.push(`deployed ${c.dim(service.deployed.image + (service.deployed.digest && service.image.includes("@") ? `@${service.deployed.digest.replace(/^sha256:/, "").slice(0, 12)}` : ""))}`);
+  } else {
+    parts.push(c.dim(service.image));
+  }
+  if (service.preDeploy.length) parts.push("pre-deploy");
+  if (service.healthcheck?.path) parts.push(`health ${service.healthcheck.path}`);
+  if (service.cron) parts.push(`cron ${service.cron}`);
+  if (service.replicas > 1) parts.push(`${service.replicas} replicas`);
+  if (service.volumes.length) parts.push(`volume ${service.volumes.map(volume => volume.mountPath).join(", ")}`);
+  return parts.join(c.dim(" · "));
+}
+
+function kindLabel(service: LocalService): string {
+  if (service.kind === "database") return service.engine ?? "database";
+  if (service.cron) return service.kind === "function" ? "cron fn" : "cron";
+  return service.kind === "code" ? "service" : service.kind;
+}
+
+function address(service: LocalService): string {
+  if (service.publicUrl) return c.cyan(service.publicUrl);
+  if (service.tcp.length) return c.cyan(`localhost:${service.tcp[0]!.host}`);
+  return c.dim(service.cron ? "on schedule" : "private");
+}
+
+function resourceTable(plan: LocalPlan): string {
+  const rows = plan.services.map(service => [c.bold(service.name), c.dim(kindLabel(service)), describe(service, plan.root), address(service)]);
+  for (const bucket of plan.buckets) {
+    rows.push([c.bold(bucket.name), c.dim("bucket"), c.dim(`S3-compatible, bucket ${bucket.bucket}`), c.cyan(plan.storage!.hostEndpoint)]);
+  }
+  return table(rows);
+}
+
+function notes(plan: LocalPlan): void {
+  const print = (symbol: string, list: LocalPlan["warnings"], style: (text: string) => string) => {
+    const subjectWidth = Math.max(...list.map(note => note.subject.length));
+    for (const note of list) {
+      const lines = wrapText(note.message, 92 - subjectWidth);
+      lines.forEach((text, index) => out(`  ${index ? " " : symbol}  ${pad(index ? "" : c.bold(note.subject), subjectWidth)}  ${style(text)}`));
+    }
+  };
+  if (plan.warnings.length) {
+    heading("Needs attention");
+    print(sym.warn, plan.warnings, text => text);
+  }
+  if (plan.notEmulated.length) {
+    heading("Different from Railway");
+    print(sym.dot, plan.notEmulated, c.dim);
+  }
+}
+
+function wrapText(text: string, size: number): string[] {
+  const lines: string[] = [];
+  let current = "";
+  for (const word of text.split(" ")) {
+    if (current && current.length + word.length + 1 > size) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+// ---- up ------------------------------------------------------------------
+
+// Progress lines are printed one at a time as things finish, so their columns
+// are sized up front rather than by `table`.
+function progress(plan: LocalPlan): (symbol: string, name: string, detail: string, tail?: string) => void {
+  const names = [...plan.services.map(service => service.name), ...plan.buckets.map(bucket => bucket.name), "scheduler", "router"];
+  const nameWidth = Math.max(...names.map(name => name.length));
+  return (symbol, name, detail, tail = "") => out(`  ${symbol}  ${pad(c.bold(name), nameWidth)}  ${tail ? pad(detail, 46) : detail}  ${tail}`.trimEnd());
+}
+
+async function up(flags: Flags): Promise<void> {
+  requireDocker();
+  // One apply of a project at a time: this one and the follower's (src/watch.ts) take turns.
+  const release = await watching.applyLock(flags.cwd, flags.file);
+  let loaded: Loaded | undefined;
+  try {
+    loaded = await upOnce(flags);
+  } finally {
+    release();
+  }
+  if (!loaded || flags.reapply) return;
+  if (flags.watch) {
+    // Exactly one watcher per project: the foreground one replaces a background follower.
+    watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
+    await watchFiles(flags, loaded);
+  } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
+    watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
+  } else {
+    const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(flags.file ? { file: loaded.evaluated.file } : {}), environment: flags.environment, ...(flags.instance ? { instance: flags.instance } : {}), maxReplicas: flags.maxReplicas });
+    out(c.dim(`  ${started ? "Following" : "Still following"} the project: an edit to the IaC file or a service's source is applied as you save (rlocal status shows it; --no-watch for none).`));
+  }
+}
+
+async function upOnce(flags: Flags): Promise<Loaded | undefined> {
+  stages.openEvents(flags.events ?? process.env.RLOCAL_EVENTS);
+  const began = performance.now();
+  mark("up:start", { reapply: Boolean(flags.reapply), sinceProcessStartMs: Math.round(began) });
+  process.once("exit", code => mark("up:exit", { code }));
+  const loaded = await apply(flags, Boolean(flags.reapply)).catch(error => {
+    stages.emit({ stage: "up-end", ok: false, ms: Math.round(performance.now() - began), error: error instanceof Error ? error.message : String(error) });
+    if (error instanceof watching.NotRunning) {
+      out(error.message);
+      process.exitCode = watching.NOT_RUNNING_EXIT;
+      return error;
+    }
+    throw error;
+  });
+  if (loaded instanceof watching.NotRunning) return undefined;
+  stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
+  mark("up:applied", { ok: Boolean(loaded) });
+  feed.phase(loaded ? "up" : "failed");
+  mark("up:feed-published");
+  if (!loaded) {
+    process.exitCode = 1;
+    // The router, started first, is still up to show the failure to whatever is watching: say so.
+    const alone = feed.routerAlone(await load(flags));
+    if (alone) out(c.dim(`\n  ${alone[1]}`));
+    return undefined;
+  }
+  return loaded;
+}
+
+// `up --watch`: when a file under a code service or `.railway/` changes, run
+// the same apply again. Images are tagged by content, so only the services
+// whose source or configuration changed are rebuilt and replaced.
+async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
+  let loaded = first;
+  let watchers: FSWatcher[] = [];
+  let pending: string | undefined;
+  let running = false;
+  let timer: NodeJS.Timeout | undefined;
+
+  const ignored = /(^|\/)(node_modules|\.git|\.railway\/local|__pycache__|\.venv|dist|\.next)(\/|$)|~$|\.swp$/;
+  const roots = (current: Loaded) => [...new Set([dirname(current.evaluated.file), ...current.plan.services.flatMap(service => (service.build ? [service.build.context] : []))])];
+  const subscribe = () => {
+    for (const watcher of watchers) watcher.close();
+    watchers = roots(loaded).map(root =>
+      fsWatch(root, { recursive: true }, (_event, file) => {
+        const path = join(root, String(file ?? ""));
+        if (ignored.test(relative(loaded.evaluated.root, path))) return;
+        pending = relative(process.cwd(), path);
+        clearTimeout(timer);
+        timer = setTimeout(run, 250);
+      }),
+    );
+  };
+  const run = async () => {
+    if (running || !pending) return;
+    running = true;
+    const file = pending;
+    pending = undefined;
+    out();
+    out(`${c.dim(new Date().toLocaleTimeString())}  ${c.bold(file)} changed`);
+    try {
+      const began = performance.now();
+      const next = await apply(flags, true);
+      stages.emit({ stage: "up-end", ok: Boolean(next), ms: Math.round(performance.now() - began) });
+      feed.phase(next ? "up" : "failed");
+      if (next) {
+        loaded = next;
+        subscribe();
+      }
+    } catch (error) {
+      out(`  ${sym.fail}  ${c.red(error instanceof Error ? error.message : String(error))}`);
+    }
+    process.exitCode = 0;
+    running = false;
+    if (pending) timer = setTimeout(run, 250);
+  };
+
+  subscribe();
+  out();
+  out(c.dim(`  Watching ${roots(loaded).map(root => relative(process.cwd(), root) || ".").join(", ")} for changes. Ctrl-C leaves everything running.`));
+  await new Promise<void>(resolve => process.once("SIGINT", resolve));
+  for (const watcher of watchers) watcher.close();
+  out();
+}
+
+// One pass of evaluate -> plan -> build -> compose up. `quiet` is the watch
+// form: it prints only what changed.
+async function apply(flags: Flags, quiet: boolean): Promise<Loaded | undefined> {
+  const started = performance.now();
+  const plugins = await ensureDockerPlugins();
+  mark("up:docker-plugins", { installed: plugins.length });
+  if (plugins.length && !quiet) out(c.dim(`Installed Docker plugins this machine was missing: ${plugins.join(", ")}`));
+  const loaded = await load({ ...flags, retryImages: true, refresh: !flags.reapply });
+  mark("up:loaded");
+  const { plan, state, compose } = loaded;
+  // The follower's apply is for a project that is running: after `down` there is nothing to re-apply to.
+  if (flags.reapply && compose.ps().length === 0) throw new watching.NotRunning(plan.project);
+  // With no --events, the events go where the state feed reads them (src/state-feed.ts).
+  stages.openEvents(feed.eventsFile(state.dir));
+  stages.beginRun(plan, feed.secretsOf(plan, state.state.secrets));
+  feed.begin(loaded);
+  const section = (text: string) => {
+    if (!quiet) heading(text);
+  };
+  if (!quiet) {
+    banner(loaded);
+    heading("Plan");
+    out(resourceTable(plan));
+  }
+
+  // A plan that could only fail (mounted data nobody has the credentials of) is refused here, next to the reason.
+  if (plan.blocked?.length) throw new Error(plan.blocked.map(note => `${note.subject}: ${note.message}`).join("\n"));
+
+  // In a sandbox: before anything is built or started, this machine is taken off the environment's services
+  // (src/isolation.ts). Throws when it cannot be; says so when it was asked not to, or to let named services through.
+  const guard = ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host]))));
+  mark("up:isolation-guard", { state: guard.state });
+  if (guard.state === "on" && !quiet) out(`  ${guard.attached.length ? sym.warn : sym.ok}  ${c.bold("isolation")}  ${guard.attached.length ? c.red(`ATTACHED to the environment's real ${guard.attached.join(", ")}; every other service of the environment is unreachable from here`) : c.dim("the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections")}`);
+  if (guard.state === "open") out(`  ${sym.warn}  ${c.bold("isolation")}  ${c.red(`OFF. ${guard.detail}. Writes from here can reach production.`)}`);
+
+  // A database whose password was generated just now, but whose data volume
+  // already exists, was initialised with a password this state no longer
+  // holds. Starting it would fail on authentication, far from the cause.
+  for (const service of plan.services) {
+    if (service.kind !== "database" || !state.generated.some(key => key.startsWith(`${service.name}.`))) continue;
+    const orphaned = service.volumes.find(volume => spawnSync("docker", ["volume", "inspect", `${plan.slug}_${volume.volume}`], { stdio: "ignore" }).status === 0);
+    if (orphaned) {
+      throw new Error(
+        `${service.name} has data from an earlier run (volume ${plan.slug}_${orphaned.volume}), but the password generated for it is gone: .railway/local/state.json was deleted or replaced. Restore that file, or start over with rlocal down --volumes.`,
+      );
+    }
+  }
+
+  // The router serves the state feed: start it before the builds, so a page watching this stack sees them.
+  // Only now, once nothing above has refused the plan: an `up` that refuses starts nothing.
+  const feedServed = feed.serveEarly(loaded, renderSite(plan));
+
+  const hadApplied = Boolean(state.state.applied);
+  const print = progress(plan);
+  const line: ReturnType<typeof progress> = (symbol, name, detail, tail = "") => {
+    if (quiet && /unchanged|no change/.test(tail)) return;
+    print(symbol, name, detail, tail);
+  };
+
+  // Services that run what their environment already built: prove each image can be had here, or say why not (src/images.ts).
+  if (!(await reportDeployed(loaded, line, section))) return undefined;
+  mark("up:deployed-images-checked");
+
+  // Build every code service in parallel.
+  const toBuild = plan.services.filter(service => service.build);
+  if (toBuild.length) {
+    section("Build");
+    const railpack = toBuild.some(service => service.build!.builder === "railpack") ? await ensureRailpack() : undefined;
+    mark("up:builder-ready", { railpack: Boolean(railpack) });
+    const results = await Promise.all(
+      toBuild.map(async service => {
+        // Nothing the build reads has changed since its image was built (src/build.ts): no build.
+        const kept = await reuseBuild(service, state);
+        if (kept) {
+          stages.emit({ stage: "built", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(kept.ms), cached: !kept.restamped, skipped: true, ...(kept.restamped ? { restamped: "start command" } : {}), image: kept.image });
+          line(sym.ok, service.name, service.build!.builder, c.dim(kept.restamped ? `new start command, not rebuilt, ${duration(kept.ms)}` : `no change, not rebuilt, ${duration(kept.ms)}`));
+          return kept;
+        }
+        stages.emit({ stage: "building", service: service.name, kind: service.kind, builder: service.build!.builder });
+        const result = await buildService(service, state, railpack);
+        stages.emit({ stage: result.ok ? "built" : "build-failed", service: service.name, kind: service.kind, builder: service.build!.builder, ms: Math.round(result.ms), cached: Boolean(result.cached), ...(result.ok ? { image: result.image } : { lastLines: tail(result.log, 25).split("\n") }) });
+        const label = [service.build!.builder, result.provider && result.provider !== service.build!.builder ? c.dim(result.provider) : undefined].filter(Boolean).join(c.dim(" · "));
+        line(result.ok ? sym.ok : sym.fail, service.name, label, c.dim(result.cached ? `no change, ${duration(result.ms)}` : `built in ${duration(result.ms)}`));
+        return result;
+      }),
+    );
+    const failed = results.filter(result => !result.ok);
+    if (failed.length) {
+      for (const result of failed) {
+        out();
+        out(c.red(`Build failed: ${result.key}`) + c.dim(`  (${relative(process.cwd(), result.log)})`));
+        out(tail(result.log, 25).split("\n").map(line => `  ${c.dim(line)}`).join("\n"));
+      }
+      return undefined;
+    }
+    for (const result of results) plan.services.find(service => service.key === result.key)!.image = result.image!;
+  }
+
+  mark("up:built", { services: toBuild.length });
+  // Built images are known now, so this is the compose file that will run.
+  const rendered = (loaded.rendered = render(plan, state.dir));
+  const changes = diffApplied(state.state.applied, rendered.compose.services);
+
+  state.write("compose.json", `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
+  state.write("router/Caddyfile", rendered.caddyfile);
+  mkdirSync(state.path("router", "site"), { recursive: true });
+  state.write("router/site/index.html", renderSite(plan));
+  mkdirSync(state.path("cron"), { recursive: true });
+  state.write("cron/root", rendered.crontab);
+
+  section("Start");
+  await feedServed;
+  mark("up:router-served");
+  feed.phase("starting");
+  const startedAt = performance.now();
+  const existing = compose.ps();
+  const before = new Set(existing.map(container => container.id));
+  const running = new Set(existing.filter(container => container.state === "running").map(container => container.service));
+  // A new deployment of a service: its own configuration changed, so its containers are replaced (src/diff.ts).
+  const changed = new Set(changes.filter(redeploys).map(change => change.service));
+
+  // Three waves, each started without Compose's own dependency handling:
+  // data first, then pre-deploy commands, then everything else. A pre-deploy
+  // command runs only when its service is being deployed (new, changed or not
+  // running), as on Railway, not on every `up`.
+  const isData = (key: string) => key === STORAGE_KEY || plan.services.some(service => service.key === key && service.kind === "database");
+  const owner = (key: string) => key.slice(0, -"-predeploy".length);
+  const waves = [
+    rendered.longRunning.filter(isData),
+    rendered.oneShot.filter(key => changed.has(key) || changed.has(owner(key)) || !running.has(owner(key))),
+    rendered.longRunning.filter(key => !isData(key)),
+  ];
+  let outcome: WatchResult = { ok: true };
+  for (const [index, wave] of waves.entries()) {
+    if (wave.length === 0) continue;
+    // State each replica count outright instead of leaving it to the
+    // compose file's `deploy.replicas`.
+    const scale = wave.flatMap(key => {
+      const service = plan.services.find(candidate => candidate.key === key);
+      return service && !service.cron ? ["--scale", `${key}=${service.replicas}`] : [];
+    });
+    const args = ["up", "-d", "--no-deps", "--quiet-pull", ...(index === waves.length - 1 ? ["--remove-orphans"] : []), ...scale, ...wave];
+    mark("up:wave-start", { wave: index, name: ["data", "pre-deploy", "services"][index] ?? String(index), count: wave.length });
+    outcome = await follow(loaded, compose.start(args), startedAt, line, before, wave, index === 1);
+    mark("up:wave-end", { wave: index, name: ["data", "pre-deploy", "services"][index] ?? String(index), ok: outcome.ok });
+    if (!outcome.ok) break;
+  }
+  if (!outcome.ok) return undefined;
+  if (rendered.cron.length) {
+    const created = compose.run(["create", ...rendered.cron]);
+    if (created.status !== 0) {
+      out(`${sym.fail} could not create cron containers\n${created.stderr}`);
+      return undefined;
+    }
+    for (const key of rendered.cron) {
+      const service = plan.services.find(candidate => candidate.key === key)!;
+      if (!quiet) line(sym.clock, service.name, c.dim(`scheduled ${service.cron} UTC`), c.dim(`rlocal run ${service.name}`));
+    }
+  }
+
+  state.state.applied = rendered.compose.services as Record<string, unknown>;
+  state.save();
+  mark("up:state-saved");
+  for (const service of toBuild) pruneImages(service.build!.tag.replace(/:[^:/]+$/, ""), service.image);
+  mark("up:images-pruned");
+
+  const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];
+  if (quiet) {
+    const summary = touched.map(change => `${change.service} (${change.fields.join(", ")})`).join("; ");
+    if (flags.reapply) out(`  ${watching.appliedLine(classify(hadApplied ? changes : []))}`);
+    out(`  ${sym.ok}  ${summary ? `live in ${duration(performance.now() - started)}: ${summary}` : c.dim(`nothing to replace (${duration(performance.now() - started)})`)}`);
+    for (const note of plan.warnings) out(`  ${sym.warn}  ${c.bold(note.subject)}  ${note.message}`);
+    return loaded;
+  }
+
+  heading(`Ready in ${duration(performance.now() - started)}`);
+  const rows: string[][] = [];
+  for (const service of plan.services) {
+    if (service.publicUrl) rows.push([c.bold(service.name), c.cyan(service.publicUrl)]);
+  }
+  for (const service of plan.services) {
+    if (service.kind !== "database") continue;
+    const publicUrl = Object.entries(service.env).find(([name]) => name.endsWith("_PUBLIC_URL"))?.[1];
+    rows.push([c.bold(service.name), publicUrl ? c.cyan(flags.showValues ? publicUrl.value : publicUrl.masked ?? publicUrl.value) : c.cyan(`localhost:${service.tcp[0]?.host}`)]);
+  }
+  if (plan.storage) rows.push([c.bold(plan.buckets.map(bucket => bucket.name).join(", ")), c.cyan(plan.storage.hostEndpoint)]);
+  rows.push([c.dim("canvas"), c.cyan(plan.router.canvasUrl)]);
+  out(table(rows));
+
+  if (touched.length) {
+    // On a re-run, say what changed since the last one.
+    heading("Changed since the last up");
+    out(table(touched.map(change => [change.kind === "add" ? sym.add : change.kind === "remove" ? sym.remove : sym.change, c.bold(change.service), c.dim(change.fields.join(", "))])));
+  }
+  notes(plan);
+  out();
+  out(c.dim("  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop"));
+  return loaded;
+}
+
+interface WatchResult {
+  ok: boolean;
+}
+
+// Follows `docker compose up` and prints each service once, when it reaches
+// its final state: a one-shot exits 0, a service is running and, if it has a
+// healthcheck, healthy.
+async function follow(
+  loaded: Loaded,
+  upRun: Promise<{ status: number; output: string }>,
+  startedAt: number,
+  line: ReturnType<typeof progress>,
+  before: Set<string>,
+  expected: string[],
+  oneShot: boolean,
+): Promise<WatchResult> {
+  const { plan, compose } = loaded;
+  const byKey = new Map(plan.services.map(service => [service.key, service]));
+  const done = new Set<string>();
+  const runningSince = new Map<string, number>();
+  // How long each service may take comes from its own healthcheck timeout, counted from when its container exists
+  // (src/progress.ts). --start-timeout / RLOCAL_START_TIMEOUT replace it; RLOCAL_START_TIMEOUT_SCALE stretches it.
+  const track = new stages.WaveTracker(plan, before, oneShot, { override: stages.startTimeoutOverride(loaded.state.state.startTimeout), scale: Number(process.env.RLOCAL_START_TIMEOUT_SCALE) || 1 });
+  track.begin(expected);
+  let upResult: { status: number; output: string } | undefined;
+  void upRun.then(result => (upResult = result));
+
+  const label = (key: string): string[] => {
+    const service = byKey.get(key);
+    if (key === ROUTER_KEY) return ["router", c.dim(`${plan.router.routes.length} routes on port ${plan.router.port}`)];
+    if (key === STORAGE_KEY) return [plan.buckets.map(bucket => bucket.name).join(", "), c.dim("bucket storage ready")];
+    if (key === CRON_KEY) return ["scheduler", c.dim("cron ready")];
+    if (key.endsWith("-predeploy")) {
+      const owner = byKey.get(key.slice(0, -"-predeploy".length));
+      return [owner?.name ?? key, c.dim(`pre-deploy: ${owner?.preDeploy.join(" && ")}`)];
+    }
+    if (!service) return [key, ""];
+    if (service.healthcheck?.path) return [service.name, c.dim(`healthy at ${service.healthcheck.path}${service.replicas > 1 ? ` (${service.replicas} replicas)` : ""}`)];
+    if (service.healthcheck) return [service.name, c.dim("accepting connections")];
+    return [service.name, c.dim(`running${service.replicas > 1 ? ` (${service.replicas} replicas)` : ""}`)];
+  };
+
+  const fail = (key: string, container: Container | undefined, reason: string): WatchResult => {
+    track.failed(key, container, reason);
+    line(sym.fail, label(key)[0]!, c.red(reason));
+    if (container) {
+      // A crash loop repeats itself; show each distinct line once.
+      const lines = [...new Set(containerLogs(container.name, 40).split("\n").map(text => text.replace(/"t":\{[^}]*\},?/, "")))].filter(Boolean).slice(-12);
+      for (const text of lines) out(`    ${c.dim(text.length > 200 ? `${text.slice(0, 197)}…` : text)}`);
+    }
+    out();
+    out(c.dim(`  rlocal logs ${key}   for the full log`));
+    return { ok: false };
+  };
+
+  while (true) {
+    const rows = compose.ps();
+    track.observe(expected, rows, Boolean(upResult));
+    for (const key of expected) {
+      if (done.has(key)) continue;
+      const mine = rows.filter(row => row.service === key);
+      if (mine.length === 0) continue;
+      // A container from the previous run may be about to be replaced; it
+      // only counts once `up` has finished and left it in place.
+      if (!upResult && mine.some(row => before.has(row.id))) continue;
+      if (oneShot) {
+        // A pre-deploy container is reused, so wait for this run to finish.
+        if (!upResult) continue;
+        const container = mine[0]!;
+        if (container.state !== "exited") continue;
+        if (container.exitCode !== 0) return fail(key, container, `exited ${container.exitCode}`);
+      } else {
+        const wanted = byKey.get(key)?.replicas ?? 1;
+        // A service that is never restarted and exits 0 has finished its
+        // work; that is a result, not a failure.
+        const runsOnce = byKey.get(key)?.restart === "no";
+        if (runsOnce && upResult && mine.length >= wanted && mine.every(row => row.state === "exited" && row.exitCode === 0)) {
+          done.add(key);
+          track.ready(key, { ms: performance.now() - startedAt, ranToCompletion: true });
+          line(sym.ok, label(key)[0]!, c.dim("ran to completion, exited 0"), c.dim(duration(performance.now() - startedAt)));
+          continue;
+        }
+        const dead = mine.find(row => row.state === "exited" || row.state === "dead");
+        if (dead && upResult) return fail(key, dead, `exited ${dead.exitCode}`);
+        const unhealthy = mine.find(row => row.health === "unhealthy");
+        if (unhealthy) return fail(key, unhealthy, "healthcheck failed");
+        // A service that keeps exiting is restarted by its restart policy and
+        // would otherwise look "starting" until the timeout.
+        const looping = mine.find(row => restartCount(row.name) >= 3);
+        if (looping) return fail(key, looping, "keeps crashing (restarted 3 times)");
+        const ready = mine.filter(row => row.state === "running" && (row.health === "" || row.health === "healthy"));
+        if (ready.length < wanted || mine.some(row => row.health === "starting")) {
+          runningSince.delete(key);
+          continue;
+        }
+        // Without a healthcheck, "running" has to hold for a moment before
+        // it means anything.
+        const hasHealth = mine.some(row => row.health !== "");
+        const since = runningSince.get(key) ?? Date.now();
+        runningSince.set(key, since);
+        if (!hasHealth && Date.now() - since < 1500) continue;
+      }
+      done.add(key);
+      const [name, detail] = label(key);
+      const kept = !oneShot && mine.every(row => before.has(row.id));
+      track.ready(key, { ms: performance.now() - startedAt, unchanged: kept });
+      line(sym.ok, name!, detail!, c.dim(kept ? "unchanged" : duration(performance.now() - startedAt)));
+    }
+    if (done.size === expected.length) {
+      // Every service looks ready, but Compose may still be working (removing
+      // a replica that was scaled away, for one). Nothing else may touch the
+      // project until it has exited.
+      const finished = await upRun;
+      if (finished.status === 0) return { ok: true };
+      upResult = finished;
+    }
+    if (upResult && upResult.status !== 0) {
+      const pending = expected.find(key => !done.has(key)) ?? expected[0]!;
+      const container = rows.find(row => row.service === pending) ?? rows.find(row => row.state === "exited" && row.exitCode !== 0);
+      const lastLine = upResult.output.trim().split("\n").filter(line => /error|failed|denied|not found|already/i.test(line)).pop() ?? upResult.output.trim().split("\n").pop() ?? "";
+      return fail(container?.service ?? pending, container, lastLine || "docker compose up failed");
+    }
+    const late = track.overdue(expected, done, rows, Boolean(upResult));
+    if (late) return fail(late.key, rows.find(row => row.service === late.key), late.reason);
+    await sleep(300);
+  }
+}
+
+// ---- plan ----------------------------------------------------------------
+
+async function plan(flags: Flags): Promise<void> {
+  const loaded = await load({ ...flags, refresh: true });
+  const { plan: local, rendered, state } = loaded;
+  if (flags.json) {
+    out(JSON.stringify({ plan: redact(local, flags.showValues), compose: flags.showValues ? rendered.compose : undefined, ...(loaded.environment ? { environment: loaded.environment } : {}) }, null, 2));
+    return;
+  }
+  banner(loaded);
+  heading("Plan");
+  out(resourceTable(local));
+
+  const changes = diffApplied(state.state.applied, rendered.compose.services);
+  heading(state.state.applied ? "Changes since the last up" : "Changes");
+  const touched = foldPredeploy(changes.filter(change => change.kind !== "same"));
+  if (touched.length === 0) {
+    out(c.dim("  No changes to configuration. Code services rebuild from the working tree on every up."));
+  } else {
+    out(table(touched.map(change => [change.kind === "add" ? sym.add : change.kind === "remove" ? sym.remove : sym.change, c.bold(change.service), c.dim(change.fields.join(", "))])));
+    const counts = { add: 0, change: 0, remove: 0 };
+    for (const change of touched) counts[change.kind as "add" | "change" | "remove"] += 1;
+    out();
+    out(`  ${counts.add} to add, ${counts.change} to change, ${counts.remove} to remove`);
+  }
+  // An IaC file and a live environment: what differs between them, and which one this plan follows.
+  const differs = loaded.environment?.differences;
+  if (differs) {
+    const live = loaded.environment!;
+    heading(`${live.truth === "environment" ? "The IaC file differs from" : "Differs from"} environment ${live.environment.name} of ${live.project.name}`);
+    if (differs.length === 0) out(c.dim("  Nothing: the file and the environment describe the same thing."));
+    else out(table(differs.map(difference => [c.bold(difference.resource), difference.field, c.dim("file"), difference.file ?? c.dim("absent"), c.dim("environment"), difference.environment ?? c.dim("absent")])));
+    out();
+    out(c.dim(`  This plan follows the ${live.truth === "environment" ? "environment" : "file"}. --truth ${live.truth === "environment" ? "file" : "environment"} follows the other.`));
+  }
+  notes(local);
+}
+
+function hide(entry: LocalService["env"][string]): LocalService["env"][string] {
+  const { masked, ...rest } = entry;
+  return masked === undefined ? entry : { ...rest, value: masked };
+}
+
+// A pre-deploy step is part of its service, not a resource of its own.
+function foldPredeploy<T extends { service: string; kind: string }>(changes: T[]): T[] {
+  return changes.filter(change => {
+    if (!change.service.endsWith("-predeploy")) return true;
+    const owner = change.service.slice(0, -"-predeploy".length);
+    return !changes.some(other => other.service === owner && other.kind === change.kind);
+  });
+}
+
+function redact(local: LocalPlan, showValues: boolean): LocalPlan {
+  if (showValues) return local;
+  return {
+    ...local,
+    ...(local.storage ? { storage: { ...local.storage, accessKey: mask(local.storage.accessKey), secretKey: mask(local.storage.secretKey) } } : {}),
+    services: local.services.map(service => ({
+      ...service,
+      env: Object.fromEntries(Object.entries(service.env).map(([name, entry]) => [name, hide(entry)])),
+    })),
+  };
+}
+
+// ---- status --------------------------------------------------------------
+
+async function status(flags: Flags): Promise<void> {
+  requireDocker();
+  const loaded = await load(flags).catch(error => {
+    // A file that no longer evaluates is exactly when the follower has something to say: what failed, and what still serves.
+    const lines = flags.json ? [] : watching.followingLines(watching.followingHere(flags.cwd, flags.file));
+    if (lines.length === 0) throw error;
+    process.stderr.write(`${c.red("error")} ${error instanceof Error ? error.message : String(error)}\n\n`);
+    for (const text of lines) out(`  ${/FAILED/.test(text) ? c.red(text) : c.dim(text)}`);
+    process.exitCode = 1;
+    return undefined;
+  });
+  if (!loaded) return;
+  const { plan: local, compose } = loaded;
+  const rows = compose.ps();
+  feed.publish(loaded, { containers: rows });
+  const follower = watching.following(loaded.state.dir);
+  if (flags.json) {
+    out(JSON.stringify({ project: local.project, slug: local.slug, routerPort: local.router.port, containers: rows, following: follower ?? null }, null, 2));
+    return;
+  }
+  banner(loaded);
+  out();
+  if (rows.length === 0) {
+    out(c.dim("  Nothing is running. Start it with: rlocal up"));
+    return;
+  }
+  const alone = feed.routerAlone(loaded, rows);
+  if (alone) {
+    for (const text of alone) out(`  ${text}`);
+    return;
+  }
+  const lines: string[][] = [];
+  for (const service of local.services) {
+    const mine = rows.filter(row => row.service === service.key);
+    const running = mine.filter(row => row.state === "running");
+    let state: string;
+    if (service.cron) {
+      const last = mine[0];
+      state = !last ? c.dim("not created") : last.state === "running" ? c.green("running now") : last.state === "exited" ? c.dim(`last run exited ${last.exitCode}`) : c.dim(`scheduled ${service.cron}`);
+    } else if (running.length === 0) {
+      state = mine.length ? c.red(mine[0]!.state) : c.dim("not started");
+    } else if (running.some(row => row.health === "unhealthy")) {
+      state = c.red("unhealthy");
+    } else {
+      state = c.green(running.some(row => row.health === "healthy") ? "healthy" : "running") + (service.replicas > 1 ? c.dim(` ×${running.length}`) : "");
+    }
+    lines.push([c.bold(service.name), c.dim(kindLabel(service)), state, address(service)]);
+  }
+  for (const bucket of local.buckets) {
+    const storage = rows.find(row => row.service === STORAGE_KEY);
+    lines.push([c.bold(bucket.name), c.dim("bucket"), storage?.state === "running" ? c.green("healthy") : c.red(storage?.state ?? "not started"), c.cyan(local.storage!.hostEndpoint)]);
+  }
+  out(table(lines));
+  const followLines = watching.followingLines(follower);
+  if (followLines.length) out();
+  for (const text of followLines) out(`  ${/FAILED/.test(text) ? c.red(text) : c.dim(text)}`);
+}
+
+// ---- check ---------------------------------------------------------------
+
+async function runCheck(flags: Flags): Promise<void> {
+  requireDocker();
+  const loaded = await load(flags);
+  const results = await check(loaded);
+  feed.publish(loaded, { checks: results });
+  if (flags.json) {
+    out(JSON.stringify(results, null, 2));
+  } else {
+    banner(loaded);
+    for (const group of ["Reference", "Route", "Health", "Isolation"] as const) {
+      const mine = results.filter(result => result.group === group);
+      if (!mine.length) continue;
+      heading(group === "Reference" ? "References (connected from inside the consuming container)" : group === "Route" ? "Public routes (requested through the local router)" : group === "Health" ? "Healthchecks" : "Isolation (the environment this sandbox was made in, tried from here)");
+      out(table(mine.map(result => [result.ok ? sym.ok : sym.fail, c.bold(result.subject), result.what, sym.arrow, result.target, c.dim(result.detail)])));
+    }
+    const failed = results.filter(result => !result.ok).length;
+    out();
+    out(failed ? c.red(`  ${failed} of ${results.length} checks failed`) : c.green(`  ${results.length} of ${results.length} checks passed`));
+  }
+  if (results.some(result => !result.ok)) process.exitCode = 1;
+}
+
+// ---- env -----------------------------------------------------------------
+
+const ORIGIN_LABEL: Record<string, string> = {
+  railway: "provided by Railway",
+  database: "database variable",
+  bucket: "bucket credential",
+  config: "railway.ts",
+  generated: "generated secret, kept in .railway/local",
+  override: ".railway/local.env",
+  environment: "the live environment",
+  missing: "no local value",
+};
+
+async function env(flags: Flags): Promise<void> {
+  const loaded = await load(flags);
+  const name = flags.positional[0];
+  const service = loaded.plan.services.find(candidate => candidate.name === name || candidate.key === name);
+  if (!service) {
+    throw new Error(`${name ? `No service named "${name}".` : "Which service?"} Services: ${loaded.plan.services.map(candidate => candidate.name).join(", ")}`);
+  }
+  if (flags.json) {
+    out(JSON.stringify(Object.fromEntries(Object.entries(service.env).map(([key, entry]) => [key, flags.showValues ? entry : hide(entry)])), null, 2));
+    return;
+  }
+  const order = ["config", "override", "missing", "generated", "database", "bucket", "railway"];
+  const entries = Object.entries(service.env).sort(([a, x], [b, y]) => order.indexOf(x.origin) - order.indexOf(y.origin) || a.localeCompare(b));
+  out(`${c.bold(service.name)}  ${sym.dot}  ${entries.length} variables`);
+  out();
+  out(
+    table(
+      entries.map(([key, entry]) => {
+        const shown = flags.showValues ? entry.value : entry.masked ?? entry.value;
+        const origin = entry.origin === "missing" ? c.yellow(ORIGIN_LABEL[entry.origin]!) : c.dim(ORIGIN_LABEL[entry.origin] ?? entry.origin);
+        return [c.bold(key), shown.length > 78 ? `${shown.slice(0, 75)}…` : shown || c.dim('""'), origin + (entry.detail ? c.dim(` ${sym.arrow} `) + c.cyan(entry.detail) : "")];
+      }),
+    ),
+  );
+}
+
+// ---- logs / run / down ---------------------------------------------------
+
+async function logs(flags: Flags): Promise<void> {
+  requireDocker();
+  const { plan: local, compose } = await load(flags);
+  const keys = flags.positional.map(name => local.services.find(service => service.name === name)?.key ?? name);
+  const result = compose.run(["logs", "--tail", "200", ...(flags.follow ? ["-f"] : []), ...keys], { inherit: true });
+  process.exitCode = result.status;
+}
+
+async function runCron(flags: Flags): Promise<void> {
+  requireDocker();
+  const { plan: local } = await load(flags);
+  const name = flags.positional[0];
+  const service = local.services.find(candidate => candidate.name === name || candidate.key === name);
+  if (!service) throw new Error(`No service named "${name}".`);
+  if (!service.cron) throw new Error(`${service.name} is not a cron service; it is already running.`);
+  out(`${sym.clock} ${c.bold(service.name)} ${c.dim(`(schedule ${service.cron}) running now`)}`);
+  const started = performance.now();
+  const result = spawnSync("docker", ["start", "-a", containerName(local, service.key)], { stdio: "inherit" });
+  out(`${result.status === 0 ? sym.ok : sym.fail} ${c.bold(service.name)} ${c.dim(`exited ${result.status} in ${duration(performance.now() - started)}`)}`);
+  process.exitCode = result.status ?? 1;
+}
+
+async function down(flags: Flags): Promise<void> {
+  requireDocker();
+  const loaded = await load(flags);
+  const { plan: local, compose, state } = loaded;
+  // First, so that nothing re-applies the project while it is being stopped.
+  watching.stopFollowing(state.dir, undefined, "rlocal down");
+  const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
+  if (result.status !== 0) throw new Error(result.stderr.trim());
+  feed.publish(loaded, { phase: "stopped", containers: [] });
+  if (flags.volumes) {
+    // Also volumes of services that have since left the file.
+    const left = spawnSync("docker", ["volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${local.slug}`], { encoding: "utf8" });
+    for (const volume of (left.stdout ?? "").split("\n").filter(Boolean)) spawnSync("docker", ["volume", "rm", volume], { stdio: "ignore" });
+    state.state.applied = undefined;
+    state.save();
+  }
+  out(`${sym.ok} ${c.bold(local.project)} stopped${flags.volumes ? c.dim(" and its volumes deleted") : c.dim(" (data kept; --volumes deletes it)")}`);
+}
+
+main().catch(error => {
+  process.stderr.write(`${c.red("error")} ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

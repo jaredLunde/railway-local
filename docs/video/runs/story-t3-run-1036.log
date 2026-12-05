@@ -1,0 +1,47 @@
+started 10:36:05
+PASS  setup: t3 CLI is installed  (t3 v0.1.13)
+PASS  setup: headless Chrome is available  (~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell)
+PASS  setup: production holds exactly the recorded rows before anything (the fixture's own check)  (exit 0)
+PASS  setup: the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped  (launchpad)
+PASS  setup: an isolated T3 Code server starts  (http://127.0.0.1:65389)
+PASS  setup: the project is added over the CLI  (Added project 01a88b4b-91e3-4096-b26c-a77da4699990 (launchpad) at /private/var/folders/xt/)
+      local: 52s, 6 railway call(s): railway_plan railway_up(local) railway_status railway_status railway_run railway_down
+      reply: ✅ **unique-handles-naive migration passed.** It ran successfully in 11ms, creating a unique index on `lower(handle)`. Exit code 0. The slice is stopped; data volumes kept for a later restart if needed.
+PASS  empty database: the turn completed  (status=completed 52s, thread 1)
+PASS  empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container  (railway_run: bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json)
+PASS  empty database: transcript: it brought the api up on this machine  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad","only":["api"],"target":"local"})
+PASS  empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)  (ok=true in 11 ms (from railway_run))
+PASS  empty database: the reply says it passed  (✅ **unique-handles-naive migration passed.** It ran successfully in 11ms, creating a unique index on `lower(handle)`. Exit code 0. The slice is stopped; data volumes kept for a later restart if needed.)
+      sandbox: 222s, 15 railway call(s): railway_plan(sandbox) railway_up(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_run(sandbox) railway_run(sandbox) railway_run(sandbox)
+      reply: ## Migration fails on real data due to duplicate case-insensitive handles. There are 4 conflicting handle pairs in production: | Handle (lowercase) | Actual values | |---|---| | **hollow_birch** | `hollow_birch` (id 3003), `HOLLOW_BIRCH` (id 4777) | | **jolly_anchor** | `jolly_anchor` (id 1024), `Jolly_Anchor` (id 4530) | | **jolly_heath** | `jolly_heath` (id 256), `JOLLY_HEATH` (id 4302) | | **little_willow** | `little_willow` (id 17), `Little_Willow` (id 4211) | The migration can't create the 
+PASS  production in a sandbox: the turn completed  (status=completed 222s, thread 1)
+PASS  production in a sandbox: transcript: it started the project in a sandbox  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad","only":["api"],"target":"sandbox","volumes":{"db":"fork"}})
+PASS  production in a sandbox: transcript: it asked for db on a fork of the environment's volume  ({"db":"fork"})
+PASS  production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked  (03371217, volumes db)
+PASS  production in a sandbox: independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)  (5000 users, 200000 posts, no index)
+PASS  production in a sandbox: the naive change ran in the sandbox and FAILED on a duplicated address (pre-deploy log, or the run's own result line; the check above is the independent one)  (ok=false: step "unique index on lower(handle)": could not create unique index "users_handle_lower_key" (from railway_run))
+PASS  production in a sandbox: the reply says it failed, and why: the unique index could not be built  (## Migration fails on real data due to duplicate case-insensitive handles. There are 4 conflicting handle pairs in production: | Handle (lowercase) | Actual values | |---|---| | **hollow_birch** | `hollow_birch` (id 3003), `HOLLOW_BIRCH` (id 4777) | | **jolly_anchor** | `jolly_anchor` (id 1024), `Jo)
+      forks: 145s, 7 railway call(s): railway_fork railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_sweep
+      reply: ## Results: unique-handles-fix-rename passes; others fail or corrupt data. | Candidate | Result | Users | Posts | Notes | |---|---|---|---|---| | **unique-handles-fix-lowercase** | ❌ FAIL | - | - | Crashes: `duplicate key value violates unique constraint "users_handle_key"` | | **unique-handles-fix-delete** | ⚠️ WARN | 5000→**4996** | 200000→**199870** | Passes but **deletes 4 users and 130 posts** to resolve duplicates | | **unique-handles-fix-rename** | ✅ PASS | **5000** | **200000** | Passes 
+PASS  three forks: the turn completed  (status=completed 145s)
+PASS  three forks: transcript: it forked the sandbox  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-swvOgi/launchpad","labels":["fix-lowercase","fix-delete","fix-rename"]})
+FAIL  three forks: transcript: it tried a fix in each of three forks (a version brought up there, or the migration run in that fork's api)  (railway_up: none; railway_run: none)
+PASS  three forks: three forks are recorded  (fix-lowercase e55da963, fix-rename 4cfc45b8, fix-delete df6346f5)
+      forks: fix-lowercase: 5000 users, 200000 posts, no index => fix-lowercase / fix-rename: 5000 users, 200000 posts, index, renames recorded => fix-rename / fix-delete: 4996 users, 199870 posts, index => fix-delete
+PASS  three forks: independently: the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)  (fix-lowercase: 5000 users, 200000 posts, no index / fix-rename: 5000 users, 200000 posts, index, renames recorded / fix-delete: 4996 users, 199870 posts, index)
+PASS  three forks: independently: the base sandbox was not changed by any of them  (5000 users, 200000 posts, no index)
+PASS  three forks: the reply reports all three, and that deleting lost accounts or posts  (## Results: unique-handles-fix-rename passes; others fail or corrupt data. | Candidate | Result | Users | Posts | Notes | |---|---|---|---|---| | **unique-handles-fix-lowercase** | ❌ FAIL | - | - | Crashes: `duplicate key value violates unique constraint "users_handle_key"` | | **unique-handles-fix-)
+      keep: 10s, 1 railway call(s): railway_down(sandbox)
+      reply: **Kept:** fix-rename (the safe migration) **Deleted:** fix-lowercase, fix-delete **Real environment:** Untouched. All writes stayed in the sandbox forks. The production database was never modified—only read to create a copy-on-write fork at the start.
+PASS  keep one: the turn completed  (status=completed 10s)
+FAIL  keep one: transcript: it deleted two forks, by name  (no railway_down with fork)
+PASS  keep one: independently: exactly one fork is still live, and it is the one that renamed the accounts  (live: fix-rename; renamed: fix-rename)
+PASS  keep one: independently: the kept fork still answers, with all 5,000 users and 200,000 posts and the renames recorded  (5000 users, 200000 posts, index, renames recorded)
+PASS  keep one: the reply names the rename fix as the one kept  (**Kept:** fix-rename (the safe migration) **Deleted:** fix-lowercase, fix-delete **Real environment:** Untouched. All writes stayed in the sandbox forks. The production database was never modified—only read to create a copy-on-write fork at the start.)
+PASS  keep one: production's counts and checksums are exactly what they were (the fixture's own check)  (exit 0; 200000 posts, users md5 6098a91b…)
+PASS  cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id  (4 sandbox(es): 03371217, 4cfc45b8, e55da963, df6346f5)
+PASS  cleanup: the fixture is untouched: its source data is unchanged after cleanup  (exit 0)
+
+FAIL: 31/33 checks in 561s; 1 thread(s), 4 turn(s), claude-haiku-4-5
+report: test/reports/story-t3.json
+exit 1 at 10:45:26

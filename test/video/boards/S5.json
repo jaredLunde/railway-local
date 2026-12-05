@@ -1,0 +1,231 @@
+{
+ "id": "S5",
+ "slug": "debug",
+ "loop": "Debug",
+ "job": "Reproduce the bug only production has.",
+ "streams": {
+  "thread": "loops-debug-20261205T114330",
+  "panel": "panel-S5-20261205T114420-panel-live"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 5
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "One real T3 Code thread, with the dashboard's panel filmed live beside it · raildev sandbox · Sonnet 5.5 · 12-05 11:43 UTC",
+   "headline": "“Reproduce the bug only production has.”",
+   "lines": [
+    {
+     "text": "One profile page fails in production and nowhere else. The agent brings the app up in a sandbox on a fork of production's database, gets the same error from the real rows, finds everyone else who is hit, and fixes the code in its own working tree."
+    },
+    {
+     "text": "This filmed run (run 6, Sonnet 5.5) passed {{../../docs/video/runs/loop-debug.json:passed}} of {{../../docs/video/runs/loop-debug.json:total}} checks: green. The fix is code, it reached the sandbox with no new start, and every row of production's is on the fork exactly as recorded.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/loops/debug.ts --model claude-sonnet-5-5 · report docs/video/runs/loop-debug.json · panel filmed by test/video/panel-watch.ts",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 42,
+   "seconds": 6,
+   "who": "Ticket",
+   "say": "@Little_Willow’s profile page shows an error. It never happens on my seed data. Reproduce it against production’s data.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 45,
+   "to": 212,
+   "seconds": 10,
+   "who": "You",
+   "say": "Fork production and bring up api and web in a sandbox.",
+   "note": "Right: the dashboard's panel for the same sandbox, live. Railway's builder, step by step; db on a fork of production's volume.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 212,
+   "to": 224,
+   "seconds": 7,
+   "same": true,
+   "who": "You see",
+   "say": "Ready {{../../docs/video/runs/loop-debug.json:numbers.askToReadySeconds}} s after the ask. The panel's Preview is the live app, served from the sandbox.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 224,
+   "to": 248,
+   "seconds": 10,
+   "who": "Agent",
+   "say": "Reproduced with the real rows: her page answers 500. Four pairs of accounts differ only by case; all eight are hit.",
+   "note": "The 500 reached the agent {{../../docs/video/runs/loop-debug.json:numbers.askToReproductionSeconds}} s after the ask, before any edit. Seed data never has such a pair; production does.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 248,
+   "to": 300,
+   "seconds": 11,
+   "who": "Agent",
+   "say": "Fixed in my working tree. The sandbox picked it up.",
+   "note": "Right: the Changes tab has the diff, api turns Edited. Her page answered 200 {{../../docs/video/runs/loop-debug.json:numbers.editToVisibleSeconds}} s after the save, with no new start.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 330,
+   "to": 360,
+   "seconds": 9,
+   "who": "Agent",
+   "say": "Every affected profile loads on the fork with its own account, and the wiring still checks out. Production was never written.",
+   "note": "17 of 17 wiring checks, four of them that production is unreachable from the sandbox. The fixture's own check: unchanged.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · this filmed run · docs/video/runs/loop-debug.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/loop-debug.json:passed}} of {{../../docs/video/runs/loop-debug.json:total}}",
+     "label": "checks in the filmed run (run 6, Sonnet 5.5). Green.",
+     "tone": "ok"
+    },
+    {
+     "value": "{{../../docs/video/runs/loop-debug.json:numbers.askToReproductionSeconds}} s",
+     "label": "from the bug report to the same error on production's rows"
+    },
+    {
+     "value": "{{../../docs/video/runs/loop-debug.json:numbers.askToGreenSeconds}} s",
+     "label": "from the bug report to her profile loading in the sandbox"
+    },
+    {
+     "value": "0 rows",
+     "label": "changed in production, by the fixture's own check"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Green on the final code. The fork is the agent's to write, so the harness now checks production's rows on the fork (counts and checksums over the recorded rows) instead of demanding that the whole table be identical; production itself is still checked exactly.",
+     "tone": "ok"
+    }
+   ]
+  }
+ ]
+}

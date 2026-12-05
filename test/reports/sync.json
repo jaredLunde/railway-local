@@ -1,0 +1,285 @@
+{
+  "target": "sync",
+  "startedAt": "2026-12-05T00:13:03.894Z",
+  "finishedAt": "2026-12-05T00:14:59.429Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 42,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "rlocal up exits 0 (web, api, db, cache, uploads)",
+      "ok": true,
+      "detail": "11.3s"
+    },
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "up says it is now following, with no flag given",
+      "ok": true,
+      "detail": "last line of up"
+    },
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "a follower process is running, detached from the command that started it",
+      "ok": true,
+      "detail": "pid 70731, watching .railway, apps/api, apps/web, apps/worker"
+    },
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "it watches the IaC directory and each service's source, nothing else",
+      "ok": true,
+      "detail": ".railway, apps/api, apps/web, apps/worker"
+    },
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "a second up leaves that one follower in place: exactly one per project",
+      "ok": true,
+      "detail": "1 follower process(es), 3.4s for an up with nothing to do"
+    },
+    {
+      "suite": "sync: rlocal up leaves the project followed",
+      "name": "that up built nothing: the services' build inputs are unchanged",
+      "ok": true,
+      "detail": "api, web: no change, not rebuilt"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "the api has the variable, with no command run",
+      "ok": true,
+      "detail": "SYNC_PROBE=one in the api's environment 6.0s after the save"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "no build ran: the event says so, and there is no building stage",
+      "ok": true,
+      "detail": "built api skipped=true; stages: up-start queued built starting healthy ready pre-deploy-start pre-deploy-end up-end"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "the build log was not touched",
+      "ok": true,
+      "detail": "build/api.log has the modification time it had"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "the follower classified it: variables only, api restarted without a rebuild",
+      "ok": true,
+      "detail": "live in 7.8s: api (+SYNC_PROBE) (8.3s from first event to done)"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "far below the 43 s the same edit took before (a rebuild)",
+      "ok": true,
+      "detail": "6.0s now; 43.4 s measured before the fix on this machine today"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "db, cache, bucket storage and router are the same containers",
+      "ok": true,
+      "detail": "db-1 9a22a4eab336, cache-1 f255a9415a21, railway-storage-1 e8aa4c38721c, railway-router-1 18ca25ee261b"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "web was not touched either",
+      "ok": true,
+      "detail": "web-1 ee30d085177f"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "the api's containers were replaced (a new deployment), both replicas",
+      "ok": true,
+      "detail": "api-1, api-2"
+    },
+    {
+      "suite": "sync (a): a variable added in the IaC file",
+      "name": "its pre-deploy command ran again, as Railway does for a new deployment",
+      "ok": true,
+      "detail": "migration runs 1 -> 2"
+    },
+    {
+      "suite": "sync: a start command and a replica count",
+      "name": "a new start command restarts the api on the layers it had: no build",
+      "ok": true,
+      "detail": "[\"bun run ./src/index.ts\"] after 10.6s"
+    },
+    {
+      "suite": "sync: a start command and a replica count",
+      "name": "nothing else was touched",
+      "ok": true,
+      "detail": "db, cache, storage, router, web unchanged; /health 200"
+    },
+    {
+      "suite": "sync: a start command and a replica count",
+      "name": "a new replica count is applied with no build",
+      "ok": true,
+      "detail": "live in 8.1s: api (replicas 2 -> 1); one api container; 8.6s"
+    },
+    {
+      "suite": "sync: a start command and a replica count",
+      "name": "it is a new deployment of the api (Railway redeploys for it, Compose replaces the container): pre-deploy ran once",
+      "ok": true,
+      "detail": "migration runs 3 -> 4"
+    },
+    {
+      "suite": "sync: a start command and a replica count",
+      "name": "nothing else was touched",
+      "ok": true,
+      "detail": "db, cache, storage, router, web unchanged"
+    },
+    {
+      "suite": "sync (b): a line of the api's source",
+      "name": "the new response is served, with no command run",
+      "ok": true,
+      "detail": "GET /health -> \"ok v2\" 10.4s after the save"
+    },
+    {
+      "suite": "sync (b): a line of the api's source",
+      "name": "only the api was rebuilt: web's build was skipped",
+      "ok": true,
+      "detail": "api built in 2.1s, web skipped"
+    },
+    {
+      "suite": "sync (b): a line of the api's source",
+      "name": "the follower classified it: source, api rebuilt",
+      "ok": true,
+      "detail": "api source (apps/api/src/index.ts) -> live in 11.1s: api (rebuilt from changed source)"
+    },
+    {
+      "suite": "sync (b): a line of the api's source",
+      "name": "db, cache, storage, router and web are the same containers",
+      "ok": true,
+      "detail": "only api-1 was replaced"
+    },
+    {
+      "suite": "sync (c): a service added to the IaC file, then removed",
+      "name": "the new service is running, with no command run",
+      "ok": true,
+      "detail": "extra-1 b00a066c21bb 3.2s after the save"
+    },
+    {
+      "suite": "sync (c): a service added to the IaC file, then removed",
+      "name": "the follower classified it: structure, extra added; nothing rebuilt or replaced",
+      "ok": true,
+      "detail": "live in 4.7s: extra (busybox:1.36)"
+    },
+    {
+      "suite": "sync (c): a service added to the IaC file, then removed",
+      "name": "removed from the file, it is gone",
+      "ok": true,
+      "detail": "5.0s after the save"
+    },
+    {
+      "suite": "sync (c): a service added to the IaC file, then removed",
+      "name": "the follower classified it: structure, extra removed; the others untouched",
+      "ok": true,
+      "detail": "live in 6.5s: extra (no longer in the file)"
+    },
+    {
+      "suite": "sync (d): a syntax error in the IaC file",
+      "name": "the failure is reported, with the evaluator's own error",
+      "ok": true,
+      "detail": "Could not evaluate /Users/jaredlunde/Code/railway-local/test/.tmp/demo-sync1hgd/.railway/railway.ts: | node:internal/modules/run_main:123 (0.7s)"
+    },
+    {
+      "suite": "sync (d): a syntax error in the IaC file",
+      "name": "the last good version is still serving, in the same containers",
+      "ok": true,
+      "detail": "GET /health -> \"ok v2\"; no container replaced"
+    },
+    {
+      "suite": "sync (d): a syntax error in the IaC file",
+      "name": "the follower is still running",
+      "ok": true,
+      "detail": "pid 70731"
+    },
+    {
+      "suite": "sync (d): a syntax error in the IaC file",
+      "name": "rlocal status says the change failed and what is still serving",
+      "ok": true,
+      "detail": "Last change FAILED 4:14:12 PM: .railway/railway.ts: Could not evaluate /Users/jaredlunde/C | Still serving the last good version (applied 4:14:11 PM); fix the file and it is applied a"
+    },
+    {
+      "suite": "sync (d): a syntax error in the IaC file",
+      "name": "fixed, it recovers: the next save is applied",
+      "ok": true,
+      "detail": "SYNC_PROBE=two 8.0s after the fix"
+    },
+    {
+      "suite": "sync (e): a burst of twenty saves",
+      "name": "twenty saves were one apply, of the last content",
+      "ok": true,
+      "detail": "applies 8 -> 9; SYNC_PROBE=burst-20 11.2s after the first save"
+    },
+    {
+      "suite": "sync (e): a burst of twenty saves",
+      "name": "a save that changes nothing, and a file no service is made from, apply nothing",
+      "ok": true,
+      "detail": "applies still 9; bursts with nothing to apply 0 -> 1"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "rlocal status says it is following, and what it applied last",
+      "ok": true,
+      "detail": "Following .railway, apps/api, apps/web, apps/worker into this machine. | Last change applied 4:14:29 PM: .railway/railway.ts -> api restarted, no rebuild (8.2s)."
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "status --json carries the same",
+      "ok": true,
+      "detail": "following.alive, applies 9"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "rlocal down stops the follower",
+      "ok": true,
+      "detail": "pid 70731 gone; recorded: rlocal down"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "no follower process is left for this project",
+      "ok": true,
+      "detail": "0 process(es)"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "an edit after down starts nothing",
+      "ok": true,
+      "detail": "0 containers running"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "up --no-watch brings it back without a follower",
+      "ok": true,
+      "detail": "exit 0, 0 followers"
+    },
+    {
+      "suite": "sync (f): status says following; down stops it",
+      "name": "timings",
+      "ok": true,
+      "detail": "{\"local.firstUp\":11329,\"local.noChangeUp\":3429,\"local.variable.visible\":5988,\"local.variable.applied\":8294,\"local.startCommand.applied\":10614,\"local.replicas.applied\":8586,\"local.source.visible\":10434,\"local.source.applied\":11681,\"local.source.build\":2075,\"local.source.beyondBuild\":8359,\"local.add.visible\":3164,\"local.remove.visible\":5011,\"local.syntaxError.reported\":747,\"local.recover.visible\":7951,\"local.burst.visible\":11246}"
+    }
+  ],
+  "timingsMs": {
+    "local.firstUp": 11329,
+    "local.noChangeUp": 3429,
+    "local.variable.visible": 5988,
+    "local.variable.applied": 8294,
+    "local.startCommand.applied": 10614,
+    "local.replicas.applied": 8586,
+    "local.source.visible": 10434,
+    "local.source.applied": 11681,
+    "local.source.build": 2075,
+    "local.source.beyondBuild": 8359,
+    "local.add.visible": 3164,
+    "local.remove.visible": 5011,
+    "local.syntaxError.reported": 747,
+    "local.recover.visible": 7951,
+    "local.burst.visible": 11246
+  }
+}

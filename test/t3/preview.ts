@@ -1,0 +1,150 @@
+// Draws the app views outside any agent host, for design work and as
+// regression pictures: every scene from test/mcp/fixtures.ts in a frame the
+// width T3 Code gives an app (644 px), plus light, narrow and full screen.
+//
+//   node --experimental-strip-types test/t3/preview.ts [--only plan,check-pass] [--dir docs/shots]
+//
+// Writes docs/shots/app-<name>.png per frame and docs/shots/app-contact-sheet.png.
+// A small page plays the host: it answers ui/initialize, sends the tool
+// result, answers tools/call with the next scene and honours size-changed,
+// as T3 Code does.
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { appDocument } from "../../mcp/app/document.ts";
+import { scenes } from "../mcp/fixtures.ts";
+import { Browser, findChrome, waitFor } from "./cdp.ts";
+
+const HERE = import.meta.dirname;
+const args = process.argv.slice(2);
+const dir = args.includes("--dir") ? args[args.indexOf("--dir") + 1]! : join(HERE, "..", "..", "docs", "shots");
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : undefined;
+
+const app = appDocument();
+const byName = Object.fromEntries(scenes().map(scene => [scene.name, scene.canvas]));
+
+/** JSON that is safe inside a <script> element. */
+const embed = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+
+interface Frame { name: string; scene: string; width: number; height: number; theme: "dark" | "light"; fixed?: boolean; fullscreen?: boolean; next?: string; dead?: boolean; label: string }
+const frame = (name: string, scene: string, label: string, extra: Partial<Frame> = {}): Frame => ({ name, scene, label, width: 644, height: 320, theme: "dark", ...extra });
+const frames: Frame[] = [
+  frame("plan", "plan", "Plan: first start"),
+  frame("plan-changed", "plan-changed", "Plan: after a change, data kept"),
+  frame("starting", "up-starting", "Bring-up: just started"),
+  frame("building", "building", "Bring-up: building"),
+  frame("pre-deploy", "pre-deploy", "Bring-up: pre-deploy"),
+  frame("deploying", "status-starting", "Bring-up: deploying"),
+  frame("ready", "status-ready", "Bring-up: ready"),
+  frame("live", "up-starting", "Bring-up: reached ready by itself (two refreshes through the host)", { next: "status-ready" }),
+  frame("stale", "status-starting", "Bring-up: the thread ended while it was starting", { dead: true }),
+  frame("check-pass", "check-pass", "Verification: passed"),
+  frame("check-fail", "check-fail", "Verification: one failure"),
+  frame("build-failure", "failed", "Failure: build, with the log"),
+  frame("crash", "crashed", "Failure: crash on start"),
+  frame("port-taken", "port-taken", "Failure: the bring-up did not finish, services up"),
+  frame("whole-project", "whole", "Architecture: whole project, 8 resources"),
+  frame("slice", "slice", "Architecture: three-service slice"),
+  frame("data", "fork", "Architecture: mounted directory, fork, volume"),
+  frame("data-ready", "fork-ready", "Bring-up: ready on existing data and a prebuilt image"),
+  frame("stopped", "stopped", "Bring-up frame once nothing runs"),
+  frame("sandbox-plan", "sandbox-plan", "Sandbox: plan, db on a fork of the environment's volume"),
+  frame("sandbox-creating", "sandbox-creating", "Sandbox: being created"),
+  frame("sandbox-building", "sandbox-building", "Sandbox: building inside"),
+  frame("sandbox-ready", "sandbox-ready", "Sandbox: ready on forked data"),
+  frame("sandbox-template", "sandbox-template", "Sandbox: ready, started from a saved template"),
+  frame("sandbox-check", "sandbox-check", "Sandbox: verification"),
+  frame("narrow-sandbox-check", "sandbox-check", "Narrow 380 px: sandbox verification", { width: 380 }),
+  frame("sandbox-show", "sandbox-show", "Sandbox: architecture"),
+  frame("forks-forking", "forks-forking", "Forks: one ready, one starting, one being taken"),
+  frame("forks-ready", "forks-ready", "Forks: both ready"),
+  frame("sweep-fanout", "sweep-fanout", "Twelve forks at once: five up, four starting, three queued"),
+  frame("sweep-results", "sweep-results", "Comparison: twelve candidates, one per fork"),
+  frame("sweep-kept", "sweep-kept", "Comparison: the winner kept, the rest deleted"),
+  frame("light-sweep", "sweep-results", "Light: comparison", { theme: "light" }),
+  frame("narrow-sweep", "sweep-results", "Narrow 380 px: comparison", { width: 380 }),
+  frame("light-sandbox-ready", "sandbox-ready", "Light: sandbox ready", { theme: "light" }),
+  frame("light-forks", "forks-ready", "Light: forks", { theme: "light" }),
+  frame("narrow-forks", "forks-ready", "Narrow 380 px: forks", { width: 380 }),
+  frame("light-plan", "plan", "Light: plan", { theme: "light" }),
+  frame("light-ready", "status-ready", "Light: ready", { theme: "light" }),
+  frame("light-check", "check-fail", "Light: verification failure", { theme: "light" }),
+  frame("light-whole", "whole", "Light: architecture", { theme: "light" }),
+  frame("narrow-ready", "status-ready", "Narrow 380 px: ready", { width: 380 }),
+  frame("narrow-check", "check-fail", "Narrow 380 px: verification", { width: 380 }),
+  frame("narrow-whole", "whole", "Narrow 380 px: architecture", { width: 380 }),
+  frame("fullscreen", "whole", "Full screen 1280 x 800: architecture", { width: 1280, height: 800, fullscreen: true }),
+  frame("fullscreen-plan", "plan", "Full screen 1280 x 800: plan", { width: 1280, height: 800, fullscreen: true }),
+].filter(entry => !only || only.includes(entry.name) || only.includes(entry.scene));
+
+const page = `<!doctype html><html><head><meta charset="utf-8"><style>
+  body { margin: 0; padding: 20px; background: #0a0a0a; color: #818181; font: 12px -apple-system, system-ui; display: flex; flex-wrap: wrap; gap: 22px 20px; align-items: flex-start; }
+  figure { margin: 0; } figcaption { margin: 0 0 6px 2px; }
+  iframe { display: block; border: 0; background: transparent; }
+  figure.light { background: #fcfcfc; outline: 10px solid #fcfcfc; color: #71717b; }
+</style></head><body>
+<script>
+const APP = ${embed(app)};
+const SCENES = ${embed(byName)};
+const FRAMES = ${JSON.stringify(frames)};
+const done = [];
+FRAMES.forEach((frame, index) => {
+  const figure = document.createElement("figure");
+  figure.className = frame.theme;
+  figure.dataset.name = frame.name;
+  const caption = document.createElement("figcaption");
+  caption.textContent = frame.label;
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts allow-forms");
+  iframe.width = frame.width; iframe.height = frame.height; iframe.dataset.index = index;
+  iframe.srcdoc = APP;
+  figure.append(caption, iframe);
+  document.body.append(figure);
+  let calls = 0;
+  window.addEventListener("message", event => {
+    if (event.source !== iframe.contentWindow) return;
+    const message = event.data;
+    const send = payload => iframe.contentWindow.postMessage({ jsonrpc: "2.0", ...payload }, "*");
+    if (message.method === "ui/initialize") send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "preview", version: "0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: { theme: frame.theme, displayMode: frame.fullscreen ? "fullscreen" : "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
+    if (message.method === "ui/notifications/initialized") {
+      send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
+      send({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "" }], structuredContent: SCENES[frame.scene] } });
+      setTimeout(() => { done[index] = true; document.body.dataset.done = String(done.filter(Boolean).length); }, frame.next ? 5200 : frame.dead ? 7200 : 350);
+    }
+    if (message.method === "tools/call") {
+      calls += 1;
+      if (frame.dead) send({ id: message.id, error: { code: -32000, message: "The app's thread is not running" } });
+      else send({ id: message.id, result: { content: [], structuredContent: SCENES[frame.next && calls > 1 ? frame.next : frame.next ? "status-starting" : frame.scene] } });
+    }
+    if (message.method === "ui/notifications/size-changed" && !frame.fixed && !frame.fullscreen) iframe.height = Math.round(message.params.height);
+  });
+});
+</script></body></html>`;
+
+const chrome = findChrome();
+if (!chrome) throw new Error("No headless Chrome found under ~/.t3/tools; set T3_PROOF_CHROME.");
+const temp = mkdtempSync(join(tmpdir(), "app-preview-"));
+const file = join(temp, "preview.html");
+writeFileSync(file, page);
+const browser = await Browser.launch(chrome, { width: 1368, height: 1000 });
+try {
+  await browser.goto(pathToFileURL(file).href);
+  await waitFor("every frame to render", 30_000, async () => (await browser.evaluate<string>("(document.body && document.body.dataset.done) || '0'")) === String(frames.length), 200);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const height = await browser.evaluate<number>("document.documentElement.scrollHeight");
+  await browser.resize(1368, Math.min(16000, height + 20));
+  await new Promise(resolve => setTimeout(resolve, 500));
+  mkdirSync(dir, { recursive: true });
+  if (!only) for (const stale of readdirSync(dir).filter(name => /^app-.*\.png$/.test(name))) rmSync(join(dir, stale));
+  const rects = await browser.evaluate<Array<{ name: string; x: number; y: number; width: number; height: number }>>("[...document.querySelectorAll('figure')].map(f => { const r = f.querySelector('iframe').getBoundingClientRect(); return { name: f.dataset.name, x: r.x, y: r.y, width: r.width, height: r.height }; })");
+  for (const rect of rects) writeFileSync(join(dir, `app-${rect.name}.png`), await browser.screenshot({ x: Math.max(0, rect.x - 10), y: Math.max(0, rect.y - 10), width: rect.width + 20, height: rect.height + 20 }));
+  if (!only) writeFileSync(join(dir, "app-contact-sheet.png"), await browser.screenshot());
+  const states = await browser.frameEvaluate<{ mode: string; h: number; w: number; sh: number; over: string[] }>("about:srcdoc", `(() => { const over = [...document.querySelectorAll('.name, .modifier .what, .modifier .how, .addr .text, #bar .project, .status')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map(e => e.className + ':' + e.textContent.slice(0, 24)); return { mode: document.body.dataset.mode, h: window.innerHeight, w: window.innerWidth, sh: document.documentElement.scrollHeight, over }; })()`);
+  states.forEach((state, index) => console.log(`${(frames[index]?.name ?? "?").padEnd(16)} ${String(state.mode).padEnd(10)} ${state.w}x${state.h}${state.over.length ? `  CLIPPED: ${state.over.join(" | ")}` : ""}`));
+  for (const error of browser.console) console.log(`console: ${error}`);
+  console.log(`${frames.length} frames -> ${dir}/app-*.png`);
+} finally {
+  await browser.close();
+  rmSync(temp, { recursive: true, force: true });
+}

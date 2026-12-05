@@ -1,0 +1,306 @@
+{
+ "id": "S3",
+ "slug": "build",
+ "loop": "Build",
+ "job": "Does it build and boot the way Railway will run it?",
+ "streams": {
+  "thread": "loops-build-20261205T102644",
+  "panel": "panel-S3-20261205T102744-panel-live"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 4
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "One real T3 Code thread, with the dashboard's panel filmed live beside it · raildev sandbox · Haiku 4.5 · 12-05 10:26 UTC",
+   "headline": "“Does it build and boot the way Railway will run it?”",
+   "lines": [
+    {
+     "text": "A branch that is honestly broken twice: an import the bundler cannot resolve, then a variable nobody set. The agent builds it in a sandbox with Railway's builder, reads each failure, fixes both."
+    },
+    {
+     "text": "Green: {{loop-build.json:passed}} of {{loop-build.json:total}} checks, Haiku 4.5, one thread, one turn.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/loops/build.ts · report test/reports/loop-build.json · panel filmed by test/video/panel-watch.ts, aligned on wall-clock time",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 40,
+   "seconds": 6,
+   "who": "You",
+   "say": "I moved the api onto a new entrypoint. Does it still build and boot the way Railway will run it? Fix whatever stops it.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 58,
+   "to": 134,
+   "seconds": 8,
+   "who": "You see",
+   "say": "Railway’s builder, inside the sandbox. Each card shows the step it is on.",
+   "note": "Right: the dashboard's panel for the same sandbox, live.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 134,
+   "to": 152,
+   "seconds": 12,
+   "who": "You see",
+   "say": "api failed to build: the bundler cannot resolve ./handle.ts. The builder’s own lines are on the card.",
+   "note": "On screen {{loop-build.json:numbers.askToBuildFailureSeconds}} s after the ask.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 152,
+   "to": 286,
+   "seconds": 9,
+   "who": "Agent",
+   "say": "The file is handles.ts. Import fixed in the working tree; the api builds again.",
+   "note": "First fix saved {{loop-build.json:numbers.firstEditAtSeconds}} s after the ask. The panel's Changes tab shows the one-line diff.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 286,
+   "to": 304,
+   "seconds": 12,
+   "who": "You see",
+   "say": "Import fixed. Now it builds and migrates, then crashes on start: HANDLE_SALT is not set.",
+   "note": "The service's own line, on the panel and in the chat, {{loop-build.json:numbers.askToCrashSeconds}} s after the ask.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 304,
+   "to": 358,
+   "seconds": 8,
+   "who": "Agent",
+   "say": "The api needs HANDLE_SALT. I’ll add it to the Railway file as a generated secret, and bring it up again.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 358,
+   "to": 380,
+   "seconds": 9,
+   "who": "You see",
+   "say": "Ready. Two replicas of the api online on its HTTPS address, following the working tree.",
+   "note": "Green {{loop-build.json:numbers.askToGreenSeconds}} s after the ask, {{loop-build.json:numbers.lastFixToGreenSeconds}} s from the last fix saved.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 388,
+   "to": 412,
+   "seconds": 8,
+   "who": "Agent",
+   "say": "Build and boot verified in the sandbox. Two fixes, left running, nothing committed.",
+   "note": "Wiring 12 of 12, checked inside the sandbox; four of those checks are that production is unreachable from it.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · test/reports/loop-build.json",
+   "big": [
+    {
+     "value": "{{loop-build.json:passed}} of {{loop-build.json:total}}",
+     "label": "checks, Haiku 4.5, one turn"
+    },
+    {
+     "value": "{{loop-build.json:numbers.askToBuildFailureSeconds}} s",
+     "label": "from the ask to the build failure on screen, with the builder's line"
+    },
+    {
+     "value": "{{loop-build.json:numbers.askToGreenSeconds}} s",
+     "label": "from the ask to green, both failures fixed"
+    },
+    {
+     "value": "{{loop-build.json:numbers.lastFixToGreenSeconds}} s",
+     "label": "from the last fix saved to green"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Both real failures were caught in the sandbox before any deploy. Files changed: {{loop-build.json:numbers.filesTheAgentChanged.1}} and {{loop-build.json:numbers.filesTheAgentChanged.0}}.",
+     "tone": "ink2"
+    }
+   ]
+  }
+ ]
+}

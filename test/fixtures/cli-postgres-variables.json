@@ -1,0 +1,42 @@
+{
+  "source": "railwayapp/cli src/iac/compiler.rs, database_to_environment_config, commit e158019 (2026-12-01)",
+  "note": "Extracted by script, not typed. RAILWAY_DEPLOYMENT_DRAINING_SECONDS is omitted: it configures the platform's drain, which has no local counterpart.",
+  "variables": {
+    "PGDATA": {
+      "value": "/var/lib/postgresql/data/pgdata"
+    },
+    "PGHOST": {
+      "value": "${{RAILWAY_PRIVATE_DOMAIN}}"
+    },
+    "PGPORT": {
+      "value": "5432"
+    },
+    "PGUSER": {
+      "value": "${{POSTGRES_USER}}"
+    },
+    "PGDATABASE": {
+      "value": "${{POSTGRES_DB}}"
+    },
+    "PGPASSWORD": {
+      "value": "${{POSTGRES_PASSWORD}}"
+    },
+    "POSTGRES_DB": {
+      "value": "railway"
+    },
+    "DATABASE_URL": {
+      "value": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}"
+    },
+    "POSTGRES_USER": {
+      "value": "postgres"
+    },
+    "SSL_CERT_DAYS": {
+      "value": "820"
+    },
+    "POSTGRES_PASSWORD": {
+      "generator": "secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\")"
+    },
+    "DATABASE_PUBLIC_URL": {
+      "value": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_TCP_PROXY_DOMAIN}}:${{RAILWAY_TCP_PROXY_PORT}}/${{PGDATABASE}}"
+    }
+  }
+}

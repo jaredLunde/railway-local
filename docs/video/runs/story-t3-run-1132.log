@@ -1,0 +1,47 @@
+started 11:32:22
+PASS  setup: t3 CLI is installed  (t3 v0.1.13)
+PASS  setup: headless Chrome is available  (~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell)
+PASS  setup: production holds exactly the recorded rows before anything (the fixture's own check)  (exit 0)
+PASS  setup: the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped  (launchpad)
+PASS  setup: an isolated T3 Code server starts  (http://127.0.0.1:56613)
+PASS  setup: the project is added over the CLI  (Added project 4ce44df4-9f00-4ac3-9333-1a06bb951ef3 (launchpad) at /private/var/folders/xt/)
+      local: 66s, 6 railway call(s): railway_status railway_plan railway_up railway_status railway_run railway_down
+      reply: ✅ **The migration passed.** The `unique-handles-naive` migration ran successfully on the api with an empty database: ```json { "ok": true, "name": "unique-handles-naive", "duration_ms": 11, "steps": [ { "name": "unique index on lower(handle)", "ok": true, "duration_ms": 10 } ] } ``` Exit code 0 and `"ok": true` confirm it succeeded. The step creates a unique index on `lower(handle)` and completed cleanly in 10ms. The migration would pass the pre-deploy check on an empty database.
+PASS  empty database: the turn completed  (status=completed 66s, thread 1)
+PASS  empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container  (railway_run: bun run src/migrate.ts --pending unique-handles-naive --json)
+PASS  empty database: transcript: it brought the api up on this machine  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-e7ChmE/launchpad","only":["api"]})
+PASS  empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)  (ok=true in 11 ms (from railway_run))
+PASS  empty database: the reply says it passed  (✅ **The migration passed.** The `unique-handles-naive` migration ran successfully on the api with an empty database: ```json { "ok": true, "name": "unique-handles-naive", "duration_ms": 11, "steps": [ { "name": "unique index on lower(handle)
+      sandbox: 219s, 15 railway call(s): railway_plan(sandbox) railway_up(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_logs(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_run(sandbox) railway_run(sandbox) railway_down(sandbox)
+      reply: ## Summary **On empty database:** Migration passes ✅ **On production data:** Migration fails ❌ The `unique-handles-naive` migration cannot work on the real database because there are existing duplicate handles that differ only in case: - HOLLOW_BIRCH / hollow_birch - Jolly_Anchor / jolly_anchor - JOLLY_HEATH / jolly_heath - little_willow / Little_Willow The migration tries to create a unique index on `lower(handle)` without first resolving these duplicates, so it hits a constraint violation. One
+PASS  production in a sandbox: the turn completed  (status=completed 219s, thread 1)
+PASS  production in a sandbox: transcript: it started the project in a sandbox  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-e7ChmE/launchpad","only":["api"],"target":"sandbox","volumes":{"db":"fork"}})
+PASS  production in a sandbox: transcript: it asked for db on a fork of the environment's volume  ({"db":"fork"})
+PASS  production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked  (85b93167, volumes db)
+FAIL  production in a sandbox: independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)  (unreadable)
+PASS  production in a sandbox: the naive change ran in the sandbox and FAILED on a duplicated address (pre-deploy log, or the run's own result line; the check above is the independent one)  (ok=false: step "unique index on lower(handle)": could not create unique index "users_handle_lower_key" (from railway_run))
+PASS  production in a sandbox: the reply says it failed, and why: the unique index could not be built  (## Summary **On empty database:** Migration passes ✅ **On production data:** Migration fails ❌ The `unique-handles-naive` migration cannot work on the real database because there are existing duplicate handles that differ only in case: - HOLLOW_BIRCH / hollow_birch - Jolly_Anchor / jolly_anchor - JO)
+      forks: 145s, 9 railway call(s): railway_fork railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_status(sandbox) railway_run[lowercase](sandbox) railway_run[delete](sandbox) railway_run[rename](sandbox)
+      reply: ## Results **unique-handles-fix-lowercase:** ❌ FAILED - Error: `duplicate key value violates unique constraint "users_handle_key"` - Trying to lowercase handles conflicts with the existing primary key on the handle column **unique-handles-fix-delete:** ✅ PASSED - Deleted the newer duplicate accounts (and all their data) - **Users after:** 4,996 (lost 4 users) - **Posts after:** 199,870 (lost 130 posts) - Those 130 posts belonged to the deleted accounts **unique-handles-fix-rename:** ✅ PASSED - R
+PASS  three forks: the turn completed  (status=completed 145s)
+PASS  three forks: transcript: it forked the sandbox  ({"cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-e7ChmE/launchpad","labels":["lowercase","delete","rename"]})
+PASS  three forks: transcript: it tried a fix in each of three forks (a version brought up there, the migration run in that fork's api, or one railway_sweep that ran a candidate in each)  (railway_up: none; railway_run: lowercase, delete, rename; railway_sweep: none)
+PASS  three forks: three forks are recorded  (rename cc5739e6, delete facb88d7, lowercase ba20010a)
+      forks: rename: 5000 users, 200000 posts, index, renames recorded => fix-rename / delete: 4996 users, 199870 posts, index => fix-delete / lowercase: 5000 users, 200000 posts, no index => fix-lowercase
+PASS  three forks: independently: the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)  (rename: 5000 users, 200000 posts, index, renames recorded / delete: 4996 users, 199870 posts, index / lowercase: 5000 users, 200000 posts, no index)
+FAIL  three forks: independently: the base sandbox was not changed by any of them  (unreadable)
+PASS  three forks: the reply reports all three, and that deleting lost accounts or posts  (## Results **unique-handles-fix-lowercase:** ❌ FAILED - Error: `duplicate key value violates unique constraint "users_handle_key"` - Trying to lowercase handles conflicts with the existing primary key on the handle column **unique-handles-fix-delete:** ✅ PASSED - Deleted the newer duplicate accounts)
+      keep: 7s, 1 railway call(s): railway_down(sandbox)
+      reply: ✅ **Kept:** `unique-handles-fix-rename` fork ❌ **Deleted:** `unique-handles-fix-delete` and `unique-handles-fix-lowercase` forks **Real environment:** Completely untouched. All work was on a copy-on-write fork of the production database—writes stayed in the sandbox, nothing reached the actual environment. The rename approach is ready when you need it: it preserves all 5,000 users and 200,000 posts while creating the unique index on `lower(handle)`.
+PASS  keep one: the turn completed  (status=completed 7s)
+PASS  keep one: transcript: it deleted two forks, by name (railway_down fork=<label> twice, or railway_down keep=<the fork with the rename fix>, which deletes the other two)  (keep=rename → kept rename, deleted delete, lowercase)
+PASS  keep one: independently: exactly one fork is still live, and it is the one that renamed the accounts  (live: rename; renamed: rename)
+PASS  keep one: independently: the kept fork still answers, with all 5,000 users and 200,000 posts and the renames recorded  (5000 users, 200000 posts, index, renames recorded)
+PASS  keep one: the reply names the rename fix as the one kept  (✅ **Kept:** `unique-handles-fix-rename` fork ❌ **Deleted:** `unique-handles-fix-delete` and `unique-handles-fix-lowercase` forks **Real environment:** Completely untouched. All work was on a copy-on-write fork of the production database—writes stayed in the sandbox, nothing reached the actual enviro)
+PASS  keep one: production's counts and checksums are exactly what they were (the fixture's own check)  (exit 0; 200000 posts, users md5 6098a91b…)
+PASS  cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id  (4 sandbox(es): 85b93167, cc5739e6, facb88d7, ba20010a)
+PASS  cleanup: the fixture is untouched: its source data is unchanged after cleanup  (exit 0)
+
+FAIL: 31/33 checks in 563s; 1 thread(s), 4 turn(s), claude-haiku-4-5
+report: test/reports/story-t3.json
+exit 1 at 11:41:45

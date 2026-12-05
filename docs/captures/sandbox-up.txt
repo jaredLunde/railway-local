@@ -1,0 +1,60 @@
+✓ sandbox d7b66912-b170-4f56-a82a-0da4ec03dd4e running in us-west2 after 6.4s, 4 domains published
+✓ uploaded rlocal (60 KB) and the project (20 KB) in 2.9s
+  running rlocal up inside the sandbox
+
+Installed Docker plugins this machine was missing: compose v5.8.1, buildx v0.39.1
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 381ms as "local"
+
+Plan
+  web        service   railpack ./apps/web · health /health                                            https://web-a7c64668fc753d03.up.railway.app
+  api        service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                  https://api-a7c64668fc753d03.up.railway.app
+  worker     service   railpack ./apps/worker · volume /data                                           private
+  hello      function  ghcr.io/railwayapp/function-bun:1.4.0                                           https://hello-a7c64668fc753d03.up.railway.app
+  heartbeat  cron fn   ghcr.io/railwayapp/function-bun:1.4.0 · cron */5 * * * *                        on schedule
+  db         postgres  ghcr.io/railwayapp-templates/postgres-ssl:18 · volume /var/lib/postgresql/data  localhost:5432
+  cache      redis     railwayapp/redis:8.2 · volume /bitnami                                          localhost:6379
+  uploads    bucket    S3-compatible, bucket uploads-local                                             http://storage.launchpad.localhost
+
+Build
+  ✓  worker     railpack · python 3.13                          built in 2m48s
+  ✓  web        railpack · node 26.13                           built in 2m53s
+  ✓  api        railpack · bun 1.4, node 26.13                  built in 3m6s
+
+Start
+  ✓  uploads    bucket storage ready                            27.8s
+  ✓  cache      accepting connections                           28.3s
+  ✓  db         accepting connections                           31.8s
+  ✓  api        pre-deploy: bun run src/migrate.ts              33.5s
+  ✓  web        healthy at /health                              1m1s
+  ✓  api        healthy at /health (2 replicas)                 1m1s
+  ✓  worker     running                                         1m1s
+  ✓  hello      running                                         1m1s
+  ✓  router     4 routes on port 80                             1m1s
+  ✓  scheduler  cron ready                                      1m2s
+  ◷  heartbeat  scheduled */5 * * * * UTC                       rlocal run heartbeat
+
+Ready in 4m25s
+  web      https://web-a7c64668fc753d03.up.railway.app
+  api      https://api-a7c64668fc753d03.up.railway.app
+  hello    https://hello-a7c64668fc753d03.up.railway.app
+  db       postgresql://postgres:•••@localhost:5432/railway
+  cache    redis://default:•••@localhost:6379
+  uploads  http://storage.launchpad.localhost
+  canvas   https://canvas-a7c64668fc753d03.up.railway.app
+
+Different from Railway
+  ·  api  3 replicas across us-west2, europe-west4: running 2 here, behind the same load-balanced
+          route
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop
+
+Reachable from the internet
+  web     https://web-a7c64668fc753d03.up.railway.app
+  api     https://api-a7c64668fc753d03.up.railway.app
+  hello   https://hello-a7c64668fc753d03.up.railway.app
+  canvas  https://canvas-a7c64668fc753d03.up.railway.app
+
+  rlocal sandbox exec <rlocal args>   run rlocal inside it      rlocal sandbox destroy   delete it
+  The sandbox is destroyed after 120 idle minutes.
+
+sandbox up took 4m49s

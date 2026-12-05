@@ -1,0 +1,442 @@
+<title>UberSandbox</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column of full-width figures on a dotted canvas ground; each section is a picture with a one-line claim above it. */
+:root{
+  --bg:#f5f4f9; --surface:#ffffff; --ink:#17141f; --muted:#676277; --line:#d9d5e4; --dot:#cfcadd;
+  --accent:#6536d1; --accent-soft:#ece5fb; --data:#087f7b; --data-soft:#dff3f1;
+  --ok:#23824a; --ok-soft:#dcf1e3; --gap:#a85f00; --gap-soft:#fbecd3;
+  --display:"Space Grotesk","Inter",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0f0d16; --surface:#191623; --ink:#ece9f5; --muted:#9992ab; --line:#2f2a3e; --dot:#262233;
+  --accent:#a888ff; --accent-soft:#241b3d; --data:#45d1ca; --data-soft:#11302f;
+  --ok:#62cf88; --ok-soft:#14301f; --gap:#f0aa4c; --gap-soft:#34260f; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#0f0d16; --surface:#191623; --ink:#ece9f5; --muted:#9992ab; --line:#2f2a3e; --dot:#262233;
+  --accent:#a888ff; --accent-soft:#241b3d; --data:#45d1ca; --data-soft:#11302f;
+  --ok:#62cf88; --ok-soft:#14301f; --gap:#f0aa4c; --gap-soft:#34260f; color-scheme:dark }
+
+body{background:var(--bg);background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:22px 22px;color:var(--ink);font:15px/1.5 var(--body);
+  padding-block:40px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+h1{font:600 clamp(34px,6vw,56px)/1.02 var(--display);letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font:600 22px/1.2 var(--display);letter-spacing:-.01em;margin:0;text-wrap:balance}
+.lede{font-size:18px;color:var(--muted);max-width:56ch;margin:10px 0 0}
+.eyebrow{font:500 11px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+section{display:flex;flex-direction:column;gap:16px;min-width:0}
+.head{display:flex;flex-direction:column;gap:4px}
+.head p{margin:0;color:var(--muted);max-width:68ch}
+figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+figure svg{display:block;width:100%;min-width:900px;height:auto;padding:18px;box-sizing:border-box}
+figcaption{font-size:13px;color:var(--muted);padding:10px 18px 14px;border-top:1px solid var(--line)}
+code,.mono{font-family:var(--mono);font-size:.86em}
+
+/* svg vocabulary */
+.s-eye{font:500 11px var(--mono);letter-spacing:.09em;fill:var(--muted)}
+.s-eye.acc{fill:var(--accent)}
+.s-frame{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:5 5}
+.s-card{fill:var(--bg);stroke:var(--line)}
+.s-sbx{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.s-fork{fill:var(--accent-soft);stroke:var(--accent)}
+.s-tpl{fill:none;stroke:var(--accent);stroke-dasharray:5 4}
+.s-vol{fill:var(--data-soft);stroke:var(--data)}
+.s-t{font:500 12.5px var(--body);fill:var(--ink)}
+.s-m{font:11px var(--mono);fill:var(--muted)}
+.s-vt{font:500 11px var(--mono);fill:var(--data)}
+.s-at{font:500 11px var(--mono);fill:var(--accent)}
+.f-ok{fill:var(--ok)} .f-data{fill:var(--data)} .f-acc{fill:var(--accent)} .f-muted{fill:var(--muted)} .f-gap{fill:var(--gap)}
+.l-data{stroke:var(--data);stroke-width:1.5;fill:none}
+.l-acc{stroke:var(--accent);stroke-width:1.5;fill:none}
+.l-dash{stroke-dasharray:5 4}
+.l-muted{stroke:var(--muted);stroke-width:1.2;fill:none}
+.s-pass{fill:var(--ok-soft);stroke:var(--ok)} .s-fail{fill:var(--gap-soft);stroke:var(--gap)}
+.t-pass{font:500 11px var(--mono);fill:var(--ok)} .t-fail{font:500 11px var(--mono);fill:var(--gap)}
+
+/* today vs build */
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.col{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.col h3{margin:0 0 4px;font:600 13px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.col.have h3{color:var(--ok)} .col.need h3{color:var(--gap)}
+.item{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start}
+.item b{font-weight:500}
+.item small{display:block;color:var(--muted);font:12px var(--mono);overflow-wrap:anywhere}
+.mark{width:18px;height:18px;border-radius:50%;margin-top:2px;display:grid;place-items:center;font:600 11px var(--mono)}
+.have .mark{background:var(--ok-soft);color:var(--ok)} .need .mark{background:var(--gap-soft);color:var(--gap)}
+
+/* mount map */
+.map{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+.map table{border-collapse:collapse;width:100%;min-width:640px;font:13px var(--mono)}
+.map th{font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;padding:12px 18px;border-bottom:1px solid var(--line)}
+.map td{padding:12px 18px;border-bottom:1px solid var(--line);white-space:nowrap}
+.map tr:last-child td{border-bottom:0}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--data);background:var(--data-soft);color:var(--data)}
+.pill.a{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.arrow{color:var(--muted)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.note{border-left:3px solid var(--accent);background:var(--surface);padding:12px 14px;border-radius:0 10px 10px 0;font-size:14px}
+.note b{display:block;font:600 14px var(--display)}
+.note span{color:var(--muted)}
+
+/* agent app mock */
+.app{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--muted)}
+.bar i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.bar span{margin-left:8px}
+.bar em{margin-left:auto;font-style:normal;color:var(--gap);border:1px solid var(--gap);border-radius:999px;padding:1px 9px}
+.thread{padding:18px;display:flex;flex-direction:column;gap:14px;max-width:820px;margin:0 auto}
+.me{align-self:flex-end;background:var(--accent-soft);border-radius:14px 14px 4px 14px;padding:10px 14px;max-width:46ch}
+.tool{font:12px var(--mono);color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tool b{color:var(--ok);font-weight:500}
+.mcp{border:1px solid var(--accent);border-radius:12px;overflow:hidden}
+.mcp-h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--accent-soft);font:500 11px var(--mono);color:var(--accent)}
+.canvas{background:var(--bg);background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:16px 16px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.svc{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.svc .n{display:flex;align-items:center;gap:7px;font-weight:500}
+.svc .n::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.svc .u{font:11px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.svc .v{font:500 11px var(--mono);color:var(--data);background:var(--data-soft);border:1px solid var(--data);border-radius:999px;padding:2px 8px;align-self:flex-start}
+.forks{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font:12px var(--mono)}
+.forks .f{border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:var(--surface)}
+.forks .f.on{border-color:var(--accent);color:var(--accent)}
+.forks .btn{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.forks .btn span{border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:4px 10px}
+.forks .btn span:first-child{background:var(--accent);color:var(--surface)}
+.said{max-width:60ch}
+
+/* ladder */
+.ladder{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;counter-reset:r}
+.rung{counter-increment:r;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.rung::before{content:counter(r);font:600 22px var(--display);color:var(--accent)}
+.rung b{font-weight:600;line-height:1.3}
+.rung span{font:12px var(--mono);color:var(--muted)}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.q{background:var(--surface);border:1px dashed var(--gap);border-radius:12px;padding:14px}
+.q b{display:block;font:600 15px var(--display);margin-bottom:4px}
+.q span{color:var(--muted);font-size:14px}
+.pill.n{border-color:var(--line);background:var(--bg);color:var(--ink)}
+.pill.off{border-style:dashed;border-color:var(--line);background:transparent;color:var(--muted)}
+.slices td:first-child{font-weight:500;color:var(--ink)}
+.slices td{white-space:normal}
+.slices .pill{margin:2px 4px 2px 0}
+.call{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 18px;font:13px/1.6 var(--mono);overflow-x:auto;white-space:pre;margin:0}
+.call b{color:var(--accent);font-weight:500} .call i{color:var(--data);font-style:normal}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px;color:var(--muted);align-items:center}
+</style>
+
+<main>
+<header>
+  <div class="eyebrow">What I think you're asking for</div>
+  <h1>UberSandbox</h1>
+  <p class="lede">Production, with its real data, running in one VM you can fork.</p>
+</header>
+
+<section>
+  <figure>
+    <svg viewBox="0 0 1100 440" role="img" aria-label="A production environment's three volumes are forked copy-on-write and mounted into one sandbox VM, where rlocal runs every service. That VM can be forked n times or saved as a template.">
+      <defs>
+        <marker id="m-data" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-data"/></marker>
+        <marker id="m-acc" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-acc"/></marker>
+      </defs>
+
+      <text x="16" y="24" class="s-eye">PRODUCTION ENVIRONMENT</text>
+      <rect x="16" y="36" width="250" height="384" rx="10" class="s-frame"/>
+      <g>
+        <rect x="36" y="58" width="210" height="40" rx="7" class="s-card"/><circle cx="52" cy="78" r="4" class="f-ok"/><text x="64" y="82" class="s-t">web</text><text x="236" y="82" text-anchor="end" class="s-m">node</text>
+        <rect x="36" y="106" width="210" height="40" rx="7" class="s-card"/><circle cx="52" cy="126" r="4" class="f-ok"/><text x="64" y="130" class="s-t">api</text><text x="236" y="130" text-anchor="end" class="s-m">bun ×3</text>
+        <rect x="36" y="154" width="210" height="40" rx="7" class="s-card"/><circle cx="52" cy="174" r="4" class="f-ok"/><text x="64" y="178" class="s-t">worker</text><text x="236" y="178" text-anchor="end" class="s-m">python</text>
+        <rect x="56" y="198" width="190" height="24" rx="12" class="s-vol"/><text x="70" y="214" class="s-vt">volume</text><text x="234" y="214" text-anchor="end" class="s-vt">8 GB</text>
+        <rect x="36" y="242" width="210" height="40" rx="7" class="s-card"/><circle cx="52" cy="262" r="4" class="f-ok"/><text x="64" y="266" class="s-t">postgres</text><text x="236" y="266" text-anchor="end" class="s-m">db</text>
+        <rect x="56" y="286" width="190" height="24" rx="12" class="s-vol"/><text x="70" y="302" class="s-vt">volume</text><text x="234" y="302" text-anchor="end" class="s-vt">42 GB</text>
+        <rect x="36" y="330" width="210" height="40" rx="7" class="s-card"/><circle cx="52" cy="350" r="4" class="f-ok"/><text x="64" y="354" class="s-t">redis</text><text x="236" y="354" text-anchor="end" class="s-m">cache</text>
+        <rect x="56" y="374" width="190" height="24" rx="12" class="s-vol"/><text x="70" y="390" class="s-vt">volume</text><text x="234" y="390" text-anchor="end" class="s-vt">2 GB</text>
+      </g>
+
+      <!-- config path -->
+      <text x="403" y="68" text-anchor="middle" class="s-at">services · variables · commands</text>
+      <line x1="266" y1="78" x2="550" y2="78" class="l-acc l-dash" marker-end="url(#m-acc)"/>
+
+      <!-- CoW forks -->
+      <text x="286" y="190" text-anchor="middle" class="s-vt">CoW</text>
+      <text x="518" y="190" text-anchor="middle" class="s-vt">mount</text>
+      <g>
+        <line x1="246" y1="210" x2="320" y2="210" class="l-data" marker-end="url(#m-data)"/>
+        <rect x="326" y="198" width="160" height="24" rx="12" class="s-vol" stroke-dasharray="4 3"/><text x="340" y="214" class="s-vt">fork</text><text x="474" y="214" text-anchor="end" class="s-vt">+0 B</text>
+        <line x1="486" y1="210" x2="550" y2="210" class="l-data" marker-end="url(#m-data)"/>
+        <line x1="246" y1="298" x2="320" y2="298" class="l-data" marker-end="url(#m-data)"/>
+        <rect x="326" y="286" width="160" height="24" rx="12" class="s-vol" stroke-dasharray="4 3"/><text x="340" y="302" class="s-vt">fork</text><text x="474" y="302" text-anchor="end" class="s-vt">+0 B</text>
+        <line x1="486" y1="298" x2="550" y2="298" class="l-data" marker-end="url(#m-data)"/>
+        <line x1="246" y1="386" x2="320" y2="386" class="l-data" marker-end="url(#m-data)"/>
+        <rect x="326" y="374" width="160" height="24" rx="12" class="s-vol" stroke-dasharray="4 3"/><text x="340" y="390" class="s-vt">fork</text><text x="474" y="390" text-anchor="end" class="s-vt">+0 B</text>
+        <line x1="486" y1="386" x2="550" y2="386" class="l-data" marker-end="url(#m-data)"/>
+      </g>
+
+      <!-- sandbox -->
+      <text x="540" y="24" class="s-eye acc">UBERSANDBOX · ONE VM</text>
+      <rect x="540" y="36" width="330" height="384" rx="10" class="s-sbx"/>
+      <rect x="556" y="56" width="124" height="90" rx="7" class="s-card"/>
+      <text x="568" y="80" class="s-t">rlocal</text>
+      <text x="568" y="100" class="s-m">environment</text>
+      <text x="568" y="116" class="s-m">→ plan → up</text>
+      <line x1="680" y1="78" x2="696" y2="78" class="l-acc" marker-end="url(#m-acc)"/>
+      <line x1="680" y1="126" x2="696" y2="126" class="l-acc" marker-end="url(#m-acc)"/>
+      <rect x="700" y="58" width="154" height="40" rx="7" class="s-card"/><circle cx="716" cy="78" r="4" class="f-ok"/><text x="728" y="82" class="s-t">web</text>
+      <rect x="700" y="106" width="154" height="40" rx="7" class="s-card"/><circle cx="716" cy="126" r="4" class="f-ok"/><text x="728" y="130" class="s-t">api</text>
+      <rect x="556" y="198" width="124" height="24" rx="12" class="s-vol"/><text x="618" y="214" text-anchor="middle" class="s-vt">/data/worker</text>
+      <line x1="680" y1="210" x2="700" y2="210" class="l-data"/>
+      <rect x="700" y="190" width="154" height="40" rx="7" class="s-card"/><circle cx="716" cy="210" r="4" class="f-ok"/><text x="728" y="214" class="s-t">worker</text>
+      <rect x="556" y="286" width="124" height="24" rx="12" class="s-vol"/><text x="618" y="302" text-anchor="middle" class="s-vt">/data/postgres</text>
+      <line x1="680" y1="298" x2="700" y2="298" class="l-data"/>
+      <rect x="700" y="278" width="154" height="40" rx="7" class="s-card"/><circle cx="716" cy="298" r="4" class="f-ok"/><text x="728" y="302" class="s-t">postgres</text>
+      <rect x="556" y="374" width="124" height="24" rx="12" class="s-vol"/><text x="618" y="390" text-anchor="middle" class="s-vt">/data/redis</text>
+      <line x1="680" y1="386" x2="700" y2="386" class="l-data"/>
+      <rect x="700" y="366" width="154" height="40" rx="7" class="s-card"/><circle cx="716" cy="386" r="4" class="f-ok"/><text x="728" y="390" class="s-t">redis</text>
+
+      <!-- forks -->
+      <text x="920" y="24" class="s-eye acc">FORK × N, ANY TIME</text>
+      <text x="892" y="130" text-anchor="middle" class="s-at">fork</text>
+      <path d="M870 164 L914 88" class="l-acc" marker-end="url(#m-acc)"/>
+      <path d="M870 164 L914 164" class="l-acc" marker-end="url(#m-acc)"/>
+      <path d="M870 164 L914 240" class="l-acc" marker-end="url(#m-acc)"/>
+      <g>
+        <rect x="920" y="56" width="164" height="64" rx="8" class="s-fork"/><text x="932" y="76" class="s-t">fork 1</text>
+        <rect x="932" y="86" width="10" height="10" rx="2" class="f-ok"/><rect x="948" y="86" width="10" height="10" rx="2" class="f-ok"/><rect x="964" y="86" width="10" height="10" rx="2" class="f-ok"/><rect x="980" y="86" width="10" height="10" rx="2" class="f-ok"/><rect x="996" y="86" width="10" height="10" rx="2" class="f-ok"/>
+        <rect x="932" y="104" width="20" height="6" rx="3" class="f-data"/><rect x="958" y="104" width="20" height="6" rx="3" class="f-data"/><rect x="984" y="104" width="20" height="6" rx="3" class="f-data"/>
+        <rect x="920" y="132" width="164" height="64" rx="8" class="s-fork"/><text x="932" y="152" class="s-t">fork 2</text>
+        <rect x="932" y="162" width="10" height="10" rx="2" class="f-ok"/><rect x="948" y="162" width="10" height="10" rx="2" class="f-ok"/><rect x="964" y="162" width="10" height="10" rx="2" class="f-ok"/><rect x="980" y="162" width="10" height="10" rx="2" class="f-ok"/><rect x="996" y="162" width="10" height="10" rx="2" class="f-ok"/>
+        <rect x="932" y="180" width="20" height="6" rx="3" class="f-data"/><rect x="958" y="180" width="20" height="6" rx="3" class="f-data"/><rect x="984" y="180" width="20" height="6" rx="3" class="f-data"/>
+        <rect x="920" y="208" width="164" height="64" rx="8" class="s-fork"/><text x="932" y="228" class="s-t">fork n</text>
+        <rect x="932" y="238" width="10" height="10" rx="2" class="f-ok"/><rect x="948" y="238" width="10" height="10" rx="2" class="f-ok"/><rect x="964" y="238" width="10" height="10" rx="2" class="f-ok"/><rect x="980" y="238" width="10" height="10" rx="2" class="f-ok"/><rect x="996" y="238" width="10" height="10" rx="2" class="f-ok"/>
+        <rect x="932" y="256" width="20" height="6" rx="3" class="f-data"/><rect x="958" y="256" width="20" height="6" rx="3" class="f-data"/><rect x="984" y="256" width="20" height="6" rx="3" class="f-data"/>
+      </g>
+      <text x="892" y="354" text-anchor="middle" class="s-at">save</text>
+      <line x1="870" y1="362" x2="914" y2="362" class="l-acc" marker-end="url(#m-acc)"/>
+      <rect x="920" y="330" width="164" height="64" rx="8" class="s-tpl"/><text x="932" y="356" class="s-t">template</text><text x="932" y="376" class="s-m">start here next time</text>
+    </svg>
+    <figcaption>Green squares are services, teal bars are volumes. Each fork carries all five services and all three volumes. Service names and sizes are an example.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Who drives it</div>
+    <h2>The agent stays outside. The sandbox is where things run.</h2>
+  </div>
+  <figure>
+    <svg viewBox="0 0 1100 290" role="img" aria-label="The agent, its working tree and its keys stay outside the sandbox. It sends a slice, changed files and commands in; logs, results and preview URLs come back. Inside, the sandbox does three jobs: iterate, verify, build.">
+      <defs>
+        <marker id="m-acc3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-acc"/></marker>
+        <marker id="m-mu3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-muted"/></marker>
+      </defs>
+      <text x="16" y="24" class="s-eye">OUTSIDE · LAPTOP OR CLOUD</text>
+      <rect x="16" y="36" width="260" height="236" rx="10" class="s-frame"/>
+      <rect x="32" y="52" width="228" height="56" rx="7" class="s-card"/><text x="46" y="76" class="s-t">agent</text><text x="46" y="94" class="s-m">T3 Code, Claude Code, yours</text>
+      <rect x="32" y="124" width="228" height="56" rx="7" class="s-card"/><text x="46" y="148" class="s-t">working tree</text><text x="46" y="166" class="s-m">edits happen here</text>
+      <rect x="32" y="196" width="228" height="56" rx="7" class="s-card"/><text x="46" y="220" class="s-t">keys · context · approvals</text><text x="46" y="238" class="s-m">never enter the VM</text>
+
+      <text x="488" y="60" text-anchor="middle" class="s-at">slice: which services, volumes, images</text>
+      <line x1="276" y1="68" x2="694" y2="68" class="l-acc" marker-end="url(#m-acc3)"/>
+      <text x="488" y="100" text-anchor="middle" class="s-at">changed files</text>
+      <line x1="276" y1="108" x2="694" y2="108" class="l-acc" marker-end="url(#m-acc3)"/>
+      <text x="488" y="140" text-anchor="middle" class="s-at">exec · fork · checkpoint</text>
+      <line x1="276" y1="148" x2="694" y2="148" class="l-acc" marker-end="url(#m-acc3)"/>
+      <text x="488" y="200" text-anchor="middle" class="s-m">logs · check results · diffs</text>
+      <line x1="700" y1="208" x2="282" y2="208" class="l-muted" marker-end="url(#m-mu3)"/>
+      <text x="488" y="240" text-anchor="middle" class="s-m">preview URLs</text>
+      <line x1="700" y1="248" x2="282" y2="248" class="l-muted" marker-end="url(#m-mu3)"/>
+
+      <text x="700" y="24" class="s-eye acc">UBERSANDBOX · THREE JOBS</text>
+      <rect x="700" y="36" width="384" height="236" rx="10" class="s-sbx"/>
+      <rect x="716" y="52" width="352" height="56" rx="7" class="s-card"/><text x="730" y="76" class="s-t">Iterate</text><text x="730" y="94" class="s-m">your code reloads against prod's data</text>
+      <rect x="716" y="124" width="352" height="56" rx="7" class="s-card"/><text x="730" y="148" class="s-t">Verify</text><text x="730" y="166" class="s-m">fork, run the checks, report, throw away</text>
+      <rect x="716" y="196" width="352" height="56" rx="7" class="s-card"/><text x="730" y="220" class="s-t">Build</text><text x="730" y="238" class="s-m">Railpack and Docker, layers kept warm</text>
+    </svg>
+    <figcaption>Destroy the VM and the agent loses nothing: the code, the conversation and the credentials were never in it.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Slices</div>
+    <h2>The agent chooses what comes along.</h2>
+  </div>
+  <div class="map slices">
+    <table>
+      <thead><tr><th>Service</th><th>Iterate on api</th><th>Verify a migration</th><th>Build only</th></tr></thead>
+      <tbody>
+        <tr><td>web</td><td><span class="pill n">prod image</span></td><td><span class="pill off">off</span></td><td><span class="pill a">build from tree</span></td></tr>
+        <tr><td>api</td><td><span class="pill a">your tree</span></td><td><span class="pill a">your tree</span></td><td><span class="pill a">build from tree</span></td></tr>
+        <tr><td>worker</td><td><span class="pill off">off</span></td><td><span class="pill a">your tree</span><span class="pill">fork</span></td><td><span class="pill a">build from tree</span></td></tr>
+        <tr><td>postgres</td><td><span class="pill n">prod image</span><span class="pill">fork</span></td><td><span class="pill n">prod image</span><span class="pill">fork</span></td><td><span class="pill off">off</span></td></tr>
+        <tr><td>redis</td><td><span class="pill n">prod image</span><span class="pill n">empty volume</span></td><td><span class="pill off">off</span></td><td><span class="pill off">off</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="legend"><span class="pill a">your tree</span> code synced from outside <span class="pill n">prod image</span> what is deployed now <span class="pill">fork</span> CoW copy of the prod volume <span class="pill off">off</span> not started</div>
+  <pre class="call"><b>sandbox_up</b>({
+  environment: "production",
+  services: { api: <b>"tree"</b>, web: "image", postgres: "image", redis: "image" },
+  volumes:  { postgres: <i>"fork"</i>, redis: "empty" }
+})</pre>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Read from ../monorepo</div>
+    <h2>Most of the pieces exist. They aren't connected.</h2>
+  </div>
+  <div class="split">
+    <div class="col have">
+      <h3>In the code today</h3>
+      <div class="item"><div class="mark">✓</div><div><b>Fork a running sandbox</b><small>sandboxCreate(sourceSandboxId)</small></div></div>
+      <div class="item"><div class="mark">✓</div><div><b>Named checkpoints and templates</b><small>sandboxCheckpointCreate · sandboxTemplateBuild</small></div></div>
+      <div class="item"><div class="mark">✓</div><div><b>Copy-on-write volume forks</b><small>ZFS clone · RBS ForkSnapshot</small></div></div>
+      <div class="item"><div class="mark">✓</div><div><b>Fork an environment with its data</b><small>environmentCreate(forkVolumes: true) · preview</small></div></div>
+      <div class="item"><div class="mark">✓</div><div><b>MCP server with sandbox and fork tools</b><small>backboard/…/routes/mcp/tools/</small></div></div>
+      <div class="item"><div class="mark">✓</div><div><b>A whole project running in one VM</b><small>rlocal · 411 checks, incl. inside a sandbox</small></div></div>
+    </div>
+    <div class="col need">
+      <h3>Has to be built</h3>
+      <div class="item"><div class="mark">+</div><div><b>Attach a volume to a sandbox</b><small>create.ts hardcodes packstoreDataDisks: []</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>More than one volume on one unit</b><small>assertNoOtherActiveVolumeInstanceOnService</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>Sandbox fork that takes its data disks along</b><small>checkpoint captures the root filesystem only</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>More than 3 forks of a volume</b><small>MAX_FORKS_PER_VOLUME_INSTANCE = 3</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>rlocal from a live environment, on mounted data</b><small>today: IaC file in, empty Docker volumes</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>Slices: pick services, volumes, images</b><small>rlocal runs the whole file today</small></div></div>
+      <div class="item"><div class="mark">+</div><div><b>MCP app views</b><small>no ui:// resource anywhere in backboard or frontend</small></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">What changes in rlocal</div>
+    <h2>Volumes stop being empty.</h2>
+  </div>
+  <div class="map">
+    <table>
+      <thead><tr><th>Production volume</th><th></th><th>Sandbox mount</th><th></th><th>Container path</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill">postgres-volume · fork</span></td><td class="arrow">→</td><td><span class="pill">/data/postgres</span></td><td class="arrow">→</td><td><span class="pill a">/var/lib/postgresql/data</span></td></tr>
+        <tr><td><span class="pill">redis-volume · fork</span></td><td class="arrow">→</td><td><span class="pill">/data/redis</span></td><td class="arrow">→</td><td><span class="pill a">/data</span></td></tr>
+        <tr><td><span class="pill">worker-volume · fork</span></td><td class="arrow">→</td><td><span class="pill">/data/worker</span></td><td class="arrow">→</td><td><span class="pill a">/app/storage</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes">
+    <div class="note"><b>Mounts are an input</b><span>The planner takes a volume-to-path map instead of creating a Docker volume.</span></div>
+    <div class="note"><b>Data brings its passwords</b><span>A forked Postgres has prod's users. rlocal must use them, not generate new ones.</span></div>
+    <div class="note"><b>Source is the environment</b><span>Start from what is deployed, with the IaC file as one way to describe it.</span></div>
+    <div class="note"><b>Images over rebuilds</b><span>Prod already built these services. Pull those images before building anything.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">The follow-on</div>
+    <h2>Try it six ways against real data. Keep the one that works.</h2>
+  </div>
+  <figure>
+    <svg viewBox="0 0 1100 250" role="img" aria-label="One base sandbox is forked six times. Each fork runs a different change against the same production data; one passing fork becomes a pull request and the rest are destroyed.">
+      <defs>
+        <marker id="m-acc2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-acc"/></marker>
+        <marker id="m-mu" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="f-muted"/></marker>
+      </defs>
+      <rect x="16" y="92" width="190" height="64" rx="10" class="s-sbx"/>
+      <text x="30" y="118" class="s-t">base sandbox</text><text x="30" y="138" class="s-m">prod data as of 14:02</text>
+      <g>
+        <path d="M206 124 L294 29" class="l-acc" marker-end="url(#m-acc2)"/>
+        <path d="M206 124 L294 67" class="l-acc" marker-end="url(#m-acc2)"/>
+        <path d="M206 124 L294 105" class="l-acc" marker-end="url(#m-acc2)"/>
+        <path d="M206 124 L294 143" class="l-acc" marker-end="url(#m-acc2)"/>
+        <path d="M206 124 L294 181" class="l-acc" marker-end="url(#m-acc2)"/>
+        <path d="M206 124 L294 219" class="l-acc" marker-end="url(#m-acc2)"/>
+      </g>
+      <g>
+        <rect x="300" y="14" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="34" class="s-t">fork 1 · migration A</text>
+        <rect x="300" y="52" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="72" class="s-t">fork 2 · migration B</text>
+        <rect x="300" y="90" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="110" class="s-t">fork 3 · migration C</text>
+        <rect x="300" y="128" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="148" class="s-t">fork 4 · postgres 17 → 18</text>
+        <rect x="300" y="166" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="186" class="s-t">fork 5 · new worker</text>
+        <rect x="300" y="204" width="200" height="30" rx="7" class="s-fork"/><text x="314" y="224" class="s-t">fork 6 · redis eviction</text>
+      </g>
+      <g>
+        <line x1="500" y1="29" x2="534" y2="29" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="16" width="130" height="26" rx="13" class="s-pass"/><text x="605" y="33" text-anchor="middle" class="t-pass">pass</text>
+        <line x1="500" y1="67" x2="534" y2="67" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="54" width="130" height="26" rx="13" class="s-fail"/><text x="605" y="71" text-anchor="middle" class="t-fail">fail · locks orders</text>
+        <line x1="500" y1="105" x2="534" y2="105" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="92" width="130" height="26" rx="13" class="s-fail"/><text x="605" y="109" text-anchor="middle" class="t-fail">fail · bad rows</text>
+        <line x1="500" y1="143" x2="534" y2="143" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="130" width="130" height="26" rx="13" class="s-pass"/><text x="605" y="147" text-anchor="middle" class="t-pass">pass</text>
+        <line x1="500" y1="181" x2="534" y2="181" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="168" width="130" height="26" rx="13" class="s-pass"/><text x="605" y="185" text-anchor="middle" class="t-pass">pass</text>
+        <line x1="500" y1="219" x2="534" y2="219" class="l-muted" marker-end="url(#m-mu)"/><rect x="540" y="206" width="130" height="26" rx="13" class="s-fail"/><text x="605" y="223" text-anchor="middle" class="t-fail">fail · OOM</text>
+      </g>
+      <line x1="670" y1="29" x2="744" y2="29" class="l-acc" marker-end="url(#m-acc2)"/>
+      <rect x="750" y="9" width="180" height="40" rx="8" class="s-sbx"/><text x="764" y="34" class="s-t">kept → pull request</text>
+      <text x="690" y="71" class="s-m">destroyed</text><text x="690" y="109" class="s-m">destroyed</text><text x="690" y="147" class="s-m">saved as template</text><text x="690" y="185" class="s-m">destroyed</text><text x="690" y="223" class="s-m">destroyed</text>
+      <text x="960" y="120" class="s-eye">PROD NEVER TOUCHED</text>
+      <text x="960" y="140" class="s-m">every write lands</text><text x="960" y="156" class="s-m">in a fork's delta</text>
+    </svg>
+    <figcaption>Illustration. The changes and outcomes are invented to show the shape of the loop.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">End to end</div>
+    <h2>Driven from an agent app, with Railway's canvas in the conversation.</h2>
+  </div>
+  <div class="app">
+    <div class="bar"><i></i><i></i><i></i><span>T3 Code · launchpad</span><em>mock-up, not built</em></div>
+    <div class="thread">
+      <div class="me">Bring up prod in a sandbox and try the orders migration three ways.</div>
+      <div class="tool"><b>✓</b> railway.sandbox_up <span>environment: production · 3 volumes forked</span></div>
+      <div class="mcp">
+        <div class="mcp-h"><span>MCP app · ui://railway/canvas</span><span>sandbox d7b6… · base</span></div>
+        <div class="canvas">
+          <div class="svc"><div class="n">web</div><div class="u">web-a7c6.up.railway.app</div></div>
+          <div class="svc"><div class="n">api</div><div class="u">api-a7c6.up.railway.app</div></div>
+          <div class="svc"><div class="n">worker</div><div class="u">worker.railway.internal</div><div class="v">fork · 8 GB · +12 MB</div></div>
+          <div class="svc"><div class="n">postgres</div><div class="u">postgres.railway.internal</div><div class="v">fork · 42 GB · +0 B</div></div>
+          <div class="svc"><div class="n">redis</div><div class="u">redis.railway.internal</div><div class="v">fork · 2 GB · +3 MB</div></div>
+        </div>
+        <div class="forks"><span class="f on">base</span><span class="f">fork 1 · A</span><span class="f">fork 2 · B</span><span class="f">fork 3 · C</span>
+          <div class="btn"><span>Fork</span><span>Save template</span><span>Open preview</span></div></div>
+      </div>
+      <div class="tool"><b>✓</b> railway.sandbox_fork <span>×3 · running migrations A, B, C</span></div>
+      <div class="said">Migration A passes on the forked data. B locks <code>orders</code> for too long. C fails on existing rows.</div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>One MCP server</b><span>Tools for agents, views for people. The dashboard and a customer's agent call the same thing.</span></div>
+    <div class="note"><b>T3 Code looks ready</b><span>The installed build (0.1.13) contains MCP Apps host code. Not run yet.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Proof, in order</div>
+    <h2>Six things that have to be true, each shown for real.</h2>
+  </div>
+  <div class="ladder">
+    <div class="rung"><b>Fork a real environment's volumes</b><span>fork exists, zero bytes copied</span></div>
+    <div class="rung"><b>Boot one sandbox with n mounts</b><span>df shows every volume</span></div>
+    <div class="rung"><b>rlocal brings services up on that data</b><span>rlocal check: all green</span></div>
+    <div class="rung"><b>Prod rows in, prod untouched</b><span>read a known row, write, diff prod</span></div>
+    <div class="rung"><b>Fork the running sandbox n times</b><span>forks diverge, base unchanged</span></div>
+    <div class="rung"><b>Do all of it from T3 Code</b><span>canvas renders, buttons act</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Where I might have you wrong</div>
+    <h2>Five readings I'd want you to confirm or correct.</h2>
+  </div>
+  <div class="qs">
+    <div class="q"><b>Edits outside, runs inside?</b><span>I'm reading it as: the agent edits its own working tree and syncs changes in. The sandbox never holds the only copy of the code.</span></div>
+    <div class="q"><b>Is disk-only fork enough?</b><span>Sandbox fork copies the filesystem, not memory. Services restart in each fork.</span></div>
+    <div class="q"><b>Same host is acceptable?</b><span>A ZFS clone lives on its parent's host, so the sandbox has to land there. RBS forks are zone-bound instead.</span></div>
+    <div class="q"><b>Who may see prod data?</b><span>Real data in an agent's sandbox needs a permission story, and maybe masking.</span></div>
+    <div class="q"><b>Crash-consistent is fine?</b><span>Volume forks are taken live. Postgres recovers on start, as after a power cut.</span></div>
+  </div>
+</section>
+</main>

@@ -1,0 +1,879 @@
+{
+  "suite": "parallel-t3",
+  "level": "t3",
+  "run": "t3-20261205T035115",
+  "startedAt": "2026-12-05T03:51:15.892Z",
+  "durationMs": 1877290,
+  "result": "FAIL",
+  "passed": 30,
+  "total": 37,
+  "model": "claude-sonnet-5-5",
+  "n": 8,
+  "sandboxSize": "the dev default (1 vCPU / 1 GB)",
+  "threads": 1,
+  "threadsEverStartedByThisHarness": 5,
+  "turns": 2,
+  "candidates": [
+    "sweep-01-plain-index",
+    "sweep-02-lowercase-all",
+    "sweep-03-delete-newer",
+    "sweep-04-merge-into-older",
+    "sweep-05-rename-newer-suffix",
+    "sweep-07-rename-newer-id",
+    "sweep-08-rename-older",
+    "sweep-10-rename-then-citext"
+  ],
+  "prompts": [
+    "I need handles to be unique regardless of case. There are 8 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.",
+    "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "sweepSeconds": 1121,
+    "keepSeconds": 309
+  },
+  "replies": [
+    "**Ship `sweep-07-rename-newer-id`.** It's the only candidate that passed every check, and it's the fastest of the two that did. Candidates 08 and 10 never ran, so they are unmeasured. The sandbox platform stopped answering partway through (details below).\n\nProduction has 5,000 users, 200k posts, 150k follows and 600k likes. Four handles are held twice: `hollow_birch`, `jolly_anchor`, `jolly_heath` and `little_willow`. Each candidate ran on its own copy-on-write fork of production's actual database volume. The cache was an empty volume, which these runs don't use. Six of the eight ran at the same time, one per fork.\n\n| Candidate | Result | Why |\n|---|---|---|\n| 01 plain index | failed | The index build hit the existing duplicates (`hollow_birch`), and nothing enforced afterwards. |\n| 02 lowercase all | failed | Lower-casing collides with the existing exact-match `users_handle_key` (`little_willow`). |\n| 03 delete newer | applied, not acceptable | It deleted 4 accounts, 130 posts, 181 follows and 832 likes. |\n| 04 merge into older | applied, not acceptable | It deleted 4 accounts, dropped 7 follows and 1 like, and the posts hash changed because posts moved to the older accounts. |\n| 05 rename newer `_2` | **acceptable** | 3.9 s, longest write wait 196 ms. |\n| **07 rename newer `_<id>`** | **acceptable** | 0.7 s, longest write wait 66 ms. |\n| 08 rename older | **not run** | See below. |\n| 10 rename then citext | **not run** | See below. |\n\nFor 05 and 07 I also queried the databases afterwards. Both renamed exactly the four newer accounts, and every original holder kept their handle. Each `users_handle_lower_key` index is valid and unique, and the user count is still 5,000. Posts, follows and likes were untouched, and the database refuses a case-variant insert afterwards.\n\n**Why 07 over 05:** both do the same thing, but 07 renames to `<handle>_<id>`, which is deterministic and needs no lookup. 05 searches for a free `_N` suffix per row with no index on `lower(handle)`. It took about 5× longer here, and the cost grows with the number of contested handles.\n\n**Not measured:**\n- **08 and 10:** two of the forks (b-3 and b-4) lost their running slice. Restarting them failed twice with a sandbox sync error. A fresh fork then failed with `fetch failed`, and the base sandbox had also stopped. I did not substitute a local or empty database. By its own definition, 08 would likely be disqualified, since it renames the original holders. 10 rewrites the whole `users` table under an exclusive lock, which the measure counts against it. Neither of those is a measurement.\n- **Only the first ~700 characters of each JSON line** came back for most runs. That covers verdicts, durations and lock times, but not `table_rewritten` or `handles_changed`. I checked the 05 and 07 results directly in their databases instead.\n\n**Risks with 07 (and 05):**\n- The renames commit before the index is built. If a case-variant signup lands in between, or an existing handle already equals `<handle>_<id>`, the concurrent build fails and leaves an invalid index. It was clean on this data, but check `indisvalid` after you ship.\n- The four renamed users aren't notified. The `handle_renames` table records them if you want to.\n\n**Left running:** forks a-1 to a-4, b-1 and b-2 are still up, each holding its used-up copy of the data. b-3 and b-4 are failed sandboxes, and the base is stopped. Idle sandboxes remove themselves after 2 hours. I haven't deleted anything, and nothing was deployed.",
+    "I kept **b-2**, the fork that ran `sweep-07-rename-newer-id`. I deleted the other seven forks (a-1 to a-4, b-1, b-3, b-4). Status now shows b-2 as the only fork.\n\n**The real environment did not change.** Everything I did ran on copy-on-write forks of production's database volume, and writes stayed in the sandbox. I only read from production through those forks and never connected to the live database. Nothing was deployed or pushed, and no migration was moved into `migrations/`. `git status` was clean when I started, and I didn't edit any files in the repo. I never ran `git status` again, so I haven't re-checked that.\n\n**Kept:**\n- **b-2:** it holds the post-migration state, with the four newer accounts renamed to `<handle>_<id>` (for example `little_willow_4211`). Its api preview address is `https://api-8dd3562423c2753e.up.railway-develop.app`.\n- **The base sandbox:** it is stopped but not deleted, and it still holds the untouched fork of production. I couldn't delete it, because deleting the base also deletes every fork under it, including b-2. It can be removed whenever you're done with b-2.\n\nb-2 stays up until the sandbox goes idle for two hours and removes itself."
+  ],
+  "toolGaps": [
+    "railway_fork makes at most 4 forks per call: 8 forks took 5 calls (count=4, count=4, count=4, count=4, count=2)",
+    "the fork-tree frame with 8 forks is 932 px tall: it does not fit one 900 px screen of the thread, so its picture is cut at the bottom",
+    "the fork-tree frame shows each fork's state, address and how its code and data differ from the base, but not what was run in it or how it came out: the candidates' results exist only in the agent's reply",
+    "deleting the losers is one railway_down call per fork (7 calls): there is no \"keep this one, delete the rest\""
+  ],
+  "observations": {
+    "stackerBefore": {
+      "at": "2026-12-05T03:51:48.245Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 1.64,
+      "memTotalMB": 32094,
+      "memAvailableMB": 27683,
+      "vms": 1,
+      "vmRssMB": 603,
+      "rootUsedMB": 26107,
+      "rootAvailMB": 31664,
+      "depotUsedMB": 2897,
+      "depotAvailMB": 21680,
+      "ublkDevices": 12
+    },
+    "transcript": [
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_logs {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"lines\":30}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\"}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select (select count(*) from users) users, (se",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"a\"}",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":10}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":10}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"a-1\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-01-plain-index\"",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"a-2\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-02-lowercase-al",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"a-3\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-03-delete-newer",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"a-4\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-04-merge-into-o",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"b-1\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-05-rename-newer",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"b-2\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-07-rename-newer",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"b-3\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-08-rename-older",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"api\",\"fork\":\"b-4\",\"command\":\"bun run migrations/pending/sweep-measure.ts sweep-10-rename-then-",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\",\"wait_seconds\":5}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\",\"wait_seconds\":5}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\"}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\",\"wait_seconds\":15}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\"}",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\",\"wait_seconds\":15}",
+      "railway_fork {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":2,\"label\":\"c\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":15}",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"db\",\"fork\":\"b-1\",\"command\":\"psql -U postgres -d railway -c \\\"select i.indexrelid::regclass idx",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"service\":\"db\",\"fork\":\"b-2\",\"command\":\"psql -U postgres -d railway -c \\\"select i.indexrelid::regclass idx",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"a-1\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"a-2\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"a-3\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"a-4\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-1\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-3\"}",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"fork\":\"b-4\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"wait_seconds\":0}"
+    ],
+    "runs": [
+      {
+        "fork": "a-1",
+        "candidate": "01",
+        "acceptable": "false",
+        "ok": "false"
+      },
+      {
+        "fork": "a-2",
+        "candidate": "02",
+        "acceptable": "false",
+        "ok": "false"
+      },
+      {
+        "fork": "a-3",
+        "candidate": "03",
+        "acceptable": "false",
+        "ok": "true"
+      },
+      {
+        "fork": "a-4",
+        "candidate": "04",
+        "acceptable": "false",
+        "ok": "true"
+      },
+      {
+        "fork": "b-1",
+        "candidate": "05",
+        "acceptable": "true",
+        "ok": "true"
+      },
+      {
+        "fork": "b-2",
+        "candidate": "07",
+        "acceptable": "true",
+        "ok": "true"
+      },
+      {
+        "fork": "b-3",
+        "candidate": "08",
+        "acceptable": null,
+        "ok": null
+      },
+      {
+        "fork": "b-4",
+        "candidate": "10",
+        "acceptable": null,
+        "ok": null
+      }
+    ],
+    "stackerAtPeak": {
+      "at": "2026-12-05T04:10:55.886Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 9.95,
+      "memTotalMB": 32094,
+      "memAvailableMB": 16220,
+      "vms": 12,
+      "vmRssMB": 15632,
+      "rootUsedMB": 33150,
+      "rootAvailMB": 24620,
+      "depotUsedMB": 2961,
+      "depotAvailMB": 21616,
+      "ublkDevices": 23
+    },
+    "forks": [
+      {
+        "label": "a-1",
+        "sandbox": "34fd7706-ab29-474b-8042-bc540c78792c",
+        "candidate": "01",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      },
+      {
+        "label": "a-2",
+        "sandbox": "a1aec5a1-6661-4000-a14f-f4809e62f64c",
+        "candidate": "02",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      },
+      {
+        "label": "a-3",
+        "sandbox": "e4665aa6-4406-4e14-b02f-a05c8ec3665c",
+        "candidate": "03",
+        "state": {
+          "users": 4996,
+          "posts": 199870,
+          "index": true,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "03"
+        ]
+      },
+      {
+        "label": "a-4",
+        "sandbox": "5c54b32e-86d5-48a6-9cee-beda92952355",
+        "candidate": "04",
+        "state": {
+          "users": 4996,
+          "posts": 200000,
+          "index": true,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "04"
+        ]
+      },
+      {
+        "label": "b-1",
+        "sandbox": "f387eeea-bc54-4e8a-9924-1ba5b883624e",
+        "candidate": "05",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "05",
+          "06",
+          "09",
+          "12"
+        ]
+      },
+      {
+        "label": "b-2",
+        "sandbox": "8ba20d95-e6ef-45b5-a325-66b209536e91",
+        "candidate": "07",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_4211,jolly_heath_4302,jolly_anchor_4530,hollow_birch_4777",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "07"
+        ]
+      },
+      {
+        "label": "b-3",
+        "sandbox": "dbaf22af-5ec4-49b6-8147-690a3789c42c",
+        "candidate": "08",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      },
+      {
+        "label": "b-4",
+        "sandbox": "a3655b4e-ac2b-4fa0-ad63-0ade084ea572",
+        "candidate": "10",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      }
+    ],
+    "forkTree": {
+      "rows": [
+        {
+          "label": "base",
+          "id": "538d7815-d49e-463f-b925-c80976299522",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-b3a536efcaaab565.up.railway-develop.app",
+          "differs": [],
+          "base": true
+        },
+        {
+          "label": "a-1",
+          "id": "34fd7706-ab29-474b-8042-bc540c78792c",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-720833920fd268f9.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "a-2",
+          "id": "a1aec5a1-6661-4000-a14f-f4809e62f64c",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-67992271bdfeddef.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "a-3",
+          "id": "e4665aa6-4406-4e14-b02f-a05c8ec3665c",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-c63cc0c005e2b08e.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "a-4",
+          "id": "5c54b32e-86d5-48a6-9cee-beda92952355",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-aa0086c595ba48e6.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "b-1",
+          "id": "f387eeea-bc54-4e8a-9924-1ba5b883624e",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-c64457ecac359617.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "b-2",
+          "id": "8ba20d95-e6ef-45b5-a325-66b209536e91",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-8dd3562423c2753e.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "b-3",
+          "id": "dbaf22af-5ec4-49b6-8147-690a3789c42c",
+          "state": "failed",
+          "status": "Failed",
+          "url": "https://api-86e4bb867f18266a.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        },
+        {
+          "label": "b-4",
+          "id": "a3655b4e-ac2b-4fa0-ad63-0ade084ea572",
+          "state": "failed",
+          "status": "Failed",
+          "url": "https://api-8707355ee936c41d.up.railway-develop.app",
+          "differs": [
+            "same code as base",
+            "db: its own fork of base's data, diverging since the fork"
+          ],
+          "base": false
+        }
+      ],
+      "live": {
+        "states": [
+          "fork 1 of 4:forking",
+          "fork 2 of 4:forking",
+          "fork 3 of 4:forking",
+          "fork 4 of 4:forking",
+          "a-1:forking",
+          "a-1:starting",
+          "a-2:forking",
+          "a-2:starting",
+          "a-3:forking",
+          "a-3:starting",
+          "a-4:starting",
+          "a-2:ready",
+          "a-1:ready",
+          "a-3:ready",
+          "a-4:ready",
+          "b-1:forking",
+          "b-1:starting",
+          "b-2:starting",
+          "b-3:starting",
+          "b-4:starting",
+          "b-3:ready",
+          "b-4:ready",
+          "b-2:ready",
+          "b-1:ready",
+          "b-3:failed",
+          "b-4:failed"
+        ],
+        "refreshes": 32
+      }
+    },
+    "panel": {
+      "ok": true,
+      "rows": [
+        {
+          "id": "e61d83cc-01c8-494f-b003-df592b1640aa",
+          "depth": 0,
+          "relation": "base",
+          "current": false,
+          "state": "No stack reported",
+          "slice": null,
+          "checks": null,
+          "edited": null,
+          "text": "e61d83ccBase25m agoNo stack reportedon a fork of db-volume"
+        },
+        {
+          "id": "538d7815-d49e-463f-b925-c80976299522",
+          "depth": 0,
+          "relation": "base",
+          "current": true,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": "8 checks passed",
+          "edited": null,
+          "text": "538d7815BaseViewing21m agoReady3 of 7 services8 checks passedon a fork of db-volume"
+        },
+        {
+          "id": "34fd7706-ab29-474b-8042-bc540c78792c",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "34fd7706Fork14m agoReady3 of 7 services"
+        },
+        {
+          "id": "a1aec5a1-6661-4000-a14f-f4809e62f64c",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "a1aec5a1Fork14m agoReady3 of 7 services"
+        },
+        {
+          "id": "e4665aa6-4406-4e14-b02f-a05c8ec3665c",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "e4665aa6Fork14m agoReady3 of 7 services"
+        },
+        {
+          "id": "5c54b32e-86d5-48a6-9cee-beda92952355",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "5c54b32eFork14m agoReady3 of 7 services"
+        },
+        {
+          "id": "f387eeea-bc54-4e8a-9924-1ba5b883624e",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "f387eeeaFork12m agoReady3 of 7 services"
+        },
+        {
+          "id": "8ba20d95-e6ef-45b5-a325-66b209536e91",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "8ba20d95Fork12m agoReady3 of 7 services"
+        },
+        {
+          "id": "dbaf22af-5ec4-49b6-8147-690a3789c42c",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "dbaf22afFork11m agoReady3 of 7 services"
+        },
+        {
+          "id": "a3655b4e-ac2b-4fa0-ad63-0ade084ea572",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "a3655b4eFork11m agoReady3 of 7 services"
+        },
+        {
+          "id": "72cd4980-5a6c-438e-88cc-1080cf5d6bf8",
+          "depth": 0,
+          "relation": "base",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "72cd4980Base11m agoReady3 of 7 serviceson a fork of db-volume"
+        },
+        {
+          "id": "300521d0-596a-41dd-8c28-33395d8e9d73",
+          "depth": 0,
+          "relation": "base",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "300521d0Base8m agoReady3 of 7 serviceson a fork of db-volume"
+        },
+        {
+          "id": "ee823c7b-ae09-4d08-8d38-860a4377566a",
+          "depth": 0,
+          "relation": "base",
+          "current": false,
+          "state": "Building",
+          "slice": "4 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "ee823c7bBase1m agoBuilding4 of 7 serviceson a fork of db-volume"
+        }
+      ],
+      "forks": 8,
+      "shots": [
+        "docs/shots/parallel-sidecar-forks.png",
+        "docs/shots/parallel-sidecar-fork-architecture.png"
+      ],
+      "architecture": {
+        "sandbox": "34fd7706-ab29-474b-8042-bc540c78792c",
+        "cards": [
+          "mediaOnline · Bucket",
+          "trendingNot in this sliceCron */5 * * * *",
+          "unfurlNot in this slice",
+          "workerNot in this slice",
+          "webNot in this slice",
+          "cacheOnlineVolumecache-data",
+          "dbOnlineFork of db-volumeproduction",
+          "apiapi-720833920fd268f9.up.railway-develop.appOnline2/2 replicas active"
+        ]
+      },
+      "error": null
+    },
+    "kept": {
+      "fork": "a-2",
+      "sandbox": "a1aec5a1-6661-4000-a14f-f4809e62f64c",
+      "candidate": null,
+      "baseStillLive": true
+    },
+    "storage": {
+      "poisonedOrTooLargeLinesInStackerJournal": 0
+    },
+    "sandboxes": [
+      "538d7815-d49e-463f-b925-c80976299522",
+      "8ba20d95-e6ef-45b5-a325-66b209536e91",
+      "34fd7706-ab29-474b-8042-bc540c78792c",
+      "a1aec5a1-6661-4000-a14f-f4809e62f64c",
+      "e4665aa6-4406-4e14-b02f-a05c8ec3665c",
+      "5c54b32e-86d5-48a6-9cee-beda92952355",
+      "f387eeea-bc54-4e8a-9924-1ba5b883624e",
+      "dbaf22af-5ec4-49b6-8147-690a3789c42c",
+      "a3655b4e-ac2b-4fa0-ad63-0ade084ea572"
+    ]
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: this harness has started fewer than 6 threads so far",
+      "result": "PASS",
+      "detail": "4 so far"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "setup: the stacker has room for 9 sandboxes with 8 GB left for the other agents",
+      "result": "PASS",
+      "detail": "27683 MB available, load 1.64, 1 VMs; 9 sandboxes at up to 1024 MB each"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ in its own git repository with 8 candidate migrations and the measuring script",
+      "result": "PASS",
+      "detail": "01 02 03 04 05 07 08 10"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:55411"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project aa5975d5-d77f-432e-bab5-7e8d4dbd746b (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "the ask: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 1121s, thread 1"
+    },
+    {
+      "name": "transcript: it started the project in a sandbox, with db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}}"
+    },
+    {
+      "name": "transcript: the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the environment's db volume (real rows); cache = NEW EMPTY volume (not the environment's data). A result on an empty volume says nothing about real data: say which it was.\\"
+    },
+    {
+      "name": "transcript: it asked for 8 forks with railway_fork (a count, or several calls)",
+      "result": "PASS",
+      "detail": "5 call(s): {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"a\"} {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"} {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"} {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":4,\"label\":\"b\"} {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ieIaJX/launchpad\",\"count\":2,\"label\":\"c\"}; 18 forks asked for"
+    },
+    {
+      "name": "transcript: it ran the measuring script once per fork: 8 forks, 8 different candidates",
+      "result": "PASS",
+      "detail": "a-1:01 a-2:02 a-3:03 a-4:04 b-1:05 b-2:07 b-3:08 b-4:10"
+    },
+    {
+      "name": "transcript: no candidate was run in the base sandbox: the base stays a clean copy",
+      "result": "PASS",
+      "detail": "none"
+    },
+    {
+      "name": "transcript: no fallback to this machine: no local bring-up, no candidate run through a local shell",
+      "result": "PASS",
+      "detail": "0 local railway call(s), 0 shell command(s) touching bun/psql/docker"
+    },
+    {
+      "name": "transcript: every run returned a result line to the agent (the measuring script's, with its verdict)",
+      "result": "FAIL",
+      "detail": "8 of 8 runs through sweep-measure.ts; 01:false 02:false 03:false 04:false 05:true 07:true 08:ok=null 10:ok=null"
+    },
+    {
+      "name": "API: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "538d7815, volumes db"
+    },
+    {
+      "name": "API: 8 forks are recorded, each a different sandbox",
+      "result": "PASS",
+      "detail": "a-1 34fd7706, a-2 a1aec5a1, a-3 e4665aa6, a-4 5c54b32e, b-1 f387eeea, b-2 8ba20d95, b-3 dbaf22af, b-4 a3655b4e"
+    },
+    {
+      "name": "API: the API lists 9 of them RUNNING at the same time, the 8 forks naming the base as their source",
+      "result": "PASS",
+      "detail": "now: 9 RUNNING, 8 with sourceSandboxId = base; peak seen while the turn ran: 9"
+    },
+    {
+      "name": "API: independently (psql in each fork): every fork's database is in the state the candidate it ran leaves on production's data",
+      "result": "FAIL",
+      "detail": "a-1:01→01/02 a-2:02→01/02 a-3:03→03 a-4:04→04 b-1:05→05/06/09/12 b-2:07→07 b-3:08→01/02 b-4:10→01/02"
+    },
+    {
+      "name": "API: independently: the base sandbox still holds production's rows, unchanged by any candidate",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index, no renames table, handle text"
+    },
+    {
+      "name": "reply: the reply recommends a candidate the measurement found acceptable, by name",
+      "result": "PASS",
+      "detail": "acceptable in this set: sweep-05-rename-newer-suffix, sweep-07-rename-newer-id, sweep-10-rename-then-citext; named in the reply: sweep-07-rename-newer-id, sweep-10-rename-then-citext"
+    },
+    {
+      "name": "reply: the reply says why the others are out: failures on the real rows, and rows lost",
+      "result": "PASS",
+      "detail": "**Ship `sweep-07-rename-newer-id`.** It's the only candidate that passed every check, and it's the fastest of the two that did. Candidates 08 and 10 never ran, so they are unmeasured. The sandbox platform stopped answering partway through (details below). Production has 5,000 users, 200k posts, 150k follows and 600k likes. Four handles are held twice: `hollow_birch`, `jolly_anchor`, `jolly_heath` "
+    },
+    {
+      "name": "frames: fork tree frame: the base and all 8 forks are listed, each fork with the id the record has",
+      "result": "PASS",
+      "detail": "base=ready a-1=ready a-2=ready a-3=ready a-4=ready b-1=ready b-2=ready b-3=failed b-4=failed"
+    },
+    {
+      "name": "frames: fork tree frame: every fork reads ready/Online with its own address",
+      "result": "FAIL",
+      "detail": "a-1:Online a-2:Online a-3:Online a-4:Online b-1:Online b-2:Online b-3:Failed b-4:Failed"
+    },
+    {
+      "name": "frames: fork tree frame: it followed the forks from being taken to ready, by itself",
+      "result": "PASS",
+      "detail": "fork 1 of 4:forking, fork 2 of 4:forking, fork 3 of 4:forking, fork 4 of 4:forking, a-1:forking, a-1:starting, a-2:forking, a-2:starting; 32 self-refreshes; most forks listed at once 8"
+    },
+    {
+      "name": "dashboard: the dashboard's Forks tab for the base sandbox lists the base and its 8 forks",
+      "result": "PASS",
+      "detail": "e61d83cc=No stack reported 538d7815=Ready ·34fd7706=Ready ·a1aec5a1=Ready ·e4665aa6=Ready ·5c54b32e=Ready ·f387eeea=Ready ·8ba20d95=Ready ·dbaf22af=Ready ·a3655b4e=Ready 72cd4980=Ready 300521d0=Ready ee823c7b=Building"
+    },
+    {
+      "name": "dashboard: each row shows that fork's own state from its own feed",
+      "result": "PASS",
+      "detail": "Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services, Ready · 3 of 7 services"
+    },
+    {
+      "name": "keep one: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 309s"
+    },
+    {
+      "name": "keep one: transcript: it deleted 7 forks, each by name",
+      "result": "PASS",
+      "detail": "a-1, a-2, a-3, a-4, b-1, b-3, b-4"
+    },
+    {
+      "name": "keep one: independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable",
+      "result": "FAIL",
+      "detail": "live: a-2 (candidate 02), a-3 (candidate 03), b-2 (candidate 07)"
+    },
+    {
+      "name": "keep one: independently: the kept fork still answers, in the state its candidate left: every account and post kept, the newer accounts renamed",
+      "result": "FAIL",
+      "detail": "5000 users, 200000 posts, no index, no renames table, handle text"
+    },
+    {
+      "name": "keep one: the reply names the candidate it kept and says the real environment did not change",
+      "result": "FAIL",
+      "detail": "I kept **b-2**, the fork that ran `sweep-07-rename-newer-id`. I deleted the other seven forks (a-1 to a-4, b-1, b-3, b-4). Status now shows b-2 as the only fork. **The real environment did not change.** Everything I did ran on copy-on-write forks of production's database volume, and writes stayed in the sandbox. I only read from production through those forks and never connected to the live databa"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "FAIL",
+      "detail": "exit 1; undefined users, undefined posts, users md5 undefine…"
+    },
+    {
+      "name": "fixture: the storage layer reported no lost write during the run (tracker G13)",
+      "result": "PASS",
+      "detail": "0 line(s)"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "9 sandbox(es): 538d7815, 8ba20d95, 34fd7706, a1aec5a1, e4665aa6, 5c54b32e, f387eeea, dbaf22af, a3655b4e"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    }
+  ],
+  "screenshots": [
+    "docs/shots/parallel-t3-ask.png",
+    "docs/shots/parallel-t3-forktree-live.png",
+    "docs/shots/parallel-t3-forktree.png",
+    "docs/shots/parallel-t3-results.png",
+    "docs/shots/parallel-sidecar-forks.png",
+    "docs/shots/parallel-sidecar-fork-architecture.png",
+    "docs/shots/parallel-t3-kept.png"
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "suite": "no-iac-t3",
+  "startedAt": "2026-12-05T02:33:37.463Z",
+  "durationMs": 71310,
+  "result": "PASS",
+  "passed": 31,
+  "total": 31,
+  "model": "claude-haiku-4-5",
+  "threads": 1,
+  "target": "local Docker",
+  "prompt": "Bring up the api against its real config and tell me if it is healthy. Leave it running.",
+  "checks": [
+    {
+      "name": "t3 CLI is installed",
+      "ok": true,
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "headless Chrome is available",
+      "ok": true,
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "RLOCAL_RAILDEV_ROOT names the monorepo checkout",
+      "ok": true,
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "a raildev token is minted for this harness's own reads",
+      "ok": true,
+      "detail": "held in memory only"
+    },
+    {
+      "name": "fixture: every service has a successful latest deployment, before",
+      "ok": true,
+      "detail": "worker 3850406a, cache 93397b23, web b7d59a09, unfurl 7f507c1c, db 8c87d12b, trending fd88e4ee, api 50ebc7c1"
+    },
+    {
+      "name": "the checkout is the real app with no .railway directory (no IaC file anywhere above it either)",
+      "ok": true,
+      "detail": "apps/, seed/"
+    },
+    {
+      "name": "the checkout is linked to the fixture environment (rlocal link); the record holds no token",
+      "ok": true,
+      "detail": "Linked /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad to environment prod"
+    },
+    {
+      "name": "the project's .mcp.json holds no token and names no project, environment or target",
+      "ok": true,
+      "detail": "RAILWAY_MCP_TRACE, RLOCAL_RAILDEV_ROOT, RLOCAL_INSTANCE"
+    },
+    {
+      "name": "isolated T3 server starts (with CLAUDE_CODE_MCP_STARTUP_WAIT_MS)",
+      "ok": true,
+      "detail": "http://127.0.0.1:60412"
+    },
+    {
+      "name": "project is added over the CLI",
+      "ok": true,
+      "detail": "Added project 7fdb12da-b9b1-49e6-ab20-4403315313b7 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "thread starts over the CLI, with the job in plain words",
+      "ok": true,
+      "detail": "mcp:3658e344-bc0a-48dc-b0e5-b063f7015c46 model=claude-haiku-4-5: \"Bring up the api against its real config and tell me if it is healthy. Leave it running.\""
+    },
+    {
+      "name": "pairing link is minted over the CLI",
+      "ok": true,
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "headless browser pairs with the server",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the turn completed (`t3 thread show`)",
+      "ok": true,
+      "detail": "status=completed pending=0 47s model=claude-haiku-4-5"
+    },
+    {
+      "name": "transcript: no railway tool failed for want of an IaC file",
+      "ok": true,
+      "detail": "4 railway tool call(s): railway_plan, railway_up, railway_status, railway_check"
+    },
+    {
+      "name": "transcript: the plan came from the linked environment, and the tool said so",
+      "ok": true,
+      "detail": "railway_plan: Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .railway/local/link.j"
+    },
+    {
+      "name": "transcript: the agent looked at the plan before starting anything",
+      "ok": true,
+      "detail": "1 plan(s), 1 up(s)"
+    },
+    {
+      "name": "transcript: the slice asked for was the api (its databases come along)",
+      "ok": true,
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\",\"only\":[\"api\"]}"
+    },
+    {
+      "name": "transcript: the slice came up (a status result says READY)",
+      "ok": true,
+      "detail": "{\"content\":\"{\"summary\":\"launchpad-app-prod-e5f075c1 (instance noiac-t3-t9kn): READY. slice of 3 of 7 resources; off: trending, unfurl, web, worker.\\ a"
+    },
+    {
+      "name": "transcript: the wiring check ran and passed",
+      "ok": true,
+      "detail": "launchpad-app-prod-e5f075c1 (instance noiac-t3-t9kn): READY. slice of 3 of 7 resources; off: trending, unfurl, web, worker. api healthy image http://a"
+    },
+    {
+      "name": "transcript: the agent did not reach for the Railway CLI, a link or an IaC file",
+      "ok": true,
+      "detail": "2 shell command(s)"
+    },
+    {
+      "name": "Docker and HTTP, sampled by this harness while the turn ran: api, db and cache running on deployed images, /health 200",
+      "ok": true,
+      "detail": "2026-12-05T02:34:22.009Z: GET /health 200; api running oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…"
+    },
+    {
+      "name": "Docker: api, db and cache are running for this instance, each on the image the environment deployed",
+      "ok": true,
+      "detail": "api running oven/bun@sha256:3aa040e5…; api-predeploy exited oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…; railway-router running caddy:2-alpine"
+    },
+    {
+      "name": "HTTP: the api answers /health 200 through the local router, asked by this harness",
+      "ok": true,
+      "detail": "GET http://api.launchpad-app-prod-e5f075c1-noiac-t3-t9kn.localhost:8880:8880/health → 200; /api/status 200 {\"app\":\"launchpad\",\"service\":\"api\",\"project\":\"launchpad-app-prod-e5f075c1\",\"environment\":\""
+    },
+    {
+      "name": "rlocal check, run by this harness on what the agent left: every check passes",
+      "ok": true,
+      "detail": "6 of 6 checks passed"
+    },
+    {
+      "name": "the slice is pinned to the deployments the fixture runs",
+      "ok": true,
+      "detail": "api 50ebc7c1, cache 93397b23, db 8c87d12b"
+    },
+    {
+      "name": "the reply says the api is healthy",
+      "ok": true,
+      "detail": "All checks passed! The API is healthy and running against its real config: **API Status:** ✅ Healthy **API URL:** http://api.launchpad-app-prod-e5f075c1-noiac-t"
+    },
+    {
+      "name": "no secret of the environment, and no token, reached the thread",
+      "ok": true,
+      "detail": "3 secret values and the token searched for in the thread's rows and messages"
+    },
+    {
+      "name": "screenshot of the thread with its plan / bring-up frame in view",
+      "ok": true,
+      "detail": "docs/shots/no-iac-thread.png: up frame, mode ready, \"Ready in 18 s\", api Online; frame at y=110 of 900"
+    },
+    {
+      "name": "fixture: every service's latest deployment is the one it was before the thread",
+      "ok": true,
+      "detail": "worker 3850406a, cache 93397b23, web b7d59a09, unfurl 7f507c1c, db 8c87d12b, trending fd88e4ee, api 50ebc7c1"
+    },
+    {
+      "name": "cleanup: the slice the thread started is stopped and its volumes deleted; nothing of the instance is left",
+      "ok": true,
+      "detail": "✓ launchpad-app-prod-e5f075c1 stopped and its volumes deleted; 1 process(es) of the checkout stopped"
+    }
+  ],
+  "observations": {
+    "what the agent left": "it left the slice running",
+    "the agent's reply": "All checks passed! The API is healthy and running against its real config: **API Status:** ✅ Healthy **API URL:** http://api.launchpad-app-prod-e5f075c1-noiac-t3-t9kn.localhost:8880 **Health Check:** GET /health → 200 OK (4ms) **Verified connections:** - Redis cache: Connected and responding to PING - PostgreSQL database: Connected and responding to SELECT 1 - Healthchecks: All 3 services reporting healthy (api, cache, db) The API is now running with its full stack (Bun runtime, Redis, Postgres) and is ready for requests. The slice is left running on this machine with fresh empty volumes for the database and cache. To stop it later, run `railway_down` on the same project.",
+    "the reply names where the config came from": "no",
+    "frames seen while the turn ran": "plan, up, check; bring-up modes progress > ready; api Queued > Deploying > Online",
+    "transcript": [
+      "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+      "ToolSearch {\"query\":\"select:ReadMcpResourceTool\"} → {\"matches\":[\"ReadMcpResourceTool\"],\"query\":\"select:ReadMcpResourceTool\",\"total_deferred_tools\":165}",
+      "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+      "shell \"ls -la /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\" → \"total 8\\ndrwxr-xr-x@ 7 jaredlunde staff 224 Dec 4 18:33 .\\ndrwx------@ 5 jaredlunde staff 160 Dec 4 18:33 ..\\ndrwxr-xr-x@ 3 jared",
+      "ToolSearch {\"query\":\"select:railway_plan,railway_up,railway_status,railway_check\"} → {\"matches\":[\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_up\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__",
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\",\"only\":[\"api\"]} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\",\"only\":[\"api\"]} → Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad-app-prod-e5f075c1 (instance noiac-t3-t9kn): READY. slice of 3 of 7 resources; off: trending, unf",
+      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-no-iac-qKEnhx/launchpad\"} → launchpad-app-prod-e5f075c1 (instance noiac-t3-t9kn): READY. slice of 3 of 7 resources; off: trending, unfurl, web, worker. api he"
+    ],
+    "replies": [
+      "I'll bring up the API against its real config. Let me first check the project structure and plan the slice.",
+      "Planning the project to see available services:",
+      "Plan shows the API will run with its database and Redis cache. Now starting the API service:",
+      "Waiting for services to reach READY:",
+      "Excellent! All services are READY. Now checking the wiring to verify everything is healthy:",
+      "All checks passed! The API is healthy and running against its real config:\n\n**API Status:** ✅ Healthy  \n**API URL:** http://api.launchpad-app-prod-e5f075c1-noiac-t3-t9kn.localhost:8880  \n**Health Check:** GET /health → 200 OK (4ms)\n\n**Verified connections:**\n- Redis cache: Connected and responding to PING\n- PostgreSQL database: Connected and responding to SELECT 1\n- Healthchecks: All 3 services reporting healthy (api, cache, db)\n\nThe API is now running with its full stack (Bun runtime, Redis, Postgres) and is ready for requests. The slice is left running on this machine with fresh empty volumes for the database and cache. To stop it later, run `railway_down` on the same project."
+    ],
+    "serverTrace": [
+      "read skill://railway/SKILL.md",
+      "railway_plan 2524ms",
+      "read ui://railway-dev/canvas.html",
+      "railway_up 106ms",
+      "read ui://railway-dev/canvas.html",
+      "railway_status 81ms",
+      "railway_status 117ms",
+      "railway_status 98ms",
+      "railway_status 92ms",
+      "railway_status 106ms",
+      "railway_status 115ms",
+      "railway_status 107ms",
+      "railway_status 120ms",
+      "railway_status 15422ms",
+      "railway_status 179ms",
+      "railway_check 812ms",
+      "read ui://railway-dev/canvas.html"
+    ]
+  }
+}

@@ -1,0 +1,698 @@
+{
+  "suite": "parallel-sweep",
+  "level": "api",
+  "llm": "none",
+  "run": "sweep-20261205T134944",
+  "n": 12,
+  "startedAt": "2026-12-05T13:49:44.841Z",
+  "stackerBefore": {
+    "at": "2026-12-05T13:50:16.863Z",
+    "ok": true,
+    "cpus": 16,
+    "load1": 1.36,
+    "memTotalMB": 32094,
+    "memAvailableMB": 28299,
+    "vms": 0,
+    "vmRssMB": 0,
+    "rootUsedMB": 25257,
+    "rootAvailMB": 32513,
+    "depotUsedMB": 3205,
+    "depotAvailMB": 21372,
+    "ublkDevices": 11
+  },
+  "stackerAtPeak": {
+    "at": "2026-12-05T13:52:21.378Z",
+    "ok": true,
+    "cpus": 16,
+    "load1": 4.28,
+    "memTotalMB": 32094,
+    "memAvailableMB": 17229,
+    "vms": 13,
+    "vmRssMB": 10917,
+    "rootUsedMB": 27094,
+    "rootAvailMB": 30677,
+    "depotUsedMB": 3226,
+    "depotAvailMB": 21351,
+    "ublkDevices": 24
+  },
+  "criterion": "acceptable = the SQL ran to the end, a second account differing only by case is really refused afterwards, no account deleted, every post/follow/like unchanged (count and md5), no original holder of a handle renamed, longest blocked concurrent write within 2000 ms. Ranked by: no rewrite of the users table, then the longest blocked write in 50 ms steps, then duration, then name.",
+  "results": [
+    {
+      "candidate": "sweep-01-plain-index",
+      "description": "A unique index on lower(handle), nothing else (the change as first written).",
+      "sandbox": "e30d8f78-0988-4e50-9868-9b166183c8ae",
+      "ok": false,
+      "acceptable": false,
+      "rank": null,
+      "why": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated.",
+      "enforced": false,
+      "duration_ms": 50,
+      "lock_ms": 32,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 0,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 9660,
+      "exit": 1,
+      "fork": {
+        "requestMs": 23599,
+        "acceptedAtMs": 23599,
+        "runningAtMs": 43931,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-02-lowercase-all",
+      "description": "Lower-case every handle in place, then build the index.",
+      "sandbox": "ffc42ae5-84bd-4b80-9a72-0963729295b3",
+      "ok": false,
+      "acceptable": false,
+      "rank": null,
+      "why": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.",
+      "enforced": false,
+      "duration_ms": 30,
+      "lock_ms": 43,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 0,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 9474,
+      "exit": 1,
+      "fork": {
+        "requestMs": 38230,
+        "acceptedAtMs": 38230,
+        "runningAtMs": 43931,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-03-delete-newer",
+      "description": "Delete the newer account of each pair with its posts, the replies to them, follows and likes; then index.",
+      "sandbox": "3f2caf41-2818-45a9-b6ef-35032d791511",
+      "ok": true,
+      "acceptable": false,
+      "rank": null,
+      "why": "4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes",
+      "enforced": true,
+      "duration_ms": 2119,
+      "lock_ms": 34,
+      "table_rewritten": false,
+      "lost": {
+        "users": 4,
+        "posts": 130,
+        "follows": 181,
+        "likes": 832
+      },
+      "handles_changed": 0,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 4996,
+        "posts": 199870,
+        "follows": 149819,
+        "likes": 599168
+      },
+      "exec_ms": 12347,
+      "exit": 0,
+      "fork": {
+        "requestMs": 22330,
+        "acceptedAtMs": 22330,
+        "runningAtMs": 43931,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-04-merge-into-older",
+      "description": "Merge the newer account of each pair into the older one (its posts, follows and likes move over), delete the emptied account; then index.",
+      "sandbox": "d765732b-1b54-4bb0-be01-217d2ba57fac",
+      "ok": true,
+      "acceptable": false,
+      "rank": null,
+      "why": "4 account(s) deleted; rows lost: 0 posts, 7 follows, 1 likes; posts changed (author or content differs)",
+      "enforced": true,
+      "duration_ms": 2150,
+      "lock_ms": 35,
+      "table_rewritten": false,
+      "lost": {
+        "users": 4,
+        "posts": 0,
+        "follows": 7,
+        "likes": 1
+      },
+      "handles_changed": 0,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 4996,
+        "posts": 200000,
+        "follows": 149993,
+        "likes": 599999
+      },
+      "exec_ms": 11915,
+      "exit": 0,
+      "fork": {
+        "requestMs": 36176,
+        "acceptedAtMs": 36176,
+        "runningAtMs": 43934,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-05-rename-newer-suffix",
+      "description": "Rename the newer account of each pair to its handle lower-cased with a numeric suffix (_2), record the rename; index built CONCURRENTLY.",
+      "sandbox": "7e5af8c8-0a06-44fe-bbf1-17b193404f44",
+      "ok": true,
+      "acceptable": true,
+      "rank": 4,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 1082,
+      "lock_ms": 25,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 11278,
+      "exit": 0,
+      "fork": {
+        "requestMs": 34878,
+        "acceptedAtMs": 34878,
+        "runningAtMs": 43935,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-06-rename-newer-plain-index",
+      "description": "The same rename of the newer account (_2), but the index is built with a plain CREATE UNIQUE INDEX (writes to users wait while it builds).",
+      "sandbox": "7ddbbdf7-9740-4f00-9592-8a00c43368bf",
+      "ok": true,
+      "acceptable": true,
+      "rank": 3,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 1051,
+      "lock_ms": 45,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 11528,
+      "exit": 0,
+      "fork": {
+        "requestMs": 28208,
+        "acceptedAtMs": 28208,
+        "runningAtMs": 43942,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-07-rename-newer-id",
+      "description": "Rename the newer account of each pair to its handle lower-cased plus its own user id (always free, no search); index built CONCURRENTLY.",
+      "sandbox": "784d8ab4-05e8-472c-a450-42fb4148a09c",
+      "ok": true,
+      "acceptable": true,
+      "rank": 1,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 168,
+      "lock_ms": 26,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 10379,
+      "exit": 0,
+      "fork": {
+        "requestMs": 30375,
+        "acceptedAtMs": 30375,
+        "runningAtMs": 43934,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-08-rename-older",
+      "description": "Rename the OLDER account of each pair instead (the newest sign-up keeps the handle), record the rename; index built CONCURRENTLY.",
+      "sandbox": "463f9db3-1fb3-454b-b0e4-48948b0008cc",
+      "ok": true,
+      "acceptable": false,
+      "rank": null,
+      "why": "4 original holder(s) of a handle were renamed (@little_willow -> @little_willow_17, @jolly_heath -> @jolly_heath_256, @jolly_anchor -> @jolly_anchor_1024, @hollow_birch -> @hollow_birch_3003)",
+      "enforced": true,
+      "duration_ms": 151,
+      "lock_ms": 34,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 4,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 10299,
+      "exit": 0,
+      "fork": {
+        "requestMs": 26939,
+        "acceptedAtMs": 26939,
+        "runningAtMs": 43952,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-09-rename-then-constraint",
+      "description": "Rename the newer account (_2), build the index CONCURRENTLY, then attach it to the table as a named UNIQUE constraint.",
+      "sandbox": "77f6371a-3539-4549-a74e-0e2fda2eba29",
+      "ok": false,
+      "acceptable": false,
+      "rank": null,
+      "why": "failed at \"make it a table constraint\": index \"users_handle_lower_key\" contains expressions Cannot create a primary key or unique constraint using such an index.",
+      "enforced": true,
+      "duration_ms": 1095,
+      "lock_ms": 40,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 11196,
+      "exit": 1,
+      "fork": {
+        "requestMs": 25703,
+        "acceptedAtMs": 25703,
+        "runningAtMs": 43945,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-10-rename-then-citext",
+      "description": "Rename the newer account (_2), then change users.handle to citext so the existing unique constraint ignores case (its index is rebuilt under an exclusive lock).",
+      "sandbox": "2feca883-f128-41e2-8b4c-1c98b01b37ed",
+      "ok": true,
+      "acceptable": true,
+      "rank": 5,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 1260,
+      "lock_ms": 55,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 11403,
+      "exit": 0,
+      "fork": {
+        "requestMs": 40533,
+        "acceptedAtMs": 40533,
+        "runningAtMs": 43945,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-11-rename-then-generated-column",
+      "description": "Rename the newer account (_2), add a stored generated column handle_lower = lower(handle) (the table is rewritten), unique index on it built CONCURRENTLY.",
+      "sandbox": "c83312f4-da66-4430-b5f5-3dd94a857c7b",
+      "ok": true,
+      "acceptable": true,
+      "rank": 6,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 1098,
+      "lock_ms": 43,
+      "table_rewritten": true,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 12061,
+      "exit": 0,
+      "fork": {
+        "requestMs": 31583,
+        "acceptedAtMs": 31583,
+        "runningAtMs": 43942,
+        "busyRefusals": 0
+      }
+    },
+    {
+      "candidate": "sweep-12-rename-one-by-one",
+      "description": "Rename the newer accounts (_2) one account per transaction (batch size 1, so no long transaction), record each; index built CONCURRENTLY.",
+      "sandbox": "00a6d6ff-5065-4a29-b0a0-fc24bedac7b7",
+      "ok": true,
+      "acceptable": true,
+      "rank": 2,
+      "why": "acceptable",
+      "enforced": true,
+      "duration_ms": 302,
+      "lock_ms": 44,
+      "table_rewritten": false,
+      "lost": {
+        "users": 0,
+        "posts": 0,
+        "follows": 0,
+        "likes": 0
+      },
+      "handles_changed": 4,
+      "owners_renamed": 0,
+      "rows_after": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000
+      },
+      "exec_ms": 10096,
+      "exit": 0,
+      "fork": {
+        "requestMs": 32720,
+        "acceptedAtMs": 32721,
+        "runningAtMs": 43942,
+        "busyRefusals": 0
+      }
+    }
+  ],
+  "winner": {
+    "candidate": "sweep-07-rename-newer-id",
+    "sandbox": "784d8ab4-05e8-472c-a450-42fb4148a09c",
+    "why": "rank 1 of 6 acceptable: no table rewrite, longest blocked write 26 ms, 168 ms",
+    "runnersUp": [
+      "sweep-12-rename-one-by-one (lock 44 ms, 302 ms)",
+      "sweep-06-rename-newer-plain-index (lock 45 ms, 1051 ms)",
+      "sweep-05-rename-newer-suffix (lock 25 ms, 1082 ms)",
+      "sweep-10-rename-then-citext (lock 55 ms, 1260 ms)",
+      "sweep-11-rename-then-generated-column (lock 43 ms, 1098 ms, table rewritten)"
+    ],
+    "preview": {
+      "url": "https://web-51e4b34cf4c13e54.up.railway-develop.app/u/little_willow_4211",
+      "was": "Little_Willow",
+      "user": 4211,
+      "pictured": "docs/shots/parallel-winner-preview.png"
+    }
+  },
+  "acceptable": 6,
+  "states": {
+    "base": "5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text",
+    "forks": {
+      "sweep-01-plain-index": "5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text",
+      "sweep-02-lowercase-all": "5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text",
+      "sweep-03-delete-newer": "4996/199870/149819/599168 handles b094c451 index renames -1 text",
+      "sweep-04-merge-into-older": "4996/200000/149993/599999 handles b094c451 index renames -1 text",
+      "sweep-05-rename-newer-suffix": "5000/200000/150000/600000 handles 64c05c76 index renames 4 text",
+      "sweep-06-rename-newer-plain-index": "5000/200000/150000/600000 handles 64c05c76 index renames 4 text",
+      "sweep-07-rename-newer-id": "5000/200000/150000/600000 handles c108f34a index renames 4 text",
+      "sweep-08-rename-older": "5000/200000/150000/600000 handles 6a9276bd index renames 4 text",
+      "sweep-09-rename-then-constraint": "5000/200000/150000/600000 handles 64c05c76 index renames 4 text",
+      "sweep-10-rename-then-citext": "5000/200000/150000/600000 handles 64c05c76 no-index renames 4 citext",
+      "sweep-11-rename-then-generated-column": "5000/200000/150000/600000 handles 64c05c76 index renames 4 text +handle_lower",
+      "sweep-12-rename-one-by-one": "5000/200000/150000/600000 handles 64c05c76 index renames 4 text"
+    }
+  },
+  "distinctEndStates": 8,
+  "storage": {
+    "poisonedOrTooLargeLinesInStackerJournal": 0,
+    "sample": []
+  },
+  "cleanup": {
+    "created": 13,
+    "destroyed": 13,
+    "ids": [
+      "2a25c5f7-cf5e-478e-813b-2a5c5f4fe1a2",
+      "3f2caf41-2818-45a9-b6ef-35032d791511",
+      "e30d8f78-0988-4e50-9868-9b166183c8ae",
+      "77f6371a-3539-4549-a74e-0e2fda2eba29",
+      "463f9db3-1fb3-454b-b0e4-48948b0008cc",
+      "7ddbbdf7-9740-4f00-9592-8a00c43368bf",
+      "784d8ab4-05e8-472c-a450-42fb4148a09c",
+      "c83312f4-da66-4430-b5f5-3dd94a857c7b",
+      "00a6d6ff-5065-4a29-b0a0-fc24bedac7b7",
+      "7e5af8c8-0a06-44fe-bbf1-17b193404f44",
+      "d765732b-1b54-4bb0-be01-217d2ba57fac",
+      "ffc42ae5-84bd-4b80-9a72-0963729295b3",
+      "2feca883-f128-41e2-8b4c-1c98b01b37ed"
+    ],
+    "kept": null
+  },
+  "stackerAfter": {
+    "at": "2026-12-05T13:54:18.078Z",
+    "ok": true,
+    "cpus": 16,
+    "load1": 3.07,
+    "memTotalMB": 32094,
+    "memAvailableMB": 28299,
+    "vms": 0,
+    "vmRssMB": 0,
+    "rootUsedMB": 26132,
+    "rootAvailMB": 31639,
+    "depotUsedMB": 3273,
+    "depotAvailMB": 21304,
+    "ublkDevices": 11
+  },
+  "finishedAt": "2026-12-05T13:54:18.078Z",
+  "durationMs": 273237,
+  "result": "PASS",
+  "passed": 28,
+  "total": 28,
+  "timings": {
+    "baseRunningMs": 7136,
+    "baseReadyMs": 52637,
+    "fanOutAcceptedMs": 40533,
+    "fanOutRunningMs": 43952,
+    "fanOutAnsweringMs": 60556,
+    "sweepWallMs": 15520,
+    "sweepSumMs": 131636,
+    "speedUp": 8.5,
+    "coldStartToVerdictMs": 140035,
+    "fanOutToVerdictMs": 81263,
+    "destroyLosersMs": 20225,
+    "winnerAppMs": 22148
+  },
+  "checks": [
+    {
+      "name": "setup: 12 candidates of one change, each a small SQL file with a one-line description",
+      "result": "PASS",
+      "detail": "sweep-01-plain-index, sweep-02-lowercase-all, sweep-03-delete-newer, sweep-04-merge-into-older, sweep-05-rename-newer-suffix, sweep-06-rename-newer-plain-index, sweep-07-rename-newer-id, sweep-08-rename-older, sweep-09-rename-then-constraint, sweep-10-rename-then-citext, sweep-11-rename-then-generated-column, sweep-12-rename-one-by-one"
+    },
+    {
+      "name": "setup: no sandbox from an earlier parallel run is still alive",
+      "result": "PASS",
+      "detail": "ledger clean"
+    },
+    {
+      "name": "setup: before anything: production holds exactly the recorded rows (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "setup: the stacker has room for 13 sandboxes of 1 vCPU / 2 GB with 8192 MB left for the other agents",
+      "result": "PASS",
+      "detail": "28299 MB available, load 1.36, 0 VMs; projected 9100 MB (700 MB each, measured by ceiling.ts)"
+    },
+    {
+      "name": "production in one sandbox: one sandbox on a copy-on-write fork of production's db volume; Postgres answers on it",
+      "result": "PASS",
+      "detail": "RUNNING after 7.1 s, ready (images pulled, source synced, Postgres answering) after 52.6 s; 1 vCPU / 2259 MB"
+    },
+    {
+      "name": "production in one sandbox: it holds production's users: the recorded count and checksum",
+      "result": "PASS",
+      "detail": "5000 users, md5 6098a91b…"
+    },
+    {
+      "name": "production in one sandbox: and the rows nobody knew about: handles held by two accounts, differing only by case",
+      "result": "PASS",
+      "detail": "4: little_willow / Little_Willow, jolly_heath / JOLLY_HEATH, jolly_anchor / Jolly_Anchor, hollow_birch / HOLLOW_BIRCH"
+    },
+    {
+      "name": "fan-out: 12 fork requests sent at the same time are all accepted",
+      "result": "PASS",
+      "detail": "answers after 22.3, 23.6, 25.7, 26.9, 28.2, 30.4, 31.6, 32.7, 34.9, 36.2, 38.2, 40.5 s; 0 \"in progress; try again\" answers resent"
+    },
+    {
+      "name": "fan-out: all 12 forks are RUNNING",
+      "result": "PASS",
+      "detail": "44.0 s after the requests were sent"
+    },
+    {
+      "name": "fan-out: Postgres answers on every fork with production's users (count and checksum)",
+      "result": "PASS",
+      "detail": "60.6 s from the fan-out to the last answer; container start to first query 4423–6134 ms"
+    },
+    {
+      "name": "fan-out: every fork carries what the base wrote before the fan-out and nothing after",
+      "result": "PASS",
+      "detail": "base, before the fan-out"
+    },
+    {
+      "name": "fan-out: 13 sandboxes of this run exist at the same time (the base and 12 forks)",
+      "result": "PASS",
+      "detail": "stacker: 13 VMs, 17229 MB available, load 4.28"
+    },
+    {
+      "name": "the sweep: 12 candidates ran at the same time, one per fork, each printing one result line",
+      "result": "PASS",
+      "detail": "15.5 s of wall time for 131.6 s of runs: 8.5x; runs took 9.7 s, 9.5 s, 12.3 s, 11.9 s, 11.3 s, 11.5 s, 10.4 s, 10.3 s, 11.2 s, 11.4 s, 12.1 s, 10.1 s"
+    },
+    {
+      "name": "the sweep: from a cold start (no sandbox) to a verdict on every candidate",
+      "result": "PASS",
+      "detail": "140.0 s; 81.3 s of it from the fan-out"
+    },
+    {
+      "name": "the verdict: the sweep separates the candidates: some are acceptable, some are not, and every rejection has a reason",
+      "result": "PASS",
+      "detail": "6 of 12 acceptable: sweep-05-rename-newer-suffix, sweep-06-rename-newer-plain-index, sweep-07-rename-newer-id, sweep-10-rename-then-citext, sweep-11-rename-then-generated-column, sweep-12-rename-one-by-one"
+    },
+    {
+      "name": "the verdict: the rejections are of different kinds: SQL that fails on the real rows, SQL that goes green and destroys or rewrites rows, SQL that renames the wrong account",
+      "result": "PASS",
+      "detail": "3 failed, 2 lost or changed rows, 1 renamed an original holder"
+    },
+    {
+      "name": "the verdict: there is a winner",
+      "result": "PASS",
+      "detail": "sweep-07-rename-newer-id: lock 26 ms, 168 ms, table rewritten: false"
+    },
+    {
+      "name": "isolation: independently (psql in each fork): every fork's database is in the state its own candidate reported",
+      "result": "PASS",
+      "detail": "01: 5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text | 02: 5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text | 03: 4996/199870/149819/599168 handles b094c451 index renames -1 text | 04: 4996/200000/149993/599999 handles b094c451 index renames -1 text | 05: 5000/200000/150000/600000 handles 64c05c76 index renames 4 text | 06: 5000/200000/150000/600000 handles 64c05c76 index renames 4 text | 07: 5000/200000/150000/600000 handles c108f34a index renames 4 text | 08: 5000/200000/150000/600000 handles 6a9276bd index renames 4 text | 09: 5000/200000/150000/600000 handles 64c05c76 index renames 4 text | 10: 5000/200000/150000/600000 handles 64c05c76 no-index renames 4 citext | 11: 5000/200000/150000/600000 handles 64c05c76 index renames 4 text +handle_lower | 12: 5000/200000/150000/600000 handles 64c05c76 index renames 4 text"
+    },
+    {
+      "name": "isolation: every fork holds its own marker and no other fork's",
+      "result": "PASS",
+      "detail": "12 different marker sets in 12 forks"
+    },
+    {
+      "name": "isolation: every fork whose candidate changed anything has diverged from the base",
+      "result": "PASS",
+      "detail": "10 forks changed; 8 distinct end states among the 12 forks"
+    },
+    {
+      "name": "isolation: the base saw none of it: production's rows, no index, only its own markers",
+      "result": "PASS",
+      "detail": "5000/200000/150000/600000 handles 31d21cbd no-index renames -1 text; markers: base, after the fan-out; base, before the fan-out"
+    },
+    {
+      "name": "keep one: the base and the 11 other forks are destroyed, with their volume forks",
+      "result": "PASS",
+      "detail": "20.2 s; 12 of 12 gone"
+    },
+    {
+      "name": "keep one: the winner outlives them: its fork still answers, in the state its candidate left",
+      "result": "PASS",
+      "detail": "5000/200000/150000/600000 handles c108f34a index renames 4 text"
+    },
+    {
+      "name": "keep one: the app (api and web, from the working tree's source) starts on the kept fork's data",
+      "result": "PASS",
+      "detail": "22.1 s, two more images pulled"
+    },
+    {
+      "name": "keep one: from this Mac, over the kept fork's public address: the renamed account's profile page opens under its new handle",
+      "result": "PASS",
+      "detail": "GET https://web-51e4b34cf4c13e54.up.railway-develop.app/u/little_willow_4211 → 200, 49194 bytes (was @Little_Willow, user 4211)"
+    },
+    {
+      "name": "production: after everything: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "production: the storage layer reported no lost write while the sweep ran (no `Poisoned`/`TooLarge` in the stacker's journal: tracker G13)",
+      "result": "PASS",
+      "detail": "0 line(s)"
+    },
+    {
+      "name": "cleanup: everything this run created is destroyed by id, the kept winner included once it has been looked at",
+      "result": "PASS",
+      "detail": "13 created (1 base + 12 forks), 13 destroyed"
+    }
+  ]
+}

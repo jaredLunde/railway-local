@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway</title>
+<style>
+  /*@inline Inter@*/
+  /* One self-contained document: the host renders it in a sandboxed frame with
+     no network, so every style, script and icon is inline. Tokens, card
+     anatomy, status words and icons are Railway's own; mcp/app/DESIGN.md says
+     where each comes from. */
+  :root {
+    /* packages/frontend/tailwind.config.cjs fontFamily.sans / .mono. Railway loads Inter from Google Fonts; a frame with no network gets it inlined (document.ts). */
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+    /* packages/frontend/src/styles/theme.ts, dark (the light scale reversed). */
+    --foreground: #ffffff; --background: #13111C; --secondaryBg: #181622;
+    --canvas: var(--background); --card: var(--secondaryBg);
+    --gray-50: #1C1A28; --gray-100: #211F2D; --gray-200: #33323E; --gray-300: #545260; --gray-400: #6C6B7B; --gray-500: #878593; --gray-600: #A1A0AB; --gray-700: #C4C4CA; --gray-800: #DCDCE0;
+    --pink-50: #1F132A; --pink-100: #291839; --pink-200: #3D2259; --pink-300: #52297A; --pink-400: #6E31AA; --pink-500: #853BCE; --pink-600: #A667E4; --pink-700: #BF93EC;
+    --green-50: #161D1A; --green-100: #15231D; --green-200: #1C362A; --green-300: #26543F; --green-400: #367859; --green-500: #42946E; --green-600: #72C09C;
+    --yellow-50: #1D180C; --yellow-100: #241E0F; --yellow-200: #3D3214; --yellow-500: #DFAF2A; --yellow-600: #EAC153;
+    --red-50: #221111; --red-100: #2C1111; --red-200: #4F1817; --red-300: #741D1B; --red-400: #912422; --red-500: #B62D2B; --red-600: #D85C5A; --red-700: #E89D9C;
+    --blue-50: #0B1528; --blue-100: #0F1B33; --blue-200: #183367; --blue-300: #1D4596; --blue-500: #306EE8; --blue-600: #5E8EED; --blue-700: #8CAEF2;
+    --hover-ring: rgba(255,255,255,.06);
+    --shadow-sm: 0 1px 2px 0 rgba(0,0,0,.05);
+    --spread: 0 0 30px hsla(0,0%,30%,.25);
+    --ease-spring: cubic-bezier(.22,1,.36,1);
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --foreground: #13111C; --background: #ffffff; --secondaryBg: #FAFAFA;
+    --canvas: var(--secondaryBg); --card: #ffffff;
+    --gray-50: #F7F7F8; --gray-100: #F2F1F3; --gray-200: #DCDCE0; --gray-300: #C4C4CA; --gray-400: #A1A0AB; --gray-500: #878593; --gray-600: #6C6B7B; --gray-700: #545260; --gray-800: #33323E;
+    --pink-50: #FAF6FD; --pink-100: #F2E9FB; --pink-200: #D9BEF4; --pink-300: #BF93EC; --pink-400: #A667E4; --pink-500: #853BCE; --pink-600: #6E31AA; --pink-700: #52297A;
+    --green-50: #F4FAF8; --green-100: #DFF1E9; --green-200: #B9DFCD; --green-300: #95D0B4; --green-400: #72C09C; --green-500: #42946E; --green-600: #367859;
+    --yellow-50: #FDFAF2; --yellow-100: #F9EFD2; --yellow-200: #F4DFA4; --yellow-500: #DFAF2A; --yellow-600: #AD871F;
+    --red-50: #FDF7F7; --red-100: #FBEAEA; --red-200: #F1C1C0; --red-300: #E89D9C; --red-400: #D85C5A; --red-500: #B62D2B; --red-600: #912422; --red-700: #741D1B;
+    --blue-50: #F3F6FC; --blue-100: #E8EFFC; --blue-200: #BACFF7; --blue-300: #8CAEF2; --blue-500: #306EE8; --blue-600: #2057C5; --blue-700: #1D4596;
+    --hover-ring: rgba(166,103,228,.06);
+    --spread: 0 8px 18px rgba(0,0,0,.1);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 13px/1.45 var(--sans); color: var(--foreground); -webkit-font-smoothing: antialiased; overflow: hidden;  }
+  svg { display: block; flex: none; }
+  .mono { font-family: var(--mono); }
+  .num { font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; }
+
+  /* NestedMetroCanvas at root: rounded-xl border border-neutral, bg-secondaryBg dark:bg-background. */
+  #frame { position: relative; width: 100%; border: 1px solid var(--gray-200); border-radius: 12px; background: var(--canvas); overflow: hidden; display: flex; flex-direction: column; }
+  body[data-display-mode="fullscreen"] #frame { height: 100vh; border-radius: 0; border: 0; }
+
+  /* ---- header ---- */
+  #bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--gray-100); background: var(--card); }
+  #bar .logo { width: 16px; height: 16px; color: var(--foreground); }
+  #bar .project { font-weight: 600; white-space: nowrap; }
+  #bar .inst { font: 11px var(--mono); color: var(--gray-500); white-space: nowrap; }
+  #bar .title { color: var(--gray-600); white-space: nowrap; }
+  #bar .title::before { content: "/"; color: var(--gray-300); margin-right: 8px; }
+  #bar .grow { flex: 1 1 auto; min-width: 4px; }
+  #bar .state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--gray-600); font-size: 12px; }
+  #bar .state b { font-weight: 600; color: var(--foreground); }
+  .narrow #bar .inst { display: none; }
+  /* Button.tsx: ghost gray icon button, rounded-md, active:scale-95 over 50 ms. */
+  .icon-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--gray-500); cursor: pointer; transition: transform 50ms; }
+  .icon-btn:hover { background: var(--gray-100); color: var(--foreground); }
+  .icon-btn:active { transform: scale(.95); }
+  .icon-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
+  .icon-btn[hidden] { display: none; }
+
+  /* ---- status marks (ServiceCanvas/statusIcons.tsx, ServiceNode.tsx) ---- */
+  .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: var(--gray-600); }
+  .status.t-success { color: var(--green-600); } .status.t-danger { color: var(--red-600); } .status.t-warn { color: var(--yellow-600); } .status.t-info { color: var(--blue-600); } .status.t-progress { color: var(--gray-500); }
+  .online .core { fill: var(--green-500); } .online .ring { stroke: var(--green-200); opacity: .5; }
+  /* The agent spinner on a service card: border-2 border-gray-300 border-t-pink-500, linear. */
+  .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--pink-500); border-radius: 50%; animation: spin .7s linear infinite; }
+  /* NodeBadge: 10px semibold, text-background on {colour}-300... here the 500 step so it reads at this size in both themes. */
+  .badge { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--background); white-space: nowrap; }
+  .badge.b-add { background: var(--green-500); } .badge.b-change { background: var(--blue-500); color: #fff; } .badge.b-remove { background: var(--red-500); color: #fff; }
+  :root[data-theme="dark"] .badge.b-add { background: var(--green-600); }
+
+  /* ---- the canvas (plan, architecture) ---- */
+  /* canvas/index.tsx: dots, gap 24, size 1, var(--gray-400). Drawn here at 2/3 scale, as the cards are. */
+  .canvas { position: relative; overflow: hidden; background-image: radial-gradient(circle at 1px 1px, var(--gray-400) 0.75px, transparent 1px); background-size: 16px 16px; touch-action: none; cursor: grab; }
+  .canvas.dragging { cursor: grabbing; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .world.glide { transition: transform 240ms var(--ease-spring); }
+  .world > svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  /* ServiceReferenceEdge.tsx: smooth step, gray-400, 1px, dashed 5,5; Markers.tsx arrow in gray-300. */
+  .edge { fill: none; stroke: var(--gray-400); stroke-width: 1; stroke-dasharray: 4 4; }
+  .edge.dead { stroke: var(--gray-300); opacity: .7; }
+  .edge.hot { stroke: var(--pink-500); stroke-width: 1.5; opacity: 1; }
+  .arrow { fill: none; stroke: var(--gray-400); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+  .arrow.dead { stroke: var(--gray-300); } .arrow.hot { stroke: var(--pink-500); }
+  /* canvas/Node.tsx at 2/3 scale: the real card is 288 x 144, p-6, rounded-xl, border-gray-200, shadow-sm. */
+  .node { position: absolute; display: flex; flex-direction: column; cursor: default; }
+  .node-card { position: relative; z-index: 2; height: 70px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; background: var(--card); border: 1px solid var(--gray-200); border-radius: 10px; box-shadow: var(--shadow-sm); transition: border-color 100ms ease-in-out, box-shadow 100ms ease-in-out; }
+  .node:hover .node-card, .node.hot .node-card { border-color: var(--pink-200); box-shadow: 0 0 0 4px var(--hover-ring); }
+  :root[data-theme="dark"] .node:hover .node-card { border-color: var(--gray-300); }
+  .node.errored .node-card { border-color: var(--red-400); }
+  .node .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .node .name { font-weight: 600; font-size: 13.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node .kind { width: 18px; height: 18px; color: var(--foreground); display: grid; place-items: center; }
+  .node .kind svg { width: 18px; height: 18px; }
+  .node .badge { position: absolute; top: 7px; right: 7px; }
+  .node.off .node-card { background: var(--canvas); border-style: dashed; box-shadow: none; }
+  .node.off .name, .node.off .kind { color: var(--gray-500); }
+  .node.off .kind svg { filter: grayscale(1); opacity: .6; }
+  /* canvas/NodeModifier.tsx: the tab tucked under the card (volume, replicas, cron). */
+  .modifier { position: relative; z-index: 1; height: 34px; margin-top: -10px; padding: 10px 11px 0 14px; display: flex; align-items: center; gap: 7px; background: var(--card); border: 1px solid var(--gray-200); border-radius: 10px; color: var(--gray-500); font-size: 11px; white-space: nowrap; }
+  .modifier + .modifier { z-index: 0; }
+  .modifier svg { width: 13px; height: 13px; }
+  .modifier .what { color: var(--gray-600); overflow: hidden; text-overflow: ellipsis; }
+  .modifier .how { margin-left: auto; padding-left: 6px; }
+  .modifier.m-directory .how, .modifier.m-fork .how { color: var(--pink-600); }
+  /* CanvasControls.tsx: bottom-left, bg-secondaryBg border rounded-md, stacked ghost icon buttons. */
+  .controls { position: absolute; left: 10px; bottom: 10px; z-index: 5; display: flex; background: var(--secondaryBg); border: 1px solid var(--gray-200); border-radius: 6px; overflow: hidden; }
+  .controls .icon-btn { width: 26px; height: 24px; border-radius: 0; } .controls .icon-btn svg { width: 14px; height: 14px; }
+  .legend { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; gap: 12px; padding: 4px 8px; border-radius: 6px; background: var(--secondaryBg); border: 1px solid var(--gray-200); color: var(--gray-500); font-size: 11px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 14px; height: 10px; border-radius: 3px; border: 1px solid var(--gray-300); background: var(--card); }
+  .legend i.off { border-style: dashed; background: transparent; }
+
+  /* ---- sections under the canvas (plan) ---- */
+  .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--gray-100); background: var(--card); }
+  .narrow .notes { grid-template-columns: 1fr; }
+  .notes section { padding: 10px 14px 12px; min-width: 0; }
+  .notes section + section { border-left: 1px solid var(--gray-100); }
+  .narrow .notes section + section { border-left: 0; border-top: 1px solid var(--gray-100); }
+  h3 { margin: 0 0 6px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--gray-500); }
+  .notes .line { display: flex; gap: 7px; align-items: flex-start; font-size: 12px; line-height: 17px; margin-top: 3px; color: var(--gray-700); overflow-wrap: anywhere; }
+  .notes .line svg { width: 13px; height: 13px; margin-top: 2px; color: var(--gray-500); }
+  .notes .line b { font-weight: 600; color: var(--foreground); }
+  .notes .line.warn svg { color: var(--yellow-600); }
+  .notes .line .q { color: var(--gray-500); }
+  .notes .line .q.accent { color: var(--pink-600); }
+  .notes .line .keep { white-space: nowrap; }
+  .notes .big { font-size: 13px; color: var(--foreground); } .notes .big b { font-weight: 600; }
+
+  /* ---- bring-up rows ---- */
+  .rows { background: var(--card); }
+  .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding: 10px 14px; border-top: 1px solid var(--gray-100); }
+  .rows .row:first-child { border-top: 0; }
+  .row.errored { background: var(--red-50); }
+  .row .kind { width: 20px; height: 20px; display: grid; place-items: center; } .row .kind svg { width: 18px; height: 18px; }
+  .row .who { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .row .name { font-weight: 600; font-size: 13.5px; line-height: 20px; overflow-wrap: anywhere; }
+  .row .sub { color: var(--gray-500); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+  .row .mid { grid-column: 2 / -1; grid-row: 2; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+  .row .mid:empty { display: none; }
+  .row .status { justify-self: end; align-self: start; line-height: 20px; }
+  /* The stages of a deploy, in Railway's words. */
+  .step { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--gray-400); white-space: nowrap; }
+  .step .dot { width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--gray-300); }
+  .step svg { width: 12px; height: 12px; }
+  .step.done { color: var(--gray-600); } .step.done svg { color: var(--green-500); }
+  .step.active { color: var(--foreground); font-weight: 500; }
+  .step.failed { color: var(--red-600); font-weight: 500; }
+  .step .ms { color: var(--gray-500); font-weight: 400; }
+  .step + .step::before { content: ""; width: 14px; height: 1px; margin: 0 7px 0 3px; background: var(--gray-300); }
+  /* codeblock.css: mono, rounded-lg, bg-gray-50 dark:bg-gray-100, copy button beside it. */
+  .addr { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; padding: 2px 3px 2px 9px; border-radius: 8px; background: var(--gray-50); font: 12.5px/22px var(--mono); }
+  .addr.quiet { font-size: 12px; }
+  :root[data-theme="dark"] .addr { background: var(--gray-100); }
+  .addr .text { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; cursor: text; }
+  .addr .text .scheme { color: var(--gray-500); }
+  .addr.quiet .text { color: var(--gray-600); }
+  .addr .icon-btn { width: 22px; height: 22px; } .addr .icon-btn svg { width: 12px; height: 12px; }
+  .addr .icon-btn.ok { color: var(--green-500); }
+  .foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 14px; border-top: 1px solid var(--gray-100); color: var(--gray-500); font-size: 11.5px; background: var(--card); }
+  .foot b { font-weight: 500; color: var(--gray-600); }
+
+  /* ---- sandbox: where the slice runs, and the door to it ---- */
+  .sbx { padding: 9px 14px 10px; background: var(--card); border-bottom: 1px solid var(--gray-100); }
+  .sbx .line1 { display: flex; align-items: center; gap: 4px 8px; min-height: 24px; }
+  .narrow .sbx .line1 { flex-wrap: wrap; }
+  .sbx .line1 > svg { width: 15px; height: 15px; color: var(--pink-600); }
+  .sbx .what { font-weight: 600; font-size: 12.5px; }
+  .sbx .id { font: 11.5px var(--mono); color: var(--gray-600); user-select: all; -webkit-user-select: all; }
+  .sbx .fact { color: var(--gray-500); font-size: 12px; white-space: nowrap; flex: none; }
+  .sbx [data-synced]::before { content: none !important; }
+  .sbx .what, .sbx .id, .sbx .link-btn { flex: none; }
+  .sbx .fact + .fact::before, .sbx .id + .fact::before { content: "·"; margin-right: 8px; color: var(--gray-300); }
+  .sbx .grow { flex: 1 1 auto; }
+  .sbx .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 6px; }
+  .sbx .data { display: flex; gap: 7px; align-items: flex-start; margin-top: 6px; font-size: 12px; line-height: 17px; color: var(--gray-700); }
+  .sbx .data svg { width: 13px; height: 13px; margin-top: 2px; color: var(--pink-600); }
+  .sbx .data b { font-weight: 600; color: var(--foreground); } .sbx .data .q { color: var(--gray-500); }
+  /* Button.tsx, secondary small: border-gray-200, rounded-md, text-xs medium. */
+  .link-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--gray-200); border-radius: 6px; font-size: 11.5px; font-weight: 500; color: var(--gray-700); cursor: pointer; white-space: nowrap; transition: transform 50ms; }
+  .link-btn:hover { background: var(--gray-100); color: var(--foreground); }
+  .link-btn:active { transform: scale(.97); }
+  .link-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
+  .link-btn svg { width: 12px; height: 12px; }
+  .link-btn.ok { color: var(--green-600); border-color: var(--green-300); }
+  /* The address the person asked for leads a ready bring-up. */
+  .row.lead { padding-top: 12px; padding-bottom: 12px; }
+  .row.lead .addr { font-size: 14px; line-height: 26px; padding: 3px 4px 3px 11px; }
+  .row.lead .addr .icon-btn { width: 26px; height: 26px; } .row.lead .addr .icon-btn svg { width: 14px; height: 14px; }
+  /* A service that is only waiting its turn says so in one quiet line. */
+  .row.queued { padding-top: 7px; padding-bottom: 7px; }
+  .row.queued .mid { display: none; }
+  .row.queued .name { font-weight: 500; color: var(--gray-600); }
+  .row.queued .kind { opacity: .55; }
+  .row.queued .status svg { width: 12px; height: 12px; opacity: .8; }
+
+  /* ---- fork tree ---- */
+  .tree { background: var(--card); }
+  .fork { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 14px; border-top: 1px solid var(--gray-100); }
+  .tree .fork:first-child { border-top: 0; }
+  .fork.child { padding-left: 38px; }
+  /* The branch line from the base down to each fork, as the deployment list draws a tree. */
+  .fork.child::before { content: ""; position: absolute; left: 23px; top: 0; bottom: 0; width: 1px; background: var(--gray-200); }
+  .fork.child:last-child::before { bottom: calc(100% - 21px); }
+  .fork.child::after { content: ""; position: absolute; left: 23px; top: 21px; width: 10px; height: 1px; background: var(--gray-200); }
+  .fork .kind { width: 20px; height: 20px; display: grid; place-items: center; color: var(--gray-600); } .fork .kind svg { width: 16px; height: 16px; }
+  .fork.base .kind { color: var(--pink-600); }
+  .fork .who { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .fork .name { font-weight: 600; font-size: 13.5px; line-height: 20px; }
+  .fork .sub { color: var(--gray-500); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+  .fork .sub .id { font-family: var(--mono); font-size: 11.5px; }
+  .fork .mid { grid-column: 2 / -1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+  .fork .mid:empty { display: none; }
+  .fork .diff { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 3px 6px; }
+  .fork .diff:empty { display: none; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 999px; background: var(--gray-50); border: 1px solid var(--gray-100); color: var(--gray-600); font-size: 11px; line-height: 16px; max-width: 100%; overflow-wrap: anywhere; }
+  :root[data-theme="dark"] .chip { background: var(--gray-100); border-color: var(--gray-200); }
+  .chip.accent { color: var(--pink-600); border-color: var(--pink-200); background: var(--pink-50); }
+  .chip svg { width: 11px; height: 11px; }
+  .fork .status { justify-self: end; align-self: start; line-height: 20px; }
+  .fork.gone { opacity: .55; }
+  /* Many forks, or forks that each ran a candidate: one line per fork, so twenty read as a table, not twenty cards. */
+  .tree.dense .fork { padding-top: 7px; padding-bottom: 7px; }
+  .tree.dense .fork.base .acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 10px; } .tree.dense .fork.base { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
+  .tree.dense .fork.child { grid-template-columns: 14px var(--cand, 190px) 106px minmax(0, 1fr) minmax(18px, auto); align-items: start; gap: 0 10px; padding: 4px 10px 4px 34px; font-size: 12px; line-height: 18px; }
+  .tree.dense.plain .fork.child { grid-template-columns: 14px var(--cand, 120px) 84px minmax(0, 1fr) minmax(18px, auto); }
+  .tree.dense .fork.child::before { left: 21px; } .tree.dense .fork.child::after { left: 21px; top: 13px; width: 8px; }
+  .tree.dense .fork.child:last-child::before { bottom: calc(100% - 13px); }
+  .tree.dense .fork.child .kind { width: 14px; height: 18px; } .tree.dense .fork.child .kind svg { width: 12px; height: 12px; }
+  .tree.dense .fork .cand { min-width: 0; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tree.dense .fork .cand .name { font-size: 12.5px; line-height: 18px; }
+  .tree.dense .fork .cand .lbl { color: var(--gray-500); font-size: 11.5px; margin-left: 6px; }
+  .tree.dense .fork.child .status { justify-self: start; line-height: 18px; gap: 5px; } .tree.dense .fork.child .status svg { width: 13px; height: 13px; }
+  .tree.dense .fork .note { min-width: 0; color: var(--gray-600); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tree.dense .fork .note .nums { font-family: var(--mono); font-size: 11px; color: var(--gray-500); }
+  .tree.dense .fork .note .delta { color: var(--yellow-600); } .tree.dense .fork[data-verdict="fail"] .note { color: var(--gray-700); }
+  .tree.dense .fork.child .acts { display: inline-flex; align-items: center; gap: 4px; min-height: 18px; }
+  .tree.dense .fork .acts .icon-btn { width: 18px; height: 18px; } .tree.dense .fork .acts .icon-btn svg { width: 12px; height: 12px; }
+  .tree.dense .fork.gone { opacity: 1; } .tree.dense .fork.gone .cand, .tree.dense .fork.gone .note, .tree.dense .fork.gone .status, .tree.dense .fork.gone .kind { opacity: .5; }
+  .tree.dense .fork.kept { background: var(--pink-50); box-shadow: inset 2px 0 0 var(--pink-500); }
+  .tree .thead { display: grid; grid-template-columns: 14px var(--cand, 190px) 106px minmax(0, 1fr) 18px; gap: 0 10px; padding: 4px 10px 2px 34px; border-top: 1px solid var(--gray-100); color: var(--gray-500); font-size: 11px; line-height: 16px; }
+  .narrow .tree.dense .fork.child, .narrow .tree.dense.plain .fork.child { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .narrow .tree.dense .fork .note { grid-column: 2 / -1; } .narrow .tree.dense .fork.child .status { justify-self: end; } .narrow .tree.dense .fork.child .acts { display: none; } .narrow .tree .thead { display: none; }
+  .tag { font-size: 10px; font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 999px; white-space: nowrap; color: var(--gray-500); border: 1px solid var(--gray-200); }
+  .tag.kept { color: var(--pink-600); border-color: var(--pink-200); background: var(--card); }
+
+  /* ---- failure ---- */
+  .fail { padding: 12px 14px 14px; background: var(--card); border-bottom: 1px solid var(--gray-100); }
+  .fail .head { display: flex; align-items: flex-start; gap: 10px; }
+  .fail .head svg { width: 18px; height: 18px; margin-top: 1px; color: var(--red-500); }
+  .fail .what { font-size: 14px; font-weight: 600; line-height: 20px; }
+  .fail .why { color: var(--gray-600); font-size: 12px; overflow-wrap: anywhere; }
+  .fail .where { margin-left: auto; color: var(--gray-500); font-size: 11.5px; white-space: nowrap; padding-top: 2px; }
+  /* logs-v2: font-mono text-xs, error rows on bg-red-50. */
+  .log { margin: 10px 0 0; padding: 8px 10px; max-height: 206px; overflow: auto; border-radius: 8px; border: 1px solid var(--red-200); background: var(--red-50); font: 11px/17px var(--mono); color: var(--gray-800); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .log .src { display: block; font-family: var(--sans); color: var(--gray-500); margin-bottom: 3px; }
+  .fail ol { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: try; }
+  .fail li { counter-increment: try; display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: var(--gray-700); margin-top: 3px; overflow-wrap: anywhere; }
+  .fail li::before { content: counter(try); flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--gray-100); color: var(--gray-600); font-size: 10px; line-height: 16px; text-align: center; font-weight: 600; }
+  .fail li code, .ev code { font: 11.5px var(--mono); color: var(--pink-600); }
+
+  /* ---- verification ---- */
+  .verdict { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--card); }
+  .verdict svg { width: 20px; height: 20px; color: var(--green-500); }
+  .verdict.bad svg { color: var(--red-500); }
+  .verdict .what { font-size: 14px; font-weight: 600; line-height: 20px; }
+  .verdict .sub { color: var(--gray-500); font-size: 12px; }
+  .verdict .tally { margin-left: auto; text-align: right; font-size: 12px; color: var(--gray-600); white-space: nowrap; }
+  .verdict .tally b { font-size: 14px; font-weight: 600; color: var(--foreground); }
+  .group { border-top: 1px solid var(--gray-100); background: var(--card); padding: 8px 14px 9px; }
+  .group h3 { margin-bottom: 2px; } .group h3 span { color: var(--gray-400); font-weight: 400; }
+  .ev { display: grid; grid-template-columns: 14px var(--subj, max-content) minmax(12ch, 1fr) fit-content(50%); align-items: baseline; column-gap: 9px; font-size: 12px; line-height: 22px; }
+  .ev > svg { width: 13px; height: 13px; align-self: center; color: var(--green-500); }
+  .ev .subj { font-weight: 600; white-space: nowrap; }
+  .ev .test { min-width: 0; color: var(--gray-600); font: 11.5px/22px var(--mono); overflow-wrap: anywhere; }
+  .ev .test .to { color: var(--gray-400); font-family: var(--sans); padding: 0 3px; }
+  .ev .answer { color: var(--gray-600); text-align: right; overflow-wrap: anywhere; }
+  .ev .answer .code { color: var(--green-600); font-weight: 600; }
+  /* An answer that is a sentence goes under what was tested, in the same column: it may wrap there, and never takes the test's width. */
+  .ev.long { grid-template-columns: 14px var(--subj, max-content) minmax(0, 1fr); padding-bottom: 3px; }
+  .ev.long .answer { grid-column: 3; text-align: left; line-height: 17px; }
+  /* A passing answer that is a list (ten addresses tried) keeps the row a row: two lines, the rest on hover and on a click. Failures are never cut. */
+  .group:not(.bad) .ev.long:not([data-more="open"]) .answer { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .ev[data-more] .answer { cursor: pointer; border-radius: 3px; } .ev[data-more] .answer:hover { color: var(--foreground); }
+  .ev[data-more] .answer:focus-visible { outline: 1px solid var(--gray-400); outline-offset: 2px; }
+  .ev[data-more="open"] .answer { user-select: text; -webkit-user-select: text; }
+  .narrow .ev { grid-template-columns: 14px minmax(0, 1fr); } .narrow .ev .test, .narrow .ev .answer { grid-column: 2; text-align: left; white-space: normal; line-height: 17px; } .narrow .ev { padding: 3px 0; }
+  .group.bad { background: var(--red-50); border-top-color: var(--red-200); border-bottom: 1px solid var(--red-200); }
+  .group.bad h3 { color: var(--red-600); }
+  .group.bad .ev { grid-template-columns: 14px minmax(0, 1fr); padding: 3px 0; }
+  .group.bad .ev > svg { color: var(--red-500); align-self: start; margin-top: 5px; }
+  .group.bad .ev .test, .group.bad .ev .answer { grid-column: 2; text-align: left; white-space: normal; line-height: 17px; }
+  .group.bad .ev .answer { color: var(--red-600); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+  /* ---- one-line states ---- */
+  .strip { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--card); color: var(--gray-600); font-size: 12px; }
+  .strip svg { width: 14px; height: 14px; color: var(--gray-500); }
+  .strip.top { border-bottom: 1px solid var(--gray-100); background: var(--yellow-50); color: var(--gray-700); }
+  .strip.top svg { color: var(--yellow-600); }
+  #empty { padding: 14px; color: var(--gray-500); font-size: 12px; background: var(--card); }
+
+  /* Tooltip.tsx: text-sm, bg-gray-800 dark:bg-gray-200, rounded, py-2 px-3. */
+  #tip { position: fixed; z-index: 20; display: none; max-width: 300px; padding: 6px 9px; border-radius: 4px; background: var(--gray-800); color: var(--gray-50); font-size: 11.5px; line-height: 16px; pointer-events: none; }
+  :root[data-theme="dark"] #tip { background: var(--gray-200); color: var(--foreground); }
+  #tip b { font-weight: 600; } #tip .mono { display: block; font-size: 11px; opacity: .8; overflow-wrap: anywhere; }
+
+  .rise { animation: rise 240ms var(--ease-spring) both; }
+  .flash { animation: flash 1200ms ease-out 1; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes flash { from { background: var(--green-100); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spinner { border-top-color: var(--pink-500); } }
+</style>
+</head>
+<body>
+<div id="frame">
+  <header id="bar"></header>
+  <main id="view"><div id="empty">Waiting for the host…</div></main>
+</div>
+<div id="tip"></div>
+<script>
+/*@inline layout.js@*/
+</script>
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const frame = $("frame"), bar = $("bar"), view = $("view"), tip = $("tip");
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+  // ---- icons: Railway's own (packages/frontend/src/icons, public/icons/plugins), inline ----
+  const feather = body => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const ICON = {
+    terminal: feather('<path d="m4 17 6-6-6-6m8 14h8"/>'),
+    box: feather('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>'),
+    bucket: feather('<path d="M6 7c0-2.8 2.2-5 5-5h2c2.8 0 5 2.2 5 5"/><path d="M5 11h14"/><path d="m18 11-.8 9c-.1 1.1-1.1 2-2.2 2H9c-1.1 0-2.1-.9-2.2-2L6 11"/>'),
+    function: feather('<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3M9 11.2h5.7"/>'),
+    hardDrive: feather('<path d="M22 12H2m3.45-6.89L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM6 16h.01M10 16h.01"/>'),
+    folder: feather('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>'),
+    branch: feather('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
+    layers: feather('<path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>'),
+    calendar: feather('<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><path d="M16 2v4M8 2v4m-5 4h18"/>'),
+    clock: feather('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+    check: feather('<path d="M20 6 9 17l-5-5"/>'),
+    checkCircle: feather('<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/>'),
+    x: feather('<path d="M18 6 6 18M6 6l12 12"/>'),
+    alert: feather('<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4m0 4h.01"/>'),
+    clipboard: feather('<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>'),
+    external: feather('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6m4-3h6v6m-11 5L21 3"/>'),
+    minimize: feather('<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
+    cloud: feather('<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>'),
+    maximize: feather('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
+    expand: feather('<path d="m21 21-6-6m6 6v-4.8m0 4.8h-4.8"/><path d="M3 16.2V21m0 0h4.8M3 21l6-6"/><path d="M21 7.8V3m0 0h-4.8M21 3l-6 6"/><path d="M3 7.8V3m0 0h4.8M3 3l6 6"/>'),
+    plus: feather('<path d="M12 5v14m-7-7h14"/>'),
+    minus: feather('<path d="M5 12h14"/>'),
+    refresh: feather('<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>'),
+    crash: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="m15.202 16.186 3.131-3.649-3.958.588 1.303-5.877-3.661 3.6L10 2.5l-2.017 8.349-3.662-3.601 1.304 5.877-3.958-.588 3.13 3.649m3.25.48L9.5 15l.5-1.5.5 1.5 1.452 1.667" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    online: '<svg class="online" viewBox="0 0 16 16" width="14" height="14" fill="none"><circle class="core" cx="8" cy="8" r="3"/><circle class="ring" cx="8" cy="8" r="6.25" stroke-width="1.5"/></svg>',
+    railway: '<svg class="logo" viewBox="0 0 1024 1024" fill="currentColor"><path d="M4.756 438.175A520.713 520.713 0 0 0 0 489.735h777.799c-2.716-5.306-6.365-10.09-10.045-14.772-132.97-171.791-204.498-156.896-306.819-161.26-34.114-1.403-57.249-1.967-193.037-1.967-72.677 0-151.688.185-228.628.39-9.96 26.884-19.566 52.942-24.243 74.14h398.571v51.909H4.756ZM783.93 541.696H.399c.82 13.851 2.112 27.517 3.978 40.999h723.39c32.248 0 50.299-18.297 56.162-40.999ZM45.017 724.306S164.941 1018.77 511.46 1024c207.112 0 385.071-123.006 465.907-299.694H45.017Z"/><path d="M511.454 0C319.953 0 153.311 105.16 65.31 260.612c68.771-.144 202.704-.226 202.704-.226h.031v-.051c158.309 0 164.193.707 195.118 1.998l19.149.706c66.7 2.224 148.683 9.384 213.19 58.19 35.015 26.471 85.571 84.896 115.708 126.52 27.861 38.499 35.876 82.756 16.933 125.158-17.436 38.97-54.952 62.215-100.383 62.215H16.69s4.233 17.944 10.58 37.751h970.632A510.385 510.385 0 0 0 1024 512.218C1024.01 229.355 794.532 0 511.454 0Z"/></svg>',
+    // public/icons/plugins/*.svg, as the canvas shows them for a database service.
+    postgresql: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2424\" height=\"2500\" viewBox=\"0 0 256 264\" preserveAspectRatio=\"xMinYMin meet\"><path d=\"M255.008 158.086c-1.535-4.649-5.556-7.887-10.756-8.664-2.452-.366-5.26-.21-8.583.475-5.792 1.195-10.089 1.65-13.225 1.738 11.837-19.985 21.462-42.775 27.003-64.228 8.96-34.689 4.172-50.492-1.423-57.64C233.217 10.847 211.614.683 185.552.372c-13.903-.17-26.108 2.575-32.475 4.549-5.928-1.046-12.302-1.63-18.99-1.738-12.537-.2-23.614 2.533-33.079 8.15-5.24-1.772-13.65-4.27-23.362-5.864-22.842-3.75-41.252-.828-54.718 8.685C6.622 25.672-.937 45.684.461 73.634c.444 8.874 5.408 35.874 13.224 61.48 4.492 14.718 9.282 26.94 14.237 36.33 7.027 13.315 14.546 21.156 22.987 23.972 4.731 1.576 13.327 2.68 22.368-4.85 1.146 1.388 2.675 2.767 4.704 4.048 2.577 1.625 5.728 2.953 8.875 3.74 11.341 2.835 21.964 2.126 31.027-1.848.056 1.612.099 3.152.135 4.482.06 2.157.12 4.272.199 6.25.537 13.374 1.447 23.773 4.143 31.049.148.4.347 1.01.557 1.657 1.345 4.118 3.594 11.012 9.316 16.411 5.925 5.593 13.092 7.308 19.656 7.308 3.292 0 6.433-.432 9.188-1.022 9.82-2.105 20.973-5.311 29.041-16.799 7.628-10.86 11.336-27.217 12.007-52.99.087-.729.167-1.425.244-2.088l.16-1.362 1.797.158.463.031c10.002.456 22.232-1.665 29.743-5.154 5.935-2.754 24.954-12.795 20.476-26.351\"/><path d=\"M237.906 160.722c-29.74 6.135-31.785-3.934-31.785-3.934 31.4-46.593 44.527-105.736 33.2-120.211-30.904-39.485-84.399-20.811-85.292-20.327l-.287.052c-5.876-1.22-12.451-1.946-19.842-2.067-13.456-.22-23.664 3.528-31.41 9.402 0 0-95.43-39.314-90.991 49.444.944 18.882 27.064 142.873 58.218 105.422 11.387-13.695 22.39-25.274 22.39-25.274 5.464 3.63 12.006 5.482 18.864 4.817l.533-.452c-.166 1.7-.09 3.363.213 5.332-8.026 8.967-5.667 10.541-21.711 13.844-16.235 3.346-6.698 9.302-.471 10.86 7.549 1.887 25.013 4.561 36.813-11.958l-.47 1.885c3.144 2.519 5.352 16.383 4.982 28.952-.37 12.568-.617 21.197 1.86 27.937 2.479 6.74 4.948 21.905 26.04 17.386 17.623-3.777 26.756-13.564 28.027-29.89.901-11.606 2.942-9.89 3.07-20.267l1.637-4.912c1.887-15.733.3-20.809 11.157-18.448l2.64.232c7.99.363 18.45-1.286 24.589-4.139 13.218-6.134 21.058-16.377 8.024-13.686h.002\" fill=\"#336791\"/><path d=\"M108.076 81.525c-2.68-.373-5.107-.028-6.335.902-.69.523-.904 1.129-.962 1.546-.154 1.105.62 2.327 1.096 2.957 1.346 1.784 3.312 3.01 5.258 3.28.282.04.563.058.842.058 3.245 0 6.196-2.527 6.456-4.392.325-2.336-3.066-3.893-6.355-4.35m88.784.073c-.256-1.831-3.514-2.353-6.606-1.923-3.088.43-6.082 1.824-5.832 3.659.2 1.427 2.777 3.863 5.827 3.863.258 0 .518-.017.78-.054 2.036-.282 3.53-1.575 4.24-2.32 1.08-1.136 1.706-2.402 1.591-3.225\" fill=\"#FFF\"/><path d=\"M247.802 160.025c-1.134-3.429-4.784-4.532-10.848-3.28-18.005 3.716-24.453 1.142-26.57-.417 13.995-21.32 25.508-47.092 31.719-71.137 2.942-11.39 4.567-21.968 4.7-30.59.147-9.463-1.465-16.417-4.789-20.665-13.402-17.125-33.072-26.311-56.882-26.563-16.369-.184-30.199 4.005-32.88 5.183-5.646-1.404-11.801-2.266-18.502-2.376-12.288-.199-22.91 2.743-31.704 8.74-3.82-1.422-13.692-4.811-25.765-6.756-20.872-3.36-37.458-.814-49.294 7.571-14.123 10.006-20.643 27.892-19.38 53.16.425 8.501 5.269 34.653 12.913 59.698 10.062 32.964 21 51.625 32.508 55.464 1.347.449 2.9.763 4.613.763 4.198 0 9.345-1.892 14.7-8.33a529.832 529.832 0 0 1 20.261-22.926c4.524 2.428 9.494 3.784 14.577 3.92.01.133.023.266.035.398a117.66 117.66 0 0 0-2.57 3.175c-3.522 4.471-4.255 5.402-15.592 7.736-3.225.666-11.79 2.431-11.916 8.435-.136 6.56 10.125 9.315 11.294 9.607 4.074 1.02 7.999 1.523 11.742 1.523 9.103 0 17.114-2.992 23.516-8.781-.197 23.386.778 46.43 3.586 53.451 2.3 5.748 7.918 19.795 25.664 19.794 2.604 0 5.47-.303 8.623-.979 18.521-3.97 26.564-12.156 29.675-30.203 1.665-9.645 4.522-32.676 5.866-45.03 2.836.885 6.487 1.29 10.434 1.289 8.232 0 17.731-1.749 23.688-4.514 6.692-3.108 18.768-10.734 16.578-17.36zm-44.106-83.48c-.061 3.647-.563 6.958-1.095 10.414-.573 3.717-1.165 7.56-1.314 12.225-.147 4.54.42 9.26.968 13.825 1.108 9.22 2.245 18.712-2.156 28.078a36.508 36.508 0 0 1-1.95-4.009c-.547-1.326-1.735-3.456-3.38-6.404-6.399-11.476-21.384-38.35-13.713-49.316 2.285-3.264 8.084-6.62 22.64-4.813zm-17.644-61.787c21.334.471 38.21 8.452 50.158 23.72 9.164 11.711-.927 64.998-30.14 110.969a171.33 171.33 0 0 0-.886-1.117l-.37-.462c7.549-12.467 6.073-24.802 4.759-35.738-.54-4.488-1.05-8.727-.92-12.709.134-4.22.692-7.84 1.232-11.34.663-4.313 1.338-8.776 1.152-14.037.139-.552.195-1.204.122-1.978-.475-5.045-6.235-20.144-17.975-33.81-6.422-7.475-15.787-15.84-28.574-21.482 5.5-1.14 13.021-2.203 21.442-2.016zM66.674 175.778c-5.9 7.094-9.974 5.734-11.314 5.288-8.73-2.912-18.86-21.364-27.791-50.624-7.728-25.318-12.244-50.777-12.602-57.916-1.128-22.578 4.345-38.313 16.268-46.769 19.404-13.76 51.306-5.524 64.125-1.347-.184.182-.376.352-.558.537-21.036 21.244-20.537 57.54-20.485 59.759-.002.856.07 2.068.168 3.735.362 6.105 1.036 17.467-.764 30.334-1.672 11.957 2.014 23.66 10.111 32.109a36.275 36.275 0 0 0 2.617 2.468c-3.604 3.86-11.437 12.396-19.775 22.426zm22.479-29.993c-6.526-6.81-9.49-16.282-8.133-25.99 1.9-13.592 1.199-25.43.822-31.79-.053-.89-.1-1.67-.127-2.285 3.073-2.725 17.314-10.355 27.47-8.028 4.634 1.061 7.458 4.217 8.632 9.645 6.076 28.103.804 39.816-3.432 49.229-.873 1.939-1.698 3.772-2.402 5.668l-.546 1.466c-1.382 3.706-2.668 7.152-3.465 10.424-6.938-.02-13.687-2.984-18.819-8.34zm1.065 37.9c-2.026-.506-3.848-1.385-4.917-2.114.893-.42 2.482-.992 5.238-1.56 13.337-2.745 15.397-4.683 19.895-10.394 1.031-1.31 2.2-2.794 3.819-4.602l.002-.002c2.411-2.7 3.514-2.242 5.514-1.412 1.621.67 3.2 2.702 3.84 4.938.303 1.056.643 3.06-.47 4.62-9.396 13.156-23.088 12.987-32.921 10.526zm69.799 64.952c-16.316 3.496-22.093-4.829-25.9-14.346-2.457-6.144-3.665-33.85-2.808-64.447.011-.407-.047-.8-.159-1.17a15.444 15.444 0 0 0-.456-2.162c-1.274-4.452-4.379-8.176-8.104-9.72-1.48-.613-4.196-1.738-7.46-.903.696-2.868 1.903-6.107 3.212-9.614l.549-1.475c.618-1.663 1.394-3.386 2.214-5.21 4.433-9.848 10.504-23.337 3.915-53.81-2.468-11.414-10.71-16.988-23.204-15.693-7.49.775-14.343 3.797-17.761 5.53-.735.372-1.407.732-2.035 1.082.954-11.5 4.558-32.992 18.04-46.59 8.489-8.56 19.794-12.788 33.568-12.56 27.14.444 44.544 14.372 54.366 25.979 8.464 10.001 13.047 20.076 14.876 25.51-13.755-1.399-23.11 1.316-27.852 8.096-10.317 14.748 5.644 43.372 13.315 57.129 1.407 2.521 2.621 4.7 3.003 5.626 2.498 6.054 5.732 10.096 8.093 13.046.724.904 1.426 1.781 1.96 2.547-4.166 1.201-11.649 3.976-10.967 17.847-.55 6.96-4.461 39.546-6.448 51.059-2.623 15.21-8.22 20.875-23.957 24.25zm68.104-77.936c-4.26 1.977-11.389 3.46-18.161 3.779-7.48.35-11.288-.838-12.184-1.569-.42-8.644 2.797-9.547 6.202-10.503.535-.15 1.057-.297 1.561-.473.313.255.656.508 1.032.756 6.012 3.968 16.735 4.396 31.874 1.271l.166-.033c-2.042 1.909-5.536 4.471-10.49 6.772z\" fill=\"#FFF\"/></svg>",
+    redis: "<svg width=\"2500\" height=\"2148\" viewBox=\"0 0 256 220\" xmlns=\"http://www.w3.org/2000/svg\" preserveAspectRatio=\"xMinYMin meet\"><path d=\"M245.97 168.943c-13.662 7.121-84.434 36.22-99.501 44.075-15.067 7.856-23.437 7.78-35.34 2.09-11.902-5.69-87.216-36.112-100.783-42.597C3.566 169.271 0 166.535 0 163.951v-25.876s98.05-21.345 113.879-27.024c15.828-5.679 21.32-5.884 34.79-.95 13.472 4.936 94.018 19.468 107.331 24.344l-.006 25.51c.002 2.558-3.07 5.364-10.024 8.988\" fill=\"#912626\"/><path d=\"M245.965 143.22c-13.661 7.118-84.431 36.218-99.498 44.072-15.066 7.857-23.436 7.78-35.338 2.09-11.903-5.686-87.214-36.113-100.78-42.594-13.566-6.485-13.85-10.948-.524-16.166 13.326-5.22 88.224-34.605 104.055-40.284 15.828-5.677 21.319-5.884 34.789-.948 13.471 4.934 83.819 32.935 97.13 37.81 13.316 4.881 13.827 8.9.166 16.02\" fill=\"#C6302B\"/><path d=\"M245.97 127.074c-13.662 7.122-84.434 36.22-99.501 44.078-15.067 7.853-23.437 7.777-35.34 2.087-11.903-5.687-87.216-36.112-100.783-42.597C3.566 127.402 0 124.67 0 122.085V96.206s98.05-21.344 113.879-27.023c15.828-5.679 21.32-5.885 34.79-.95C162.142 73.168 242.688 87.697 256 92.574l-.006 25.513c.002 2.557-3.07 5.363-10.024 8.987\" fill=\"#912626\"/><path d=\"M245.965 101.351c-13.661 7.12-84.431 36.218-99.498 44.075-15.066 7.854-23.436 7.777-35.338 2.087-11.903-5.686-87.214-36.112-100.78-42.594-13.566-6.483-13.85-10.947-.524-16.167C23.151 83.535 98.05 54.148 113.88 48.47c15.828-5.678 21.319-5.884 34.789-.949 13.471 4.934 83.819 32.933 97.13 37.81 13.316 4.88 13.827 8.9.166 16.02\" fill=\"#C6302B\"/><path d=\"M245.97 83.653c-13.662 7.12-84.434 36.22-99.501 44.078-15.067 7.854-23.437 7.777-35.34 2.087-11.903-5.687-87.216-36.113-100.783-42.595C3.566 83.98 0 81.247 0 78.665v-25.88s98.05-21.343 113.879-27.021c15.828-5.68 21.32-5.884 34.79-.95C162.142 29.749 242.688 44.278 256 49.155l-.006 25.512c.002 2.555-3.07 5.361-10.024 8.986\" fill=\"#912626\"/><path d=\"M245.965 57.93c-13.661 7.12-84.431 36.22-99.498 44.074-15.066 7.854-23.436 7.777-35.338 2.09C99.227 98.404 23.915 67.98 10.35 61.497-3.217 55.015-3.5 50.55 9.825 45.331 23.151 40.113 98.05 10.73 113.88 5.05c15.828-5.679 21.319-5.883 34.789-.948 13.471 4.935 83.819 32.934 97.13 37.811 13.316 4.876 13.827 8.897.166 16.017\" fill=\"#C6302B\"/><path d=\"m159.283 32.757-22.01 2.285-4.927 11.856-7.958-13.23-25.415-2.284 18.964-6.839-5.69-10.498 17.755 6.944 16.738-5.48-4.524 10.855 17.067 6.391m-28.251 57.518L89.955 73.238l58.86-9.035-17.783 26.072m-56.95-50.928c17.375 0 31.46 5.46 31.46 12.194 0 6.736-14.085 12.195-31.46 12.195s-31.46-5.46-31.46-12.195c0-6.734 14.085-12.194 31.46-12.194\" fill=\"#FFF\"/><path d=\"m185.295 35.998 34.836 13.766-34.806 13.753-.03-27.52\" fill=\"#621B1C\"/><path d=\"m146.755 51.243 38.54-15.245.03 27.519-3.779 1.478-34.791-13.752\" fill=\"#9A2928\"/></svg>",
+    mysql: "<svg width=\"2500\" height=\"2461\" viewBox=\"0 0 256 252\" xmlns=\"http://www.w3.org/2000/svg\" preserveAspectRatio=\"xMinYMin meet\"><path d=\"M235.648 194.212c-13.918-.347-24.705 1.045-33.752 4.872-2.61 1.043-6.786 1.044-7.134 4.35 1.392 1.392 1.566 3.654 2.784 5.567 2.09 3.479 5.741 8.177 9.047 10.614 3.653 2.783 7.308 5.566 11.134 8.002 6.786 4.176 14.442 6.611 21.053 10.787 3.829 2.434 7.654 5.568 11.482 8.177 1.914 1.39 3.131 3.654 5.568 4.523v-.521c-1.219-1.567-1.567-3.828-2.784-5.568-1.738-1.74-3.48-3.306-5.22-5.046-5.045-6.784-11.308-12.7-18.093-17.571-5.567-3.828-17.747-9.047-20.008-15.485 0 0-.175-.173-.348-.347 3.827-.348 8.35-1.74 12.005-2.784 5.915-1.567 11.308-1.218 17.398-2.784 2.783-.696 5.567-1.566 8.35-2.436v-1.565c-3.13-3.132-5.392-7.307-8.698-10.265-8.873-7.657-18.617-15.137-28.707-21.4-5.394-3.48-12.354-5.742-18.095-8.699-2.086-1.045-5.567-1.566-6.784-3.306-3.133-3.827-4.873-8.872-7.134-13.396-5.044-9.57-9.917-20.182-14.267-30.272-3.13-6.786-5.044-13.572-8.872-19.834-17.92-29.577-37.406-47.497-67.33-65.07-6.438-3.653-14.093-5.219-22.27-7.132-4.348-.175-8.699-.522-13.048-.697-2.784-1.218-5.568-4.523-8.004-6.089C34.006 4.573 8.429-8.996 1.122 8.924c-4.698 11.308 6.96 22.442 10.96 28.185 2.96 4.001 6.786 8.524 8.874 13.048 1.218 2.956 1.565 6.09 2.783 9.221 2.785 7.653 5.393 16.18 9.048 23.314 1.914 3.653 4.001 7.48 6.437 10.786 1.392 1.913 3.827 2.784 4.35 5.915-2.435 3.48-2.61 8.7-4.003 13.049-6.263 19.66-3.826 44.017 5.046 58.457 2.783 4.348 9.395 13.92 18.268 10.265 7.83-3.131 6.09-13.048 8.35-21.747.524-2.09.176-3.48 1.219-4.872v.349c2.436 4.87 4.871 9.569 7.133 14.44 5.394 8.524 14.788 17.398 22.617 23.314 4.177 3.13 7.482 8.524 12.702 10.438v-.523h-.349c-1.044-1.566-2.61-2.261-4.001-3.48-3.131-3.13-6.612-6.958-9.047-10.438-7.306-9.744-13.745-20.53-19.486-31.665-2.783-5.392-5.22-11.308-7.481-16.701-1.045-2.09-1.045-5.22-2.784-6.263-2.61 3.827-6.437 7.133-8.351 11.83-3.304 7.481-3.653 16.702-4.871 26.27-.696.176-.349 0-.697.35-5.566-1.394-7.48-7.134-9.569-12.006-5.22-12.352-6.09-32.186-1.565-46.452 1.218-3.654 6.438-15.136 4.35-18.616-1.044-3.306-4.525-5.22-6.438-7.829-2.261-3.306-4.698-7.48-6.263-11.135-4.176-9.743-6.264-20.53-10.787-30.273-2.088-4.524-5.74-9.22-8.699-13.396-3.305-4.697-6.959-8.004-9.569-13.571-.869-1.913-2.088-5.045-.696-7.133.348-1.392 1.043-1.913 2.436-2.261 2.262-1.915 8.7.521 10.96 1.565 6.438 2.608 11.831 5.046 17.225 8.699 2.435 1.74 5.045 5.046 8.176 5.916h3.654c5.568 1.217 11.83.348 17.05 1.913 9.222 2.957 17.572 7.307 25.054 12.005 22.792 14.44 41.58 34.97 54.282 59.501 2.088 4 2.957 7.656 4.871 11.83 3.655 8.526 8.178 17.225 11.83 25.576 3.654 8.176 7.133 16.528 12.353 23.314 2.61 3.652 13.048 5.567 17.746 7.481 3.48 1.565 8.874 2.958 12.005 4.871 5.915 3.652 11.83 7.83 17.398 11.83 2.784 2.088 11.482 6.438 12.005 9.917z\" fill=\"#00546B\"/><path d=\"M58.186 43.022c-2.957 0-5.044.35-7.132.871v.348h.348c1.393 2.784 3.827 4.698 5.566 7.133 1.393 2.783 2.61 5.568 4.003 8.352.173-.175.347-.348.347-.348 2.437-1.741 3.654-4.524 3.654-8.7-1.044-1.217-1.218-2.435-2.088-3.653-1.043-1.741-3.306-2.61-4.698-4.003z\" fill=\"#00546B\"/></svg>",
+    mongodb: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\"><path fill=\"#4FAA41\" fill-rule=\"evenodd\" d=\"M90.491 57.282c-.37-4.79-1.496-9.409-3.062-13.934-3.244-10.104-8.45-19.046-15.783-26.74-1.854-1.946-3.916-3.729-5.209-6.151-.818-1.532-1.597-3.085-2.394-4.629l-.505-1.273c-.085.292-.139.396-.142.501-.065 2.517-1.491 4.224-3.267 5.817-1.997 1.793-3.856 3.739-5.775 5.618l-5.901 7.763c-1.592 2.925-3.182 5.85-4.772 8.775l-3.19 8.617-.096.134c-1.756 5.768-2.622 11.698-3.048 17.688-.16 2.251.022 4.535.149 6.798.181 3.235.743 6.415 1.586 9.545 3.062 11.372 9.276 20.805 17.771 28.819 1.579 1.489 3.199 2.843 4.847 4.26.282-.965.507-1.93.763-2.895.256-.961.515-1.917.688-2.881-.174.964-.369 1.92-.562 2.881l-.826 2.895.738 2.501.684 3.884.326 4.053c-.003.823-.036 1.648.014 2.47.012.21.288.404.442.606l1.376.483 1.434.558-.246-3.603-.011-3.548.495-5.405.359-1.177 1.027-1.82c1.268-1.02 2.629-1.946 3.784-3.081 2.09-2.054 4.175-4.134 6.045-6.383a47.846 47.846 0 0 0 6.191-9.516c1.122-2.284 2.178-4.614 3.052-7.001.77-2.104 1.247-4.315 1.854-6.479.054-.156.126-.309.16-.468 1.254-5.841 1.465-11.741 1.004-17.682zm-23.599 49.375-.805-1.763.805 1.763 1.183 1.01-1.183-1.01z\" clip-rule=\"evenodd\"/></svg>",
+  };
+  const BRAND = { postgres: "postgresql", postgresql: "postgresql", redis: "redis", mysql: "mysql", mongo: "mongodb", mongodb: "mongodb" };
+  // useIconAndName.tsx: a database shows its own icon; function -> FunctionSquare, image -> Box, otherwise Terminal.
+  function kindIcon(node) {
+    if (node.kind === "database") return ICON[BRAND[String(node.flavor).toLowerCase()]] || ICON.box;
+    if (node.kind === "bucket") return ICON.bucket;
+    if (node.kind === "function") return ICON.function;
+    return node.prebuilt || /image/.test(node.flavor) ? ICON.box : ICON.terminal;
+  }
+  function statusHtml(node, extra = "") {
+    const status = node.status || { label: node.state, tone: "neutral" };
+    const mark = status.busy ? '<span class="spinner"></span>' : status.label === "Online" ? ICON.online : status.label === "Queued" ? ICON.clock : status.label === "Completed" ? ICON.checkCircle : status.label === "Crashed" ? ICON.crash : status.tone === "danger" ? ICON.alert : "";
+    const timer = status.busy ? ` <span class="num" data-timer>(${clock(elapsed())})</span>` : "";
+    return `<span class="status t-${status.tone}" data-status="${esc(status.label)}">${mark}<span>${esc(status.label)}${timer}${extra}</span></span>`;
+  }
+
+  // ---- words and numbers (style guide: sentence case, numerals with a space before the unit) ----
+  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const span = ms => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const tailPath = (path, max) => (path.length <= max ? path : `…${path.slice(path.length - max + 1).replace(/^[^/]*(?=\/)/, "")}`);
+  const timeOf = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); };
+  // A volume is named and persists between runs; a mounted directory is someone's existing data; a fork is only called one when it is known to be.
+  function volumeHow(volume) {
+    if (volume.source === "fork") return { how: "fork", what: volume.forkOf ? `of ${volume.forkOf}` : volume.name, long: `Fork of ${volume.forkOf || "an existing volume"}, mounted at ${volume.mountPath}. Writes stay in the fork.`, icon: ICON.branch };
+    if (volume.source === "directory") return { how: "mounted directory", what: tailPath(volume.hostPath || "", 26), long: `${volume.hostPath} is mounted at ${volume.mountPath}: data that already exists, used in place.`, icon: ICON.folder };
+    if (volume.exists === true) return { how: "existing volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath} already exists and keeps the data from earlier runs.`, icon: ICON.hardDrive };
+    if (volume.exists === false) return { how: "new volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath} does not exist yet: it is created on the first start and kept between runs.`, icon: ICON.hardDrive };
+    return { how: "volume", what: volume.name, long: `Volume ${volume.name} at ${volume.mountPath}: named, kept between runs.`, icon: ICON.hardDrive };
+  }
+
+  // ---- state ----
+  const S = { data: null, received: 0, args: {}, host: null, caps: {}, modes: [], family: "", jobId: "", superseded: false, stale: false, refreshing: false, pollTimer: 0, pollUntil: 0, pollFailures: 0, lastHeight: 0, cam: null, previous: {} };
+  const elapsed = () => (S.data && S.data.job ? S.data.job.elapsedMs + (S.data.job.state === "running" && !S.stale ? Date.now() - S.received : 0) : 0);
+
+  // ---- host bridge: JSON-RPC 2.0 over postMessage ----
+  let nextId = 1;
+  const waiting = new Map();
+  const post = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const request = (method, params, timeoutMs = 20000) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error("no answer from the host")); }, timeoutMs);
+    waiting.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
+    post({ id, method, params });
+  });
+  const notify = (method, params) => post({ method, params });
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== "object") return;
+    if (context.theme === "light" || context.theme === "dark") document.documentElement.dataset.theme = context.theme;
+    if (Array.isArray(context.availableDisplayModes)) S.modes = context.availableDisplayModes;
+    if (typeof context.displayMode === "string") document.body.dataset.displayMode = context.displayMode;
+    S.host = { ...(S.host || {}), ...context };
+  }
+
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.method === undefined && message.id !== undefined) {
+      const waiter = waiting.get(message.id);
+      if (!waiter) return;
+      waiting.delete(message.id);
+      if (message.error) waiter.reject(new Error(message.error.message || "request failed"));
+      else waiter.resolve(message.result);
+      return;
+    }
+    switch (message.method) {
+      case "ui/notifications/tool-input":
+        S.args = (message.params && message.params.arguments) || {};
+        break;
+      case "ui/notifications/tool-result":
+        accept(message.params, "host");
+        break;
+      case "ui/notifications/host-context-changed":
+        applyHostContext(message.params);
+        if (S.data) { S.cam = null; render(); }
+        break;
+      case "ping":
+      case "ui/resource-teardown":
+        if (message.id !== undefined) post({ id: message.id, result: {} });
+        break;
+    }
+  });
+
+  function accept(result, source) {
+    const data = result && result.structuredContent;
+    if (!data || data.view !== "railway-canvas" || !Array.isArray(data.nodes)) {
+      if (!S.data) {
+        const text = result && Array.isArray(result.content) && result.content[0] && result.content[0].text;
+        renderBar(null);
+        view.innerHTML = `<div id="empty">${esc(result && result.isError ? (text || "The tool reported an error.") : "This result carries nothing to draw.")}</div>`;
+        document.body.dataset.rendered = "error";
+        reportSize();
+      }
+      return false;
+    }
+    if (!S.family) {
+      // What this frame was opened for decides what it stays: a bring-up follows its own job, a plan stays a plan.
+      S.family = data.tool === "railway_fork" || data.tool === "railway_sweep" ? "forks" : data.tool === "railway_up" || data.tool === "railway_status" ? "up" : data.tool === "railway_check" ? "check" : data.tool === "railway_plan" ? "plan" : data.tool === "railway_show" ? "show" : "up";
+      S.jobId = (data.job && data.job.id) || "";
+      // The frame railway_fork opened stays the tree of what exists; the one railway_sweep opened is the comparison.
+      S.opened = data.tool;
+      document.body.dataset.first = `${data.tool}|${data.capturedAt}`;
+      document.body.dataset.family = S.family;
+    }
+    // A newer railway_up has its own frame; this one stops following.
+    if (S.family === "up" && S.jobId && data.job && data.job.id !== S.jobId) {
+      S.superseded = true;
+      render();
+      return true;
+    }
+    S.data = data;
+    S.received = Date.now();
+    S.stale = false;
+    document.body.dataset.source = source;
+    render();
+    schedulePoll();
+    return true;
+  }
+
+  // ---- staying current through the host (app -> host tools/call) ----
+  function refreshCall() {
+    const data = S.data || {};
+    // `refresh` says where this view's slice runs (a sandbox, a fork of one), so the same place is asked again.
+    const place = data.refresh || {};
+    const base = { ...(data.cwd ? { cwd: data.cwd } : {}), ...(data.instance ? { instance: data.instance } : {}), ...(place.target ? { target: place.target } : {}), ...(place.fork ? { fork: place.fork } : {}) };
+    if (S.family === "forks") return { name: "railway_status", arguments: { ...base, wait_seconds: 0, view: true, forks: true } };
+    if (S.family === "check") return { name: "railway_check", arguments: base };
+    if (S.family === "plan") return { name: "railway_plan", arguments: { ...S.args, ...base } };
+    if (S.family === "show") return { name: "railway_show", arguments: base };
+    return { name: "railway_status", arguments: { ...base, wait_seconds: 0, view: true } };
+  }
+  async function refresh(manual) {
+    if (S.refreshing || !S.data) return false;
+    S.refreshing = true;
+    try {
+      const result = await request("tools/call", refreshCall(), 25000);
+      const ok = accept(result, "refresh");
+      document.body.dataset.refresh = ok ? "ok" : "error: result had nothing to draw";
+      document.body.dataset.refreshCount = String(Number(document.body.dataset.refreshCount || 0) + (ok ? 1 : 0));
+      return ok;
+    } catch (error) {
+      document.body.dataset.refresh = `error: ${error && error.message ? error.message : error}`;
+      return false;
+    } finally {
+      S.refreshing = false;
+    }
+  }
+  // A bring-up follows itself to the end; the architecture follows while something is still moving.
+  function schedulePoll() {
+    clearTimeout(S.pollTimer);
+    const forksMoving = S.family === "forks" && S.data && S.data.forkTree && S.data.forkTree.forks.some(fork => fork.state === "forking" || fork.state === "starting");
+    // Forks that are up are still watched, slowly: the next thing that happens to them (a candidate run in each, all but one deleted) belongs in this picture.
+    const forksThere = S.family === "forks" && S.data && S.data.forkTree && S.data.forkTree.forks.some(fork => fork.state !== "gone" && fork.state !== "failed") && !S.data.forkTree.forks.some(fork => fork.kept);
+    const moving = S.data && (S.family === "forks" ? forksMoving || forksThere : S.data.phase === "starting");
+    const live = Boolean(S.caps.serverTools) && moving && !S.superseded && (S.family === "up" || S.family === "show" || S.family === "forks") && S.pollFailures < 3;
+    if (!live) { S.pollUntil = 0; return; }
+    if (!S.pollUntil) S.pollUntil = Date.now() + 30 * 60 * 1000;
+    if (Date.now() > S.pollUntil) return;
+    S.pollTimer = setTimeout(async () => {
+      const ok = await refresh(false);
+      if (ok) { S.pollFailures = 0; return; }
+      S.pollFailures += 1;
+      // The host stops running tools for a thread that has ended: say that this is a snapshot rather than keep spinning.
+      if (S.pollFailures >= 3) { S.stale = true; render(); } else schedulePoll();
+    }, S.family === "forks" && !forksMoving ? 6000 : S.data && S.data.target === "sandbox" ? 3000 : 2000);
+  }
+  setInterval(() => {
+    if (!S.data || S.stale) return;
+    for (const element of document.querySelectorAll("[data-timer]")) element.textContent = `(${clock(elapsed())})`;
+    const total = document.querySelector("[data-elapsed]");
+    if (total) total.textContent = clock(elapsed());
+  }, 1000);
+
+  // ---- header ----
+  const TITLE = { plan: "Plan", progress: "Bring-up", ready: "Bring-up", failure: "Bring-up", verify: "Verification", canvas: "Architecture", idle: "Status", forks: "Forks" };
+  const compares = data => S.opened === "railway_sweep" && Boolean(data.forkTree) && data.forkTree.forks.some(fork => fork.result);
+  const titleOf = (mode, data) => (mode === "forks" && compares(data) ? "Comparison" : TITLE[mode] || "");
+  function renderBar(data) {
+    if (!data) { bar.innerHTML = `${ICON.railway}<span class="project">Railway</span>`; return; }
+    const mode = currentMode();
+    const active = data.nodes.filter(node => !node.off);
+    const part = data.slice.total === active.length ? `all ${data.slice.total}` : `${active.length} of ${data.slice.total}`;
+    let state = "";
+    if (mode === "progress") state = S.stale ? `<span>Snapshot from ${esc(timeOf(data.capturedAt))}</span>` : `<span class="spinner"></span><span>${active.filter(node => ["healthy", "running", "completed", "scheduled"].includes(node.state)).length} of ${active.length} online · <span class="num" data-elapsed>${clock(elapsed())}</span></span>`;
+    else if (mode === "ready") state = `${ICON.online}<span><b>Ready</b>${data.job && data.job.progress && data.job.progress.readyIn ? ` in ${esc(span(data.job.elapsedMs))}` : ""}</span>`;
+    else if (mode === "failure") state = `<span class="status t-danger">${ICON.alert}<span>Failed${data.job && data.job.state === "failed" ? ` after ${esc(span(data.job.elapsedMs))}` : ""}</span></span>`;
+    else if (mode === "plan") state = `<span>Nothing started yet</span>`;
+    else if (mode === "verify") state = `<span>Checked at <span class="num">${esc(timeOf(data.capturedAt))}</span></span>`;
+    else if (mode === "canvas") state = `<span>${esc(part)} running</span>`;
+    else if (mode === "forks") {
+      const forks = (data.forkTree && data.forkTree.forks) || [];
+      const ready = forks.filter(fork => fork.state === "ready").length;
+      const busy = forks.some(fork => fork.state === "forking" || fork.state === "starting");
+      const tried = compares(data) ? forks.filter(fork => fork.result) : [];
+      const of = verdict => tried.filter(fork => fork.result.verdict === verdict).length;
+      const tally = [`<b>${count(tried.length, "candidate")}</b>`, `${of("pass")} passed`, of("warn") ? `${of("warn")} not safe` : "", of("fail") ? `${of("fail")} failed` : "", of("error") ? `${of("error")} not run` : ""].filter(Boolean).join(" · ");
+      const there = forks.filter(fork => fork.state !== "gone");
+      state = S.stale && busy ? `<span>Snapshot from ${esc(timeOf(data.capturedAt))}</span>` : tried.length && !busy ? `<span data-tally>${tally}</span>` : `${busy ? '<span class="spinner"></span>' : ready === there.length && there.length ? ICON.online : ""}<span>${busy || ready !== there.length ? `${ready} of ${there.length} ready` : `<b>${count(there.length, "fork")}</b> ready`}</span>`;
+    }
+    const canvasView = mode === "plan" || mode === "canvas";
+    bar.innerHTML = `${ICON.railway}<span class="project">${esc(data.project)}</span>` +
+      (data.instance ? `<span class="inst" title="Copy of the project named ${esc(data.instance)}">${esc(data.instance)}</span>` : "") +
+      `<span class="title">${esc(titleOf(mode, data))}</span><span class="grow"></span>` +
+      `<span class="state" data-bar-state>${state}</span>` +
+      `<button type="button" class="icon-btn" data-act="refresh" ${S.caps.serverTools && (mode === "canvas" || mode === "verify") ? "" : "hidden"} title="${mode === "verify" ? "Check again" : "Refresh"}" aria-label="${mode === "verify" ? "Check again" : "Refresh"}">${ICON.refresh}</button>` +
+      `<button type="button" class="icon-btn" data-act="expand" ${canvasView && S.modes.includes("fullscreen") ? "" : "hidden"} title="${document.body.dataset.displayMode === "fullscreen" ? "Exit full screen" : "Full screen"}" aria-label="${document.body.dataset.displayMode === "fullscreen" ? "Exit full screen" : "Full screen"}" data-expanded="${document.body.dataset.displayMode === "fullscreen"}">${document.body.dataset.displayMode === "fullscreen" ? ICON.minimize : ICON.maximize}</button>`;
+  }
+  bar.addEventListener("click", event => {
+    const button = event.target.closest && event.target.closest("button[data-act]");
+    if (!button) return;
+    if (button.dataset.act === "refresh") refresh(true);
+    if (button.dataset.act === "expand") {
+      const mode = document.body.dataset.displayMode === "fullscreen" ? "inline" : "fullscreen";
+      request("ui/request-display-mode", { mode }).then(result => { if (result && result.mode) { document.body.dataset.displayMode = result.mode; S.cam = null; render(); } }, error => { document.body.dataset.expand = `error: ${error.message}`; });
+    }
+  });
+
+  // ---- render ----
+  function currentMode() {
+    const data = S.data;
+    if (!data) return "idle";
+    if (S.family === "up" || S.family === "") return data.phase === "starting" ? "progress" : data.phase === "ready" ? "ready" : data.phase === "failed" || data.phase === "degraded" ? "failure" : "idle";
+    if (S.family === "forks") return "forks";
+    if (S.family === "check") return data.checks ? "verify" : data.mode || "idle";
+    return S.family === "plan" ? "plan" : "canvas";
+  }
+  function render() {
+    const data = S.data;
+    if (!data) return;
+    const width = document.documentElement.clientWidth || window.innerWidth;
+    frame.classList.toggle("narrow", width < 520);
+    const mode = S.superseded ? "superseded" : currentMode();
+    renderBar(data);
+    if (mode === "superseded") view.innerHTML = `<div class="strip">${ICON.clock}<span>A newer bring-up replaced this one. Its view is further down.</span></div>`;
+    else if (mode === "plan") renderPlan(data, width);
+    else if (mode === "canvas") renderArchitecture(data, width);
+    else if (mode === "verify") renderVerify(data);
+    else if (mode === "forks") renderForks(data);
+    else if (mode === "idle") view.innerHTML = sandboxHtml(data, mode) + `<div class="strip" data-idle>${ICON.clock}<span>${data.phase === "stopped" ? (data.sandbox && !data.sandbox.id ? "There is no sandbox for this project." : "Nothing is running in this slice.") : "Nothing has been started."}</span></div>` + offFoot(data);
+    else renderBringUp(data, mode);
+    S.previous = Object.fromEntries(data.nodes.map(node => [node.id, node.state]));
+    document.body.dataset.rendered = "1";
+    document.body.dataset.mode = mode;
+    document.body.dataset.phase = data.phase;
+    document.body.dataset.tool = data.tool;
+    document.body.dataset.stale = String(S.stale);
+    reportSize();
+  }
+  function reportSize() {
+    if (document.body.dataset.displayMode === "fullscreen") return;
+    const height = Math.ceil(frame.getBoundingClientRect().height);
+    document.body.dataset.wantedHeight = String(height);
+    if (height !== S.lastHeight) {
+      S.lastHeight = height;
+      notify("ui/notifications/size-changed", { width: document.documentElement.clientWidth, height });
+    }
+  }
+
+  // ---- bring-up: one row per service, from queued to Online ----
+  function subLine(node, mode) {
+    const parts = [node.flavor];
+    const build = (node.stages || []).find(step => step.id === "build");
+    if (mode === "ready" && build && build.state === "done") parts[0] = `${node.flavor}, ${/cached/.test(build.note || "") ? "cached" : build.ms !== undefined ? `built in ${span(build.ms)}` : "built"}`;
+    if (node.prebuilt) parts[0] = `image ${tailPath(node.prebuilt, 34)}`;
+    if (node.replicas && node.replicas.wanted > 1) parts.push(mode === "ready" ? count(node.replicas.wanted, "replica") : `${node.replicas.ready}/${node.replicas.wanted} replicas`);
+    for (const volume of node.volumes || []) { const v = volumeHow(volume); parts.push(volume.source === "volume" ? `${v.how} ${v.what}` : `${v.how} ${v.what}`); }
+    if (node.cron) parts.push(`${node.cron} UTC`);
+    return parts.join(" · ");
+  }
+  function stepsHtml(node) {
+    return (node.stages || []).map(step => {
+      const mark = step.state === "done" ? ICON.check : step.state === "active" ? '<span class="spinner"></span>' : step.state === "failed" ? ICON.x : '<span class="dot"></span>';
+      const ms = step.ms !== undefined && step.state === "done" ? ` <span class="ms num">${esc(/cached/.test(step.note || "") ? "cached" : span(step.ms))}</span>` : "";
+      return `<span class="step ${step.state}" data-step="${step.id}" data-step-state="${step.state}" title="${esc(step.note || step.label)}">${mark}<span>${esc(step.label)}${ms}</span></span>`;
+    }).join("");
+  }
+  function addressHtml(node) {
+    const value = node.url || node.tcp;
+    if (!value) return "";
+    const match = /^(https?:\/\/)(.*)$/.exec(value);
+    const open = node.url && S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(node.url)}" title="Open" aria-label="Open ${esc(node.name)}">${ICON.external}</button>` : "";
+    return `<span class="addr${node.url ? "" : " quiet"}" data-url="${esc(value)}"><span class="text">${match ? `<span class="scheme">${esc(match[1])}</span>${esc(match[2])}` : esc(value)}</span><button type="button" class="icon-btn" data-copy="${esc(value)}" title="Copy" aria-label="Copy ${esc(node.name)} address">${ICON.clipboard}</button>${open}</span>`;
+  }
+  function offFoot(data) {
+    return data.slice.off.length ? `<div class="foot"><span><b>Off in this slice</b> ${esc(data.slice.off.join(", "))}</span></div>` : "";
+  }
+  function rowHtml(node, mode) {
+    const up = ["healthy", "running", "completed", "scheduled"].includes(node.state);
+    const bad = ["failed", "crashed", "unhealthy"].includes(node.state) || (node.stages || []).some(step => step.state === "failed");
+    const mid = mode === "ready" || (up && mode === "failure") ? addressHtml(node) : stepsHtml(node);
+    const changed = S.previous[node.id] !== undefined && S.previous[node.id] !== node.state && up;
+    const lead = mode === "ready" && leadNames(S.data).includes(node.name);
+    const queued = mode === "progress" && node.status && node.status.label === "Queued";
+    return `<div class="row${bad ? " errored" : ""}${changed ? " flash" : ""}${lead ? " lead" : ""}${queued ? " queued" : ""}" ${lead ? "data-lead " : ""}data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-kind="${esc(node.kind)}">` +
+      `<span class="kind">${kindIcon(node)}</span><div class="who"><div class="name">${esc(node.name)}</div><div class="sub">${esc(subLine(node, mode))}</div></div>` +
+      `<div class="mid">${mid}</div>${statusHtml(node)}</div>`;
+  }
+  // The services the person asked for by name, when they have an address: what a ready bring-up leads with.
+  function leadNames(data) {
+    if (!data) return [];
+    const withUrl = data.nodes.filter(node => !node.off && node.url);
+    const asked = (data.slice.only || []).filter(name => withUrl.some(node => node.name === name));
+    return asked.length ? asked : withUrl.length ? [withUrl[0].name] : [];
+  }
+  // Where the slice runs when that is a sandbox: what it is, how far it has come, and the door to it.
+  function sandboxHtml(data, mode) {
+    const sandbox = data.sandbox;
+    if (!sandbox) return "";
+    const facts = [sandbox.size, sandbox.region].filter(Boolean).map(fact => `<span class="fact">${esc(fact)}</span>`).join("");
+    const name = sandbox.label && sandbox.label !== "base" ? `Fork ${esc(sandbox.label)}` : "Sandbox";
+    const id = sandbox.id ? `<span class="id" title="${esc(sandbox.id)}" data-sandbox-id="${esc(sandbox.id)}">${esc(sandbox.id.slice(0, 8))}</span>` : `<span class="fact">being created</span>`;
+    const panel = sandbox.panelUrl ? (S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(sandbox.panelUrl)}" data-panel="${esc(sandbox.panelUrl)}" title="Previews, terminal and architecture for this sandbox, in the Railway dashboard">Open in dashboard ${ICON.external}</button>` : `<button type="button" class="link-btn" data-copy="${esc(sandbox.panelUrl)}" data-panel="${esc(sandbox.panelUrl)}" data-copy-label="Copy dashboard link" title="Previews, terminal and architecture for this sandbox, in the Railway dashboard">Copy dashboard link ${ICON.clipboard}</button>`) : "";
+    const steps = mode === "progress" || (mode === "failure" && sandbox.steps.some(step => step.state === "failed")) ? `<div class="steps" data-sandbox-steps>${stepsHtml({ stages: sandbox.steps.map(step => ({ ...step, ms: undefined })) })}</div>` : "";
+    // "2 changed, 0 removed, 1 KB" -> "2 files synced": the detail is in the tooltip.
+    const changed = /^(\d+) changed, (\d+) removed/.exec(sandbox.synced || "");
+    const syncWords = !sandbox.synced ? "" : changed ? `${count(Number(changed[1]) + Number(changed[2]), "file")} synced` : /^no changes/.test(sandbox.synced) ? "in sync" : "tree synced";
+    const synced = mode !== "progress" && syncWords ? `<span class="fact" data-synced title="Your working tree was synced in: ${esc(sandbox.synced)}">${esc(syncWords)}</span>` : "";
+    const volumes = (sandbox.volumes || []).map(volume => `<div class="data" data-sandbox-volume="${esc(volume.name)}">${ICON.branch}<span><b>${esc(volume.name)}</b> ${sandbox.template ? `runs on its own fork of the ${esc(volume.name)} data saved in template ${esc(sandbox.template)}` : `runs on a fork of the environment's ${esc(volume.name)} volume`} <span class="q">· ${sandbox.template ? "real rows, as saved" : "real rows"}, copy-on-write · writes stay here${volume.credentials && volume.credentials.length ? " · uses the credentials that data was created with" : ""}</span></span></div>`).join("");
+    // Started from a saved template: say so once, where the data lines are, so the first line keeps its room.
+    const template = sandbox.template ? `<div class="data" data-sandbox-template="${esc(sandbox.template)}">${ICON.layers}<span><b>Started from template ${esc(sandbox.template)}</b> <span class="q">· its disk as saved, images already built</span></span></div>` : "";
+    const note = sandbox.note ? `<div class="data"><span class="q">${esc(sandbox.note)}</span></div>` : "";
+    // A follower sends saved edits in by itself: the one thing a person wants to know before they touch a file.
+    const follows = sandbox.following && sandbox.following.length && mode !== "progress" ? `<div class="data" data-following="${/^Following/.test(sandbox.following[0]) ? "yes" : "no"}" title="${esc(sandbox.following.join(" "))}">${ICON.refresh}<span>${/^Following/.test(sandbox.following[0]) ? `<b>Following your working tree</b> <span class="q">· a saved edit is applied here by itself${sandbox.following[1] ? ` · ${esc(sandbox.following[1].replace(/^Last change /, "last ").replace(/\.$/, ""))}` : ""}</span>` : `<span class="q">${esc(sandbox.following[0])}</span>`}</span></div>` : "";
+    return `<div class="sbx" data-sandbox="${esc(sandbox.id)}" data-sandbox-state="${esc(sandbox.state)}" data-sandbox-size="${esc(sandbox.size || "")}" data-sandbox-region="${esc(sandbox.region || "")}"><div class="line1">${ICON.cloud}<span class="what">${name}</span>${id}${facts}<span class="grow"></span>${frame.classList.contains("narrow") ? "" : synced}${panel}</div>${steps}${template}${volumes}${follows}${note}</div>`;
+  }
+  function renderBringUp(data, mode) {
+    const active = data.nodes.filter(node => !node.off);
+    // Services first (their URLs are what people came for), then the data they read. Once ready, the one that was asked for leads.
+    const leads = mode === "ready" ? leadNames(data) : [];
+    const services = active.filter(node => node.kind === "service" || node.kind === "function");
+    const ordered = [...services.filter(node => leads.includes(node.name)), ...services.filter(node => !leads.includes(node.name)), ...active.filter(node => node.kind === "database" || node.kind === "bucket")];
+    let top = "";
+    if (S.stale && mode === "progress") top = `<div class="strip top" data-stale>${ICON.clock}<span>Not live any more: this is how it looked at ${esc(timeOf(data.capturedAt))}. Ask for the status to see it now.</span></div>`;
+    if (mode === "failure") top = failureHtml(data);
+    view.innerHTML = top + sandboxHtml(data, mode) + `<div class="rows">${ordered.map(node => rowHtml(node, mode)).join("")}</div>` + offFoot(data);
+    // The end of a log is where the error is.
+    const log = view.querySelector("[data-log]");
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+  const code = text => esc(text).replace(/\b(railway_(?:logs|env) [a-z][\w-]*|railway_[a-z]+(?: volumes=true)?|images=\{[^}]*\})/g, "<code>$1</code>");
+  function failureHtml(data) {
+    const failure = data.failure || { title: "The bring-up did not finish", reason: (data.job && data.job.progress && data.job.progress.error) || "", log: [], tries: [], stage: "run" };
+    const stage = { build: "Build", "pre-deploy": "Pre-deploy", deploy: "Deploy", healthcheck: "Healthcheck", run: "" }[failure.stage] || "";
+    const where = [stage ? `Stage: ${stage}` : "", data.job && data.job.state === "failed" ? `after ${span(data.job.elapsedMs)}` : ""].filter(Boolean).join(" · ");
+    return `<div class="fail rise" data-failure="${esc(failure.service || "")}" data-failure-stage="${esc(failure.stage)}">` +
+      `<div class="head">${failure.stage === "deploy" ? ICON.crash : ICON.alert}<div><div class="what">${esc(failure.title)}</div><div class="why">${esc(String(failure.reason).replace(/^./, ch => ch.toUpperCase()))}</div></div><span class="where">${esc(where)}</span></div>` +
+      (failure.log && failure.log.length ? `<pre class="log" data-log tabindex="0"><span class="src">Last ${count(failure.log.length, "line")} of the ${esc(failure.logSource || "log")}</span>${esc(failure.log.join("\n"))}</pre>` : "") +
+      (failure.tries && failure.tries.length ? `<h3 style="margin:12px 0 0">What to try</h3><ol>${failure.tries.map(entry => `<li><span>${code(entry)}</span></li>`).join("")}</ol>` : "") + `</div>`;
+  }
+
+  // ---- verification: the proof, failures first ----
+  const GROUPS = [["Reference", "References", "connected from inside the consuming service's container"], ["Route", "Public routes", "requested through the local router"], ["Health", "Healthchecks", "read from each container"], ["Isolation", "Isolation", "the environment this sandbox was made in, tried from here"]];
+  function evidenceHtml(entry) {
+    let test = "", answer = esc(entry.detail);
+    if (entry.group === "Reference" || entry.group === "Isolation") test = `${esc(entry.what)}<span class="to">→</span>${esc(entry.target)}`;
+    else if (entry.group === "Route") {
+      test = `${esc(entry.what)}<span class="to">on</span>${esc(String(entry.target).replace(/^https?:\/\//, ""))}`;
+      const http = /^HTTP (\d+)(.*?) in (\d+)\s?ms$/.exec(entry.detail);
+      if (http && entry.ok) answer = `<span class="code num">${http[1]}</span>${esc(http[2])} in ${http[3]} ms`;
+    } else test = `${esc(entry.what)}<span class="to">on</span>${esc(entry.target)}`;
+    return `<div class="ev${String(entry.detail).length > 44 ? " long" : ""}" data-evidence="${esc(entry.group)}" data-ok="${entry.ok}">${entry.ok ? ICON.check : ICON.x}<span class="subj">${esc(entry.subject)}</span><span class="test">${test}</span><span class="answer">${answer}</span></div>`;
+  }
+  function renderVerify(data) {
+    const checks = data.checks;
+    const results = checks.results || [];
+    const failed = results.filter(entry => !entry.ok), passed = results.filter(entry => entry.ok);
+    const down = data.nodes.filter(node => !node.off && ["crashed", "unhealthy", "failed", "stopped"].includes(node.state));
+    const sub = failed.length
+      ? `${passed.length} passed${down.length ? ` · ${down.map(node => `${node.name} is ${node.status.label.toLowerCase()}`).join(", ")}` : ""}`
+      : data.sandbox ? "Checked inside the sandbox: every reference connected from the service that reads it" : "Every reference was connected from inside the service that reads it";
+    let html = `<div class="verdict${failed.length ? " bad" : ""}" data-verdict="${failed.length ? "fail" : "pass"}">${failed.length ? ICON.alert : ICON.checkCircle}` +
+      `<div><div class="what">${esc(checks.verdict || (failed.length ? `${failed.length} of ${checks.total} checks failed` : "Wiring verified"))}</div><div class="sub">${esc(sub)}</div></div>` +
+      `<div class="tally"><b class="num">${checks.passed}/${checks.total}</b><br>checks passed</div></div>`;
+    if (failed.length) html += `<div class="group bad"><h3>Failed</h3>${failed.map(evidenceHtml).join("")}</div>`;
+    for (const [group, label, how] of GROUPS) {
+      const mine = passed.filter(entry => entry.group === group);
+      if (mine.length) html += `<div class="group"><h3>${label} <span>· ${data.sandbox ? how.replace("the local router", "the router in the sandbox") : how}</span></h3>${mine.map(evidenceHtml).join("")}</div>`;
+    }
+    view.innerHTML = html;
+    view.style.setProperty("--subj", `${Math.max(2, ...results.map(entry => String(entry.subject).length)) * 0.62 + 0.4}em`);
+    // An answer cut at two lines says so: the whole of it on hover, and it opens in place on a click or Enter.
+    S.moreOpen = S.moreOpen || {};
+    for (const answer of view.querySelectorAll(".group:not(.bad) .ev.long .answer")) {
+      const row = answer.parentElement, key = row.textContent;
+      if (!S.moreOpen[key] && answer.scrollHeight <= answer.clientHeight + 1) continue;
+      row.dataset.more = S.moreOpen[key] ? "open" : "closed";
+      row.dataset.moreKey = key;
+      answer.tabIndex = 0;
+      answer.setAttribute("role", "button");
+      answer.setAttribute("aria-expanded", String(Boolean(S.moreOpen[key])));
+      if (!S.moreOpen[key]) answer.dataset.tip = answer.textContent;
+    }
+  }
+  function toggleMore(row) {
+    const open = row.dataset.more !== "open", answer = row.querySelector(".answer");
+    S.moreOpen[row.dataset.moreKey] = open;
+    row.dataset.more = open ? "open" : "closed";
+    answer.setAttribute("aria-expanded", String(open));
+    if (open) delete answer.dataset.tip; else answer.dataset.tip = answer.textContent;
+    tip.style.display = "none";
+    reportSize();
+  }
+
+  // ---- forks: the base sandbox and what was forked from it ----
+  function forkStatus(fork) {
+    const map = { forking: { label: "Forking", tone: "progress", busy: true }, starting: { label: "Starting", tone: "progress", busy: true }, ready: { label: "Online", tone: "success" }, failed: { label: "Failed", tone: "danger" }, gone: { label: "Destroyed", tone: "neutral" } };
+    const status = map[fork.state] || { label: fork.state, tone: "neutral" };
+    const mark = status.busy ? '<span class="spinner"></span>' : status.label === "Online" ? ICON.online : status.tone === "danger" ? ICON.alert : "";
+    return `<span class="status t-${status.tone}" data-status="${esc(status.label)}">${mark}<span>${esc(status.label)}</span></span>`;
+  }
+  function forkHtml(fork, base) {
+    const address = fork.url ? addressHtml({ name: fork.label, url: fork.url }) : "";
+    const panel = fork.panelUrl ? (S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}">Dashboard ${ICON.external}</button>` : `<button type="button" class="link-btn" data-copy="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}" data-copy-label="Dashboard link">Dashboard link ${ICON.clipboard}</button>`) : "";
+    const sub = [fork.id ? `<span class="id" title="${esc(fork.id)}">${esc(fork.id.slice(0, 8))}</span>` : "", esc(fork.size || ""), esc(fork.detail || "")].filter(Boolean).join(" · ");
+    const chips = (fork.differs || []).map(text => `<span class="chip${/differ/.test(text) ? " accent" : ""}" data-differs>${/fork|data/.test(text) ? ICON.branch : ""}${esc(text)}</span>`).join("");
+    return `<div class="fork ${base ? "base" : "child"}${fork.state === "gone" ? " gone" : ""}" data-fork="${esc(fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}">` +
+      `<span class="kind">${base ? ICON.cloud : ICON.branch}</span><div class="who"><div class="name">${esc(base ? "base" : fork.label)}</div><div class="sub">${sub}</div></div>${forkStatus(fork)}` +
+      `<div class="mid">${address}${panel}</div><div class="diff">${chips}</div></div>`;
+  }
+  // One line per fork: what it is (or what ran in it), how it stands, why, and the way in.
+  function verdictStatus(result) {
+    const tone = { pass: "success", warn: "warn", fail: "danger", error: "neutral" }[result.verdict] || "neutral";
+    const mark = result.verdict === "pass" ? ICON.check : result.verdict === "error" ? ICON.clock : ICON.alert;
+    return `<span class="status t-${tone}" data-status="${esc(result.label)}" data-verdict-label>${mark}<span>${esc(result.label)}</span></span>`;
+  }
+  function forkLine(fork, shared, prefix) {
+    const result = fork.result;
+    const own = (fork.differs || []).filter(text => !shared.includes(text));
+    const nums = result && result.numbers ? result.numbers.slice(0, 2).map(entry => `${entry.name.replace(/_/g, " ")} ${entry.value}`).join(" · ") : "";
+    const why = result ? (result.changed && result.changed.length ? `<span class="delta">${esc(result.note)}</span>` : esc(result.note || "")) : esc([fork.detail, ...own].filter(Boolean).join(" · "));
+    const title = result ? [result.candidate, result.note, nums, result.exitCode === undefined ? "" : `exit ${result.exitCode}`, `fork ${fork.label}`].filter(Boolean).join("\n") : [fork.detail, ...own, fork.id].filter(Boolean).join("\n");
+    const open = fork.url && fork.state !== "gone" ? (S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(fork.url)}" title="Open ${esc(fork.url)}" aria-label="Open ${esc(fork.label)}">${ICON.external}</button>` : `<button type="button" class="icon-btn" data-copy="${esc(fork.url)}" title="Copy ${esc(fork.url)}" aria-label="Copy ${esc(fork.label)} address">${ICON.clipboard}</button>`) : "";
+    const tags = fork.kept ? '<span class="tag kept" data-kept>Kept</span>' : "";
+    // A pass needs no sentence: its numbers are the content. Anything else leads with why.
+    const lead = result && result.verdict === "pass" && nums ? "" : why;
+    const name = result ? (prefix && result.candidate.startsWith(prefix) ? result.candidate.slice(prefix.length) : result.candidate) : fork.label;
+    return `<div class="fork child${fork.state === "gone" ? " gone" : ""}${fork.kept ? " kept" : ""}" data-fork="${esc(fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}"${result ? ` data-verdict="${esc(result.verdict)}" data-candidate="${esc(result.candidate)}"` : ""}>` +
+      `<span class="kind">${ICON.branch}</span>` +
+      `<div class="cand" title="${esc(result ? `${result.candidate} (fork ${fork.label})` : fork.label)}"><span class="name">${esc(name)}</span></div>` +
+      `${result ? verdictStatus(result) : forkStatus(fork)}` +
+      `<div class="note" title="${esc(title)}" data-note>${lead}${nums ? `${lead ? " · " : ""}<span class="nums">${esc(nums)}</span>` : ""}</div>` +
+      `<span class="acts">${tags}${open}</span></div>`;
+  }
+  function renderForks(data) {
+    let tree = data.forkTree;
+    if (!tree) { view.innerHTML = `<div class="strip" data-idle>${ICON.clock}<span>There is no sandbox to fork.</span></div>`; return; }
+    const stale = S.stale && tree.forks.some(fork => fork.state === "forking" || fork.state === "starting") ? `<div class="strip top" data-stale>${ICON.clock}<span>Not live any more: this is how it looked at ${esc(timeOf(data.capturedAt))}. Ask for the status to see it now.</span></div>` : "";
+    const results = compares(data);
+    if (!results) tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
+    const dense = results || tree.forks.length > 4;
+    if (!dense) {
+      view.innerHTML = stale + `<div class="tree" data-tree>${forkHtml(tree.base, true)}${tree.forks.map(fork => forkHtml(fork, false)).join("")}</div>` +
+        `<div class="foot"><span>Each fork has its own copy of the disk and of the data, taken when it was made. Nothing written in one reaches another, or the base.</span></div>`;
+      return;
+    }
+    // What every fork has in common is said once, under the table; so is the start every candidate's name shares.
+    const shared = tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];
+    const names = tree.forks.filter(fork => fork.result).map(fork => fork.result.candidate);
+    let prefix = names.length > 1 ? names[0] : "";
+    for (const name of names) while (prefix && !name.startsWith(prefix)) prefix = prefix.slice(0, -1);
+    prefix = prefix.slice(0, prefix.search(/[^-_./ ]*$/));
+    const longest = Math.max(...tree.forks.map(fork => (fork.result ? fork.result.candidate.length - prefix.length : fork.label.length)));
+    const sizes = [...new Set(tree.forks.map(fork => fork.size).filter(Boolean))];
+    const sweep = tree.sweep;
+    const cols = results ? `<div class="thead" aria-hidden="true"><span></span><span>Candidate${prefix ? ` <span title="${esc(prefix)}…">(${esc(prefix)}…)</span>` : ""}</span><span>Verdict</span><span>${sweep && sweep.measure ? "Against the base, and what it reported" : "What it reported"}</span><span></span></div>` : "";
+    const ran = sweep ? `<span data-sweep><b>Ran in ${esc(sweep.service)}</b>, one candidate per fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.${sweep.measure ? ` Measured in ${esc(sweep.measure.service)} after each, against the base, which nothing ran in.` : " Nothing ran in the base."}</span>` : "";
+    const base = tree.base;
+    const baseOpen = base.url ? (S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(base.url)}" title="Open ${esc(base.url)}" aria-label="Open base">${ICON.external}</button>` : `<button type="button" class="icon-btn" data-copy="${esc(base.url)}" title="Copy ${esc(base.url)}" aria-label="Copy base address">${ICON.clipboard}</button>`) : "";
+    const baseHtml = `<div class="fork base" data-fork="base" data-fork-id="${esc(base.id)}" data-fork-state="${esc(base.state)}" data-fork-url="${esc(base.url || "")}"><span class="kind">${ICON.cloud}</span><div class="who"><div class="name">base</div><div class="sub">${[base.id ? `<span class="id" title="${esc(base.id)}">${esc(base.id.slice(0, 8))}</span>` : "", esc(base.size || ""), esc(results ? "untouched reference" : base.detail || "")].filter(Boolean).join(" · ")}</div></div>${forkStatus(base)}<span class="acts">${baseOpen}${base.panelUrl && S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(base.panelUrl)}" data-panel="${esc(base.panelUrl)}">Dashboard ${ICON.external}</button>` : ""}</span></div>`;
+    view.innerHTML = stale + `<div class="tree dense${results ? " results" : " plain"}" data-tree data-dense style="--cand: ${Math.min(196, Math.max(64, Math.round(longest * 6.9 + 4)))}px">${baseHtml}${cols}${tree.forks.map(fork => forkLine(fork, shared, prefix)).join("")}</div>` +
+      `<div class="foot">${ran}${tree.forks.some(fork => fork.kept) ? `<span data-kept-note><b>Kept ${esc((kept => (kept.result ? `${kept.result.candidate} (fork ${kept.label})` : kept.label))(tree.forks.find(fork => fork.kept)))}</b>${tree.forks.some(fork => fork.state === "gone") ? `; the other ${count(tree.forks.filter(fork => fork.state === "gone").length, "fork")} deleted with their copies of the data` : ""}.</span>` : ""}<span><b>Every fork</b> ${esc([sizes.length === 1 ? sizes[0] : "", ...shared].filter(Boolean).join(" · ") || "has its own copy of the disk and of the data")}. Nothing written in one reaches another, the base, or the environment.</span></div>`;
+  }
+
+  // ---- the canvas: plan and architecture ----
+  function nodeHeight(node) {
+    return 70 + 24 * modifiersOf(node).length;
+  }
+  function modifiersOf(node) {
+    if (node.off) return [];
+    const list = [];
+    if (node.replicas && node.replicas.wanted > 1) list.push({ kind: "replicas", icon: ICON.layers, what: node.state === "planned" || node.replicas.ready === node.replicas.wanted ? count(node.replicas.wanted, "replica") : `${node.replicas.ready}/${node.replicas.wanted} replicas active`, how: "", long: node.replicas.declared !== node.replicas.wanted ? `${node.replicas.declared} replicas declared; ${node.replicas.wanted} run on this machine.` : "" });
+    if (node.cron) list.push({ kind: "cron", icon: ICON.calendar, what: `${node.cron} UTC`, how: "", long: "" });
+    for (const volume of node.volumes || []) { const v = volumeHow(volume); list.push({ kind: volume.source, icon: v.icon, what: v.what, how: v.how, long: v.long }); }
+    return list.slice(0, 2);
+  }
+  function nodeHtml(node, width) {
+    const badge = node.change && !node.off ? `<span class="badge b-${node.change.kind}">${node.change.kind === "add" ? "New" : node.change.kind === "remove" ? "Removed" : "Edited"}</span>` : "";
+    const budget = Math.floor((width - 52) / 6);
+    const tabs = modifiersOf(node).map(entry => {
+      // The honest word for where the data comes from always fits; the name gives way first.
+      const both = entry.how && (entry.what.length + entry.how.length + 1 <= budget);
+      const what = entry.how && !both ? "" : entry.what;
+      return `<div class="modifier m-${entry.kind}" data-volume="${esc(entry.kind)}" data-how="${esc(entry.how)}" ${entry.long ? `data-tip="${esc(entry.long)}"` : ""}>${entry.icon}${what ? `<span class="what">${esc(what)}</span>` : ""}${entry.how ? `<span class="how"${what ? "" : ' style="margin-left:0;padding-left:0"'}>${esc(entry.how)}</span>` : ""}</div>`;
+    }).join("");
+    const errored = ["failed", "crashed", "unhealthy"].includes(node.state);
+    return `<article class="node${node.off ? " off" : ""}${errored ? " errored" : ""}" data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-off="${Boolean(node.off)}" data-kind="${esc(node.kind)}" aria-label="${esc(`${node.name}, ${node.flavor}, ${node.status.label}`)}">` +
+      `<div class="node-card">${badge}<div class="top"><span class="kind">${kindIcon(node)}</span><span class="name">${esc(node.name)}</span></div>${statusHtml(node)}</div>${tabs}</article>`;
+  }
+  function drawCanvas(data, width, maxHeight) {
+    // An edge between two things that are both off says nothing about this slice.
+    const edges = data.edges.filter(edge => { const a = data.nodes.find(node => node.id === edge.from), b = data.nodes.find(node => node.id === edge.to); return a && b && !(a.off && b.off); });
+    const fullscreen = document.body.dataset.displayMode === "fullscreen";
+    // Full screen draws at a reading width and magnifies, rather than spreading small cards over a large frame.
+    const layout = layoutGraph(data.nodes.map(node => ({ id: node.id, h: nodeHeight(node) })), edges, { width: fullscreen ? Math.min(width, 760) : Math.max(320, width), padTop: 18, padBottom: 46, minCard: 140 });
+    const viewport = { width, height: fullscreen ? Math.max(200, window.innerHeight - bar.offsetHeight - (S.family === "plan" ? S.notesHeight || 170 : 0)) : Math.min(layout.height, maxHeight) };
+    const fit = fitView({ width: layout.width, height: layout.height }, viewport, { min: 0.5, max: fullscreen ? 1.7 : 1 });
+    if (!S.cam || !S.cam.user) S.cam = { ...fit, user: false };
+    const byEdge = new Map(edges.map(edge => [edge.id, edge]));
+    let paths = "";
+    for (const route of Object.values(layout.routes)) {
+      const edge = byEdge.get(route.id);
+      const dead = edge.dead ? " dead" : "";
+      paths += `<path class="edge${dead}" d="${route.d}" data-edge="${esc(route.id)}" data-status="${edge.dead ? "dead" : "live"}" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}"/>`;
+      // Markers.tsx: polyline -5,-4 0,0 -5,4.
+      const head = end => `<path class="arrow${dead}" data-edge-arrow="${esc(route.id)}" d="M${end.x - 3.5},${end.y - end.dir * 5} L${end.x},${end.y - end.dir * 0.5} L${end.x + 3.5},${end.y - end.dir * 5}"/>`;
+      paths += head(route.to) + (route.both ? head(route.from) : "");
+    }
+    const cards = data.nodes.map(node => {
+      const box = layout.boxes[node.id];
+      return nodeHtml(node, box.w).replace('<article class="', `<article style="left:${box.x}px;top:${box.y}px;width:${box.w}px" class="`);
+    }).join("");
+    const any = data.nodes.some(node => node.off);
+    return { layout, viewport, html:
+      `<div class="canvas" style="height:${viewport.height}px" data-canvas>` +
+      `<div class="world" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})"><svg width="${layout.width}" height="${layout.height}" aria-hidden="true">${paths}</svg>${cards}</div>` +
+      `<div class="controls"><button type="button" class="icon-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">${ICON.plus}</button><button type="button" class="icon-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">${ICON.minus}</button><button type="button" class="icon-btn" data-zoom="fit" title="Fit" aria-label="Fit">${ICON.expand}</button></div>` +
+      (any ? `<div class="legend"><span><i></i>${S.family === "plan" ? "will run" : "in the slice"}</span><span><i class="off"></i>off</span></div>` : "") + `</div>` };
+  }
+  function afterCanvas(drawn) {
+    S.layout = drawn.layout;
+    S.viewport = drawn.viewport;
+    document.body.dataset.nodes = String(Object.keys(drawn.layout.boxes).length);
+    document.body.dataset.edges = String(Object.keys(drawn.layout.routes).length);
+    document.body.dataset.scale = String(S.cam.scale);
+  }
+  function renderArchitecture(data, width) {
+    const drawn = drawCanvas(data, width - 2, 520);
+    view.innerHTML = sandboxHtml(data, "canvas") + drawn.html;
+    afterCanvas(drawn);
+  }
+  function renderPlan(data, width) {
+    const drawn = drawCanvas(data, width - 2, 440);
+    const plan = data.plan || { create: [], change: [], remove: [], builds: [], prebuilt: [], data: [], dangling: [], firstRun: false };
+    const active = data.nodes.filter(node => !node.off);
+    const line = (icon, html, cls = "") => `<div class="line ${cls}">${icon}<span>${html}</span></div>`;
+    let run = `<div class="line big"><span><b>${active.length} of ${data.slice.total}</b> ${data.slice.total === 1 ? "resource" : "resources"}</span></div>`;
+    if (data.sandbox) run += `<div class="line" data-plan-sandbox="${esc(data.sandbox.id)}">${ICON.cloud}<span>${data.sandbox.id ? `In sandbox <span class="mono">${esc(data.sandbox.id.slice(0, 8))}</span> <span class="q">${esc([data.sandbox.size, data.sandbox.region].filter(Boolean).join(", "))}</span>` : `In a <b>new Railway sandbox</b> <span class="q">your working tree is synced in</span>`}</span></div>`;
+    if (plan.firstRun) run += line(ICON.plus, "First start: everything is created");
+    else {
+      if (plan.create.length) run += line(ICON.plus, `New: <b>${esc(plan.create.join(", "))}</b>`);
+      for (const change of plan.change) run += line(ICON.refresh, `Redeploys: <b>${esc(change.name)}</b> <span class="q">${esc(change.fields.join(", "))}</span>`);
+      if (plan.remove.length) run += line(ICON.minus, `Removed: <b>${esc(plan.remove.join(", "))}</b>`);
+      if (!plan.create.length && !plan.change.length && !plan.remove.length) run += line(ICON.check, "No configuration changes since the last start");
+    }
+    for (const build of plan.builds) run += line(ICON.terminal, `Builds <b>${esc(build.name)}</b> from your working tree <span class="q">with ${esc(build.builder)}</span>`);
+    for (const image of plan.prebuilt) run += line(ICON.box, `Runs <b>${esc(image.name)}</b> from <span class="q mono">${esc(tailPath(image.image, 40))}</span>, no build`);
+    let store = plan.data.length ? "" : line(ICON.hardDrive, '<span class="q">Nothing in this slice keeps data</span>');
+    for (const volume of plan.data) { const v = volumeHow(volume); store += `<div class="line" data-plan-volume="${esc(volume.source)}" data-tip="${esc(v.long)}">${v.icon}<span><b>${esc(volume.service)}</b> <span class="q${volume.source === "volume" ? "" : " accent"}">${esc(v.how)}</span> <span class="q mono${volume.source === "directory" ? "" : " keep"}">${esc(volume.source === "directory" ? volume.hostPath : v.what)}</span></span></div>`; }
+    let left = data.slice.off.length ? line(ICON.minus, `<span class="q">${esc(data.slice.off.join(", "))}</span>`) : line(ICON.check, '<span class="q">Nothing: the whole project runs</span>');
+    for (const entry of plan.dangling) left += `<div class="line warn" data-dangling="${esc(entry.from)}->${esc(entry.to)}">${ICON.alert}<span><b>${esc(entry.from)}</b> reads <span class="mono">${esc(entry.variables.slice(0, 2).join(", "))}${entry.variables.length > 2 ? ` +${entry.variables.length - 2}` : ""}</span> from <b>${esc(entry.to)}</b>: nothing will answer there</span></div>`;
+    view.innerHTML = drawn.html + `<div class="notes"><section data-plan="run"><h3>Will run</h3>${run}</section><section data-plan="data"><h3>Data</h3>${store}</section><section data-plan="off"><h3>Left off</h3>${left}</section></div>`;
+    afterCanvas(drawn);
+    // In full screen the canvas takes what the notes leave.
+    const notesHeight = view.querySelector(".notes").offsetHeight;
+    if (document.body.dataset.displayMode === "fullscreen" && notesHeight !== S.notesHeight) { S.notesHeight = notesHeight; if (S.cam && !S.cam.user) S.cam = null; renderPlan(data, width); }
+  }
+
+  // Pan, zoom and fit, as on the project canvas.
+  function applyCam(glide) {
+    const world = view.querySelector(".world");
+    if (!world || !S.cam) return;
+    world.classList.toggle("glide", Boolean(glide));
+    world.style.transform = `translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})`;
+    document.body.dataset.scale = String(S.cam.scale);
+  }
+  function zoomBy(factor, cx, cy) {
+    if (!S.cam || !S.viewport) return;
+    const scale = Math.max(0.5, Math.min(1.7, S.cam.scale * factor));
+    const px = cx === undefined ? S.viewport.width / 2 : cx, py = cy === undefined ? S.viewport.height / 2 : cy;
+    S.cam = { scale, x: px - ((px - S.cam.x) / S.cam.scale) * scale, y: py - ((py - S.cam.y) / S.cam.scale) * scale, user: true };
+  }
+  view.addEventListener("click", event => {
+    const target = event.target.closest ? event.target : null;
+    if (!target) return;
+    const zoom = target.closest("[data-zoom]");
+    if (zoom) {
+      if (zoom.dataset.zoom === "fit") { S.cam = { ...fitView({ width: S.layout.width, height: S.layout.height }, S.viewport, { min: 0.5, max: document.body.dataset.displayMode === "fullscreen" ? 1.7 : 1 }), user: false }; }
+      else zoomBy(zoom.dataset.zoom === "in" ? 1.2 : 1 / 1.2);
+      applyCam(true);
+      return;
+    }
+    const copy = target.closest("[data-copy]");
+    if (copy) { copyText(copy.dataset.copy, copy); return; }
+    const more = target.closest("[data-more] .answer");
+    if (more) { if (!String(getSelection && getSelection()).trim()) toggleMore(more.parentElement); return; }
+    const open = target.closest("[data-open]");
+    if (open) request("ui/open-link", { url: open.dataset.open }).catch(() => {});
+  });
+  view.addEventListener("keydown", event => {
+    const more = event.target.closest && event.target.closest("[data-more] .answer");
+    if (more && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggleMore(more.parentElement); }
+  });
+  let drag = null;
+  view.addEventListener("pointerdown", event => {
+    const canvas = event.target.closest && event.target.closest("[data-canvas]");
+    if (!canvas || event.target.closest(".controls") || event.button !== 0 || !S.cam) return;
+    drag = { x: event.clientX, y: event.clientY, cx: S.cam.x, cy: S.cam.y, canvas, moved: false };
+  });
+  window.addEventListener("pointermove", event => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+    drag.moved = true;
+    drag.canvas.classList.add("dragging");
+    S.cam = { ...S.cam, x: drag.cx + dx, y: drag.cy + dy, user: true };
+    applyCam(false);
+  });
+  window.addEventListener("pointerup", () => { if (drag) drag.canvas.classList.remove("dragging"); drag = null; });
+  view.addEventListener("wheel", event => {
+    const canvas = event.target.closest && event.target.closest("[data-canvas]");
+    // Plain scrolling belongs to the conversation; pinch or ctrl/cmd + wheel zooms. In full screen the wheel pans.
+    if (!canvas || !S.cam) return;
+    const rect = canvas.getBoundingClientRect();
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      zoomBy(Math.exp(-event.deltaY * 0.01), event.clientX - rect.left, event.clientY - rect.top);
+      applyCam(false);
+    } else if (document.body.dataset.displayMode === "fullscreen") {
+      event.preventDefault();
+      S.cam = { ...S.cam, x: S.cam.x - event.deltaX, y: S.cam.y - event.deltaY, user: true };
+      applyCam(false);
+    }
+  }, { passive: false });
+
+  // Hovering a card lights the references it takes part in; hovering anything with more to say shows it.
+  view.addEventListener("mouseover", event => {
+    const node = event.target.closest && event.target.closest(".node");
+    for (const element of view.querySelectorAll(".hot")) element.classList.remove("hot");
+    if (node && S.data) {
+      const name = node.dataset.node;
+      for (const path of view.querySelectorAll("path.edge")) if (path.dataset.from === name || path.dataset.to === name) { path.classList.add("hot"); for (const head of view.querySelectorAll(`[data-edge-arrow="${CSS.escape(path.dataset.edge)}"]`)) head.classList.add("hot"); }
+    }
+    const tipped = event.target.closest && event.target.closest("[data-tip]");
+    let html = tipped ? esc(tipped.dataset.tip) : "";
+    if (!html && node && S.data) {
+      const item = S.data.nodes.find(candidate => candidate.name === node.dataset.node);
+      if (item) {
+        const reads = S.data.edges.filter(edge => edge.from === item.id).map(edge => `${edge.variables.slice(0, 2).join(", ")}${edge.variables.length > 2 ? ` +${edge.variables.length - 2}` : ""} → ${edge.to}${edge.dead ? " (off)" : ""}`);
+        html = `<b>${esc(item.name)}</b> · ${esc(item.flavor)}${item.off ? " · off in this slice" : ` · ${esc(item.detail)}`}` + (item.url || item.tcp ? `<span class="mono">${esc(item.url || item.tcp)}</span>` : "") + reads.map(read => `<span class="mono">${esc(read)}</span>`).join("");
+      }
+    }
+    if (!html) { tip.style.display = "none"; return; }
+    tip.innerHTML = html;
+    tip.style.display = "block";
+    const anchor = (tipped || node).getBoundingClientRect();
+    tip.style.left = `${Math.max(6, Math.min(window.innerWidth - tip.offsetWidth - 6, anchor.left))}px`;
+    const below = anchor.bottom + 6;
+    tip.style.top = `${below + tip.offsetHeight > window.innerHeight - 4 ? Math.max(4, anchor.top - tip.offsetHeight - 6) : below}px`;
+  });
+  view.addEventListener("mouseleave", () => { tip.style.display = "none"; for (const element of view.querySelectorAll(".hot")) element.classList.remove("hot"); });
+
+  // CopyButton: the clipboard icon turns into a check. A sandboxed frame may be refused the clipboard; then the text is selected so one keystroke copies it.
+  async function copyText(value, button) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(value); ok = true; } catch { ok = false; }
+    if (!ok) {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.style.cssText = "position:fixed;opacity:0;left:-999px";
+      document.body.appendChild(area);
+      area.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      area.remove();
+    }
+    document.body.dataset.copied = ok ? value : "refused";
+    if (ok) {
+      button.classList.add("ok");
+      if (!button.dataset.copyLabel) button.innerHTML = ICON.checkCircle;
+      button.title = "Copied";
+      const label = button.dataset.copyLabel;
+      if (label) button.innerHTML = `Copied ${ICON.check}`;
+      setTimeout(() => { button.classList.remove("ok"); button.innerHTML = label ? `${esc(label)} ${ICON.clipboard}` : ICON.clipboard; button.title = "Copy"; }, 1600);
+    } else {
+      const textElement = button.parentElement.querySelector(".text");
+      if (!textElement) { button.title = value; return; }
+      const range = document.createRange();
+      range.selectNodeContents(textElement);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.title = "Selected: press ⌘C or Ctrl+C";
+    }
+  }
+
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (S.data) { if (S.cam && !S.cam.user) S.cam = null; render(); } }, 60); });
+
+  // What the host's own content policy lets a frame load, measured rather than assumed.
+  const policy = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+  document.body.dataset.csp = policy ? policy.content : "";
+  const probe = new Image();
+  probe.onload = () => (document.body.dataset.dataImage = "allowed");
+  probe.onerror = () => (document.body.dataset.dataImage = "blocked");
+  if (document.fonts && document.fonts.load) document.fonts.load('600 13px "Inter"').then(faces => (document.body.dataset.inter = faces.length ? "loaded" : "not loaded"), () => (document.body.dataset.inter = "blocked"));
+  else document.body.dataset.inter = "unknown";
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (S.data) { S.lastHeight = 0; render(); } });
+  probe.src = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+
+  // Testing hooks: the harness reads these through the DevTools protocol.
+  window.__railwayCanvas = { refresh: () => refresh(true), state: () => ({ caps: S.caps, host: S.host, modes: S.modes, tool: S.data && S.data.tool, family: S.family }), render: data => accept({ structuredContent: data }, "manual") };
+
+  request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "railway-views", version: "0.2.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }, 15000).then(result => {
+    S.caps = (result && result.hostCapabilities) || {};
+    applyHostContext(result && result.hostContext);
+    document.body.dataset.host = (result && result.hostInfo && result.hostInfo.name) || "";
+    document.body.dataset.hostCaps = Object.keys(S.caps).join(",");
+    notify("ui/notifications/initialized", {});
+    if (S.data) { render(); schedulePoll(); } else { renderBar(null); reportSize(); }
+  }, error => {
+    if (!S.data) view.innerHTML = `<div id="empty">Could not reach the host: ${esc(error.message)}</div>`;
+  });
+  renderBar(null);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo canvas</title>
+<style>
+  :root { color-scheme: light dark; font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  body { margin: 0; padding: 14px; background: Canvas; color: CanvasText; }
+  #status { font: 600 12px/1.4 ui-monospace, monospace; letter-spacing: .02em; margin-bottom: 12px; }
+  #cards { display: flex; gap: 10px; flex-wrap: wrap; }
+  .card { flex: 1 1 140px; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 10px; padding: 10px 12px; }
+  .card b { display: block; font-size: 14px; }
+  .card small { opacity: .7; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #22a55b; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div id="status">waiting for host…</div>
+<div id="cards"></div>
+<script>
+// The MCP Apps view side, written out by hand so the page has no dependency:
+// JSON-RPC 2.0 over postMessage with the parent window.
+(() => {
+  const status = document.getElementById("status");
+  const cards = document.getElementById("cards");
+  const post = message => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const reportSize = () => post({ method: "ui/notifications/size-changed", params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
+
+  function render(result) {
+    const data = result && result.structuredContent;
+    if (!data || typeof data.nonce !== "string") {
+      status.textContent = "tool result had no structuredContent.nonce";
+      return;
+    }
+    cards.replaceChildren(...(data.services || []).map(service => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.dataset.service = service.name;
+      const name = document.createElement("b");
+      name.textContent = service.name;
+      const line = document.createElement("div");
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      line.append(dot, service.status);
+      const detail = document.createElement("small");
+      detail.textContent = `${service.kind} · ${service.detail}`;
+      card.append(name, line, detail);
+      return card;
+    }));
+    status.textContent = `MCP APP RENDERED OK ${data.nonce}`;
+    reportSize();
+  }
+
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.id === 1 && message.method === undefined) {
+      if (message.error) {
+        status.textContent = `ui/initialize failed: ${message.error.message}`;
+        return;
+      }
+      document.body.dataset.host = (message.result.hostInfo && message.result.hostInfo.name) || "";
+      status.textContent = "initialized, waiting for tool result…";
+      post({ method: "ui/notifications/initialized", params: {} });
+      reportSize();
+      return;
+    }
+    if (message.method === "ui/notifications/tool-result") render(message.params);
+    // Requests from the host must be answered, or it waits.
+    if (message.id !== undefined && message.method === "ping") post({ id: message.id, result: {} });
+    if (message.id !== undefined && message.method === "ui/resource-teardown") post({ id: message.id, result: {} });
+  });
+
+  post({
+    id: 1,
+    method: "ui/initialize",
+    params: {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "demo-canvas", version: "0.1.0" },
+      appCapabilities: { availableDisplayModes: ["inline"] },
+    },
+  });
+})();
+</script>
+</body>
+</html>

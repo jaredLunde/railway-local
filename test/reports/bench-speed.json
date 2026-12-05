@@ -1,0 +1,963 @@
+{
+  "suite": "bench-speed",
+  "run": "bench-1205191128",
+  "startedAt": "2026-12-05T19:11:28.404Z",
+  "durationMs": 259803,
+  "result": "running",
+  "target": "raildev sandbox in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json); MCP tool handlers called directly, no model",
+  "config": {
+    "runs": 1,
+    "forks": [
+      1
+    ],
+    "bigRuns": 1,
+    "only": [
+      "cold",
+      "tools",
+      "iterate",
+      "forks"
+    ],
+    "slice": [
+      "web",
+      "api"
+    ],
+    "lockWaitMs": 0
+  },
+  "owners": {
+    "ours": "rlocal (this repository, mcp/ included) or Backboard can shorten it",
+    "platform": "VM, stacker, orchestrator: fixed for this exercise",
+    "mixed": "the railway CLI's exec session through Backboard to the VM: partly ours",
+    "harness": "this benchmark's own polling"
+  },
+  "scenarios": {
+    "context-cold-start": {
+      "what": "ONE run, for context: railway_up target=sandbox only=[web, api] volumes={db: fork} from nothing, to READY and answering",
+      "median": {
+        "totalMs": 235404,
+        "minMs": 235404,
+        "maxMs": 235404,
+        "ours": 194973,
+        "platform": 37933,
+        "mixed": 2390,
+        "harness": 836,
+        "phases": [
+          {
+            "phase": "the tool's own checks, then a child rlocal process starts (node, strip-types, imports)",
+            "owner": "ours",
+            "ms": 182,
+            "minMs": 182,
+            "maxMs": 182,
+            "runs": 1
+          },
+          {
+            "phase": "evaluate the Railway file, plan",
+            "owner": "ours",
+            "ms": 62,
+            "minMs": 62,
+            "maxMs": 62,
+            "runs": 1
+          },
+          {
+            "phase": "aim the railway CLI at raildev (DNS check, `railway --version`)",
+            "owner": "ours",
+            "ms": 100,
+            "minMs": 100,
+            "maxMs": 100,
+            "runs": 1
+          },
+          {
+            "phase": "changes document, before (git diff; one exec when a sandbox exists)",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "take the apply lock",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 1,
+            "maxMs": 1,
+            "runs": 1
+          },
+          {
+            "phase": "read the record",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "resolve the volumes to fork (GraphQL)",
+            "owner": "ours",
+            "ms": 583,
+            "minMs": 583,
+            "maxMs": 583,
+            "runs": 1
+          },
+          {
+            "phase": "PLATFORM: sandbox created, volumes forked and attached, VM booted, first exec answers (1 s poll in rlocal)",
+            "owner": "platform",
+            "ms": 37933,
+            "minMs": 37933,
+            "maxMs": 37933,
+            "runs": 1
+          },
+          {
+            "phase": "write the record",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 0,
+            "maxMs": 2,
+            "runs": 2
+          },
+          {
+            "phase": "sync rlocal itself into the sandbox (tar over one or two blocking execs)",
+            "owner": "ours",
+            "ms": 3046,
+            "minMs": 3046,
+            "maxMs": 3046,
+            "runs": 1
+          },
+          {
+            "phase": "sync the project tree in (tar over one or two blocking execs)",
+            "owner": "ours",
+            "ms": 2632,
+            "minMs": 2632,
+            "maxMs": 2632,
+            "runs": 1
+          },
+          {
+            "phase": "read the environment (GraphQL) and hand its snapshot over (one exec)",
+            "owner": "ours",
+            "ms": 5120,
+            "minMs": 5120,
+            "maxMs": 5120,
+            "runs": 1
+          },
+          {
+            "phase": "assemble the remote command",
+            "owner": "ours",
+            "ms": 2,
+            "minMs": 2,
+            "maxMs": 2,
+            "runs": 1
+          },
+          {
+            "phase": "exec transport: `railway sandbox exec` connect, shell start, close (not split further)",
+            "owner": "mixed",
+            "ms": 2390,
+            "minMs": 2390,
+            "maxMs": 2390,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: shell to node",
+            "owner": "ours",
+            "ms": 42389,
+            "minMs": 42389,
+            "maxMs": 42389,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: npm install for the Railway file's own imports (skipped when node_modules is newer)",
+            "owner": "ours",
+            "ms": 83,
+            "minMs": 83,
+            "maxMs": 83,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: rlocal starts (node, strip-types, imports)",
+            "owner": "ours",
+            "ms": 349,
+            "minMs": 349,
+            "maxMs": 349,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: check Docker plugins (compose, buildx)",
+            "owner": "ours",
+            "ms": 2400,
+            "minMs": 2400,
+            "maxMs": 2400,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: evaluate, plan, read Docker state, image checks (load)",
+            "owner": "ours",
+            "ms": 220,
+            "minMs": 220,
+            "maxMs": 220,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: isolation guard",
+            "owner": "ours",
+            "ms": 117,
+            "minMs": 117,
+            "maxMs": 117,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: router and feed start early; deployed images checked",
+            "owner": "ours",
+            "ms": 16764,
+            "minMs": 16764,
+            "maxMs": 16764,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: builder ready (railpack present or fetched)",
+            "owner": "ours",
+            "ms": 1056,
+            "minMs": 1056,
+            "maxMs": 1056,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: rebuild decision for web (fingerprint of what the build reads)",
+            "owner": "ours",
+            "ms": 2,
+            "minMs": 2,
+            "maxMs": 2,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: rebuild decision for api (fingerprint of what the build reads)",
+            "owner": "ours",
+            "ms": 6,
+            "minMs": 6,
+            "maxMs": 6,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: build web (railpack + BuildKit)",
+            "owner": "ours",
+            "ms": 81556,
+            "minMs": 81556,
+            "maxMs": 81556,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: build api (railpack + BuildKit)",
+            "owner": "ours",
+            "ms": 8827,
+            "minMs": 8827,
+            "maxMs": 8827,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: builds settle",
+            "owner": "ours",
+            "ms": 8,
+            "minMs": 8,
+            "maxMs": 8,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: render compose, wait for the router",
+            "owner": "ours",
+            "ms": 21,
+            "minMs": 21,
+            "maxMs": 21,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: read containers (docker compose ps)",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 0,
+            "maxMs": 116,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: compose pulls/creates/replaces the container of db",
+            "owner": "ours",
+            "ms": 4956,
+            "minMs": 4956,
+            "maxMs": 4956,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: compose pulls/creates/replaces the container of cache",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: compose pulls/creates/replaces the container of media",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: cache starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+            "owner": "ours",
+            "ms": 2215,
+            "minMs": 2215,
+            "maxMs": 2215,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: media starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: cache seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+            "owner": "ours",
+            "ms": 101,
+            "minMs": 101,
+            "maxMs": 101,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: media seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+            "owner": "ours",
+            "ms": 40,
+            "minMs": 40,
+            "maxMs": 40,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: db starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+            "owner": "ours",
+            "ms": 1895,
+            "minMs": 1895,
+            "maxMs": 1895,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: wave settles (compose exits)",
+            "owner": "ours",
+            "ms": 1243,
+            "minMs": 25,
+            "maxMs": 1619,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: read containers (docker compose ps)",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 0,
+            "maxMs": 116,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: db seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: start the pre-deploy wave",
+            "owner": "ours",
+            "ms": 5,
+            "minMs": 5,
+            "maxMs": 5,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: wave settles (compose exits)",
+            "owner": "ours",
+            "ms": 1243,
+            "minMs": 25,
+            "maxMs": 1619,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: pre-deploy command of api (compose run + the command; 300 ms poll)",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: read containers (docker compose ps)",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 0,
+            "maxMs": 116,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: compose pulls/creates/replaces the container of web",
+            "owner": "ours",
+            "ms": 1367,
+            "minMs": 1367,
+            "maxMs": 1367,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: compose pulls/creates/replaces the container of api",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: web starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+            "owner": "ours",
+            "ms": 1794,
+            "minMs": 1794,
+            "maxMs": 1794,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: web seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+            "owner": "ours",
+            "ms": 22,
+            "minMs": 22,
+            "maxMs": 22,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: api starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+            "owner": "ours",
+            "ms": 447,
+            "minMs": 447,
+            "maxMs": 447,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: api seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+            "owner": "ours",
+            "ms": 32,
+            "minMs": 32,
+            "maxMs": 32,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: wave settles (compose exits)",
+            "owner": "ours",
+            "ms": 1243,
+            "minMs": 25,
+            "maxMs": 1619,
+            "runs": 3
+          },
+          {
+            "phase": "in sandbox: cron containers, save state",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 1,
+            "maxMs": 1,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: prune old images",
+            "owner": "ours",
+            "ms": 377,
+            "minMs": 377,
+            "maxMs": 377,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: summary",
+            "owner": "ours",
+            "ms": 5,
+            "minMs": 5,
+            "maxMs": 5,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: publish the state feed",
+            "owner": "ours",
+            "ms": 154,
+            "minMs": 154,
+            "maxMs": 154,
+            "runs": 1
+          },
+          {
+            "phase": "in sandbox: rlocal exits",
+            "owner": "ours",
+            "ms": 3,
+            "minMs": 3,
+            "maxMs": 3,
+            "runs": 1
+          },
+          {
+            "phase": "probe each public address for frame headers (blocking curl, 6 s cap each)",
+            "owner": "ours",
+            "ms": 4079,
+            "minMs": 4079,
+            "maxMs": 4079,
+            "runs": 1
+          },
+          {
+            "phase": "write the record",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 0,
+            "maxMs": 2,
+            "runs": 2
+          },
+          {
+            "phase": "changes document, after (git diff + one exec)",
+            "owner": "ours",
+            "ms": 2479,
+            "minMs": 2479,
+            "maxMs": 2479,
+            "runs": 1
+          },
+          {
+            "phase": "start the follower",
+            "owner": "ours",
+            "ms": 1,
+            "minMs": 1,
+            "maxMs": 1,
+            "runs": 1
+          },
+          {
+            "phase": "rlocal exits",
+            "owner": "ours",
+            "ms": 0,
+            "minMs": 0,
+            "maxMs": 0,
+            "runs": 1
+          },
+          {
+            "phase": "railway_status reports it (the agent's poll: 1.5 s loop inside a 15 s wait)",
+            "owner": "ours",
+            "ms": 5740,
+            "minMs": 5740,
+            "maxMs": 5740,
+            "runs": 1
+          },
+          {
+            "phase": "verification: GET /health on the api and web HTTPS addresses, from this machine",
+            "owner": "harness",
+            "ms": 836,
+            "minMs": 836,
+            "maxMs": 836,
+            "runs": 1
+          }
+        ]
+      },
+      "runs": [
+        {
+          "totalMs": 235404,
+          "phases": [
+            {
+              "phase": "the tool's own checks, then a child rlocal process starts (node, strip-types, imports)",
+              "owner": "ours",
+              "ms": 182
+            },
+            {
+              "phase": "evaluate the Railway file, plan",
+              "owner": "ours",
+              "ms": 62
+            },
+            {
+              "phase": "aim the railway CLI at raildev (DNS check, `railway --version`)",
+              "owner": "ours",
+              "ms": 100
+            },
+            {
+              "phase": "changes document, before (git diff; one exec when a sandbox exists)",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "take the apply lock",
+              "owner": "ours",
+              "ms": 1
+            },
+            {
+              "phase": "read the record",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "resolve the volumes to fork (GraphQL)",
+              "owner": "ours",
+              "ms": 583
+            },
+            {
+              "phase": "PLATFORM: sandbox created, volumes forked and attached, VM booted, first exec answers (1 s poll in rlocal)",
+              "owner": "platform",
+              "ms": 37933
+            },
+            {
+              "phase": "write the record",
+              "owner": "ours",
+              "ms": 2
+            },
+            {
+              "phase": "sync rlocal itself into the sandbox (tar over one or two blocking execs)",
+              "owner": "ours",
+              "ms": 3046
+            },
+            {
+              "phase": "sync the project tree in (tar over one or two blocking execs)",
+              "owner": "ours",
+              "ms": 2632
+            },
+            {
+              "phase": "read the environment (GraphQL) and hand its snapshot over (one exec)",
+              "owner": "ours",
+              "ms": 5120
+            },
+            {
+              "phase": "assemble the remote command",
+              "owner": "ours",
+              "ms": 2
+            },
+            {
+              "phase": "exec transport: `railway sandbox exec` connect, shell start, close (not split further)",
+              "owner": "mixed",
+              "ms": 2390
+            },
+            {
+              "phase": "in sandbox: shell to node",
+              "owner": "ours",
+              "ms": 42389
+            },
+            {
+              "phase": "in sandbox: npm install for the Railway file's own imports (skipped when node_modules is newer)",
+              "owner": "ours",
+              "ms": 83
+            },
+            {
+              "phase": "in sandbox: rlocal starts (node, strip-types, imports)",
+              "owner": "ours",
+              "ms": 349
+            },
+            {
+              "phase": "in sandbox: check Docker plugins (compose, buildx)",
+              "owner": "ours",
+              "ms": 2400
+            },
+            {
+              "phase": "in sandbox: evaluate, plan, read Docker state, image checks (load)",
+              "owner": "ours",
+              "ms": 220
+            },
+            {
+              "phase": "in sandbox: isolation guard",
+              "owner": "ours",
+              "ms": 117
+            },
+            {
+              "phase": "in sandbox: router and feed start early; deployed images checked",
+              "owner": "ours",
+              "ms": 16764
+            },
+            {
+              "phase": "in sandbox: builder ready (railpack present or fetched)",
+              "owner": "ours",
+              "ms": 1056
+            },
+            {
+              "phase": "in sandbox: rebuild decision for web (fingerprint of what the build reads)",
+              "owner": "ours",
+              "ms": 2
+            },
+            {
+              "phase": "in sandbox: rebuild decision for api (fingerprint of what the build reads)",
+              "owner": "ours",
+              "ms": 6
+            },
+            {
+              "phase": "in sandbox: build web (railpack + BuildKit)",
+              "owner": "ours",
+              "ms": 81556
+            },
+            {
+              "phase": "in sandbox: build api (railpack + BuildKit)",
+              "owner": "ours",
+              "ms": 8827
+            },
+            {
+              "phase": "in sandbox: builds settle",
+              "owner": "ours",
+              "ms": 8
+            },
+            {
+              "phase": "in sandbox: render compose, wait for the router",
+              "owner": "ours",
+              "ms": 21
+            },
+            {
+              "phase": "in sandbox: read containers (docker compose ps)",
+              "owner": "ours",
+              "ms": 116
+            },
+            {
+              "phase": "in sandbox: compose pulls/creates/replaces the container of db",
+              "owner": "ours",
+              "ms": 4956
+            },
+            {
+              "phase": "in sandbox: compose pulls/creates/replaces the container of cache",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: compose pulls/creates/replaces the container of media",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: cache starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+              "owner": "ours",
+              "ms": 2215
+            },
+            {
+              "phase": "in sandbox: media starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: cache seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+              "owner": "ours",
+              "ms": 101
+            },
+            {
+              "phase": "in sandbox: media seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+              "owner": "ours",
+              "ms": 40
+            },
+            {
+              "phase": "in sandbox: db starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+              "owner": "ours",
+              "ms": 1895
+            },
+            {
+              "phase": "in sandbox: wave settles (compose exits)",
+              "owner": "ours",
+              "ms": 25
+            },
+            {
+              "phase": "in sandbox: read containers (docker compose ps)",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: db seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: start the pre-deploy wave",
+              "owner": "ours",
+              "ms": 5
+            },
+            {
+              "phase": "in sandbox: wave settles (compose exits)",
+              "owner": "ours",
+              "ms": 1619
+            },
+            {
+              "phase": "in sandbox: pre-deploy command of api (compose run + the command; 300 ms poll)",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: read containers (docker compose ps)",
+              "owner": "ours",
+              "ms": 1
+            },
+            {
+              "phase": "in sandbox: compose pulls/creates/replaces the container of web",
+              "owner": "ours",
+              "ms": 1367
+            },
+            {
+              "phase": "in sandbox: compose pulls/creates/replaces the container of api",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "in sandbox: web starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+              "owner": "ours",
+              "ms": 1794
+            },
+            {
+              "phase": "in sandbox: web seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+              "owner": "ours",
+              "ms": 22
+            },
+            {
+              "phase": "in sandbox: api starts and passes its healthcheck (Docker probe every 2 s; 500 ms in the start period)",
+              "owner": "ours",
+              "ms": 447
+            },
+            {
+              "phase": "in sandbox: api seen ready (300 ms poll; 1.5 s hold when it has no healthcheck)",
+              "owner": "ours",
+              "ms": 32
+            },
+            {
+              "phase": "in sandbox: wave settles (compose exits)",
+              "owner": "ours",
+              "ms": 1243
+            },
+            {
+              "phase": "in sandbox: cron containers, save state",
+              "owner": "ours",
+              "ms": 1
+            },
+            {
+              "phase": "in sandbox: prune old images",
+              "owner": "ours",
+              "ms": 377
+            },
+            {
+              "phase": "in sandbox: summary",
+              "owner": "ours",
+              "ms": 5
+            },
+            {
+              "phase": "in sandbox: publish the state feed",
+              "owner": "ours",
+              "ms": 154
+            },
+            {
+              "phase": "in sandbox: rlocal exits",
+              "owner": "ours",
+              "ms": 3
+            },
+            {
+              "phase": "probe each public address for frame headers (blocking curl, 6 s cap each)",
+              "owner": "ours",
+              "ms": 4079
+            },
+            {
+              "phase": "write the record",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "changes document, after (git diff + one exec)",
+              "owner": "ours",
+              "ms": 2479
+            },
+            {
+              "phase": "start the follower",
+              "owner": "ours",
+              "ms": 1
+            },
+            {
+              "phase": "rlocal exits",
+              "owner": "ours",
+              "ms": 0
+            },
+            {
+              "phase": "railway_status reports it (the agent's poll: 1.5 s loop inside a 15 s wait)",
+              "owner": "ours",
+              "ms": 5740
+            },
+            {
+              "phase": "verification: GET /health on the api and web HTTPS addresses, from this machine",
+              "owner": "harness",
+              "ms": 836
+            }
+          ],
+          "toolCallMs": 69,
+          "ready": true,
+          "verified": true,
+          "verification": "api 200, web 200",
+          "statusCalls": 15,
+          "cliExitAfterMs": 228828,
+          "services": {
+            "web": {
+              "buildMs": 81561,
+              "rebuilt": true,
+              "startToHealthyMs": 1794,
+              "readyAfterStartOfWavesMs": 14093
+            },
+            "api": {
+              "buildMs": 90383,
+              "rebuilt": true,
+              "preDeployMs": 10909,
+              "startToHealthyMs": 2263,
+              "readyAfterStartOfWavesMs": 14572
+            },
+            "db": {
+              "startToHealthyMs": 4252,
+              "readyAfterStartOfWavesMs": 9285
+            },
+            "cache": {
+              "startToHealthyMs": 2215,
+              "readyAfterStartOfWavesMs": 7324
+            },
+            "media": {
+              "startToHealthyMs": 2215,
+              "readyAfterStartOfWavesMs": 7365
+            },
+            "router": {
+              "readyAfterStartOfWavesMs": 15814,
+              "unchanged": true
+            }
+          },
+          "vmStatuses": [
+            {
+              "status": "CREATING",
+              "afterRequestMs": 4442,
+              "polls": 1
+            },
+            {
+              "status": "CREATING",
+              "afterRequestMs": 21205,
+              "polls": 12
+            },
+            {
+              "status": "RUNNING",
+              "afterRequestMs": 22725,
+              "polls": 13
+            }
+          ],
+          "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending."
+        }
+      ]
+    }
+  },
+  "tools": {
+    "railway_plan (no sandbox yet)": {
+      "medianMs": 612,
+      "minMs": 612,
+      "maxMs": 612,
+      "medianExecMs": 0,
+      "medianExecs": 0,
+      "medianGqlMs": 453,
+      "medianChildProcessMs": 0,
+      "calls": [
+        {
+          "ms": 612,
+          "execs": 0,
+          "execMs": 0,
+          "blockingExecMs": 0,
+          "gqls": 1,
+          "gqlMs": 453,
+          "cliMs": 0,
+          "isError": false,
+          "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        }
+      ]
+    }
+  },
+  "notes": {
+    "tokenMintMs": 13426,
+    "tokenMint": "`raildev token`, once per MCP server process (and once per rlocal process that is not handed RLOCAL_RAILDEV_TOKEN); not part of any scenario below",
+    "fixtureBefore": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+  },
+  "sandboxes": [
+    "4d533779-f32f-4b98-a0de-2673d2fd133b"
+  ],
+  "templates": [],
+  "cleanup": {}
+}

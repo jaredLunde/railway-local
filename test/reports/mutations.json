@@ -1,0 +1,119 @@
+{
+  "finishedAt": "2026-12-01T23:32:04.478Z",
+  "caught": 16,
+  "survived": 0,
+  "mutations": [
+    {
+      "breaks": "pre-deploy commands are not run (replaced with `true`)",
+      "file": "src/compose.ts",
+      "caught": true,
+      "by": " up exits non-zero",
+      "seconds": 9.465369209
+    },
+    {
+      "breaks": "dollar signs are no longer escaped for Compose",
+      "file": "src/compose.ts",
+      "caught": true,
+      "by": " dollar signs in a variable reach the container unchanged",
+      "seconds": 19.077694583999996
+    },
+    {
+      "breaks": "HTTP healthchecks always pass",
+      "file": "src/recipes.ts",
+      "caught": true,
+      "by": " up exits non-zero",
+      "seconds": 3.7820778329999993
+    },
+    {
+      "breaks": "a crash-looping service is never detected",
+      "file": "src/cli.ts",
+      "caught": true,
+      "by": " it gives up after three restarts instead of waiting for a timeout",
+      "seconds": 181.441261833
+    },
+    {
+      "breaks": "a service that exits 0 and is never restarted counts as a failure",
+      "file": "src/cli.ts",
+      "caught": true,
+      "by": " up succeeds when a never-restart service exits 0",
+      "seconds": 7.531977167000004
+    },
+    {
+      "breaks": "lost state is not detected before starting a database",
+      "file": "src/cli.ts",
+      "caught": true,
+      "by": " up refuses instead of starting Redis with a password its data does not know",
+      "seconds": 31.353369790999974
+    },
+    {
+      "breaks": "a second checkout may take over a running project",
+      "file": "src/load.ts",
+      "caught": true,
+      "by": " a second checkout under the same name is refused",
+      "seconds": 22.15516995899999
+    },
+    {
+      "breaks": "a busy host port is used anyway",
+      "file": "src/load.ts",
+      "caught": true,
+      "by": " up succeeds with 6379 held by another process",
+      "seconds": 11.464688915999956
+    },
+    {
+      "breaks": "plan no longer reports a service that left the file",
+      "file": "src/diff.ts",
+      "caught": true,
+      "by": " plan shows the removal before it happens",
+      "seconds": 17.89977020900004
+    },
+    {
+      "breaks": "local.env values are ignored for preserve() variables",
+      "file": "src/plan.ts",
+      "caught": true,
+      "by": " local.env supplies them, and overrides one service's variable",
+      "seconds": 14.20232462499995
+    },
+    {
+      "breaks": "the scheduler's crontab starts nothing",
+      "file": "src/compose.ts",
+      "caught": true,
+      "by": " the scheduler starts it within a minute, with no rlocal process running",
+      "seconds": 95.28404324999998
+    },
+    {
+      "breaks": "watch mode ignores every file",
+      "file": "src/cli.ts",
+      "caught": true,
+      "by": " saving a file puts the new version live with no command",
+      "seconds": 180.29389850000007
+    },
+    {
+      "breaks": "a failed build no longer stops `up`",
+      "file": "src/build.ts",
+      "caught": true,
+      "by": " it names the service whose build failed",
+      "seconds": 1.957131333999918
+    },
+    {
+      "breaks": "private domains lose their .railway.internal alias",
+      "file": "src/compose.ts",
+      "caught": true,
+      "by": " rlocal up exits 0",
+      "seconds": 10.271584874999942
+    },
+    {
+      "breaks": "built images are tagged by build time instead of content",
+      "file": "src/build.ts",
+      "caught": true,
+      "by": " a second up with no changes replaces no container",
+      "seconds": 90.78249249999993
+    },
+    {
+      "breaks": "generated secrets are printed unmasked",
+      "file": "src/plan.ts",
+      "caught": true,
+      "by": " no generated secret appears in up, plan, env, status or check output",
+      "seconds": 78.13584195800009
+    }
+  ]
+}

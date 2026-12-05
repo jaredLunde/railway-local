@@ -1,0 +1,804 @@
+{
+  "suite": "story",
+  "level": "api",
+  "startedAt": "2026-12-05T13:44:47.976Z",
+  "finishedAt": "2026-12-05T13:49:44.765Z",
+  "durationMs": 296789,
+  "result": "PASS",
+  "passed": 54,
+  "total": 54,
+  "llm": "none (API level)",
+  "threads": 0,
+  "change": "unique-handles",
+  "intended": "fix-rename",
+  "timings": {
+    "localUpMs": 14240,
+    "baseCreateRequestMs": 4238,
+    "baseCreateAttempts": 1,
+    "baseRunningMs": 8765,
+    "firstExecMs": 3423,
+    "syncMs": 2573,
+    "imagePullMs": 34603,
+    "baseFirstQueryMs": 4617,
+    "createToFirstQueryMs": 49911,
+    "appStartMs": 1943,
+    "createToAppMs": 57036,
+    "naiveMs": 7369,
+    "createToFailureMs": 78940,
+    "forkRequestMsEach": 11709,
+    "forkRequestMsMin": 5741,
+    "forkRequestMsMax": 23562,
+    "forkRunningMsEach": 16250,
+    "threeForksRunningMs": 48753,
+    "forkFirstQueryMsMax": 3538,
+    "forkToFirstQueryMs": 60642,
+    "parallelWallMs": 11200,
+    "parallelSumMs": 24775,
+    "storyMs": 159022,
+    "destroyLosersMs": 19235
+  },
+  "beats": {
+    "local": {
+      "instance": "story6f4a86",
+      "command": "rlocal up --only api --instance story6f4a86",
+      "seed": {
+        "users": 300,
+        "posts": 3000
+      },
+      "result": {
+        "change": "unique-handles",
+        "version": "naive",
+        "ok": true,
+        "acceptable": true,
+        "verdict": "acceptable",
+        "error": null,
+        "duration_ms": 7,
+        "lock_ms": 5,
+        "write_probes": 6,
+        "steps": [
+          {
+            "step": "unique index on lower(handle)",
+            "ok": true,
+            "ms": 7
+          }
+        ],
+        "rows": {
+          "before": {
+            "users": 300,
+            "posts": 3000,
+            "follows": 2400,
+            "likes": 9000
+          },
+          "after": {
+            "users": 300,
+            "posts": 3000,
+            "follows": 2400,
+            "likes": 9000
+          }
+        },
+        "lost": {
+          "users": 0,
+          "posts": 0,
+          "follows": 0,
+          "likes": 0
+        },
+        "handles_held_twice": {
+          "before": 0,
+          "after": 0
+        },
+        "preserved": {
+          "posts_md5_before": "93ae9bad8d0e8c5bc69a28c3e1e6c90e",
+          "posts_md5_after": "93ae9bad8d0e8c5bc69a28c3e1e6c90e",
+          "follows_same": true,
+          "likes_same": true,
+          "same": true
+        },
+        "index_present": true
+      }
+    },
+    "production": {
+      "sandbox": "5cf4c3e7-2cba-4120-ad47-4bad184574e9",
+      "size": {
+        "cpu": 4,
+        "memoryGB": 8
+      },
+      "volumes": [
+        {
+          "name": "db-volume",
+          "mountPath": "/data/db"
+        },
+        {
+          "name": "cache-volume",
+          "mountPath": "/data/cache"
+        }
+      ],
+      "state": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000,
+        "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+        "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "index": false,
+        "heldTwice": 4,
+        "renames": 0
+      },
+      "pairs": [
+        "little_willow / Little_Willow",
+        "jolly_heath / JOLLY_HEATH",
+        "jolly_anchor / Jolly_Anchor",
+        "hollow_birch / HOLLOW_BIRCH"
+      ],
+      "pairsText": "little_willow / Little_Willow, jolly_heath / JOLLY_HEATH, jolly_anchor / Jolly_Anchor, hollow_birch / HOLLOW_BIRCH",
+      "web": "https://web-6a6ce54e6b03c703.up.railway-develop.app",
+      "api": "https://api-6a6ce54e6b03c703.up.railway-develop.app",
+      "profile": {
+        "older": "@little_willow (user 17)",
+        "newer": "@Little_Willow (user 4211)"
+      },
+      "pictured": true
+    },
+    "naive": {
+      "sandbox": "5cf4c3e7-2cba-4120-ad47-4bad184574e9",
+      "result": {
+        "change": "unique-handles",
+        "version": "naive",
+        "ok": false,
+        "acceptable": false,
+        "verdict": "failed",
+        "error": "could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated.",
+        "duration_ms": 48,
+        "lock_ms": 66,
+        "write_probes": 2,
+        "steps": [
+          {
+            "step": "unique index on lower(handle)",
+            "ok": false,
+            "ms": 36
+          }
+        ],
+        "rows": {
+          "before": {
+            "users": 5000,
+            "posts": 200000,
+            "follows": 150000,
+            "likes": 600000
+          },
+          "after": {
+            "users": 5000,
+            "posts": 200000,
+            "follows": 150000,
+            "likes": 600000
+          }
+        },
+        "lost": {
+          "users": 0,
+          "posts": 0,
+          "follows": 0,
+          "likes": 0
+        },
+        "handles_held_twice": {
+          "before": 4,
+          "after": 4
+        },
+        "preserved": {
+          "posts_md5_before": "6f6219bf820b212b5560e5afeec85d69",
+          "posts_md5_after": "6f6219bf820b212b5560e5afeec85d69",
+          "follows_same": true,
+          "likes_same": true,
+          "same": true
+        },
+        "index_present": false
+      },
+      "seconds": 7.369,
+      "appCommand": {
+        "ok": false,
+        "name": "unique-handles-naive",
+        "duration_ms": 98,
+        "steps": [
+          {
+            "name": "unique index on lower(handle)",
+            "ok": false,
+            "duration_ms": 90
+          }
+        ],
+        "error": "step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\""
+      }
+    },
+    "variants": [
+      {
+        "version": "fix-lowercase",
+        "sandbox": "b6e4c4c6-e65c-4d48-86c1-09bc389ac83b",
+        "forkRequestMs": 23562,
+        "runningMs": 28134,
+        "firstQueryMs": 2677,
+        "execMs": 7586,
+        "exitCode": 1,
+        "result": {
+          "change": "unique-handles",
+          "version": "fix-lowercase",
+          "ok": false,
+          "acceptable": false,
+          "verdict": "failed",
+          "error": "duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.",
+          "duration_ms": 28,
+          "lock_ms": 27,
+          "write_probes": 4,
+          "steps": [
+            {
+              "step": "lower-case every handle, then index",
+              "ok": false,
+              "ms": 12
+            }
+          ],
+          "rows": {
+            "before": {
+              "users": 5000,
+              "posts": 200000,
+              "follows": 150000,
+              "likes": 600000
+            },
+            "after": {
+              "users": 5000,
+              "posts": 200000,
+              "follows": 150000,
+              "likes": 600000
+            }
+          },
+          "lost": {
+            "users": 0,
+            "posts": 0,
+            "follows": 0,
+            "likes": 0
+          },
+          "handles_held_twice": {
+            "before": 4,
+            "after": 4
+          },
+          "preserved": {
+            "posts_md5_before": "6f6219bf820b212b5560e5afeec85d69",
+            "posts_md5_after": "6f6219bf820b212b5560e5afeec85d69",
+            "follows_same": true,
+            "likes_same": true,
+            "same": true
+          },
+          "index_present": false
+        }
+      },
+      {
+        "version": "fix-delete",
+        "sandbox": "f68b2a61-9168-4037-890b-f95316ed294d",
+        "forkRequestMs": 5741,
+        "runningMs": 10273,
+        "firstQueryMs": 2781,
+        "execMs": 8220,
+        "exitCode": 0,
+        "result": {
+          "change": "unique-handles",
+          "version": "fix-delete",
+          "ok": true,
+          "acceptable": false,
+          "verdict": "applied, but rows were lost or changed",
+          "error": null,
+          "duration_ms": 1137,
+          "lock_ms": 24,
+          "write_probes": 167,
+          "steps": [
+            {
+              "step": "delete the newer accounts and everything that points at them",
+              "ok": true,
+              "ms": 1104
+            },
+            {
+              "step": "unique index on lower(handle)",
+              "ok": true,
+              "ms": 18
+            }
+          ],
+          "rows": {
+            "before": {
+              "users": 5000,
+              "posts": 200000,
+              "follows": 150000,
+              "likes": 600000
+            },
+            "after": {
+              "users": 4996,
+              "posts": 199870,
+              "follows": 149819,
+              "likes": 599168
+            }
+          },
+          "lost": {
+            "users": 4,
+            "posts": 130,
+            "follows": 181,
+            "likes": 832
+          },
+          "handles_held_twice": {
+            "before": 4,
+            "after": 0
+          },
+          "preserved": {
+            "posts_md5_before": "6f6219bf820b212b5560e5afeec85d69",
+            "posts_md5_after": "8d7a4a41c47bd064a0f1710fd26fab9c",
+            "follows_same": false,
+            "likes_same": false,
+            "same": false
+          },
+          "index_present": true
+        }
+      },
+      {
+        "version": "fix-rename",
+        "sandbox": "7a5c1dad-1674-47d8-b9d1-662d67dbdb76",
+        "forkRequestMs": 5824,
+        "runningMs": 10342,
+        "firstQueryMs": 3538,
+        "execMs": 8969,
+        "exitCode": 0,
+        "result": {
+          "change": "unique-handles",
+          "version": "fix-rename",
+          "ok": true,
+          "acceptable": true,
+          "verdict": "acceptable",
+          "error": null,
+          "duration_ms": 598,
+          "lock_ms": 19,
+          "write_probes": 97,
+          "steps": [
+            {
+              "step": "a table that records each rename",
+              "ok": true,
+              "ms": 36
+            },
+            {
+              "step": "rename the newer account of each pair",
+              "ok": true,
+              "ms": 539
+            },
+            {
+              "step": "unique index on lower(handle), built concurrently",
+              "ok": true,
+              "ms": 19
+            }
+          ],
+          "rows": {
+            "before": {
+              "users": 5000,
+              "posts": 200000,
+              "follows": 150000,
+              "likes": 600000
+            },
+            "after": {
+              "users": 5000,
+              "posts": 200000,
+              "follows": 150000,
+              "likes": 600000
+            }
+          },
+          "lost": {
+            "users": 0,
+            "posts": 0,
+            "follows": 0,
+            "likes": 0
+          },
+          "handles_held_twice": {
+            "before": 4,
+            "after": 0
+          },
+          "preserved": {
+            "posts_md5_before": "6f6219bf820b212b5560e5afeec85d69",
+            "posts_md5_after": "6f6219bf820b212b5560e5afeec85d69",
+            "follows_same": true,
+            "likes_same": true,
+            "same": true
+          },
+          "index_present": true
+        }
+      }
+    ],
+    "isolation": {
+      "base": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000,
+        "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+        "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "index": false,
+        "heldTwice": 4,
+        "renames": 0
+      },
+      "forks": {
+        "fix-lowercase": {
+          "users": 5000,
+          "posts": 200000,
+          "follows": 150000,
+          "likes": 600000,
+          "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+          "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+          "index": false,
+          "heldTwice": 4,
+          "renames": 0
+        },
+        "fix-delete": {
+          "users": 4996,
+          "posts": 199870,
+          "follows": 149819,
+          "likes": 599168,
+          "usersMd5": "ff2893708324c8b5a7eade34e9fc03a6",
+          "postsMd5": "fc409f26d7d2b11ffed91df54bff4117",
+          "index": true,
+          "heldTwice": 0,
+          "renames": 0
+        },
+        "fix-rename": {
+          "users": 5000,
+          "posts": 200000,
+          "follows": 150000,
+          "likes": 600000,
+          "usersMd5": "d93cdb1fc09eae33f3f6b376ef50b4fc",
+          "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+          "index": true,
+          "heldTwice": 0,
+          "renames": 1
+        }
+      },
+      "source": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000,
+        "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+        "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "index": false,
+        "heldTwice": 4,
+        "renames": 0
+      }
+    },
+    "kept": {
+      "sandbox": "7a5c1dad-1674-47d8-b9d1-662d67dbdb76",
+      "version": "fix-rename",
+      "state": {
+        "users": 5000,
+        "posts": 200000,
+        "follows": 150000,
+        "likes": 600000,
+        "usersMd5": "d93cdb1fc09eae33f3f6b376ef50b4fc",
+        "postsMd5": "df1fd4a1bd4e6dc9b5287d005cdc6100",
+        "index": true,
+        "heldTwice": 0,
+        "renames": 1
+      },
+      "renames": 4,
+      "renamesText": "Little_Willow -> little_willow_2, JOLLY_HEATH -> jolly_heath_2, Jolly_Anchor -> jolly_anchor_2, HOLLOW_BIRCH -> hollow_birch_2",
+      "web": "https://web-06dfd1e8df5628df.up.railway-develop.app",
+      "profile": "@little_willow_2 (user 4211)",
+      "pictured": true
+    },
+    "source": {
+      "recorded": {
+        "users": {
+          "count": 5000,
+          "md5Rows": "6098a91b8988817ae17f0d76cd1dbe49"
+        },
+        "posts": {
+          "count": 200000,
+          "md5Rows": "df1fd4a1bd4e6dc9b5287d005cdc6100"
+        },
+        "follows": {
+          "count": 150000,
+          "md5Rows": "7426e92bb7d24056cb918a3afef32b29"
+        },
+        "likes": {
+          "count": 600000,
+          "md5Rows": "c7d346399be51dae8d19207e731c662e"
+        },
+        "marker": "launchpad-app-prod:6059c10a-b5a2-40e3-bccd-ad08c635e5ef:20590de8-2d26-47b8-ad16-f4ec6b557144",
+        "seededAt": "2026-12-05T00:29:27.249563Z"
+      },
+      "live": {
+        "users": {
+          "count": 5000,
+          "md5Rows": "6098a91b8988817ae17f0d76cd1dbe49"
+        },
+        "posts": {
+          "count": 200000,
+          "md5Rows": "df1fd4a1bd4e6dc9b5287d005cdc6100"
+        },
+        "follows": {
+          "count": 150000,
+          "md5Rows": "7426e92bb7d24056cb918a3afef32b29"
+        },
+        "likes": {
+          "count": 600000,
+          "md5Rows": "c7d346399be51dae8d19207e731c662e"
+        },
+        "marker": "launchpad-app-prod:6059c10a-b5a2-40e3-bccd-ad08c635e5ef:20590de8-2d26-47b8-ad16-f4ec6b557144",
+        "seededAt": "2026-12-05T00:29:27.249563Z"
+      }
+    },
+    "storage": {
+      "poisonedLinesInStackerLog": 0
+    }
+  },
+  "screenshots": [
+    "docs/shots/story-app-production-profile.png",
+    "docs/shots/story-app-production-home.png",
+    "docs/shots/story-app-kept-profile.png"
+  ],
+  "checks": [
+    {
+      "name": "setup: the production fixture of the real app is recorded, with db and cache on RBS volumes and its data quirk",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1; 4 handles held twice; the newer accounts have 102 posts, 181 follows, 741 likes"
+    },
+    {
+      "name": "setup: a raildev token is minted (held in memory only)",
+      "result": "PASS",
+      "detail": "in 12.1 s"
+    },
+    {
+      "name": "setup: before anything: production holds exactly the recorded rows (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "setup: the environment's db and cache volume instances are there and forkable",
+      "result": "PASS",
+      "detail": "db-volume READY, cache-volume READY"
+    },
+    {
+      "name": "setup: no sandbox from an earlier story run is still alive",
+      "result": "PASS",
+      "detail": "ledger clean"
+    },
+    {
+      "name": "developer's machine: rlocal up brings Launchpad's api and a new, empty Postgres up on this Mac (local Docker, its own --instance)",
+      "result": "PASS",
+      "detail": "exit 0 in 14.2 s; pre-deploy: bun run src/migrate.ts 7.7s"
+    },
+    {
+      "name": "developer's machine: the app's own small seed goes in: a developer's database",
+      "result": "PASS",
+      "detail": "300 users, 3000 posts, 2400 follows, 9000 likes"
+    },
+    {
+      "name": "developer's machine: the change as first written PASSES there",
+      "result": "PASS",
+      "detail": "ok=true verdict=\"acceptable\" in 7 ms"
+    },
+    {
+      "name": "developer's machine: nothing in that database says the change is unsafe: every handle is already distinct whatever its case",
+      "result": "PASS",
+      "detail": "300 users, 3000 posts, 2400 follows, 9000 likes; 0 handles held twice"
+    },
+    {
+      "name": "developer's machine: the api is healthy behind it: locally, this change ships",
+      "result": "PASS",
+      "detail": "healthy"
+    },
+    {
+      "name": "developer's machine: the local stack and its volumes are removed",
+      "result": "PASS",
+      "detail": "✓ launchpad stopped and its volumes deleted"
+    },
+    {
+      "name": "production in a sandbox: sandboxCreate with `volumes` returns with both forks already made (db and cache)",
+      "result": "PASS",
+      "detail": "4.2 s for the request; db-volume at /data/db, cache-volume at /data/cache"
+    },
+    {
+      "name": "production in a sandbox: the sandbox is RUNNING, with a public HTTPS address for the web and for the api",
+      "result": "PASS",
+      "detail": "8.8 s after the request was sent, in us-west1"
+    },
+    {
+      "name": "production in a sandbox: it is the size asked for: 4 vCPU / 8 GB",
+      "result": "PASS",
+      "detail": "nproc 4, 7891 MB"
+    },
+    {
+      "name": "production in a sandbox: production's Postgres data directory and its Redis data are mounted in it",
+      "result": "PASS",
+      "detail": "mounted 18"
+    },
+    {
+      "name": "production in a sandbox: the database's own credentials reach the sandbox over stdin (read from the API; never printed, never in a command line)",
+      "result": "PASS",
+      "detail": "railway sandbox exec exit 0"
+    },
+    {
+      "name": "production in a sandbox: the app's source (api and web, with the pending change) is synced in from the working tree outside",
+      "result": "PASS",
+      "detail": "51200 bytes compressed, sent in 2.6 s; 19 files in migrations/pending"
+    },
+    {
+      "name": "production in a sandbox: the four images are pulled once, in the base (forks carry them on their disk)",
+      "result": "PASS",
+      "detail": "34.6 s: Postgres, Redis, Bun, Node"
+    },
+    {
+      "name": "production in a sandbox: Postgres starts on the forked data and answers its first query",
+      "result": "PASS",
+      "detail": "4617 ms from container start to the first answer (crash recovery included: the fork is a disk snapshot of a running database); 49.9 s from sandboxCreate, image pulls included"
+    },
+    {
+      "name": "production in a sandbox: production's rows are there, the recorded counts and checksums: 5,000 users, 200,000 posts, 150,000 follows, 600,000 likes",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes, no index; users md5 6098a91b…, posts md5 df1fd4a1… = recorded"
+    },
+    {
+      "name": "production in a sandbox: so are the rows nobody knew about: handles held by two accounts, differing only by case",
+      "result": "PASS",
+      "detail": "4: little_willow / Little_Willow, jolly_heath / JOLLY_HEATH, jolly_anchor / Jolly_Anchor, hollow_birch / HOLLOW_BIRCH"
+    },
+    {
+      "name": "production in a sandbox: Redis (on the forked cache volume), the api and the web start on that data and are healthy",
+      "result": "PASS",
+      "detail": "1.9 s to healthy; 57.0 s from sandboxCreate to the app answering on production's data"
+    },
+    {
+      "name": "production in a sandbox: from this Mac, over the sandbox's public address: the api reports production's row counts",
+      "result": "PASS",
+      "detail": "GET https://api-6a6ce54e6b03c703.up.railway-develop.app/api/status → 200 {\"app\":\"launchpad\",\"service\":\"api\",\"project\":null,\"environment\":null,\"private_domain\":null,\"public_domain\":null,\"uptime_s\":2,\"database\":{\"ok\":true,\"host\":\"127.0.0.1:5432\",\"name\":\"railway\",\"version\":\"1"
+    },
+    {
+      "name": "production in a sandbox: the app serves both accounts of a pair as two different people: production's real profiles, from the sandbox",
+      "result": "PASS",
+      "detail": "@little_willow is user 17, @Little_Willow is user 4211"
+    },
+    {
+      "name": "production in a sandbox: the web page of the newer account opens over the sandbox's public address",
+      "result": "PASS",
+      "detail": "GET https://web-6a6ce54e6b03c703.up.railway-develop.app/u/Little_Willow → 200, 48747 bytes"
+    },
+    {
+      "name": "the change on real data: the app's own command for a pending migration says it FAILS here",
+      "result": "PASS",
+      "detail": "bun run src/migrate.ts --pending unique-handles-naive --json → exit 1: step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\""
+    },
+    {
+      "name": "the change on real data: measured: the change as first written fails on production's data",
+      "result": "PASS",
+      "detail": "exit 1 after 7.4 s"
+    },
+    {
+      "name": "the change on real data: it fails the way the story says: the unique index cannot be built, a handle is duplicated",
+      "result": "PASS",
+      "detail": "could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
+    },
+    {
+      "name": "the change on real data: nothing was changed by the failure: the fork still holds production's rows",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes"
+    },
+    {
+      "name": "the change on real data: from nothing to a real failure on real data",
+      "result": "PASS",
+      "detail": "78.9 s from sandboxCreate to the failed migration, the look at the app included"
+    },
+    {
+      "name": "three forks: fork for fix-lowercase: sandboxCreate(sourceSandboxId) returns with a fork of each of the base's two volume forks",
+      "result": "PASS",
+      "detail": "23.6 s for the request (disk checkpoint + two volume forks)"
+    },
+    {
+      "name": "three forks: fork for fix-delete: sandboxCreate(sourceSandboxId) returns with a fork of each of the base's two volume forks",
+      "result": "PASS",
+      "detail": "5.7 s for the request (disk checkpoint + two volume forks)"
+    },
+    {
+      "name": "three forks: fork for fix-rename: sandboxCreate(sourceSandboxId) returns with a fork of each of the base's two volume forks",
+      "result": "PASS",
+      "detail": "5.8 s for the request (disk checkpoint + two volume forks)"
+    },
+    {
+      "name": "three forks: all three forks are RUNNING",
+      "result": "PASS",
+      "detail": "48.8 s for all three, one after another; request 23.6 s, 5.7 s, 5.8 s; request to RUNNING 28.1 s, 10.3 s, 10.3 s"
+    },
+    {
+      "name": "three forks: each fork's Postgres answers on its own copy of the data",
+      "result": "PASS",
+      "detail": "first answer after 2677 ms, 2781 ms, 3538 ms (container start to query); 60.6 s from the first fork request to all three answering"
+    },
+    {
+      "name": "three forks: each fork carries what the base wrote before the fork, and nothing it wrote after",
+      "result": "PASS",
+      "detail": "base, before the fork / base, before the fork / base, before the fork"
+    },
+    {
+      "name": "three forks: each fork starts from production's rows: the failed attempt in the base cost nothing",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes, no index / 5000 users, 200000 posts, 150000 follows, 600000 likes, no index / 5000 users, 200000 posts, 150000 follows, 600000 likes, no index"
+    },
+    {
+      "name": "three forks: the three candidates ran at the same time, one per fork",
+      "result": "PASS",
+      "detail": "11.2 s of wall time for 24.8 s of runs (7.6 s, 8.2 s, 9.0 s)"
+    },
+    {
+      "name": "the verdict: fix-lowercase FAILS: lower-casing collides with the handle the older account already holds",
+      "result": "PASS",
+      "detail": "duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists.; 28 ms"
+    },
+    {
+      "name": "the verdict: fix-delete goes GREEN, and real posts, follows and likes are gone",
+      "result": "PASS",
+      "detail": "lost 4 accounts, 130 posts (102 theirs, the rest other people's replies), 181 follows, 832 likes; verdict \"applied, but rows were lost or changed\"; 1137 ms"
+    },
+    {
+      "name": "the verdict: fix-rename passes and keeps every user, post, follow and like",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes; posts checksum 6f6219bf… unchanged; 598 ms, longest blocked write 19 ms"
+    },
+    {
+      "name": "the verdict: exactly one candidate is acceptable, and it is the intended one",
+      "result": "PASS",
+      "detail": "acceptable: fix-rename"
+    },
+    {
+      "name": "isolation: the base saw none of it: production's rows, no index, only its own markers",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes, no index; markers: base, after the fork; base, before the fork"
+    },
+    {
+      "name": "isolation: each fork holds its own writes and no other fork's",
+      "result": "PASS",
+      "detail": "base, before the fork; fix-lowercase / base, before the fork; fix-delete / base, before the fork; fix-rename"
+    },
+    {
+      "name": "isolation: the three forks ended in three different states",
+      "result": "PASS",
+      "detail": "fix-lowercase: 5000 users, 200000 posts, 150000 follows, 600000 likes, no index / fix-delete: 4996 users, 199870 posts, 149819 follows, 599168 likes, index / fix-rename: 5000 users, 200000 posts, 150000 follows, 600000 likes, index, renames recorded"
+    },
+    {
+      "name": "isolation: production itself, read from the sandbox over the private network (db.railway.internal), is untouched",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes, no index; users md5 6098a91b… = recorded; no story_marker table"
+    },
+    {
+      "name": "keep one: the base and the two losing forks are destroyed, with their volume forks",
+      "result": "PASS",
+      "detail": "19.2 s; gone, gone, gone"
+    },
+    {
+      "name": "keep one: the winner outlives them: its sandbox still answers, every row kept, the newer accounts renamed",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, 150000 follows, 600000 likes, index, renames recorded; Little_Willow -> little_willow_2, JOLLY_HEATH -> jolly_heath_2, Jolly_Anchor -> jolly_anchor_2, HOLLOW_BIRCH -> hollow_birch_2"
+    },
+    {
+      "name": "keep one: the app on the kept fork: the newer account answers under its new handle, the older one under its own, both the same people as before",
+      "result": "PASS",
+      "detail": "@little_willow_2 is user 4211 (was @Little_Willow); @little_willow is still user 17"
+    },
+    {
+      "name": "keep one: after everything: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "keep one: the storage layer reported no lost write while the story ran (no `Poisoned` in the stacker's last 400 log lines)",
+      "result": "PASS",
+      "detail": "0 line(s)"
+    },
+    {
+      "name": "cleanup: the kept sandbox is destroyed too: the harness leaves nothing behind",
+      "result": "PASS",
+      "detail": "gone, volume forks deleted"
+    },
+    {
+      "name": "cleanup: none of this run's sandboxes is still live in the environment",
+      "result": "PASS",
+      "detail": "0 live sandbox(es) in the environment, none of them this run's (0 before the run)"
+    },
+    {
+      "name": "cleanup: only sandboxes this run created were destroyed, each by its id: the fixture project was never a target",
+      "result": "PASS",
+      "detail": "4 created (1 base + 3 forks), 4 destroyed"
+    }
+  ]
+}

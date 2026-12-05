@@ -1,0 +1,133 @@
+{
+  "at": "2026-12-04T22:00:37.871Z",
+  "sandbox": "8f2bf380-4027-4f31-a69d-2f6dafa2f040",
+  "passed": 25,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "the feed is served with CORS for the dashboard and is never cached",
+      "ok": true,
+      "detail": "ACAO=* cache-control=no-store"
+    },
+    {
+      "name": "the feed holds no variable values and masks the database URL",
+      "ok": true,
+      "detail": "postgresql://postgres:•••@localhost:5432/railway | redis://default:•••@localhost:6379"
+    },
+    {
+      "name": "the feed says what runs: project, instance, slice",
+      "ok": true,
+      "detail": "launchpad/sidecar 4 of 7; phase up, overall ready"
+    },
+    {
+      "name": "every service and bucket in the feed is a card with the feed's state",
+      "ok": true,
+      "detail": "{\"uploads\":\"online\",\"heartbeat\":\"off\",\"hello\":\"off\",\"worker\":\"off\",\"cache\":\"online\",\"db\":\"online\",\"api\":\"online\",\"web\":\"online\"}"
+    },
+    {
+      "name": "services the slice leaves out are ghosted and say so",
+      "ok": true,
+      "detail": "heartbeat(opacity 0.6), hello(opacity 0.6), worker(opacity 0.6)"
+    },
+    {
+      "name": "a running service reads in the product's words",
+      "ok": true,
+      "detail": "api api-016773919fca1640.up.railway-develop.app Online 2/2 replicas active"
+    },
+    {
+      "name": "a database card shows its volume and what kind it is",
+      "ok": true,
+      "detail": "db Online Volume db-data"
+    },
+    {
+      "name": "reference edges are drawn, the bucket's included",
+      "ok": true,
+      "detail": "5 edges; api→uploads 1"
+    },
+    {
+      "name": "the header names the stack, its slice and its state",
+      "ok": true,
+      "detail": "launchpad / sidecar 4 of 7 services Ready Updated now 8f2bf380 us-west2"
+    },
+    {
+      "name": "the Preview tab lists the slice's public services by name, with their state",
+      "ok": true,
+      "detail": "web:online, api:online"
+    },
+    {
+      "name": "the preview iframe loads the web service's page",
+      "ok": true,
+      "detail": "https://web-016773919fca1640.up.railway-develop.app → \"Launchpad Eight Railway resources from one .railway/railway.ts. Each tile is a live check made by the API through the variables that file wires up. environment: local served by api replica 981bf1fcbec\""
+    },
+    {
+      "name": "picking api frames that service instead, though its root is not a page",
+      "ok": true,
+      "detail": "https://api-016773919fca1640.up.railway-develop.app → \"{\"error\":\"not found\"}\""
+    },
+    {
+      "name": "the terminal runs a command in the sandbox and echoes it back",
+      "ok": true,
+      "detail": "sidecar-42 ⏎ launchpad-sidecar-api-1 Up 30 minutes (healthy)"
+    },
+    {
+      "name": "the terminal stays mounted across a tab switch: same element, scrollback intact",
+      "ok": true,
+      "detail": "element same-element; canvas redrew 8 cards in between"
+    },
+    {
+      "name": "and the same shell session still answers",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the panel renders in the light theme",
+      "ok": true,
+      "detail": "background rgb(255, 255, 255)"
+    },
+    {
+      "name": "at 560 px every card is in view and nothing overflows",
+      "ok": true,
+      "detail": "{\"cards\":8,\"inView\":true,\"headerOverflow\":false,\"pageOverflow\":false}"
+    },
+    {
+      "name": "killing a service in the sandbox turns its card to Crashed, with no reload",
+      "ok": true,
+      "detail": "cache: online → crashed (\"cache Crashed · exited 137 Volume cache-data\") 2.8s after the kill returned; page marker set-before-the-change"
+    },
+    {
+      "name": "the header turns Degraded",
+      "ok": true,
+      "detail": "launchpad / sidecar 4 of 7 services Degraded Updated now 8f2bf380 us-west2"
+    },
+    {
+      "name": "rlocal check's verdict lands on the edges: the dead reference fails, the live one passes",
+      "ok": true,
+      "detail": "api→cache failed, api→db ok;   4 of 12 checks failed"
+    },
+    {
+      "name": "the header carries the check verdict",
+      "ok": true,
+      "detail": "launchpad / sidecar 4 of 7 services Degraded 4 of 12 checks failed Updated now 8f2bf380 us-west2"
+    },
+    {
+      "name": "starting it again turns the card back to Online, still with no reload",
+      "ok": true,
+      "detail": "cache Online Volume cache-data"
+    },
+    {
+      "name": "a second check updates the edges and the header says exactly what rlocal printed",
+      "ok": true,
+      "detail": "rlocal: \"2 of 12 checks failed\"; header: launchpad / sidecar 4 of 7 services Ready 2 of 12 checks failed Updated now 8f2bf380 us-west2; edges ok 3, failed 1"
+    },
+    {
+      "name": "no GraphQL request carried a synthetic id, and none asked about a service",
+      "ok": true,
+      "detail": "43 requests: environmentConfig, environmentPendingWork, eventBatchTrack, externalWorkspaces, generateShellToken, me, platformStatus, project, projectSandbox, sandboxHeartbeat, sandboxSessions, workspace"
+    },
+    {
+      "name": "no page errors or React update-loop warnings",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

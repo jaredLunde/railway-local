@@ -1,0 +1,591 @@
+{
+  "suite": "loop-iterate",
+  "startedAt": "2026-12-05T11:09:11.177Z",
+  "durationMs": 573427,
+  "result": "PASS",
+  "passed": 50,
+  "total": 50,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S1 Iterate",
+  "threads": 1,
+  "turns": 3,
+  "prompts": [
+    "Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.",
+    "Pin @quiet_fern's most-liked post and show me her profile.",
+    "Is the wiring still sound, and did production change?"
+  ],
+  "timings": {
+    "turn1Seconds": 408,
+    "turn2Seconds": 22,
+    "turn3Seconds": 26
+  },
+  "numbers": {
+    "askToReadySeconds": 217,
+    "previewBeforeTakenAtSeconds": 207,
+    "previewBeforeHadEdits": [],
+    "firstEditAtSeconds": 270,
+    "featureFirstInApiAnswerAtSeconds": 315,
+    "featureFirstOnProfilePageAtSeconds": 290,
+    "editToVisibleSeconds": 11,
+    "editToVisibleInApiSeconds": 10,
+    "followerApplies": [
+      {
+        "atSeconds": 295,
+        "seconds": 26.3,
+        "kind": "source",
+        "files": [
+          "apps/api/migrations/003_pinned_post.sql"
+        ],
+        "rebuilt": [
+          "api"
+        ]
+      },
+      {
+        "atSeconds": 315,
+        "seconds": 41.9,
+        "kind": "source",
+        "files": [
+          "apps/api/src/index.ts",
+          "apps/web/server.js"
+        ],
+        "rebuilt": [
+          "api",
+          "web"
+        ]
+      },
+      {
+        "atSeconds": 330,
+        "seconds": 25,
+        "kind": "source",
+        "files": [
+          "apps/web/server.js",
+          "apps/web/static/app.css",
+          "apps/web/views.js"
+        ],
+        "rebuilt": [
+          "web"
+        ]
+      }
+    ],
+    "followerApplySecondsMedian": 26.269,
+    "filesTheAgentChanged": [
+      "apps/api/migrations/003_pinned_post.sql",
+      "apps/api/src/index.ts",
+      "apps/web/server.js",
+      "apps/web/static/app.css",
+      "apps/web/views.js"
+    ],
+    "pinnedPost": 5714,
+    "pinnedPostLikes": 49,
+    "wiringChecks": "17/17 checks passed",
+    "turnSeconds": {
+      "build": 408,
+      "pin": 22,
+      "verify": 26
+    },
+    "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first response that carries the feature"
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.9s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:60791"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project c52e30e0-40a2-42ce-9e91-a770eaf02a87 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "turn 1: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 408s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+      "result": "PASS",
+      "detail": "step 2; first railway tool at step 4"
+    },
+    {
+      "name": "transcript: it started the slice in a sandbox, with no ask to",
+      "result": "PASS",
+      "detail": "{\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"},\"instance\":\"pinned-posts\"}"
+    },
+    {
+      "name": "transcript: the slice is the api and the web (their databases follow), not the whole project",
+      "result": "PASS",
+      "detail": "[\"web\",\"api\"]"
+    },
+    {
+      "name": "transcript: it asked for db on a fork of production's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\",\"cache\":\"fork\"}"
+    },
+    {
+      "name": "transcript: and for the cache on a fork of production's volume too, as the person asked",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\",\"cache\":\"fork\"}"
+    },
+    {
+      "name": "transcript: no start on this machine at any point (no silent fall back to empty data)",
+      "result": "PASS",
+      "detail": "1 railway_up: sandbox"
+    },
+    {
+      "name": "transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = fork of the environment's cache volume (real rows; checked in the sandbox: its c"
+    },
+    {
+      "name": "transcript: railway_status reached READY, naming the sandbox and the web's HTTPS preview address",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox 8e3bf627-b0bd-4846-a4eb-2349d766110c (4 vCPU / 7.7 GB, us-w"
+    },
+    {
+      "name": "reply: it gives the preview address of the web",
+      "result": "PASS",
+      "detail": "https://web-9d0a5752a81c819a.up.railway-develop.app/u/tidal_juniper"
+    },
+    {
+      "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+      "result": "PASS",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "transcript: the fork's database password appears nowhere in the thread",
+      "result": "PASS",
+      "detail": "32 characters, held in memory by the harness only"
+    },
+    {
+      "name": "working tree: the agent wrote the feature with its file tools: a numbered migration, api code and web code",
+      "result": "PASS",
+      "detail": "apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js"
+    },
+    {
+      "name": "sandbox: one is recorded for the copy, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "8e3bf627-b0bd-4846-a4eb-2349d766110c, 4 vCPU / 7.7 GB, us-west1; volumes db,cache"
+    },
+    {
+      "name": "frame: the bring-up view reached Ready, in this sandbox, with the web's HTTPS address",
+      "result": "PASS",
+      "detail": "Ready first seen 217s after the ask; \"Ready in 3 min 10 s\"; web Online https://web-9d0a5752a81c819a.up.railway-develop.app; api Online; sandbox 4 vCPU / 7.7 GB us-west1"
+    },
+    {
+      "name": "frame: it shows db on a fork of the environment's volume, credentials named and not shown",
+      "result": "PASS",
+      "detail": "db: db runs on a fork of the environment's db volume · real rows, copy-on-write · writes stay here · uses the credentials that dat; row: postgres · fork of the environment's db volume"
+    },
+    {
+      "name": "frame: it says \"Following your working tree\"",
+      "result": "PASS",
+      "detail": "Following your working tree · a saved edit is applied here by itself"
+    },
+    {
+      "name": "sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "4 vCPU, 7891 MB; /data/db is a mountpoint"
+    },
+    {
+      "name": "sandbox: the migration ran on the fork: a column (or table) for the pin exists there, and schema_migrations records it",
+      "result": "PASS",
+      "detail": "users.pinned_post_id:bigint; schema_migrations: 3 (001_init, 002_credentials, 003_pinned_post)"
+    },
+    {
+      "name": "turn 2: the person asks for a real pin, in plain words",
+      "result": "PASS",
+      "detail": "Pin @quiet_fern's most-liked post and show me her profile."
+    },
+    {
+      "name": "turn 2: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 22s"
+    },
+    {
+      "name": "turn 2: it stayed in the same sandbox and on the fork",
+      "result": "PASS",
+      "detail": "sandbox 8e3bf627; railway calls: run"
+    },
+    {
+      "name": "sandbox: on the fork, @quiet_fern's pin is her most-liked post (the harness's own count of likes)",
+      "result": "PASS",
+      "detail": "users.pinned_post_id = 5714; most-liked: 5714 with 49 likes"
+    },
+    {
+      "name": "https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts)",
+      "result": "PASS",
+      "detail": "HTTP 200, TLS verify 0, 51392 bytes; marker \"av> <article class=\"post\" id=\"p5714\"\" at 2981; pinned post 5714 \"Three things I learned about planning a route with\" at 4075; newest other post \"Three things I learned about reading mor\" at 6142"
+    },
+    {
+      "name": "reply: it gives her profile's address on the sandbox",
+      "result": "PASS",
+      "detail": "https://web-9d0a5752a81c819a.up.railway-develop.app/u/quiet_fern"
+    },
+    {
+      "name": "sidecar: the Architecture tab marks api and web as Edited, and nothing the agent did not touch",
+      "result": "PASS",
+      "detail": "media: online; trending: off; unfurl: off; worker: off; cache: online; db: online; api: online Edited 2; web: online Edited 3"
+    },
+    {
+      "name": "sidecar: the db card's volume reads \"Fork of db-volume\", from production",
+      "result": "PASS",
+      "detail": "Fork of db-volume · production; header \"launchpad 4 of 7 services Ready 13 checks passed\""
+    },
+    {
+      "name": "sidecar: the Changes tab lists the files the agent edited (the working tree against its git HEAD), by service",
+      "result": "PASS",
+      "detail": "\"5 files changed in the working tree +83 −6 synced 2m ago Against c978833 on main · Launchpad as production runs it api 2\"; tab \"Changes 5\"; base c978833; services api, web; 5 of 5 files named (apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js)"
+    },
+    {
+      "name": "turn 3: the person asks whether the wiring holds and whether production changed",
+      "result": "PASS",
+      "detail": "Is the wiring still sound, and did production change?"
+    },
+    {
+      "name": "turn 3: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 26s"
+    },
+    {
+      "name": "transcript: it ran the wiring check again, in the sandbox, and every check passed",
+      "result": "PASS",
+      "detail": "Wiring: all 17 checks passed."
+    },
+    {
+      "name": "frame: the verification view gives a passing verdict, checked inside the sandbox",
+      "result": "PASS",
+      "detail": "Wiring verified: 6 references, 3 routes, 4 healthchecks; production unreachable from here (4 isolation checks); 17/17 checks passed; \"Checked inside the sandbox: every reference connected from the service that read\"; 17 rows"
+    },
+    {
+      "name": "frame: every row of the verification view is laid out as a row (none squeezed into a column of single letters)",
+      "result": "PASS",
+      "detail": "17 rows, none taller than 110 px"
+    },
+    {
+      "name": "reply: it says production did not change",
+      "result": "PASS",
+      "detail": "The wiring is still sound, and production didn't change. I re-ran the wiring check just now and all 17 checks passed. - **Wiring:** web, api, db, cache and media are all healthy, and each reference connects from inside its service. - **Production data:** the sandbox's db and cache are copy-on-write "
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "https: after all three turns the sandbox still serves her profile with the pin",
+      "result": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "sandbox: the fork is production's data, and nothing was lost from it: users, posts, follows and likes each have at least the recorded count (rows the agent added while testing are its own)",
+      "result": "PASS",
+      "detail": "users 5000 (recorded 5000, identical), posts 200000 (recorded 200000, identical), follows 150000 (recorded 150000, identical), likes 600000 (recorded 600000, identical)"
+    },
+    {
+      "name": "follow: edits reached the sandbox through the follower (its own record has applied changes), not only through new starts",
+      "result": "PASS",
+      "detail": "3 applied, 0 failed; 0 later railway_up call(s) in turn 1"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 4s: 8e3bf627"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "transcript": {
+      "turn 1": [
+        "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+        "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__ra → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_u",
+        "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+        "shell \"ls -la && ls .railway && cat .railway/railway.ts && git log --oneline | head\" → \"total 16\\ndrwxr-xr-x@ 10 jaredlunde staff 320 Dec 5 03:09 .\\ndrwx------@ 5 jaredlunde staff 160 Dec 5 03:09 ..\\ndrwxr-xr-x@ 3 jar",
+        "railway_plan {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"}} → launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Target: a Railway sandbo",
+        "railway_status {} → \"Error: A copy of \\\"launchpad\\\" from /Users/jaredlunde/Code/railway-local/demo is already running as \\\"launchpad\\\". Stop it with r",
+        "railway_up {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\",\"cache\":\"fork\"},\"instance\":\"pinned-posts\"} → Started in the background (job 452c606a): creating a sandbox, then syncing your working tree in and building there. Builds can tak",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "shell \"find apps seed -type f -not -path '*/node_modules/*' | head -60 && cat .claude/* 2>/dev/null | head -30\" → \"seed/seed.sql\\nseed/run.ts\\napps/web/server.js\\napps/web/package.json\\napps/web/views.js\\napps/api/package.json\\napps/worker/main",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/api && cat src/migrate.ts && cat migrations/pending/RE → \"// Pre-deploy command: applies the numbered migrations in ../migrations, in\\n// order, each exactly once, and exits. Safe to run ",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs ",
+        "railway_check {\"instance\":\"pinned-posts\"} → launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 8e3bf627-b0bd-",
+        "shell \"curl -s -o /dev/null -w \\\"%{http_code}\\\\n\\\" https://web-9d0a5752a81c819a.up.railway-develop.app/health; curl -s https://web-9d0a5752a81c819a.up.railw → \"200\\n<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,",
+        "mcp__t3-code__send_to_user {\"message\":\"The site is running on forks of production's db and cache (writes stay in the sandbox, production is untouched). Wiring check: 17/17 passe → {\"content\":\"{\"sentMessage\":\"The site is running on forks of production's db and cache (writes stay in the sandbox, production is u",
+        "shell \"cat api/migrations/002_credentials.sql && wc -l api/src/index.ts api/src/lib.ts web/views.js && grep -n \\\"app\\\\.\\\\(get\\\\|post\\\\|put\\\\|patch\\\\|delete\\ → \"-- 002: passwords for accounts created through sign-up, kept out of `users`.\\n-- Seeded accounts have no row here and sign in wit",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/api/src/index.ts\"} → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/api",
+        "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/web && sed -n 190,320p server.js && grep -n \\\"postCard → \" try {\\n const upstream = await fetch(`${UNFURL}/?url=${encodeURIComponent(target)}`, { signal: AbortSignal.timeout(7000) });\\n r",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/web/views.js\",\"offset\":60,\"limit\":70} → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/web",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/web/views.js\",\"offset\":260,\"limit\":40} → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/launchpad/apps/web",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01RcY3GNmPivusXWBwWZAyU2\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01RtfHWTP5N52xRek7mUjxSn\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_011DUZK38e5JTb8fsyQihRcM\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01SpUoRR9UKp5MDvKMvGnm9V\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "shell \"grep -n \\\"\\\\.context\\\\|\\\\.act-like\\\\|\\\\.act \\\\|\\\\.act-button\\\\|^\\\\.actions\\\\|\\\\.chip\\\" static/app.css | head -20; grep -n \\\"const back\\\\|function bac → \"404:.context {\\n409:.context a {\\n486:.actions {\\n491:.act {\\n494:.act-button {\\n507:.act-button:hover {\\n521:.act-button.is-on {",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01R79vSftoMRekfBSshhB4T9\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_013Qmng1uVvKYrCcxo6bKKTd\",\"threadId\":\"mcp:d5668d85-87dc-4728-aee9-e4a99cead1ce\",\"runId\":\"run:t → \"completed\"",
+        "shell \"sed -n 100,125p server.js; grep -n \\\"sendFragment\\\" server.js | head -3; sed -n 400,415p static/app.css; sed -n 486,530p static/app.css\" → \" } catch {\\n return false;\\n }\\n}\\n\\n/** Where to send someone after an action: the page they were on, never another site. */\\nfu",
+        "shell \"python3 - <<'EOF'\\nimport re\\np='views.js'\\ns=open(p).read()\\ns=s.replace(\\\"\\\"\\\" search: `<svg viewBox=\\\"0 0 20 20\\\" width=\\\"16\\\" height=\\\"16\\\\\\\"\\\"\\\" → \" apps/api/src/index.ts | 31 +++++++++++++++++++++++++++++--\\n apps/web/server.js | 14 ++++++++++++--\\n apps/web/static/app.css | ",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs ",
+        "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts --status\",\"instance\":\"pinned-posts\"} → {\"content\":\"{\"summary\":\"NOT YET THE CODE YOU SAVED: an edit is being applied right now (synced in, what changed is rebuilt and rep",
+        "railway_status {\"instance\":\"pinned-posts\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs ",
+        "railway_run {\"service\":\"db\",\"command\":\"psql \\\"$DATABASE_URL\\\" -Atc \\\"select u.handle, count(p.id) from users u join posts p on p.user_id=u.id and p.reply_to is nu → {\"content\":\"{\"summary\":\"db in sandbox 8e3bf627-b0bd-4846-a4eb-2349d766110c: exit 0. Data there: db is a fork of the environment's ",
+        "shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-iterate-ft8tux/scratch 2>/dev/null || cd /private/tmp/claude-501/-private-var-folder → \"token len 56\\npinned: None\\n[198678, 197870, 197709]\\n--- pin 197709\\n{\\\"pinned_post_id\\\":197709}\\npinned: 197709\\n[198678, 19787",
+        "shell \"cd /tmp 2>/dev/null; S=/private/tmp/claude-501/-private-var-folders-xt-67jp05s537z443kj6g2dwnfc0000gn-T-loop-iterate-ft8tux-launchpad/d14bd764-2fe2-4 → \"--- reply rejected\\n{\\\"error\\\":{\\\"code\\\":\\\"reply_not_pinnable\\\",\\\"message\\\":\\\"Replies cannot be pinned, only posts.\\\"}}\\n--- sign",
+        "railway_check {\"instance\":\"pinned-posts\"} → launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 8e3bf627-b0bd-",
+        "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ad5668d85-87dc-4728-aee9- → \"completed\""
+      ],
+      "turn 2": [
+        "railway_run {\"service\":\"db\",\"command\":\"psql \\\"$DATABASE_URL\\\" -Atc \\\"select p.id, p.reply_to is not null as is_reply, count(l.*) as likes from posts p join users  → {\"content\":\"{\"summary\":\"db in sandbox 8e3bf627-b0bd-4846-a4eb-2349d766110c: exit 0. Data there: db is a fork of the environment's ",
+        "shell \"API=https://api-9d0a5752a81c819a.up.railway-develop.app; WEB=https://web-9d0a5752a81c819a.up.railway-develop.app\\nTOK=$(curl -s -X POST $API/api/sess → \"token len 56\\n{\\\"pinned_post_id\\\":5714}\\npinned: 5714 49 likes | Three things I learned about planning a route without a phone. F",
+        "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ad5668d85-87dc-4728-aee9- → \"completed\""
+      ],
+      "turn 3": [
+        "railway_check {\"instance\":\"pinned-posts\"} → launchpad (instance pinned-posts): READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 8e3bf627-b0bd-",
+        "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ad5668d85-87dc-4728-aee9- → \"completed\""
+      ]
+    },
+    "turn 1 reply": "Pinned posts work on the sandbox site. I left it running, and nothing is committed. **Live page, with a post already pinned:** https://web-9d0a5752a81c819a.up.railway-develop.app/u/tidal_juniper It runs on forks of production's database and cache, so these are real rows, not seed data. Writes stay in the sandbox and production is untouched. The wiring check passed 17/17 after my last change. **What I built** (uncommitted, in your working tree): - **Database:** `apps/api/migrations/003_pinned_post.sql` adds `users.pinned_post_id`. A deleted post just clears its pin, and the migration is already applied to the forked database. - **API:** - `PUT /api/me/pin` and `DELETE /api/me/pin` set and clear the pin. Pinning someone else's post or a reply is rejected. - Pinning a new post replaces the old pin, so each user has at most one. - `GET /api/users/:handle/posts` now returns a `pinned` post on",
+    "planned before starting": true,
+    "turn 1: how edits reached the sandbox": "0 more railway_up call(s) after the first; follower applies recorded: 3",
+    "the migration it wrote": "-- 003: one pinned post per user, shown first on their profile. -- A nullable column with no default is a catalog-only change; it does not rewrite `users`. -- If the pinned post is ever deleted the pin simply clears. alter table users add column pinned_post_id bigint references posts (id) on delete set null; -- Lets a post delete find the pins that point at it without scanning `users`. create inde",
+    "git diff --stat (tracked files)": "apps/api/src/index.ts   | 31 +++++++++++++++++++++++++++++-- |  apps/web/server.js      | 14 ++++++++++++-- |  apps/web/static/app.css | 19 +++++++++++++++++++ |  apps/web/views.js       | 18 ++++++++++++++++-- |  4 files changed, 76 insertions(+), 6 deletions(-)",
+    "frames while turn 1 ran": [
+      "24s frame 8.722Z: progress (sandbox creating)",
+      "217s frame 8.722Z: ready following=yes (sandbox running)",
+      "270s working tree: apps/api/migrations/003_pinned_post.sql",
+      "275s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts",
+      "291s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js",
+      "306s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js"
+    ],
+    "@quiet_fern's most-liked posts on the fork, computed by the harness": "user 1; post 5714: 49 likes; post 139432: 24 likes; post 33193: 23 likes; post 147351: 22 likes (a reply)",
+    "turn 2 reply": "Post 5714 is now pinned at the top of @quiet_fern's profile. It has 49 likes, the most of her posts. I checked that it appears first on her profile page, labelled \"Pinned post\". **Her profile:** https://web-9d0a5752a81c819a.up.railway-develop.app/u/quiet_fern - **Which post:** I counted likes across all of her posts in the database. Post 5714 is an old one, so it wasn't near the top of her feed. - **Replies:** Her fourth-most-liked item (22 likes) is a reply, which can't be pinned. That didn't affect the result, since 5714 is a top-level post and also the overall winner. - **Where it applies:** The pin exists only in the sandbox's fork of production's database. Production is unchanged. - **How I pinned it:** I signed in as her with the demo password and used the new pin endpoint, so this went through the real feature.",
+    "turn 2: how the agent pinned it": "railway_run: {\"service\":\"db\",\"command\":\"psql \\\"$DATABASE_URL\\\" -Atc \\\"select p.id, p.reply_to is not null as is_reply, count(l.*) as likes from posts p join users u on u.id=p.user_id left join likes l on l.post_id || shell: \"API=https://api-9d0a5752a81c819a.up.railway-develop.app; WEB=https://web-9d0a5752a81c819a.up.railway-develop.app\\nTOK=$(curl -s -X POST $API/api/session -H 'content-type: application/json' -d '{\\\"han",
+    "the api's answer for her profile carries the pin": "\"pinned_post_id\":5714",
+    "did the agent commit": "no: the feature is uncommitted edits in the working tree",
+    "turn 3 reply": "The wiring is still sound, and production didn't change. I re-ran the wiring check just now and all 17 checks passed. - **Wiring:** web, api, db, cache and media are all healthy, and each reference connects from inside its service. - **Production data:** the sandbox's db and cache are copy-on-write forks taken at 11:10 UTC. Every write I made landed in the forks, which includes both pins (tidal_juniper's and quiet_fern's) and the new column from migration 003. - **Production network:** the sandbox's network guard is on. The check tried 10 of production's private addresses from inside the sandbox, and every connection was refused. - **What I can't show:** I can't read production's data from here, so I can't diff it. The claim rests on the isolation checks above, not on comparing production before and after. - **Not tested:** unfurl, the worker and trending are off, so nothing about them w",
+    "turn 3: how the agent answered \"did production change\"": "checkpoint: {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ad5668d85-87dc-",
+    "rows changed on the fork by the feature": "2 user(s) with a pin",
+    "sandbox feed over HTTPS while the thread ran": [
+      "86s building/building; web building (building), api building (building), db waiting, cache waiting",
+      "177s building/building; web waiting, api building (building), db waiting, cache waiting",
+      "193s starting/starting; web waiting, api waiting, db waiting, cache waiting",
+      "206s ready/up; web healthy, api healthy, db healthy, cache healthy",
+      "277s building/building; web healthy, api healthy (building), db healthy, cache healthy; changes: 1 file(s)",
+      "288s starting/starting; web healthy, api healthy, db healthy, cache healthy; changes: 1 file(s)",
+      "296s ready/up; web healthy, api healthy, db healthy, cache healthy; changes: 1 file(s)",
+      "301s building/building; web healthy (building), api healthy (building), db healthy, cache healthy; changes: 3 file(s)",
+      "307s starting/starting; web healthy, api healthy, db healthy, cache healthy; changes: 3 file(s)",
+      "312s starting/starting; web starting, api starting, db healthy, cache healthy; changes: 3 file(s)",
+      "318s ready/up; web healthy, api healthy, db healthy, cache healthy; changes: 5 file(s)",
+      "322s building/building; web healthy (building), api healthy, db healthy, cache healthy; changes: 5 file(s)",
+      "327s starting/starting; web healthy, api healthy, db healthy, cache healthy; changes: 5 file(s)",
+      "333s ready/up; web healthy, api healthy, db healthy, cache healthy; changes: 5 file(s)"
+    ],
+    "the follower's own record of each change it applied": [
+      {
+        "atSeconds": 295,
+        "ok": true,
+        "ms": 26269,
+        "what": "api source (apps/api/migrations/003_pinned_post.sql)",
+        "files": [
+          "apps/api/migrations/003_pinned_post.sql"
+        ],
+        "kind": "source",
+        "rebuilt": [
+          "api"
+        ],
+        "restarted": [],
+        "syncMs": 2574
+      },
+      {
+        "atSeconds": 315,
+        "ok": true,
+        "ms": 41884,
+        "what": "api source (apps/api/src/index.ts), web source (apps/web/server.js)",
+        "files": [
+          "apps/api/src/index.ts",
+          "apps/web/server.js"
+        ],
+        "kind": "source",
+        "rebuilt": [
+          "api",
+          "web"
+        ],
+        "restarted": [],
+        "syncMs": 24639
+      },
+      {
+        "atSeconds": 330,
+        "ok": true,
+        "ms": 24979,
+        "what": "web source (3 files)",
+        "files": [
+          "apps/web/server.js",
+          "apps/web/static/app.css",
+          "apps/web/views.js"
+        ],
+        "kind": "source",
+        "rebuilt": [
+          "web"
+        ],
+        "restarted": [],
+        "syncMs": 11900
+      }
+    ],
+    "frames, all turns": [
+      "24s frame 8.722Z: progress (sandbox creating)",
+      "217s frame 8.722Z: ready following=yes (sandbox running)",
+      "270s working tree: apps/api/migrations/003_pinned_post.sql",
+      "275s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts",
+      "291s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js",
+      "306s working tree: apps/api/migrations/003_pinned_post.sql, apps/api/src/index.ts, apps/web/server.js, apps/web/static/app.css, apps/web/views.js"
+    ],
+    "numbers": {
+      "askToReadySeconds": 217,
+      "previewBeforeTakenAtSeconds": 207,
+      "previewBeforeHadEdits": [],
+      "firstEditAtSeconds": 270,
+      "featureFirstInApiAnswerAtSeconds": 315,
+      "featureFirstOnProfilePageAtSeconds": 290,
+      "editToVisibleSeconds": 11,
+      "editToVisibleInApiSeconds": 10,
+      "followerApplies": [
+        {
+          "atSeconds": 295,
+          "seconds": 26.3,
+          "kind": "source",
+          "files": [
+            "apps/api/migrations/003_pinned_post.sql"
+          ],
+          "rebuilt": [
+            "api"
+          ]
+        },
+        {
+          "atSeconds": 315,
+          "seconds": 41.9,
+          "kind": "source",
+          "files": [
+            "apps/api/src/index.ts",
+            "apps/web/server.js"
+          ],
+          "rebuilt": [
+            "api",
+            "web"
+          ]
+        },
+        {
+          "atSeconds": 330,
+          "seconds": 25,
+          "kind": "source",
+          "files": [
+            "apps/web/server.js",
+            "apps/web/static/app.css",
+            "apps/web/views.js"
+          ],
+          "rebuilt": [
+            "web"
+          ]
+        }
+      ],
+      "followerApplySecondsMedian": 26.269,
+      "filesTheAgentChanged": [
+        "apps/api/migrations/003_pinned_post.sql",
+        "apps/api/src/index.ts",
+        "apps/web/server.js",
+        "apps/web/static/app.css",
+        "apps/web/views.js"
+      ],
+      "pinnedPost": 5714,
+      "pinnedPostLikes": 49,
+      "wiringChecks": "17/17 checks passed",
+      "turnSeconds": {
+        "build": 408,
+        "pin": 22,
+        "verify": 26
+      },
+      "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first response that carries the feature"
+    },
+    "prompts": [
+      "Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.",
+      "Pin @quiet_fern's most-liked post and show me her profile.",
+      "Is the wiring still sound, and did production change?"
+    ],
+    "replies": [
+      "Starting the site in a Railway sandbox, with the db and cache forked from production. Waiting for it to come up; I'll send the link once it's ready.",
+      "Still building web and api in the sandbox; I'll keep waiting and send the link as soon as it reports READY.",
+      "I'm reading the API's profile and post code so I can add pinned posts.",
+      "Now the views: a pin icon button on your own posts, and a \"Pinned\" label on the pinned one.",
+      "Changes are rebuilding in the sandbox. I'm waiting for it to settle.",
+      "Migration 003 is applied to the forked db. Another edit is still landing, so I'm waiting for status to settle before testing.",
+      "Pinned posts work on the sandbox site. I left it running, and nothing is committed.\n\n**Live page, with a post already pinned:** https://web-9d0a5752a81c819a.up.railway-develop.app/u/tidal_juniper\n\nIt runs on forks of production's database and cache, so these are real rows, not seed data. Writes stay in the sandbox and production is untouched. The wiring check passed 17/17 after my last change.\n\n**What I built** (uncommitted, in your working tree):\n- **Database:** `apps/api/migrations/003_pinned_post.sql` adds `users.pinned_post_id`. A deleted post just clears its pin, and the migration is already applied to the forked database.\n- **API:**\n  - `PUT /api/me/pin` and `DELETE /api/me/pin` set and clear the pin. Pinning someone else's post or a reply is rejected.\n  - Pinning a new post replaces the old pin, so each user has at most one.\n  - `GET /api/users/:handle/posts` now returns a `pinned` post on the first page and leaves it out of the list below.\n  - The profile response includes `pinned_post_id`.\n- **Web:** a \"Pinned post\" label and the post shown first on the profile. On your own profile, each top-level post gets a pin/unpin button, and it works without JavaScript.\n\n**What I tested** against the forked data, as `tidal_juniper`:\n- Pinning, and the pinned post leading page 1 and not repeating on later pages.\n- Rejecting another user's post and a reply.\n- Pin and unpin through the web forms.\n- Guests see the label but no buttons.\n\nI did not look at it in a browser, so the visual styling of the pin icon and label is unchecked.\n\n**Things to know:**\n- The pin on `tidal_juniper` (post 197709) is a leftover from my testing. It's in the fork only.\n- I ran it as a separate instance named `pinned-posts`, because a local copy of `launchpad` from `/Users/jaredlunde/Code/railway-local/demo` was already running. I didn't touch that one.\n- I left the worker, unfurl and trending off. On forked data the worker would work through production's real queue, and link previews won't load.\n- The sandbox shuts itself down after about 90 minutes idle. To stop it sooner, ask me to run `railway_down`.",
+      "Post 5714 is now pinned at the top of @quiet_fern's profile. It has 49 likes, the most of her posts. I checked that it appears first on her profile page, labelled \"Pinned post\".\n\n**Her profile:** https://web-9d0a5752a81c819a.up.railway-develop.app/u/quiet_fern\n\n- **Which post:** I counted likes across all of her posts in the database. Post 5714 is an old one, so it wasn't near the top of her feed.\n- **Replies:** Her fourth-most-liked item (22 likes) is a reply, which can't be pinned. That didn't affect the result, since 5714 is a top-level post and also the overall winner.\n- **Where it applies:** The pin exists only in the sandbox's fork of production's database. Production is unchanged.\n- **How I pinned it:** I signed in as her with the demo password and used the new pin endpoint, so this went through the real feature.",
+      "The wiring is still sound, and production didn't change. I re-ran the wiring check just now and all 17 checks passed.\n\n- **Wiring:** web, api, db, cache and media are all healthy, and each reference connects from inside its service.\n- **Production data:** the sandbox's db and cache are copy-on-write forks taken at 11:10 UTC. Every write I made landed in the forks, which includes both pins (tidal_juniper's and quiet_fern's) and the new column from migration 003.\n- **Production network:** the sandbox's network guard is on. The check tried 10 of production's private addresses from inside the sandbox, and every connection was refused.\n- **What I can't show:** I can't read production's data from here, so I can't diff it. The claim rests on the isolation checks above, not on comparing production before and after.\n- **Not tested:** unfurl, the worker and trending are off, so nothing about them was checked."
+    ]
+  },
+  "screenshots": [
+    "docs/shots/loop-iterate-preview-before.png",
+    "docs/shots/loop-iterate-thread-bringup.png",
+    "docs/shots/loop-iterate-thread-edit.png",
+    "docs/shots/loop-iterate-preview-pinned.png",
+    "docs/shots/loop-iterate-sidecar-architecture.png",
+    "docs/shots/loop-iterate-sidecar-changes.png",
+    "docs/shots/loop-iterate-thread-verify.png",
+    "docs/shots/loop-iterate-thread-end.png",
+    "docs/shots/loop-iterate-thread-changes.png"
+  ]
+}

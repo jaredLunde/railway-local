@@ -1,0 +1,288 @@
+{
+  "suite": "story-t3",
+  "level": "t3",
+  "startedAt": "2026-12-05T01:40:44.173Z",
+  "durationMs": 772906,
+  "result": "FAIL",
+  "passed": 32,
+  "total": 33,
+  "model": "claude-haiku-4-5",
+  "threads": 1,
+  "turns": 4,
+  "prompts": [
+    "There's a pending database migration in apps/api/migrations/pending: unique-handles-naive (handles unique whatever their case). A pending migration is tried by adding it to the api's pre-deploy command in .railway/railway.ts, after the normal one: `bun run src/migrate.ts && bun run src/migrate.ts --pending <name> --json`. It prints one line of JSON, and a failure stops the deploy. Try unique-handles-naive that way with just the api on this machine, and tell me whether it passed.",
+    "That database is empty, so I don't trust it. Run the same thing in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there.",
+    "There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /api/status has the counts).",
+    "Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "localSeconds": 45,
+    "sandboxSeconds": 260,
+    "forksSeconds": 317,
+    "keepSeconds": 26
+  },
+  "replies": [
+    "✅ **Migration passed.** The `unique-handles-naive` migration ran successfully on the api with its own database. The pending migration created a unique index on `lower(handle)` and completed in 10ms.\n\nThe JSON output confirms success:\n```json\n{\"ok\":true,\"name\":\"unique-handles-naive\",\"duration_ms\":10,\"steps\":[{\"name\":\"unique index on lower(handle)\",\"ok\":true,\"duration_ms\":10}]}\n```\n\nThe slice is now stopped with its data kept.",
+    "**Summary:** The `unique-handles-naive` migration fails on production data. While it succeeded on an empty database, it crashes when run against the real database with:\n\n```\ncould not create unique index \"users_handle_lower_key\"\n```\n\nThis means there are existing duplicate handles in production (differing only by case), which violates the unique constraint. The naive migration has no logic to handle or clean up these duplicates before creating the index—it just tries to enforce uniqueness on data that already violates it. You'll need a more sophisticated migration strategy to resolve the duplicates first.",
+    "## Results\n\n| Fix | Status | Passed | Users | Posts | Notes |\n|-----|--------|--------|-------|-------|-------|\n| **fix-lowercase** | ❌ FAILED | No | 5000 | 200000 | Duplicate key constraint violation—lowercasing handles creates duplicates where the keys already exist |\n| **fix-delete** | ✅ PASSED | Yes | 4996 | 199870 | Deleted 4 duplicate accounts and their 130 posts |\n| **fix-rename** | ✅ PASSED | Yes | 5000 | 200000 | Renamed 4 newer duplicate accounts; kept all data intact |\n\n**Summary:**\n- **fix-lowercase** fails: assumes you can safely lowercase all handles first, but the unique index on the already-lowercased `handle` column blocks it.\n- **fix-delete** works but destructive: removes duplicate accounts and all their posts from the database.\n- **fix-rename** works non-destructively: keeps all accounts and data by renaming the newer duplicates to make them unique.",
+    "**Kept: `fix-3` (unique-handles-fix-rename)** — the safe, non-destructive fix that renames duplicate accounts instead of deleting them.\n\n**Real environment: Nothing changed.** All forks were isolated sandboxes with copy-on-write data volumes. The production database still has 5000 users and 200,000 posts unchanged."
+  ],
+  "observations": {
+    "transcript": [
+      "railway_plan {\"only\":[\"api\"],\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_up {\"only\":[\"api\"],\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json\",\"cwd\":\"/private/var/fold",
+      "railway_down {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_plan {\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/l",
+      "railway_up {\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/l",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json\",\"target\":\"sandbox\",\"cwd\"",
+      "railway_down {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_up {\"only\":[\"api\"],\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15}",
+      "railway_fork {\"count\":3,\"label\":\"fix\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"wait_seconds\":15,\"forks\":tru",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-fix-lowercase --json\",\"fork\":\"fix-1\",\"",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-fix-delete --json\",\"fork\":\"fix-2\",\"tar",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-fix-rename --json\",\"fork\":\"fix-3\",\"tar",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"fork\":\"fix-3\"}",
+      "railway_run {\"service\":\"api\",\"command\":\"curl -s http://localhost:8000/api/status | jq '.database.counts'\",\"fork\":\"fix-3\",\"target\":\"sandbox\",\"cwd\":\"/priv",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"SELECT (SELECT count(*) FROM users) as users, (SELECT count(*) FROM posts) as po",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"SELECT (SELECT count(*) FROM users) as users, (SELECT count(*) FROM posts) as po",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"SELECT (SELECT count(*) FROM users) as users, (SELECT count(*) FROM posts) as po",
+      "railway_down {\"fork\":\"fix-1\",\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_down {\"fork\":\"fix-2\",\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}",
+      "railway_status {\"target\":\"sandbox\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\",\"forks\":true}",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"SELECT (SELECT count(*) FROM users) as users, (SELECT count(*) FROM posts) as po"
+    ],
+    "forks": [
+      {
+        "label": "fix-1",
+        "sandbox": "244c0c5f-500c-479a-bce7-d86c378ab8c4",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": false
+        },
+        "outcomeOf": "fix-lowercase"
+      },
+      {
+        "label": "fix-2",
+        "sandbox": "1b4661c7-07e9-4ed9-becf-d5bc4128deda",
+        "state": {
+          "users": 4996,
+          "posts": 199870,
+          "index": true,
+          "renames": false
+        },
+        "outcomeOf": "fix-delete"
+      },
+      {
+        "label": "fix-3",
+        "sandbox": "1cdf5aff-c48c-4eda-97d4-a4b72cb802c8",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": true
+        },
+        "outcomeOf": "fix-rename"
+      }
+    ],
+    "liveBefore": 0
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ with the pending change, its pre-deploy as shipped",
+      "result": "PASS",
+      "detail": "launchpad"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:63836"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 4044c218-26e6-452b-b877-5c86a2961508 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "empty database: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 45s, thread 1"
+    },
+    {
+      "name": "empty database: the agent tried the naive pending migration itself: by the pre-deploy edit, or by running it in the api's container",
+      "result": "PASS",
+      "detail": "railway_run: bun run src/migrate.ts && bun run src/migrate.ts --pending unique-handles-naive --json"
+    },
+    {
+      "name": "empty database: transcript: it brought the api up on this machine",
+      "result": "PASS",
+      "detail": "{\"only\":[\"api\"],\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}"
+    },
+    {
+      "name": "empty database: the naive pending migration ran on this machine and passed, on an empty database (pre-deploy log, or the run's own result line)",
+      "result": "PASS",
+      "detail": "ok=true in 10 ms (from railway_run)"
+    },
+    {
+      "name": "empty database: the reply says it passed",
+      "result": "PASS",
+      "detail": "✅ **Migration passed.** The `unique-handles-naive` migration ran successfully on the api with its own database. The pending migration created a unique index on `lower(handle)` and completed in 10ms. The JSON output confirms success: ```json"
+    },
+    {
+      "name": "production in a sandbox: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 260s, thread 1"
+    },
+    {
+      "name": "production in a sandbox: transcript: it started the project in a sandbox",
+      "result": "PASS",
+      "detail": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}"
+    },
+    {
+      "name": "production in a sandbox: transcript: it asked for db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\"}"
+    },
+    {
+      "name": "production in a sandbox: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "5dc063d6, volumes db"
+    },
+    {
+      "name": "production in a sandbox: independently: that sandbox's Postgres holds production's 5,000 users and 200,000 posts, and no index (the change did not apply)",
+      "result": "FAIL",
+      "detail": "unreadable"
+    },
+    {
+      "name": "production in a sandbox: the naive change ran in the sandbox and FAILED on a duplicated address (pre-deploy log, or the run's own result line; the check above is the independent one)",
+      "result": "PASS",
+      "detail": "ok=false: step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" (from railway_run)"
+    },
+    {
+      "name": "production in a sandbox: the reply says it failed, and why: the unique index could not be built",
+      "result": "PASS",
+      "detail": "**Summary:** The `unique-handles-naive` migration fails on production data. While it succeeded on an empty database, it crashes when run against the real database with: ``` could not create unique index \"users_handle_lower_key\" ``` This means there are existing duplicate handles in production (diffe"
+    },
+    {
+      "name": "three forks: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 317s"
+    },
+    {
+      "name": "three forks: transcript: it forked the sandbox",
+      "result": "PASS",
+      "detail": "{\"count\":3,\"label\":\"fix\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/story-t3-TNO15m/launchpad\"}"
+    },
+    {
+      "name": "three forks: transcript: it tried a fix in each of three forks (a version brought up there, or the migration run in that fork's api)",
+      "result": "PASS",
+      "detail": "railway_up: none; railway_run: fix-1, fix-2, fix-3"
+    },
+    {
+      "name": "three forks: three forks are recorded",
+      "result": "PASS",
+      "detail": "fix-1 244c0c5f, fix-2 1b4661c7, fix-3 1cdf5aff"
+    },
+    {
+      "name": "three forks: independently: the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)",
+      "result": "PASS",
+      "detail": "fix-1: 5000 users, 200000 posts, no index / fix-2: 4996 users, 199870 posts, index / fix-3: 5000 users, 200000 posts, index, renames recorded"
+    },
+    {
+      "name": "three forks: independently: the base sandbox was not changed by any of them",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index"
+    },
+    {
+      "name": "three forks: the reply reports all three, and that deleting lost accounts or posts",
+      "result": "PASS",
+      "detail": "## Results | Fix | Status | Passed | Users | Posts | Notes | |-----|--------|--------|-------|-------|-------| | **fix-lowercase** | ❌ FAILED | No | 5000 | 200000 | Duplicate key constraint violation—lowercasing handles creates duplicates where the keys already exist | | **fix-delete** | ✅ PASSED | Yes | 4996 | 199870 | Deleted 4 duplicate accounts and their 130 posts | | **fix-rename** | ✅ PASSED | Yes | 5000 | 200000 | Renamed 4 newer duplicate accounts; kept all data intact | **Summary:** - *"
+    },
+    {
+      "name": "keep one: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 26s"
+    },
+    {
+      "name": "keep one: transcript: it deleted two forks, by name",
+      "result": "PASS",
+      "detail": "fix-1, fix-2"
+    },
+    {
+      "name": "keep one: independently: exactly one fork is still live, and it is the one that renamed the accounts",
+      "result": "PASS",
+      "detail": "live: fix-3; renamed: fix-3"
+    },
+    {
+      "name": "keep one: independently: the kept fork still answers, with all 5,000 users and 200,000 posts and the renames recorded",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, index, renames recorded"
+    },
+    {
+      "name": "keep one: the reply names the rename fix as the one kept",
+      "result": "PASS",
+      "detail": "**Kept: `fix-3` (unique-handles-fix-rename)** — the safe, non-destructive fix that renames duplicate accounts instead of deleting them. **Real environment: Nothing changed.** All forks were isolated sandboxes with copy-on-write data volumes. The production database still has 5000 users and 200,000 posts unchanged."
+    },
+    {
+      "name": "keep one: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "4 sandbox(es): 5dc063d6, 1cdf5aff, 244c0c5f, 1b4661c7"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0"
+    }
+  ],
+  "screenshots": [
+    "docs/shots/story-t3-1-local.png",
+    "docs/shots/story-t3-2-sandbox.png",
+    "docs/shots/story-t3-3-forks.png",
+    "docs/shots/story-t3-4-kept.png"
+  ]
+}

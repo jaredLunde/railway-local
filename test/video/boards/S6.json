@@ -1,0 +1,190 @@
+{
+ "id": "S6",
+ "slug": "review",
+ "loop": "Review",
+ "job": "Look at what my teammate’s agent did.",
+ "streams": {
+  "panel": "panel-S6-20261205T095610-panel-live-2"
+ },
+ "zero": {
+  "stream": "panel",
+  "at": 0
+ },
+ "clockLabel": "since the camera opened the panel",
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 7,
+   "reel": 4,
+   "eyebrow": "A live recording of the dashboard's side panel · raildev · no agent in this run · 12-05 09:56 UTC",
+   "headline": "“Look at what my teammate’s agent did.”",
+   "lines": [
+    {
+     "text": "A reviewer with a dashboard tab and no checkout opens the panel of someone else's sandbox: the real app on a fork of production's data, started from a saved template, with an edit in api and web."
+    },
+    {
+     "text": "The review harness's checks on this sandbox passed {{../../docs/video/runs/review.json:passed}} of {{../../docs/video/runs/review.json:total}}. The panel was filmed from outside the run by a camera page that walks the five tabs once, in one take.",
+     "tone": "ok"
+    },
+    {
+     "text": "runs: test/harness/template.ts then test/harness/review.ts ({{../../docs/video/runs/review.json:startedAt}}) · camera: test/video/panel-watch.ts --walk",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 30,
+   "to": 172,
+   "seconds": 8,
+   "who": "You see",
+   "say": "Their sandbox is in the project. Open its panel: it draws what is running, live.",
+   "note": "The header says where it came from: started from a saved template. web and api turn Edited as the author's change lands.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Architecture",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 180.2,
+   "to": 187.6,
+   "seconds": 7.4,
+   "who": "You see",
+   "say": "Preview: the running app, on its own address. No checkout, no local setup.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Preview",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 188.2,
+   "to": 196.7,
+   "seconds": 8.5,
+   "who": "You see",
+   "say": "Changes: the diff against main, straight from their working tree.",
+   "note": "2 files, in api and web.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Changes",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 197.2,
+   "to": 205.8,
+   "seconds": 8.6,
+   "who": "You see",
+   "say": "Architecture: what is running, with a check verdict on every edge.",
+   "note": "13 checks passed, drawn where they were made.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Architecture",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 206.3,
+   "to": 214.8,
+   "seconds": 8.5,
+   "who": "You see",
+   "say": "Forks: what was tried. Each sandbox has its own data and its own edits.",
+   "note": "The tree names the template both sandboxes came from, and that its data was a fork of production's db-volume.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Forks",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 215.3,
+   "to": 221.8,
+   "seconds": 6.5,
+   "reel": false,
+   "who": "You",
+   "say": "And a shell in the same sandbox, if I want to poke at it.",
+   "note": "Connected; nothing is typed in this recording.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Terminal",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 7,
+   "reel": 4,
+   "eyebrow": "Measured · docs/video/runs/review.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/review.json:passed}} of {{../../docs/video/runs/review.json:total}}",
+     "label": "checks in the review run on this sandbox"
+    },
+    {
+     "value": "5 tabs",
+     "label": "walked live in one take: Preview, Changes, Architecture, Forks, Terminal"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Not walked by a second person, and a non-admin user is untested. The tabs were clicked by a camera page, not by a reviewer.",
+     "tone": "ink2"
+    }
+   ]
+  }
+ ]
+}

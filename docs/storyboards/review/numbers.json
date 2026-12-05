@@ -1,0 +1,818 @@
+[
+ {
+  "shown": "33/33",
+  "file": "test/reports/story-t3.json",
+  "field": "passed of total",
+  "raw": "33/33",
+  "where": "S2"
+ },
+ {
+  "shown": "54/54",
+  "file": "test/reports/story.json",
+  "field": "passed of total",
+  "raw": "54/54",
+  "where": "S2"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/story-t3.json",
+  "field": "threads",
+  "raw": 2,
+  "where": "S2"
+ },
+ {
+  "shown": "74 s",
+  "file": "docs/video/S2-verify.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 74,
+  "where": "S2"
+ },
+ {
+  "shown": "200,000",
+  "file": "test/reports/story.json",
+  "field": "beats.production.state.posts",
+  "raw": 200000,
+  "where": "S2"
+ },
+ {
+  "shown": "48 s",
+  "file": "test/reports/story-t3.json",
+  "field": "timings.localSeconds",
+  "raw": 48,
+  "where": "S2"
+ },
+ {
+  "shown": "19",
+  "file": "test/reports/story-t3.json",
+  "field": "checks[name~\"ran on this machine and passed\"].detail",
+  "raw": "ok=true in 19 ms (from railway_run)",
+  "where": "S2"
+ },
+ {
+  "shown": "197 s",
+  "file": "test/reports/story-t3.json",
+  "field": "timings.sandboxSeconds",
+  "raw": 197,
+  "where": "S2"
+ },
+ {
+  "shown": "62 s",
+  "file": "test/reports/story.json",
+  "field": "timings.createToAppMs",
+  "raw": 61695,
+  "where": "S2"
+ },
+ {
+  "shown": "207 s",
+  "file": "test/reports/story-t3.json",
+  "field": "timings.forksSeconds",
+  "raw": 207,
+  "where": "S2"
+ },
+ {
+  "shown": "4,996 users and 199,870 posts",
+  "file": "test/reports/story-t3.json",
+  "field": "checks[name~\"three forks hold the three\"].detail",
+  "raw": "delete: 4996 users, 199870 posts, index / lowercase: 5000 users, 200000 posts, no index / rename: 5000 users, 200000 pos",
+  "where": "S2"
+ },
+ {
+  "shown": "10 s",
+  "file": "test/reports/story-t3.json",
+  "field": "timings.keepSeconds",
+  "raw": 10,
+  "where": "S2"
+ },
+ {
+  "shown": "0 rows",
+  "file": "test/reports/story.json",
+  "field": "beats.source.recorded == beats.source.live",
+  "raw": "equal",
+  "where": "S2"
+ },
+ {
+  "shown": "6098a91b",
+  "file": "test/reports/story.json",
+  "field": "beats.source.live.users.md5Rows",
+  "raw": "6098a91b",
+  "where": "S2"
+ },
+ {
+  "shown": "50/50",
+  "file": "test/reports/loop-iterate.json",
+  "field": "passed of total",
+  "raw": "50/50",
+  "where": "S1"
+ },
+ {
+  "shown": "94 s",
+  "file": "docs/video/S1-iterate.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 94,
+  "where": "S1"
+ },
+ {
+  "shown": "25–42 s",
+  "file": "test/reports/loop-iterate.json",
+  "field": "numbers.followerApplies[].seconds",
+  "raw": [
+   26.3,
+   41.9,
+   25
+  ],
+  "where": "S1"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/loop-iterate.json",
+  "field": "checks[name~\"edits reached the sandbox through the follower\"].detail",
+  "raw": "3 applied, 0 failed; 0 later railway_up call(s) in turn 1",
+  "where": "S1"
+ },
+ {
+  "shown": "5 files",
+  "file": "test/reports/loop-iterate.json",
+  "field": "checks[name~\"Changes tab lists the files\"].detail",
+  "raw": "\"5 files changed in the working tree +83 −6 synced 2m ago Against c978833 on main · Launchpad as production runs it api ",
+  "where": "S1"
+ },
+ {
+  "shown": "+83 −6",
+  "file": "test/reports/loop-iterate.json",
+  "field": "checks[name~\"Changes tab lists the files\"].detail",
+  "raw": "\"5 files changed in the working tree +83 −6 synced 2m ago Against c978833 on main · Launchpad as production runs it api ",
+  "where": "S1"
+ },
+ {
+  "shown": "217 s",
+  "file": "test/reports/loop-iterate.json",
+  "field": "numbers.askToReadySeconds",
+  "raw": 217,
+  "where": "S1"
+ },
+ {
+  "shown": "22 s",
+  "file": "test/reports/loop-iterate.json",
+  "field": "timings.turn2Seconds",
+  "raw": 22,
+  "where": "S1"
+ },
+ {
+  "shown": "49",
+  "file": "test/reports/loop-iterate.json",
+  "field": "numbers.pinnedPostLikes",
+  "raw": 49,
+  "where": "S1"
+ },
+ {
+  "shown": "17/17",
+  "file": "test/reports/loop-iterate.json",
+  "field": "checks[name~\"verification view gives a passing verdict\"].detail",
+  "raw": "Wiring verified: 6 references, 3 routes, 4 healthchecks; production unreachable from here (4 isolation checks); 17/17 ch",
+  "where": "S1"
+ },
+ {
+  "shown": "26 s",
+  "file": "test/reports/loop-iterate.json",
+  "field": "timings.turn3Seconds",
+  "raw": 26,
+  "where": "S1"
+ },
+ {
+  "shown": "35/35",
+  "file": "test/reports/loop-build.json",
+  "field": "passed of total",
+  "raw": "35/35",
+  "where": "S3"
+ },
+ {
+  "shown": "405 s",
+  "file": "test/reports/loop-build.json",
+  "field": "timings.turn1Seconds",
+  "raw": 405,
+  "where": "S3"
+ },
+ {
+  "shown": "88 s",
+  "file": "docs/video/S3-build.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 88,
+  "where": "S3"
+ },
+ {
+  "shown": "141 s",
+  "file": "test/reports/loop-build.json",
+  "field": "numbers.askToBuildFailureSeconds",
+  "raw": 141,
+  "where": "S3"
+ },
+ {
+  "shown": "292 s",
+  "file": "test/reports/loop-build.json",
+  "field": "numbers.askToCrashSeconds",
+  "raw": 292,
+  "where": "S3"
+ },
+ {
+  "shown": "70 s",
+  "file": "test/reports/loop-build.json",
+  "field": "numbers.lastFixToGreenSeconds",
+  "raw": 70,
+  "where": "S3"
+ },
+ {
+  "shown": "367 s",
+  "file": "test/reports/loop-build.json",
+  "field": "numbers.askToGreenSeconds",
+  "raw": 367,
+  "where": "S3"
+ },
+ {
+  "shown": "12/12",
+  "file": "test/reports/loop-build.json",
+  "field": "checks[name~\"the verification view gives a passing verdict\"].detail",
+  "raw": "Wiring verified: 3 references, 2 routes, 3 healthchecks; production unreachable from here (4 isolation checks); 12/12 ch",
+  "where": "S3"
+ },
+ {
+  "shown": "51/51",
+  "file": "test/reports/ship.json",
+  "field": "passed of passed+failed",
+  "raw": "51/51",
+  "where": "S4"
+ },
+ {
+  "shown": "76 s",
+  "file": "docs/video/S4-ship.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 76,
+  "where": "S4"
+ },
+ {
+  "shown": "91853b0",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"a real merge commit on main\"].detail",
+  "raw": "91853b0 Merge branch 'feature/unique-handles': handles are unique regardless of case",
+  "where": "S4"
+ },
+ {
+  "shown": "5,000 → 5,000",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"users = 5,000 before and after\"].detail",
+  "raw": "5000 → 5000",
+  "where": "S4"
+ },
+ {
+  "shown": "2 → 3",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"the migration ran exactly once\"].detail",
+  "raw": "2 → 3 (003_unique_handles), 3 rows in schema_migrations",
+  "where": "S4"
+ },
+ {
+  "shown": "could not create unique index \"users_handle_lower_key\"",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"the database's own error is shown\"].detail",
+  "raw": "003_unique_handles failed: could not create unique index \"users_handle_lower_key\"",
+  "where": "S4"
+ },
+ {
+  "shown": "20.1 s",
+  "file": "test/reports/ship.json",
+  "field": "timings.planSeconds",
+  "raw": 20.1,
+  "where": "S4"
+ },
+ {
+  "shown": "39.3 s",
+  "file": "test/reports/ship.json",
+  "field": "timings.applySeconds",
+  "raw": 39.3,
+  "where": "S4"
+ },
+ {
+  "shown": "200,000",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"posts: count and checksum identical\"].detail",
+  "raw": "200000 rows, df1fd4a1bd4e6dc9b5287d005cdc6100",
+  "where": "S4"
+ },
+ {
+  "shown": "150,000",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"follows: count and checksum identical\"].detail",
+  "raw": "150000 rows, 7426e92bb7d24056cb918a3afef32b29",
+  "where": "S4"
+ },
+ {
+  "shown": "600,000",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"likes: count and checksum identical\"].detail",
+  "raw": "600000 rows, c7d346399be51dae8d19207e731c662e",
+  "where": "S4"
+ },
+ {
+  "shown": "4",
+  "file": "test/reports/ship.json",
+  "field": "checks[name~\"expected accounts were renamed\"].detail",
+  "raw": "4211: Little_Willow → little_willow_2, 4302: JOLLY_HEATH → jolly_heath_2, 4530: Jolly_Anchor → jolly_anchor_2, 4777: HOL",
+  "where": "S4"
+ },
+ {
+  "shown": "68.7 s",
+  "file": "test/reports/ship.json",
+  "field": "timings.deploySeconds.api",
+  "raw": 68.7,
+  "where": "S4"
+ },
+ {
+  "shown": "40.8 s",
+  "file": "test/reports/ship.json",
+  "field": "timings.deploySeconds.web",
+  "raw": 40.8,
+  "where": "S4"
+ },
+ {
+  "shown": "157.5 s",
+  "file": "test/reports/ship.json",
+  "field": "timings.mergeToLiveSeconds",
+  "raw": 157.5,
+  "where": "S4"
+ },
+ {
+  "shown": "48.2 s",
+  "file": "tracker",
+  "field": "N2: final run, api FAILED at 48.2 s",
+  "raw": "48.2 s",
+  "where": "S4"
+ },
+ {
+  "shown": "167.6 s",
+  "file": "tracker",
+  "field": "N2: final run, failure path 167.6 s",
+  "raw": "167.6 s",
+  "where": "S4"
+ },
+ {
+  "shown": "45/45",
+  "file": "test/reports/loop-debug.json",
+  "field": "passed of total",
+  "raw": "45/45",
+  "where": "S5"
+ },
+ {
+  "shown": "355 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "timings.turn1Seconds",
+  "raw": 355,
+  "where": "S5"
+ },
+ {
+  "shown": "69 s",
+  "file": "docs/video/S5-debug.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 69,
+  "where": "S5"
+ },
+ {
+  "shown": "215 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.askToReadySeconds",
+  "raw": 215,
+  "where": "S5"
+ },
+ {
+  "shown": "219 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.askToReproductionSeconds",
+  "raw": 219,
+  "where": "S5"
+ },
+ {
+  "shown": "224 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.reproductionConfirmedFromThisMacAtSeconds",
+  "raw": 224,
+  "where": "S5"
+ },
+ {
+  "shown": "30 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.editToVisibleSeconds",
+  "raw": 30,
+  "where": "S5"
+ },
+ {
+  "shown": "27.2 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.followerApplies[0].seconds",
+  "raw": 27.2,
+  "where": "S5"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.startsAfterTheEdit",
+  "raw": 0,
+  "where": "S5"
+ },
+ {
+  "shown": "277 s",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.askToGreenSeconds",
+  "raw": 277,
+  "where": "S5"
+ },
+ {
+  "shown": "8",
+  "file": "test/reports/loop-debug.json",
+  "field": "numbers.affectedHandles.length",
+  "raw": 8,
+  "where": "S5"
+ },
+ {
+  "shown": "17/17",
+  "file": "test/reports/loop-debug.json",
+  "field": "observations.verification view",
+  "raw": "Wiring verified: 6 references, 3 routes, 4 healthchecks; production unreachable from here (4 isolation checks); 17/17 ch",
+  "where": "S5"
+ },
+ {
+  "shown": "0 rows",
+  "file": "test/reports/loop-debug.json",
+  "field": "checks[name~\"fixture: production's counts and checksums\"]",
+  "raw": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000",
+  "where": "S5"
+ },
+ {
+  "shown": "11/11",
+  "file": "test/reports/review.json",
+  "field": "passed of total",
+  "raw": "11/11",
+  "where": "S6"
+ },
+ {
+  "shown": "46/46",
+  "file": "test/reports/template.json",
+  "field": "passed of total",
+  "raw": "46/46",
+  "where": "S6"
+ },
+ {
+  "shown": "62 s",
+  "file": "docs/video/S6-review.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 62,
+  "where": "S6"
+ },
+ {
+  "shown": "2 files",
+  "file": "test/reports/review.json",
+  "field": "checks[name~\"changes: the tab says what the author's working tree changes\"].detail",
+  "raw": "\"2 files changed in the working tree +14 −1 synced 58s ago Against b2b47e9 on main · Launchpad as production runs it api",
+  "where": "S6"
+ },
+ {
+  "shown": "+14 −1",
+  "file": "test/reports/review.json",
+  "field": "checks[name~\"changes: the tab says what the author's working tree changes\"].detail",
+  "raw": "\"2 files changed in the working tree +14 −1 synced 58s ago Against b2b47e9 on main · Launchpad as production runs it api",
+  "where": "S6"
+ },
+ {
+  "shown": "13",
+  "file": "test/reports/review.json",
+  "field": "checks[name~\"checks: the header gives the wiring verdict\"].detail",
+  "raw": "\"13 checks passed\"; 4 of 5 edges marked ok, 0 failed",
+  "where": "S6"
+ },
+ {
+  "shown": "4 of 5",
+  "file": "test/reports/review.json",
+  "field": "checks[name~\"checks: the header gives the wiring verdict\"].detail",
+  "raw": "\"13 checks passed\"; 4 of 5 edges marked ok, 0 failed",
+  "where": "S6"
+ },
+ {
+  "shown": "36/36",
+  "file": "test/reports/loop-template.json",
+  "field": "passed of total",
+  "raw": "36/36",
+  "where": "S7"
+ },
+ {
+  "shown": "Haiku 4.5",
+  "file": "test/reports/loop-template.json",
+  "field": "models.thread1",
+  "raw": "claude-haiku-4-5",
+  "where": "S7"
+ },
+ {
+  "shown": "Sonnet 5.5",
+  "file": "test/reports/loop-template.json",
+  "field": "models.thread2",
+  "raw": "claude-sonnet-5-5",
+  "where": "S7"
+ },
+ {
+  "shown": "46/46",
+  "file": "test/reports/template.json",
+  "field": "passed of total",
+  "raw": "46/46",
+  "where": "S7"
+ },
+ {
+  "shown": "77 s",
+  "file": "docs/video/S7-resume.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 77,
+  "where": "S7"
+ },
+ {
+  "shown": "duplicate-handles-fixed",
+  "file": "test/reports/loop-template.json",
+  "field": "checks[name~\"the reply tells the person the template's name\"].detail",
+  "raw": "template \"duplicate-handles-fixed\"; reply: Done. Here's what was accomplished: **Migration Applied: `unique-handles-fix-",
+  "where": "S7"
+ },
+ {
+  "shown": "234 s",
+  "file": "test/reports/loop-template.json",
+  "field": "numbers.coldBringUpSeconds",
+  "raw": 234,
+  "where": "S7"
+ },
+ {
+  "shown": "59.4 s",
+  "file": "test/reports/loop-template.json",
+  "field": "checks[name~\"it saved the sandbox as a template\"].detail",
+  "raw": "{\"name\":\"duplicate-handles-fixed\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0 sav",
+  "where": "S7"
+ },
+ {
+  "shown": "77.1 s",
+  "file": "test/reports/loop-template.json",
+  "field": "numbers.fromTemplateBringUpSeconds",
+  "raw": 77.1,
+  "where": "S7"
+ },
+ {
+  "shown": "234 s",
+  "file": "test/reports/loop-template.json",
+  "field": "numbers.coldBringUpSeconds",
+  "raw": 234,
+  "where": "S7"
+ },
+ {
+  "shown": "121.3 s",
+  "file": "test/reports/loop-template.json",
+  "field": "numbers.askToReadySecondsThread2",
+  "raw": 121.3,
+  "where": "S7"
+ },
+ {
+  "shown": "65/65",
+  "file": "test/reports/no-iac.json",
+  "field": "passed of passed+failed",
+  "raw": "65/65",
+  "where": "S8"
+ },
+ {
+  "shown": "31/31",
+  "file": "test/reports/no-iac-t3.json",
+  "field": "passed of total",
+  "raw": "31/31",
+  "where": "S8"
+ },
+ {
+  "shown": "52 s",
+  "file": "docs/video/S8-no-iac.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 52,
+  "where": "S8"
+ },
+ {
+  "shown": "71 s",
+  "file": "test/reports/no-iac-t3.json",
+  "field": "checks[name~\"the turn completed\"].detail",
+  "raw": "status=completed pending=0 71s model=claude-haiku-4-5",
+  "where": "S8"
+ },
+ {
+  "shown": "6 of 6",
+  "file": "test/reports/no-iac-t3.json",
+  "field": "checks[name~\"rlocal check, run by this harness\"].detail",
+  "raw": "6 of 6 checks passed",
+  "where": "S8"
+ },
+ {
+  "shown": "2.5 s",
+  "file": "test/reports/no-iac.json",
+  "field": "timings.planSeconds",
+  "raw": 2.5,
+  "where": "S8"
+ },
+ {
+  "shown": "7",
+  "file": "test/reports/no-iac.json",
+  "field": "checks[name~\"every service is pinned to the digest\"].detail",
+  "raw": "7 of 7 pinned",
+  "where": "S8"
+ },
+ {
+  "shown": "16.4 s",
+  "file": "test/reports/no-iac.json",
+  "field": "timings.upTreeSeconds",
+  "raw": 16.4,
+  "where": "S8"
+ },
+ {
+  "shown": "5.7 s",
+  "file": "test/reports/no-iac.json",
+  "field": "timings.upAgainSeconds",
+  "raw": 5.7,
+  "where": "S8"
+ },
+ {
+  "shown": "28/28",
+  "file": "test/reports/parallel-sweep.json",
+  "field": "passed of total",
+  "raw": "28/28",
+  "where": "S9"
+ },
+ {
+  "shown": "45/45",
+  "file": "test/reports/parallel-t3.json",
+  "field": "passed of total",
+  "raw": "45/45",
+  "where": "S9"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/parallel-t3.json",
+  "field": "n",
+  "raw": 12,
+  "where": "S9"
+ },
+ {
+  "shown": "46.9 s",
+  "file": "test/reports/parallel-sweep.json",
+  "field": "timings.fanOutRunningMs",
+  "raw": 46906,
+  "where": "S9"
+ },
+ {
+  "shown": "20",
+  "file": "test/reports/parallel-ceiling.json",
+  "field": "analysis.largestCompleteN",
+  "raw": 20,
+  "where": "S9"
+ },
+ {
+  "shown": "76 s",
+  "file": "docs/video/S9-parallel.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 76,
+  "where": "S9"
+ },
+ {
+  "shown": "4 accounts and 130 posts",
+  "file": "test/reports/parallel-t3.json",
+  "field": "checks[name~\"comparison frame: a row that went green and lost rows\"].detail",
+  "raw": "610 px tall; 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes · lock ms 67 · duration ms 3482",
+  "where": "S9"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/parallel-t3.json",
+  "field": "checks[name~\"the fan-out was ONE request\"].detail",
+  "raw": "count=12",
+  "where": "S9"
+ },
+ {
+  "shown": "13",
+  "file": "test/reports/parallel-t3.json",
+  "field": "checks[name~\"the API lists 13 of them RUNNING\"].detail",
+  "raw": "now: 13 RUNNING, 12 with sourceSandboxId = base; peak seen while the turn ran: 13",
+  "where": "S9"
+ },
+ {
+  "shown": "10.2 GB",
+  "file": "test/reports/parallel-t3.json",
+  "field": "observations.stackerAtPeak.memAvailableMB",
+  "raw": 10407,
+  "where": "S9"
+ },
+ {
+  "shown": "31.3 s",
+  "file": "test/reports/parallel-t3.json",
+  "field": "timings.sweepWallSeconds",
+  "raw": 31.3,
+  "where": "S9"
+ },
+ {
+  "shown": "179.2 s",
+  "file": "test/reports/parallel-t3.json",
+  "field": "timings.sweepSumSeconds",
+  "raw": 179.2,
+  "where": "S9"
+ },
+ {
+  "shown": "492 s",
+  "file": "test/reports/parallel-t3.json",
+  "field": "timings.sweepSeconds",
+  "raw": 492,
+  "where": "S9"
+ },
+ {
+  "shown": "11 s",
+  "file": "test/reports/parallel-t3.json",
+  "field": "timings.keepSeconds",
+  "raw": 11,
+  "where": "S9"
+ },
+ {
+  "shown": "1 s",
+  "file": "test/reports/parallel-t3.json",
+  "field": "timings.deletedForksGoneSeconds",
+  "raw": 1,
+  "where": "S9"
+ },
+ {
+  "shown": "1058/1059",
+  "file": "test/reports/ladder.json",
+  "field": "summary.checksPassed / checksTotal",
+  "raw": "1058/1059",
+  "where": "ladder"
+ },
+ {
+  "shown": "343 s",
+  "file": "docs/video/reel.mp4",
+  "field": "duration of the file (mdls kMDItemDurationSeconds)",
+  "raw": 343,
+  "where": "films"
+ },
+ {
+  "shown": "19/19",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[0].passed/total (proven)",
+  "raw": "19/19",
+  "where": "films"
+ },
+ {
+  "shown": "16/16",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[1].passed/total (proven)",
+  "raw": "16/16",
+  "where": "films"
+ },
+ {
+  "shown": "71/71",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[2].passed/total (proven)",
+  "raw": "71/71",
+  "where": "films"
+ },
+ {
+  "shown": "26/26",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[3].passed/total (proven)",
+  "raw": "26/26",
+  "where": "films"
+ },
+ {
+  "shown": "10/10",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[4].passed/total (proven)",
+  "raw": "10/10",
+  "where": "films"
+ },
+ {
+  "shown": "38/38",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[5].passed/total (proven)",
+  "raw": "38/38",
+  "where": "films"
+ },
+ {
+  "shown": "114/114",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[6].passed/total (proven)",
+  "raw": "114/114",
+  "where": "films"
+ },
+ {
+  "shown": "179/179",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[7].passed/total (proven)",
+  "raw": "179/179",
+  "where": "films"
+ },
+ {
+  "shown": "204/205",
+  "file": "test/reports/ladder.json",
+  "field": "rungs[8].passed/total (failed)",
+  "raw": "204/205",
+  "where": "films"
+ }
+]

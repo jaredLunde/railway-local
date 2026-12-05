@@ -1,0 +1,198 @@
+{
+  "suite": "isolation",
+  "startedAt": "2026-12-05T07:43:40.330Z",
+  "durationMs": 347207,
+  "result": "PASS",
+  "passed": 31,
+  "total": 31,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "what": "network isolation of a sandbox from the environment it was made in (API level, no LLM)",
+  "slice": "api (db forked, then db left out)",
+  "size": "medium",
+  "timings": {},
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 10.7s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "forked: an api-only slice comes up in a new sandbox in production's environment, db on a fork of production's volume",
+      "result": "PASS",
+      "detail": "exit 0 in 191.3s; sandbox 7270fba4 2 vCPU; Ready in 2m33s"
+    },
+    {
+      "name": "forked: bring-up says the environment's services are unreachable from this sandbox",
+      "result": "PASS",
+      "detail": "✓ isolation the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections"
+    },
+    {
+      "name": "the sandbox IS on the environment's private network (its resolver knows production's db and api, IPv4 and IPv6): the guard is what isolates it",
+      "result": "PASS",
+      "detail": "db 10.254.111.232, fd12:4014:13b5:1:4000:1:5e7e:6fe8; api 10.162.133.149, fd12:4014:13b5:1:4000:1:b222:8595"
+    },
+    {
+      "name": "guard: the nftables table is in the machine's kernel, rejecting both private ranges",
+      "result": "PASS",
+      "detail": "2 reject rule(s)"
+    },
+    {
+      "name": "machine: production's db and api addresses accept no connection from the machine, by IPv4 or IPv6, nor by name",
+      "result": "PASS",
+      "detail": "db.10.254.111.232 closed; db.fd12:4014:13b5:1:4000:1:5e7e:6fe8 closed; api.10.162.133.149 closed; api.fd12:4014:13b5:1:4000:1:b222:8595 closed; db.railway.internal:5432 closed"
+    },
+    {
+      "name": "machine: internet egress works (the Docker registry over HTTPS)",
+      "result": "PASS",
+      "detail": "GET https://registry-1.docker.io/v2/ → 401 (401 is the registry asking for a token)"
+    },
+    {
+      "name": "container: the private names of services left out of the slice do not resolve inside the api's network",
+      "result": "PASS",
+      "detail": "web.railway.internal: no such host; worker.railway.internal: no such host; web: no such host; unfurl.railway.internal: no such host"
+    },
+    {
+      "name": "container: db.railway.internal resolves to THIS sandbox's db container, not to production's db",
+      "result": "PASS",
+      "detail": "resolves 172.18.0.5; the sandbox's db container is 172.18.0.5; production's db is 10.254.111.232, fd12:4014:13b5:1:4000:1:5e7e:6fe8"
+    },
+    {
+      "name": "container: production's db and api addresses accept no connection from inside the slice's network, by IPv4 or IPv6",
+      "result": "PASS",
+      "detail": "db.10.254.111.232 closed; db.fd12:4014:13b5:1:4000:1:5e7e:6fe8 closed; api.10.162.133.149 closed; api.fd12:4014:13b5:1:4000:1:b222:8595 closed"
+    },
+    {
+      "name": "container: internet egress works from the slice's network (a public address, a public name)",
+      "result": "PASS",
+      "detail": "1.1.1.1:443 open; example.com resolves 104.20.23.154"
+    },
+    {
+      "name": "control: the probe is not vacuous. With the guard lifted for one TCP connect, production's db accepts; with it back, it does not",
+      "result": "PASS",
+      "detail": "guard lifted: 10.254.111.232:5432 open; guard restored (2 reject rules): closed"
+    },
+    {
+      "name": "own references: the sandbox's db holds production's rows (the fork)",
+      "result": "PASS",
+      "detail": "5000 users (production: 5000)"
+    },
+    {
+      "name": "own references: a write in the sandbox lands in the sandbox's fork",
+      "result": "PASS",
+      "detail": "1"
+    },
+    {
+      "name": "public address: the sandbox's api answers over its own HTTPS domain",
+      "result": "PASS",
+      "detail": "GET https://api-db66297f15951ac8.up.railway-develop.app/health → 200"
+    },
+    {
+      "name": "rlocal check (inside): every check passes, the api's reference to its own db included",
+      "result": "PASS",
+      "detail": "exit 0; 12/12 passed; "
+    },
+    {
+      "name": "rlocal check (inside): isolation is a passed check, not prose: the guard, and production's private addresses refusing from here",
+      "result": "PASS",
+      "detail": "ok production network guard → this sandbox (new connections to the private network are rejected) | ok production 8 private addresses → refuse a connection from here (refused from the machine and from the slice's network: api fd12:4014:13b5:1:4000:1:b222:8595:8080, api 10.162.133.149:8080, db fd12:4014:13b5:1:4000:1:5e7e:6fe8:5432, db 10.254.111.232:5432, cache fd12:4014:13b5:1:4000:1:281d:8fd0:6379, cache 10.157.143.208:6379, web fd12:4014:13b5:1:4000:1:ecdf:4c80:8080, web 10.223.76.128:8080) | "
+    },
+    {
+      "name": "public address: with the sandbox's own api stopped, its address answers 5xx, not production's api",
+      "result": "PASS",
+      "detail": "api containers running: 0; /health → 503; /api/status → 503 "
+    },
+    {
+      "name": "public address: started again, the sandbox's api answers again",
+      "result": "PASS",
+      "detail": "/health → 200"
+    },
+    {
+      "name": "without db: the plan says, by name, that the api references db, that db is off in this slice, and that it will not resolve",
+      "result": "PASS",
+      "detail": "! api api references db (DATABASE_URL), which is off in this slice: add db to the slice or it will not resolve. It never reaches the environment's real db. will not resolve. It never reaches the environment's real web."
+    },
+    {
+      "name": "without db: no db container runs in the sandbox",
+      "result": "PASS",
+      "detail": "0 db container(s)"
+    },
+    {
+      "name": "without db: db.railway.internal (and plain db) does not resolve in the slice's network: the reference fails closed, it does not reach production's db",
+      "result": "PASS",
+      "detail": "db.railway.internal: no such host; db: no such host"
+    },
+    {
+      "name": "without db: production's db and api addresses still accept no connection from the slice's network",
+      "result": "PASS",
+      "detail": "db.10.254.111.232 closed; db.fd12:4014:13b5:1:4000:1:5e7e:6fe8 closed; api.10.162.133.149 closed; api.fd12:4014:13b5:1:4000:1:b222:8595 closed"
+    },
+    {
+      "name": "without db: nor from the machine; the guard is still in place and the internet still reachable",
+      "result": "PASS",
+      "detail": "db.10.254.111.232 closed; db.fd12:4014:13b5:1:4000:1:5e7e:6fe8 closed; api.10.162.133.149 closed; api.fd12:4014:13b5:1:4000:1:b222:8595 closed; guard 2; registry 401; container internet open"
+    },
+    {
+      "name": "without db: rlocal check reports every isolation check passed, and names the dead reference (api → db, off in this slice)",
+      "result": "PASS",
+      "detail": "ok production network guard → this sandbox (new connections to the private network are rejected) | ok production 8 private addresses → refuse a connection from here (refused from the machine and from the slice's network: api fd12:4014:13b5:1:4000:1:b222:8595:8080, api 10.162.133.149:8080, cache fd12:4014:13b5:1:4000:1:281d:8fd0:6379, cache 10.157.143.208:6379, db fd12:4014:13b5:1:4000:1:5e7e:6fe8:5432, db 10.254.111.232:5432, web fd12:4014:13b5:1:4000:1:ecdf:4c80:8080, web 10.223.76.128:8080) | ok production private names of services off in this slice → do not resolve here (no such host: db.railway.internal, web.railway.internal) | ok api DATABASE_URL → db.railway.internal:5432 (api referenc"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 4s: 7270fba4"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "production's private addresses, as the environment's resolver gives them to the machine": {
+      "db": [
+        "10.254.111.232",
+        "fd12:4014:13b5:1:4000:1:5e7e:6fe8"
+      ],
+      "api": [
+        "10.162.133.149",
+        "fd12:4014:13b5:1:4000:1:b222:8595"
+      ],
+      "cache": "10.157.143.208 fd12:4014:13b5:1:4000:1:281d:8fd0",
+      "web": "10.223.76.128 fd12:4014:13b5:1:4000:1:ecdf:4c80",
+      "worker": "10.218.30.138 fd12:4014:13b5:1:4000:1:52da:1e8a",
+      "machineResolver": "search internal railway.internal nameserver fd12::10"
+    },
+    "the slice's network": {
+      "joined": "--network container:launchpad-api-1",
+      "resolvers": "nameserver 127.0.0.11 search internal railway.internal options ndots:0"
+    },
+    "without db: what bringing the api up with its database left out did": "exit 0 in 31.2s; Ready in 10.3s",
+    "without db: the slice's network": {
+      "joined": "--network container:launchpad-api-1",
+      "resolvers": "nameserver 127.0.0.11 search internal railway.internal options ndots:0"
+    }
+  },
+  "screenshots": []
+}

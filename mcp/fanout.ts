@@ -1,0 +1,330 @@
+// The pure half of working n ways at once: what a sandbox really has mounted
+// (so a result never claims real data it is not on), how one command's outcome
+// in one fork becomes a verdict, and how n of them read as a table. Nothing
+// here talks to a sandbox; mcp/remote.ts and mcp/server.ts do, and call this.
+
+// ---- what data a sandbox's services are really on ---------------------------------
+
+export interface Mounted {
+  /** Compose service key -> the mounts of its running container. */
+  services: Record<string, Array<{ type: string; source: string; destination: string }>>;
+  /** Directories under /data that are mounted volumes right now. */
+  mountpoints: string[];
+  /** Whether the sandbox can reach the environment it was made in, read from its kernel (src/isolation.ts). Absent when it did not say. */
+  guard?: GuardTruth;
+}
+
+/**
+ * on: the sandbox's network guard is in place (new connections to the environment's private network are rejected).
+ * open: it sits on the environment's private network with no guard. none: it is not on that network at all.
+ * `attached`: the environment's real services it was let through to by name (--attach-private-network).
+ */
+export interface GuardTruth {
+  state: "on" | "open" | "none";
+  attached: string[];
+}
+
+/**
+ * One command that says, from inside a sandbox, what every running container
+ * of the project mounts and which directories under /data are mounted volumes.
+ * Its output ends with a marker so it can share an exec with another command.
+ */
+export const MOUNTED_COMMAND = `ids=$(docker ps -q 2>/dev/null); [ -n "$ids" ] && docker inspect --format '__ct|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{range .Mounts}}{{.Type}}>{{.Source}}>{{.Destination}};{{end}}' $ids 2>/dev/null; for d in /data/*; do mountpoint -q "$d" 2>/dev/null && echo "__mp|$d"; done; echo "__guard|$(grep -c 'railway\.internal' /etc/resolv.conf 2>/dev/null)|$(nft list table inet rlocal_guard 2>/dev/null | grep -c reject)|$(nft list table inet rlocal_guard 2>/dev/null | grep -o 'attached: [^"]*' | cut -c11- | sort -u | tr '\\n' ',')"; echo __mounted_done`;
+
+/** Reads MOUNTED_COMMAND's output. Undefined when the command did not run to its end (the sandbox was not asked). */
+export function parseMounted(output: string, project: string): Mounted | undefined {
+  if (!output.includes("__mounted_done")) return undefined;
+  const mounted: Mounted = { services: {}, mountpoints: [] };
+  for (const line of output.split("\n")) {
+    if (line.startsWith("__mp|")) mounted.mountpoints.push(line.slice(5).trim());
+    if (line.startsWith("__guard|")) {
+      const [, onPrivateNetwork = "", rejects = "", attached = ""] = line.trim().split("|");
+      // Both private ranges rejected, or it is not a guard. Anything unreadable is left unsaid, never read as safe.
+      if (/^\d+$/.test(onPrivateNetwork) && /^\d+$/.test(rejects)) mounted.guard = { state: Number(onPrivateNetwork) === 0 ? "none" : Number(rejects) >= 2 ? "on" : "open", attached: attached.split(",").map(name => name.trim()).filter(Boolean) };
+    }
+    if (!line.startsWith("__ct|")) continue;
+    const [, owner = "", service = "", mounts = ""] = line.trim().split("|");
+    if (owner !== project || !service) continue;
+    mounted.services[service] = mounts.split(";").filter(Boolean).map(entry => {
+      const [type = "", source = "", destination = ""] = entry.split(">");
+      return { type, source, destination };
+    });
+  }
+  return mounted;
+}
+
+export interface DataTruth {
+  service: string;
+  /**
+   * fork: its container reads the mounted fork. new: it runs on a volume of its own although a fork is mounted in the
+   * sandbox (or no fork was asked for). unmounted: its container reads the fork's directory, but no volume is mounted
+   * there. stopped: no running container. unverified: the sandbox could not be asked.
+   */
+  on: "fork" | "new" | "unmounted" | "stopped" | "unverified";
+  /** Where the fork is mounted in the sandbox, when one was asked for. */
+  mountPath?: string;
+  /** What the fork is of, in words. */
+  of?: string;
+  /** The environment volume instance the fork was made from, and when the sandbox that holds it was created. */
+  source?: string;
+  forkedAt?: string;
+}
+
+/**
+ * The PRODUCTION line of a sandbox result: whether the environment the sandbox was made in was, or could have been,
+ * touched from it, and how that is known. It claims only what was read in the sandbox just now (`guard`, from its
+ * kernel) or tried there (`checks`, railway_check's Isolation rows); with neither it says so.
+ */
+export function productionLine(truth: DataTruth[], guard: GuardTruth | undefined, checks?: Array<{ group: string; ok: boolean; what: string; detail: string }>): string {
+  const isolation = (checks ?? []).filter(row => row.group === "Isolation");
+  const failed = isolation.filter(row => !row.ok);
+  const attached = [...new Set([...(guard?.attached ?? []), ...isolation.filter(row => row.what === "ATTACHED").map(row => /REAL (\S+)/.exec(row.detail)?.[1] ?? "")])].filter(Boolean);
+  if (attached.length) return `PRODUCTION IS REACHABLE FROM THIS SANDBOX: it is ATTACHED to the environment's real ${attached.join(", ")} (--attach-private-network). Anything here that talks to ${attached.join(", ")} talks to production, and a write there is real. Do NOT say production is untouched.`;
+  if (guard?.state === "open") return "PRODUCTION IS REACHABLE FROM THIS SANDBOX: it is on the environment's private network with no network guard (read in the sandbox just now). Do NOT say production is untouched. railway_up puts the guard back; check this line again before running anything.";
+  if (failed.length) return `PRODUCTION MAY BE REACHABLE FROM THIS SANDBOX: ${failed.map(row => `${row.what}: ${row.detail}`).join("; ").slice(0, 400)}. Do NOT say production is untouched.`;
+  if (!guard) return "PRODUCTION: not verified just now (the sandbox could not be asked whether its network guard is in place).";
+  const forks = truth.filter(entry => entry.on === "fork");
+  const data = forks.length
+    ? `${forks.map(entry => `${entry.service}'s data here is a copy-on-write fork${entry.source ? ` of volume instance ${entry.source}` : ""}${entry.forkedAt ? `, forked ${entry.forkedAt.slice(0, 16).replace("T", " ")} UTC` : ""}`).join("; ")}: writes land in the fork, never in the source volume. `
+    : "";
+  const tried = isolation.find(row => row.ok && /private address/.test(row.what));
+  const network =
+    guard.state === "none"
+      ? "This sandbox is not on the environment's private network (read in the sandbox just now), so it cannot reach the environment's services."
+      : `This sandbox cannot reach the environment's services: its network guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now)${tried ? `, and this check tried production's own addresses from here (${tried.detail})` : "; railway_check tries production's own addresses from here and reports it as a check"}.`;
+  return `PRODUCTION UNTOUCHED, and how that is known: ${data}${network}`;
+}
+
+/**
+ * What each stateful service of the slice is really on, from what the sandbox reported. `wanted` is the record: the
+ * forks the sandbox was created with. The record alone is never the answer: a service can be started beside its fork.
+ */
+export function dataTruth(stateful: Array<{ name: string; key: string }>, wanted: Record<string, { mountPath: string }>, of: (service: string) => string, mounted: Mounted | undefined): DataTruth[] {
+  return stateful.map(service => {
+    const fork = wanted[service.name];
+    const facts = fork ? { mountPath: fork.mountPath, of: of(service.name) } : {};
+    if (!mounted) return { service: service.name, on: fork ? ("unverified" as const) : ("new" as const), ...facts };
+    const mounts = mounted.services[service.key];
+    if (!mounts) return { service: service.name, on: "stopped" as const, ...facts };
+    if (!fork) return { service: service.name, on: "new" as const };
+    const reads = mounts.some(mount => mount.type === "bind" && (mount.source === fork.mountPath || mount.source.startsWith(`${fork.mountPath}/`)));
+    if (!reads) return { service: service.name, on: "new" as const, ...facts };
+    return { service: service.name, on: mounted.mountpoints.includes(fork.mountPath) ? ("fork" as const) : ("unmounted" as const), ...facts };
+  });
+}
+
+/** The DATA line of a sandbox result: what a passing check or a query there proves, and what it does not. */
+export function dataTruthLine(truth: DataTruth[]): string {
+  if (truth.length === 0) return "";
+  const parts = truth.map(entry => {
+    switch (entry.on) {
+      case "fork":
+        return `${entry.service} = fork of ${entry.of} (real rows; checked in the sandbox: its container reads ${entry.mountPath}, a mounted volume)`;
+      case "unverified":
+        return `${entry.service} = planned on a fork of ${entry.of}, NOT VERIFIED just now (the sandbox could not be asked what is mounted)`;
+      case "unmounted":
+        return `${entry.service} = NOT THE REAL DATA: its container reads ${entry.mountPath}, but no volume is mounted there`;
+      case "stopped":
+        return `${entry.service} = not running`;
+      default:
+        return entry.mountPath
+          ? `${entry.service} = NEW EMPTY volume, NOT THE REAL DATA: a fork of ${entry.of} is mounted at ${entry.mountPath} but ${entry.service} is not using it`
+          : `${entry.service} = NEW EMPTY volume (not the environment's data)`;
+    }
+  });
+  const wrong = truth.filter(entry => entry.on === "unmounted" || (entry.on === "new" && entry.mountPath));
+  const forked = truth.filter(entry => entry.on === "fork");
+  return (
+    `DATA: ${parts.join("; ")}.` +
+    (wrong.length ? ` STOP: ${wrong.map(entry => entry.service).join(", ")} should be on forked data and ${wrong.length === 1 ? "is" : "are"} not. Nothing measured here holds for the environment's data. Start the slice again with railway_up (it puts ${wrong.length === 1 ? "it" : "them"} back on the fork) and check this line before you run anything.` : " A result on an empty volume says nothing about real data: say which it was.") +
+    (forked.length && !wrong.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.service} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : "")
+  );
+}
+
+/** The same, short, for the head of a command's result. */
+export function dataTruthShort(truth: DataTruth[]): string {
+  if (truth.length === 0) return "Data there: no stateful service in the slice";
+  return `Data there: ${truth
+    .map(entry =>
+      entry.on === "fork"
+        ? `${entry.service} is a fork of ${entry.of} (checked: mounted from ${entry.mountPath})`
+        : entry.on === "unverified"
+          ? `${entry.service} is planned on a fork of ${entry.of} (not verified this time)`
+          : entry.on === "stopped"
+            ? `${entry.service} is not running`
+            : entry.on === "unmounted"
+              ? `${entry.service} is NOT on real data (nothing is mounted at ${entry.mountPath})`
+              : entry.mountPath
+                ? `${entry.service} is on a NEW EMPTY volume, NOT the fork mounted at ${entry.mountPath}: a result here says nothing about real data; railway_up puts it back`
+                : `${entry.service} is on a new empty volume, not the environment's data`,
+    )
+    .join("; ")}`;
+}
+
+// ---- one command's output ------------------------------------------------------------
+
+/**
+ * A command's output for the agent: the last `lines` lines, whole. A long line is kept (a script that reports in one
+ * line of JSON must arrive intact); only the total is bounded, by cutting from the front, at a line break when one is near.
+ */
+export function outputTail(body: string, lines = 200, maxChars = 24_000): string {
+  const all = body.trimEnd().split("\n");
+  let kept = all.slice(-lines).join("\n");
+  let cut = all.length > lines ? `(first ${all.length - lines} lines cut)\n` : "";
+  if (kept.length > maxChars) {
+    const from = kept.length - maxChars;
+    const breakAt = kept.indexOf("\n", from);
+    kept = kept.slice(breakAt !== -1 && breakAt - from < 2000 ? breakAt + 1 : from);
+    cut = "(earlier output cut)\n";
+  }
+  return `${cut}${kept}`;
+}
+
+// ---- a sweep: one candidate per fork ---------------------------------------------------
+
+export interface ForkResult {
+  /** What was tried there. */
+  candidate: string;
+  /** pass: it ran and nothing says otherwise. fail: it did not run to the end. warn: it ran green, and the measurement or its own report says not to ship it. error: the fork could not be asked. */
+  verdict: "pass" | "fail" | "warn" | "error";
+  /** Two or three words for the verdict column: "Passed", "Failed", "Changed data", "Not acceptable". */
+  label: string;
+  /** Why, in one line: the measured difference, the command's own reason, or its last line of output. */
+  note: string;
+  exitCode?: number;
+  ms?: number;
+  /** Numbers the command reported about itself (its final line of JSON), a few. */
+  numbers?: Array<{ name: string; value: string }>;
+  /** Lines of the measurement that differ from the base's: what this candidate changed that the base still has. */
+  changed?: Array<{ name: string; base: string; now: string }>;
+  at: string;
+}
+
+/** The last line of output that is a JSON object, if the command ended with one. */
+export function reportLine(output: string): Record<string, unknown> | undefined {
+  const lines = output.trimEnd().split("\n").map(line => line.trim()).filter(Boolean);
+  for (const line of lines.slice(-3).reverse()) {
+    if (!line.startsWith("{") || !line.endsWith("}")) continue;
+    try {
+      const parsed = JSON.parse(line) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch {
+      // Not a report.
+    }
+  }
+  return undefined;
+}
+
+/** A measurement as named values: `name value`, `name=value`, `name: value` or `name|value` per line; a bare line is numbered. */
+export function measured(output: string): Array<{ name: string; value: string }> {
+  return output
+    .trim()
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean)
+    .slice(0, 40)
+    .map((line, index) => {
+      const match = /^([A-Za-z_][\w .-]{0,40}?)\s*(?:[=:|]|\s)\s*(\S.*)$/.exec(line);
+      return match ? { name: match[1]!.trim(), value: match[2]!.trim() } : { name: `line ${index + 1}`, value: line };
+    });
+}
+
+const short = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const words = (value: unknown): string => (Array.isArray(value) ? value.map(item => String(item)).join("; ") : typeof value === "string" ? value : "");
+
+/**
+ * The verdict on one candidate, from three things kept apart: how the command ended (its exit code), what it said about
+ * itself (a final line of JSON, when it prints one: `ok` / `acceptable` / `pass`, `verdict`, `reason(s)` / `why` / `error`,
+ * and its numbers), and the measurement taken afterwards against the same one taken in the base (what must not change).
+ * The measurement outranks the command's own word: green with rows gone is not a pass.
+ */
+export function verdictOf(input: { candidate: string; exitCode: number | undefined; output: string; ms?: number; measure?: { base: string; now: string | undefined }; at?: string }): ForkResult {
+  const at = input.at ?? new Date().toISOString();
+  const report = reportLine(input.output);
+  const lastLine = input.output.trim().split("\n").filter(line => line.trim()).at(-1)?.trim() ?? "";
+  const numbers = Object.entries(report ?? {})
+    .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+    .slice(0, 6)
+    .map(([name, value]) => ({ name, value: String(value) }));
+  const facts = { candidate: input.candidate, ...(input.exitCode === undefined ? {} : { exitCode: input.exitCode }), ...(input.ms === undefined ? {} : { ms: input.ms }), ...(numbers.length ? { numbers } : {}), at };
+  if (input.exitCode === undefined) return { ...facts, verdict: "error", label: "Did not finish", note: short(lastLine || "the command did not finish in time", 240) };
+  const said = report ? (["acceptable", "pass", "passed", "ok", "success"].map(key => report[key]).find(value => typeof value === "boolean") as boolean | undefined) : undefined;
+  const why = report ? words(report.reasons) || words(report.reason) || words(report.why) || words(report.error) || words(report.message) : "";
+  if (input.exitCode !== 0) return { ...facts, verdict: "fail", label: "Failed", note: short(why || lastLine || `exit ${input.exitCode}`, 240) };
+  let changed: ForkResult["changed"];
+  if (input.measure) {
+    if (input.measure.now === undefined) return { ...facts, verdict: "error", label: "Not measured", note: "the command passed, but the measurement could not be taken in this fork" };
+    const base = measured(input.measure.base);
+    const now = new Map(measured(input.measure.now).map(entry => [entry.name, entry.value]));
+    changed = base.filter(entry => now.get(entry.name) !== entry.value).map(entry => ({ name: entry.name, base: entry.value, now: now.get(entry.name) ?? "(missing)" }));
+  }
+  if (changed?.length) {
+    const delta = changed.slice(0, 4).map(entry => `${entry.name} ${entry.base} → ${entry.now}`).join(", ");
+    return { ...facts, verdict: "warn", label: "Changed data", note: short(`${delta}${changed.length > 4 ? `, and ${changed.length - 4} more` : ""}${why ? `. ${why}` : ""}`, 280), changed };
+  }
+  if (said === false) return { ...facts, verdict: "warn", label: "Not acceptable", note: short(why || (typeof report?.verdict === "string" ? report.verdict : "the command's own report says not acceptable"), 280), ...(changed ? { changed } : {}) };
+  return { ...facts, verdict: "pass", label: "Passed", note: short(input.measure ? "same as the base" : why || (report ? "" : lastLine), 200), ...(changed ? { changed } : {}) };
+}
+
+export interface SweepRow {
+  /** The fork it ran in. */
+  fork: string;
+  sandbox: string;
+  result: ForkResult;
+}
+
+export interface Sweep {
+  at: string;
+  service: string;
+  /** The command as asked, with its placeholder. */
+  command: string;
+  measure?: { service: string; command: string; base: string };
+  rows: SweepRow[];
+  /** Wall time of all the runs together, and the sum of each one's own time. */
+  wallMs: number;
+  sumMs: number;
+}
+
+/** Which fork takes which candidate: forks named after a candidate take it; the rest are dealt out in order. Throws when there are too few. */
+export function assign(candidates: string[], free: string[]): Array<{ candidate: string; fork: string }> {
+  const left = [...free];
+  const pairs = new Map<string, string>();
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  // A fork named after a candidate takes it: the same name, or the name without what all candidates share in front
+  // ("01-plain-index" for "sweep-01-plain-index"). Only a match that is the one of its kind counts.
+  const named = (candidate: string) => left.filter(label => label === candidate || label === plain(candidate) || (label.length >= 3 && (plain(candidate).endsWith(`-${label}`) || label.endsWith(`-${plain(candidate)}`))));
+  for (const candidate of candidates) {
+    const own = named(candidate);
+    if (own.length === 1 && candidates.filter(other => named(other).includes(own[0]!)).length === 1) pairs.set(candidate, left.splice(left.indexOf(own[0]!), 1)[0]!);
+  }
+  for (const candidate of candidates) {
+    if (pairs.has(candidate)) continue;
+    const next = left.shift();
+    if (!next) throw new Error(`There are ${candidates.length} candidates and only ${free.length} fork${free.length === 1 ? "" : "s"} that are ready and unused. Make ${candidates.length - free.length} more with railway_fork (count=${candidates.length - free.length}), wait for them with railway_status, then call railway_sweep again with the same arguments.`);
+    pairs.set(candidate, next);
+  }
+  return candidates.map(candidate => ({ candidate, fork: pairs.get(candidate)! }));
+}
+
+const TONE = { pass: "PASS", fail: "FAIL", warn: "WARN", error: "ERROR" } as const;
+
+/** The sweep as the agent reads it: one line per candidate, worst news not hidden, then what each line means. */
+export function describeSweep(sweep: Sweep): string[] {
+  const width = Math.max(...sweep.rows.map(row => row.result.candidate.length), 9);
+  const forkWidth = Math.max(...sweep.rows.map(row => row.fork.length), 4);
+  const count = (verdict: ForkResult["verdict"]) => sweep.rows.filter(row => row.result.verdict === verdict).length;
+  const lines = [
+    `${sweep.rows.length} candidates, one per fork, all at once in ${(sweep.wallMs / 1000).toFixed(1)} s (${(sweep.sumMs / 1000).toFixed(1)} s of runs): ${count("pass")} passed, ${count("warn")} passed but should not ship, ${count("fail")} failed${count("error") ? `, ${count("error")} could not be run` : ""}.`,
+    ...sweep.rows.map(row => {
+      const result = row.result;
+      const numbers = (result.numbers ?? []).map(entry => `${entry.name}=${entry.value}`).join(" ");
+      return `  ${TONE[result.verdict].padEnd(5)} ${result.candidate.padEnd(width)}  fork ${row.fork.padEnd(forkWidth)}  ${result.label}${result.exitCode === undefined ? "" : ` (exit ${result.exitCode}${result.ms === undefined ? "" : `, ${result.ms} ms`})`}${result.note ? `: ${result.note}` : ""}${numbers ? `  [${numbers}]` : ""}`;
+    }),
+  ];
+  if (sweep.measure) lines.push(`Measured after each run with \`${short(sweep.measure.command, 120)}\` in ${sweep.measure.service}, against the same in the base (which nothing was run in): ${short(sweep.measure.base.trim().replace(/\s*\n\s*/g, ", "), 200)}.`);
+  lines.push(
+    "PASS = ran to the end and nothing measured differs. WARN = ran green but the measurement (or its own report) says data changed or it is not acceptable: read the note. FAIL = did not run to the end on this data.",
+    "Each fork is now in the state its candidate left: look closer with railway_run fork=<fork>. The base is untouched. When you have chosen, railway_down keep=<fork> keeps that fork and deletes the others.",
+  );
+  return lines;
+}

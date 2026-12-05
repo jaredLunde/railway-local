@@ -1,0 +1,95 @@
+{
+  "id": "S4", "slug": "ship", "loop": "Ship", "job": "Merge it. Production follows.",
+  "segments": [
+    { "kind": "card", "seconds": 7, "reel": 4, "eyebrow": "Stills and log lines from one real run · not a screen recording",
+      "headline": "“Merge it. Production follows.”",
+      "lines": [
+        { "text": "The kept migration, the code and an IaC change in one branch. git merge, git push, and production's copy on raildev follows." },
+        { "text": "The merge trigger is a TEST STAND-IN (test/harness/merge-trigger.ts) run by the repository's post-receive hook: it does what the platform or a CI step does on merge, railway config apply for the merged commit's file. Railway then deploys what the apply changed.", "tone": "warn" },
+        { "text": "run: test/harness/ship.ts · started {{ship.json:startedAt}} · raildev · no agent in this loop", "tone": "mono" }
+      ] },
+    { "kind": "still", "seconds": 8, "tag": "still · screenshot from the run", "who": "Production, before", "say": "@Little_Willow is one of four handles held twice if you ignore capitals. Schema version 2, 5,000 users.",
+      "panes": [{ "image": "docs/shots/ship-before.png", "crop": [0, 0, 1, 0.78], "cropTo": [0.04, 0.05, 0.66, 0.5148], "label": "Production's web service · raildev", "surface": "prod" }] },
+    { "kind": "term", "seconds": 13, "who": "A bad merge first", "say": "The naive migration is merged and pushed. Its pre-deploy fails on production's real rows, and production keeps serving.",
+      "note": "Not shipped: schema still at version 2, every count and checksum identical, config put back to the previous commit's file.",
+      "term": { "title": "git push · post-receive hook → test stand-in for the merge trigger", "source": "test/reports/ship.log, verbatim", "lines": [
+        { "text": "remote: Merge 9c79a91..4174626 -> launchpad-app-ship-330452e4 / production (raildev)", "tone": "ink" },
+        { "text": "remote:   + api: variable HANDLE_RENAMES  = on" },
+        { "text": "remote:   Source changed:  api: 1 file (apps/api/migrations/003_unique_handles.sql)" },
+        { "text": "remote:   Deploys:  1. api      Left alone: cache, db, trending, unfurl, web, worker" },
+        { "text": "remote: Wave 1 of 1: api (with the IaC file's changes)" },
+        { "text": "remote:   railway config apply: done in 18.7s" },
+        { "text": "remote:   deployments: api=INITIALIZING" },
+        { "text": "remote:   deployments: api=FAILED", "tone": "err" },
+        { "text": "remote:     | 003_unique_handles failed: could not create unique index \"users_handle_lower_key\"", "tone": "err" },
+        { "text": "remote: Applying the previous commit's IaC file (9c79a91) again" },
+        { "text": "remote:   deployments: api=SUCCESS", "tone": "ok" },
+        { "text": "remote:   ok   users count: 5000 -> 5000", "tone": "ok" },
+        { "text": "remote:   ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1", "tone": "ok" },
+        { "text": "remote: NOT SHIPPED. api's deployment FAILED. Production is serving (health 200)", "tone": "warn" },
+        { "text": "remote:   at schema version 2 (unchanged); data unchanged.", "tone": "warn" }
+      ] } },
+    { "kind": "term", "seconds": 11, "who": "You", "say": "Merge the pull request: the code, the Railway file change, the migration we kept.",
+      "note": "The plan names what moves: one new variable, one new function, api then web. Five services are left alone.",
+      "term": { "title": "git merge feature/unique-handles && git push · post-receive hook → test stand-in", "source": "test/reports/ship.log, verbatim", "lines": [
+        { "text": "remote: Merge 4c860ee..91853b0 -> launchpad-app-ship-330452e4 / production (raildev)", "tone": "ink" },
+        { "text": "remote:   IaC file vs the live environment:" },
+        { "text": "remote:     + handle-audit: function", "tone": "ok" },
+        { "text": "remote:     ~ web: start command  (its source changed; on raildev the source travels in this command)" },
+        { "text": "remote:     ~ api: start command  (its source changed; on raildev the source travels in this command)" },
+        { "text": "remote:     ~ api: pre-deploy  (its source changed; on raildev the source travels in this command)" },
+        { "text": "remote:     + api: variable HANDLE_RENAMES  = on", "tone": "ok" },
+        { "text": "remote:   Source changed:" },
+        { "text": "remote:     api: 3 files    web: 2 files" },
+        { "text": "remote:   Deploys:" },
+        { "text": "remote:     1. api" },
+        { "text": "remote:     2. web" },
+        { "text": "remote:     new: handle-audit" },
+        { "text": "remote:   Left alone: cache, db, trending, unfurl, worker" }
+      ] } },
+    { "kind": "term", "seconds": 13, "who": "Railway", "say": "The api deploys first and its pre-deploy runs the migration on the real database. Then web. Every row is still there.",
+      "note": "Merge to live: {{ship.json:timings.mergeToLiveSeconds}} s (plan {{ship.json:timings.planSeconds}} s, applies {{ship.json:timings.applySeconds}} s, api {{ship.json:timings.deploySeconds.api}} s, web {{ship.json:timings.deploySeconds.web}} s). Shown here as log lines, not in real time.",
+      "term": { "title": "the same push, continued", "source": "test/reports/ship.log, verbatim", "lines": [
+        { "text": "remote: Wave 1 of 2: api (with the IaC file's changes)", "tone": "ink" },
+        { "text": "remote:   railway config apply: done in 20.2s" },
+        { "text": "remote:   deployments: api=INITIALIZING" },
+        { "text": "remote:   deployments: api=DEPLOYING" },
+        { "text": "remote:   deployments: api=SUCCESS", "tone": "ok" },
+        { "text": "remote: Wave 2 of 2: web", "tone": "ink" },
+        { "text": "remote:   railway config apply: done in 19.1s" },
+        { "text": "remote:   deployments: web=SUCCESS", "tone": "ok" },
+        { "text": "remote:   ok   users count: 5000 -> 5000", "tone": "ok" },
+        { "text": "remote:   ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1", "tone": "ok" },
+        { "text": "remote:   ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b", "tone": "ok" },
+        { "text": "remote:   ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639", "tone": "ok" },
+        { "text": "remote:   ok   every changed handle is recorded in handle_renames: 4 changed, 4 recorded", "tone": "ok" },
+        { "text": "remote:        schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0" },
+        { "text": "remote: SHIPPED 91853b0: api in 68.7s, web in 40.8s; health 200;", "tone": "ok" },
+        { "text": "remote:   untouched services kept their deployments; data invariants hold.", "tone": "ok" }
+      ] } },
+    { "kind": "still", "seconds": 9, "tag": "still · screenshot from the run", "who": "Production, after", "say": "The same profile over production's public address: renamed, and it says what it was called.",
+      "note": "Exactly four accounts renamed, each recorded. The old spelling still finds the profile.",
+      "panes": [{ "image": "docs/shots/ship-after.png", "crop": [0, 0, 1, 0.78], "cropTo": [0.04, 0.05, 0.66, 0.5148], "label": "Production's web service · raildev", "surface": "prod" }] },
+    { "kind": "term", "seconds": 8, "reel": false, "who": "Sandboxes forked earlier", "say": "A copy taken before the merge knows it is behind: production moved.",
+      "term": { "title": "rlocal drift <snapshot taken before the merge> · checks from the run", "source": "test/reports/ship.log, verbatim", "lines": [
+        { "text": "Production moved: a copy taken before the merge is behind", "tone": "ink" },
+        { "text": "  ✓  rlocal drift <snapshot> --json: behind is true", "tone": "ok" },
+        { "text": "  ✓  it names the variable: api HANDLE_RENAMES", "tone": "ok" },
+        { "text": "  ✓  it names the new function", "tone": "ok" },
+        { "text": "  ✓  it names the deployments that moved: api, web and handle-audit, and no other", "tone": "ok" },
+        { "text": "       api 96cd29cd → ec349af8; handle-audit none → ae3fdde2; web 7ebf8418 → 6e4edf5e" },
+        { "text": "  ✓  no variable value is in the output", "tone": "ok" },
+        { "text": "  ✓  a copy taken after the merge is not behind", "tone": "ok" }
+      ] } },
+    { "kind": "card", "seconds": 7, "reel": 4, "eyebrow": "Measured · test/reports/ship.json",
+      "big": [
+        { "value": "{{ship.json:passed}} of 51", "label": "checks passed, {{ship.json:failed}} failed" },
+        { "value": "{{ship.json:timings.mergeToLiveSeconds}} s", "label": "from the push of the merge to live" },
+        { "value": "0 rows", "label": "lost: users 5,000 → 5,000; posts, follows, likes checksums identical" }
+      ],
+      "lines": [
+        { "text": "Through a labelled test stand-in for the platform's merge trigger. On Railway the push deploys from the repository; the IaC file is applied by railway config apply, which CI runs on merge.", "tone": "warn" },
+        { "text": "Not a screen recording: two screenshots and the push output of the 12-05 01:42 UTC run.", "tone": "ink2" }
+      ] }
+  ]
+}

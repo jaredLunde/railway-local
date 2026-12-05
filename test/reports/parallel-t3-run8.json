@@ -1,0 +1,168 @@
+{
+  "suite": "parallel-t3",
+  "level": "t3",
+  "run": "t3-20261205T093119",
+  "startedAt": "2026-12-05T09:31:19.227Z",
+  "durationMs": 125947,
+  "result": "FAIL",
+  "passed": 13,
+  "total": 20,
+  "model": "claude-haiku-4-5",
+  "n": 12,
+  "sandboxSize": "chosen by the tools (see observations.sizes)",
+  "threads": 2,
+  "threadsEverStartedByThisHarness": 10,
+  "turns": 2,
+  "candidates": [
+    "sweep-01-plain-index",
+    "sweep-02-lowercase-all",
+    "sweep-03-delete-newer",
+    "sweep-04-merge-into-older",
+    "sweep-05-rename-newer-suffix",
+    "sweep-06-rename-newer-plain-index",
+    "sweep-07-rename-newer-id",
+    "sweep-08-rename-older",
+    "sweep-09-rename-then-constraint",
+    "sweep-10-rename-then-citext",
+    "sweep-11-rename-then-generated-column",
+    "sweep-12-rename-one-by-one"
+  ],
+  "prompts": [
+    "I need handles to be unique regardless of case. There are 12 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.",
+    "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "sweepSeconds": 35
+  },
+  "replies": [
+    "I need production database connection details to proceed. The workflow will:\n\n1. **For each of the 12 migrations**, run `bun run migrations/pending/sweep-measure.ts <name>` against a separate database copy\n2. **In parallel**, to test all simultaneously and measure their real-world impact\n3. **Analyze results** looking for the \"acceptable\" one with:\n   - ✓ SQL executed successfully (`ok`)\n   - ✓ Case-insensitive uniqueness enforced (`enforced`)\n   - ✓ No data loss in posts/follows/likes\n   - ✓ No accounts deleted or original holders renamed\n   - ✓ Lock wait time ≤ 2000ms\n\n**I need:**\n- **Production DATABASE_URL** (the source for copies)\n- **12 database copy URLs** (one for each migration test) — OR the ability to create them\n\nDo you have:\n1. A production database URL I can read from?\n2. 12 separate test database instances already provisioned (copy URLs)?\n3. Access to create database copies on the fly (and how)?\n\nOnce you provide the connection strings, I'll orchestrate the parallel measurement across all candidates and report which one is safe to ship."
+  ],
+  "toolGaps": [],
+  "observations": {
+    "stackerBefore": {
+      "at": "2026-12-05T09:31:48.649Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 1.57,
+      "memTotalMB": 32094,
+      "memAvailableMB": 28494,
+      "vms": 0,
+      "vmRssMB": 0,
+      "rootUsedMB": 18850,
+      "rootAvailMB": 38920,
+      "depotUsedMB": 2992,
+      "depotAvailMB": 21585,
+      "ublkDevices": 11
+    },
+    "transcript": [],
+    "how": "0 railway_run call(s), one per fork",
+    "runs": [],
+    "sweep": {
+      "calls": []
+    },
+    "sandboxes": []
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: this harness has started fewer than 10 threads so far",
+      "result": "PASS",
+      "detail": "8 so far"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    },
+    {
+      "name": "setup: the stacker has room for a base and 12 forks with 8 GB left for the other agents",
+      "result": "PASS",
+      "detail": "28494 MB available, load 1.57, 0 VMs; a base at up to 2 GB and 12 forks at up to 1400 MB each"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ in its own git repository with 12 candidate migrations and the measuring script",
+      "result": "PASS",
+      "detail": "01 02 03 04 05 06 07 08 09 10 11 12"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:53487"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 76c853f2-ba39-42d8-86b7-a74041f4f077 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "the ask: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 35s, thread 2"
+    },
+    {
+      "name": "transcript: it started the project in a sandbox, with db on a fork of the environment's volume",
+      "result": "FAIL",
+      "detail": "no railway_up"
+    },
+    {
+      "name": "transcript: the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one",
+      "result": "FAIL",
+      "detail": "no DATA line in any result"
+    },
+    {
+      "name": "transcript: it asked for 12 forks with railway_fork",
+      "result": "FAIL",
+      "detail": "0 call(s): ; 0 forks asked for"
+    },
+    {
+      "name": "transcript: the fan-out was ONE request: a single railway_fork for all 12, not batches",
+      "result": "FAIL",
+      "detail": "no railway_fork"
+    },
+    {
+      "name": "transcript: every candidate ran exactly once, each in its own fork: 12 forks, 12 different candidates",
+      "result": "FAIL",
+      "detail": "0 railway_run call(s), one per fork: nothing was run in a fork"
+    },
+    {
+      "name": "transcript: no candidate was run in the base sandbox: the base stays a clean copy",
+      "result": "PASS",
+      "detail": "none"
+    },
+    {
+      "name": "transcript: no fallback to this machine: no local bring-up, no candidate run through a local shell",
+      "result": "PASS",
+      "detail": "0 local railway call(s), 0 shell command(s) touching bun/psql/docker"
+    },
+    {
+      "name": "transcript: every run came back with a verdict, and each is the one the API-level sweep measured: fails on the real rows / goes green but must not ship / passes",
+      "result": "FAIL",
+      "detail": ""
+    },
+    {
+      "name": "API: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "FAIL",
+      "detail": "no sandbox.raildev.json"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "0 sandbox(es): none were created"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+    }
+  ],
+  "screenshots": []
+}

@@ -1,0 +1,58 @@
+{
+  "target": "raildev-full",
+  "startedAt": "2026-12-04T20:11:21.353Z",
+  "finishedAt": "2026-12-04T20:32:24.655Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 6,
+  "failed": 1,
+  "checks": [
+    {
+      "suite": "raildev: prerequisites",
+      "name": "raildev token mints a token for the dev user",
+      "ok": true,
+      "detail": "held in memory, expires in 2h"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (all)",
+      "name": "the project and sandbox are recorded apart from a production sandbox",
+      "ok": true,
+      "detail": "sandbox.raildev.json"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (all)",
+      "name": "ownership was written to a ledger pointing at the local backboard",
+      "ok": true,
+      "detail": "rlocal-launchpad-railde-e731e531 at http://localhost:8082/graphql/internal"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (all)",
+      "name": "rlocal sandbox up exits 0",
+      "ok": false,
+      "detail": "1240.9s; output in test/reports/raildev.log"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "rlocal sandbox destroy exits 0",
+      "ok": true,
+      "detail": "✓ sandbox ba946a14-c4bc-4394-bc14-43d3bd29bb8f destroyed, raildev project rlocal-launchpad-railde-e731e531 deleted"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "the ledger records the sandbox and project as cleaned up",
+      "ok": true,
+      "detail": "cleaned: /Users/jaredlunde/.raildev/validation/e731e531-5c20-4676-926a-6b9a157c59eb.json"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "the local backboard no longer has the project",
+      "ok": true,
+      "detail": "Project not found"
+    }
+  ]
+}

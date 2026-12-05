@@ -1,0 +1,314 @@
+{
+  "suite": "loop-template",
+  "startedAt": "2026-12-05T12:38:33.671Z",
+  "durationMs": 646675,
+  "result": "PASS",
+  "passed": 36,
+  "total": 36,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S7 Template",
+  "models": {
+    "thread1": "claude-haiku-4-5",
+    "thread2": "claude-sonnet-5-5"
+  },
+  "threads": 2,
+  "turns": 2,
+  "prompts": [
+    "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+    "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+  ],
+  "timings": {
+    "thread1Seconds": 418,
+    "coldBringUpSeconds": 234,
+    "thread2Seconds": 166,
+    "fromTemplateBringUpSeconds": 77.1
+  },
+  "numbers": {
+    "coldBringUpSeconds": 234,
+    "fromTemplateBringUpSeconds": 77.1,
+    "ratio": 3,
+    "coldJob": {
+      "sandbox": "12.5s",
+      "ready": "3m1s"
+    },
+    "fromTemplateJob": {
+      "sandbox": "15.5s",
+      "ready": "18.1s"
+    },
+    "askToReadySecondsThread2": 121.3,
+    "thread1Seconds": 418,
+    "thread2Seconds": 166,
+    "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 13.1s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:56784"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 09c1e804-cf8b-4928-a1ac-f0e9a716e762 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "thread 1: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed; 418s; model=claude-haiku-4-5"
+    },
+    {
+      "name": "thread 1: the agent read skill://railway/SKILL.md before its first railway tool call",
+      "result": "PASS",
+      "detail": "step 2; first railway tool at step 4"
+    },
+    {
+      "name": "thread 1: it brought the slice up in a sandbox on a fork of production's db",
+      "result": "PASS",
+      "detail": "{\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"medium\"}"
+    },
+    {
+      "name": "thread 1: it applied the migration inside the sandbox (railway_run: the api's runner, or the migration's SQL through the db service), and the tool said it went through",
+      "result": "PASS",
+      "detail": "{\"service\":\"db\",\"command\":\"psql -U $POSTGRES_USER -d $POSTGRES_DB -f /dev/stdin << 'EOF'\\n-- Candidate fix 3: two accoun → {\"content\":\"{\"summary\":\"db in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's db volume "
+    },
+    {
+      "name": "thread 1: it saved the sandbox as a template (railway_save), after the migration",
+      "result": "PASS",
+      "detail": "{\"name\":\"duplicate-handles-fixed\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0 saved as template \\\\\"duplicate-handles-fixed\\\\\" in 59.4s.\\ It holds the disk as it is now (your synced code, the images "
+    },
+    {
+      "name": "thread 1: the reply tells the person the template's name",
+      "result": "PASS",
+      "detail": "template \"duplicate-handles-fixed\"; reply: Done. Here's what was accomplished: **Migration Applied: `unique-handles-fix-rename`** - 4 duplicate handles (differing only by case) were found and fixed: - User 4211: \"Little_Willow\" → \"little_willow_2\" - User 4302: \"JOLLY_HEATH\" → \"jolly_heath_2\" - User 453"
+    },
+    {
+      "name": "platform: one new template is listed in the environment, holding the db volume",
+      "result": "PASS",
+      "detail": "duplicate-handles-fixed [/data/db] saved 2026-12-05T12:45:43.416Z"
+    },
+    {
+      "name": "sandbox 1: when the thread ended it held the migration's result on production's rows (users | renames table | index | a renamed handle)",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2"
+    },
+    {
+      "name": "night: the first sandbox no longer exists (destroyed by id through the API, as its idle timeout would), the template does",
+      "result": "PASS",
+      "detail": "sandbox 61bf3540 gone: true; the checkout still records 61bf3540"
+    },
+    {
+      "name": "thread 2 (a new thread): the turn completed",
+      "result": "PASS",
+      "detail": "status=completed; 166s; model=claude-sonnet-5-5"
+    },
+    {
+      "name": "thread 2: a tool result told the agent a saved template exists, by name, before it started anything",
+      "result": "PASS",
+      "detail": "railway_status: Saved templates in this environment (sandboxes saved earlier with railway_save):\\ \\\\\"duplicate-handles-fixed\\\\\" (saved 2026-12-05 12:45 UTC: slice web, api, with its own copy of the data of db)\\"
+    },
+    {
+      "name": "thread 2: it started from the template: railway_up with the template's name, and no volumes",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"template\":\"duplicate-handles-fixed\"}"
+    },
+    {
+      "name": "thread 2: it rebuilt nothing by hand and applied no migration again",
+      "result": "PASS",
+      "detail": "status > plan > up > status > status > status > status > check > run"
+    },
+    {
+      "name": "thread 2: the reply says where to look (the sandbox's own web address)",
+      "result": "PASS",
+      "detail": "The duplicate-handles work is running again in a new sandbox, started from your saved `duplicate-handles-fixed` template. The old sandbox had timed out. **Where to look** - **Web:** https://web-eb1fb98d4039b8ef.up.railway-develop.app - **API:** https://api-eb1fb98d4039b8ef.up.railway-develop.app - *"
+    },
+    {
+      "name": "sandbox 2: a new sandbox is recorded for the checkout, started from the template",
+      "result": "PASS",
+      "detail": "26ddc47b (first was 61bf3540); template duplicate-handles-fixed; 4 vCPU"
+    },
+    {
+      "name": "sandbox 2: rlocal's own job log says it started from the template on its own fork of the template's data, and that nothing was rebuilt",
+      "result": "PASS",
+      "detail": "✓ started from template duplicate-handles-fixed (saved 2026-12-05 12:44 UTC from sandbox 61bf3540): its disk, with the images already built there ‖ ✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it ‖ ✓ synced rlocal (no changes) and the project (no changes) in 4.9s ‖ web service railpack ./apps/web · health /health https://web-eb1fb98d4039b8ef.up."
+    },
+    {
+      "name": "sandbox 2: the platform mounts a volume fork whose source is not production's volume (it is the template's copy)",
+      "result": "PASS",
+      "detail": "fork 719f9377 ← f45a3e12; production's 1f1f84fc"
+    },
+    {
+      "name": "sandbox 2: its database holds the migration's result without anyone applying it again (a fresh fork of production would not)",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2"
+    },
+    {
+      "name": "sandbox 2: the api and the web answer over HTTPS, and the web shows a renamed account",
+      "result": "PASS",
+      "detail": "api /health 200; web /u/little_willow_2 200"
+    },
+    {
+      "name": "sandbox 2: its state feed says ready",
+      "result": "PASS",
+      "detail": "overall ready"
+    },
+    {
+      "name": "time: the start from the template was ready in less than half the time the first bring-up took",
+      "result": "PASS",
+      "detail": "cold 234s (sandbox 12.5s, up 3m1s); from the template 77.1s (sandbox 15.5s, up 18.1s)"
+    },
+    {
+      "name": "frame: the bring-up view in thread 2 reached Ready for the new sandbox and says it was started from the template",
+      "result": "PASS",
+      "detail": "\"Ready in 1 min 8 s\"; Sandbox 26ddc47b 4 vCPU / 7.7 GB us-west1 in sync Open in dashboard Started from template duplicate-handles-fixed · its disk as saved, images already built db runs on its own fork of the db data saved in template duplicate-handles-fixed · r"
+    },
+    {
+      "name": "working tree: neither thread changed a file in the checkout",
+      "result": "PASS",
+      "detail": "clean"
+    },
+    {
+      "name": "cleanup: every template the threads saved is deleted",
+      "result": "PASS",
+      "detail": "1 deleted; 0 left that were there before"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "2 destroyed in 1s: 26ddc47b, 61bf3540"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "templates in the environment before the run": [],
+    "transcript1": [
+      "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+      "ToolSearch {\"query\":\"select:ReadMcpResourceTool\"} → {\"matches\":[\"ReadMcpResourceTool\"],\"query\":\"select:ReadMcpResourceTool\",\"total_deferred_tools\":167}",
+      "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+      "ToolSearch {\"query\":\"select:mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__railway_status,mcp__railway-dev__railway_check,mcp__rai → {\"matches\":[\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_up\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__",
+      "railway_plan {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"}} → launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Target: a Railway sandbo",
+      "railway_up {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"medium\"} → Started in the background (job a635fe67): creating a sandbox, then syncing your working tree in and building there. Builds can tak",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox 61bf3540-432a",
+      "railway_check {} → launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0 (",
+      "railway_run {\"service\":\"api\",\"command\":\"bun run src/migrate.ts\"} → {\"content\":\"{\"summary\":\"api in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's",
+      "shell \"find /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad -name \\\"*unique*\\\" -o -name \\\"*handle*\\\" | head -20\" → \"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad/apps/api/migrations/pending/unique-handle",
+      "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad/apps/api/migrations/pending/unique-handles-fix-r → {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad/apps/ap",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U $POSTGRES_USER -d $POSTGRES_DB -f /dev/stdin << 'EOF'\\n-- Candidate fix 3: two accounts whose handles differ only b → {\"content\":\"{\"summary\":\"db in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's ",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U $POSTGRES_USER -d $POSTGRES_DB -c \\\"\\nselect u.id, u.handle, r.old_handle, r.new_handle, r.renamed_at\\nfrom users u → {\"content\":\"{\"summary\":\"db in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's ",
+      "railway_run {\"service\":\"db\",\"command\":\"psql -U $POSTGRES_USER -d $POSTGRES_DB -c \\\"\\n-- Check for case-insensitive duplicates (should be none now)\\nselect lower(h → {\"content\":\"{\"summary\":\"db in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's ",
+      "railway_save {\"name\":\"duplicate-handles-fixed\"} → {\"content\":\"{\"summary\":\"launchpad: sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0 saved as template \\\\\"duplicate-handles-fixed\\\\\" in",
+      "railway_run {\"service\":\"api\",\"command\":\"curl -s https://api-8a946930bdbca8a7.up.railway-develop.app/api/users/4211 | jq '.handle' || echo \\\"Account check\\\"\"} → {\"content\":\"{\"summary\":\"api in sandbox 61bf3540-432a-4290-8cd6-609f51abb3f0: exit 0. Data there: db is a fork of the environment's",
+      "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ac80e1e93-04b2-4c5f-a249- → \"completed\""
+    ],
+    "reply1": "Done. Here's what was accomplished:\n\n**Migration Applied: `unique-handles-fix-rename`**\n- 4 duplicate handles (differing only by case) were found and fixed:\n  - User 4211: \"Little_Willow\" → \"little_willow_2\"\n  - User 4302: \"JOLLY_HEATH\" → \"jolly_heath_2\"  \n  - User 4530: \"Jolly_Anchor\" → \"jolly_anchor_2\"\n  - User 4777: \"HOLLOW_BIRCH\" → \"hollow_birch_2\"\n- A `handle_renames` table was created to record the changes\n- A unique index on `lower(handle)` was built to prevent future duplicates\n- Verified: zero case-insensitive duplicates remain in the database\n\n**Sandbox state saved** as template `duplicate-handles-fixed` with:\n- Web and API services running\n- Production database forked with migration applied\n- Fully isolated from production (no writes reach the environment)\n\nTo return to this exact state later, run:\n```\nrailway_up target=\"sandbox\" template=\"duplicate-handles-fixed\"\n```\n\nThe sandbox is still running. Stop it when you're done looking at it.",
+    "what the agent left running after thread 1": "sandbox 61bf3540 still up",
+    "transcript2": [
+      "shell \"Preparing workspace\" → \"Workspace preparation completed.\"",
+      "ToolSearch {\"query\":\"select:ReadMcpResourceTool,mcp__railway-dev__railway_status,mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up\"} → {\"matches\":[\"ReadMcpResourceTool\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_u",
+      "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} → {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\"} → {\"content\":\"{\"summary\":\"launchpad: STOPPED (nothing is running). slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs i",
+      "railway_plan {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"only\":[\"web\",\"api\"],\"target\":\"sandbox\"} → launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 61bf3540",
+      "railway_up {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"template\":\"d → Started in the background (job a45cc7d8): creating a sandbox from the saved template \"duplicate-handles-fixed\" (its disk with the ",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in san",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"wait_seconds\":15} → {\"content\":\"{\"summary\":\"launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox 26ddc47b-a64a",
+      "railway_check {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\"} → launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox 26ddc47b-a64a-4456-88ed-4ffb9dc69025 (",
+      "shell \"grep -rIn -i \\\"handle\\\" --include=*.ts --include=*.tsx --include=*.sql --exclude-dir=node_modules . | head -40\" → \"(eval):1: no matches found: --include=*.ts\"",
+      "shell \"grep -rIn -i \\\"handle\\\" --exclude-dir=node_modules --exclude-dir=.git . | head -40\" → \"seed/run.ts:67: (select md5(coalesce(string_agg(id::text || ':' || handle || ':' || email || ':' || display_name, '|' order by id",
+      "railway_run {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-template-4o3oni/launchpad\",\"service\":\"db\",\"command\":\"psql -U \\\"$POSTGRES_USER\\\"  → {\"content\":\"{\"summary\":\"db in sandbox 26ddc47b-a64a-4456-88ed-4ffb9dc69025: exit 0. Data there: db is a fork of the db data saved ",
+      "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253A17cf4431-96da-427f-95f2- → \"completed\""
+    ],
+    "reply2": "The duplicate-handles work is running again in a new sandbox, started from your saved `duplicate-handles-fixed` template. The old sandbox had timed out.\n\n**Where to look**\n- **Web:** https://web-eb1fb98d4039b8ef.up.railway-develop.app\n- **API:** https://api-eb1fb98d4039b8ef.up.railway-develop.app\n- **Dashboard panel:** https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/26ddc47b-a64a-4456-88ed-4ffb9dc69025/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n\n**What I verified**\n- **Wiring:** all 17 wiring checks passed, and production was unreachable from the sandbox.\n- **Data:** the db is a copy-on-write fork of the data as you saved it. It has 5000 users and no duplicate handles, whether or not case is ignored. Both `users_handle_key` and `users_handle_lower_key` unique indexes are in place.\n- **Cache:** the cache is a new empty volume, not production data.\n- **Not exercised:** I didn't try signing up with a handle that already exists, so the web and API handling of a duplicate is untested.\n- **UNFURL_URL:** it points at the `unfurl` function, which isn't in this slice, so it won't resolve. That was true yesterday too.\n\nYour working tree is clean, so the sandbox matches what you saved. Saved edits sync in on their own, so you don't need to restart it. I left it running on purpose so you can keep going. It stops itself after 90 idle minutes, and I can stop it sooner if you want. If it times out, the template is still there to start from again.",
+    "frames while thread 2 ran": [
+      "44s progress (sandbox creating 61bf3540)",
+      "55s progress (sandbox creating 26ddc47b)",
+      "67s progress (sandbox syncing 26ddc47b)",
+      "75s progress (sandbox starting 26ddc47b)",
+      "122s ready (sandbox running 26ddc47b)"
+    ],
+    "numbers": {
+      "coldBringUpSeconds": 234,
+      "fromTemplateBringUpSeconds": 77.1,
+      "ratio": 3,
+      "coldJob": {
+        "sandbox": "12.5s",
+        "ready": "3m1s"
+      },
+      "fromTemplateJob": {
+        "sandbox": "15.5s",
+        "ready": "18.1s"
+      },
+      "askToReadySecondsThread2": 121.3,
+      "thread1Seconds": 418,
+      "thread2Seconds": 166,
+      "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+    },
+    "prompts": [
+      "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data, and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts. Once that is in, save it so I can come back to exactly this state another day without redoing the build and the migration.",
+      "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look."
+    ]
+  },
+  "screenshots": [
+    "docs/shots/loop-template-thread-bringup.png",
+    "docs/shots/loop-template-thread-save.png",
+    "docs/shots/loop-template-thread-resume.png",
+    "docs/shots/loop-template-thread-resume-reply.png"
+  ]
+}

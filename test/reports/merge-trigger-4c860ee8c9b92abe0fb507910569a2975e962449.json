@@ -1,0 +1,56 @@
+{
+  "what": "What Railway does when a connected branch moves (deploy from the repository + sync the environment from the IaC file), performed by a test stand-in because raildev has no GitHub integration and cannot deploy built images.",
+  "target": {
+    "project": "launchpad-app-ship-330452e4",
+    "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
+  },
+  "before": "417462676682a644ec0f5cc907687282c722ecd6",
+  "after": "4c860ee8c9b92abe0fb507910569a2975e962449",
+  "startedAt": "2026-12-05T01:46:31.831Z",
+  "dryRun": false,
+  "plan": {
+    "before": "417462676682a644ec0f5cc907687282c722ecd6",
+    "after": "4c860ee8c9b92abe0fb507910569a2975e962449",
+    "config": [],
+    "source": [],
+    "added": [],
+    "removed": [],
+    "waves": [],
+    "untouched": [
+      "api",
+      "cache",
+      "db",
+      "trending",
+      "unfurl",
+      "web",
+      "worker"
+    ],
+    "nothingToShip": true
+  },
+  "platformPlan": {
+    "changes": false,
+    "lines": [
+      "✓ Your Railway configuration is already up to date."
+    ]
+  },
+  "outcome": "nothing-to-ship",
+  "applied": [],
+  "untouched": {},
+  "health": {
+    "before": {
+      "web /health": 200,
+      "api /health": 200
+    },
+    "after": {}
+  },
+  "timings": {
+    "planSeconds": 20.7,
+    "applySeconds": 0,
+    "deploySeconds": {},
+    "verifySeconds": 0,
+    "totalSeconds": 22.9
+  },
+  "verdict": "Nothing to ship. Nothing was changed.",
+  "finishedAt": "2026-12-05T01:46:54.753Z"
+}

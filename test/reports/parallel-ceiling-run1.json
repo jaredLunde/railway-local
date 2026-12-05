@@ -1,0 +1,1507 @@
+{
+  "suite": "parallel-ceiling",
+  "level": "api",
+  "llm": "none",
+  "run": "ceiling-20261205T024539",
+  "startedAt": "2026-12-05T02:45:39.430Z",
+  "steps": [
+    {
+      "n": 1,
+      "mode": "flat",
+      "nominal": {
+        "vcpus": 2,
+        "memoryGB": 4
+      },
+      "requests": {
+        "sent": 1,
+        "accepted": 1,
+        "refused": 0,
+        "errors": [],
+        "busyRefusals": 0
+      },
+      "firstAcceptedS": 18.2,
+      "allAcceptedS": 18.2,
+      "allRunningS": 21.8,
+      "allAnsweringS": 31.2,
+      "answeredAtS": [
+        18.2
+      ],
+      "secondsPerQueuedFork": null,
+      "runningAtS": [
+        21.8
+      ],
+      "answeringAtS": [
+        31.2
+      ],
+      "postgres": {
+        "answering": 1,
+        "dataMatches": 1,
+        "firstQueryMsMedian": 3683,
+        "firstQueryMsMax": 3683,
+        "recovered": 1
+      },
+      "stacker": {
+        "before": {
+          "at": "2026-12-05T02:46:56.318Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 3.31,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25415,
+          "vms": 2,
+          "vmRssMB": 2786,
+          "rootUsedMB": 30510,
+          "rootAvailMB": 27261,
+          "depotUsedMB": 2682,
+          "depotAvailMB": 21895,
+          "ublkDevices": 14
+        },
+        "allRunning": {
+          "at": "2026-12-05T02:47:18.509Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 4.62,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25350,
+          "vms": 3,
+          "vmRssMB": 2974,
+          "rootUsedMB": 29173,
+          "rootAvailMB": 28598,
+          "depotUsedMB": 2683,
+          "depotAvailMB": 21894,
+          "ublkDevices": 14
+        },
+        "allAnswering": {
+          "at": "2026-12-05T02:47:27.907Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 4.51,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25087,
+          "vms": 3,
+          "vmRssMB": 3286,
+          "rootUsedMB": 29274,
+          "rootAvailMB": 28497,
+          "depotUsedMB": 2684,
+          "depotAvailMB": 21893,
+          "ublkDevices": 14
+        },
+        "afterDestroy": {
+          "at": "2026-12-05T02:47:41.492Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 4.39,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25976,
+          "vms": 2,
+          "vmRssMB": 2412,
+          "rootUsedMB": 29336,
+          "rootAvailMB": 28435,
+          "depotUsedMB": 2685,
+          "depotAvailMB": 21892,
+          "ublkDevices": 13
+        }
+      },
+      "perFork": {
+        "hostMemoryMB": 328,
+        "vmRssMB": 500,
+        "hostDiskMB": -1236,
+        "depotMB": 2,
+        "consistency": [
+          "FILESYSTEM"
+        ]
+      },
+      "destroyS": 10.1,
+      "destroyed": 1,
+      "verdict": "all forks made, running and answering with production's data",
+      "forks": [
+        {
+          "index": 0,
+          "accepted": true,
+          "id": "4d3d54a1-e631-4cbc-84d9-c0a909ab4e02",
+          "sentAtMs": 0,
+          "answeredAtMs": 18225,
+          "requestMs": 18225,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 21780,
+          "pgAtMs": 31185,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3683,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "mode": "flat",
+      "nominal": {
+        "vcpus": 3,
+        "memoryGB": 6
+      },
+      "requests": {
+        "sent": 2,
+        "accepted": 2,
+        "refused": 0,
+        "errors": [],
+        "busyRefusals": 0
+      },
+      "firstAcceptedS": 5.1,
+      "allAcceptedS": 8.5,
+      "allRunningS": 12.1,
+      "allAnsweringS": 21.9,
+      "answeredAtS": [
+        5.1,
+        8.5
+      ],
+      "secondsPerQueuedFork": 3.4,
+      "runningAtS": [
+        9,
+        12.1
+      ],
+      "answeringAtS": [
+        21.8,
+        21.9
+      ],
+      "postgres": {
+        "answering": 2,
+        "dataMatches": 2,
+        "firstQueryMsMedian": 3724,
+        "firstQueryMsMax": 3724,
+        "recovered": 2
+      },
+      "stacker": {
+        "before": {
+          "at": "2026-12-05T02:47:41.927Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 4.39,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25969,
+          "vms": 2,
+          "vmRssMB": 2413,
+          "rootUsedMB": 29336,
+          "rootAvailMB": 28434,
+          "depotUsedMB": 2685,
+          "depotAvailMB": 21892,
+          "ublkDevices": 13
+        },
+        "allRunning": {
+          "at": "2026-12-05T02:47:54.378Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 4.66,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25415,
+          "vms": 4,
+          "vmRssMB": 2862,
+          "rootUsedMB": 29516,
+          "rootAvailMB": 28254,
+          "depotUsedMB": 2685,
+          "depotAvailMB": 21892,
+          "ublkDevices": 15
+        },
+        "allAnswering": {
+          "at": "2026-12-05T02:48:04.283Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.2,
+          "memTotalMB": 32094,
+          "memAvailableMB": 24600,
+          "vms": 4,
+          "vmRssMB": 3688,
+          "rootUsedMB": 29567,
+          "rootAvailMB": 28204,
+          "depotUsedMB": 2687,
+          "depotAvailMB": 21890,
+          "ublkDevices": 15
+        },
+        "afterDestroy": {
+          "at": "2026-12-05T02:48:18.697Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.27,
+          "memTotalMB": 32094,
+          "memAvailableMB": 26053,
+          "vms": 2,
+          "vmRssMB": 2354,
+          "rootUsedMB": 29529,
+          "rootAvailMB": 28242,
+          "depotUsedMB": 2689,
+          "depotAvailMB": 21888,
+          "ublkDevices": 13
+        }
+      },
+      "perFork": {
+        "hostMemoryMB": 685,
+        "vmRssMB": 638,
+        "hostDiskMB": 116,
+        "depotMB": 1,
+        "consistency": [
+          "FILESYSTEM"
+        ]
+      },
+      "destroyS": 11,
+      "destroyed": 2,
+      "verdict": "all forks made, running and answering with production's data",
+      "forks": [
+        {
+          "index": 0,
+          "accepted": true,
+          "id": "ad741c30-ad7f-43aa-a0fc-6ca8cf8c1729",
+          "sentAtMs": 0,
+          "answeredAtMs": 8515,
+          "requestMs": 8515,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 12058,
+          "pgAtMs": 21766,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3646,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 1,
+          "accepted": true,
+          "id": "1eb26e04-75ab-4e6d-abe2-d1e86d8b5669",
+          "sentAtMs": 0,
+          "answeredAtMs": 5109,
+          "requestMs": 5109,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 9048,
+          "pgAtMs": 21907,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3724,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "mode": "flat",
+      "nominal": {
+        "vcpus": 5,
+        "memoryGB": 10
+      },
+      "requests": {
+        "sent": 4,
+        "accepted": 4,
+        "refused": 0,
+        "errors": [],
+        "busyRefusals": 0
+      },
+      "firstAcceptedS": 5.6,
+      "allAcceptedS": 10.4,
+      "allRunningS": 13.9,
+      "allAnsweringS": 24.4,
+      "answeredAtS": [
+        5.6,
+        6.8,
+        9,
+        10.4
+      ],
+      "secondsPerQueuedFork": 1.6,
+      "runningAtS": [
+        10.9,
+        10.9,
+        12.4,
+        13.9
+      ],
+      "answeringAtS": [
+        23.6,
+        23.7,
+        23.8,
+        24.4
+      ],
+      "postgres": {
+        "answering": 4,
+        "dataMatches": 4,
+        "firstQueryMsMedian": 3826,
+        "firstQueryMsMax": 4303,
+        "recovered": 4
+      },
+      "stacker": {
+        "before": {
+          "at": "2026-12-05T02:48:19.138Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.27,
+          "memTotalMB": 32094,
+          "memAvailableMB": 26053,
+          "vms": 2,
+          "vmRssMB": 2366,
+          "rootUsedMB": 29556,
+          "rootAvailMB": 28214,
+          "depotUsedMB": 2689,
+          "depotAvailMB": 21888,
+          "ublkDevices": 13
+        },
+        "allRunning": {
+          "at": "2026-12-05T02:48:33.504Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.72,
+          "memTotalMB": 32094,
+          "memAvailableMB": 24889,
+          "vms": 6,
+          "vmRssMB": 3245,
+          "rootUsedMB": 29751,
+          "rootAvailMB": 28020,
+          "depotUsedMB": 2690,
+          "depotAvailMB": 21887,
+          "ublkDevices": 17
+        },
+        "allAnswering": {
+          "at": "2026-12-05T02:48:43.992Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.94,
+          "memTotalMB": 32094,
+          "memAvailableMB": 23192,
+          "vms": 6,
+          "vmRssMB": 4927,
+          "rootUsedMB": 30083,
+          "rootAvailMB": 27688,
+          "depotUsedMB": 2693,
+          "depotAvailMB": 21884,
+          "ublkDevices": 17
+        },
+        "afterDestroy": {
+          "at": "2026-12-05T02:48:57.944Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.45,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25924,
+          "vms": 2,
+          "vmRssMB": 2250,
+          "rootUsedMB": 30825,
+          "rootAvailMB": 26945,
+          "depotUsedMB": 2695,
+          "depotAvailMB": 21882,
+          "ublkDevices": 13
+        }
+      },
+      "perFork": {
+        "hostMemoryMB": 715,
+        "vmRssMB": 640,
+        "hostDiskMB": 132,
+        "depotMB": 1,
+        "consistency": [
+          "FILESYSTEM"
+        ]
+      },
+      "destroyS": 10.4,
+      "destroyed": 4,
+      "verdict": "all forks made, running and answering with production's data",
+      "forks": [
+        {
+          "index": 0,
+          "accepted": true,
+          "id": "78fcf8ff-56f8-4873-8176-ce6b52c64349",
+          "sentAtMs": 0,
+          "answeredAtMs": 6845,
+          "requestMs": 6845,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 10889,
+          "pgAtMs": 23773,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3669,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 1,
+          "accepted": true,
+          "id": "ff76ae43-3e74-4b0c-8c71-a02aec6f828e",
+          "sentAtMs": 0,
+          "answeredAtMs": 9031,
+          "requestMs": 9031,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 12424,
+          "pgAtMs": 23617,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3751,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 2,
+          "accepted": true,
+          "id": "fd86c8ee-57eb-44e1-b1db-3665a352fb3c",
+          "sentAtMs": 0,
+          "answeredAtMs": 5635,
+          "requestMs": 5634,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 10890,
+          "pgAtMs": 24431,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4303,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 3,
+          "accepted": true,
+          "id": "dba9da88-dcca-4236-9e9c-c2c05017f3de",
+          "sentAtMs": 0,
+          "answeredAtMs": 10367,
+          "requestMs": 10367,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 13927,
+          "pgAtMs": 23661,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 3826,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "mode": "flat",
+      "nominal": {
+        "vcpus": 9,
+        "memoryGB": 18
+      },
+      "requests": {
+        "sent": 8,
+        "accepted": 8,
+        "refused": 0,
+        "errors": [],
+        "busyRefusals": 0
+      },
+      "firstAcceptedS": 5.6,
+      "allAcceptedS": 18.8,
+      "allRunningS": 22.4,
+      "allAnsweringS": 35.8,
+      "answeredAtS": [
+        5.6,
+        7.5,
+        8.5,
+        10.5,
+        12.9,
+        15,
+        16.3,
+        18.8
+      ],
+      "secondsPerQueuedFork": 1.9,
+      "runningAtS": [
+        19.3,
+        19.3,
+        19.3,
+        19.3,
+        19.3,
+        19.3,
+        19.3,
+        22.4
+      ],
+      "answeringAtS": [
+        33.4,
+        33.4,
+        33.5,
+        33.7,
+        34.6,
+        35.3,
+        35.4,
+        35.8
+      ],
+      "postgres": {
+        "answering": 8,
+        "dataMatches": 8,
+        "firstQueryMsMedian": 4622,
+        "firstQueryMsMax": 5671,
+        "recovered": 8
+      },
+      "stacker": {
+        "before": {
+          "at": "2026-12-05T02:48:58.452Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 5.45,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25912,
+          "vms": 2,
+          "vmRssMB": 2250,
+          "rootUsedMB": 30862,
+          "rootAvailMB": 26909,
+          "depotUsedMB": 2695,
+          "depotAvailMB": 21882,
+          "ublkDevices": 13
+        },
+        "allRunning": {
+          "at": "2026-12-05T02:49:21.381Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 6.56,
+          "memTotalMB": 32094,
+          "memAvailableMB": 23973,
+          "vms": 10,
+          "vmRssMB": 4006,
+          "rootUsedMB": 31030,
+          "rootAvailMB": 26740,
+          "depotUsedMB": 2697,
+          "depotAvailMB": 21880,
+          "ublkDevices": 21
+        },
+        "allAnswering": {
+          "at": "2026-12-05T02:49:34.649Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 10.84,
+          "memTotalMB": 32094,
+          "memAvailableMB": 20087,
+          "vms": 11,
+          "vmRssMB": 8028,
+          "rootUsedMB": 31353,
+          "rootAvailMB": 26417,
+          "depotUsedMB": 2704,
+          "depotAvailMB": 21873,
+          "ublkDevices": 22
+        },
+        "afterDestroy": {
+          "at": "2026-12-05T02:49:48.926Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 9.59,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25436,
+          "vms": 3,
+          "vmRssMB": 2800,
+          "rootUsedMB": 31604,
+          "rootAvailMB": 26167,
+          "depotUsedMB": 2710,
+          "depotAvailMB": 21867,
+          "ublkDevices": 14
+        }
+      },
+      "perFork": {
+        "hostMemoryMB": 728,
+        "vmRssMB": 722,
+        "hostDiskMB": 61,
+        "depotMB": 1.1,
+        "consistency": [
+          "FILESYSTEM"
+        ]
+      },
+      "destroyS": 10.8,
+      "destroyed": 8,
+      "verdict": "all forks made, running and answering with production's data",
+      "forks": [
+        {
+          "index": 0,
+          "accepted": true,
+          "id": "3c28057c-87f1-4e20-889c-84d17e39d2ce",
+          "sentAtMs": 0,
+          "answeredAtMs": 15036,
+          "requestMs": 15036,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19327,
+          "pgAtMs": 33397,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4218,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 1,
+          "accepted": true,
+          "id": "b3059644-e981-4f8b-bab6-d4607e1d6b57",
+          "sentAtMs": 0,
+          "answeredAtMs": 12887,
+          "requestMs": 12887,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19330,
+          "pgAtMs": 33428,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4199,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 2,
+          "accepted": true,
+          "id": "a1d2c17f-962a-435b-b07b-8f05645a4446",
+          "sentAtMs": 0,
+          "answeredAtMs": 7455,
+          "requestMs": 7455,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19296,
+          "pgAtMs": 35386,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4727,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 3,
+          "accepted": true,
+          "id": "696c9b01-dd44-4e0a-a446-0d31d37bf984",
+          "sentAtMs": 0,
+          "answeredAtMs": 16334,
+          "requestMs": 16334,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19326,
+          "pgAtMs": 33500,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4500,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 4,
+          "accepted": true,
+          "id": "07f580a8-e872-4844-a97f-33f9b2efd279",
+          "sentAtMs": 0,
+          "answeredAtMs": 5611,
+          "requestMs": 5611,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19328,
+          "pgAtMs": 35267,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4872,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 5,
+          "accepted": true,
+          "id": "30ea56c5-f462-407b-b171-a26a65cb6802",
+          "sentAtMs": 0,
+          "answeredAtMs": 18757,
+          "requestMs": 18757,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 22395,
+          "pgAtMs": 33692,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4320,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 6,
+          "accepted": true,
+          "id": "708454e8-e3eb-4e03-959b-0d3ac565f03a",
+          "sentAtMs": 0,
+          "answeredAtMs": 8506,
+          "requestMs": 8505,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19296,
+          "pgAtMs": 35767,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5671,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 7,
+          "accepted": true,
+          "id": "4c37b517-bb41-486c-8706-08ec431d6fa3",
+          "sentAtMs": 0,
+          "answeredAtMs": 10520,
+          "requestMs": 10520,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 19327,
+          "pgAtMs": 34553,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 4622,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "mode": "flat",
+      "nominal": {
+        "vcpus": 13,
+        "memoryGB": 26
+      },
+      "requests": {
+        "sent": 12,
+        "accepted": 12,
+        "refused": 0,
+        "errors": [],
+        "busyRefusals": 0
+      },
+      "firstAcceptedS": 4.8,
+      "allAcceptedS": 24.4,
+      "allRunningS": 28,
+      "allAnsweringS": 43.5,
+      "answeredAtS": [
+        4.8,
+        5.9,
+        8.1,
+        9.3,
+        10.6,
+        13.1,
+        14.7,
+        17.7,
+        19.6,
+        20.9,
+        23.1,
+        24.4
+      ],
+      "secondsPerQueuedFork": 1.9,
+      "runningAtS": [
+        25,
+        25,
+        25,
+        25,
+        25,
+        25,
+        25,
+        25,
+        25,
+        25,
+        26.6,
+        28
+      ],
+      "answeringAtS": [
+        42,
+        42,
+        42.3,
+        42.5,
+        42.6,
+        42.6,
+        42.8,
+        42.9,
+        43,
+        43.2,
+        43.2,
+        43.5
+      ],
+      "postgres": {
+        "answering": 12,
+        "dataMatches": 12,
+        "firstQueryMsMedian": 5592,
+        "firstQueryMsMax": 5918,
+        "recovered": 12
+      },
+      "stacker": {
+        "before": {
+          "at": "2026-12-05T02:49:49.386Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 9.59,
+          "memTotalMB": 32094,
+          "memAvailableMB": 25460,
+          "vms": 3,
+          "vmRssMB": 2798,
+          "rootUsedMB": 31604,
+          "rootAvailMB": 26167,
+          "depotUsedMB": 2710,
+          "depotAvailMB": 21867,
+          "ublkDevices": 14
+        },
+        "allRunning": {
+          "at": "2026-12-05T02:50:17.855Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 8.2,
+          "memTotalMB": 32094,
+          "memAvailableMB": 20357,
+          "vms": 15,
+          "vmRssMB": 7375,
+          "rootUsedMB": 28664,
+          "rootAvailMB": 29107,
+          "depotUsedMB": 2714,
+          "depotAvailMB": 21863,
+          "ublkDevices": 26
+        },
+        "allAnswering": {
+          "at": "2026-12-05T02:50:33.394Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 9.36,
+          "memTotalMB": 32094,
+          "memAvailableMB": 15291,
+          "vms": 15,
+          "vmRssMB": 12555,
+          "rootUsedMB": 29274,
+          "rootAvailMB": 28496,
+          "depotUsedMB": 2724,
+          "depotAvailMB": 21853,
+          "ublkDevices": 26
+        },
+        "afterDestroy": {
+          "at": "2026-12-05T02:50:50.857Z",
+          "ok": true,
+          "cpus": 16,
+          "load1": 8.39,
+          "memTotalMB": 32094,
+          "memAvailableMB": 22808,
+          "vms": 3,
+          "vmRssMB": 5544,
+          "rootUsedMB": 30635,
+          "rootAvailMB": 27136,
+          "depotUsedMB": 2734,
+          "depotAvailMB": 21843,
+          "ublkDevices": 14
+        }
+      },
+      "perFork": {
+        "hostMemoryMB": 847,
+        "vmRssMB": 813,
+        "hostDiskMB": -194,
+        "depotMB": 1.2,
+        "consistency": [
+          "FILESYSTEM"
+        ]
+      },
+      "destroyS": 14,
+      "destroyed": 12,
+      "verdict": "all forks made, running and answering with production's data",
+      "forks": [
+        {
+          "index": 0,
+          "accepted": true,
+          "id": "c83cb829-4be1-489e-8ed5-b38778e77a7d",
+          "sentAtMs": 0,
+          "answeredAtMs": 13062,
+          "requestMs": 13062,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 24998,
+          "pgAtMs": 42866,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5918,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 1,
+          "accepted": true,
+          "id": "490b6223-f36c-45d9-89bd-e4a05c7bd6e9",
+          "sentAtMs": 0,
+          "answeredAtMs": 14722,
+          "requestMs": 14721,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 25009,
+          "pgAtMs": 43231,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5835,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 2,
+          "accepted": true,
+          "id": "9518ff60-0575-40d7-a804-dde6e9c27752",
+          "sentAtMs": 0,
+          "answeredAtMs": 4772,
+          "requestMs": 4772,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 24999,
+          "pgAtMs": 41985,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5224,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 3,
+          "accepted": true,
+          "id": "ffa2f115-7f65-4f41-806d-548a536790c0",
+          "sentAtMs": 0,
+          "answeredAtMs": 9291,
+          "requestMs": 9291,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 25032,
+          "pgAtMs": 42608,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5843,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 4,
+          "accepted": true,
+          "id": "ee8b8b86-d84c-43a9-8500-92ff0347cbc2",
+          "sentAtMs": 0,
+          "answeredAtMs": 17674,
+          "requestMs": 17674,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 25033,
+          "pgAtMs": 41950,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5469,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 5,
+          "accepted": true,
+          "id": "0df7265e-e5b8-474d-8565-210c9ccbe5af",
+          "sentAtMs": 0,
+          "answeredAtMs": 19568,
+          "requestMs": 19567,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 24979,
+          "pgAtMs": 42998,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5757,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 6,
+          "accepted": true,
+          "id": "aad2bb33-142a-4fac-963d-3e3f6930b216",
+          "sentAtMs": 0,
+          "answeredAtMs": 24383,
+          "requestMs": 24383,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 27991,
+          "pgAtMs": 43498,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5496,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 7,
+          "accepted": true,
+          "id": "7f9d170a-6ccc-4f10-b1aa-fb9bd8a36f79",
+          "sentAtMs": 0,
+          "answeredAtMs": 8100,
+          "requestMs": 8099,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 24989,
+          "pgAtMs": 42834,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5382,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 8,
+          "accepted": true,
+          "id": "40634fc7-211a-45b6-bf1d-479dde5664a8",
+          "sentAtMs": 0,
+          "answeredAtMs": 5875,
+          "requestMs": 5875,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 24979,
+          "pgAtMs": 43166,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5592,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 9,
+          "accepted": true,
+          "id": "5c9a0db5-7280-4eff-8a6d-f3b662e446f6",
+          "sentAtMs": 0,
+          "answeredAtMs": 23111,
+          "requestMs": 23111,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 26560,
+          "pgAtMs": 42260,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5346,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 10,
+          "accepted": true,
+          "id": "871f3a2f-0e1b-4896-8b1a-4a566b964a1a",
+          "sentAtMs": 0,
+          "answeredAtMs": 20869,
+          "requestMs": 20869,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 25040,
+          "pgAtMs": 42527,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5818,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        },
+        {
+          "index": 11,
+          "accepted": true,
+          "id": "cd133193-987c-4c08-8c69-3aa7bb5d6f9f",
+          "sentAtMs": 0,
+          "answeredAtMs": 10621,
+          "requestMs": 10621,
+          "busyRefusals": 0,
+          "consistency": [
+            "FILESYSTEM"
+          ],
+          "domains": [],
+          "runningAtMs": 25033,
+          "pgAtMs": 42649,
+          "pg": {
+            "ok": true,
+            "firstQueryMs": 5592,
+            "users": 5000,
+            "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+            "recovered": true
+          }
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "n": 16,
+      "mode": "flat",
+      "why": "capacity: 22699 MB available on 16 vCPU / 32094 MB, 16 forks are projected to take 20338 MB (1271 MB each), which would leave less than the 8192 MB kept free for the other agents"
+    }
+  ],
+  "environment": {
+    "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+    "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+    "liveSandboxesOfOthersAtStart": 2,
+    "planLimit": {
+      "name": "sandboxes.maxRunningPerEnvironment",
+      "value": 100,
+      "where": "common/javascript/pricing/src/limits.ts proLimitsV1 (the fixture's workspace is dev-seed-pro-workspace); counted as live sandbox rows in the environment, everyone's included"
+    }
+  },
+  "stacker": {
+    "host": "dev-jared-stacker-dpsjc-0",
+    "region": "us-west1/us-west2",
+    "atStart": {
+      "at": "2026-12-05T02:46:11.437Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 4.39,
+      "memTotalMB": 32094,
+      "memAvailableMB": 24676,
+      "vms": 2,
+      "vmRssMB": 3921,
+      "rootUsedMB": 28850,
+      "rootAvailMB": 28921,
+      "depotUsedMB": 2679,
+      "depotAvailMB": 21898,
+      "ublkDevices": 13
+    },
+    "reserve": {
+      "memoryMB": 8192,
+      "cpus": 4,
+      "diskMB": 8192
+    }
+  },
+  "base": {
+    "sandbox": "aef0ba84-05b2-4f26-94ce-08741c290c0e",
+    "size": {
+      "cpu": 1,
+      "memoryGB": 2
+    },
+    "why": "1 vCPU / 2 GB: the guest reports 2259 MB; with dockerd and Postgres 18 running on production's data (123 MB) 1797 MB is still available, and 1772 MB after an md5 over all 600,000 likes. 1 GB (the dev default) would leave too little once the page cache holds the database; 4 vCPU / 8 GB (the story's size) would let this stacker hold a quarter as many.",
+    "volume": {
+      "name": "db-volume",
+      "mountPath": "/data/db",
+      "usedMB": 421,
+      "consistency": "FILESYSTEM"
+    },
+    "createRequestS": 2.6,
+    "runningS": 7.1,
+    "imagePullS": 27.9,
+    "postgresFirstQueryMs": 3281,
+    "readyS": 44.5,
+    "users": 5000,
+    "usersMd5": "6098a91b8988817ae17f0d76cd1dbe49",
+    "dataMatchesRecord": true,
+    "guest": {
+      "nproc": 1,
+      "memoryMB": 2259,
+      "availableAfterPostgresMB": 1797,
+      "availableAfterHeavyQueryMB": 1772
+    }
+  },
+  "queueProbe": {
+    "what": "requests sent at the same time, none retried; each accepted fork destroyed at once",
+    "sent": 40,
+    "accepted": 39,
+    "refused": 1,
+    "errors": [
+      "refused: Another fork or checkpoint of this sandbox is in progress; try again."
+    ],
+    "lastAcceptedAtS": 70.8,
+    "refusedAtS": [
+      67.3
+    ],
+    "acceptedAtS": [
+      6.5,
+      7.7,
+      10.8,
+      13,
+      14.6,
+      15.5,
+      17.8,
+      19.4,
+      20.9,
+      22.2,
+      23.5,
+      26,
+      27.2,
+      28.5,
+      30.1,
+      31.2,
+      33.5,
+      35,
+      36.3,
+      37.6,
+      40.1,
+      42.7,
+      44.1,
+      45.4,
+      46.7,
+      48.1,
+      49.6,
+      51,
+      52.4,
+      53.7,
+      56.1,
+      58.7,
+      60,
+      61.8,
+      63.3,
+      64.7,
+      66.3,
+      67.8,
+      70.8
+    ],
+    "secondsPerQueuedFork": 1.6,
+    "predictedAccepted": 32,
+    "peakAlive": 9
+  },
+  "flatLimit": {
+    "n": 40,
+    "accepted": 39,
+    "refused": 1,
+    "errors": [
+      "refused: Another fork or checkpoint of this sandbox is in progress; try again."
+    ],
+    "isSourceCheckpointLock": true,
+    "from": "queue probe"
+  },
+  "analysis": {
+    "largestCompleteN": 12,
+    "largestCompleteFlatN": 12,
+    "allRunningSecondsByN": {
+      "1": 21.8,
+      "2": 12.1,
+      "4": 13.9,
+      "8": 22.4,
+      "12": 28
+    },
+    "allAnsweringSecondsByN": {
+      "1": 31.2,
+      "2": 21.9,
+      "4": 24.4,
+      "8": 35.8,
+      "12": 43.5
+    },
+    "fitAllRunningOverN": {
+      "slope": 1,
+      "intercept": 14,
+      "r2": 0.523
+    },
+    "fitAllAcceptedOverN": {
+      "slope": 1,
+      "intercept": 10.5,
+      "r2": 0.525
+    },
+    "secondsPerQueuedForkByStep": {
+      "1 flat": null,
+      "2 flat": 3.4,
+      "4 flat": 1.6,
+      "8 flat": 1.9,
+      "12 flat": 1.9
+    },
+    "secondsPerQueuedForkMedian": 1.9,
+    "sourceLock": {
+      "waitSeconds": 60,
+      "where": "packages/backboard/src/controllers/sandboxes/checkpoint.ts SOURCE_CHECKPOINT_LOCK_WAIT_MS; message SOURCE_CHECKPOINT_BUSY_MESSAGE"
+    }
+  },
+  "storage": {
+    "poisonedOrTooLargeLinesInStackerJournal": 1,
+    "sample": [
+      "ssh-session(sess-20261205T025216-e4c7c8d6e6): starting non-pty command: [/usr/sbin/tailscaled be-child ssh --login-shell=/bin/bash --uid=1000 --gid=1000 --groups=1000,27,999 --local-user=conductor --home-dir=/home/conductor --remote-user=ja"
+    ]
+  },
+  "cleanup": {
+    "created": 67,
+    "destroyed": 67,
+    "ids": [
+      "aef0ba84-05b2-4f26-94ce-08741c290c0e",
+      "4d3d54a1-e631-4cbc-84d9-c0a909ab4e02",
+      "1eb26e04-75ab-4e6d-abe2-d1e86d8b5669",
+      "ad741c30-ad7f-43aa-a0fc-6ca8cf8c1729",
+      "fd86c8ee-57eb-44e1-b1db-3665a352fb3c",
+      "78fcf8ff-56f8-4873-8176-ce6b52c64349",
+      "ff76ae43-3e74-4b0c-8c71-a02aec6f828e",
+      "dba9da88-dcca-4236-9e9c-c2c05017f3de",
+      "07f580a8-e872-4844-a97f-33f9b2efd279",
+      "a1d2c17f-962a-435b-b07b-8f05645a4446",
+      "708454e8-e3eb-4e03-959b-0d3ac565f03a",
+      "4c37b517-bb41-486c-8706-08ec431d6fa3",
+      "b3059644-e981-4f8b-bab6-d4607e1d6b57",
+      "3c28057c-87f1-4e20-889c-84d17e39d2ce",
+      "696c9b01-dd44-4e0a-a446-0d31d37bf984",
+      "30ea56c5-f462-407b-b171-a26a65cb6802",
+      "9518ff60-0575-40d7-a804-dde6e9c27752",
+      "40634fc7-211a-45b6-bf1d-479dde5664a8",
+      "7f9d170a-6ccc-4f10-b1aa-fb9bd8a36f79",
+      "ffa2f115-7f65-4f41-806d-548a536790c0",
+      "cd133193-987c-4c08-8c69-3aa7bb5d6f9f",
+      "c83cb829-4be1-489e-8ed5-b38778e77a7d",
+      "490b6223-f36c-45d9-89bd-e4a05c7bd6e9",
+      "ee8b8b86-d84c-43a9-8500-92ff0347cbc2",
+      "0df7265e-e5b8-474d-8565-210c9ccbe5af",
+      "871f3a2f-0e1b-4896-8b1a-4a566b964a1a",
+      "5c9a0db5-7280-4eff-8a6d-f3b662e446f6",
+      "aad2bb33-142a-4fac-963d-3e3f6930b216",
+      "3ee3a1a8-84f1-45ad-a04f-b087cbb2f5b7",
+      "abc2f7f1-552a-497a-848b-d8a0a05395c8",
+      "c983a06d-9442-4208-aa52-9f67dbefbd25",
+      "e751143f-2f25-4c91-b88e-3dea2b11f12b",
+      "0744f1c7-3e4e-48f3-b2f9-cea764c61456",
+      "c734cb4e-9092-44da-8787-e18faec3e8e5",
+      "d752b2f2-eeee-4f26-af77-7aad1230dfb9",
+      "929d33d3-0d44-491d-ab97-0cff8fe9ee64",
+      "6786a020-0731-4473-8bc1-1fbd72ce5d3f",
+      "b063ab3c-1019-4906-8ae5-aff54bd0b90f",
+      "73b06dc3-ded2-481a-a821-85572ee67eb9",
+      "32c36091-be43-4647-a668-df43b0ee69da",
+      "791c82ad-0148-4fa2-970a-05e48e292444",
+      "dd87d879-cce4-460b-ba84-21eb77b3e3d5",
+      "4404fb20-4552-42f9-9ba4-f2eb9f548ad0",
+      "8022d3aa-4045-4735-8b2a-eea341bc573c",
+      "484f4bc8-ed94-4bb1-a2dd-d502107bd4c0",
+      "1005621c-46fc-42ab-abb3-47fe4814c0bf",
+      "30711666-17e6-4464-8f5c-06a33276c734",
+      "e5071022-4133-4f53-8423-e52a8c9a9fe9",
+      "7d86c653-e433-40ac-9cb2-194a6a2a08c6",
+      "3793cac8-92cb-42f4-a602-e5dfd95c23de",
+      "1066a5e4-7b10-4df0-bfa3-5fb5028ce1d4",
+      "1831d782-423e-4592-b78b-92acf395631a",
+      "877a89fa-afec-49f0-a784-dabd376a6907",
+      "6eacd43c-edec-4614-8e7b-5209bc108a3c",
+      "6bde2a74-696b-4905-992c-09d64564aa90",
+      "404d7008-81c3-4140-95ca-1fc82bb25638",
+      "d619efae-e81b-4797-b27f-a0772f387bd6",
+      "2d189433-e301-4c43-a391-4bd94b28d45d",
+      "560230da-a115-484a-b729-fdaa4ad55b21",
+      "0b23487f-3449-4b0b-959d-db8328e0ab15",
+      "307cc17c-badf-42b8-9c97-d0f927ed62a1",
+      "2216aca5-7c27-4df6-98ec-ccf9007002de",
+      "ecbadaba-28a1-42f9-937d-536cdd6fab35",
+      "00293e1a-1e1a-4335-8634-eb7f2768a9e4",
+      "aeb0b7ae-a940-4196-90a8-2058207ee3a2",
+      "2b572017-f9e5-4309-8db7-bfb1942f1f14",
+      "4ec672d1-8a31-4d1e-afb1-fca50d7adc85"
+    ],
+    "notConfirmedGone": []
+  },
+  "source": {
+    "unchangedAfter": true,
+    "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b…"
+  },
+  "stackerAtEnd": {
+    "at": "2026-12-05T02:52:43.594Z",
+    "ok": true,
+    "cpus": 16,
+    "load1": 8.72,
+    "memTotalMB": 32094,
+    "memAvailableMB": 20973,
+    "vms": 4,
+    "vmRssMB": 7614,
+    "rootUsedMB": 32089,
+    "rootAvailMB": 25682,
+    "depotUsedMB": 2735,
+    "depotAvailMB": 21842,
+    "ublkDevices": 15
+  },
+  "result": "MEASURED",
+  "finishedAt": "2026-12-05T02:52:43.595Z",
+  "durationMs": 424165
+}

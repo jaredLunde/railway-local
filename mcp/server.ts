@@ -1,0 +1,1388 @@
+#!/usr/bin/env node
+// rlocal as an MCP server, for an agent that works OUTSIDE the environment:
+// it edits code in its own working tree and uses these tools to run a slice
+// of the project next to it and to see what state that slice is in.
+//
+//   node --experimental-strip-types --disable-warning=ExperimentalWarning mcp/server.ts
+//
+// Speaks MCP over stdio. Planning, status, check and env call rlocal's modules
+// in this process; `up` and `down` run `bin/rlocal` so a long build never
+// blocks a tool call. Four tools carry an MCP App (`ui://railway-dev/canvas.html`),
+// one document with a view per job: plan draws the slice against the project,
+// up draws a bring-up that keeps itself current, check draws its evidence and
+// show draws the architecture. Status, logs, env and down answer in text, so
+// polling never stacks frames in the conversation (mcp/app/DESIGN.md).
+// Nothing is written to stdout except the protocol.
+import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { check } from "../src/check.ts";
+import { diffApplied } from "../src/diff.ts";
+import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
+import { findConfigFile } from "../src/evaluate.ts";
+import { projectRoot, warmToken } from "../src/link.ts";
+import { load } from "../src/load.ts";
+import type { Loaded, Options } from "../src/load.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "../src/plan.ts";
+import type { Slice } from "../src/plan.ts";
+import { heldToken, templateName } from "../src/raildev.ts";
+import { MAX_FORKS, SANDBOX_SIZES, forkLabels, planInSandbox, toSandboxSize } from "../src/sandbox.ts";
+import { sandboxRoom } from "../src/raildev.ts";
+import { MOUNTED_COMMAND, assign, dataTruthLine, dataTruthShort, describeSweep, outputTail, productionLine, verdictOf } from "./fanout.ts";
+import type { Sweep, SweepRow } from "./fanout.ts";
+import { mask } from "../src/ui.ts";
+import { appDocument } from "./app/document.ts";
+import { registerSkills } from "./skills.ts";
+import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
+import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
+import * as remote from "./remote.ts";
+
+const HERE = import.meta.dirname;
+const RLOCAL = join(HERE, "..", "bin", "rlocal");
+const RESOURCE_URI = "ui://railway-dev/canvas.html";
+const RESOURCE_MIME_TYPE = "text/html;profile=mcp-app";
+const DEFAULTS = { cwd: process.env.RAILWAY_MCP_CWD || process.cwd(), ...(process.env.RLOCAL_INSTANCE ? { instance: process.env.RLOCAL_INSTANCE } : {}) };
+/** A host that renders the app gives up on a tool call after about 20 s. */
+const MAX_WAIT_SECONDS = 15;
+
+// ---- tool definitions ----------------------------------------------------
+
+const cwdProperty = {
+  cwd: { type: "string", description: "Absolute path of the project: the directory that holds .railway/railway.ts, or any directory inside it (with no such file: the directory linked to a Railway environment). Normally your own working directory. Defaults to the directory this server was started in." },
+};
+const instanceProperty = {
+  instance: { type: "string", description: "Optional name for a second copy of the same project running beside another (letters, digits, dashes). Leave it out unless you started the copy with one; use the same value on every call about that copy." },
+};
+const targetProperty = {
+  target: { type: "string", enum: ["local", "sandbox"], description: 'Where it runs. "local": containers on this machine (needs Docker here). "sandbox": a Railway sandbox, a remote Linux VM with its own HTTPS preview URLs; your working tree is synced into it on every railway_up, so you still edit here. Leave it out to stay where the last railway_up put this project (local if there was none).' },
+};
+const followsTarget = {
+  target: { type: "string", enum: ["local", "sandbox"], description: "Leave it out: the call goes wherever the last railway_up put this project. Set it only to ask about the other place." },
+};
+const forkProperty = {
+  fork: { type: "string", description: "Sandbox only. The label of a fork made with railway_fork, to act on that fork instead of the base sandbox. Leave it out for the base." },
+};
+const volumesProperty = {
+  volumes: { type: "object", additionalProperties: { type: "string", enum: ["fork", "new"] }, description: 'Sandbox only, and only when the sandbox is first created. Which data each stateful service starts on, by service name: {"db": "fork"} mounts a copy-on-write fork of the Railway environment\'s real db volume (its real rows, cheaply; writes stay in the sandbox and never reach the source, and the service uses the credentials that data was created with), {"db": "new"} or leaving it out starts on a new empty volume.' },
+};
+const sizeProperty = {
+  size: { type: "string", enum: ["small", "medium", "large"], description: 'Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default (large: builds are several times faster on it). Forks do not have to match: railway_fork takes its own size.' },
+};
+const templateProperty = {
+  template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). Your working tree is then synced over it as on any start. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
+};
+const sliceProperties = {
+  only: { type: "array", items: { type: "string" }, description: 'Run only these services, by name, e.g. ["api"]. The databases they read come along automatically; everything else is left off.' },
+  without: { type: "array", items: { type: "string" }, description: "Leave these services out, even if a running one reads them." },
+  images: { type: "object", additionalProperties: { type: "string" }, description: 'Run an existing image for a service instead of building its source: {"web": "ghcr.io/acme/web:abc123"}. Saves the build for services you are not changing.' },
+  mounts: { type: "object", additionalProperties: { type: "string" }, description: 'Use a directory that already holds a volume\'s data (a fork of a real volume) instead of a new empty volume: {"db": "/absolute/dir"}. Key is the volume name or the name of a service with one volume.' },
+  all: { type: "boolean", description: "Forget the remembered slice and use the whole project." },
+};
+
+const SLICE_TEXT =
+  "A slice is the part of the project you choose to run: which services, which prebuilt images, which existing data. Give no slice arguments to keep the slice from the last railway_up; give all=true for the whole project.";
+
+const withApp = { ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] }, "ui/resourceUri": RESOURCE_URI };
+
+const TOOLS = [
+  {
+    name: "railway_plan",
+    title: "Plan a slice",
+    description:
+      `Shows what would run for this Railway project on this machine, and what changed since it was last started, without starting anything. The project is the one described by .railway/railway.ts (Railway infrastructure as code: services, databases, buckets, functions and the references between them). Use it first to learn the project's services and how they depend on each other, or to preview a slice before railway_up. ${SLICE_TEXT} A slice passed here is only previewed; it does not replace the one that is running. ` +
+      "The user is shown the plan as a picture: the slice against the whole project, what is new or changed, what is off and which references that leaves dangling, and what data each database will use. You do not need to repeat it.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...targetProperty, ...sliceProperties, ...volumesProperty, ...instanceProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: withApp,
+  },
+  {
+    name: "railway_up",
+    title: "Start a slice",
+    description:
+      `Builds and starts the project (or a slice of it) as containers, on this machine or (target="sandbox") in a Railway sandbox, wired together the way Railway wires it: same variable names, private network names, healthchecks, pre-deploy commands, a public route per service. Code services are built from the files in the project directory as they are right now, so the way to try a code change is: edit the files in your own working tree, call railway_up again (only what changed is rebuilt and replaced), then railway_status. In a sandbox the same holds: your working tree is synced in on each railway_up (only the files that changed), the public services get HTTPS preview URLs, and volumes={"db": "fork"} starts a database on a fork of the environment's real data. template="<name>" starts the sandbox from one saved with railway_save instead: already built, on its own fork of the data as it was saved. ${SLICE_TEXT} ` +
+      "Returns immediately with a job id while the build and start continue in the background: a first build can take minutes. After calling it, call railway_status repeatedly until it reports READY or FAILED; do not assume it is up. Calling railway_up while a start is still in flight returns that job instead of starting another. " +
+      "The user is shown one live view of the bring-up: each service moving through build, pre-deploy and deploy to Online, then the URLs, or the failing service's log. It keeps itself current while you wait, so there is nothing to narrate.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...targetProperty, ...sliceProperties, ...volumesProperty, ...templateProperty, ...sizeProperty, ...forkProperty, ...instanceProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: withApp,
+  },
+  {
+    name: "railway_status",
+    title: "Status of the slice",
+    description:
+      "Reports the state of the slice in text: READY, STARTING, FAILED or STOPPED on the first line, then per service its state, replicas and URL or port, what data each volume holds, which services are off, and the progress or failure of the last railway_up (with the log tail when it failed). This is how you wait for railway_up: while a start is in flight this call waits up to wait_seconds for it to finish, then returns; call it again until the first line says READY or FAILED. Also use it any time to learn what is running. It draws nothing for the user: the view from railway_up is already following the same bring-up. To put the architecture in front of the user, call railway_show.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...cwdProperty,
+        ...instanceProperty,
+        ...followsTarget,
+        ...forkProperty,
+        forks: { type: "boolean", description: "Set only by the on-screen fork view when it refreshes itself. Leave it out." },
+        wait_seconds: { type: "number", description: `How long to wait for a start in flight before answering, 0 to ${MAX_WAIT_SECONDS}. Default 10. Ignored when nothing is starting.` },
+        view: { type: "boolean", description: "Set only by the on-screen view when it refreshes itself. Leave it out." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_check",
+    title: "Prove the wiring",
+    description:
+      "Proves the running slice is wired correctly, independent of the application code: for every variable that references another resource it connects from inside the consuming service's own container (and logs in, for Postgres and Redis URLs), requests every public route through the local router, and reads every healthcheck. Use it after railway_status reports READY, and again after a change, to verify rather than assume. Returns each check as passed or failed with the reason. The user is shown the result as evidence: a one-line verdict, then every check with what was tested, from where, and the answer, failures first. Give them the verdict; do not list the checks again.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: withApp,
+  },
+  {
+    name: "railway_show",
+    title: "Show the architecture",
+    description:
+      "Puts the project's architecture canvas in front of the user: every service, database, bucket and function as Railway draws them, the references between them, each one's current state, and what the slice leaves off. Call it only when the user asks to see the architecture or the project, or when a picture of how things connect answers their question better than a sentence. It is not a way to wait or to check state (use railway_status), and one canvas per answer is enough.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: withApp,
+  },
+  {
+    name: "railway_fork",
+    title: "Fork the sandbox",
+    description:
+      "Forks the running sandbox, once or many times at once: each fork is a new sandbox with a copy of the base's disk (code, built images) and its own copy-on-write fork of every data volume the base has, taken at this moment, with the slice brought up in it on its own HTTPS preview URLs. A fork sees everything written before the fork and then diverges: nothing done in a fork reaches the base, another fork, or the environment's real data. Use it to give a risky change (a migration, a destructive script) its own copy of the data, or to try alternatives side by side: one fork per alternative, then railway_sweep runs them all at once and compares. " +
+      `Ask for all the forks you need in ONE call (count, or labels to name them), up to ${MAX_FORKS}: the requests go out together, the platform copies one sandbox at a time (about 2 s each), and each fork boots and starts its slice without waiting for the others, so n forks cost little more time than one. Calling again while forks are still coming up adds more. Only for a project running with target="sandbox", once railway_status says READY. Returns at once; follow with railway_status, which lists every fork with its state and URL, until none is forking or starting. Address a fork afterwards with fork=<label> on railway_run, railway_up (sync your current working tree into that fork and rebuild there), railway_status, railway_check, railway_logs and railway_env; railway_down fork=<label> deletes one, railway_down keep=<label> deletes all but one. ` +
+      "The user is shown the fork tree: the base and each fork with its state and its own preview address, and after railway_sweep what ran in each and how it came out. It follows the forks by itself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...cwdProperty,
+        ...instanceProperty,
+        count: { type: "number", description: `How many forks to make, 1 to ${MAX_FORKS}. Default 1. One per alternative you want to try; the base itself stays untouched as the reference.` },
+        label: { type: "string", description: 'A short name for the fork(s), e.g. "try-index". With count above 1 they are numbered: try-index-1, try-index-2. Default "fork".' },
+        labels: { type: "array", items: { type: "string" }, description: 'Instead of count: one fork per name, e.g. the names of the alternatives (["plain-index", "rename-newer"]). Letters, digits and dashes.' },
+        size: { type: "string", enum: ["small", "medium", "large"], description: "The size of each fork: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Left out: the base's size for up to 4 forks, small for more, because every fork is a whole machine and the host they share has to hold them all. Use small unless what you run in each fork needs more." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    _meta: withApp,
+  },
+  {
+    name: "railway_sweep",
+    title: "Try every candidate, one per fork",
+    description:
+      "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. First make the forks (railway_fork with count = the number of candidates, wait until railway_status lists them READY), then call this once. " +
+      "Each candidate's command runs with sh -c inside the service's container in its fork. A verdict is given per fork from three things kept apart: the exit code (non-zero = FAIL); the measurement, if you give one: a command (usually a query in the database's service) that prints what must NOT change, such as row counts and checksums of the tables the change has no business touching, one \"name value\" per line. It is run in the untouched base first and then in every fork after its candidate, and any line that differs is reported with both values (a candidate that goes green and loses rows is a WARN, not a pass); and the command's own report, if its last line of output is a JSON object: a boolean ok / acceptable / pass decides against it, reason(s) / why / error is quoted, and its numbers are shown. " +
+      "Returns one line per candidate (PASS / WARN / FAIL with the reason and the numbers). Every fork is left in the state its candidate produced, so you can look closer with railway_run fork=<label>; a fork that has run a candidate is not reused. Then railway_down keep=<fork> keeps the winner and deletes the rest. Nothing reaches the base or the Railway environment the data was forked from. " +
+      "The user is shown the fork tree as the comparison table: per fork the candidate, its verdict, what the measurement found and the numbers. Do not repeat it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...cwdProperty,
+        ...instanceProperty,
+        service: { type: "string", description: "The service whose container runs each candidate, e.g. api or db." },
+        candidates: {
+          description: 'The alternatives. Either a list of names (["sweep-01-plain-index", "sweep-02-lowercase"]) used with command, or an object of name -> the full command for that candidate ({"concurrent": "psql … -f a.sql", "locked": "psql … -f b.sql"}).',
+          anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { type: "string" } }],
+        },
+        command: { type: "string", description: 'With a list of names: the command to run for each, with {candidate} where the name goes, e.g. "bun run migrations/pending/try.ts {candidate}".' },
+        measure: { type: "string", description: "Optional but recommended: a command that prints what must stay the same, one \"name value\" per line (for example psql -Atc with a select per table of count and md5). Run in the base and in every fork after its candidate; differences are reported per fork." },
+        measure_service: { type: "string", description: "The service whose container runs measure, e.g. db. Default: the same as service." },
+        timeout_seconds: { type: "number", description: "How long each candidate may run, 1 to 600. Default 300." },
+      },
+      required: ["service", "candidates"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    _meta: withApp,
+  },
+  {
+    name: "railway_save",
+    title: "Save the sandbox as a template",
+    description:
+      "Saves the running sandbox under a name, as a template to start from later: its disk as it is now (the synced code, the images built there) together with a copy-on-write fork of every data volume it has, including everything written to them so far (a migration you applied, rows you added). The sandbox keeps running and is not changed. Later, in this conversation or another, by this person or a teammate, railway_up target=\"sandbox\" template=\"<name>\" starts a new sandbox from it in about a minute with nothing to build, each on its own fork of that data; it can be started from any number of times. Use it when the person wants to come back to this state, hand it to someone, or keep a set-up they would not want to redo. Only for a project running with target=\"sandbox\", once railway_status says READY. Takes from ten seconds to a minute or two (the call waits for it). A template stays until it is deleted (railway_down template=\"<name>\"), also after the sandbox is gone; saving under a name that exists replaces that template. Text only.",
+    inputSchema: {
+      type: "object",
+      properties: { ...cwdProperty, name: { type: "string", description: 'What to call the template: letters, digits, dashes, dots and underscores, e.g. "pinned-posts". Pick a name the person will recognise; tell them the name.' }, ...instanceProperty, ...forkProperty },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "railway_logs",
+    title: "Service logs",
+    description: "Returns the most recent log lines of one service's containers (all replicas), or of the last build and start when the service has no container yet. Use it when railway_status shows a service as crashed, unhealthy or failed, or to see what a request did. Known secret values are masked. Text only.",
+    inputSchema: {
+      type: "object",
+      properties: { ...cwdProperty, service: { type: "string", description: "Service name as shown by railway_status, e.g. api." }, lines: { type: "number", description: "How many lines per container, 1 to 400. Default 60." }, ...instanceProperty, ...followsTarget, ...forkProperty },
+      required: ["service"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_env",
+    title: "Service variables",
+    description: "Lists the environment variables one service runs with and where each comes from (written in railway.ts, a reference to another resource, a generated secret, a local override, or missing). Use it to see what a service is actually given, for example which database URL it reads. Secret values are always masked; this tool never returns them in full. Text only.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, service: { type: "string", description: "Service name, e.g. api." }, ...instanceProperty, ...followsTarget, ...forkProperty }, required: ["service"], additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_run",
+    title: "Run a command in a service",
+    description:
+      "Runs one shell command inside a running service's own container (its files, its variables, its network), and returns the output and exit code. Use it for a one-off the slice does not run by itself: a pending migration (for example service=api, command=\"bun run src/migrate.ts\"), a script, a SQL statement through the database's own client (service=db, command=\"psql -U postgres -d railway -c 'select count(*) from users'\"), or to look at what the service sees. It runs wherever the slice runs: on this machine, in the sandbox, or with fork=<label> in one fork, so a risky command can be tried on a fork's copy of the data first. It changes whatever the command changes, in that copy only; nothing reaches the Railway environment the data was forked from. Output is the last 200 lines, whole (a long line such as one line of JSON arrives intact), and known secrets are masked. The result's first line says what data that service is really on, checked in the sandbox each time. Do not use it to print secrets (no printenv, no cat of env files). Text only.",
+    inputSchema: {
+      type: "object",
+      properties: { ...cwdProperty, service: { type: "string", description: "Service name as shown by railway_status, e.g. api or db." }, command: { type: "string", description: "The shell command, run with sh -c in the service's working directory." }, timeout_seconds: { type: "number", description: "How long it may run, 1 to 600. Default 120." }, ...instanceProperty, ...followsTarget, ...forkProperty },
+      required: ["service", "command"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "railway_down",
+    title: "Stop the slice",
+    description:
+      "Stops and removes every container of this project copy, and cancels a start still in flight. Source files are never touched. With volumes=false (the default) database and volume data is kept and the next railway_up finds it again. With volumes=true the named volumes are DELETED as well: every database row, cache entry, bucket object and volume file of this copy is lost and cannot be recovered; only pass it when the user wants a clean slate. A directory given through mounts is never deleted. " +
+      "In a sandbox the same call stops the containers inside and keeps the sandbox, its disk and its preview URLs for the next railway_up. destroy=true deletes the sandbox itself with every fork of it and the volume forks they hold (the environment's real volumes are never touched): its preview URLs stop working for everyone who was given them, so only when the user asks or agreed, never to tidy up after a job: a sandbox left running is what the user looks at, forks or continues in next, and it removes itself when idle. fork=<label> deletes just that fork; keep=<label> keeps that fork (and the base) and deletes every other fork in one call, which is how a comparison ends. An idle sandbox removes itself after two hours. template=\"<name>\" does one thing only: it deletes that saved template (and the data forks it holds) and leaves everything running alone; a template is someone's way back to their work, so delete one only when the person asks.",
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, volumes: { type: "boolean", description: "Also delete this copy's data volumes. Irreversible. Default false." }, destroy: { type: "boolean", description: "Sandbox only: delete the sandbox and all its forks, not just stop the slice. Preview URLs stop working. Default false." }, keep: { type: "string", description: "Sandbox only: the label of the one fork to keep. Every other fork is deleted with its copy of the data; the base sandbox and the kept fork go on running. Nothing else is stopped." }, template: { type: "string", description: "Delete the saved template with this name, and nothing else. Irreversible. Sandboxes already started from it keep running on their own forks." } }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+];
+
+// The working method (which slice for which job, plan first, wait, check,
+// exercise the change, stop) lives in the skill this server carries
+// (mcp/skill/railway): registerSkills puts a pointer to it at the head of
+// these instructions. What stays here is what the skill cannot say for the
+// server: what it is, and that some results are already on the user's screen.
+const INSTRUCTIONS =
+  "Runs a Railway project (.railway/railway.ts in the working directory) beside you, on this machine or in a Railway sandbox. Edit code in your own working tree, then use these tools. " +
+  // Seen in real threads: a failed server named plain `railway` in the host's list was taken for this one, and railway_plan was typed into a shell.
+  "They are MCP tools of this server (mcp__<its name>__railway_plan; ToolSearch loads them), not shell commands. This server is connected: it is the one these instructions are under (railway-dev). A failed server named just `railway` is another one, not needed. " +
+  "To get something running again or pick up earlier work, call railway_status before anything else: it lists what still runs and the saved templates to start from. " +
+  "To try something on production's data, or find which of several fixes survives it, use these tools: they make the copies. Never ask for a connection string or credentials. " +
+  "railway_plan, _up, _check, _show, _fork and _sweep each put a view in front of the user. When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
+
+// ---- jobs: one background `rlocal up` per project copy -------------------
+
+interface JobFile {
+  id: string;
+  pid: number;
+  startedAt: string;
+  args: string[];
+  log: string;
+  exit: string;
+}
+
+const jobFile = (loaded: Loaded): string => loaded.state.path("mcp", `up-${loaded.plan.slug}.json`);
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readTail(file: string, bytes = 256 * 1024): string {
+  try {
+    const size = statSync(file).size;
+    const fd = openSync(file, "r");
+    const buffer = Buffer.alloc(Math.min(size, bytes));
+    readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+    closeSync(fd);
+    return buffer.toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function readJob(loaded: Loaded): { job: JobView; file: JobFile } | undefined {
+  let file: JobFile;
+  try {
+    file = JSON.parse(readFileSync(jobFile(loaded), "utf8")) as JobFile;
+  } catch {
+    return undefined;
+  }
+  const started = Date.parse(file.startedAt);
+  const progress = parseUpLog(readTail(file.log));
+  let exitCode: number | undefined;
+  let endedAt = Date.now();
+  if (existsSync(file.exit)) {
+    exitCode = Number(readFileSync(file.exit, "utf8").trim());
+    endedAt = statSync(file.exit).mtimeMs;
+  }
+  const state: JobView["state"] = exitCode === undefined ? (alive(file.pid) ? "running" : "failed") : exitCode === 0 ? "succeeded" : "failed";
+  if (state === "failed") {
+    progress.step = "failed";
+    progress.error ??= exitCode === undefined ? "the start was interrupted before it finished" : `rlocal up exited ${exitCode}`;
+  }
+  return { file, job: { id: file.id, state, startedAt: file.startedAt, elapsedMs: Math.max(0, Math.round(endedAt - started)), progress, ...(exitCode === undefined ? {} : { exitCode }) } };
+}
+
+function startJob(loaded: Loaded, options: Options): JobView {
+  const id = randomBytes(4).toString("hex");
+  const directory = loaded.state.path("mcp");
+  mkdirSync(directory, { recursive: true });
+  const file: JobFile = { id, pid: 0, startedAt: new Date().toISOString(), args: toUpArgs(options), log: join(directory, `up-${loaded.plan.slug}-${id}.log`), exit: join(directory, `up-${loaded.plan.slug}-${id}.exit`) };
+  // Its own process group and no ties to this server: the environment outlives
+  // the conversation that started it. The shell records how `up` ended.
+  const child = spawn("/bin/sh", ["-c", '"$0" "$@" > "$RLOCAL_JOB_LOG" 2>&1; echo $? > "$RLOCAL_JOB_EXIT"', RLOCAL, ...file.args], {
+    cwd: loaded.evaluated.root,
+    detached: true,
+    stdio: "ignore",
+    // The token this server already holds (no IaC file: `up` reads the linked environment again) saves the job minting its own.
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
+  });
+  child.unref();
+  file.pid = child.pid ?? 0;
+  writeFileSync(jobFile(loaded), `${JSON.stringify(file, null, 2)}\n`);
+  return { id, state: "running", startedAt: file.startedAt, elapsedMs: 0, progress: { step: "plan", built: [], buildFailed: [], started: [] } };
+}
+
+// While an `up` is in flight, status reuses the plan made when it started
+// rather than loading again: `load()` rewrites state.json, and so does `up`
+// when it finishes.
+const inFlight = new Map<string, Loaded>();
+const cacheKey = (options: Options): string => `${resolve(options.cwd)}|${options.instance ?? ""}`;
+
+async function loadFor(options: Options): Promise<Loaded> {
+  const key = cacheKey(options);
+  const cached = inFlight.get(key);
+  if (cached && !options.slice) {
+    if (readJob(cached)?.job.state === "running") return cached;
+    inFlight.delete(key);
+  }
+  return load(options);
+}
+
+// ---- tools ---------------------------------------------------------------
+
+type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
+
+// Claude Code hands the model `structuredContent` in place of the text when a
+// result has both, so the words lead the structured form as `summary`; the
+// app view ignores that key.
+const text = (body: string, structuredContent?: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: body }], ...(structuredContent ? { structuredContent: { summary: body, ...structuredContent } } : {}) });
+
+/** Arguments that only mean something in a sandbox are refused on this machine rather than ignored. */
+function refuseSandboxOnly(input: SliceInput): void {
+  if (input.volumes && typeof input.volumes === "object" && Object.keys(input.volumes).length) throw new Error('volumes chooses which of the environment\'s volumes a sandbox starts on, so it needs target="sandbox". On this machine, mounts takes a directory of existing data.');
+  if (input.fork) throw new Error('fork names a fork of a sandbox, so it needs target="sandbox".');
+}
+
+function requireDocker(): void {
+  if (!dockerAvailable()) throw new Error("Docker is not running. These tools need a Docker daemon with Compose (Docker Desktop, OrbStack, Colima).");
+}
+
+/** Named volumes of this copy that already exist, without the project prefix. Undefined when Docker cannot say. */
+function existingVolumes(loaded: Loaded): string[] | undefined {
+  const prefix = `${loaded.plan.slug}_`;
+  const listed = spawnSync("docker", ["volume", "ls", "-q", "--filter", `name=${prefix}`], { encoding: "utf8", timeout: 5000 });
+  if (listed.status !== 0) return undefined;
+  return listed.stdout.split("\n").filter(name => name.startsWith(prefix)).map(name => name.slice(prefix.length));
+}
+
+const clip = (lines: string[], count: number): string[] => lines.filter(line => line.trim() !== "").slice(-count).map(line => (line.length > 220 ? `${line.slice(0, 217)}...` : line));
+
+/** The last lines a failing service wrote: its build log if it never got a container, else its container's log. */
+function failureLogs(loaded: Loaded, canvas: Canvas): Record<string, { lines: string[]; source: string }> {
+  const secrets = secretsOf(loaded);
+  const out: Record<string, { lines: string[]; source: string }> = {};
+  const rows = loaded.compose.ps();
+  for (const node of canvas.nodes.filter(candidate => ["failed", "crashed", "unhealthy"].includes(candidate.state) || candidate.stages?.some(step => step.state === "failed")).slice(0, 3)) {
+    const service = loaded.plan.services.find(candidate => candidate.name === node.name);
+    if (!service) continue;
+    const predeployFailed = node.stages?.some(step => step.id === "predeploy" && step.state === "failed");
+    const row = rows.find(candidate => candidate.service === (predeployFailed ? `${service.key}-predeploy` : service.key)) ?? rows.find(candidate => candidate.service === service.key);
+    if (node.state === "failed" || !row) {
+      const body = scrub(readTail(loaded.state.path("build", `${service.key}.log`), 32 * 1024), secrets, mask);
+      if (body.trim()) out[node.name] = { lines: clip(body.split("\n"), 14), source: "build log" };
+      continue;
+    }
+    const body = scrub(containerLogs(row.name, 40), secrets, mask);
+    if (body.trim()) out[node.name] = { lines: clip([...new Set(body.split("\n"))], 14), source: predeployFailed ? "pre-deploy output" : `log of ${row.name}` };
+  }
+  return out;
+}
+
+function snapshot(tool: string, loaded: Loaded, options: Options, extra: { checks?: Awaited<ReturnType<typeof check>> } = {}): Canvas {
+  const found = readJob(loaded);
+  const input = {
+    tool,
+    plan: loaded.plan,
+    project: loaded.evaluated.project,
+    cwd: loaded.evaluated.root,
+    ...(options.instance ? { instance: options.instance } : {}),
+    ...(loaded.state.state.slice ? { slice: loaded.state.state.slice } : {}),
+    containers: loaded.compose.ps(),
+    ...(found ? { job: found.job } : {}),
+    ...(extra.checks ? { checks: extra.checks } : {}),
+  };
+  const volumes = existingVolumes(loaded);
+  const first = buildCanvas({ ...input, ...(volumes ? { existingVolumes: volumes } : {}) });
+  if (first.phase !== "failed" && first.phase !== "degraded") return first;
+  // Something is down: put its last log lines on the picture.
+  return buildCanvas({ ...input, ...(volumes ? { existingVolumes: volumes } : {}), logs: failureLogs(loaded, first), now: new Date(first.capturedAt) });
+}
+
+function secretsOf(loaded: Loaded): string[] {
+  return planSecrets(loaded.plan, loaded.state.state.secrets);
+}
+
+function jobLogTail(loaded: Loaded, lines: number): string {
+  const found = readJob(loaded);
+  if (!found) return "";
+  return scrub(readTail(found.file.log, 64 * 1024).trimEnd().split("\n").slice(-lines).join("\n"), secretsOf(loaded), mask);
+}
+
+function nextStep(canvas: Canvas, loaded: Loaded): string {
+  switch (canvas.phase) {
+    case "starting":
+      return "Not ready yet. Call railway_status again now (it waits for progress); repeat until it says READY or FAILED. The bring-up view on screen is following it for the user.";
+    case "ready":
+      return canvas.checks ? "" : `Everything in the slice is up${canvas.tool === "railway_status" ? ", and the bring-up view on screen already shows the user each service Online with its URL" : ""}. Call railway_check to prove the wiring.`;
+    case "failed":
+      return `The last railway_up failed. Tail of its output:\n${jobLogTail(loaded, 25)}\nFix the cause (railway_logs shows a service's own log), then call railway_up again.`;
+    case "stopped":
+      return "Nothing is running. Start it with railway_up.";
+    case "degraded":
+      return "Something in the slice is not up. Use railway_logs on the service that is not healthy.";
+    default:
+      return "";
+  }
+}
+
+/**
+ * A tool that draws a frame hands over the whole canvas (the app reads it)
+ * and says what is on screen; one that draws nothing hands the model the
+ * facts only.
+ */
+function result(canvas: Canvas, loaded: Loaded, lead = "", full = framed(canvas.tool)): ToolResult {
+  const shown = onScreen(canvas.tool, canvas.mode);
+  const body = [lead, describeCanvas(canvas), nextStep(canvas, loaded), shown].filter(Boolean).join("\n");
+  if (full) return text(body, { ...(shown ? { on_screen: shown } : {}), ...(canvas as unknown as Record<string, unknown>) });
+  return text(body, leanStatus(canvas));
+}
+
+/** The slice `state.json` remembers, read without going through `load()`, which would replace it. */
+function storedSlice(cwd: string): Slice | undefined {
+  try {
+    // No IaC file: the directory's link says where the project is rooted (src/link.ts).
+    return (JSON.parse(readFileSync(join(projectRoot(cwd), ".railway", "local", "state.json"), "utf8")) as { slice?: Slice }).slice;
+  } catch {
+    return undefined;
+  }
+}
+
+async function toolPlan(input: SliceInput): Promise<ToolResult> {
+  const options = toOptions(input, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxPlan(input, options);
+  refuseSandboxOnly(input);
+  const cached = inFlight.get(cacheKey(options));
+  if (cached && readJob(cached)?.job.state === "running" && options.slice) throw new Error("A railway_up is still starting this project. Wait for railway_status to report READY or FAILED before planning a different slice.");
+  const remembered = options.slice ? storedSlice(options.cwd) : undefined;
+  // No IaC file: the plan is read again from the environment the directory is linked to (ignored when there is a file).
+  const loaded = await loadFor({ ...options, refresh: true });
+  const proposed: Slice | undefined = loaded.state.state.slice;
+  const changes = diffApplied(loaded.state.state.applied, loaded.rendered.compose.services);
+  if (options.slice) {
+    // Only a preview: put back the slice the running copy was started with.
+    loaded.state.state.slice = remembered;
+    loaded.state.save();
+  }
+  const canvas = buildCanvas({
+    tool: "railway_plan",
+    plan: loaded.plan,
+    project: loaded.evaluated.project,
+    cwd: loaded.evaluated.root,
+    ...(options.instance ? { instance: options.instance } : {}),
+    ...(proposed ? { slice: proposed } : {}),
+    changes,
+    firstRun: !loaded.state.state.applied,
+    ...(dockerAvailable() ? (volumes => (volumes ? { existingVolumes: volumes } : {}))(existingVolumes(loaded)) : {}),
+  });
+  const touched = changes.filter(change => change.kind !== "same" && !change.service.endsWith("-predeploy") && ![ROUTER_KEY, STORAGE_KEY, CRON_KEY].includes(change.service));
+  const lines = [describeCanvas(canvas)];
+  if (loaded.environment?.linked) lines.unshift(`${loaded.environment.linked.notice} Services run the images and variables that environment deployed; data here is this copy's own.`);
+  if (!loaded.state.state.applied) lines.push("Nothing has been started yet: railway_up would create all of the above.");
+  else if (touched.length === 0) lines.push("No configuration changes since the last railway_up. Code services rebuild from the working tree on every railway_up.");
+  else lines.push(`Since the last railway_up: ${touched.map(change => `${change.kind} ${change.service}`).join(", ")}.`);
+  const edges = canvas.edges.filter(edge => !edge.dead).map(edge => `${edge.from} -> ${edge.to}`);
+  if (edges.length) lines.push(`References: ${edges.join(", ")}.`);
+  for (const note of loaded.plan.notEmulated.slice(0, 5)) lines.push(`differs from Railway: ${note.subject}: ${note.message}`);
+  lines.push("Start it with railway_up (same arguments).");
+  const shown = onScreen("railway_plan", canvas.mode);
+  lines.push(shown);
+  return text(lines.join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+}
+
+async function toolUp(input: SliceInput): Promise<ToolResult> {
+  const options = toOptions(input, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxUp(input, options);
+  refuseSandboxOnly(input);
+  requireDocker();
+  if (toTarget(input.target) === "local") remote.writeTarget(stateDirOf(options.cwd), options.instance, { target: "local" });
+  const key = cacheKey(options);
+  const cached = inFlight.get(key);
+  if (cached && readJob(cached)?.job.state === "running") {
+    return result(snapshot("railway_up", cached, options), cached, "A start is already in flight for this project; this call did not start another.");
+  }
+  inFlight.delete(key);
+  const loaded = await load(options);
+  if (readJob(loaded)?.job.state === "running") {
+    inFlight.set(key, loaded);
+    return result(snapshot("railway_up", loaded, options), loaded, "A start is already in flight for this project; this call did not start another.");
+  }
+  const job = startJob(loaded, options);
+  inFlight.set(key, loaded);
+  const canvas = snapshot("railway_up", loaded, options);
+  return result(canvas, loaded, `${loaded.environment?.linked ? `${loaded.environment.linked.notice} ` : ""}Started in the background (job ${job.id}). Builds can take minutes.`);
+}
+
+async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxStatus(input, options);
+  requireDocker();
+  const wait = Math.max(0, Math.min(MAX_WAIT_SECONDS, typeof input.wait_seconds === "number" && Number.isFinite(input.wait_seconds) ? input.wait_seconds : 10));
+  const deadline = Date.now() + wait * 1000;
+  for (;;) {
+    // The queue is taken for each look, not for the whole wait, so the
+    // on-screen view can refresh itself while the agent's call is waiting.
+    const answer = await serial(async () => {
+      const loaded = await loadFor(options);
+      const canvas = snapshot("railway_status", loaded, options);
+      return canvas.job?.state !== "running" || Date.now() >= deadline ? result(canvas, loaded, "", input.view === true) : undefined;
+    });
+    if (answer) return answer;
+    await sleep(1000);
+  }
+}
+
+async function toolShow(input: SliceInput): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxShow(input, options);
+  const loaded = await loadFor(options);
+  if (dockerAvailable()) return result(snapshot("railway_show", loaded, options), loaded);
+  const canvas = buildCanvas({ tool: "railway_show", plan: loaded.plan, project: loaded.evaluated.project, cwd: loaded.evaluated.root, ...(options.instance ? { instance: options.instance } : {}), ...(loaded.state.state.slice ? { slice: loaded.state.state.slice } : {}) });
+  return result(canvas, loaded, "Docker is not running, so this is the project as declared, not its live state.");
+}
+
+async function toolCheck(input: SliceInput): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxCheck(input, options);
+  requireDocker();
+  const loaded = await loadFor(options);
+  if (readJob(loaded)?.job.state === "running") return result(snapshot("railway_check", loaded, options), loaded, "Not checked: a start is still in flight.");
+  if (loaded.compose.ps().every(row => row.state !== "running")) return result(snapshot("railway_check", loaded, options), loaded, "Not checked: nothing is running.");
+  const secrets = secretsOf(loaded);
+  const results = (await check(loaded)).map(entry => ({ ...entry, detail: scrub(entry.detail, secrets, mask) }));
+  const canvas = snapshot("railway_check", loaded, options, { checks: results });
+  const lines = results.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
+  const shown = onScreen("railway_check", canvas.mode);
+  return text([describeCanvas(canvas), dataLine(canvas), ...lines, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+}
+
+function findService(loaded: Loaded, name: unknown) {
+  const service = loaded.plan.services.find(candidate => candidate.name === name || candidate.key === name);
+  if (!service) {
+    const off = loaded.plan.off.includes(String(name)) ? ` "${String(name)}" is off in the current slice.` : "";
+    throw new Error(`No running service named "${String(name ?? "")}".${off} Services in the slice: ${loaded.plan.services.map(candidate => candidate.name).join(", ")}.`);
+  }
+  return service;
+}
+
+async function toolLogs(input: SliceInput & { service?: string; lines?: number }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxLogs(input, options);
+  requireDocker();
+  const loaded = await loadFor(options);
+  const service = findService(loaded, input.service);
+  const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
+  const rows = loaded.compose.ps().filter(row => row.service === service.key || row.service === `${service.key}-predeploy`);
+  const secrets = secretsOf(loaded);
+  const sections: Array<{ container: string; state: string; lines: string[] }> = [];
+  for (const row of rows) {
+    const body = scrub(containerLogs(row.name, count), secrets, mask);
+    sections.push({ container: row.name, state: row.state === "exited" ? `exited ${row.exitCode}` : row.state, lines: body ? body.split("\n").map(line => (line.length > 400 ? `${line.slice(0, 397)}...` : line)) : [] });
+  }
+  if (sections.length === 0) {
+    const buildLog = loaded.state.path("build", `${service.key}.log`);
+    const body = scrub(readTail(buildLog, 64 * 1024).trimEnd(), secrets, mask);
+    const tail = body ? body.split("\n").slice(-count) : [];
+    const up = jobLogTail(loaded, 20);
+    return text(
+      [`${service.name} has no container yet.`, tail.length ? `Last ${tail.length} lines of its build log:\n${tail.join("\n")}` : "", up ? `Tail of the last railway_up:\n${up}` : "Nothing has been started; call railway_up."].filter(Boolean).join("\n"),
+      { service: service.name, containers: [], build: tail },
+    );
+  }
+  const body = sections.map(section => `--- ${section.container} (${section.state}) ---\n${section.lines.join("\n") || "(no output)"}`).join("\n");
+  return text(body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body, { service: service.name, containers: sections.map(({ container, state, lines }) => ({ container, state, lineCount: lines.length })) });
+}
+
+async function toolEnv(input: SliceInput & { service?: string }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf(input, options) === "sandbox") return sandboxEnv(input, options);
+  const loaded = await loadFor(options);
+  const service = findService(loaded, input.service);
+  const order = ["config", "override", "missing", "generated", "database", "bucket", "railway"];
+  // Exactly what `rlocal env` prints without --show-values: the masked form
+  // whenever the plan marked the value as holding a secret.
+  const variables = Object.entries(service.env)
+    .sort(([a, x], [b, y]) => order.indexOf(x.origin) - order.indexOf(y.origin) || a.localeCompare(b))
+    .map(([name, entry]) => ({ name, value: entry.masked ?? entry.value, origin: entry.origin, ...(entry.detail ? { from: entry.detail } : {}), masked: entry.masked !== undefined }));
+  const width = Math.max(...variables.map(variable => variable.name.length));
+  const lines = variables.map(variable => `  ${variable.name.padEnd(width)}  ${variable.value.length > 78 ? `${variable.value.slice(0, 75)}...` : variable.value || '""'}  [${variable.origin}${variable.from ? ` -> ${variable.from}` : ""}]`);
+  return text(`${service.name}: ${variables.length} variables (secret values masked)\n${lines.join("\n")}`, { service: service.name, variables });
+}
+
+function run(command: string, args: string[], cwd: string): Promise<{ status: number; output: string }> {
+  return new Promise(done => {
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "" } });
+    let output = "";
+    child.stdout.on("data", chunk => (output += chunk));
+    child.stderr.on("data", chunk => (output += chunk));
+    child.on("error", error => done({ status: 127, output: error.message }));
+    child.on("close", code => done({ status: code ?? 1, output }));
+  });
+}
+
+async function toolDown(input: SliceInput & { volumes?: boolean; destroy?: boolean; keep?: string }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (typeof input.template === "string" && input.template.trim()) return deleteTemplate(input, options);
+  if (targetOf(input, options) === "sandbox") return sandboxDown(input, options);
+  requireDocker();
+  const key = cacheKey(options);
+  const loaded = inFlight.get(key) ?? (await load(options));
+  inFlight.delete(key);
+  const found = readJob(loaded);
+  let cancelled = false;
+  if (found?.job.state === "running") {
+    try {
+      process.kill(-found.file.pid, "SIGTERM");
+      cancelled = true;
+    } catch {
+      // It finished in the meantime.
+    }
+    writeFileSync(found.file.exit, "143\n");
+  }
+  const volumes = input.volumes === true;
+  const before = loaded.compose.ps().length;
+  const down = await run(RLOCAL, ["down", ...(volumes ? ["--volumes"] : []), ...(options.instance ? ["--instance", options.instance] : [])], loaded.evaluated.root);
+  if (down.status !== 0) throw new Error(`rlocal down failed: ${scrub(down.output.trim(), secretsOf(loaded), mask).slice(-600)}`);
+  const left = loaded.compose.ps().length;
+  return text(
+    `${loaded.plan.project}${options.instance ? ` (instance ${options.instance})` : ""}: stopped, ${before} container(s) removed${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "Its data volumes were deleted." : "Data volumes kept; railway_up finds them again."}`,
+    { project: loaded.plan.project, slug: loaded.plan.slug, ...(options.instance ? { instance: options.instance } : {}), stopped: left === 0, containersRemoved: before - left, volumesDeleted: volumes, cancelledJob: cancelled },
+  );
+}
+
+
+// ---- the sandbox target --------------------------------------------------------
+
+/** The project's state directory, found without evaluating the project. */
+function stateDirOf(cwd: string): string {
+  return join(projectRoot(cwd), ".railway", "local");
+}
+
+/** Where a call goes: where it says, else where the last railway_up put this copy, else the server's default. */
+function targetOf(input: SliceInput, options: Options): TargetName {
+  const asked = toTarget(input.target);
+  if (asked) return asked;
+  let recorded: TargetName | undefined;
+  try {
+    recorded = remote.readTarget(stateDirOf(options.cwd), options.instance)?.target;
+  } catch {
+    // No project here: the local path reports that in its own words.
+  }
+  if (recorded) return recorded;
+  // A new conversation rarely repeats the instance name the sandbox was started under. This checkout's sandbox is still
+  // where its work is: a call with no target follows it, so railway_status can say what runs there, or that it is gone and
+  // which saved templates there are (seen: it looked on this machine instead and stopped at another checkout's containers).
+  try {
+    if (remote.sandboxStartedAs(stateDirOf(options.cwd), options.instance)) return "sandbox";
+  } catch {
+    // No project here.
+  }
+  return process.env.RAILWAY_MCP_TARGET === "sandbox" ? "sandbox" : "local";
+}
+
+const where = (site: remote.Site, fork?: string): string => `${site.evaluated.project.name}${fork ? ` (fork ${fork})` : ""}`;
+
+/** What data the slice is really on: the line that decides what a passing check or a query proves. */
+function dataLine(canvas: Canvas): string {
+  const stateful = canvas.nodes.filter(node => !node.off && node.volumes.length);
+  if (stateful.length === 0) return "";
+  const forked = stateful.filter(node => node.volumes.some(volume => volume.source === "fork"));
+  return `DATA: ${stateful.map(node => (node.volumes.some(volume => volume.source === "fork") ? `${node.name} = fork of ${node.volumes.find(volume => volume.source === "fork")!.forkOf ?? "a real volume"} (real rows)` : node.volumes.some(volume => volume.source === "directory") ? `${node.name} = existing data in a mounted directory` : `${node.name} = NEW EMPTY volume (not the environment's data)`)).join("; ")}. A result on an empty volume says nothing about real data: say which it was.${forked.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.name} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : ""}`;
+}
+
+/** In a sandbox the DATA line is what the sandbox itself said is mounted, when it could be asked; the plan's word otherwise. */
+const sandboxData = (canvas: Canvas): string => (canvas.data ? [dataTruthLine(canvas.data), productionLine(canvas.data, canvas.guard, canvas.checks?.results)].filter(Boolean).join("\n") : dataLine(canvas));
+
+function sandboxNext(canvas: Canvas, site: remote.Site, fork?: string): string {
+  switch (canvas.phase) {
+    case "starting":
+      return "Not ready yet. Call railway_status again now (it waits for progress); repeat until it says READY or FAILED. The bring-up view on screen is following it for the user.";
+    case "ready":
+      return canvas.checks ? "" : `Everything in the slice is up in the sandbox${canvas.tool === "railway_status" ? ", and the bring-up view on screen already shows the user each service Online with its HTTPS address" : ""}. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.`;
+    case "failed": {
+      const found = remote.readJob(site, fork);
+      const tail = found ? maskUrlPasswords(readTail(found.file.log, 64 * 1024).trimEnd().split("\n").slice(-25).join("\n")) : "";
+      if (found?.job.sandbox && !found.job.sandbox.inside) return `The last railway_up failed before anything ran in a sandbox: the platform could not create or reach one. Tail of its output:\n${tail}\nNothing of yours is wrong and there is nothing to stop or delete. Call railway_up again with the same arguments (the same target, slice and volumes); if it fails the same way twice, tell the person the sandbox platform is not answering. Do NOT switch to target="local" or drop volumes to get something running: a local or new database is empty, and a result on empty data is not an answer to a question about the environment's data.`;
+      const wantedData = [...new Set([...Object.entries(remote.readTarget(site.stateDir, site.instance)?.volumes ?? {}).filter(([, how]) => how === "fork").map(([name]) => name), ...Object.keys(remote.record(site)?.volumes ?? {})])];
+      if (wantedData.length) return `THE BRING-UP ON FORKED DATA FAILED (${wantedData.join(", ")}). Tail of its output:\n${tail}\nFix the cause, then call railway_up again with the same arguments. Do NOT fall back to target="local" or to a slice without volumes: those databases are empty, and nothing verified on them holds for the environment's data. If it cannot be made to work, say so; do not report a result.`;
+      return `The last railway_up failed. Tail of its output:\n${tail}\nFix the cause (railway_logs shows a service's own log), then call railway_up again: the sandbox is kept and only what changed is synced and rebuilt.`;
+    }
+    case "stopped":
+      return canvas.sandbox?.id ? "Nothing is running in the sandbox. Start it with railway_up." : 'There is no sandbox for this project yet. Start one with railway_up target="sandbox".';
+    case "degraded":
+      return "Something in the slice is not up. Use railway_logs on the service that is not healthy.";
+    default:
+      return "";
+  }
+}
+
+function sandboxResult(canvas: Canvas, site: remote.Site, lead = "", full = framed(canvas.tool), fork?: string): ToolResult {
+  const shown = full ? onScreen(canvas.tool, canvas.mode) : "";
+  const body = [lead, describeCanvas(canvas), canvas.phase === "ready" || canvas.phase === "degraded" ? sandboxData(canvas) : "", canvas.mode === "forks" ? "" : sandboxNext(canvas, site, fork), shown].filter(Boolean).join("\n");
+  if (full) return text(body, { ...(shown ? { on_screen: shown } : {}), ...(canvas as unknown as Record<string, unknown>) });
+  return text(body, leanStatus(canvas));
+}
+
+/** The services a sandbox slice would run, or an error in the planner's own words when the slice names something that is not there. */
+function sandboxPlanOf(site: remote.Site, slice: Slice | undefined) {
+  return planInSandbox(site.evaluated.project, site.root, { ...(slice ? { slice } : {}) });
+}
+
+async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const volumes = toVolumes(input.volumes);
+  const saved = remote.record(site);
+  const canvas = await remote.snapshot({ tool: "railway_plan", site, ...(options.slice ? { slice: options.slice } : {}), planOnly: true, firstRun: !saved?.id, volumes });
+  const lines = [describeCanvas(canvas)];
+  const lost = Boolean(saved?.id) && (await remote.isGone(site, 25_000));
+  lines.push(lost ? `Sandbox ${saved!.id}, where this checkout last ran, no longer exists: railway_up target="sandbox" would make a new one${Object.keys(volumes).length ? "" : " (name its data again with volumes, or start from a saved template)"}.` : saved?.id ? `railway_up would sync your working tree into the existing sandbox ${saved.id} and rebuild what changed.` : `Nothing has been started yet: railway_up target="sandbox" would create a sandbox (${remote.sandboxBackend() === "raildev" ? "on Railway's development environment, " : ""}about 10 s), sync your working tree in and build there.`);
+  for (const [name, how] of Object.entries(volumes)) lines.push(how === "fork" ? `${name} would start on a copy-on-write fork of the environment's ${name} volume: its real rows, with the credentials that data was created with. Writes stay in the sandbox.` : `${name} would start on a new empty volume.`);
+  // A new conversation's first call: the platform's token is not minted yet, and a sandbox that could not be asked about
+  // would be described as existing. Wait for the answer.
+  if (!saved?.id || (await remote.isGone(site, 25_000))) {
+    const comeBack = savedTemplates(await remote.templates(site));
+    if (comeBack) lines.push(comeBack);
+  }
+  const edges = canvas.edges.filter(edge => !edge.dead).map(edge => `${edge.from} -> ${edge.to}`);
+  if (edges.length) lines.push(`References: ${edges.join(", ")}.`);
+  lines.push('Start it with railway_up (same arguments, target="sandbox").');
+  const shown = onScreen("railway_plan", canvas.mode);
+  lines.push(shown);
+  return text(lines.join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+}
+
+async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  const volumes = toVolumes(input.volumes);
+  const size = toSandboxSize(input.size);
+  const flying = remote.readJob(site, fork);
+  if (flying?.job.state === "running") return sandboxResult(await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}) }), site, flying.file.shared ? `Fork ${fork} is still being brought up by railway_fork (its slice is starting on its own copy of the data); this call did not start another. Wait for it: call railway_status fork="${fork}" until it says READY or FAILED.` : "A start is already in flight for this sandbox; this call did not start another.", true, fork);
+  const prior = remote.readTarget(site.stateDir, site.instance);
+  const existing = remote.record(site);
+  const asked = typeof input.template === "string" && input.template.trim() ? templateName(input.template) : undefined;
+  if (asked) {
+    if (remote.sandboxBackend() !== "raildev") throw new Error("Templates are only available on Railway's development environment for now (this server's sandboxes are on production Railway).");
+    if (fork) throw new Error("template starts a new sandbox; it cannot be combined with fork.");
+    if (Object.keys(volumes).length) throw new Error(`Template "${asked}" brings the data it was saved with: the new sandbox gets its own fork of it. Leave volumes out.`);
+    if (existing?.id && existing.template !== asked && !(await remote.isGone(site))) throw new Error(`This project already runs in sandbox ${existing.id}${existing.template ? ` (started from template "${existing.template}")` : ""}, and a template is what a NEW sandbox starts from. If the person wants to go back to "${asked}" instead of what is running, delete the sandbox first (railway_down destroy=true: its preview URLs stop working, so ask the user if they were shared), then railway_up again with template="${asked}".`);
+  }
+  // One checkout, one sandbox: a start under a new instance name would land in the sandbox that is already there, on its data.
+  const startedAs = !fork && !asked && existing?.id ? remote.sandboxStartedAs(site.stateDir, site.instance) : undefined;
+  if (startedAs && !(await remote.isGone(site)))
+    throw new Error(
+      `This checkout already runs in sandbox ${existing!.id}, started as ${startedAs === "default" ? "the default instance" : `instance "${startedAs}"`}. A sandbox holds one copy of the project, so another instance name does not make another copy, and volumes cannot be forked again for it: this start would have run in that same sandbox, on the same data. ` +
+        `To try alternatives on separate copies of the sandbox and its data, call railway_fork (count = how many), wait until railway_status lists the forks READY, then railway_sweep (one candidate per fork) or railway_up fork=<label>. To start that sandbox again, call railway_up ${startedAs === "default" ? "without instance" : `with instance="${startedAs}"`}.`,
+    );
+  // A sandbox started from a template and gone since (idle, or the platform restarted) is made again from that template.
+  const template = asked ?? (!fork && !Object.keys(volumes).length && prior?.template && (!existing?.id || existing.template === prior.template) ? prior.template : undefined);
+  // With no slice named, a sandbox started from a template runs the slice the template was saved with.
+  const templateSlice = asked && !existing?.id && !options.slice ? remote.sliceOfArgs((await remote.templates(site)).find(entry => entry.name === asked)?.record?.upArgs) : undefined;
+  const slice = options.slice ? (Object.keys(options.slice).length ? options.slice : undefined) : asked && !existing?.id ? templateSlice : (prior?.slice ?? remote.sliceOfArgs(existing?.upArgs));
+  // Refuse a slice or a volume that names nothing before a sandbox is made for it.
+  const plan = sandboxPlanOf(site, slice);
+  const saved = remote.record(site);
+  if (fork) {
+    if (!saved?.id) throw new Error('There is no sandbox to fork yet. Start one with railway_up target="sandbox", then railway_fork.');
+    remote.boxOf(site, fork);
+    if (Object.keys(volumes).length) throw new Error("A fork already has its own fork of the base's volumes; volumes cannot be chosen again for it.");
+  }
+  if (size && (fork || saved?.id) && !(await remote.isGone(site, 8000))) throw new Error(`size is chosen when a sandbox is created, and ${fork ? `fork ${fork}` : `sandbox ${saved!.id}`} exists already. Leave size out to use it as it is. (Forks take their own size: railway_fork size="${size}".)`);
+  const wanted = Object.entries(volumes).filter(([, how]) => how === "fork").map(([name]) => name);
+  for (const name of Object.keys(volumes)) {
+    const service = sandboxPlanOf(site, undefined).services.find(candidate => candidate.name === name);
+    if (!service || service.volumes.length !== 1) throw new Error(`volumes: "${name}" is not a service with one volume in this project. Services with a volume: ${sandboxPlanOf(site, undefined).services.filter(candidate => candidate.volumes.length).map(candidate => candidate.name).join(", ") || "none"}.`);
+    if (!plan.services.some(candidate => candidate.name === name)) throw new Error(`volumes: "${name}" is not in the slice, so its data would be mounted and never read. Add it to the slice or leave it out of volumes.`);
+  }
+  if (wanted.length && remote.sandboxBackend() !== "raildev") throw new Error("Forked volumes are only available on Railway's development environment for now (this server's sandboxes are on production Railway).");
+  const missing = saved?.id ? wanted.filter(name => !saved.volumes?.[name]) : [];
+  if (missing.length) throw new Error(`The sandbox ${saved!.id} was created without a fork of ${missing.join(", ")}, and volumes are attached when a sandbox is created. To run on the forked data, delete it first (railway_down destroy=true: its preview URLs stop working, so ask the user if they were shared), then railway_up again with the same volumes.`);
+  // The data the checkout's sandbox was made on, when this instance name has no record of its own: a sandbox made in place
+  // of one that is gone starts on forks of the same volumes, never silently on empty ones.
+  const inherited = startedAs && !prior?.volumes && existing?.volumes ? Object.fromEntries(Object.keys(existing.volumes).filter(name => plan.services.some(candidate => candidate.name === name)).map(name => [name, "fork" as const])) : undefined;
+  const before = prior?.volumes ?? (inherited && Object.keys(inherited).length ? inherited : undefined);
+  remote.writeTarget(site.stateDir, site.instance, { target: "sandbox", ...(slice ? { slice } : {}), ...(template ? { template } : Object.keys(volumes).length ? { volumes } : before ? { volumes: before } : {}) });
+  // The token for the platform takes a while to mint the first time; the job mints its own, and this one is ready by the time status needs it.
+  void remote.connect().catch(() => {});
+  // The data choice is remembered with the target: if the sandbox has gone since (idle, or the platform restarted), the one made in its place starts on the same forks.
+  const carried = template ? {} : Object.keys(volumes).length ? volumes : fork ? {} : (before ?? {});
+  // The slice goes with every start. A start again with no slice arguments keeps the last one (as the result says it does);
+  // sent without it, the sandbox would bring up the whole project.
+  const job = remote.startUp(site, { ...options, ...(slice ? { slice } : {}) }, { ...(Object.keys(carried).length ? { volumes: carried } : {}), ...(fork ? { fork } : {}), ...(template ? { template } : {}), ...(size ? { size } : {}) });
+  const canvas = await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}) });
+  // A template asked for over a record that names another sandbox got past the refusal above only because that sandbox is gone.
+  const reused = Boolean(saved?.id) && !(asked && existing?.template !== asked);
+  const how = reused
+    ? `: syncing your working tree into sandbox ${fork ?? saved.id}. Builds can take minutes.`
+    : template
+      ? `: creating a sandbox from the saved template "${template}" (its disk with the images already built, and its own fork of the data it was saved with), then syncing your working tree over it. Nothing is rebuilt unless your working tree differs from what was saved; expect READY in about a minute.`
+      : ": creating a sandbox, then syncing your working tree in and building there. Builds can take minutes.";
+  // Building from nothing while a saved state exists is a choice the agent should know it made.
+  const unused = !saved?.id && !template && !fork ? (await remote.templates(site, 1500)).map(entry => `"${entry.name}"`) : [];
+  const passedBy = unused.length ? ` Note: this start builds from nothing, on the environment's data as it is now; it does not use the saved template${unused.length === 1 ? "" : "s"} ${unused.join(", ")}. If the person is coming back to saved work, that is what template="<name>" is for.` : "";
+  return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}`, true, fork);
+}
+
+async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  const wait = Math.max(0, Math.min(MAX_WAIT_SECONDS, typeof input.wait_seconds === "number" && Number.isFinite(input.wait_seconds) ? input.wait_seconds : 10));
+  const deadline = Date.now() + wait * 1000;
+  // Without a connection nothing inside can be asked. A view refreshing itself must not wait for one; the agent's own call may.
+  if (!remote.isConnected() && remote.record(site)?.id) {
+    const connecting = remote.connect();
+    if (input.view) void connecting.catch(() => {});
+    else await Promise.race([connecting, sleep(25_000)]);
+  }
+  const forksView = input.view === true && input.forks === true;
+  for (;;) {
+    const canvas = await remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView });
+    const flying = remote.forksInFlight(site);
+    if ((canvas.job?.state !== "running" && !(flying.length && !input.view && !fork)) || Date.now() >= deadline) {
+      // Forks that did not come up say so, each with its reason: otherwise they are simply absent, and the agent waits for nothing.
+      const tree = canvas.forkTree?.forks ?? [];
+      const count = (state: string) => tree.filter(entry => entry.state === state).length;
+      const broken = tree.filter(entry => entry.state === "failed");
+      const failedFork = input.view || fork
+        ? ""
+        : [
+            flying.length ? `FORKS: ${count("ready")} of ${tree.filter(entry => entry.state !== "gone").length} ready, ${count("starting")} starting, ${count("forking")} still being copied (the platform copies one sandbox at a time). Call railway_status again until none is forking or starting; do not start or fork anything meanwhile.` : "",
+            broken.length ? `${broken.length} fork${broken.length === 1 ? "" : "s"} did not come up: ${broken.map(entry => `${entry.label} (${entry.detail})`).join("; ").slice(0, 900)}. ${broken.some(entry => entry.id) ? `railway_up fork="<label>" starts the slice in one again (on its own copy of the data, as before); railway_down fork="<label>" deletes it.` : "Those were never made; railway_fork again makes more."}` : "",
+          ].filter(Boolean).join("\n");
+      // Nothing runs: what there is to come back to.
+      const idle = !input.view && !fork && canvas.job?.state !== "running";
+      const gone = idle && Boolean(canvas.sandbox?.id) && (await remote.isGone(site));
+      const comeBack = [
+        gone ? `Sandbox ${canvas.sandbox!.id} no longer exists: a sandbox removes itself after ${canvas.sandbox!.idleMinutes ?? 120} idle minutes, with the data forks it held. Nothing is running. railway_up target="sandbox" makes a new one.` : "",
+        idle && (gone || !canvas.sandbox?.id) ? savedTemplates(await remote.templates(site)) : "",
+      ].filter(Boolean).join("\n");
+      // The first line stays the state of the slice; what the forks are doing, and what there is to come back to, follow it.
+      const answer = sandboxResult(canvas, site, "", input.view === true, fork);
+      const more = [failedFork, comeBack].filter(Boolean).join("\n");
+      if (more && answer.content[0]) {
+        answer.content[0].text += `\n${more}`;
+        if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
+      }
+      return answer;
+    }
+    await sleep(1500);
+  }
+}
+
+async function sandboxShow(input: SliceInput, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  if (remote.record(site)?.id) await remote.connect();
+  return sandboxResult(await remote.snapshot({ tool: "railway_show", site, ...(fork ? { fork } : {}), fresh: true }), site, "", true, fork);
+}
+
+function requireSandbox(site: remote.Site, fork?: string) {
+  const box = remote.boxOf(site, fork);
+  if (!box) throw new Error('There is no sandbox for this project. Start one with railway_up target="sandbox".');
+  return box;
+}
+
+async function sandboxCheck(input: SliceInput, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  if (remote.readJob(site, fork)?.job.state === "running") return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}) }), site, "Not checked: a start is still in flight.", true, fork);
+  const box = requireSandbox(site, fork);
+  await remote.connect();
+  const rows = await remote.containersIn(site, box, { strict: true });
+  if (rows.every(row => row.state !== "running")) return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}) }), site, "Not checked: nothing is running in the sandbox.", true, fork);
+  const results = await remote.checkIn(site, box);
+  const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: results });
+  const lines = results.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
+  const shown = onScreen("railway_check", canvas.mode);
+  const address = canvas.sandbox?.previews[0]?.url;
+  const exercise = canvas.checks?.failed === 0 && address ? `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.` : "";
+  return text([remote.staleCodeNote(site, fork), describeCanvas(canvas), "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+}
+
+async function sandboxLogs(input: SliceInput & { service?: string; lines?: number }, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  const box = requireSandbox(site, fork);
+  const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice);
+  const service = plan.services.find(candidate => candidate.name === input.service || candidate.key === input.service);
+  if (!service) throw new Error(`No running service named "${String(input.service ?? "")}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
+  const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
+  await remote.connect();
+  const rows = (await remote.containersIn(site, box, { fresh: true })).filter(row => row.service === service.key || row.service === `${service.key}-predeploy`);
+  if (rows.length === 0) {
+    const build = await remote.shellIn(site, box, `tail -n ${count} /work/${site.slug}/.railway/local/build/${service.key}.log 2>/dev/null`);
+    const found = remote.readJob(site, fork);
+    const up = found ? maskUrlPasswords(readTail(found.file.log, 64 * 1024).trimEnd().split("\n").slice(-20).join("\n")) : "";
+    const tail = maskUrlPasswords(build.output.trimEnd());
+    return text([`${service.name} has no container in the sandbox yet.`, tail ? `End of its build log:\n${tail}` : "", up ? `Tail of the last railway_up:\n${up}` : "Nothing has been started; call railway_up."].filter(Boolean).join("\n"), { service: service.name, containers: [] });
+  }
+  const command = rows.map(row => `echo '--- ${row.name} (${row.state === "exited" ? `exited ${row.exitCode}` : row.state}) ---'; docker logs --tail ${count} ${row.name} 2>&1`).join("; ");
+  const ran = await remote.shellIn(site, box, command, 60_000);
+  // The sandbox's secrets never come here, so they cannot be matched by value: passwords inside URLs are masked by shape.
+  const body = maskUrlPasswords(ran.output.trimEnd());
+  const stale = remote.staleCodeNote(site, fork);
+  return text(`${stale ? `${stale}\n` : ""}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers: rows.map(row => ({ container: row.name, state: row.state })) });
+}
+
+async function sandboxEnv(input: SliceInput & { service?: string }, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  const box = requireSandbox(site, fork);
+  if (remote.readJob(site, fork)?.job.state === "running") throw new Error("A railway_up is still starting this sandbox. Wait for railway_status to report READY or FAILED, then ask again.");
+  const variables = await remote.envIn(site, box, String(input.service ?? ""));
+  const order = ["config", "override", "missing", "generated", "database", "bucket", "railway"];
+  variables.sort((a, b) => order.indexOf(a.origin) - order.indexOf(b.origin) || a.name.localeCompare(b.name));
+  const width = Math.max(...variables.map(variable => variable.name.length));
+  const lines = variables.map(variable => `  ${variable.name.padEnd(width)}  ${variable.value.length > 78 ? `${variable.value.slice(0, 75)}...` : variable.value || '""'}  [${variable.origin}${variable.from ? ` -> ${variable.from}` : ""}]`);
+  return text(`${input.service} in the sandbox: ${variables.length} variables (secret values masked inside the sandbox, before they were sent here)\n${lines.join("\n")}`, { service: input.service, variables });
+}
+
+async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: boolean; keep?: string }, options: Options): Promise<ToolResult> {
+  const site = remote.siteFor(options);
+  const fork = input.fork?.trim() || undefined;
+  const saved = remote.record(site);
+  if (!saved?.id) {
+    return text(`${where(site)}: there is no sandbox to stop.`, { project: site.evaluated.project.name, target: "sandbox", stopped: true });
+  }
+  const keep = typeof input.keep === "string" && input.keep.trim() ? input.keep.trim() : undefined;
+  if (keep) {
+    if (fork || input.destroy === true) throw new Error("keep deletes every fork but the one it names; it cannot be combined with fork or destroy.");
+    const kept = remote.boxOf(site, keep)!;
+    if (kept.id === saved.id) throw new Error("keep names the fork to keep; the base sandbox is always kept. To delete every fork, delete them by label; to delete everything, destroy=true.");
+    if (remote.forksInFlight(site).length) throw new Error("Forks of this sandbox are still being made. Wait for railway_status to list them, then keep one.");
+    const others = (saved.forks ?? []).filter(candidate => candidate.id !== kept.id);
+    for (const other of others) remote.cancelUp(site, other.label);
+    remote.forgetContainers();
+    // The platform acknowledges each delete at once and can take minutes to act on one; nobody waits for that here.
+    const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--keep", keep], 100_000);
+    if (ran.status !== 0) throw new Error(`Could not delete the other forks: ${maskUrlPasswords(ran.output.trim()).slice(-600)}`);
+    const result = remote.readSweep(site)?.rows.find(row => row.sandbox === kept.id)?.result;
+    // The address of a service that runs there: the slice's own, not every domain the sandbox publishes.
+    const running = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs)).services.map(service => service.name);
+    const address = running.filter(name => kept.domains[name]).map(name => `https://${kept.domains[name]!.split("@")[0]}`)[0];
+    return text(
+      `${where(site)}: kept fork ${keep}${result ? ` (it ran ${result.candidate}: ${result.label})` : ""}${address ? `, still running at ${address}` : ""}. ${others.length} other fork${others.length === 1 ? "" : "s"} deleted with their copies of the data${others.length ? ` (${others.map(other => other.label).join(", ")})` : ""}; the platform removes each within seconds to a few minutes. The base sandbox is untouched and still running; the Railway environment the data was forked from was never written to.`,
+      { project: site.evaluated.project.name, target: "sandbox", kept: keep, deleted: others.map(other => other.label), ...(result ? { ran: result.candidate, verdict: result.verdict } : {}) },
+    );
+  }
+  const cancelled = remote.cancelUp(site, fork);
+  remote.forgetContainers();
+  if (fork) {
+    remote.boxOf(site, fork);
+    const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--box", fork], 100_000);
+    if (ran.status !== 0) throw new Error(`Could not delete fork ${fork}: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+    return text(`${where(site)}: fork ${fork} deleted, with its own forks of the data. The base sandbox and the other forks are untouched.`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: true });
+  }
+  if (input.destroy === true) {
+    const forks = saved.forks?.length ?? 0;
+    const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend()], 100_000);
+    if (ran.status !== 0) throw new Error(`Could not delete the sandbox: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+    remote.writeTarget(site.stateDir, site.instance, { target: "local" });
+    remote.forgetJobs(site);
+    return text(`${where(site)}: sandbox ${saved.id} ${ran.timedOut ? "is being deleted" : "deleted"}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
+  }
+  const volumes = input.volumes === true;
+  // Nothing follows a stopped slice: an edit saved later must not bring it back up by itself.
+  const unfollowed = remote.stopFollower(site);
+  const ran = await remote.rlocalIn(site, saved, ["down", ...(volumes ? ["--volumes"] : [])], 120_000);
+  if (ran.status !== 0) throw new Error(`rlocal down in the sandbox failed: ${maskUrlPasswords(ran.output.trim()).slice(-600)}`);
+  remote.forgetContainers();
+  return text(
+    `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} ${unfollowed ? "Your working tree is no longer followed into it. " : ""}The sandbox itself is kept (it removes itself after two idle hours); railway_down destroy=true deletes it.`,
+    { project: site.evaluated.project.name, target: "sandbox", sandbox: saved.id, stopped: true, volumesDeleted: volumes, cancelledJob: cancelled, destroyed: false },
+  );
+}
+
+const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
+const tailOf = outputTail;
+
+/** What one command in one service of one sandbox came to: the container asked for by name, the mounts read in the same breath. */
+interface Ran {
+  /** Undefined when the command did not report an exit code: it timed out, or the sandbox could not be asked. */
+  exitCode: number | undefined;
+  output: string;
+  ms: number;
+  /** What the stateful services there are really on, read with the command. */
+  data: ReturnType<typeof remote.truthOf>;
+  container: string;
+  /** Set when there is no exit code: why. */
+  problem?: string;
+}
+
+/**
+ * Runs a command in a service's container in a sandbox. The same exec first reports what the containers there mount,
+ * so the answer always comes with what data it was measured on. `guard` refuses to run when a service that should be
+ * on forked data is not: a candidate measured on an empty table would "pass".
+ */
+async function runInSandbox(site: remote.Site, box: Parameters<typeof remote.containersIn>[1], plan: ReturnType<typeof sandboxPlanOf>, serviceName: string, command: string, seconds: number, options: { fork?: string; guard?: boolean } = {}): Promise<Ran> {
+  const service = plan.services.find(candidate => candidate.name === serviceName || candidate.key === serviceName);
+  if (!service) throw new Error(`No running service named "${serviceName}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
+  const row = (await remote.containersIn(site, box, { strict: true })).find(candidate => candidate.service === service.key && candidate.state === "running");
+  if (!row) throw new Error(`${service.name} has no running container in the sandbox${options.fork ? ` (fork ${options.fork})` : ""}: the sandbox answered, and it is not running there. railway_status${options.fork ? ` fork="${options.fork}"` : ""} says what state it is in.`);
+  const saved = remote.record(site);
+  if (options.guard) {
+    const before = remote.truthOf(site, plan, saved, await remote.mountedIn(site, box, 0), options.fork);
+    const wrong = before.filter(entry => entry.on === "unmounted" || (entry.on === "new" && entry.mountPath) || entry.on === "unverified");
+    if (wrong.length) return { exitCode: undefined, output: "", ms: 0, data: before, container: row.name, problem: `not run: ${wrong.map(entry => `${entry.service} ${entry.on === "unverified" ? "could not be verified to be" : "is not"} on the forked data`).join(", ")} in this fork` };
+  }
+  const started = Date.now();
+  const ran = await remote.shellIn(site, box, `${MOUNTED_COMMAND}; docker exec ${row.name} sh -c ${shellQuote(command)} 2>&1; echo "__exit:$?"`, seconds * 1000);
+  const ms = Date.now() - started;
+  const mounted = remote.noteMounted(box, ran.output, site);
+  const data = remote.truthOf(site, plan, saved, mounted, options.fork);
+  const own = ran.output.includes("__mounted_done") ? ran.output.slice(ran.output.indexOf("__mounted_done") + "__mounted_done".length).replace(/^\n/, "") : ran.output.split("\n").filter(line => !/^__(ct|mp|guard)\|/.test(line)).join("\n");
+  const exit = /__exit:(\d+)\s*$/.exec(own);
+  const output = maskUrlPasswords(own.replace(/__exit:\d+\s*$/, ""));
+  if (exit) return { exitCode: Number(exit[1]), output, ms, data, container: row.name };
+  // No exit code came back. Either the command outlived its time, or the request to the sandbox failed: those are not the command failing.
+  const problem = ran.status === 124 ? `the command did not finish in ${seconds} s (it may still be running there)` : `the sandbox could not be asked (${output.trim().split("\n").filter(Boolean).slice(-2).join(" | ").slice(0, 300) || `exit ${ran.status}`}): whether the command ran is not known`;
+  return { exitCode: undefined, output: mounted ? output : "", ms, data, container: row.name, problem };
+}
+
+/** One command inside a service's container, wherever the slice runs. */
+async function toolRun(input: SliceInput & { service?: string; command?: string; timeout_seconds?: number }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  const command = typeof input.command === "string" ? input.command.trim() : "";
+  if (!command) throw new Error("command is required: the shell command to run inside the service's container.");
+  const seconds = Math.max(1, Math.min(600, Math.round(typeof input.timeout_seconds === "number" && Number.isFinite(input.timeout_seconds) ? input.timeout_seconds : 120)));
+  if (targetOf(input, options) === "sandbox") {
+    const site = remote.siteFor(options);
+    const fork = input.fork?.trim() || undefined;
+    const box = requireSandbox(site, fork);
+    if (remote.readJob(site, fork)?.job.state === "running") throw new Error("A railway_up is still starting this sandbox. Wait for railway_status to report READY or FAILED, then run the command.");
+    const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(remote.record(site)?.upArgs));
+    await remote.connect();
+    const ran = await runInSandbox(site, box, plan, String(input.service ?? ""), command, seconds, { ...(fork ? { fork } : {}) });
+    const head = `${input.service} in sandbox ${box.id}${fork ? ` (fork ${fork})` : ""}: ${ran.exitCode === undefined ? `NO RESULT: ${ran.problem}` : `exit ${ran.exitCode}`}. ${dataTruthShort(ran.data)}.`;
+    // An agent that asks the route seconds after saving a fix reads the old code's answer; say so, or it starts the slice again.
+    const stale = remote.staleCodeNote(site, fork);
+    return { ...text(`${stale ? `${stale}\n` : ""}${head}\n${tailOf(ran.output) || "(no output)"}`, { service: input.service, container: ran.container, ...(ran.exitCode === undefined ? {} : { exitCode: ran.exitCode }), target: "sandbox", data: ran.data, ...(fork ? { fork } : {}) }), ...(ran.exitCode === undefined ? { isError: true } : {}) };
+  }
+  refuseSandboxOnly(input);
+  requireDocker();
+  const loaded = await loadFor(options);
+  const service = findService(loaded, input.service);
+  const row = loaded.compose.ps().find(candidate => candidate.service === service.key && candidate.state === "running");
+  if (!row) throw new Error(`${service.name} has no running container. railway_status says what state it is in.`);
+  const ran = await new Promise<{ status: number; output: string }>(done => {
+    const child = spawn("docker", ["exec", row.name, "sh", "-c", command], { stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      done({ status: 124, output: `${output}\n(stopped after ${seconds} s)` });
+    }, seconds * 1000);
+    child.stdout.on("data", chunk => (output += chunk));
+    child.stderr.on("data", chunk => (output += chunk));
+    child.on("error", error => { clearTimeout(timer); done({ status: 127, output: error.message }); });
+    child.on("close", code => { clearTimeout(timer); done({ status: code ?? 1, output }); });
+  });
+  const body = scrub(tailOf(ran.output), secretsOf(loaded), mask);
+  return text(`${service.name} on this machine (${row.name}): exit ${ran.status}. Data here is this machine's own volumes, not a Railway environment's.\n${body || "(no output)"}`, { service: service.name, container: row.name, exitCode: ran.status, target: "local" });
+}
+
+/** What there is to start from instead of from nothing, in the words of a result. Empty when there is none. */
+function savedTemplates(list: remote.TemplateView[]): string {
+  if (list.length === 0) return "";
+  return `Saved templates in this environment (sandboxes saved earlier with railway_save):\n${remote.templateLines(list).join("\n")}\nrailway_up target="sandbox" template="<name>" starts a new sandbox from one: already built, on its own fork of the data as it was saved, ready in about a minute instead of a full build. Use it when the person is coming back to that work or wants that state; start without it when they want the environment's data as it is today.`;
+}
+
+async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf({}, options) !== "sandbox") throw new Error('Only a sandbox can be saved as a template, and this project is not running in one. Start it there with railway_up target="sandbox", wait for READY, then save.');
+  const site = remote.siteFor(options);
+  const saved = remote.record(site);
+  if (!saved?.id) throw new Error('There is no sandbox to save yet. Start one with railway_up target="sandbox".');
+  if (remote.sandboxBackend() !== "raildev") throw new Error("Saving a sandbox as a template is only available on Railway's development environment for now.");
+  const fork = input.fork?.trim() || undefined;
+  const box = requireSandbox(site, fork);
+  const name = templateName(typeof input.name === "string" ? input.name : "");
+  if (remote.readJob(site, fork)?.job.state === "running") throw new Error("A railway_up is still starting the sandbox. Wait for railway_status to report READY, then save: a template holds the disk as it is at that moment.");
+  if (remote.forksInFlight(site).length) throw new Error("Forks of this sandbox are still being made. Wait for railway_status to list them READY, then save.");
+  await remote.connect();
+  const ran = await remote.runCli(site, ["sandbox", "save", name, "--target", remote.sandboxBackend(), ...(fork ? ["--box", fork] : [])], 280_000);
+  remote.forgetTemplates();
+  if (ran.status !== 0) throw new Error(`The sandbox was not saved: ${maskUrlPasswords(ran.output.trim()).slice(-500)}`);
+  const data = Object.keys(saved.volumes ?? {});
+  const took = /saved from sandbox \S+ in ([^:]+):/.exec(ran.output)?.[1];
+  const body = [
+    `${where(site, fork)}: sandbox ${box.id} ${ran.timedOut ? `is being saved as template "${name}" (the platform is still copying it; railway_plan lists it once it is there)` : `saved as template "${name}"${took ? ` in ${took}` : ""}`}.`,
+    `It holds the disk as it is now (your synced code, the images built there) and ${data.length ? `its own copy-on-write fork of the data (${data.join(", ")}), with everything written to it so far` : "no data volumes (this sandbox has none)"}.`,
+    "The sandbox keeps running and was not changed; what it writes from now on is not in the template.",
+    `To come back to this state: railway_up target="sandbox" template="${name}" starts a new sandbox from it, with nothing to build and its own fork of that data. It can be started from any number of times, by anyone working on this environment, also after this sandbox is gone. It stays until deleted (railway_down template="${name}").`,
+    "Tell the person the template's name.",
+  ].join("\n");
+  return text(body, { project: site.evaluated.project.name, target: "sandbox", sandbox: box.id, template: name, saved: !ran.timedOut, ...(data.length ? { data } : {}), ...(fork ? { fork } : {}) });
+}
+
+async function deleteTemplate(input: SliceInput, options: Options): Promise<ToolResult> {
+  if (remote.sandboxBackend() !== "raildev") throw new Error("Templates are only available on Railway's development environment for now.");
+  const name = templateName(String(input.template));
+  const site = remote.siteFor(options);
+  const listed = await remote.templates(site, 25_000);
+  if (!listed.some(entry => entry.name === name)) return text(`${where(site)}: there is no saved template named "${name}".${listed.length ? ` Saved: ${listed.map(entry => entry.name).join(", ")}.` : ""} Nothing was deleted or stopped.`, { project: site.evaluated.project.name, template: name, deleted: false });
+  const environment = process.env.RLOCAL_RAILWAY_ENVIRONMENT;
+  const ran = await remote.runCli(site, ["sandbox", "templates", "--delete", name, "--target", remote.sandboxBackend(), ...(environment ? ["--railway-environment", environment] : [])], 120_000);
+  remote.forgetTemplates();
+  if (ran.status !== 0) throw new Error(`Could not delete template "${name}": ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+  const from = remote.record(site)?.template === name ? " The sandbox that was started from it keeps running on its own forks." : "";
+  return text(`${where(site)}: template "${name}" ${ran.timedOut ? "is being deleted" : "deleted"}, with the data forks it held. No new sandbox can be started from it.${from} Nothing else was stopped or deleted.`, { project: site.evaluated.project.name, template: name, deleted: true });
+}
+
+async function toolFork(input: SliceInput & { count?: number; label?: string; labels?: string[]; size?: string }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf({}, options) !== "sandbox") throw new Error('Forking needs the project to be running in a sandbox. Start it there with railway_up target="sandbox", wait for READY, then fork.');
+  const site = remote.siteFor(options);
+  const saved = remote.record(site);
+  if (!saved?.id) throw new Error('There is no sandbox to fork yet. Start one with railway_up target="sandbox".');
+  if (remote.sandboxBackend() !== "raildev") throw new Error("Forking a sandbox with its volumes is only available on Railway's development environment for now.");
+  if (remote.readJob(site)?.job.state === "running") throw new Error("A railway_up is still starting the sandbox. Wait for railway_status to report READY, then fork: a fork copies the disk as it is at that moment.");
+  const named = Array.isArray(input.labels) ? input.labels.map(name => String(name).trim()).filter(Boolean) : [];
+  const label = typeof input.label === "string" && input.label.trim() ? input.label.trim() : undefined;
+  const asked = typeof input.count === "number" && Number.isFinite(input.count) ? Math.round(input.count) : 1;
+  // Refused here, in words, rather than by a job that dies: too many, a name that is taken, a name twice.
+  const labels = forkLabels([...(saved.forks ?? []).map(fork => fork.label), ...(saved.forking ?? [])], named.length ? { labels: named } : { count: asked, ...(label ? { label } : {}) });
+  const count = labels.length;
+  const given = toSandboxSize(input.size);
+  const baseCpu = saved.requested?.cpu ?? saved.size?.cpu ?? 1;
+  const baseSize = (Object.entries(SANDBOX_SIZES).find(([, size]) => size.cpu === baseCpu)?.[0] ?? undefined) as keyof typeof SANDBOX_SIZES | undefined;
+  // Many forks side by side are small unless asked otherwise: each is a whole machine on the host the base runs on.
+  const size = given ?? (count > 4 && baseCpu > 1 ? "small" : undefined);
+  const each = size ?? baseSize;
+  await Promise.race([remote.connect().catch(() => {}), sleep(20_000)]);
+  // What the plan allows is asked, not assumed; what the host can hold is not ours to see, and is reported per fork if it runs out.
+  const room = saved.environment && remote.isConnected() ? await Promise.race([sandboxRoom(saved.environment, saved.project).catch(() => undefined), sleep(8000).then(() => undefined)]) : undefined;
+  if (room?.limit !== undefined && room.live.length + count > room.limit) throw new Error(`The plan lets ${room.limit} sandboxes run in this environment at once and ${room.live.length} are running (everyone's count), so at most ${Math.max(0, room.limit - room.live.length)} more can be made; ${count} were asked for. Ask for fewer, or delete forks that are done (railway_down fork=<label>, or keep=<label>).`);
+  const already = remote.forksInFlight(site).length;
+  remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) });
+  // The job writes each fork's progress as its first act; the view and the text start from it.
+  for (const until = Date.now() + 4000; Date.now() < until && remote.forksInFlight(site).length < already + count; ) await sleep(150);
+  const canvas = await remote.snapshot({ tool: "railway_fork", site, withForks: true });
+  const data = Object.keys(saved.volumes ?? {});
+  const memory = each ? SANDBOX_SIZES[each].memoryGB : undefined;
+  const lead = [
+    `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: each fork gets a copy of the disk and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, then the slice is started in it.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
+    `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
+    `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
+    "Call railway_status until no fork is forking or starting. Then railway_sweep runs one candidate per fork, or railway_run fork=<label> one command in one.",
+  ].join("\n");
+  return sandboxResult(canvas, site, lead);
+}
+
+/** One candidate per fork, all at once, and the comparison. */
+async function toolSweep(input: SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; timeout_seconds?: number }): Promise<ToolResult> {
+  const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  if (targetOf({}, options) !== "sandbox") throw new Error('A sweep runs in forks of a sandbox, and this project is not running in one. Start it there (railway_up target="sandbox", with volumes={"<database>": "fork"} when the question is about the environment\'s real data), wait for READY, railway_fork with count = the number of candidates, then sweep.');
+  const site = remote.siteFor(options);
+  const saved = remote.record(site);
+  if (!saved?.id) throw new Error('There is no sandbox yet. Start one with railway_up target="sandbox", then railway_fork, then sweep.');
+  const template = typeof input.command === "string" ? input.command.trim() : "";
+  let candidates: Array<{ name: string; command: string }>;
+  if (Array.isArray(input.candidates)) {
+    const names = input.candidates.map(name => String(name).trim()).filter(Boolean);
+    if (!template) throw new Error('With a list of candidate names, command is required: the command to run for each, with {candidate} where the name goes (for example "bun run try.ts {candidate}").');
+    if (names.length > 1 && !template.includes("{candidate}")) throw new Error("command has no {candidate} in it, so every fork would run the same thing. Put {candidate} where each candidate's name goes, or give candidates as an object of name -> command.");
+    candidates = names.map(name => ({ name, command: template.replaceAll("{candidate}", name) }));
+  } else if (input.candidates && typeof input.candidates === "object") {
+    candidates = Object.entries(input.candidates as Record<string, unknown>).map(([name, command]) => ({ name: name.trim(), command: String(command ?? "").trim() }));
+    if (candidates.some(candidate => !candidate.command)) throw new Error("Every candidate needs a command.");
+  } else throw new Error('candidates is required: a list of names (used with command and its {candidate}), or an object of name -> command.');
+  if (candidates.length === 0) throw new Error("candidates is empty: name at least one.");
+  if (new Set(candidates.map(candidate => candidate.name)).size !== candidates.length) throw new Error("Two candidates have the same name. Give each its own.");
+  if (remote.readJob(site)?.job.state === "running") throw new Error("A railway_up is still starting the sandbox. Wait for railway_status to report READY.");
+  const flying = remote.forksInFlight(site);
+  if (flying.length) throw new Error(`${flying.length} fork${flying.length === 1 ? " is" : "s are"} still being made or started (${flying.slice(0, 6).map(entry => entry.label).join(", ")}${flying.length > 6 ? ", …" : ""}). Call railway_status until none is forking or starting, then call railway_sweep again with the same arguments.`);
+  const seconds = Math.max(1, Math.min(600, Math.round(typeof input.timeout_seconds === "number" && Number.isFinite(input.timeout_seconds) ? input.timeout_seconds : 300)));
+  const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs));
+  const serviceName = String(input.service ?? "");
+  if (!plan.services.some(candidate => candidate.name === serviceName || candidate.key === serviceName)) throw new Error(`No running service named "${serviceName}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
+  const measureCommand = typeof input.measure === "string" && input.measure.trim() ? input.measure.trim() : undefined;
+  const measureService = typeof input.measure_service === "string" && input.measure_service.trim() ? input.measure_service.trim() : serviceName;
+  if (measureCommand && !plan.services.some(candidate => candidate.name === measureService || candidate.key === measureService)) throw new Error(`measure_service: no running service named "${measureService}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
+  await remote.connect();
+  // A fork is usable when its slice came up and nothing has been tried in it: a candidate leaves its fork used up.
+  const before = remote.readSweep(site);
+  const used = new Set((before?.rows ?? []).map(row => row.sandbox));
+  const up = (saved.forks ?? []).filter(fork => Object.keys(fork.domains).length > 0 && remote.readJob(site, fork.label)?.job.state !== "failed");
+  const free = up.filter(fork => !used.has(fork.id));
+  if ((saved.forks ?? []).length === 0) throw new Error(`There are no forks yet. Make one per candidate first: railway_fork count=${candidates.length}, wait with railway_status until they are READY, then call railway_sweep again with the same arguments. (Candidates are never run in the base: it stays the untouched copy to compare with.)`);
+  const pairs = assign(candidates.map(candidate => candidate.name), free.map(fork => fork.label));
+  // The reference: what the measurement says in the base, which nothing was run in.
+  let base: string | undefined;
+  if (measureCommand) {
+    const reference = await runInSandbox(site, saved, plan, measureService, measureCommand, 120);
+    if (reference.exitCode !== 0) throw new Error(`The measurement did not run in the base sandbox (${reference.exitCode === undefined ? reference.problem : `exit ${reference.exitCode}`}), so there is nothing to compare the forks with. Nothing was run in any fork. Its output:\n${tailOf(reference.output, 20, 2000) || "(none)"}\nFix the measure command (try it with railway_run service="${measureService}"), then sweep again.`);
+    base = reference.output.trim();
+  }
+  const started = Date.now();
+  const rows: SweepRow[] = await Promise.all(
+    pairs.map(async ({ candidate, fork }): Promise<SweepRow> => {
+      const record = free.find(entry => entry.label === fork)!;
+      const box = remote.boxOf(site, fork)!;
+      const command = candidates.find(entry => entry.name === candidate)!.command;
+      try {
+        const ran = await runInSandbox(site, box, plan, serviceName, command, seconds, { fork, guard: true });
+        if (ran.exitCode === undefined) return { fork, sandbox: record.id, result: { candidate, verdict: "error", label: ran.problem?.startsWith("not run") ? "Not run" : "No result", note: ran.problem ?? "no result", ms: ran.ms, at: new Date().toISOString() } };
+        let now: string | undefined;
+        if (measureCommand && ran.exitCode === 0) {
+          const measured = await runInSandbox(site, box, plan, measureService, measureCommand, 120, { fork }).catch(() => undefined);
+          now = measured?.exitCode === 0 ? measured.output.trim() : undefined;
+        }
+        return { fork, sandbox: record.id, result: verdictOf({ candidate, exitCode: ran.exitCode, output: ran.output, ms: ran.ms, ...(measureCommand && base !== undefined && ran.exitCode === 0 ? { measure: { base, now } } : {}) }) };
+      } catch (error) {
+        return { fork, sandbox: record.id, result: { candidate, verdict: "error", label: "No result", note: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240), at: new Date().toISOString() } };
+      }
+    }),
+  );
+  const sweep: Sweep = {
+    at: new Date().toISOString(),
+    service: serviceName,
+    command: template || `${candidates.length} commands, one per candidate`,
+    ...(measureCommand && base !== undefined ? { measure: { service: measureService, command: measureCommand, base } } : {}),
+    rows: [...(before?.rows ?? []).filter(row => (saved.forks ?? []).some(fork => fork.id === row.sandbox)), ...rows],
+    wallMs: Date.now() - started,
+    sumMs: rows.reduce((sum, row) => sum + (row.result.ms ?? 0), 0),
+  };
+  remote.writeSweep(site, sweep);
+  const canvas = await remote.snapshot({ tool: "railway_sweep", site, withForks: true });
+  const shown = onScreen("railway_sweep", canvas.mode);
+  const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
+  const body = [...describeSweep({ ...sweep, rows }), truth ? `The base: ${truth}` : "", shown].filter(Boolean).join("\n");
+  return text(body, { on_screen: shown, sweep: { rows: rows.map(row => ({ fork: row.fork, ...row.result })) }, ...(canvas as unknown as Record<string, unknown>) });
+}
+
+const HANDLERS: Record<string, (input: any) => Promise<ToolResult>> = {
+  railway_plan: toolPlan,
+  railway_up: toolUp,
+  railway_status: toolStatus,
+  railway_check: toolCheck,
+  railway_show: toolShow,
+  railway_fork: toolFork,
+  railway_sweep: toolSweep,
+  railway_save: toolSave,
+  railway_logs: toolLogs,
+  railway_run: toolRun,
+  railway_env: toolEnv,
+  railway_down: toolDown,
+};
+
+// One call at a time: they share state.json and the Docker project.
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(work: () => Promise<T>): Promise<T> {
+  const next = queue.then(work, work);
+  queue = next.catch(() => {});
+  return next;
+}
+
+function trace(entry: Record<string, unknown>): void {
+  if (!process.env.RAILWAY_MCP_TRACE) return;
+  try {
+    appendFileSync(process.env.RAILWAY_MCP_TRACE, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+  } catch {
+    // Tracing never breaks a call.
+  }
+}
+
+// The skill is delivered by a pointer the agent may skip. The first result an
+// agent gets in a session that has not read it says so, once: the method
+// decides what a good result is, and it is one resource read away.
+let skillRead = process.env.RAILWAY_MCP_SKILL === "0";
+let reminded = false;
+function remindOfSkill(name: string, args: Record<string, unknown>, output: ToolResult): ToolResult {
+  if (skillRead || reminded || args.view === true || output.isError) return output;
+  reminded = true;
+  const note = "Before you go on: this server's working method is in the MCP resource skill://railway/SKILL.md, which this session has not read. Read it now with your MCP resource reader (ReadMcpResourceTool, this server, that URI; it is not a Skill-tool skill), then continue.";
+  const first = output.content[0];
+  return { ...output, content: first ? [{ type: "text", text: `${first.text}\n${note}` }, ...output.content.slice(1)] : output.content, ...(output.structuredContent ? { structuredContent: { ...output.structuredContent, summary: `${String(output.structuredContent.summary ?? "")}\n${note}`, read_first: "skill://railway/SKILL.md" } } : {}) };
+}
+
+export async function callTool(name: string, input: unknown): Promise<ToolResult> {
+  const handler = HANDLERS[name];
+  if (!handler) return { content: [{ type: "text", text: `Unknown tool ${name}.` }], isError: true };
+  const started = Date.now();
+  try {
+    const args: Record<string, unknown> = input && typeof input === "object" ? { ...(input as Record<string, unknown>) } : {};
+    // `view` and `forks` are how an on-screen view asks for its own data, and a view never waits. An agent that sets them
+    // (it has, despite the schema's "leave it out") still means "tell me the status": it gets the text, and the wait.
+    if (name === "railway_status" && args.wait_seconds !== 0) {
+      delete args.view;
+      delete args.forks;
+    }
+    // Status waits; it takes the queue itself, one look at a time. A sweep runs for as long as its slowest candidate and
+    // only reads this machine's records, so the views go on refreshing beside it.
+    let output = await (name === "railway_status" || name === "railway_sweep" ? handler(args) : serial(() => handler(args)));
+    output = remindOfSkill(name, args as Record<string, unknown>, output);
+    const canvas = output.structuredContent as Partial<Canvas> | undefined;
+    trace({ tool: name, arguments: input, ms: Date.now() - started, isError: false, framed: framed(name), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : undefined, states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length });
+    return output;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    trace({ tool: name, arguments: input, ms: Date.now() - started, isError: true, error: message.slice(0, 300) });
+    return { content: [{ type: "text", text: message }], isError: true };
+  }
+}
+
+export function createServer(): Server {
+  const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS });
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  server.setRequestHandler(CallToolRequestSchema, async request => callTool(request.params.name, request.params.arguments));
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [{ uri: RESOURCE_URI, name: "Railway views: plan, bring-up, verification, architecture, forks", mimeType: RESOURCE_MIME_TYPE }] }));
+  server.setRequestHandler(ReadResourceRequestSchema, async request => {
+    if (request.params.uri !== RESOURCE_URI) throw new Error(`unknown resource ${request.params.uri}`);
+    return { contents: [{ uri: RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: appDocument(), _meta: { ui: { prefersBorder: false } } }] };
+  });
+  // The skill travels with the server: a pointer in the instructions and the
+  // files as skill:// resources (and the MCP skills extension, for hosts that
+  // ask for it). RAILWAY_MCP_SKILL=0 leaves it out, for a control run.
+  if (process.env.RAILWAY_MCP_SKILL !== "0") registerSkills(server, { dir: join(HERE, "skill") });
+  // Which resources a host or agent read, for the harness: the skill counts only if it was asked for.
+  const internals = server as unknown as { _requestHandlers: Map<string, (request: any, extra: any) => Promise<any>> };
+  const read = internals._requestHandlers.get("resources/read");
+  if (read) {
+    internals._requestHandlers.set("resources/read", async (request, extra) => {
+      trace({ resource: request.params?.uri });
+      if (String(request.params?.uri ?? "").startsWith("skill://")) skillRead = true;
+      return read(request, extra);
+    });
+  }
+  return server;
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
+  // No IaC file and a link to raildev: start minting the token now, so the first railway_plan does not wait for it.
+  warmToken(DEFAULTS.cwd);
+  await createServer().connect(new StdioServerTransport());
+}

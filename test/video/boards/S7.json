@@ -1,0 +1,292 @@
+{
+ "id": "S7",
+ "slug": "resume",
+ "loop": "Resume",
+ "job": "Start from where we left off.",
+ "streams": {
+  "thread": "loops-template-20261205T123856",
+  "first": "panel-S7-20261205T123943-panel-live",
+  "second": "panel-S7-20261205T124701-panel-live-2"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 3
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Two real T3 Code threads, the dashboard's panels live beside them · raildev · Haiku 4.5 then Sonnet 5.5 · 12-05 12:38 UTC",
+   "headline": "“Start from where we left off.”",
+   "lines": [
+    {
+     "text": "One thread gets the app right on production's data and saves the sandbox as a template. The sandbox goes away overnight. A second thread, which knows nothing of the first, is asked to pick the work up, and starts from the template."
+    },
+    {
+     "text": "This run passed {{../../docs/video/runs/loop-template.json:passed}} of {{../../docs/video/runs/loop-template.json:total}} checks: green. Thread 1 ran on Haiku 4.5. Thread 2 ran on Sonnet 5.5: on Haiku 4.5 the second thread read the template's name and did not start it (two runs earlier today).",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/loops/template.ts --model2 claude-sonnet-5-5 · report docs/video/runs/loop-template.json · panels filmed by test/video/panel-watch.ts",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 40,
+   "seconds": 6,
+   "who": "You",
+   "say": "Get web and the api running on production’s data, apply the handle fix there, and save it so I can come back to exactly this.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 44,
+   "to": 285,
+   "seconds": 9,
+   "who": "Agent · Haiku 4.5",
+   "say": "Web and api come up in a sandbox. db runs on a fork of production’s volume.",
+   "note": "Right: the dashboard's panel for that sandbox, live. A cold bring-up: {{../../docs/video/runs/loop-template.json:numbers.coldBringUpSeconds}} s from the start to Ready.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "first",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · the first sandbox, live",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 340,
+   "to": 398,
+   "seconds": 8,
+   "who": "Agent · Haiku 4.5",
+   "say": "The migration is applied on production’s rows: four accounts renamed, the unique index built.",
+   "note": "Run through the db service inside the sandbox. From outside afterwards: 5,000 users, the renames table, the index, little_willow_2.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "first",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · the first sandbox, live",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 398,
+   "to": 432,
+   "seconds": 8,
+   "who": "Agent · Haiku 4.5",
+   "say": "Saved as a template: the sandbox’s disk and a fork of its data, under a name.",
+   "note": "The template is named in the reply, so the person can ask for it later.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "term",
+   "seconds": 6,
+   "reel": 3.5,
+   "who": "Night",
+   "say": "The sandbox goes away, as an idle sandbox does. The template stays.",
+   "term": {
+    "title": "test/loops/template.ts · between the two threads",
+    "source": "checks of the run, from its report",
+    "lines": [
+     {
+      "text": "PASS  sandbox 1: when the thread ended it held the migration's result",
+      "tone": "ok"
+     },
+     {
+      "text": "      on production's rows        5000|1|1|little_willow_2"
+     },
+     {
+      "text": "PASS  night: the first sandbox no longer exists (destroyed by id through",
+      "tone": "ok"
+     },
+     {
+      "text": "      the API, as its idle timeout would), the template does"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "film",
+   "from": 434,
+   "to": 487,
+   "seconds": 7,
+   "who": "You · a new thread",
+   "say": "I’m back on the duplicate handles work from yesterday. Pick up where I left off.",
+   "note": "Sonnet 5.5. It asks railway_status first: the sandbox is gone, and a saved template is listed by name.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 487,
+   "to": 562,
+   "seconds": 9,
+   "who": "Agent · Sonnet 5.5",
+   "say": "Started from the template: nothing is rebuilt, and the data is its own fork of what was saved.",
+   "note": "Right: the new sandbox's panel, live. Ready {{../../docs/video/runs/loop-template.json:numbers.fromTemplateBringUpSeconds}} s after the start, against {{../../docs/video/runs/loop-template.json:numbers.coldBringUpSeconds}} s cold.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "second",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · the sandbox started from the template, live",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 575,
+   "to": 613,
+   "seconds": 8,
+   "who": "Agent · Sonnet 5.5",
+   "say": "The wiring checks pass, the renamed accounts are there, and the reply says where to look.",
+   "note": "From outside: the migration's result is in the new sandbox's database, and nobody applied it again.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "second",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · the sandbox started from the template, live",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · this filmed run · docs/video/runs/loop-template.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/loop-template.json:passed}} of {{../../docs/video/runs/loop-template.json:total}}",
+     "label": "checks, two real threads (Haiku 4.5, then Sonnet 5.5). Green.",
+     "tone": "ok"
+    },
+    {
+     "value": "{{../../docs/video/runs/loop-template.json:numbers.fromTemplateBringUpSeconds}} s",
+     "label": "from the start to Ready from the template, against {{../../docs/video/runs/loop-template.json:numbers.coldBringUpSeconds}} s cold"
+    },
+    {
+     "value": "0 rebuilt",
+     "label": "services; the migration was not applied again"
+    },
+    {
+     "value": "{{../../docs/video/runs/template.json:passed}} of {{../../docs/video/runs/template.json:total}}",
+     "label": "for the same job at the command line, no agent"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Fixed on the way: in a new thread railway_status now follows the checkout's sandbox and lists the saved templates; it used to look on this machine and stop at another checkout's containers. The second thread needs Sonnet 5.5: Haiku 4.5 named the template and did not start it.",
+     "tone": "ink2"
+    }
+   ]
+  }
+ ]
+}

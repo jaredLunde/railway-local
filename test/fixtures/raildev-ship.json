@@ -1,0 +1,183 @@
+{
+  "note": "The real Launchpad app (launchpad/) as a production-like fixture on raildev. No secrets in this file. Written by test/fixtures/raildev-launchpad-app.ts.",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "ledger": "/Users/jaredlunde/.raildev/validation/330452e4-28c9-46c5-8ba1-ad4a3b130892.json",
+  "projectName": "launchpad-app-ship-330452e4",
+  "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+  "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+  "dashboardUrl": "https://railway-develop.com/project/dc52f5c7-2cc5-4916-aa60-9e5494b15675?environmentId=5a8aefca-417c-4b97-ae52-f35cb8bc9372",
+  "createdAt": "2026-12-05T01:12:11.007Z",
+  "leftOut": [
+    "bucket `media`: raildev cannot provision buckets (Tigris 401), so the api and worker have no bucket variables and media uploads answer 503",
+    "api replicas: 1 in us-west1 instead of 2 in us-west2 + 1 in europe-west4"
+  ],
+  "source": "api, web, worker: the app's own source files on stock public images, carried in the start command (built images cannot be pulled by raildev stackers: registry 400). db, cache, unfurl, trending: as the app's file declares them.",
+  "services": {
+    "api": {
+      "id": "32eedfaf-4085-4f92-837a-6fd01fc2562b",
+      "image": "oven/bun:1.4",
+      "region": null,
+      "deploymentId": "34f69a8a-ce45-418d-91b3-f9eb93d799b1",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": "api-production-1acbc9c5.up.railway-develop.app",
+      "privateHost": "api.railway.internal"
+    },
+    "cache": {
+      "id": "c62a9da1-2d0f-4418-bb84-9da4cdeec045",
+      "image": "redis:8.2",
+      "region": null,
+      "deploymentId": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "cache.railway.internal"
+    },
+    "db": {
+      "id": "989d337d-345b-4d11-af19-53844d06f42c",
+      "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+      "region": null,
+      "deploymentId": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "db.railway.internal"
+    },
+    "trending": {
+      "id": "cce2a22d-e0d4-4452-a650-15695a2b7c28",
+      "image": "ghcr.io/railwayapp/function-bun:1.4.0",
+      "region": null,
+      "deploymentId": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "trending.railway.internal"
+    },
+    "unfurl": {
+      "id": "3a35858e-5950-4e83-98f6-b6a545a831c9",
+      "image": "ghcr.io/railwayapp/function-bun:1.4.0",
+      "region": null,
+      "deploymentId": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "unfurl.railway.internal"
+    },
+    "web": {
+      "id": "1b8fc922-8b89-45e7-8b47-9a97af27a4a9",
+      "image": "node:24-slim",
+      "region": null,
+      "deploymentId": "5239f746-69bb-45e4-bb25-9968ce5cff8b",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": "web-production-d7d8f816.up.railway-develop.app",
+      "privateHost": "web.railway.internal"
+    },
+    "worker": {
+      "id": "50dde1e7-61cd-4cbe-84cb-44cabd1074fd",
+      "image": "python:3.13-slim",
+      "region": null,
+      "deploymentId": "5072673f-7459-47b0-bd69-14fa77d39481",
+      "deploymentStatus": "SUCCESS",
+      "publicDomain": null,
+      "privateHost": "worker.railway.internal"
+    }
+  },
+  "volumes": [
+    {
+      "service": "cache",
+      "volumeName": "cache-volume",
+      "volumeId": "f56fe6c2-667c-4a14-854d-df7e4a0de939",
+      "volumeInstanceId": "cf6c79e5-cc70-4a65-9483-a0189579ebac",
+      "externalId": "rbsv_cf6c79e5cc704a659483a0189579ebac",
+      "backend": "RBS",
+      "mountPath": "/data",
+      "state": "READY",
+      "region": "us-west1",
+      "sizeMB": 6000
+    },
+    {
+      "service": "db",
+      "volumeName": "db-volume",
+      "volumeId": "0ac017c5-0844-4280-b67e-3089882b98fa",
+      "volumeInstanceId": "8db94900-d82f-490d-93c2-8ae9d59662de",
+      "externalId": "rbsv_8db94900d82f490d93c28ae9d59662de",
+      "backend": "RBS",
+      "mountPath": "/var/lib/postgresql/data",
+      "state": "READY",
+      "region": "us-west1",
+      "sizeMB": 6000
+    }
+  ],
+  "postgres": {
+    "serviceId": "989d337d-345b-4d11-af19-53844d06f42c",
+    "database": "railway",
+    "user": "postgres",
+    "privateHost": "db.railway.internal:5432",
+    "tcpProxy": {
+      "host": "proxy.raildev",
+      "port": 14002
+    },
+    "credentials": "query($p: String!, $e: String!, $s: String!) { variables(projectId: $p, environmentId: $e, serviceId: $s) } with p = projectId, e = environmentId, s = postgres.serviceId, against the endpoint above. It returns the db service's variables: PGUSER, PGPASSWORD, PGDATABASE, DATABASE_URL (private network, db.railway.internal:5432). From the Mac use postgres.tcpProxy host and port with that user and password, sslmode=require. A fork of this volume keeps the same password.",
+    "seed": {
+      "users": {
+        "count": 5000,
+        "md5Rows": "6098a91b8988817ae17f0d76cd1dbe49"
+      },
+      "posts": {
+        "count": 200000,
+        "md5Rows": "df1fd4a1bd4e6dc9b5287d005cdc6100"
+      },
+      "follows": {
+        "count": 150000,
+        "md5Rows": "7426e92bb7d24056cb918a3afef32b29"
+      },
+      "likes": {
+        "count": 600000,
+        "md5Rows": "c7d346399be51dae8d19207e731c662e"
+      },
+      "marker": "launchpad-app-ship:dc52f5c7-2cc5-4916-aa60-9e5494b15675:3f8ec650-1682-473e-9c9f-e106e2a0dce0",
+      "seededAt": "2026-12-05T01:17:27.963552Z"
+    },
+    "checksumSession": "set time zone 'UTC'",
+    "checksumSql": {
+      "users": "select count(*), md5(coalesce(string_agg(id || ':' || handle || ':' || email || ':' || display_name, '|' order by id), '')) from users",
+      "posts": "select count(*), md5(coalesce(string_agg(id || ':' || user_id || ':' || coalesce(reply_to::text, '') || ':' || md5(body), '|' order by id), '')) from posts",
+      "follows": "select count(*), md5(coalesce(string_agg(follower_id || ':' || followee_id, '|' order by follower_id, followee_id), '')) from follows",
+      "likes": "select count(*), md5(coalesce(string_agg(user_id || ':' || post_id, '|' order by user_id, post_id), '')) from likes",
+      "marker": "select marker, to_char(seeded_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') from fixture_marker"
+    },
+    "quirks": {
+      "what": "Accounts whose handle is an older account's handle in a different case. users.handle is unique byte for byte, so both rows exist; they are different people. Counts are unchanged.",
+      "caseVariantHandles": [
+        {
+          "id": 4211,
+          "twinOf": 17,
+          "how": "initcap"
+        },
+        {
+          "id": 4302,
+          "twinOf": 256,
+          "how": "upper"
+        },
+        {
+          "id": 4530,
+          "twinOf": 1024,
+          "how": "initcap"
+        },
+        {
+          "id": 4777,
+          "twinOf": 3003,
+          "how": "upper"
+        }
+      ],
+      "pairs": [
+        "little_willow / Little_Willow",
+        "jolly_heath / JOLLY_HEATH",
+        "jolly_anchor / Jolly_Anchor",
+        "hollow_birch / HOLLOW_BIRCH"
+      ],
+      "handlesHeldTwice": 4,
+      "postsByTheNewerAccounts": 102,
+      "followsOfTheNewerAccounts": 181,
+      "likesOfTheNewerAccounts": 741,
+      "checkSql": "select (select count(*) from (select 1 from users group by lower(handle) having count(*) > 1) d), (select count(*) from posts where user_id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1)), (select count(*) from follows where follower_id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1) or followee_id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1)), (select count(*) from likes where user_id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1) or post_id in (select id from posts where user_id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1))), (select string_agg(older.handle || ' / ' || newer.handle, ', ' order by newer.id) from users newer join users older on lower(older.handle) = lower(newer.handle) and older.id <> newer.id where newer.id in (select id from (select id, row_number() over (partition by lower(handle) order by created_at, id) as place from users) ranked where place > 1))",
+      "appliedAt": "2026-12-05T01:17:53.641Z"
+    }
+  },
+  "verifiedAt": "2026-12-05T01:18:03.212Z"
+}

@@ -1,0 +1,10 @@
+node_modules
+.railway/local
+test/.tmp
+test/reports/*.log
+
+# local-only
+**/.railway/local.env
+docs/video/raw/
+docs/video/*.mp4
+docs/shots/_prev/

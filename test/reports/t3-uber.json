@@ -1,0 +1,634 @@
+{
+  "suite": "t3-uber",
+  "startedAt": "2026-12-05T14:02:31.131Z",
+  "durationMs": 82865,
+  "result": "PASS",
+  "passed": 46,
+  "total": 46,
+  "provider": "claudeAgent",
+  "model": "claude-haiku-4-5",
+  "threads": 1,
+  "prompt": "Use the railway-dev tools to bring up just the api and whatever data it needs, on this machine. Wait until it's healthy, verify the wiring, and show me the architecture. Don't change any files, and leave it running when you're done: I want to look at it.",
+  "instance": "t3318c3b",
+  "checks": [
+    {
+      "name": "t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "Docker is running",
+      "result": "PASS",
+      "detail": "server 29.8.2"
+    },
+    {
+      "name": "demo project copied and .mcp.json points at mcp/server.ts",
+      "result": "PASS",
+      "detail": "instance t3318c3b, compose project launchpad-t3318c3b"
+    },
+    {
+      "name": "server lists the railway_ tools (plan, up, status, check, show, fork, run, logs, env, down)",
+      "result": "PASS",
+      "detail": "railway_check, railway_down, railway_env, railway_fork, railway_logs, railway_plan, railway_run, railway_save, railway_show, railway_status, railway_sweep, railway_up"
+    },
+    {
+      "name": "server instructions lead with the pointer to its skill, and no longer repeat the method",
+      "result": "PASS",
+      "detail": "2043 characters"
+    },
+    {
+      "name": "plan, up, check, show, fork and sweep declare the app; status, run, logs, env and down do not",
+      "result": "PASS",
+      "detail": "railway_check, railway_fork, railway_plan, railway_show, railway_sweep, railway_up"
+    },
+    {
+      "name": "app document is served as text/html;profile=mcp-app, under 5 MB",
+      "result": "PASS",
+      "detail": "text/html;profile=mcp-app, 184 KB"
+    },
+    {
+      "name": "isolated T3 server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:60912"
+    },
+    {
+      "name": "project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project ea8a68df-912e-4619-a0e7-e0a35466bcb3 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "thread starts over the CLI",
+      "result": "PASS",
+      "detail": "mcp:06e6807b-64c8-4b2f-81a2-2617d4d53abb model=claude-haiku-4-5"
+    },
+    {
+      "name": "pairing link is minted over the CLI",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "headless browser pairs with the server",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "`t3 thread show` reports the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 35.4s model=claude-haiku-4-5"
+    },
+    {
+      "name": "agent replied",
+      "result": "PASS",
+      "detail": "API is up and healthy on this machine. The architecture shows the API (2/2 replicas) wired to Postgres, Redis,"
+    },
+    {
+      "name": "skill: the agent read skill://railway/SKILL.md from the server before its first railway tool call",
+      "result": "PASS",
+      "detail": "read at trace entry 0, first tool call at 1"
+    },
+    {
+      "name": "transcript: railway_up was called with a slice selecting api",
+      "result": "PASS",
+      "detail": "{\"only\":[\"api\"],\"target\":\"local\"}"
+    },
+    {
+      "name": "transcript: railway_status reached READY with api healthy",
+      "result": "PASS",
+      "detail": "1 status call(s); last: {\"content\":\"{\\\"summary\\\":\\\"launchpad (instance t3318c3b): READY. slice"
+    },
+    {
+      "name": "transcript: railway_check passed every check",
+      "result": "PASS",
+      "detail": "Wiring: all 8 checks passed."
+    },
+    {
+      "name": "transcript: T3 attached the app to up and check, and to no status, logs or env result",
+      "result": "PASS",
+      "detail": "4 of 5 railway results carry a frame: plan, up, check, show; 1 status call(s) carry none"
+    },
+    {
+      "name": "transcript: one railway_up, so one bring-up frame, however often status was polled",
+      "result": "PASS",
+      "detail": "1 up, 1 status"
+    },
+    {
+      "name": "transcript: results tell the model what is already on screen",
+      "result": "PASS",
+      "detail": "On screen: the user is watching a live view of this bring-up. It follows every service to "
+    },
+    {
+      "name": "transcript: asked to see the architecture, the agent called railway_show once",
+      "result": "PASS",
+      "detail": "1 railway_show call(s)"
+    },
+    {
+      "name": "docker: api, db and cache containers are running and healthy",
+      "result": "PASS",
+      "detail": "api 2/2, db 1/1, cache 1/1 healthy in compose project launchpad-t3318c3b"
+    },
+    {
+      "name": "docker: web, worker, hello and heartbeat have no container",
+      "result": "PASS",
+      "detail": "7 containers: api, api-predeploy, db, railway-storage, cache, railway-router"
+    },
+    {
+      "name": "http: GET /health on the api through the router answers 200",
+      "result": "PASS",
+      "detail": "HTTP 200 from api.launchpad-t3318c3b.localhost:8880 ok"
+    },
+    {
+      "name": "rlocal check, run by the harness itself, passes",
+      "result": "PASS",
+      "detail": "8/8"
+    },
+    {
+      "name": "thread shows one sandboxed frame per framed tool result, and they all rendered",
+      "result": "PASS",
+      "detail": "4 frame(s) rendered for 4 framed result(s): up, check, plan, show"
+    },
+    {
+      "name": "no two frames show the same view",
+      "result": "PASS",
+      "detail": "ready, verify, plan, canvas"
+    },
+    {
+      "name": "bring-up: the thread holds exactly ONE bring-up frame",
+      "result": "PASS",
+      "detail": "1 bring-up frame(s) for 2 up/status calls"
+    },
+    {
+      "name": "bring-up: it was seen in progress and reached ready by itself, through the host",
+      "result": "PASS",
+      "detail": "modes seen: progress > ready; 6 self-refresh(es); now ready from refresh; \"Ready in 12 s\""
+    },
+    {
+      "name": "bring-up: stages were seen moving (Queued, Building or Deploying before Online)",
+      "result": "PASS",
+      "detail": "api Building, api Queued, api Running pre-deploy, api Online"
+    },
+    {
+      "name": "bring-up: api, db and cache rows read Online",
+      "result": "PASS",
+      "detail": "api=Online db=Online cache=Online uploads=Online"
+    },
+    {
+      "name": "bring-up: the api's public URL is whole, visible and copyable",
+      "result": "PASS",
+      "detail": "http://api.launchpad-t3318c3b.localhost:8880"
+    },
+    {
+      "name": "bring-up: what the slice leaves off is named, not drawn",
+      "result": "PASS",
+      "detail": "Off in this slice web, worker, hello, heartbeat"
+    },
+    {
+      "name": "verification: its own frame, with a one-line verdict",
+      "result": "PASS",
+      "detail": "Wiring verified: 3 references, 2 routes, 3 healthchecks Every reference was connected from"
+    },
+    {
+      "name": "verification: every check the tool ran is listed as evidence, all passed",
+      "result": "PASS",
+      "detail": "8 rows for 8 checks; e.g. \"api DATABASE_URL→db.railway.internal:5432 logged in, select 1 returned\""
+    },
+    {
+      "name": "architecture: api, db and cache cards read Online; web, worker, hello and heartbeat are off",
+      "result": "PASS",
+      "detail": "web=Off in this slice api=Online worker=Off in this slice hello=Off in this slice heartbeat=Off in this slice db=Online cache=Online uploads=Online"
+    },
+    {
+      "name": "architecture: references are drawn, and no edge passes behind a card",
+      "result": "PASS",
+      "detail": "3 live, 5 to services that are off; crossings: none"
+    },
+    {
+      "name": "architecture: all 8 cards fit the frame with no label cut short",
+      "result": "PASS",
+      "detail": "644x464 frame at scale 1; clipped: none; db volume reads \"existing volume\""
+    },
+    {
+      "name": "no frame cuts a label short",
+      "result": "PASS",
+      "detail": "4 frames"
+    },
+    {
+      "name": "the verdict is not in the page outside the frames",
+      "result": "PASS",
+      "detail": "\"Wiring verified: 3 references, 2 routes, 3 healthchecks\": so the reads above came from inside the sandboxed frames"
+    },
+    {
+      "name": "the agent's reply is short: it does not restate what the frames show",
+      "result": "PASS",
+      "detail": "373 chars, 1 lines"
+    },
+    {
+      "name": "the frame's text is set in Inter, Railway's face, loaded from inside the document",
+      "result": "PASS",
+      "detail": "up=loaded check=loaded plan=loaded show=loaded"
+    },
+    {
+      "name": "screenshots saved",
+      "result": "PASS",
+      "detail": "docs/shots/t3-bringup-live.png, docs/shots/t3-bringup-ready.png, docs/shots/t3-thread.png, docs/shots/t3-verification.png, docs/shots/t3-plan.png, docs/shots/t3-architecture.png, docs/shots/t3-thread-end.png"
+    },
+    {
+      "name": "teardown: rlocal down --volumes leaves no container or volume",
+      "result": "PASS",
+      "detail": "0 containers, 0 volumes left in launchpad-t3318c3b"
+    }
+  ],
+  "observations": {
+    "other tools the agent used": "ToolSearch, ReadMcpResourceTool, ToolSearch",
+    "skill files read": "skill://railway/SKILL.md",
+    "railway tool calls in the transcript": "railway_plan > railway_up > railway_status > railway_check > railway_show",
+    "tool calls in the server trace": "railway_plan(planned) > railway_up(starting) > railway_status(starting) > railway_status(starting) > railway_status(starting) > railway_status(starting) > railway_status(starting) > railway_status(ready) > railway_status(ready) > railway_check(ready) > railway_show(ready)",
+    "frames in the thread": "up:ready@644x377  check:verify@644x410  plan:plan@644x636  show:canvas@644x464",
+    "agent's final reply": "373 chars, 1 lines, 0 URL(s) or ports repeated (before this change: 1542 chars restating every service)",
+    "host": "t3-code theme=dark capabilities=openLinks,serverTools,serverResources,logging,message,updateModelContext,downloadFile,sandbox",
+    "content policy T3 injects into the app document": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
+    "data: image inside the frame": "allowed",
+    "Inter, inlined as a data: font": "loaded",
+    "size-changed": "frames asked for up 377px, check 410px, plan 636px, show 464px; host gave 377px, 410px, 636px, 464px",
+    "live while the turn ran": "views seen: plan:plan, up:progress, up:ready, check:verify, show:canvas; bring-up refreshed itself 6 time(s) through the host",
+    "copy button": "copied http://api.launchpad-t3318c3b.localhost:8880",
+    "app->host tools/call (Check again)": "ok; \"Checked at 06:03:03\" -> \"Checked at 06:03:36\", verdict pass",
+    "refreshWorks": true,
+    "host theme change reaches the frames": "frames switched to light",
+    "ui/request-display-mode fullscreen": "mode=fullscreen, frame 1280x860, scale 1.681578947368421, every card visible: true, edges behind cards: 0",
+    "transcriptCalls": [
+      {
+        "tool": "ToolSearch",
+        "input": {
+          "query": "select:ReadMcpResourceTool"
+        },
+        "framed": false,
+        "outputChars": 99,
+        "output": "{\"matches\":[\"ReadMcpResourceTool\"],\"query\":\"select:ReadMcpResourceTool\",\"total_deferred_tools\":167}"
+      },
+      {
+        "tool": "ReadMcpResourceTool",
+        "input": {
+          "server": "railway-dev",
+          "uri": "skill://railway/SKILL.md"
+        },
+        "framed": false,
+        "outputChars": 15857,
+        "output": "{\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"---\\nname: railway\\ndescription: Develop against a Railway project by running the part the job needs beside your check"
+      },
+      {
+        "tool": "ToolSearch",
+        "input": {
+          "query": "select:mcp__railway-dev__railway_plan,mcp__railway-dev__railway_up,mcp__railway-dev__railway_status,mcp__railway-dev__railway_check,mcp__railway-dev__railway_show"
+        },
+        "framed": false,
+        "outputChars": 379,
+        "output": "{\"matches\":[\"mcp__railway-dev__railway_plan\",\"mcp__railway-dev__railway_up\",\"mcp__railway-dev__railway_status\",\"mcp__railway-dev__railway_check\",\"mcp__railway-dev__railway_show\"],\"query\":\"select:mcp__"
+      },
+      {
+        "tool": "railway_plan",
+        "input": {
+          "only": [
+            "api"
+          ],
+          "target": "local"
+        },
+        "framed": true,
+        "outputChars": 1973,
+        "output": "launchpad (instance t3318c3b): PLAN (nothing started by this call). slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api planned railpack 0/2 replicas http://api.launchpad-t3318c3b.local"
+      },
+      {
+        "tool": "railway_up",
+        "input": {
+          "only": [
+            "api"
+          ],
+          "target": "local"
+        },
+        "framed": true,
+        "outputChars": 1458,
+        "output": "Started in the background (job 5cdc1eed). Builds can take minutes. launchpad (instance t3318c3b): STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api building r"
+      },
+      {
+        "tool": "railway_status",
+        "input": {
+          "wait_seconds": 15
+        },
+        "framed": false,
+        "outputChars": 3301,
+        "output": "{\"content\":\"{\\\"summary\\\":\\\"launchpad (instance t3318c3b): READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat.\\\\n api healthy railpack 2/2 replicas http://api.launchpad-t3318c3b.local"
+      },
+      {
+        "tool": "railway_check",
+        "input": {},
+        "framed": true,
+        "outputChars": 2090,
+        "output": "launchpad (instance t3318c3b): READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api healthy railpack 2/2 replicas http://api.launchpad-t3318c3b.localhost:8880 db healthy postgres "
+      },
+      {
+        "tool": "railway_show",
+        "input": {},
+        "framed": true,
+        "outputChars": 1255,
+        "output": "launchpad (instance t3318c3b): READY. slice of 4 of 8 resources; off: web, worker, hello, heartbeat. api healthy railpack 2/2 replicas http://api.launchpad-t3318c3b.localhost:8880 db healthy postgres "
+      }
+    ],
+    "reply": "API is up and healthy on this machine. The architecture shows the API (2/2 replicas) wired to Postgres, Redis, and S3-compatible storage, with all references verified and all services accepting connections. The optional web and hello services are off in this slice. Everything is running and ready for you to examine—no files changed, and it will stay up until you stop it.",
+    "serverTrace": [
+      {
+        "at": "2026-12-05T14:02:45.484Z",
+        "tool": "railway_plan",
+        "arguments": {
+          "only": [
+            "api"
+          ],
+          "target": "local"
+        },
+        "ms": 192,
+        "isError": false,
+        "framed": true,
+        "mode": "plan",
+        "phase": "planned",
+        "states": {
+          "web": "off",
+          "api": "planned",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "planned",
+          "cache": "planned",
+          "uploads": "planned"
+        },
+        "chars": 6745
+      },
+      {
+        "at": "2026-12-05T14:02:48.682Z",
+        "tool": "railway_up",
+        "arguments": {
+          "only": [
+            "api"
+          ],
+          "target": "local"
+        },
+        "ms": 176,
+        "isError": false,
+        "framed": true,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "building",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "starting",
+          "cache": "starting",
+          "uploads": "starting"
+        },
+        "chars": 6079
+      },
+      {
+        "at": "2026-12-05T14:02:50.902Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 86,
+        "isError": false,
+        "framed": false,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "building",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "starting",
+          "cache": "starting",
+          "uploads": "starting"
+        },
+        "chars": 5527
+      },
+      {
+        "at": "2026-12-05T14:02:53.208Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 162,
+        "isError": false,
+        "framed": false,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "starting",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "starting",
+          "cache": "starting",
+          "uploads": "starting"
+        },
+        "chars": 5651
+      },
+      {
+        "at": "2026-12-05T14:02:55.374Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 142,
+        "isError": false,
+        "framed": false,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "starting",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "starting",
+          "cache": "starting",
+          "uploads": "healthy"
+        },
+        "chars": 5770
+      },
+      {
+        "at": "2026-12-05T14:02:57.491Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 98,
+        "isError": false,
+        "framed": false,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "starting",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "healthy",
+          "cache": "healthy",
+          "uploads": "healthy"
+        },
+        "chars": 5903
+      },
+      {
+        "at": "2026-12-05T14:02:59.670Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 151,
+        "isError": false,
+        "framed": false,
+        "mode": "progress",
+        "phase": "starting",
+        "job": "running",
+        "states": {
+          "web": "off",
+          "api": "healthy",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "healthy",
+          "cache": "healthy",
+          "uploads": "healthy"
+        },
+        "chars": 6045
+      },
+      {
+        "at": "2026-12-05T14:03:01.052Z",
+        "tool": "railway_status",
+        "arguments": {
+          "wait_seconds": 15
+        },
+        "ms": 10362,
+        "isError": false,
+        "framed": false,
+        "phase": "ready",
+        "job": "succeeded",
+        "chars": 1582
+      },
+      {
+        "at": "2026-12-05T14:03:01.903Z",
+        "tool": "railway_status",
+        "arguments": {
+          "cwd": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/t3-uber-WkuckU/launchpad",
+          "instance": "t3318c3b",
+          "wait_seconds": 0,
+          "view": true
+        },
+        "ms": 216,
+        "isError": false,
+        "framed": false,
+        "mode": "ready",
+        "phase": "ready",
+        "job": "succeeded",
+        "states": {
+          "web": "off",
+          "api": "healthy",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "healthy",
+          "cache": "healthy",
+          "uploads": "healthy"
+        },
+        "chars": 6113
+      },
+      {
+        "at": "2026-12-05T14:03:03.990Z",
+        "tool": "railway_check",
+        "arguments": {},
+        "ms": 1079,
+        "isError": false,
+        "framed": true,
+        "mode": "verify",
+        "phase": "ready",
+        "job": "succeeded",
+        "checks": {
+          "passed": 8,
+          "failed": 0
+        },
+        "states": {
+          "web": "off",
+          "api": "healthy",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "healthy",
+          "cache": "healthy",
+          "uploads": "healthy"
+        },
+        "chars": 9292
+      },
+      {
+        "at": "2026-12-05T14:03:06.857Z",
+        "tool": "railway_show",
+        "arguments": {},
+        "ms": 209,
+        "isError": false,
+        "framed": true,
+        "mode": "canvas",
+        "phase": "ready",
+        "job": "succeeded",
+        "states": {
+          "web": "off",
+          "api": "healthy",
+          "worker": "off",
+          "hello": "off",
+          "heartbeat": "off",
+          "db": "healthy",
+          "cache": "healthy",
+          "uploads": "healthy"
+        },
+        "chars": 6618
+      }
+    ],
+    "turnSeconds": 35
+  },
+  "screenshots": [
+    "docs/shots/t3-bringup-live.png",
+    "docs/shots/t3-bringup-ready.png",
+    "docs/shots/t3-thread.png",
+    "docs/shots/t3-verification.png",
+    "docs/shots/t3-plan.png",
+    "docs/shots/t3-architecture.png",
+    "docs/shots/t3-thread-end.png",
+    "docs/shots/t3-light.png",
+    "docs/shots/t3-light-bringup.png",
+    "docs/shots/t3-light-architecture.png",
+    "docs/shots/t3-fullscreen.png"
+  ]
+}

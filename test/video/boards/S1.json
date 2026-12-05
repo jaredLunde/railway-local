@@ -1,0 +1,335 @@
+{
+ "id": "S1",
+ "slug": "iterate",
+ "loop": "Iterate",
+ "job": "Build a feature against production’s data.",
+ "streams": {
+  "thread": "loops-iterate-20261205T110933",
+  "panel": "panel-S1-20261205T111015-panel-live"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 5
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "One real T3 Code thread, with the dashboard's panel filmed live beside it · raildev sandbox · Sonnet 5.5 · 12-05 11:09 UTC",
+   "headline": "“Build a feature against production’s data.”",
+   "lines": [
+    {
+     "text": "Pinned posts on profiles, built by an outside agent against a sandbox that runs on forks of production's database and cache. Three turns, one thread."
+    },
+    {
+     "text": "Run 11, Sonnet 5.5: {{../../docs/video/runs/loop-iterate.json:passed}} of {{../../docs/video/runs/loop-iterate.json:total}} checks, green. The feature works, the right post is pinned, the wiring checks pass and production is unchanged.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/loops/iterate.ts --model claude-sonnet-5-5 · report docs/video/runs/loop-iterate.json · app pictures are stills from the same run",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 45,
+   "seconds": 6,
+   "who": "You",
+   "say": "Add pinned posts to profiles. Build it against production’s data, its database and its cache, not seed data.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 45,
+   "to": 205,
+   "seconds": 10,
+   "who": "Agent",
+   "say": "Web and api come up in a sandbox. db and cache each run on a fork of production’s volume. The rest stays off.",
+   "note": "Right: the dashboard's panel for the same sandbox, live. Railway's builder, step by step.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 205,
+   "to": 254,
+   "seconds": 8,
+   "same": true,
+   "who": "You see",
+   "say": "Ready {{../../docs/video/runs/loop-iterate.json:numbers.askToReadySeconds}} s after the ask. The panel's Preview is the live app, served from the sandbox.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "still",
+   "seconds": 5,
+   "reel": false,
+   "tag": "still · screenshot from this run",
+   "who": "You see",
+   "say": "@quiet_fern’s real profile, served from the sandbox: production’s posts and followers. No pinned section yet.",
+   "panes": [
+    {
+     "image": "docs/video/runs/shots/loop-iterate-preview-before.png",
+     "crop": [
+      0,
+      0,
+      1,
+      0.84
+     ],
+     "cropTo": [
+      0,
+      0,
+      0.72
+     ],
+     "label": "App preview · the sandbox's web address",
+     "surface": "app"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 265,
+   "to": 322,
+   "seconds": 7,
+   "who": "Agent",
+   "say": "A migration, the api and the web view, written in my own working tree. The sandbox applies each save by itself.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 323.5,
+   "to": 332.5,
+   "seconds": 9,
+   "who": "You see",
+   "say": "The Changes tab has the diff, straight from the working tree outside the sandbox.",
+   "panes": [
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · Changes, live",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 352,
+   "to": 405,
+   "seconds": 8,
+   "who": "You see",
+   "say": "In the dashboard: Edited badges on web and api. db and cache each read “Fork of … production”.",
+   "note": "{{../../docs/video/runs/loop-iterate.json:numbers.followerApplies|len}} saves were followed into the sandbox, {{../../docs/video/runs/loop-iterate.json:numbers.followerApplySecondsMedian|s1}} at the median; {{../../docs/video/runs/loop-iterate.json:numbers.filesTheAgentChanged|len}} files changed.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, same sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 441,
+   "to": 470,
+   "seconds": 9,
+   "who": "You",
+   "say": "Pin @quiet_fern’s most-liked post and show me her profile.",
+   "note": "Post {{../../docs/video/runs/loop-iterate.json:numbers.pinnedPost}}, {{../../docs/video/runs/loop-iterate.json:numbers.pinnedPostLikes}} likes: the right one, by the harness's own count.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "still",
+   "seconds": 7,
+   "tag": "still · screenshot from this run",
+   "who": "You see",
+   "say": "Her most-liked post, pinned first on her real profile.",
+   "panes": [
+    {
+     "image": "docs/video/runs/shots/loop-iterate-preview-pinned.png",
+     "crop": [
+      0,
+      0,
+      1,
+      0.84
+     ],
+     "cropTo": [
+      0,
+      0,
+      0.72
+     ],
+     "label": "App preview · the sandbox's web address",
+     "surface": "app"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 490,
+   "to": 534,
+   "seconds": 9,
+   "who": "Agent",
+   "say": "Wiring is sound, checked from inside the sandbox: {{../../docs/video/runs/loop-iterate.json:numbers.wiringChecks}}. Nothing is committed, and production did not change.",
+   "note": "Four of those checks: production is unreachable from the sandbox. The fixture's own check afterwards: unchanged.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · this filmed run · docs/video/runs/loop-iterate.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/loop-iterate.json:passed}} of {{../../docs/video/runs/loop-iterate.json:total}}",
+     "label": "checks, Sonnet 5.5 (run 11). Green.",
+     "tone": "ok"
+    },
+    {
+     "value": "{{../../docs/video/runs/loop-iterate.json:numbers.askToReadySeconds}} s",
+     "label": "from the ask to Ready in the sandbox, built there"
+    },
+    {
+     "value": "{{../../docs/video/runs/loop-iterate.json:numbers.editToVisibleSeconds}} s",
+     "label": "from the last save to the feature on the profile page"
+    },
+    {
+     "value": "0 rows",
+     "label": "changed in production, by the fixture's own check"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Green on the final code. The verification view's isolation row, 127 px tall in the run before, is now cut at two lines with the rest on hover and on a click (mcp/app/canvas.html); the harness measured every row again.",
+     "tone": "ok"
+    }
+   ]
+  }
+ ]
+}

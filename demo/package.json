@@ -1,0 +1,9 @@
+{
+  "name": "launchpad",
+  "private": true,
+  "type": "module",
+  "description": "Demo project for rlocal: one Railway IaC file, eight resources.",
+  "devDependencies": {
+    "railway": "^3.20.3"
+  }
+}

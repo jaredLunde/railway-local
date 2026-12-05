@@ -1,0 +1,112 @@
+{
+  "target": "raildev",
+  "startedAt": "2026-12-05T13:31:15.705Z",
+  "finishedAt": "2026-12-05T13:34:23.618Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 16,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "raildev: prerequisites",
+      "name": "raildev token mints a token for the dev user",
+      "ok": true,
+      "detail": "held in memory, expires in 2h"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (api)",
+      "name": "the project and sandbox are recorded apart from a production sandbox",
+      "ok": true,
+      "detail": "sandbox.raildev.json"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (api)",
+      "name": "ownership was written to a ledger pointing at the local backboard",
+      "ok": true,
+      "detail": "rlocal-launchpad-railde-74ac63be at http://localhost:8082/graphql/internal"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (api)",
+      "name": "rlocal sandbox up exits 0",
+      "ok": true,
+      "detail": "146.7s; output in test/reports/raildev.log"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (api)",
+      "name": "the sandbox has a published domain per public service",
+      "ok": true,
+      "detail": "web-97ab2a567c386c02.up.railway-develop.app@8101, api-97ab2a567c386c02.up.railway-develop.app@8102, hello-97ab2a567c386c02.up.railway-develop.app@8103, canvas-97ab2a567c386c02.up.railway-develop.app@8104"
+    },
+    {
+      "suite": "raildev: rlocal sandbox up --target raildev (api)",
+      "name": "rlocal sandbox status reports it RUNNING",
+      "ok": true,
+      "detail": "f5ff8a03-1f1a-47be-9831-8849e1bad7f9"
+    },
+    {
+      "suite": "raildev: the machine rlocal ran on",
+      "name": "a Linux VM with Node and a Docker engine; rlocal installed Compose",
+      "ok": true,
+      "detail": "Linux x86_64, 4 vCPU, 6355 MB, node v26.13.0, docker 29.1.2, compose 5.8.1"
+    },
+    {
+      "suite": "raildev: the machine rlocal ran on",
+      "name": "the slice's containers are running in it",
+      "ok": true,
+      "detail": "launchpad-api-1, launchpad-api-2, launchpad-db-1, launchpad-railway-storage-1, launchpad-cache-1, launchpad-railway-router-1"
+    },
+    {
+      "suite": "raildev: the project, from inside the sandbox",
+      "name": "rlocal sandbox exec check passes",
+      "ok": true,
+      "detail": "13 of 13 references connect (8.0s)"
+    },
+    {
+      "suite": "raildev: the project, from inside the sandbox",
+      "name": "GET /health on the api, through the router, from inside the sandbox",
+      "ok": true,
+      "detail": "HTTP 200 on 127.0.0.1:8102"
+    },
+    {
+      "suite": "raildev: the project, from inside the sandbox",
+      "name": "the api reaches Postgres and Redis and its pre-deploy migration ran",
+      "ok": true,
+      "detail": "PostgreSQL 18.7; redis counter 1; 1 migration run(s)"
+    },
+    {
+      "suite": "raildev: the project, from inside the sandbox",
+      "name": "the api's public domain variable is the raildev domain",
+      "ok": true,
+      "detail": "api-97ab2a567c386c02.up.railway-develop.app"
+    },
+    {
+      "suite": "raildev: from this machine, through raildev's edge",
+      "name": "GET https://<api domain>/health with a certificate this machine trusts",
+      "ok": true,
+      "detail": "HTTP 200 from 127.0.0.1, TLS verify 0 (api-97ab2a567c386c02.up.railway-develop.app)"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "rlocal sandbox destroy exits 0",
+      "ok": true,
+      "detail": "✓ sandbox f5ff8a03-1f1a-47be-9831-8849e1bad7f9 destroyed, raildev project rlocal-launchpad-railde-74ac63be deleted"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "the ledger records the sandbox and project as cleaned up",
+      "ok": true,
+      "detail": "cleaned: /Users/jaredlunde/.raildev/validation/74ac63be-5867-4fdf-9abc-3543d0c815c5.json"
+    },
+    {
+      "suite": "raildev: cleanup",
+      "name": "the local backboard no longer has the project",
+      "ok": true,
+      "detail": "Project not found"
+    }
+  ]
+}

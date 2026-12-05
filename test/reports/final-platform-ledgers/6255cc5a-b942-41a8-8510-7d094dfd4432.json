@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "6255cc5a-b942-41a8-8510-7d094dfd4432",
+  "endpoint": "http://localhost:8082/graphql/internal",
+  "projectName": "sandbox-volumes-validat-6255cc5a",
+  "projectId": "51046eda-2dc7-4587-8667-a54ef1d3d377",
+  "environmentId": "c0d25197-8341-4901-8113-7352cb1b6852",
+  "workspaceId": "dev-seed-pro-workspace",
+  "pendingCreation": false,
+  "factoryVmIds": [
+    "c5be4899-8b0e-42fd-8943-45d250fdac80",
+    "fa6903d2-2e75-4dab-b1dc-fac46578db2f",
+    "e6ee24f6-7982-4b0b-bbda-134515f60584",
+    "da901934-d871-4cef-bfcb-2774d89a3256",
+    "e7aaf7a1-c870-48f0-9c40-41fdab83a653",
+    "c6925e4e-c16c-4959-ba2e-f8bf5ec4ce00"
+  ],
+  "result": {
+    "status": "PASSED",
+    "observedAt": "2026-12-05T08:17:53.858Z"
+  },
+  "cleanup": {
+    "status": "cleaned",
+    "observedAt": "2026-12-05T08:37:27.762Z"
+  },
+  "status": "cleaned",
+  "updatedAt": "2026-12-05T08:37:27.762Z"
+}

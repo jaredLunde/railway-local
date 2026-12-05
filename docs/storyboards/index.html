@@ -1,0 +1,920 @@
+<title>UberSandbox Storyboards</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: a storyboard wall on Railway's dotted canvas. Each job is a strip of film cells read left to right
+   (a native snap scroller), a hairline timeline threading the cells; the opener is the legend and the index. */
+:root {
+  --bg: #F4F3F7; --dot: #D5D3DE; --card: #FFFFFF; --card-2: #F7F6FA; --line: #DCDCE0; --hair: #ECEBEF;
+  --ink: #13111C; --ink-2: #55536A; --muted: #7C7A8B;
+  --brand: #6E31AA; --brand-fill: #853BCE; --brand-soft: #EFE4FA;
+  --ok: #2F6E51; --ok-fill: #42946E; --ok-soft: #E1F2E9;
+  --info: #2057C5; --info-fill: #306EE8; --info-soft: #E3ECFC;
+  --warn: #8A6A10; --warn-fill: #DFAF2A; --warn-soft: #FBF2D6;
+  --err: #912422; --err-fill: #B62D2B; --err-soft: #FBEAE9;
+  --shot: #0E0C15; --shot-line: #2B2936; --scrim: rgba(12, 10, 20, .86); --on-scrim: #F4F3F7;
+  --c-chat: #55536A; --c-view: #6E31AA; --c-sidecar: #2057C5; --c-app: #8A6A10; --c-prod: #2F6E51; --c-repo: #7C7A8B;
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Inter Tight", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #13111C; --dot: #2A2836; --card: #181622; --card-2: #1E1C29; --line: #33323E; --hair: #24222F;
+  --ink: #F4F3F7; --ink-2: #B4B3BE; --muted: #8E8C9B;
+  --brand: #B587EC; --brand-fill: #853BCE; --brand-soft: #2B1D40;
+  --ok: #72C09C; --ok-fill: #42946E; --ok-soft: #1A3327;
+  --info: #7BA3F2; --info-fill: #306EE8; --info-soft: #17233F;
+  --warn: #EAC153; --warn-fill: #DFAF2A; --warn-soft: #2B230E;
+  --err: #E27573; --err-fill: #B62D2B; --err-soft: #2E1515;
+  --shot: #0B0A11; --shot-line: #33323E; --scrim: rgba(5, 4, 10, .9); --on-scrim: #F4F3F7;
+  --c-chat: #B4B3BE; --c-view: #B587EC; --c-sidecar: #7BA3F2; --c-app: #EAC153; --c-prod: #72C09C; --c-repo: #8E8C9B;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #13111C; --dot: #2A2836; --card: #181622; --card-2: #1E1C29; --line: #33323E; --hair: #24222F;
+  --ink: #F4F3F7; --ink-2: #B4B3BE; --muted: #8E8C9B;
+  --brand: #B587EC; --brand-fill: #853BCE; --brand-soft: #2B1D40;
+  --ok: #72C09C; --ok-fill: #42946E; --ok-soft: #1A3327;
+  --info: #7BA3F2; --info-fill: #306EE8; --info-soft: #17233F;
+  --warn: #EAC153; --warn-fill: #DFAF2A; --warn-soft: #2B230E;
+  --err: #E27573; --err-fill: #B62D2B; --err-soft: #2E1515;
+  --shot: #0B0A11; --shot-line: #33323E; --scrim: rgba(5, 4, 10, .9); --on-scrim: #F4F3F7;
+  --c-chat: #B4B3BE; --c-view: #B587EC; --c-sidecar: #7BA3F2; --c-app: #EAC153; --c-prod: #72C09C; --c-repo: #8E8C9B;
+  color-scheme: dark }
+
+*, *::before, *::after { box-sizing: border-box }
+body { background: var(--bg); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 24px 24px; color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased }
+.wall { max-width: 1760px; margin: 0 auto; padding-block: 36px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 72px }
+h1, h2, h3, p, ul, ol { margin: 0 }
+ul, ol { padding: 0; list-style: none }
+a { color: inherit }
+code { font-family: var(--mono); font-size: .92em }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px }
+.s-chat { --sc: var(--c-chat) } .s-view { --sc: var(--c-view) } .s-sidecar { --sc: var(--c-sidecar) } .s-app { --sc: var(--c-app) } .s-prod { --sc: var(--c-prod) } .s-repo { --sc: var(--c-repo) }
+
+/* opener */
+.opener { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 48px; align-items: start }
+.opener > * { min-width: 0 }
+.eyebrow { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--brand) }
+h1 { font: 600 clamp(28px, 3.5vw, 46px)/1.06 var(--display); letter-spacing: -.022em; text-wrap: balance; margin-top: 12px; max-width: 18em }
+.lede { color: var(--ink-2); font-size: 16px; max-width: 60ch; margin-top: 14px }
+.lede.small { font-size: 14px; margin-top: 10px }
+.keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 30px }
+.key h3, .index h3, .made span, .ix-sep { font: 500 10.5px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted) }
+.legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin-top: 12px }
+.legend.places { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line) }
+.legend li { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; color: var(--ink) }
+.legend svg, .label svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--sc); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round }
+.legend li svg { width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: color-mix(in srgb, var(--sc) 14%, var(--card)) }
+.states { display: grid; gap: 7px; margin-top: 12px; font-size: 12.5px; color: var(--ink-2) }
+.states li { display: flex; align-items: center; gap: 10px }
+.states .state { width: 92px; flex: none }
+.swatch { width: 92px; height: 18px; flex: none; border-radius: 3px }
+.swatch.cap { background: var(--shot); border: 1px solid var(--shot-line) }
+.swatch.skt { background: var(--card); border: 1.5px dashed var(--muted) }
+
+.index { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 10px }
+.index h3 { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hair) }
+.index h3 span { color: var(--ok); text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums }
+.ix { display: grid; grid-template-columns: 30px minmax(0, 1fr) 62px auto 30px; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--hair); text-decoration: none; border-radius: 4px }
+.ix:last-child { border-bottom: 0 }
+.ix:hover .ix-job { color: var(--brand) }
+.ix-id, .ix-n { font: 500 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums }
+.ix-n { text-align: right; color: var(--ink-2) }
+.ix-job { font-weight: 500; font-size: 14px; overflow-wrap: anywhere }
+.ix-job small { display: block; font: 400 11px/1.4 var(--mono); color: var(--muted); margin-top: 2px }
+.ix-job small.ok { color: var(--ok) } .ix-job small.warn { color: var(--warn) } .ix-job small.info { color: var(--info) }
+.ix-loop { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2) }
+.ix-sep { padding: 14px 0 4px; border-bottom: 1px solid var(--hair) }
+.bar { display: inline-flex; gap: 3px; flex: none }
+.bar i { width: 13px; height: 9px; border-radius: 2px; border: 1.5px solid var(--muted); background: transparent }
+.bar i.proven { background: var(--ok-fill); border-color: var(--ok-fill) }
+.bar i.built { background: repeating-linear-gradient(135deg, var(--info-fill) 0 2px, transparent 2px 4px); border-color: var(--info-fill) }
+.bar i.not-built { border-style: dashed }
+
+/* state chip */
+.state { display: inline-flex; align-items: baseline; gap: 6px; font-size: 11px; line-height: 1.35; color: var(--muted); min-width: 0 }
+.state i { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; border: 1.5px solid currentColor }
+.state b { font: 600 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap }
+.state.proven b, .state.proven i { color: var(--ok) } .state.proven i { background: var(--ok-fill); border-color: var(--ok-fill) }
+.state.built b, .state.built i { color: var(--info) } .state.built i { background: linear-gradient(90deg, var(--info-fill) 50%, transparent 50%) }
+.state.not-built b { color: var(--ink-2) } .state.not-built i { border-style: dashed; color: var(--muted) }
+
+/* board */
+.board { display: flex; flex-direction: column; gap: 18px; min-width: 0; scroll-margin-top: 16px }
+.b-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: end }
+.b-id { display: flex; flex-direction: column; gap: 6px; padding-right: 22px; border-right: 1px solid var(--line) }
+.b-id span { font: 600 34px/1 var(--mono); letter-spacing: -.04em; color: var(--ink) }
+.b-id em { font: 500 10.5px var(--mono); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--brand) }
+.b-title { min-width: 0 }
+.b-title h2 { font: 600 clamp(22px, 2.4vw, 32px)/1.1 var(--display); letter-spacing: -.018em; text-wrap: balance }
+.b-title p { color: var(--ink-2); margin-top: 6px; font-size: 14px }
+.b-status { display: flex; align-items: baseline; gap: 8px; font: 500 12px/1.45 var(--mono) !important; margin-top: 8px !important; color: var(--muted) }
+.b-status i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; transform: translateY(-1px) }
+.b-status.ok { color: var(--ok) } .b-status.warn { color: var(--warn) } .b-status.info { color: var(--info) }
+.b-status.off i { background: transparent; border: 1.5px dashed currentColor }
+.pitch { font: 500 clamp(16px, 1.5vw, 20px)/1.4 var(--display); letter-spacing: -.008em; color: var(--ink); max-width: 62ch; padding-left: 16px; border-left: 3px solid var(--brand-fill); text-wrap: pretty }
+.board.feature { padding: 26px 22px 22px; margin-inline: -22px; background: color-mix(in srgb, var(--brand-soft) 42%, transparent); border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--line)); border-radius: 14px }
+.board.feature .tick span { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-soft) 42%, var(--bg)) }
+@media (max-width: 1840px) { .board.feature { margin-inline: 0; padding: 22px 16px 18px } }
+.b-side { display: flex; align-items: center; gap: 22px }
+.b-proof { display: flex; flex-direction: column; align-items: flex-end; gap: 6px }
+.b-proof .bar i { width: 22px; height: 10px }
+.tally { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font: 400 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums }
+.tally b { font-weight: 600 } .t-proven b { color: var(--ok) } .t-built b { color: var(--info) } .t-not-built b { color: var(--ink-2) }
+.nav { display: flex; gap: 6px }
+.nav button { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 500 15px var(--sans); cursor: pointer; transition: transform 50ms }
+.nav button:hover:not(:disabled) { border-color: var(--brand) } .nav button:active:not(:disabled) { transform: scale(.95) }
+.nav button:disabled { color: var(--muted); opacity: .45; cursor: default }
+.board.fits .nav { visibility: hidden }
+
+.strip-wrap { min-width: 0 }
+.strip { display: flex; gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; border-radius: 6px }
+.cell { flex: 0 0 clamp(300px, 29.2vw, 468px); min-width: 0; scroll-snap-align: start; display: flex; flex-direction: column; position: relative }
+.tick { position: relative; height: 26px; display: flex; align-items: center }
+.tick::before { content: ""; position: absolute; left: 0; right: -22px; top: 50%; height: 1px; background: var(--line) }
+.cell:last-child .tick::before { right: 0; background: linear-gradient(90deg, var(--line) 60%, transparent) }
+.tick span { position: relative; font: 600 10.5px var(--mono); color: var(--card); background: var(--sc); border-radius: 10px; padding: 2px 7px; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 4px var(--bg) }
+.label { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--sc) 9%, var(--card)); font: 500 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--sc) }
+.label em { margin-left: auto; font-style: normal; color: var(--muted); letter-spacing: .04em; font-variant-numeric: tabular-nums }
+.pic { position: relative; aspect-ratio: 3 / 2; max-width: 100%; overflow: hidden; border: 1px solid var(--line); background: var(--shot) }
+.shot { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; overflow: hidden; display: block }
+.shot img { position: absolute; max-width: none; height: auto; display: block }
+.shot:focus-visible { outline-offset: -3px }
+.shot::after { content: "enlarge"; position: absolute; right: 8px; bottom: 8px; font: 500 10px var(--mono); letter-spacing: .05em; color: var(--on-scrim); background: var(--scrim); padding: 3px 7px; border-radius: 3px; opacity: 0; transition: opacity .12s }
+.shot:hover::after, .shot:focus-visible::after { opacity: 1 }
+.from { font: 400 10.5px/1.4 var(--mono); color: var(--muted); padding: 6px 10px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; background: var(--card); overflow-wrap: anywhere }
+.say { margin-top: 12px; font-size: 15px; line-height: 1.38; font-weight: 500; text-wrap: pretty; min-height: 4.14em; overflow-wrap: anywhere }
+.say b { display: block; font: 500 10.5px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--sc); margin-bottom: 3px }
+.meta { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; flex: 1 }
+.metric { display: flex; align-items: baseline; gap: 10px; min-height: 2.9em }
+.metric strong { font: 600 22px/1.1 var(--mono); letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap }
+.metric strong i { font-style: normal; font-size: .6em; font-weight: 500; letter-spacing: 0; margin: 0 .38em 0 .16em; color: var(--ink-2) } .metric strong i:last-child { margin-right: 0 }
+.metric span { font-size: 12px; line-height: 1.35; color: var(--ink-2); font-variant-numeric: tabular-nums }
+.metric.none { display: none }
+.meta .state { align-items: flex-start; margin-top: auto }
+.meta .state i { margin-top: 3px; align-self: flex-start }
+.meta .state span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.cell.target .label, .cell.target .pic, .cell.target .from { border-color: var(--brand) }
+
+.b-foot { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--line) }
+.made { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center }
+.made span { margin-right: 6px }
+.made b { font: 500 12px var(--sans); color: var(--brand); background: var(--brand-soft); padding: 3px 9px; border-radius: 4px }
+.caveat { font-size: 12.5px; color: var(--ink-2); max-width: 72ch }
+
+.divider { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; padding-top: 28px; border-top: 2px solid var(--ink) }
+.divider h2 { font: 600 clamp(26px, 3vw, 38px)/1 var(--display); letter-spacing: -.02em }
+.divider p { color: var(--ink-2); max-width: 64ch }
+
+/* what is real today */
+.real { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding-top: 28px; border-top: 2px solid var(--ink) }
+.real header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px }
+.real h2 { font: 600 clamp(26px, 3vw, 38px)/1 var(--display); letter-spacing: -.02em }
+.real header p { color: var(--ink-2); max-width: 70ch }
+.rungs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card) }
+.rung { padding: 14px 12px 12px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.rung:last-child { border-right: 0 }
+.r-n { font: 600 22px/1 var(--mono); color: var(--muted) }
+.rung.proven .r-n { color: var(--ok) } .rung.partial .r-n { color: var(--info) }
+.r-claim { font-weight: 500; font-size: 13px; line-height: 1.35; min-height: 5.4em }
+.rung .state { flex-wrap: wrap }
+.rung .state span { flex-basis: 100%; padding-left: 14px }
+.r-run { font: 400 10.5px/1.4 var(--mono); color: var(--muted); padding-top: 8px; border-top: 1px dashed var(--line); flex: 1 }
+.r-run i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 6px; background: var(--warn-fill) }
+.r-run i.proven { background: var(--ok-fill) } .r-run i.partial { background: var(--info-fill) }
+.r-links { display: flex; flex-wrap: wrap; gap: 6px; font: 500 11px var(--mono) }
+.r-links a { color: var(--brand); text-decoration: none; border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; font-variant-numeric: tabular-nums }
+.r-links a:hover { border-color: var(--brand) }
+.r-links span { color: var(--muted) }
+.real-foot { font-size: 12.5px; color: var(--ink-2); max-width: 90ch }
+
+/* lightbox */
+dialog#lightbox { border: 0; padding: 0; margin: 0; background: var(--scrim); color: var(--on-scrim); width: 100vw; height: 100dvh; max-width: none; max-height: none }
+dialog#lightbox::backdrop { background: var(--scrim) }
+#lightbox .stage { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out }
+#lightbox img { max-width: 100%; max-height: calc(100dvh - 120px); width: auto; height: auto; border-radius: 6px; border: 1px solid var(--shot-line) }
+#lightbox p { font: 400 12px var(--mono); color: var(--on-scrim); opacity: .8; text-align: center; max-width: 90ch }
+#lightbox .close { position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); font: 500 12px var(--mono); color: var(--on-scrim); background: transparent; border: 1px solid var(--on-scrim); border-radius: 5px; padding: 5px 10px; cursor: pointer }
+
+/* ---------- a beat with no capture: words, never a drawing ---------- */
+.pic.none { background: var(--card-2) }
+.pic.none + .from { border-style: dashed; border-top: 0 }
+.nocap { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 9% 10%; outline: 1.5px dashed var(--muted); outline-offset: -5px }
+.nocap b { font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted) }
+.nocap p { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); max-width: 44ch; text-wrap: pretty; overflow-wrap: anywhere }
+.nocap code, .facts code, .films code { font: 500 .92em var(--mono); color: var(--ink); overflow-wrap: anywhere }
+
+/* ---------- what each board's run was: model, count, staging, film ---------- */
+.facts { flex-basis: 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 18px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); max-width: 118ch }
+.facts dt { font: 500 10.5px/1.8 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted) }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty }
+
+.films { display: flex; flex-direction: column; gap: 16px; padding-top: 28px; border-top: 2px solid var(--ink); min-width: 0 }
+.films header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px }
+.films h2 { font: 600 clamp(26px, 3vw, 38px)/1 var(--display); letter-spacing: -.02em }
+.films header p { color: var(--ink-2); max-width: 72ch }
+.film-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card) }
+.film-list li { display: grid; grid-template-columns: 44px minmax(0, 250px) 52px minmax(0, 1fr); gap: 4px 16px; align-items: baseline; padding: 9px 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; color: var(--ink-2) }
+.film-list li:last-child { border-bottom: 0 }
+.film-list b { font: 600 12px var(--mono); color: var(--ink) }
+.film-list span { font: 500 12px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap }
+.film-list em { font-style: normal; min-width: 0; overflow-wrap: anywhere }
+
+/* narrower screens */
+@media (max-width: 1100px) {
+  .opener { grid-template-columns: minmax(0, 1fr); gap: 32px }
+  .b-head { grid-template-columns: auto minmax(0, 1fr); row-gap: 14px }
+  .b-side { grid-column: 1 / -1; justify-content: space-between }
+  .b-proof { align-items: flex-start } .tally { justify-content: flex-start }
+  .cell { flex-basis: clamp(300px, 44vw, 440px) }
+}
+@media (max-width: 720px) {
+  .wall { gap: 56px; padding-block: 24px 56px }
+  .keys { grid-template-columns: minmax(0, 1fr); gap: 22px }
+  .ix { grid-template-columns: 28px minmax(0, 1fr) auto; row-gap: 5px }
+  .ix-loop { grid-column: 2; grid-row: 2 } .ix .bar { grid-column: 3; grid-row: 2 } .ix-n { grid-column: 3; grid-row: 1 }
+  .b-id { padding-right: 14px } .b-id span { font-size: 28px }
+  .nav { display: none }
+  .strip { flex-direction: column; overflow-x: visible; scroll-snap-type: none; gap: 30px; padding: 0 }
+  .cell { flex: none; width: 100% }
+  .tick::before { right: 0 }
+  .say { min-height: 0 } .metric { min-height: 0 }
+  .rungs { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible }
+  .rung { border-right: 0; border-bottom: 1px solid var(--hair) } .rung:last-child { border-bottom: 0 }
+  .r-claim { min-height: 0 }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 2px 0 } .facts dd { margin-bottom: 8px }
+  .film-list li { grid-template-columns: 44px minmax(0, 1fr) auto } .film-list em { grid-column: 2 / -1 }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important } }
+</style>
+<div class="wall">
+<header class="opener">
+  <div class="o-main">
+    <p class="eyebrow">UberSandbox · storyboards</p>
+    <h1>A working copy of production in one sandbox, driven by the agent you already use.</h1>
+    <p class="lede">One Railway sandbox mounts copy-on-write forks of an environment’s real volumes, runs the slice of services the job needs, and forks again whenever you want another try: three times, twelve, twenty. The agent stays outside.</p>
+    <p class="lede small">Nine jobs, told as frames. All nine have now run green: seven from real T3 Code threads, two without an agent. Each board says its model, what its run scored and what was staged or stood in. Every picture is a screenshot from the run it names; where a run has no screenshot of a beat, the frame says so and nothing is drawn in its place.</p>
+    <div class="keys">
+      <div class="key"><h3>Where each frame happens</h3><ul class="legend"><li class="s-chat"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span></li><li class="s-view"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span></li><li class="s-sidecar"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span></li><li class="s-app"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span></li></ul><ul class="legend places"><li class="s-prod"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span></li><li class="s-repo"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4.5" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/><circle cx="11" cy="8" r="1.5"/><path d="M5 6v4M5 8.5c0-.5 4-.5 4.5-.5"/></svg><span>Repository</span></li></ul></div>
+      <div class="key"><h3>How real each frame is</h3><ul class="states">
+        <li><span class="state proven"><i></i><b>proven</b></span>a green run showed it</li>
+        <li><span class="state built"><i></i><b>built</b></span>exists, but is not on the screen this frame names</li>
+        <li><span class="swatch cap"></span>a screenshot from the run named under it</li>
+        <li><span class="swatch skt"></span>no capture of this beat: said in words, always dashed</li></ul></div>
+    </div>
+  </div>
+  <nav class="index" aria-label="Storyboards">
+    <h3>Nine jobs <span>57 of 58 frames proven</span></h3>
+    <a class="ix" href="#s2"><span class="ix-id">S2</span><span class="ix-job">Will this migration survive production?<small class="ok">Real T3 Code thread, Haiku 4.5: 33/33. Without an agent: 54/54</small></span><span class="ix-loop">Verify</span><span class="bar" role="img" aria-label="6 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">6/6</span></a><a class="ix" href="#s9"><span class="ix-id">S9</span><span class="ix-job">Try it n ways. Keep the one that works.<small class="ok">Real T3 Code thread, Haiku 4.5, n = 12: 45/45. Without an agent: n = 12, 28/28; fan-out measured to n = 20</small></span><span class="ix-loop">Verify ×n</span><span class="bar" role="img" aria-label="7 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">7/7</span></a><a class="ix" href="#s1"><span class="ix-id">S1</span><span class="ix-job">Build a feature against production’s data.<small class="ok">Real T3 Code thread in a sandbox, Sonnet 5.5: 50/50</small></span><span class="ix-loop">Iterate</span><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">8/8</span></a><a class="ix" href="#s3"><span class="ix-id">S3</span><span class="ix-job">Does it build and boot the way Railway will run it?<small class="ok">Real T3 Code thread in a sandbox, Haiku 4.5: 35/35</small></span><span class="ix-loop">Build</span><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">8/8</span></a><a class="ix" href="#s4"><span class="ix-id">S4</span><span class="ix-job">Merge it. Production follows.<small class="ok">No agent: 51/51 on raildev. The merge trigger is a labelled stand-in</small></span><span class="ix-loop">Ship</span><span class="bar" role="img" aria-label="5 proven, 1 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="built"></i></span><span class="ix-n">5/6</span></a><a class="ix" href="#s8"><span class="ix-id">S8</span><span class="ix-job">No Railway file? It still just works.<small class="ok">Real T3 Code thread, Haiku 4.5: 31/31. Local Docker only</small></span><span class="ix-loop">No IaC</span><span class="bar" role="img" aria-label="4 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">4/4</span></a>
+    <p class="ix-sep">The rest of the week</p>
+    <a class="ix" href="#s5"><span class="ix-id">S5</span><span class="ix-job">Reproduce the bug only production has.<small class="ok">Real T3 Code thread in a sandbox, Sonnet 5.5: 45/45</small></span><span class="ix-loop">Debug</span><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">8/8</span></a><a class="ix" href="#s6"><span class="ix-id">S6</span><span class="ix-job">Look at what my teammate’s agent did.<small class="ok">No agent: 11/11 on raildev, read from the panel’s DOM. The Preview tab frames the live app</small></span><span class="ix-loop">Review</span><span class="bar" role="img" aria-label="6 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">6/6</span></a><a class="ix" href="#s7"><span class="ix-id">S7</span><span class="ix-job">Start from where we left off.<small class="ok">Two real T3 Code threads, Haiku 4.5 then Sonnet 5.5: 36/36</small></span><span class="ix-loop">Resume</span><span class="bar" role="img" aria-label="5 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><span class="ix-n">5/5</span></a>
+  </nav>
+</header>
+<section class="board" id="s2" aria-labelledby="s2-h">
+    <header class="b-head">
+      <div class="b-id"><span>S2</span><em>Verify</em></div>
+      <div class="b-title"><h2 id="s2-h">“Will this migration survive production?”</h2><p>Backend engineer on Launchpad, making handles unique whatever their case</p><p class="b-status ok"><i></i>Real T3 Code thread, Haiku 4.5: 33/33. Without an agent: 54/54</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="6 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>6</b> proven</span><span class="t-pics">6 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S2">←</button><button type="button" data-dir="1" aria-label="Next frame of S2">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S2 storyboard, 6 frames. Arrow keys move between frames."><li class="cell s-chat" id="s2-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S2·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-t3-1-local.cut.png" aria-label="Enlarge: T3 Code thread: nothing is running in this slice any more; the agent reports the migration passed on this machine, with the JSON line"><img src="shots/story-t3-1-local.cut.png" alt="T3 Code thread: nothing is running in this slice any more; the agent reports the migration passed on this machine, with the JSON line" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-64.33%"></button></div>
+    <div class="from">capture · T3 Code thread, story-t3 run, turn 1</div>
+    <p class="say"><b>You</b>Try unique-handles-naive with just the api on this machine. Did it pass?</p>
+    <div class="meta"><div class="metric"><strong>48<i>s</i></strong><span>for the turn; the migration passes in 19 ms on an empty database</span></div>
+      <div class="state proven" data-proof="story-t3 33/33; real T3 Code thread, Haiku 4.5" title="story-t3 33/33; real T3 Code thread, Haiku 4.5"><i></i><b>proven</b><span>story-t3 33/33; real T3 Code thread, Haiku 4.5</span></div></div>
+  </li><li class="cell s-chat" id="s2-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S2·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-t3-2-sandbox.cut.png" aria-label="Enlarge: T3 Code thread: the agent reports the migration failed on the real data: could not create unique index users_handle_lower_key"><img src="shots/story-t3-2-sandbox.cut.png" alt="T3 Code thread: the agent reports the migration failed on the real data: could not create unique index users_handle_lower_key" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-56.08%"></button></div>
+    <div class="from">capture · T3 Code thread, story-t3 run, turn 2</div>
+    <p class="say"><b>You</b>That database is empty, so I don’t trust it. Run it in a sandbox, on a fork of the real one.</p>
+    <div class="meta"><div class="metric"><strong>197<i>s</i></strong><span>for the turn: a sandbox, a fork of production’s db volume, and the real Postgres error</span></div>
+      <div class="state proven" data-proof="story-t3 33/33; real T3 Code thread, Haiku 4.5" title="story-t3 33/33; real T3 Code thread, Haiku 4.5"><i></i><b>proven</b><span>story-t3 33/33; real T3 Code thread, Haiku 4.5</span></div></div>
+  </li><li class="cell s-app" id="s2-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S2·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-app-production-profile.png" aria-label="Enlarge: Launchpad in the sandbox: the profile of @Little_Willow with production's posts"><img src="shots/story-app-production-profile.png" alt="Launchpad in the sandbox: the profile of @Little_Willow with production's posts" loading="lazy" width="1600" height="1125" style="width:172.41%;left:-15.52%;top:0.00%"></button></div>
+    <div class="from">capture · the app, served from the sandbox; story run without an agent, not this thread</div>
+    <p class="say"><b>You see</b>What is on that fork: @Little_Willow’s real profile and posts, served from a sandbox.</p>
+    <div class="meta"><div class="metric"><strong>62<i>s</i></strong><span>from the sandbox request to the app open on production’s 200,000 posts, in that run</span></div>
+      <div class="state proven" data-proof="story 54/54, API level, no agent in the loop" title="story 54/54, API level, no agent in the loop"><i></i><b>proven</b><span>story 54/54, API level, no agent in the loop</span></div></div>
+  </li><li class="cell s-view" id="s2-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S2·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-t3-3-forks.cut.png" aria-label="Enlarge: T3 Code thread: the fork view with three forks, then the agent's results: delete passed with 4,996 users and 199,870 posts, lowercase failed"><img src="shots/story-t3-3-forks.cut.png" alt="T3 Code thread: the fork view with three forks, then the agent's results: delete passed with 4,996 users and 199,870 posts, lowercase failed" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-21.44%"></button></div>
+    <div class="from">capture · T3 Code thread, story-t3 run, turn 3; the fork view above the reply is the frame as first drawn</div>
+    <p class="say"><b>You</b>Fork the sandbox three times. Try one fix in each, all at once.</p>
+    <div class="meta"><div class="metric"><strong>207<i>s</i></strong><span>for the turn. Delete goes green with 4,996 users and 199,870 posts left; rename keeps every row</span></div>
+      <div class="state proven" data-proof="story-t3 33/33; real T3 Code thread, Haiku 4.5" title="story-t3 33/33; real T3 Code thread, Haiku 4.5"><i></i><b>proven</b><span>story-t3 33/33; real T3 Code thread, Haiku 4.5</span></div></div>
+  </li><li class="cell s-chat" id="s2-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S2·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-t3-4-kept.cut.png" aria-label="Enlarge: T3 Code thread: the keep message and the agent's reply: kept the rename fork, deleted the other two, real environment untouched"><img src="shots/story-t3-4-kept.cut.png" alt="T3 Code thread: the keep message and the agent's reply: kept the rename fork, deleted the other two, real environment untouched" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-64.33%"></button></div>
+    <div class="from">capture · T3 Code thread, story-t3 run, turn 4</div>
+    <p class="say"><b>You</b>Keep the fork whose fix is safe and delete the other two. Did anything in the real environment change?</p>
+    <div class="meta"><div class="metric"><strong>10<i>s</i></strong><span>for the turn. Afterwards one fork is live, the one that renamed, and production’s counts and checksums equal the record</span></div>
+      <div class="state proven" data-proof="story-t3 33/33; real T3 Code thread, Haiku 4.5" title="story-t3 33/33; real T3 Code thread, Haiku 4.5"><i></i><b>proven</b><span>story-t3 33/33; real T3 Code thread, Haiku 4.5</span></div></div>
+  </li><li class="cell s-app" id="s2-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S2·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/story-app-kept-profile.png" aria-label="Enlarge: Launchpad in the kept fork: the renamed profile @little_willow_2 with every post"><img src="shots/story-app-kept-profile.png" alt="Launchpad in the kept fork: the renamed profile @little_willow_2 with every post" loading="lazy" width="1600" height="1125" style="width:172.41%;left:-15.52%;top:0.00%"></button></div>
+    <div class="from">capture · the app, served from the kept fork; story run without an agent, not this thread</div>
+    <p class="say"><b>You see</b>The kept fix on real rows: the newer account is @little_willow_2 and keeps every post.</p>
+    <div class="meta"><div class="metric"><strong>0<i>rows</i></strong><span>changed in production; users checksum 6098a91b… before and after</span></div>
+      <div class="state proven" data-proof="story 54/54, API level, no agent in the loop" title="story 54/54, API level, no agent in the loop"><i></i><b>proven</b><span>story 54/54, API level, no agent in the loop</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>forked RBS volumes</b><b>sandbox fork ×3</b><b>the real app on real rows</b><b>production never written</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/story-t3.json</code>: Haiku 4.5, 33/33, 4 turns of the job in one thread. The same story without an agent, <code>story.json</code>: 54/54.</dd><dt>Staged or stood in</dt><dd>Nothing in the thread is staged. It is the run’s second thread of 2: the first never reached the tools (it addressed an unrelated, failed server named <code>railway</code> and asked for a database URL), and the harness allows one fresh thread when that happens. Frames 3 and 6 are screenshots from the run without an agent, not from this thread.</dd><dt>No capture</dt><dd>The bring-up view at Ready, and the fork view with all three forks Online. Each screenshot was taken when its turn ended; the views in them are earlier frames of that turn (Queued, Forking).</dd><dt>Film</dt><dd><code>docs/video/S2-verify.mp4</code>, 74 s: the fresh thread beside the dashboard panel; waits sped up ×2.5 to ×22, the failure reply in real time. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board feature" id="s9" aria-labelledby="s9-h">
+    <header class="b-head">
+      <div class="b-id"><span>S9</span><em>Verify ×n</em></div>
+      <div class="b-title"><h2 id="s9-h">“Try it n ways. Keep the one that works.”</h2><p>The engineer from S2, with twelve candidate migrations instead of three</p><p class="b-status ok"><i></i>Real T3 Code thread, Haiku 4.5, n = 12: 45/45. Without an agent: n = 12, 28/28; fan-out measured to n = 20</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="7 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>7</b> proven</span><span class="t-pics">7 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S9">←</button><button type="button" data-dir="1" aria-label="Next frame of S9">→</button></div></div>
+    </header>
+    <p class="pitch">The idea this project started from: a fork is a cheap, near-perfect simulation of production with its real data, so a question can be put to it n ways at once.</p>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S9 storyboard, 7 frames. Arrow keys move between frames."><li class="cell s-chat" id="s9-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S9·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-ask.cut.png" aria-label="Enlarge: T3 Code thread: the agent finds 12 migrations to test, and the plan view: api, with db, cache and media, in a new Railway sandbox"><img src="shots/parallel-t3-ask.cut.png" alt="T3 Code thread: the agent finds 12 migrations to test, and the plan view: api, with db, cache and media, in a new Railway sandbox" loading="lazy" width="873" height="1600" style="width:100.00%;left:0.00%;top:-32.99%"></button></div>
+    <div class="from">capture · T3 Code thread, parallel-t3 run; the ask is the thread’s title</div>
+    <p class="say"><b>You</b>Handles must be unique whatever their case. There are twelve candidate migrations. Try every one against production’s data at the same time, each on its own copy.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-view" id="s9-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S9·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-forktree-live.png" aria-label="Enlarge: Forks view: the base sandbox Online on a db forked from the environment, and twelve forks, each Forking: taking a copy of the disk and volumes"><img src="shots/parallel-t3-forktree-live.png" alt="Forks view: the base sandbox Online on a db forked from the environment, and twelve forks, each Forking: taking a copy of the disk and volumes" loading="lazy" width="1600" height="1245" style="width:100.00%;left:0.00%;top:-2.33%"></button></div>
+    <div class="from">capture · T3 Code thread, the forks view, parallel-t3 run; the frame alone</div>
+    <p class="say"><b>Agent</b>One sandbox holds a copy of production. Now twelve forks of it, asked for in one request.</p>
+    <div class="meta"><div class="metric"><strong>12</strong><span>forks from a single request, not batches; each gets its own copy of the disk and the data</span></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-view" id="s9-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S9·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-forktree.png" aria-label="Enlarge: Forks view: 12 forks ready, each Online with the seconds it took to be ready; every fork 1 vCPU / 2.2 GB on its own fork of the base's data"><img src="shots/parallel-t3-forktree.png" alt="Forks view: 12 forks ready, each Online with the seconds it took to be ready; every fork 1 vCPU / 2.2 GB on its own fork of the base's data" loading="lazy" width="1600" height="1245" style="width:100.00%;left:0.00%;top:-2.33%"></button></div>
+    <div class="from">capture · T3 Code thread, the forks view, parallel-t3 run; the frame alone</div>
+    <p class="say"><b>You see</b>The same view, a few minutes on. It followed every fork from Forking to Online by itself.</p>
+    <div class="meta"><div class="metric"><strong>13</strong><span>sandboxes running at once, the base and twelve forks; 10.2 GB of the stacker’s 31.3 GB still free at the peak</span></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-sidecar" id="s9-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S9·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-sidecar-forks.png" aria-label="Enlarge: Sidecar forks tab: fork of db-volume from production, the base sandbox and its forks, each Ready with 3 of 7 services"><img src="shots/parallel-sidecar-forks.png" alt="Sidecar forks tab: fork of db-volume from production, the base sandbox and its forks, each Ready with 3 of 7 services" loading="lazy" width="1600" height="1585" style="width:138.89%;left:-19.44%;top:-17.54%"></button></div>
+    <div class="from">capture · dashboard panel of the base sandbox, Forks tab, parallel-t3 run</div>
+    <p class="say"><b>You see</b>Railway shows all of them: the base sandbox’s panel lists its twelve forks, each Ready from its own feed.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-view" id="s9-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S9·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-comparison.png" aria-label="Enlarge: Comparison view: 12 candidates, 6 passed, 3 not safe, 3 failed; one row per fork with its verdict and what it reported"><img src="shots/parallel-t3-comparison.png" alt="Comparison view: 12 candidates, 6 passed, 3 not safe, 3 failed; one row per fork with its verdict and what it reported" loading="lazy" width="1600" height="1518" style="width:100.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · T3 Code thread, the Comparison view, parallel-t3 run; the frame alone</div>
+    <p class="say"><b>Agent</b>A different candidate in each fork, all at once. Three fail on the real rows. Three go green and are not safe. Six pass.</p>
+    <div class="meta"><div class="metric"><strong>31.3<i>s</i></strong><span>of wall time for 179.2 s of runs; nothing ran in the base</span></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-chat" id="s9-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S9·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-results.cut.png" aria-label="Enlarge: T3 Code thread: the agent's reply: three candidates lose data, three failed outright, recommendation: ship sweep-07-rename-newer-id"><img src="shots/parallel-t3-results.cut.png" alt="T3 Code thread: the agent's reply: three candidates lose data, three failed outright, recommendation: ship sweep-07-rename-newer-id" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-21.44%"></button></div>
+    <div class="from">capture · T3 Code thread, parallel-t3 run</div>
+    <p class="say"><b>Agent</b>Why the others are out, with the measured numbers, and which one to ship.</p>
+    <div class="meta"><div class="metric"><strong>492<i>s</i></strong><span>from the ask to twelve verdicts, one turn. One green candidate deletes 4 accounts and 130 posts</span></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li><li class="cell s-chat" id="s9-7">
+    <div class="tick"><span>07</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S9·07</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/parallel-t3-kept.cut.png" aria-label="Enlarge: T3 Code thread: the keep message and the reply: kept the sweep-07-rename-newer-id fork, 11 forks deleted, production untouched"><img src="shots/parallel-t3-kept.cut.png" alt="T3 Code thread: the keep message and the reply: kept the sweep-07-rename-newer-id fork, 11 forks deleted, production untouched" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-59.38%"></button></div>
+    <div class="from">capture · T3 Code thread, parallel-t3 run, turn 2</div>
+    <p class="say"><b>You</b>Keep the copy that ran the one you’d ship and delete the others. Did anything in the real environment change?</p>
+    <div class="meta"><div class="metric"><strong>11<i>s</i></strong><span>for the turn; the eleven other forks were gone from the API 1 s later. Production’s counts and checksums unchanged</span></div>
+      <div class="state proven" data-proof="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12" title="parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12"><i></i><b>proven</b><span>parallel-t3 45/45; real T3 Code thread, Haiku 4.5, n = 12</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>forked RBS volumes</b><b>sandbox fork ×n, one request</b><b>one candidate per fork</b><b>measured on production’s rows</b><b>production never written</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/parallel-t3.json</code>: Haiku 4.5, n = 12, 45/45, one thread, 2 turns. Without an agent: the n = 12 sweep 28/28 (all 12 forks running 46.9 s after one request), and the fan-out measured to n = 20 on one 16 vCPU / 32 GB stacker, where its memory is the limit.</dd><dt>Staged or stood in</dt><dd>Nothing in the thread is staged, and the ask names no tool. The twelve candidate migrations and the script that measures one are in the working tree beforehand. Between acceptable candidates the lock and duration differences are tens of ms and would reorder on another run; the split between acceptable and not would not.</dd><dt>No capture</dt><dd>The base sandbox’s bring-up view at Ready; the Comparison view after the keep, with the kept row marked (the picture on disk is from an earlier run and is not used); the app on the kept fork.</dd><dt>Film</dt><dd><code>docs/video/S9-parallel.mp4</code>, 76 s: the thread beside the base sandbox’s panel, whose Forks tab lists the twelve; waits sped up ×2.3 to ×20. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s1" aria-labelledby="s1-h">
+    <header class="b-head">
+      <div class="b-id"><span>S1</span><em>Iterate</em></div>
+      <div class="b-title"><h2 id="s1-h">“Build a feature against production’s data.”</h2><p>Product engineer on Launchpad, adding pinned posts to profiles</p><p class="b-status ok"><i></i>Real T3 Code thread in a sandbox, Sonnet 5.5: 50/50</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>8</b> proven</span><span class="t-pics">8 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S1">←</button><button type="button" data-dir="1" aria-label="Next frame of S1">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S1 storyboard, 8 frames. Arrow keys move between frames."><li class="cell s-view" id="s1-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S1·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-thread-bringup.cut.png" aria-label="Enlarge: T3 Code thread, bring-up view: web and api Online with HTTPS addresses, db and cache on forks of the environment's volumes, following the working tree"><img src="shots/loop-iterate-thread-bringup.cut.png" alt="T3 Code thread, bring-up view: web and api Online with HTTPS addresses, db and cache on forks of the environment's volumes, following the working tree" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-iterate run; the ask is the thread’s title</div>
+    <p class="say"><b>You</b>Add pinned posts to profiles. Build it against production’s data, its database and its cache, not seed data.</p>
+    <div class="meta"><div class="metric"><strong>217<i>s</i></strong><span>from the ask to Ready, in a 4 vCPU sandbox; worker, unfurl and trending stay off</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-app" id="s1-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S1·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-preview-before.png" aria-label="Enlarge: Launchpad served from the sandbox: Linnea Yarden's profile with 1,018 posts and 3,464 followers, before the feature"><img src="shots/loop-iterate-preview-before.png" alt="Launchpad served from the sandbox: Linnea Yarden's profile with 1,018 posts and 3,464 followers, before the feature" loading="lazy" width="1600" height="1163" style="width:158.73%;left:-4.76%;top:0.00%"></button></div>
+    <div class="from">capture · the app over the sandbox’s HTTPS address, loop-iterate run</div>
+    <p class="say"><b>You see</b>@quiet_fern’s real profile, served from the sandbox: production’s posts and followers. No pinned post yet.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-chat" id="s1-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S1·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-thread-edit.cut.png" aria-label="Enlarge: T3 Code thread: the agent gives the sandbox's link, says edits sync into the sandbox on their own, reads the code and changes files"><img src="shots/loop-iterate-thread-edit.cut.png" alt="T3 Code thread: the agent gives the sandbox's link, says edits sync into the sandbox on their own, reads the code and changes files" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-49.48%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-iterate run; T3 folds the edits into “changed 3 files”</div>
+    <p class="say"><b>Agent</b>A migration, the api and the web view, written in my own working tree. The sandbox applies each save by itself.</p>
+    <div class="meta"><div class="metric"><strong>25–42<i>s</i></strong><span>per saved change, 3 applied by the follower; 0 more calls to Railway Up</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-sidecar" id="s1-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S1·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-sidecar-architecture.png" aria-label="Enlarge: Sidecar architecture tab: web Edited 3, api Edited 2, db on a fork of db-volume from production, cache on a fork of cache-volume"><img src="shots/loop-iterate-sidecar-architecture.png" alt="Sidecar architecture tab: web Edited 3, api Edited 2, db on a fork of db-volume from production, cache on a fork of cache-volume" loading="lazy" width="1600" height="1163" style="width:142.86%;left:-42.86%;top:-26.48%"></button></div>
+    <div class="from">capture · dashboard panel, loop-iterate run; taken after the edits settled</div>
+    <p class="say"><b>You see</b>In the dashboard: Edited badges on web and api. db and cache each read “Fork of … production”.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-sidecar" id="s1-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S1·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-sidecar-changes.png" aria-label="Enlarge: Sidecar changes tab: 5 files changed in the working tree, the migration and the api diff"><img src="shots/loop-iterate-sidecar-changes.png" alt="Sidecar changes tab: 5 files changed in the working tree, the migration and the api diff" loading="lazy" width="1600" height="1163" style="width:125.00%;left:0.00%;top:-2.73%"></button></div>
+    <div class="from">capture · dashboard panel, loop-iterate run</div>
+    <p class="say"><b>You see</b>The Changes tab has the diff, straight from the working tree outside the sandbox.</p>
+    <div class="meta"><div class="metric"><strong>5<i>files</i></strong><span>+83 −6 against the base commit, as the panel reads it</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-app" id="s1-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S1·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-preview-pinned.png" aria-label="Enlarge: Launchpad served from the sandbox: a Pinned post first on Linnea Yarden's profile, above her other posts"><img src="shots/loop-iterate-preview-pinned.png" alt="Launchpad served from the sandbox: a Pinned post first on Linnea Yarden's profile, above her other posts" loading="lazy" width="1600" height="1163" style="width:158.73%;left:-4.76%;top:-10.38%"></button></div>
+    <div class="from">capture · the app over the sandbox’s HTTPS address, loop-iterate run</div>
+    <p class="say"><b>You</b>Pin @quiet_fern’s most-liked post and show me her profile.</p>
+    <div class="meta"><div class="metric"><strong>22<i>s</i></strong><span>for the turn. The pin is her most-liked post, 49 likes by the harness’s own count on the fork</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-view" id="s1-7">
+    <div class="tick"><span>07</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S1·07</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-thread-verify.cut.png" aria-label="Enlarge: T3 Code thread, verification view: wiring verified, 17 of 17 checks passed, checked inside the sandbox"><img src="shots/loop-iterate-thread-verify.cut.png" alt="T3 Code thread, verification view: wiring verified, 17 of 17 checks passed, checked inside the sandbox" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-8.25%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-iterate run, turn 3</div>
+    <p class="say"><b>You</b>Is the wiring still sound, and did production change?</p>
+    <div class="meta"><div class="metric"><strong>17/17</strong><span>checks passed inside the sandbox, four of them that production is unreachable from it</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li><li class="cell s-chat" id="s1-8">
+    <div class="tick"><span>08</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S1·08</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-iterate-thread-end.cut.png" aria-label="Enlarge: T3 Code thread: the agent's reply: wiring sound, writes landed in the forks, what it cannot show and what was not tested"><img src="shots/loop-iterate-thread-end.cut.png" alt="T3 Code thread: the agent's reply: wiring sound, writes landed in the forks, what it cannot show and what was not tested" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-62.68%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-iterate run, turn 3</div>
+    <p class="say"><b>Agent</b>The wiring is still sound, and production didn’t change. Every write landed in the forks. Nothing is committed.</p>
+    <div class="meta"><div class="metric"><strong>26<i>s</i></strong><span>for the turn; afterwards production’s counts and checksums equal the record (the harness’s own read)</span></div>
+      <div class="state proven" data-proof="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5" title="loop-iterate 50/50; real T3 Code thread, Sonnet 5.5"><i></i><b>proven</b><span>loop-iterate 50/50; real T3 Code thread, Sonnet 5.5</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>slices</b><b>forked RBS volumes: db and cache</b><b>the outside agent</b><b>live sync</b><b>the sidecar</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/loop-iterate.json</code>: Sonnet 5.5, 50/50, one thread, 3 turns.</dd><dt>Staged or stood in</dt><dd>Nothing in the run is staged. In the film the two app previews (frames 2 and 6) are stills, these same screenshots; the thread and the panel are live footage.</dd><dt>No capture</dt><dd>The ask as a message: it is the thread’s title in every thread capture.</dd><dt>Film</dt><dd><code>docs/video/S1-iterate.mp4</code>, 94 s: the thread beside the dashboard panel; waits sped up ×3.2 to ×16, the Changes tab in real time. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s3" aria-labelledby="s3-h">
+    <header class="b-head">
+      <div class="b-id"><span>S3</span><em>Build</em></div>
+      <div class="b-title"><h2 id="s3-h">“Does it build and boot the way Railway will run it?”</h2><p>Engineer who moved the api onto a bundled entrypoint, on a branch</p><p class="b-status ok"><i></i>Real T3 Code thread in a sandbox, Haiku 4.5: 35/35</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>8</b> proven</span><span class="t-pics">8 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S3">←</button><button type="button" data-dir="1" aria-label="Next frame of S3">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S3 storyboard, 8 frames. Arrow keys move between frames."><li class="cell s-view" id="s3-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S3·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-thread-failure.cut.png" aria-label="Enlarge: T3 Code thread, bring-up view: api failed to build, with the build log's lines: Could not resolve ./handle.ts at src/server.ts:4:43"><img src="shots/loop-build-thread-failure.cut.png" alt="T3 Code thread, bring-up view: api failed to build, with the build log's lines: Could not resolve ./handle.ts at src/server.ts:4:43" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-build run; the ask is the thread’s title</div>
+    <p class="say"><b>You</b>I moved the api onto a new entrypoint. Does it still build and boot the way Railway will run it? Fix whatever stops it.</p>
+    <div class="meta"><div class="metric"><strong>141<i>s</i></strong><span>from the ask to the build failure on screen, with the builder’s own lines</span></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-sidecar" id="s3-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S3·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-sidecar-failure.png" aria-label="Enlarge: Sidecar architecture tab: api Build failed at npm run build, error: Could not resolve ./handle.ts; db and cache not started"><img src="shots/loop-build-sidecar-failure.png" alt="Sidecar architecture tab: api Build failed at npm run build, error: Could not resolve ./handle.ts; db and cache not started" loading="lazy" width="1600" height="1163" style="width:142.86%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, loop-build run</div>
+    <p class="say"><b>You see</b>The dashboard panel says the same: api, build failed at npm run build, and the line that failed.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-view" id="s3-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S3·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-thread-failure-2.cut.png" aria-label="Enlarge: T3 Code thread, bring-up view: api Crashed at the deploy stage after build and pre-deploy passed; the agent waits, then reads the logs"><img src="shots/loop-build-thread-failure-2.cut.png" alt="T3 Code thread, bring-up view: api Crashed at the deploy stage after build and pre-deploy passed; the agent waits, then reads the logs" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-build run</div>
+    <p class="say"><b>You see</b>Import fixed. Now it builds and migrates, then crashes on start.</p>
+    <div class="meta"><div class="metric"><strong>292<i>s</i></strong><span>from the ask to the crash on screen</span></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-sidecar" id="s3-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S3·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-sidecar-failure-2.png" aria-label="Enlarge: Sidecar architecture tab: api Crashed, keeps restarting: HANDLE_SALT is not set; refusing to start; db, cache and media Online"><img src="shots/loop-build-sidecar-failure-2.png" alt="Sidecar architecture tab: api Crashed, keeps restarting: HANDLE_SALT is not set; refusing to start; db, cache and media Online" loading="lazy" width="1600" height="1163" style="width:142.86%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, loop-build run</div>
+    <p class="say"><b>You see</b>The panel has the service’s own line: HANDLE_SALT is not set; refusing to start.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-chat" id="s3-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S3·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-thread-fix.cut.png" aria-label="Enlarge: T3 Code thread: the agent reads the Railway file, changes one file and calls Railway Up again"><img src="shots/loop-build-thread-fix.cut.png" alt="T3 Code thread: the agent reads the Railway file, changes one file and calls Railway Up again" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-8.25%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-build run; T3 shows the edit as “Changed 1 file”</div>
+    <p class="say"><b>Agent</b>The api needs HANDLE_SALT. I’ll add it to the Railway file, and bring it up again.</p>
+    <div class="meta"><div class="metric"><strong>70<i>s</i></strong><span>from the last fix saved to Ready</span></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-view" id="s3-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S3·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-thread-ready.cut.png" aria-label="Enlarge: T3 Code thread, bring-up view: Ready in 1 min 3 s, api Online with two replicas, db, cache and media Online; verification view below"><img src="shots/loop-build-thread-ready.cut.png" alt="T3 Code thread, bring-up view: Ready in 1 min 3 s, api Online with two replicas, db, cache and media Online; verification view below" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-47.84%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-build run</div>
+    <p class="say"><b>You see</b>Ready. Two replicas of the api online on its HTTPS address, following the working tree.</p>
+    <div class="meta"><div class="metric"><strong>367<i>s</i></strong><span>from the ask to green, both failures included</span></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-sidecar" id="s3-7">
+    <div class="tick"><span>07</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S3·07</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-sidecar-green.png" aria-label="Enlarge: Sidecar architecture tab: Ready, api Online with 2 of 2 replicas and Edited 1, db, cache and media Online"><img src="shots/loop-build-sidecar-green.png" alt="Sidecar architecture tab: Ready, api Online with 2 of 2 replicas and Edited 1, db, cache and media Online" loading="lazy" width="1600" height="1163" style="width:142.86%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, loop-build run</div>
+    <p class="say"><b>You see</b>The panel went from Degraded to Ready without a reload. The api carries an Edited badge.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li><li class="cell s-chat" id="s3-8">
+    <div class="tick"><span>08</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S3·08</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-build-thread-green.cut.png" aria-label="Enlarge: T3 Code thread: the agent's summary: an import path typo and a missing environment variable, both fixed; 12 wiring checks passed"><img src="shots/loop-build-thread-green.cut.png" alt="T3 Code thread: the agent's summary: an import path typo and a missing environment variable, both fixed; 12 wiring checks passed" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-64.33%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-build run</div>
+    <p class="say"><b>Agent</b>Build and boot verified in the sandbox. Two fixes, left running, nothing committed.</p>
+    <div class="meta"><div class="metric"><strong>12/12</strong><span>wiring checks passed, run inside the sandbox</span></div>
+      <div class="state proven" data-proof="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn" title="loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn"><i></i><b>proven</b><span>loop-build 35/35; real T3 Code thread, Haiku 4.5, one turn</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>Railway’s builder in the sandbox</b><b>build, pre-deploy, deploy stages</b><b>failures with the builder’s own lines</b><b>the outside agent fixes, the sandbox follows</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/loop-build.json</code>: Haiku 4.5, 35/35, one thread, 1 turn of 405 s.</dd><dt>Staged or stood in</dt><dd>The branch is broken twice on purpose before the thread starts: a wrong import fails the bundled build, then a missing HANDLE_SALT crashes the start. The agent is told neither. Pulling a Railway-built image has never run (raildev’s registry cannot serve one).</dd><dt>No capture</dt><dd>The ask as a message: it is the thread’s title in frame 1.</dd><dt>Film</dt><dd><code>docs/video/S3-build.mp4</code>, 88 s: the thread beside the dashboard panel; waits sped up ×7 to ×15, both failures at ×1.5. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s4" aria-labelledby="s4-h">
+    <header class="b-head">
+      <div class="b-id"><span>S4</span><em>Ship</em></div>
+      <div class="b-title"><h2 id="s4-h">“Merge it. Production follows.”</h2><p>The same engineer, with the kept migration and a Railway file change on one branch</p><p class="b-status ok"><i></i>No agent: 51/51 on raildev. The merge trigger is a labelled stand-in</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="5 proven, 1 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="built"></i></span><div class="tally"><span class="t-proven"><b>5</b> proven</span><span class="t-built"><b>1</b> built</span><span class="t-pics">2 captures · 4 without a capture</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S4">←</button><button type="button" data-dir="1" aria-label="Next frame of S4">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S4 storyboard, 6 frames. Arrow keys move between frames."><li class="cell s-prod" id="s4-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span><em>S4·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/ship-before.png" aria-label="Enlarge: Launchpad in production before the merge: Bram Wexley's profile under the handle @Little_Willow"><img src="shots/ship-before.png" alt="Launchpad in production before the merge: Bram Wexley's profile under the handle @Little_Willow" loading="lazy" width="1600" height="1112" style="width:166.67%;left:-9.17%;top:0.00%"></button></div>
+    <div class="from">capture · the app on production’s public address (a second production copy on raildev), ship run</div>
+    <p class="say"><b>You see</b>Production before: @Little_Willow, one of four handles that two accounts hold in different case.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s" title="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s"><i></i><b>proven</b><span>ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s</span></div></div>
+  </li><li class="cell s-repo" id="s4-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4.5" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/><circle cx="11" cy="8" r="1.5"/><path d="M5 6v4M5 8.5c0-.5 4-.5 4.5-.5"/></svg><span>Repository</span><em>S4·02</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>A git merge and a git push to a local bare repository. Its hook, the stand-in, prints the plan and ends with “SHIPPED 91853b0”. That output is text in the run’s log.</p></div></div>
+    <div class="from">no capture · ship.log has the push output; a local bare repository, not GitHub</div>
+    <p class="say"><b>You</b>Merge the branch and push: the migration we kept, the code, and the Railway file change.</p>
+    <div class="meta"><div class="metric"><strong>20.1<i>s</i></strong><span>to the plan, then 39.3 s in two applies: one variable, one new function, two services’ source; five services left alone</span></div>
+      <div class="state proven" data-proof="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s" title="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s"><i></i><b>proven</b><span>ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s</span></div></div>
+  </li><li class="cell s-prod" id="s4-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span><em>S4·03</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>Schema version 2 → 3. Users 5,000 → 5,000. Posts 200,000, follows 150,000, likes 600,000: count and checksum identical. 4 accounts renamed, each recorded.</p></div></div>
+    <div class="from">no capture · ship.json checks; counts and checksums read before and after</div>
+    <p class="say"><b>Railway</b>The api deploys first and its pre-deploy runs the migration on the real database, once. Then web. Every row is still there.</p>
+    <div class="meta"><div class="metric"><strong>68.7<i>s</i></strong><span>api deployed and healthy, migration included; web 40.8 s after it</span></div>
+      <div class="state proven" data-proof="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s" title="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s"><i></i><b>proven</b><span>ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s</span></div></div>
+  </li><li class="cell s-prod" id="s4-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span><em>S4·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/ship-after.png" aria-label="Enlarge: Launchpad in production after the merge: the profile is @little_willow_2 with the notice Formerly @Little_Willow"><img src="shots/ship-after.png" alt="Launchpad in production after the merge: the profile is @little_willow_2 with the notice Formerly @Little_Willow" loading="lazy" width="1600" height="1112" style="width:166.67%;left:-9.17%;top:0.00%"></button></div>
+    <div class="from">capture · the app on production’s public address, ship run</div>
+    <p class="say"><b>You see</b>Production after: the same profile is @little_willow_2 and says what it was called. The old spelling still finds it.</p>
+    <div class="meta"><div class="metric"><strong>157.5<i>s</i></strong><span>from the push to live and verified</span></div>
+      <div class="state proven" data-proof="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s" title="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s"><i></i><b>proven</b><span>ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s</span></div></div>
+  </li><li class="cell s-prod" id="s4-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span><em>S4·05</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>The naive migration, merged first. The api’s pre-deploy stops on “could not create unique index &quot;users_handle_lower_key&quot;”. The old deployment keeps answering health 200, web is never deployed, schema and rows are unchanged.</p></div></div>
+    <div class="from">no capture · ship.json checks; the error text is the database’s own</div>
+    <p class="say"><b>Railway</b>And a merge whose migration cannot pass: the api’s deployment fails in pre-deploy, production keeps serving, the config is put back.</p>
+    <div class="meta"><div class="metric"><strong>48.2<i>s</i></strong><span>to the failed deployment; 167.6 s until the previous config was live again</span></div>
+      <div class="state proven" data-proof="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s" title="ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s"><i></i><b>proven</b><span>ship 51/51 on raildev; the merge trigger is a test stand-in (a git hook), not the platform’s</span></div></div>
+  </li><li class="cell s-sidecar" id="s4-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S4·06</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p><code>rlocal drift</code> reports a copy taken before the merge as behind and names what moved: the api’s variable, the new function, the api and web deployments. There is no screen for it.</p></div></div>
+    <div class="from">no capture · ship.json checks on rlocal drift; nothing in the panel</div>
+    <p class="say"><b>Not built</b>Sandboxes forked before the merge can tell that production moved. The dashboard panel does not show it yet.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state built" data-proof="rlocal drift reports “behind” and names what moved (in ship’s checks); not wired into the panel or the status tools" title="rlocal drift reports “behind” and names what moved (in ship’s checks); not wired into the panel or the status tools"><i></i><b>built</b><span>rlocal drift reports “behind” and names what moved (in ship’s checks); not wired into the panel or the status tools</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>IaC as the source of truth</b><b>railway config apply</b><b>pre-deploy migrations</b><b>the api deploys first, then web</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/ship.json</code>: no agent in this loop, 51/51, against a second copy of production on raildev.</dd><dt>Staged or stood in</dt><dd>The merge trigger is a labelled test stand-in: a git post-receive hook on a local bare repository runs <code>railway config apply</code> for the merged commit, as a CI step would. The real merge-to-deploy path cannot run on raildev: it has no GitHub integration and cannot deploy a built image (the registry appears to refuse the stacker’s client certificate; that cause is inferred, not confirmed). Source travels packed in start commands for the same reason. On Railway today a push deploys the services by itself and does not sync the Railway file.</dd><dt>No capture</dt><dd>Four of six beats. The run took two screenshots, production before and after. The push output and the checks are text in the report and its log; frame 6 is also not in the panel.</dd><dt>Film</dt><dd><code>docs/video/S4-ship.mp4</code>, 76 s: no live footage: the two screenshots as stills and the push output set as text, the stand-in labelled. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s8" aria-labelledby="s8-h">
+    <header class="b-head">
+      <div class="b-id"><span>S8</span><em>No IaC</em></div>
+      <div class="b-title"><h2 id="s8-h">“No Railway file? It still just works.”</h2><p>Engineer on a repo that was never given a Railway file, linked to its environment</p><p class="b-status ok"><i></i>Real T3 Code thread, Haiku 4.5: 31/31. Local Docker only</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="4 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>4</b> proven</span><span class="t-pics">1 captures · 3 without a capture</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S8">←</button><button type="button" data-dir="1" aria-label="Next frame of S8">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S8 storyboard, 4 frames. Arrow keys move between frames."><li class="cell s-repo" id="s8-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4.5" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/><circle cx="11" cy="8" r="1.5"/><path d="M5 6v4M5 8.5c0-.5 4-.5 4.5-.5"/></svg><span>Repository</span><em>S8·01</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>A checkout of the real app with no <code>.railway</code> directory, linked to its environment by ids and names. The link record and the project’s MCP config hold no token.</p></div></div>
+    <div class="from">no capture · no-iac-t3.json checks on the checkout</div>
+    <p class="say"><b>You</b>This repo has no Railway file. It is only linked to its environment.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker" title="no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker"><i></i><b>proven</b><span>no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker</span></div></div>
+  </li><li class="cell s-view" id="s8-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S8·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/no-iac-thread.cut.png" aria-label="Enlarge: T3 Code thread: bring-up view Ready in 16 s with api, cache and db Online on this machine, then the verification view with 6 of 6 checks passed"><img src="shots/no-iac-thread.cut.png" alt="T3 Code thread: bring-up view Ready in 16 s with api, cache and db Online on this machine, then the verification view with 6 of 6 checks passed" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-19.79%"></button></div>
+    <div class="from">capture · T3 Code thread, no-iac-t3 run (the real app, local Docker)</div>
+    <p class="say"><b>You</b>Bring up the api against its real config and tell me if it is healthy.</p>
+    <div class="meta"><div class="metric"><strong>71<i>s</i></strong><span>for the turn. Ready on the images production deployed, nothing built; wiring 6 of 6 by the harness’s own check afterwards</span></div>
+      <div class="state proven" data-proof="no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker" title="no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker"><i></i><b>proven</b><span>no-iac-t3 31/31; real T3 Code thread, Haiku 4.5, local Docker</span></div></div>
+  </li><li class="cell s-view" id="s8-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S8·03</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>The plan tool’s result begins “Planned from the linked environment production … no IaC file here”. The plan view is in the thread above the frame that was photographed.</p></div></div>
+    <div class="from">no capture · no-iac-t3.json, the plan tool’s own line; timing from no-iac.json</div>
+    <p class="say"><b>Agent</b>Planned from what production runs: its seven services, their ports and volumes, each pinned to its deployed image.</p>
+    <div class="meta"><div class="metric"><strong>2.5<i>s</i></strong><span>to a plan of 7 services with no file and no flags, in the command-line harness</span></div>
+      <div class="state proven" data-proof="no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)" title="no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)"><i></i><b>proven</b><span>no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)</span></div></div>
+  </li><li class="cell s-repo" id="s8-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4.5" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/><circle cx="11" cy="8" r="1.5"/><path d="M5 6v4M5 8.5c0-.5 4-.5 4.5-.5"/></svg><span>Repository</span><em>S8·04</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>Run from the command line only: <code>rlocal up --tree api</code> builds the api from the checkout and leaves the deployed images of db and cache running.</p></div></div>
+    <div class="from">no capture · no-iac.json; not done by the thread</div>
+    <p class="say"><b>Command line</b>When the api is edited, only the api is built, from ./apps/api. db and cache keep their containers.</p>
+    <div class="meta"><div class="metric"><strong>16.4<i>s</i></strong><span>with --tree api; a second up with no flags at all takes 5.7 s</span></div>
+      <div class="state proven" data-proof="no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)" title="no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)"><i></i><b>proven</b><span>no-iac 65/65, command line on local Docker, no agent, against the real app’s environment on raildev (read only)</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>plans from the live environment</b><b>deployed images reused by digest</b><b>slices</b><b>the environment’s own credentials</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/no-iac-t3.json</code>: Haiku 4.5, 31/31, one thread from a bare ask. The command-line harness, no agent: <code>no-iac.json</code> 65/65.</dd><dt>Staged or stood in</dt><dd>Local Docker only. With no Railway file the sandbox target is not built, so this path has the environment’s real config on new, empty volumes: not its rows, and no forked data. The checkout is the real app with its <code>.railway</code> directory removed and linked to its environment beforehand. Production Railway (not raildev) and project tokens have not been run.</dd><dt>No capture</dt><dd>Three of four beats. The run took one screenshot, of the thread at Ready. There is no dashboard panel on local Docker. Frame 4 was not done by the thread at all: it is from the command-line harness.</dd><dt>Film</dt><dd><code>docs/video/S8-no-iac.mp4</code>, 52 s: the thread only; sped up ×2 to ×6, the first beat set as three lines of the run’s log. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<div class="divider" id="next-loops"><h2>The rest of the week</h2><p>The same sandbox, pointed at a ticket, a review and the next morning. All three have now run green; each board says what was staged.</p></div>
+<section class="board" id="s5" aria-labelledby="s5-h">
+    <header class="b-head">
+      <div class="b-id"><span>S5</span><em>Debug</em></div>
+      <div class="b-title"><h2 id="s5-h">“Reproduce the bug only production has.”</h2><p>Engineer on support rotation, with one ticket and one broken profile</p><p class="b-status ok"><i></i>Real T3 Code thread in a sandbox, Sonnet 5.5: 45/45</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="8 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>8</b> proven</span><span class="t-pics">8 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S5">←</button><button type="button" data-dir="1" aria-label="Next frame of S5">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S5 storyboard, 8 frames. Arrow keys move between frames."><li class="cell s-chat" id="s5-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S5·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-thread-ask.cut.png" aria-label="Enlarge: T3 Code thread, just started: the bug report as the thread's title and first message, the agent thinking"><img src="shots/loop-debug-thread-ask.cut.png" alt="T3 Code thread, just started: the bug report as the thread's title and first message, the agent thinking" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-debug run; T3 cuts the ask to one line</div>
+    <p class="say"><b>You</b>Bug report from production: @Little_Willow’s profile shows an error page. I can’t reproduce it on my seed data. Reproduce it, fix it, and check who else is hit.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-view" id="s5-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S5·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-thread-bringup.cut.png" aria-label="Enlarge: T3 Code thread, bring-up view: Ready in 2 min 58 s, web and api Online with HTTPS addresses, db on a fork of the environment's db volume"><img src="shots/loop-debug-thread-bringup.cut.png" alt="T3 Code thread, bring-up view: Ready in 2 min 58 s, web and api Online with HTTPS addresses, db on a fork of the environment's db volume" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-32.99%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-debug run</div>
+    <p class="say"><b>Agent</b>Web and api are up in a sandbox on a copy of production’s database, since the seed data can’t show this bug.</p>
+    <div class="meta"><div class="metric"><strong>215<i>s</i></strong><span>from the ask to Ready; db runs on a fork of production’s volume</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-app" id="s5-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S5·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-repro-profile.png" aria-label="Enlarge: Launchpad served from the sandbox: That did not work. Something went wrong on our side. The environment panel reads 5,000 people, 200,000 posts"><img src="shots/loop-debug-repro-profile.png" alt="Launchpad served from the sandbox: That did not work. Something went wrong on our side. The environment panel reads 5,000 people, 200,000 posts" loading="lazy" width="1600" height="1163" style="width:151.52%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · the app over the sandbox’s HTTPS address, loop-debug run, before any edit</div>
+    <p class="say"><b>You see</b>Reproduced. Her profile from the sandbox: “That did not work.” On production’s 5,000 people, with the working tree unedited.</p>
+    <div class="meta"><div class="metric"><strong>219<i>s</i></strong><span>after the ask the agent saw the 500 itself; this Mac got the same answer at 224 s</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-sidecar" id="s5-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S5·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-sidecar-changes.png" aria-label="Enlarge: Sidecar changes tab: 1 file changed in the working tree, apps/api/src/index.ts, the handle lookup rewritten"><img src="shots/loop-debug-sidecar-changes.png" alt="Sidecar changes tab: 1 file changed in the working tree, apps/api/src/index.ts, the handle lookup rewritten" loading="lazy" width="1600" height="1163" style="width:125.00%;left:0.00%;top:-2.73%"></button></div>
+    <div class="from">capture · dashboard panel, loop-debug run</div>
+    <p class="say"><b>You see</b>The fix, in the panel’s Changes tab: an exact match wins, so each account finds itself.</p>
+    <div class="meta"><div class="metric"><strong>30<i>s</i></strong><span>from the save to the sandbox’s own api answering 200; the follower rebuilt the api in 27.2 s, 0 calls to Railway Up</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-app" id="s5-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S5·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-fixed-profile.png" aria-label="Enlarge: Launchpad served from the sandbox: Bram Wexley's profile under @Little_Willow with 27 posts"><img src="shots/loop-debug-fixed-profile.png" alt="Launchpad served from the sandbox: Bram Wexley's profile under @Little_Willow with 27 posts" loading="lazy" width="1600" height="1163" style="width:158.73%;left:-4.76%;top:0.00%"></button></div>
+    <div class="from">capture · the app over the sandbox’s HTTPS address, loop-debug run, after the fix</div>
+    <p class="say"><b>You see</b>Fixed, on production’s rows: @Little_Willow’s profile loads from the sandbox with her own posts.</p>
+    <div class="meta"><div class="metric"><strong>277<i>s</i></strong><span>from the ask to her profile answering 200 with her own account; all 8 affected handles answer, each with its own</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-view" id="s5-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S5·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-thread-verify.cut.png" aria-label="Enlarge: T3 Code thread, verification view: wiring verified, 17 of 17 checks passed, production unreachable from here"><img src="shots/loop-debug-thread-verify.cut.png" alt="T3 Code thread, verification view: wiring verified, 17 of 17 checks passed, production unreachable from here" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-8.25%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-debug run</div>
+    <p class="say"><b>You see</b>The wiring still checks out, from inside the sandbox.</p>
+    <div class="meta"><div class="metric"><strong>17/17</strong><span>checks passed inside the sandbox</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-chat" id="s5-7">
+    <div class="tick"><span>07</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S5·07</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-thread-green.cut.png" aria-label="Enlarge: T3 Code thread: the agent's reply: what it checked after the fix, what it did not test, and two decisions left to the person"><img src="shots/loop-debug-thread-green.cut.png" alt="T3 Code thread: the agent's reply: what it checked after the fix, what it did not test, and two decisions left to the person" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-8.25%"></button></div>
+    <div class="from">capture · T3 Code thread, loop-debug run</div>
+    <p class="say"><b>Agent</b>Each of the eight accounts finds itself. Not changed, and your call: sign-up still allows new pairs, and the four pairs are real people’s accounts.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li><li class="cell s-sidecar" id="s5-8">
+    <div class="tick"><span>08</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S5·08</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-debug-sidecar-architecture.png" aria-label="Enlarge: Sidecar architecture tab: api Edited 1, web Online, db on a fork of db-volume from production, cache on a new volume"><img src="shots/loop-debug-sidecar-architecture.png" alt="Sidecar architecture tab: api Edited 1, web Online, db on a fork of db-volume from production, cache on a new volume" loading="lazy" width="1600" height="1163" style="width:142.86%;left:-42.86%;top:-26.48%"></button></div>
+    <div class="from">capture · dashboard panel, loop-debug run</div>
+    <p class="say"><b>You see</b>In the dashboard: api Edited, db on a fork of production’s volume, 13 checks passed. Nothing committed.</p>
+    <div class="meta"><div class="metric"><strong>0<i>rows</i></strong><span>changed in production; the fork still holds every one of production’s rows, so the fix is code, not data</span></div>
+      <div class="state proven" data-proof="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn" title="loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn"><i></i><b>proven</b><span>loop-debug 45/45; real T3 Code thread, Sonnet 5.5, one turn</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>forked RBS volumes</b><b>the exact production rows</b><b>preview on the sandbox’s own address</b><b>live sync</b><b>production never touched</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/loop-debug.json</code>: Sonnet 5.5, 45/45, one thread, 1 turn of 355 s. On Haiku 4.5, three earlier runs reproduced the bug and then shipped a wrong fix; none of them is shown here.</dd><dt>Staged or stood in</dt><dd>The bug is staged: the working tree’s last commit makes the handle lookup match in any case and fail when two accounts match. Production’s data really holds four such pairs. The agent is told the symptom, not the cause.</dd><dt>No capture</dt><dd>The thread at the moment of reproduction. Frame 3 is the same failure, requested from this Mac before any edit.</dd><dt>Film</dt><dd><code>docs/video/S5-debug.mp4</code>, 69 s: the thread beside the dashboard panel; waits sped up ×1.7 to ×17. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s6" aria-labelledby="s6-h">
+    <header class="b-head">
+      <div class="b-id"><span>S6</span><em>Review</em></div>
+      <div class="b-title"><h2 id="s6-h">“Look at what my teammate’s agent did.”</h2><p>Reviewer on the team, with a dashboard tab and no checkout</p><p class="b-status ok"><i></i>No agent: 11/11 on raildev, read from the panel’s DOM. The Preview tab frames the live app</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="6 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>6</b> proven</span><span class="t-pics">6 captures</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S6">←</button><button type="button" data-dir="1" aria-label="Next frame of S6">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S6 storyboard, 6 frames. Arrow keys move between frames."><li class="cell s-sidecar" id="s6-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S6·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-preview.png" aria-label="Enlarge: Sidecar preview tab: started from template handles-fixed, web and api online, Launchpad's timeline framed from the sandbox's web address"><img src="shots/review-preview.png" alt="Sidecar preview tab: started from template handles-fixed, web and api online, Launchpad's timeline framed from the sandbox's web address" loading="lazy" width="1600" height="1075" style="width:142.86%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, review run</div>
+    <p class="say"><b>You</b>One link opens their sandbox’s panel. Preview: the running app, framed live. No checkout, no local setup.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li><li class="cell s-app" id="s6-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"/></svg><span>App preview</span><em>S6·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-preview-change.png" aria-label="Enlarge: Launchpad served from the sandbox: Bram Wexley's profile, @little_willow_2 with the chip Was @Little_Willow, 27 posts"><img src="shots/review-preview-change.png" alt="Launchpad served from the sandbox: Bram Wexley's profile, @little_willow_2 with the chip Was @Little_Willow, 27 posts" loading="lazy" width="1600" height="1075" style="width:161.29%;left:-4.84%;top:0.00%"></button></div>
+    <div class="from">capture · the app over the sandbox’s HTTPS address, review run</div>
+    <p class="say"><b>You see</b>The address the Preview tab names, in its own tab: the change is there, on production’s data. “Was @Little_Willow”.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li><li class="cell s-sidecar" id="s6-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S6·03</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-changes.png" aria-label="Enlarge: Sidecar changes tab: 2 files changed, apps/api/src/index.ts and apps/web/views.js, with the diff"><img src="shots/review-changes.png" alt="Sidecar changes tab: 2 files changed, apps/api/src/index.ts and apps/web/views.js, with the diff" loading="lazy" width="1600" height="1075" style="width:138.89%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, review run</div>
+    <p class="say"><b>You see</b>Changes: the diff against main, straight from their working tree.</p>
+    <div class="meta"><div class="metric"><strong>2<i>files</i></strong><span>changed in api and web, +14 −1 as the panel reads it</span></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li><li class="cell s-sidecar" id="s6-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S6·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-architecture.png" aria-label="Enlarge: Sidecar architecture tab: web and api Online and Edited 1, db on a fork of db-volume from production and the template, cache and media Online"><img src="shots/review-architecture.png" alt="Sidecar architecture tab: web and api Online and Edited 1, db on a fork of db-volume from production and the template, cache and media Online" loading="lazy" width="1600" height="1075" style="width:161.29%;left:-61.29%;top:-21.13%"></button></div>
+    <div class="from">capture · dashboard panel, review run</div>
+    <p class="say"><b>You see</b>Architecture: what is running, Edited on web and api, a check mark on every reference that was checked.</p>
+    <div class="meta"><div class="metric"><strong>13</strong><span>checks passed; 4 of 5 reference edges marked as checked</span></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li><li class="cell s-sidecar" id="s6-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S6·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-forks.png" aria-label="Enlarge: Sidecar forks tab: data from template handles-fixed, originally a fork of production's db-volume; two sandboxes from the template, one being viewed"><img src="shots/review-forks.png" alt="Sidecar forks tab: data from template handles-fixed, originally a fork of production's db-volume; two sandboxes from the template, one being viewed" loading="lazy" width="1600" height="1075" style="width:166.67%;left:-33.33%;top:-21.84%"></button></div>
+    <div class="from">capture · dashboard panel, review run</div>
+    <p class="say"><b>You see</b>Forks: where its data came from, and the other sandbox started from the same template.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li><li class="cell s-sidecar" id="s6-6">
+    <div class="tick"><span>06</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/></svg><span>Dashboard sidecar</span><em>S6·06</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/review-other-changes.png" aria-label="Enlarge: Sidecar changes tab of the teammate's sandbox: No uncommitted changes"><img src="shots/review-other-changes.png" alt="Sidecar changes tab of the teammate's sandbox: No uncommitted changes" loading="lazy" width="1600" height="1075" style="width:125.00%;left:0.00%;top:0.00%"></button></div>
+    <div class="from">capture · dashboard panel, review run</div>
+    <p class="say"><b>You</b>One click moves the panel to that other sandbox. No uncommitted changes there.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="review 11/11, the dashboard panel on raildev, no agent" title="review 11/11, the dashboard panel on raildev, no agent"><i></i><b>proven</b><span>review 11/11, the dashboard panel on raildev, no agent</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>the sidecar</b><b>live state feed from the sandbox</b><b>changes from the outside working tree</b><b>fork lineage</b><b>templates</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/review.json</code>: no agent, 11/11, on the dashboard’s panel for a sandbox on raildev.</dd><dt>Staged or stood in</dt><dd>The sandbox under review is staged by the template harness (<code>template.json</code>, 46/46): started from a saved template, with a real two-file edit in api and web. The harness signs in and reads the panel; no second person walked it, and a non-admin user is untested. In the film the five tabs are clicked by the camera page, not by the harness or a person. The report still lists the Preview frame as blank: its own detection of the frame is out of date, and the screenshot in frame 1 is from that same run.</dd><dt>No capture</dt><dd>The Terminal tab: the run took no screenshot of it. It is in the film.</dd><dt>Film</dt><dd><code>docs/video/S6-review.mp4</code>, 62 s: the dashboard panel, all five tabs in one take; lead-in sped up ×18, the tabs in real time. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="board" id="s7" aria-labelledby="s7-h">
+    <header class="b-head">
+      <div class="b-id"><span>S7</span><em>Resume</em></div>
+      <div class="b-title"><h2 id="s7-h">“Start from where we left off.”</h2><p>The same engineer the next morning, or a teammate picking the work up</p><p class="b-status ok"><i></i>Two real T3 Code threads, Haiku 4.5 then Sonnet 5.5: 36/36</p></div>
+      <div class="b-side"><div class="b-proof"><span class="bar" role="img" aria-label="5 proven, 0 built, 0 not built"><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i><i class="proven"></i></span><div class="tally"><span class="t-proven"><b>5</b> proven</span><span class="t-pics">4 captures · 1 without a capture</span></div></div>
+        <div class="nav"><button type="button" data-dir="-1" aria-label="Previous frame of S7">←</button><button type="button" data-dir="1" aria-label="Next frame of S7">→</button></div></div>
+    </header>
+    <div class="strip-wrap"><ol class="strip" tabindex="0" aria-label="S7 storyboard, 5 frames. Arrow keys move between frames."><li class="cell s-view" id="s7-1">
+    <div class="tick"><span>01</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S7·01</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-template-thread-bringup.cut.png" aria-label="Enlarge: T3 Code thread 1, bring-up view: Ready in 3 min 50 s, web and api built in the sandbox, db on a fork of the environment's db volume"><img src="shots/loop-template-thread-bringup.cut.png" alt="T3 Code thread 1, bring-up view: Ready in 3 min 50 s, web and api built in the sandbox, db on a fork of the environment's db volume" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-24.74%"></button></div>
+    <div class="from">capture · T3 Code thread 1 (Haiku 4.5), loop-template run</div>
+    <p class="say"><b>You</b>Get web and the api running on production’s data, apply the handle fix there, and save it so I can come back to exactly this.</p>
+    <div class="meta"><div class="metric"><strong>234<i>s</i></strong><span>cold: from the start to Ready, web and api built in the sandbox</span></div>
+      <div class="state proven" data-proof="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5" title="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5"><i></i><b>proven</b><span>loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5</span></div></div>
+  </li><li class="cell s-chat" id="s7-2">
+    <div class="tick"><span>02</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S7·02</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-template-thread-save.cut.png" aria-label="Enlarge: T3 Code thread 1: the agent's reply: four duplicate handles renamed, a unique index built, sandbox state saved as template duplicate-handles-fixed"><img src="shots/loop-template-thread-save.cut.png" alt="T3 Code thread 1: the agent's reply: four duplicate handles renamed, a unique index built, sandbox state saved as template duplicate-handles-fixed" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-32.99%"></button></div>
+    <div class="from">capture · T3 Code thread 1 (Haiku 4.5), loop-template run</div>
+    <p class="say"><b>Agent</b>Migration applied: four accounts renamed, the unique index built. Saved as template duplicate-handles-fixed.</p>
+    <div class="meta"><div class="metric"><strong>59.4<i>s</i></strong><span>to save: the sandbox’s disk and a fork of its db volume, under a name</span></div>
+      <div class="state proven" data-proof="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5" title="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5"><i></i><b>proven</b><span>loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5</span></div></div>
+  </li><li class="cell s-prod" id="s7-3">
+    <div class="tick"><span>03</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="4" rx="1"/><rect x="3" y="9" width="10" height="4" rx="1"/><path d="M5.5 5h.01M5.5 11h.01"/></svg><span>Production</span><em>S7·03</em></div>
+    <div class="pic none"><div class="nocap" role="note"><b>No capture</b><p>The harness destroys the first sandbox by id through the API. The checkout still records it. There is nothing to photograph.</p></div></div>
+    <div class="from">no capture · loop-template.json, check “night: the first sandbox no longer exists…”</div>
+    <p class="say"><b>Staged</b>The sandbox goes away, as an idle sandbox does. The template stays.</p>
+    <div class="meta"><div class="metric none"></div>
+      <div class="state proven" data-proof="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5" title="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5"><i></i><b>proven</b><span>loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5</span></div></div>
+  </li><li class="cell s-view" id="s7-4">
+    <div class="tick"><span>04</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6h11"/></svg><span>MCP view in the chat</span><em>S7·04</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-template-thread-resume.cut.png" aria-label="Enlarge: T3 Code thread 2, bring-up view: Ready in 1 min 8 s, started from template duplicate-handles-fixed, web and api cached, db on its own fork of the saved data"><img src="shots/loop-template-thread-resume.cut.png" alt="T3 Code thread 2, bring-up view: Ready in 1 min 8 s, started from template duplicate-handles-fixed, web and api cached, db on its own fork of the saved data" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-32.99%"></button></div>
+    <div class="from">capture · T3 Code thread 2 (Sonnet 5.5), a new thread, loop-template run</div>
+    <p class="say"><b>You</b>I’m back on the duplicate handles work from yesterday. Pick up where I left off.</p>
+    <div class="meta"><div class="metric"><strong>77.1<i>s</i></strong><span>from the start to Ready, against 234 s cold; nothing rebuilt, no migration applied again</span></div>
+      <div class="state proven" data-proof="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5" title="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5"><i></i><b>proven</b><span>loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5</span></div></div>
+  </li><li class="cell s-chat" id="s7-5">
+    <div class="tick"><span>05</span></div>
+    <div class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10v6H7.5L5 12.5v-2H3z"/></svg><span>Agent chat</span><em>S7·05</em></div>
+    <div class="pic capture"><button class="shot" type="button" data-full="shots/loop-template-thread-resume-reply.cut.png" aria-label="Enlarge: T3 Code thread 2: the agent's reply: running again from the saved template, the web, api and dashboard links, and what it verified"><img src="shots/loop-template-thread-resume-reply.cut.png" alt="T3 Code thread 2: the agent's reply: running again from the saved template, the web, api and dashboard links, and what it verified" loading="lazy" width="1455" height="1600" style="width:100.00%;left:0.00%;top:-24.74%"></button></div>
+    <div class="from">capture · T3 Code thread 2 (Sonnet 5.5), loop-template run</div>
+    <p class="say"><b>Agent</b>It is running again in a new sandbox, started from your saved template. The old sandbox had timed out. Here is where to look.</p>
+    <div class="meta"><div class="metric"><strong>121.3<i>s</i></strong><span>from the second ask to Ready. From outside: the migration’s result is in the new sandbox’s database</span></div>
+      <div class="state proven" data-proof="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5" title="loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5"><i></i><b>proven</b><span>loop-template 36/36; two real T3 Code threads, Haiku 4.5 then Sonnet 5.5</span></div></div>
+  </li></ol></div>
+    <footer class="b-foot"><div class="made"><span>What made this possible</span><b>templates: a checkpoint that carries volumes</b><b>forked RBS volumes</b><b>nothing rebuilt</b><b>its own fork of the saved data</b></div>
+      <dl class="facts"><dt>Run</dt><dd><code>test/reports/loop-template.json</code>: 36/36, two threads. Thread 1, Haiku 4.5, saves the template. Thread 2, Sonnet 5.5, knows nothing of the first and starts from it. On Haiku 4.5 the second thread named the template and did not start it (two earlier runs, 24/28 each). From the command line, no agent: <code>template.json</code> 46/46.</dd><dt>Staged or stood in</dt><dd>The night between the threads: the harness destroys the first sandbox by id through the API, as its idle timeout would. “Yesterday” in the second ask is minutes earlier.</dd><dt>No capture</dt><dd>The night (frame 3), the dashboard panels of the two sandboxes (in the film only), and two sandboxes started from one template at once (the command-line run).</dd><dt>Film</dt><dd><code>docs/video/S7-resume.mp4</code>, 77 s: both threads beside their sandboxes’ panels; waits sped up ×4.2 to ×27, the night set as two of the run’s check lines. A local file; it does not play from this page.</dd></dl></footer>
+  </section>
+<section class="films" id="films" aria-labelledby="films-h">
+  <header><h2 id="films-h">The films</h2><p>One film per board and a reel, cut from recordings of the same runs. They are local files in the repository under <code>docs/video/</code>. They are not embedded here and do not play from this page.</p></header>
+  <ul class="film-list"><li><b>S2</b><code>docs/video/S2-verify.mp4</code><span>74 s</span><em>the fresh thread beside the dashboard panel; waits sped up ×2.5 to ×22, the failure reply in real time</em></li><li><b>S9</b><code>docs/video/S9-parallel.mp4</code><span>76 s</span><em>the thread beside the base sandbox’s panel, whose Forks tab lists the twelve; waits sped up ×2.3 to ×20</em></li><li><b>S1</b><code>docs/video/S1-iterate.mp4</code><span>94 s</span><em>the thread beside the dashboard panel; waits sped up ×3.2 to ×16, the Changes tab in real time</em></li><li><b>S3</b><code>docs/video/S3-build.mp4</code><span>88 s</span><em>the thread beside the dashboard panel; waits sped up ×7 to ×15, both failures at ×1.5</em></li><li><b>S4</b><code>docs/video/S4-ship.mp4</code><span>76 s</span><em>no live footage: the two screenshots as stills and the push output set as text, the stand-in labelled</em></li><li><b>S8</b><code>docs/video/S8-no-iac.mp4</code><span>52 s</span><em>the thread only; sped up ×2 to ×6, the first beat set as three lines of the run’s log</em></li><li><b>S5</b><code>docs/video/S5-debug.mp4</code><span>69 s</span><em>the thread beside the dashboard panel; waits sped up ×1.7 to ×17</em></li><li><b>S6</b><code>docs/video/S6-review.mp4</code><span>62 s</span><em>the dashboard panel, all five tabs in one take; lead-in sped up ×18, the tabs in real time</em></li><li><b>S7</b><code>docs/video/S7-resume.mp4</code><span>77 s</span><em>both threads beside their sandboxes’ panels; waits sped up ×4.2 to ×27, the night set as two of the run’s check lines</em></li><li><b>Reel</b><code>docs/video/reel.mp4</code><span>343 s</span><em>all nine in this page’s order, shorter cuts of the same edit lists, each about twice as fast as in its own film</em></li></ul>
+</section>
+<section class="real" id="real" aria-labelledby="real-h">
+  <header><h2 id="real-h">What is real today</h2><p>The proof ladder: each rung is a harness that must go green on a real run. The state the reports support first, then what the last ladder pass recorded.</p></header>
+  <ol class="rungs"><li class="rung proven run-proven"><div class="r-n">0</div><p class="r-claim">Sandboxes work on the dev stack</p><div class="state proven"><i></i><b>proven</b><span>live validator</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[0]"><i class="proven"></i>19/19 in the last ladder pass</p><div class="r-links"><span>beneath every board</span></div></li><li class="rung proven run-proven"><div class="r-n">1</div><p class="r-claim">A production-like environment with known rows</p><div class="state proven"><i></i><b>proven</b><span>fixture status</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[1]"><i class="proven"></i>16/16 in the last ladder pass</p><div class="r-links"><a href="#s2-3">S2·3</a></div></li><li class="rung proven run-proven"><div class="r-n">2</div><p class="r-claim">One sandbox boots with n forked volumes</p><div class="state proven"><i></i><b>proven</b><span>orchestrator e2e 12/12; through sandboxCreate: validator ALL PASS</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[2]"><i class="proven"></i>71/71 in the last ladder pass</p><div class="r-links"><a href="#s1-1">S1·1</a></div></li><li class="rung proven run-proven"><div class="r-n">3</div><p class="r-claim">A chosen slice comes up inside it, on that data</p><div class="state proven"><i></i><b>proven</b><span>t3-sandbox, real thread</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[3]"><i class="proven"></i>26/26 in the last ladder pass</p><div class="r-links"><a href="#s1-1">S1·1</a><a href="#s5-2">S5·2</a></div></li><li class="rung proven run-proven"><div class="r-n">4</div><p class="r-claim">Rows readable; writes never reach the source</p><div class="state proven"><i></i><b>proven</b><span>t3-sandbox data checks</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[4]"><i class="proven"></i>10/10 in the last ladder pass</p><div class="r-links"><a href="#s2-6">S2·6</a></div></li><li class="rung proven run-proven"><div class="r-n">5</div><p class="r-claim">Fork the running sandbox n times; forks diverge</p><div class="state proven"><i></i><b>proven</b><span>t3-sandbox, n = 2; API level to n = 20</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[5]"><i class="proven"></i>38/38 in the last ladder pass</p><div class="r-links"><a href="#s2-4">S2·4</a><a href="#s9-3">S9·3</a></div></li><li class="rung proven run-proven"><div class="r-n">6</div><p class="r-claim">A real T3 Code thread does it through MCP, views render</p><div class="state proven"><i></i><b>proven</b><span>t3-sandbox + t3-uber; then loop-build 35/35</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[6]"><i class="proven"></i>114/114 in the last ladder pass</p><div class="r-links"><a href="#s3-1">S3·1</a><a href="#s1-7">S1·7</a></div></li><li class="rung proven run-proven"><div class="r-n">7</div><p class="r-claim">The sidecar shows preview, terminal, architecture, forks</p><div class="state proven"><i></i><b>proven</b><span>sidecar-v2 + sidecar-live; then review 11/11</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[7]"><i class="proven"></i>179/179 in the last ladder pass</p><div class="r-links"><a href="#s6-1">S6·1</a><a href="#s6-5">S6·5</a></div></li><li class="rung proven run-failed"><div class="r-n">8</div><p class="r-claim">Parallel verification: fork ×n, a change in each, keep one</p><div class="state proven"><i></i><b>proven</b><span>API level: n = 3 and n = 12. T3 threads: story-t3 33/33, parallel-t3 45/45</span></div><p class="r-run" data-source="test/reports/ladder.json rungs[8]"><i class="failed"></i>204/205; not every suite of this rung is green: parallel-mcp 35/36</p><div class="r-links"><a href="#s2-4">S2·4</a><a href="#s9-5">S9·5</a></div></li></ol>
+  <p class="real-foot">Sources: <code>docs/ubersandbox-scope.md</code> (tracker) and <code>test/reports/*.json</code>. Every number on this page is read from a report when the page is built; hover a state to see which run stands behind it.</p>
+</section>
+</div>
+<dialog id="lightbox" aria-label="Screenshot, enlarged"><div class="stage"><img alt=""><p></p></div><button type="button" class="close" aria-label="Close">Close</button></dialog>
+<script>
+(() => {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const behavior = reduce ? "auto" : "smooth";
+
+  // Strips: Previous / Next and arrow keys move one frame; buttons disable at the ends.
+  for (const board of document.querySelectorAll(".board")) {
+    const strip = board.querySelector(".strip");
+    const cells = [...strip.children];
+    const buttons = [...board.querySelectorAll(".nav button")];
+    const current = () => {
+      const left = strip.getBoundingClientRect().left;
+      let best = 0;
+      let distance = Infinity;
+      cells.forEach((cell, index) => {
+        const gap = Math.abs(cell.getBoundingClientRect().left - left);
+        if (gap < distance) { distance = gap; best = index; }
+      });
+      return best;
+    };
+    const go = direction => {
+      const target = cells[Math.max(0, Math.min(cells.length - 1, current() + direction))];
+      strip.scrollTo({ left: target.offsetLeft - strip.offsetLeft, behavior });
+    };
+    const sync = () => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      buttons[0].disabled = strip.scrollLeft <= 2;
+      buttons[1].disabled = strip.scrollLeft >= max - 2;
+      board.classList.toggle("fits", max <= 2);
+    };
+    buttons.forEach(button => button.addEventListener("click", () => go(Number(button.dataset.dir))));
+    strip.addEventListener("keydown", event => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      if (strip.scrollWidth - strip.clientWidth <= 2) return;
+      event.preventDefault();
+      go(event.key === "ArrowRight" ? 1 : -1);
+    });
+    strip.addEventListener("scroll", sync, { passive: true });
+    addEventListener("resize", sync);
+    sync();
+  }
+
+  // Lightbox for the real captures.
+  const box = document.getElementById("lightbox");
+  const image = box.querySelector("img");
+  const caption = box.querySelector("p");
+  document.addEventListener("click", event => {
+    const shot = event.target.closest(".shot");
+    if (shot) {
+      const inner = shot.querySelector("img");
+      const cell = shot.closest(".cell");
+      image.src = shot.dataset.full;
+      image.alt = inner.alt;
+      caption.textContent = inner.alt + (cell ? "  ·  " + cell.querySelector(".from").textContent : "");
+      if (box.showModal) box.showModal(); else box.setAttribute("open", "");
+      return;
+    }
+    if (box.open && (event.target === box || event.target.closest(".stage") || event.target.closest(".close"))) box.close();
+  });
+
+  // A deep link to a frame (#s2-4) also marks it.
+  const mark = () => {
+    document.querySelectorAll(".cell.target").forEach(cell => cell.classList.remove("target"));
+    const id = location.hash.slice(1);
+    if (!/^s\d-\d$/.test(id)) return;
+    const cell = document.getElementById(id);
+    if (cell) cell.classList.add("target");
+  };
+  addEventListener("hashchange", mark);
+  mark();
+})();
+</script>

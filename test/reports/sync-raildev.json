@@ -1,0 +1,209 @@
+{
+  "target": "sync-raildev",
+  "startedAt": "2026-12-05T07:49:52.675Z",
+  "finishedAt": "2026-12-05T07:55:29.591Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 30,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "sync, raildev: prerequisites",
+      "name": "raildev token mints a token for the dev user",
+      "ok": true,
+      "detail": "held in memory, expires in 2h"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "rlocal sandbox up exits 0 (api, db, cache, uploads)",
+      "ok": true,
+      "detail": "149.2s; output in test/reports/sync-raildev.log"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "the sandbox is the size asked for",
+      "ok": true,
+      "detail": "4 vCPU / 8 GB"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "up says the working tree is now followed into the sandbox",
+      "ok": true,
+      "detail": "last line of sandbox up"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "a follower runs on this machine, outside the sandbox",
+      "ok": true,
+      "detail": "pid 70665, watching .railway, apps/api, apps/web, apps/worker"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "the api answers on its HTTPS domain from this machine",
+      "ok": true,
+      "detail": "https://api-510bacb8112ce824.up.railway-develop.app/health -> ok"
+    },
+    {
+      "suite": "sync, raildev: rlocal sandbox up leaves the sandbox following this working tree",
+      "name": "the state feed is served on the canvas domain",
+      "ok": true,
+      "detail": "https://canvas-510bacb8112ce824.up.railway-develop.app/_rlocal/state.json phase up"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "the follower sent one file and applied it in the sandbox, in one exec",
+      "ok": true,
+      "detail": "1 file, 10240 bytes, in the sandbox after 2.6s; applied 16.9s after the save"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "classified as variables only: api restarted, nothing rebuilt",
+      "ok": true,
+      "detail": "live in 12.1s: api (+SYNC_PROBE)"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "inside the sandbox, the api has the variable",
+      "ok": true,
+      "detail": "SYNC_PROBE=one in the api container, read by exec"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "inside the sandbox, no build ran: skipped event, no building stage, build log untouched",
+      "ok": true,
+      "detail": "events.ndjson and build/api.log, read by exec"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "db, cache, storage and router are the same containers",
+      "ok": true,
+      "detail": "api-2 36de7565d3a9, api-1 d60a89b26ac3, db-1 872e05265bb8, railway-storage-1 52151aef553e, cache-1 4a9b1498bdce, railway-router-1 2ea02cb1d907"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "the api still answers on its HTTPS domain",
+      "ok": true,
+      "detail": "https://api-510bacb8112ce824.up.railway-develop.app/health -> ok"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "the feed showed the restart over HTTPS while it happened",
+      "ok": true,
+      "detail": "up/healthy -> building/healthy -> starting/healthy -> starting/starting -> up/healthy"
+    },
+    {
+      "suite": "sync, raildev (a): a variable added in the IaC file, outside",
+      "name": "an IaC variable edit is applied within seconds",
+      "ok": true,
+      "detail": "16.9s from save to applied"
+    },
+    {
+      "suite": "sync, raildev (b): a line of the api's source, outside",
+      "name": "the new response is served on the sandbox's HTTPS domain, with no command run",
+      "ok": true,
+      "detail": "https://api-510bacb8112ce824.up.railway-develop.app/health -> \"ok v2\" 51.0s after the save"
+    },
+    {
+      "suite": "sync, raildev (b): a line of the api's source, outside",
+      "name": "classified as source: api rebuilt, one file sent",
+      "ok": true,
+      "detail": "live in 50.8s: api (rebuilt from changed source); the build itself took 35.9s, everything else 15.1s"
+    },
+    {
+      "suite": "sync, raildev (b): a line of the api's source, outside",
+      "name": "inside the sandbox, through its router, the same",
+      "ok": true,
+      "detail": "\"ok v2\""
+    },
+    {
+      "suite": "sync, raildev (b): a line of the api's source, outside",
+      "name": "the feed showed the build stages over HTTPS while it happened: building, starting, up",
+      "ok": true,
+      "detail": "up/healthy -> building/healthy -> building/healthy/build:building -> starting/healthy -> up/healthy"
+    },
+    {
+      "suite": "sync, raildev (b): a line of the api's source, outside",
+      "name": "the follower's sync did not send the secret file beside the source it sent",
+      "ok": true,
+      "detail": "sent: apps/api/src/index.ts (apps/api/.env in the sandbox: 0 / 0, from sandbox up's first whole-tree upload)"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "the failure comes back from the sandbox, with the evaluator's own error",
+      "ok": true,
+      "detail": "Could not evaluate /work/launchpad-syncrd1hrk/.railway/railway.ts: | node:internal/modules/run_main:111 (3.7s)"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "the last good version is still serving on the HTTPS domain",
+      "ok": true,
+      "detail": "https://api-510bacb8112ce824.up.railway-develop.app/health -> \"ok v2\""
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "the follower is still running",
+      "ok": true,
+      "detail": "pid 70665"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "rlocal sandbox status says the change failed and what is still serving",
+      "ok": true,
+      "detail": "Following .railway, apps/api, apps/web, apps/worker into the raildev sandbox. | Last change FAILED 11:54:19 PM: .railway/railway.ts: Could not evaluate /work/la | Still serving the last good version (applied 11:54:06 PM); fix the file and it i"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "fixed, it recovers: the next save is applied in the sandbox",
+      "ok": true,
+      "detail": "SYNC_PROBE=two 16.9s after the fix"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "a deleted file is deleted in the sandbox too",
+      "ok": true,
+      "detail": "apps/api/src/scratch.ts: created, synced, deleted, gone"
+    },
+    {
+      "suite": "sync, raildev (d): a syntax error in the IaC file, outside",
+      "name": "timings",
+      "ok": true,
+      "detail": "{\"raildev.firstUp\":149183,\"raildev.variable.applied\":16883,\"raildev.variable.synced\":2646,\"raildev.variable.total\":16941,\"raildev.source.visible\":51013,\"raildev.source.applied\":54368,\"raildev.source.synced\":2587,\"raildev.source.build\":35944,\"raildev.source.beyondBuild\":15069,\"raildev.syntaxError.reported\":3743,\"raildev.recover.applied\":16852}"
+    },
+    {
+      "suite": "sync, raildev: cleanup",
+      "name": "rlocal sandbox destroy exits 0",
+      "ok": true,
+      "detail": "✓ sandbox ec5addfa-4a6a-435d-a0f9-2a7dc977ea83 destroyed, raildev project rlocal-launchpad-syncrd-79f3d45b deleted"
+    },
+    {
+      "suite": "sync, raildev: cleanup",
+      "name": "destroy stopped the follower: no process is left",
+      "ok": true,
+      "detail": "pid 70665 gone; recorded: the sandbox was destroyed"
+    },
+    {
+      "suite": "sync, raildev: cleanup",
+      "name": "the ledger records the sandbox and its project as cleaned up",
+      "ok": true,
+      "detail": "cleaned: /Users/jaredlunde/.raildev/validation/79f3d45b-05d1-40d8-bc8c-67058ccfba9d.json"
+    }
+  ],
+  "timingsMs": {
+    "raildev.firstUp": 149183,
+    "raildev.variable.applied": 16883,
+    "raildev.variable.synced": 2646,
+    "raildev.variable.total": 16941,
+    "raildev.source.visible": 51013,
+    "raildev.source.applied": 54368,
+    "raildev.source.synced": 2587,
+    "raildev.source.build": 35944,
+    "raildev.source.beyondBuild": 15069,
+    "raildev.syntaxError.reported": 3743,
+    "raildev.recover.applied": 16852
+  }
+}

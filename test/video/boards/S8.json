@@ -1,0 +1,182 @@
+{
+ "id": "S8",
+ "slug": "no-iac",
+ "loop": "No IaC",
+ "job": "No Railway file? It still just works.",
+ "streams": {
+  "thread": "harness-no-iac-t3-20261205T104630"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 1
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 7,
+   "reel": 4,
+   "eyebrow": "One real T3 Code thread · local Docker · Haiku 4.5 · 12-05 10:46 UTC",
+   "headline": "“No Railway file? It still just works.”",
+   "lines": [
+    {
+     "text": "A checkout of the real app with its whole .railway directory removed, linked to its environment. One plain ask, no tool names."
+    },
+    {
+     "text": "Green: {{no-iac-t3.json:passed}} of {{no-iac-t3.json:total}} checks, Haiku 4.5, one thread. Local Docker, so there is no dashboard panel in this film.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/harness/no-iac-t3.ts · report test/reports/no-iac-t3.json",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "term",
+   "seconds": 6,
+   "reel": false,
+   "who": "You",
+   "say": "This repo has no Railway file. It is only linked to its environment.",
+   "term": {
+    "title": "test/harness/no-iac-t3.ts · setup checks of this run",
+    "source": "the run's log, verbatim",
+    "lines": [
+     {
+      "text": "PASS  the checkout is the real app with no .railway directory",
+      "tone": "ok"
+     },
+     {
+      "text": "      (no IaC file anywhere above it either)            apps/, seed/"
+     },
+     {
+      "text": "PASS  the checkout is linked to the fixture environment (rlocal link);",
+      "tone": "ok"
+     },
+     {
+      "text": "      the record holds no token"
+     },
+     {
+      "text": "PASS  the project's .mcp.json holds no token and names no project,",
+      "tone": "ok"
+     },
+     {
+      "text": "      environment or target"
+     },
+     {
+      "text": "PASS  thread starts over the CLI, with the job in plain words",
+      "tone": "ok"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 43,
+   "seconds": 7,
+   "who": "You",
+   "say": "Bring up the api against its real config and tell me if it is healthy.",
+   "note": "The agent reads the skill and finds nothing running.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 43,
+   "to": 50,
+   "seconds": 7,
+   "who": "Agent",
+   "say": "Planned from what production runs: its seven services, their ports and volumes, each pinned to its deployed image.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.17,
+      0.517,
+      0.62
+     ],
+     "label": "MCP view in the chat · Plan",
+     "surface": "view"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 50,
+   "to": 67,
+   "seconds": 8,
+   "who": "You see",
+   "say": "The api comes up on the images production deployed, with its credentials. Nothing is built.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.17,
+      0.517,
+      0.62
+     ],
+     "label": "MCP view in the chat · Bring-up",
+     "surface": "view"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 67,
+   "to": 76.5,
+   "seconds": 9.5,
+   "same": true,
+   "who": "You see",
+   "say": "Ready, and the wiring checks pass: 6 of 6.",
+   "note": "The agent ran the wiring check itself; the harness's own check afterwards agrees.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "MCP view in the chat · Verification",
+     "surface": "view"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 7,
+   "reel": 4,
+   "eyebrow": "Measured · test/reports/no-iac-t3.json",
+   "big": [
+    {
+     "value": "{{no-iac-t3.json:passed}} of {{no-iac-t3.json:total}}",
+     "label": "checks, Haiku 4.5, one thread, local Docker"
+    },
+    {
+     "value": "{{no-iac-t3.json:durationMs|s}}",
+     "label": "the whole harness run, setup and cleanup included"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Not in this film: editing the api so that only the api is built from the checkout (board frame 5; proven at the CLI in test/harness/no-iac.ts). Sandbox target with no file: not built.",
+     "tone": "ink2"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+
+From nothing
+  ✓  no containers, volumes or state before the run                  clean
+  ✓  rlocal up exits 0                                               11.5s
+
+Every resource, reached the way the file wires it
+  ✓  web serves the page and got API_URL from the file               HTTP 200
+  ✓  api: Railway-provided variables are set                         api.railway.internal, env local
+  ✓  api: generated secret and preserve() value are present          SESSION_SECRET, PAYMENTS_API_KEY
+  ✓  postgres: api queries it through DATABASE_URL                   PostgreSQL 18.7
+  ✓  redis: api reads and writes through REDIS_URL                   counter at 1
+  ✓  bucket: api lists objects through the bucket credentials        uploads-local
+  ✓  function: api calls hello over the private network              http://hello.railway.internal:3000
+  ✓  pre-deploy ran exactly once before the api started              1 run
+  ✓  function: hello answers on its public route                     HTTP 200
+  ✓  api allows the web origin the file gave it (CORS)               http://web.launchpad.localhost
+
+A request that crosses every service
+  ✓  POST a note: row in Postgres, object in the bucket, job in Redis  note 1, notes/1.txt
+  ✓  the Python worker took the job and marked the note              worker@f663ff315b9e
+  ✓  the object is in the bucket                                     1 object(s)
+  ✓  the worker wrote its journal to the volume                      /data/journal.log
+  ✓  requests are balanced across 2 api replicas                     d1e58a3c5946, 86e512389945
+
+Cron
+  ✓  rlocal run heartbeat starts the cron function, which exits 0    0.5s
+  ✓  the cron function wrote to Postgres                             0 -> 1 runs
+  ✓  the scheduler holds its schedule                                */5 * * * *
+
+From this machine
+  ✓  Postgres accepts connections on its TCP proxy port              localhost:5432
+  ✓  Redis accepts connections on its TCP proxy port                 localhost:6379
+  ✓  rlocal check: every reference, route and healthcheck            17 of 17 passed
+
+Re-running
+  ✓  a second up with no changes replaces no container               6.3s, 10 containers kept
+  ✓  and does not run the pre-deploy command again                   still 1 run
+  ✓  a change to one service replaces only that service              api 2 -> 1 replica; 8 other containers untouched
+  ✓  the change is reverted by running the file again                api back to 2 replicas
+
+Data survives a restart
+  ✓  down stops every container and keeps the volumes                0 running
+  ✓  up again: the notes are still in Postgres                       1 note(s)
+  ✓  and the database kept its generated password                    same credentials, no re-init
+
+30 of 30 checks passed

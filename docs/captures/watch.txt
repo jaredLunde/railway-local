@@ -1,0 +1,12 @@
+  Watching .railway, apps/web, apps/api, apps/worker for changes. Ctrl-C leaves everything running.
+
+2:29:33 PM  .railway/functions/hello.ts changed
+  ✓  hello      running                                         6.7s
+  ✓  live in 9.3s: hello (start command)
+
+2:29:43 PM  apps/api/src/index.ts changed
+  ✓  api        railpack · bun 1.4, node 26.13                  built in 1.7s
+  ✓  api        pre-deploy: bun run src/migrate.ts              1.7s
+  ✓  api        healthy at /health (2 replicas)                 6.4s
+  ✓  live in 10.2s: api (rebuilt from changed source)
+

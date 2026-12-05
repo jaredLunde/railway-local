@@ -1,0 +1,538 @@
+{
+  "target": "launchpad-app",
+  "startedAt": "2026-12-05T00:03:20.046Z",
+  "finishedAt": "2026-12-05T00:07:18.041Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 87,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "launchpad: from nothing",
+      "name": "no containers or volumes before the run",
+      "ok": true,
+      "detail": "clean"
+    },
+    {
+      "suite": "launchpad: from nothing",
+      "name": "rlocal up exits 0: three builds, two databases, a bucket, two functions",
+      "ok": true,
+      "detail": "124.9s"
+    },
+    {
+      "suite": "launchpad: from nothing",
+      "name": "two api replicas, one web, one worker, the function and both databases are running",
+      "ok": true,
+      "detail": "api-1, api-2, cache-1, db-1, railway-cron-1, railway-router-1, railway-storage-1, unfurl-1, web-1, worker-1"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "the pre-deploy command applied the numbered migrations",
+      "ok": true,
+      "detail": "applied 001_init, 002_credentials"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "running the migrations again applies nothing",
+      "ok": true,
+      "detail": "schema already at version 2, nothing to apply"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "handles are unique byte for byte and nothing constrains lower(handle) or email",
+      "ok": true,
+      "detail": "users_handle_key: UNIQUE (handle); users_pkey: PRIMARY KEY (id); 2 indexes on users"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "the small seed applies: 300 people, 3,000 posts, 2,400 follows, 9,000 likes",
+      "ok": true,
+      "detail": "in 2695 ms"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "a second seed refuses to write over existing rows",
+      "ok": true,
+      "detail": "the database already holds 3300 users and posts; pass --reset to replace them, or --check to look"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "seeding again with --reset gives the same rows (count and md5 of every table, and of the text)",
+      "ok": true,
+      "detail": "posts 9d30717c4fee76c66e1d471fa993c08b, text df330c60ff3e0b76ef9b10a71a282387"
+    },
+    {
+      "suite": "launchpad: schema and seed",
+      "name": "seeded handles are lower case, every address is at example.com, and posts carry replies, tags and mentions",
+      "ok": true,
+      "detail": "{\"mixed\":0,\"real\":0,\"replies\":594,\"tagged\":795,\"mentions\":256}"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "api /health checks the database and the cache",
+      "ok": true,
+      "detail": "{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"cf312487cb42\"}"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "web /health answers",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "unfurl /health answers",
+      "ok": true,
+      "detail": "{\"ok\":true,\"service\":\"unfurl\"}"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "the worker is alive: its heartbeat key is fresh",
+      "ok": true,
+      "detail": "2026-12-05T00:05:31+00:00 worker@d7ef82656c86"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "status reports the seeded counts and the migration version",
+      "ok": true,
+      "detail": "{\"users\":300,\"posts\":3000,\"follows\":2400,\"likes\":9000}"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "status names what the api is connected to, by private name",
+      "ok": true,
+      "detail": "db.railway.internal:5432, cache.railway.internal:6379, bucket media-local"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "status carries no secret",
+      "ok": true,
+      "detail": "5 generated secrets checked"
+    },
+    {
+      "suite": "launchpad: health and status",
+      "name": "requests are balanced across both api replicas",
+      "ok": true,
+      "detail": "cf312487cb42, e07e93238a4c"
+    },
+    {
+      "suite": "launchpad: sign in",
+      "name": "a wrong password is refused",
+      "ok": true,
+      "detail": "HTTP 401"
+    },
+    {
+      "suite": "launchpad: sign in",
+      "name": "a seeded account signs in with the demo password and gets a token",
+      "ok": true,
+      "detail": "@quiet_fern"
+    },
+    {
+      "suite": "launchpad: sign in",
+      "name": "a guest can read but not post",
+      "ok": true,
+      "detail": "POST 401, GET /api/latest 200"
+    },
+    {
+      "suite": "launchpad: sign in",
+      "name": "the token is accepted by every replica",
+      "ok": true,
+      "detail": "8 of 8 requests"
+    },
+    {
+      "suite": "launchpad: sign in",
+      "name": "a tampered token is a guest",
+      "ok": true,
+      "detail": "user: null"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "a home timeline is built from Postgres the first time and read from Redis after",
+      "ok": true,
+      "detail": "database then cache, 115 cached, same 20 posts"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "POST a post with a PNG: a row in Postgres, an object in the bucket, a job in Redis",
+      "ok": true,
+      "detail": "post 3001, /media/posts/1/158b20b68f964f34ab75.png"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "the worker fans it out: the follower's cached timeline shows it first",
+      "ok": true,
+      "detail": "follower @slow_finch sees post 3001 from the cache"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "the worker's counters moved",
+      "ok": true,
+      "detail": "jobs 0 -> 1, timelines written 0 -> 1"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "the worker logged the job: timelines, tags, thumbnail",
+      "ok": true,
+      "detail": "done post 3001 by user 1: 1 of 177 follower timelines; tags #woodwork #firstcoat; thumbnail 480x300 from 960x600 in 151 ms (197 ms, queued 204 ms)"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "the image comes back from the bucket through web and api, byte for byte",
+      "ok": true,
+      "detail": "3578 bytes"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "the worker's thumbnail is served for the timeline",
+      "ok": true,
+      "detail": "480x300, 2019 bytes (original 3578)"
+    },
+    {
+      "suite": "launchpad: a post with an image crosses every service",
+      "name": "a file that is not an image is refused, whatever it is called",
+      "ok": true,
+      "detail": "HTTP 415: That file is not a PNG, JPEG, GIF or WebP image."
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "a reply shows in the thread, and not as a timeline post",
+      "ok": true,
+      "detail": "reply 3002 to 3001"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "a reply's page shows the post it answers above it",
+      "ok": true,
+      "detail": "ancestors: 3001"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "like, like again (still one), read it back, unlike",
+      "ok": true,
+      "detail": "1, 1, liked=true, 0"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "sign-up creates an account with its own password",
+      "ok": true,
+      "detail": "@Harness_140344"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "the same handle is taken; the same handle in another case is not (the schema as it stands)",
+      "ok": true,
+      "detail": "@Harness_140344 again: 409; @harness_140344: 201"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "each of the two has its own profile; a third spelling finds the older account",
+      "ok": true,
+      "detail": "301 and 303; HARNESS_140344 -> 301"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "following someone puts their posts in an empty timeline",
+      "ok": true,
+      "detail": "0 posts -> 20, newest 3001; 178 followers"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "unfollowing empties it again",
+      "ok": true,
+      "detail": "177 followers"
+    },
+    {
+      "suite": "launchpad: replies, likes, follows",
+      "name": "nobody follows themselves",
+      "ok": true,
+      "detail": "You already hear everything you post."
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "pages follow one another by cursor: newest first, nothing twice",
+      "ok": true,
+      "detail": "3001 down to 2967"
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "a cached timeline pages by cursor too",
+      "ok": true,
+      "detail": "50 older posts from the cache"
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "a cursor the api did not issue is a 400",
+      "ok": true,
+      "detail": "invalid_cursor"
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "search finds people by the start of a handle",
+      "ok": true,
+      "detail": "quiet_fern"
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "an empty post and a post over 500 characters are 422s that say why",
+      "ok": true,
+      "detail": "The post is empty. / The post is 501 characters; the limit is 500."
+    },
+    {
+      "suite": "launchpad: paging, search, validation",
+      "name": "an unknown address is a JSON 404",
+      "ok": true,
+      "detail": "not_found"
+    },
+    {
+      "suite": "launchpad: the trending function",
+      "name": "rlocal run trending starts the cron function, which exits 0",
+      "ok": true,
+      "detail": "1.1s"
+    },
+    {
+      "suite": "launchpad: the trending function",
+      "name": "trending is recomputed: the new tag is listed with its two authors",
+      "ok": true,
+      "detail": "#firstcoat: 2 people; run #1; before: api fallback"
+    },
+    {
+      "suite": "launchpad: the trending function",
+      "name": "a tag's page lists the posts that carry it",
+      "ok": true,
+      "detail": "2 posts"
+    },
+    {
+      "suite": "launchpad: the trending function",
+      "name": "the scheduler holds the function's schedule",
+      "ok": true,
+      "detail": "*/5 * * * *"
+    },
+    {
+      "suite": "launchpad: the unfurl function",
+      "name": "unfurl refuses loopback, private names, link-local addresses and other schemes",
+      "ok": true,
+      "detail": "400, 400, 400, 400"
+    },
+    {
+      "suite": "launchpad: the unfurl function",
+      "name": "unfurl answers for a public page, or says plainly that it could not reach it",
+      "ok": true,
+      "detail": "title \"Example Domain\" in 106 ms"
+    },
+    {
+      "suite": "launchpad: the unfurl function",
+      "name": "a dead link degrades to ok: false, not an error",
+      "ok": true,
+      "detail": "The host name did not resolve."
+    },
+    {
+      "suite": "launchpad: the unfurl function",
+      "name": "web reaches unfurl over the private network",
+      "ok": true,
+      "detail": "Private and loopback addresses are not previewed."
+    },
+    {
+      "suite": "launchpad: the pages, without a browser",
+      "name": "the home page is server-rendered: posts, trending and the environment footer are in the HTML",
+      "ok": true,
+      "detail": "47449 bytes"
+    },
+    {
+      "suite": "launchpad: the pages, without a browser",
+      "name": "a profile URL shows that account's page without signing in",
+      "ok": true,
+      "detail": "/u/harness_140344"
+    },
+    {
+      "suite": "launchpad: the pages, without a browser",
+      "name": "forms need a session, and are refused from another origin",
+      "ok": true,
+      "detail": "guest: 303 -> /signin; cross-site: 403"
+    },
+    {
+      "suite": "launchpad: the pages, without a browser",
+      "name": "a missing page is a real 404 with a way back",
+      "ok": true,
+      "detail": "HTTP 404"
+    },
+    {
+      "suite": "launchpad: the pages, without a browser",
+      "name": "each service is a few plain files well under 200 KB, with no dependencies to install",
+      "ok": true,
+      "detail": "api 47 KB, web 74 KB, worker 23 KB"
+    },
+    {
+      "suite": "launchpad: pending migrations run on request only",
+      "name": "a named pending migration runs step by step and reports machine-readably",
+      "ok": true,
+      "detail": "{\"ok\":true,\"name\":\"harness-probe\",\"duration_ms\":19,\"steps\":[{\"name\":\"a table, in its own transaction\",\"ok\":true,\"duration_ms\":8},{\"name\":\"an index built concurrently\",\"ok\":true,\"duration_ms\":10}]}"
+    },
+    {
+      "suite": "launchpad: pending migrations run on request only",
+      "name": "the story's naive change fails here, where two handles differ only by case",
+      "ok": true,
+      "detail": "step \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\""
+    },
+    {
+      "suite": "launchpad: pending migrations run on request only",
+      "name": "an unknown name fails cleanly",
+      "ok": true,
+      "detail": "no such pending migration: migrations/pending/no-such-change.sql"
+    },
+    {
+      "suite": "launchpad: pending migrations run on request only",
+      "name": "nothing pending was recorded as applied, and the app still works",
+      "ok": true,
+      "detail": "applied: 001_init, 002_credentials"
+    },
+    {
+      "suite": "launchpad: rlocal check",
+      "name": "rlocal check: every reference, route and healthcheck",
+      "ok": true,
+      "detail": "21 of 21 passed"
+    },
+    {
+      "suite": "launchpad: rlocal check",
+      "name": "a headless Chrome is available for the UI checks",
+      "ok": true,
+      "detail": "/Users/jaredlunde/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "suite": "launchpad ui: a guest reads",
+      "name": "the home page renders the latest posts for a guest",
+      "ok": true,
+      "detail": "20 posts"
+    },
+    {
+      "suite": "launchpad ui: a guest reads",
+      "name": "the footer says which API and database this copy talks to, with row counts",
+      "ok": true,
+      "detail": "api api.railway.internal:8080, db db.railway.internal:5432 (system id 7715603915243368509), 302 people, 3,003 posts"
+    },
+    {
+      "suite": "launchpad ui: a guest reads",
+      "name": "a profile is readable without signing in",
+      "ok": true,
+      "detail": "/u/slow_finch"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "choosing a sample account fills the handle and moves to the password",
+      "ok": true,
+      "detail": "quiet_fern"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "signing in through the form lands on the home timeline",
+      "ok": true,
+      "detail": "signed in as @slow_finch"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "pressing n puts the cursor in the composer",
+      "ok": true,
+      "detail": "keyboard shortcut"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "the composer counts characters and previews the attached image",
+      "ok": true,
+      "detail": "397 characters left"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "the post appears at the top of the timeline with its image",
+      "ok": true,
+      "detail": "post 3004"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "the image is served back from the bucket and drawn",
+      "ok": true,
+      "detail": "960px wide"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "liking a post shows at once and is still there after a reload",
+      "ok": true,
+      "detail": "pressed true:1, after reload true"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "a reply sent with Cmd+Enter shows in the thread",
+      "ok": true,
+      "detail": "1 reply"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "following from a profile changes the button and the follower count",
+      "ok": true,
+      "detail": "Follow -> Following, 77 -> 78 followers"
+    },
+    {
+      "suite": "launchpad ui: sign in, post with an image, like, follow",
+      "name": "a picture and bio saved in settings show on the profile",
+      "ok": true,
+      "detail": "avatar drawn 320px wide from the bucket"
+    },
+    {
+      "suite": "launchpad ui: the pages, light and dark, wide and narrow",
+      "name": "the dark theme follows the system setting",
+      "ok": true,
+      "detail": "rgb(13, 21, 19)"
+    },
+    {
+      "suite": "launchpad ui: the pages, light and dark, wide and narrow",
+      "name": "at phone width nothing overflows sideways",
+      "ok": true,
+      "detail": "0px of horizontal overflow at 390px"
+    },
+    {
+      "suite": "launchpad ui: the pages, light and dark, wide and narrow",
+      "name": "the first tab stop is a skip link, and every post action has a name",
+      "ok": true,
+      "detail": "skip link, labelled actions"
+    },
+    {
+      "suite": "launchpad ui: the pages, light and dark, wide and narrow",
+      "name": "the pages logged no script errors",
+      "ok": true,
+      "detail": "console clean"
+    },
+    {
+      "suite": "launchpad ui: the pages, light and dark, wide and narrow",
+      "name": "six screenshots saved",
+      "ok": true,
+      "detail": "docs/shots/launchpad-{home,profile,compose,thread,dark,phone}.png + launchpad-environment.png"
+    },
+    {
+      "suite": "launchpad: data outlives the containers",
+      "name": "down, then up: the same rows, the same image, the same database",
+      "ok": true,
+      "detail": "{\"users\":302,\"posts\":3005,\"follows\":2401,\"likes\":9001} after 23.0s"
+    },
+    {
+      "suite": "launchpad: a slice",
+      "name": "up --only api brings the api, its database, its cache and its bucket, and nothing else",
+      "ok": true,
+      "detail": "29.3s: api-1, api-2, cache-1, db-1, railway-router-1, railway-storage-1"
+    },
+    {
+      "suite": "launchpad: a slice",
+      "name": "the sliced api is migrated and serves",
+      "ok": true,
+      "detail": "health 200, migration 002_credentials, its own empty database"
+    },
+    {
+      "suite": "launchpad: teardown",
+      "name": "down --volumes leaves no container and no volume",
+      "ok": true,
+      "detail": "clean"
+    }
+  ]
+}

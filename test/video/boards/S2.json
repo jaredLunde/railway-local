@@ -1,0 +1,250 @@
+{
+ "id": "S2",
+ "slug": "verify",
+ "loop": "Verify",
+ "job": "Will this migration survive production?",
+ "streams": {
+  "thread": "story-t3-20261205T125822",
+  "panel": "panel-S2-20261205T131045-panel-live"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 657
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "One real T3 Code thread, four turns, the dashboard's panel live beside it · raildev · Haiku 4.5 · 12-05 12:57 UTC",
+   "headline": "“Will this migration survive production?”",
+   "lines": [
+    {
+     "text": "A naive migration passes on an empty database. In a sandbox on a fork of production's real rows it fails. Three forks, three fixes at once; one is kept; production is never written."
+    },
+    {
+     "text": "This run passed {{../../docs/video/runs/story-t3.json:passed}} of {{../../docs/video/runs/story-t3.json:total}} checks: green. The thread on film is the run's second: its first never reached the tools (it addressed a failed, unrelated server named railway and asked for a database URL), and the harness starts one fresh thread when that happens. The server's instructions now name the right server.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/story/t3.ts · report docs/video/runs/story-t3.json · panel filmed by test/video/panel-watch.ts",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 50,
+   "seconds": 7,
+   "who": "You",
+   "say": "Try unique-handles-naive with just the api on this machine. Did it pass?",
+   "note": "It passes: the local database is empty.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 55,
+   "to": 244,
+   "seconds": 9,
+   "who": "You",
+   "say": "That database is empty, so I don’t trust it. Run it in a sandbox, on a fork of the real one.",
+   "note": "Right: the dashboard's panel for the sandbox, live. The api is built there; db runs on a fork of production's volume.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, the base sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 244,
+   "to": 253.5,
+   "seconds": 9,
+   "who": "Agent",
+   "say": "On production’s rows it fails: two accounts hold hollow_birch in different case, and three more pairs like it.",
+   "note": "The real Postgres error on real rows, {{../../docs/video/runs/story-t3.json:timings.sandboxSeconds}} s into this turn. Production was not touched.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 260,
+   "to": 300,
+   "seconds": 10,
+   "who": "You",
+   "say": "Fork the sandbox three times. Try one fix in each, all at once.",
+   "note": "Right: the base sandbox's panel, live, while the forks are made from it.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, the base sandbox",
+     "surface": "sidecar"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 300,
+   "to": 400,
+   "seconds": 6,
+   "same": true,
+   "who": "You see",
+   "say": "Three forks, each with its own copy of the disk and of the data.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.085,
+      0.517,
+      0.37
+     ],
+     "label": "Close-up · the fork view in the chat",
+     "surface": "view"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 455,
+   "to": 480,
+   "seconds": 9,
+   "who": "Agent",
+   "say": "Delete goes green but loses real accounts and posts. Rename keeps every row.",
+   "note": "Each fix ran in its own fork, three runs side by side; the forks turn took {{../../docs/video/runs/story-t3.json:timings.forksSeconds}} s.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 481,
+   "to": 515,
+   "seconds": 8,
+   "who": "You",
+   "say": "Keep the safe one. Did anything in production change?",
+   "note": "The rename fork is kept, the other two deleted. The fixture's own check: counts and checksums exactly what they were.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · this filmed run · docs/video/runs/story-t3.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/story-t3.json:passed}} of {{../../docs/video/runs/story-t3.json:total}}",
+     "label": "checks, Haiku 4.5. Green; the run's second thread",
+     "tone": "ok"
+    },
+    {
+     "value": "{{story.json:passed}} of {{story.json:total}}",
+     "label": "for the same story at the API level, no agent"
+    },
+    {
+     "value": "0 rows",
+     "label": "changed in production, by the fixture's own check"
+    }
+   ],
+   "lines": [
+    {
+     "text": "From outside: the base sandbox still held production's rows after the forks ran, the three forks held the three fixes' outcomes, exactly one fork was left and it was the rename, and production's checksums did not move. Four turns: {{../../docs/video/runs/story-t3.json:timings.localSeconds}} s, {{../../docs/video/runs/story-t3.json:timings.sandboxSeconds}} s, {{../../docs/video/runs/story-t3.json:timings.forksSeconds}} s, {{../../docs/video/runs/story-t3.json:timings.keepSeconds}} s.",
+     "tone": "ink2"
+    }
+   ]
+  }
+ ]
+}

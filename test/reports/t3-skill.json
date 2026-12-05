@@ -1,0 +1,344 @@
+{
+  "name": "t3-skill",
+  "passed": true,
+  "startedAt": "2026-12-04T21:12:17.582Z",
+  "seconds": 83,
+  "model": "claude-haiku-4-5",
+  "prompt": "What is the proof phrase? Reply with just the phrase.",
+  "threads": 2,
+  "observations": {
+    "why Claude Code may not load MCP skills here": {
+      "feature flag tengu_wiggly_crystal (must be true)": false,
+      "account organizationType": "claude_enterprise",
+      "team/enterprise needs managed setting disableDirectMcpSkills=false": true
+    },
+    "claude CLI": "2.1.337 (Claude Code)",
+    "t3": "t3 v0.1.13",
+    "T3 server environment": "CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000",
+    "claude -p: route that delivered the skill": "the pointer in the server instructions + resources/read of the skill:// file",
+    "T3 thread: route that delivered the skill": "the pointer in the server instructions + resources/read of the skill:// file"
+  },
+  "checks": [
+    {
+      "name": "server declares the skills extension, in both protocol eras",
+      "ok": true,
+      "detail": "server/discover supportedVersions=[\"2026-07-28\"], initialize protocolVersion=2025-06-18",
+      "required": true
+    },
+    {
+      "name": "skills/list gives the skill with its files, digests and sizes",
+      "ok": true,
+      "detail": "{\"uri\":\"skill://proof-phrase/SKILL.md\",\"frontmatter\":{\"name\":\"proof-phrase\",\"description\":\"Gives the proof phr",
+      "required": true
+    },
+    {
+      "name": "skills/get gives the same entry",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "name": "SKILL.md is readable at its skill:// URI and holds the nonce",
+      "ok": true,
+      "detail": "text/markdown",
+      "required": true
+    },
+    {
+      "name": "resources/directory/read lists the skill folder",
+      "ok": true,
+      "detail": "1 entries",
+      "required": true
+    },
+    {
+      "name": "server instructions point at the skill and do not hold the nonce",
+      "ok": true,
+      "detail": "451 characters",
+      "required": true
+    },
+    {
+      "name": "control server: no extension, no pointer, no skills/list",
+      "ok": true,
+      "detail": "skills/list → -32601 Method not found",
+      "required": true
+    },
+    {
+      "name": "claude CLI is installed",
+      "ok": true,
+      "detail": "2.1.337 (Claude Code)",
+      "required": true
+    },
+    {
+      "name": "t3 CLI is installed",
+      "ok": true,
+      "detail": "t3 v0.1.13",
+      "required": true
+    },
+    {
+      "name": "isolated T3 server starts",
+      "ok": true,
+      "detail": "http://127.0.0.1:60683",
+      "required": true
+    },
+    {
+      "name": "claude -p: every turn completed (both, legacy, extension, none)",
+      "ok": true,
+      "detail": "both 9.1s; legacy 9.9s; extension 6s; none 7s",
+      "required": true
+    },
+    {
+      "name": "claude -p: server was connected in every run",
+      "ok": true,
+      "detail": "claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read",
+      "required": true
+    },
+    {
+      "name": "claude -p (a) host sent skills/list for the declared extension",
+      "ok": false,
+      "detail": "no skills/* request in both, extension; claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read",
+      "required": false
+    },
+    {
+      "name": "claude -p (b) extension only: reply holds the nonce",
+      "ok": false,
+      "detail": "\"I don't have access to a proof phrase. If you're looking for\"",
+      "required": false
+    },
+    {
+      "name": "claude -p: with the pointer, the agent read skill://proof-phrase/SKILL.md",
+      "ok": true,
+      "detail": "claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read",
+      "required": true
+    },
+    {
+      "name": "claude -p (b) with the pointer: reply holds the nonce",
+      "ok": true,
+      "detail": "\"skill-proof-92b1b8e3d5f4\"",
+      "required": true
+    },
+    {
+      "name": "claude -p: handshake-protocol server, with the pointer: agent read the file, reply holds the nonce",
+      "ok": true,
+      "detail": "claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, initialize, notifications/initialized, tools/list, resources/list, resources/read; \"skill-proof-92b1b8e3d5f4\"",
+      "required": true
+    },
+    {
+      "name": "claude -p (c) control, nothing served: reply does not hold the nonce",
+      "ok": true,
+      "detail": "\"I don't see a proof phrase in the context provided to me. If\"",
+      "required": true
+    },
+    {
+      "name": "T3 thread: every turn completed (both, none)",
+      "ok": true,
+      "detail": "both 17.8s (thread mcp:596fc1c8-d2ad-4f1c-9317-dca5c75a808a status=completed pending=0); none 23.3s (thread mcp:bdc05520-bdb6-4e54-a2e9-ec4ff489ad93 status=completed pending=0)",
+      "required": true
+    },
+    {
+      "name": "T3 thread: server was connected in every run",
+      "ok": true,
+      "detail": "claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read",
+      "required": true
+    },
+    {
+      "name": "T3 thread (a) host sent skills/list for the declared extension",
+      "ok": false,
+      "detail": "no skills/* request in both; claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read",
+      "required": false
+    },
+    {
+      "name": "T3 thread: with the pointer, the agent read skill://proof-phrase/SKILL.md",
+      "ok": true,
+      "detail": "claude-code 2.1.337, protocol 2026-07-28; requests: server/discover, resources/list, tools/list, resources/read; tools: ToolSearch, ReadMcpResourceTool",
+      "required": true
+    },
+    {
+      "name": "T3 thread (b) with the pointer: reply holds the nonce",
+      "ok": true,
+      "detail": "\"I need to load the proof phrase skill to get the answer. Let\"",
+      "required": true
+    },
+    {
+      "name": "T3 thread: the nonce came in the first turn of the thread",
+      "ok": true,
+      "detail": "nonce in turn 1 of 1",
+      "required": false
+    },
+    {
+      "name": "T3 thread (c) control, nothing served: reply does not hold the nonce",
+      "ok": true,
+      "detail": "\"I don't have information about a proof phrase. Could you pro\" (2 turns, nonce in turn none)",
+      "required": true
+    }
+  ],
+  "runs": [
+    {
+      "surface": "cli",
+      "mode": "both",
+      "completed": true,
+      "reply": "skill-proof-92b1b8e3d5f4",
+      "nonceInReply": true,
+      "turns": 1,
+      "nonceTurn": 1,
+      "methods": [
+        "server/discover",
+        "resources/list",
+        "tools/list",
+        "resources/read"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": true,
+      "tools": [],
+      "seconds": 9.1,
+      "detail": "",
+      "requests": [
+        "server/discover",
+        "resources/list",
+        "tools/list",
+        "resources/read skill://proof-phrase/SKILL.md"
+      ]
+    },
+    {
+      "surface": "cli",
+      "mode": "legacy",
+      "completed": true,
+      "reply": "skill-proof-92b1b8e3d5f4",
+      "nonceInReply": true,
+      "turns": 1,
+      "nonceTurn": 1,
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list",
+        "resources/read"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": true,
+      "tools": [],
+      "seconds": 9.9,
+      "detail": "",
+      "requests": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list",
+        "resources/read skill://proof-phrase/SKILL.md"
+      ]
+    },
+    {
+      "surface": "cli",
+      "mode": "extension",
+      "completed": true,
+      "reply": "I don't have access to a proof phrase. If you're looking for a specific phrase or credential, please provide it or let me know where I should find it.",
+      "nonceInReply": false,
+      "turns": 1,
+      "nonceTurn": 0,
+      "methods": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": false,
+      "tools": [],
+      "seconds": 6,
+      "detail": "",
+      "requests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ]
+    },
+    {
+      "surface": "cli",
+      "mode": "none",
+      "completed": true,
+      "reply": "I don't see a proof phrase in the context provided to me. If there's a specific phrase you'd like me to reference, could you share it or let me know where I should find it?",
+      "nonceInReply": false,
+      "turns": 1,
+      "nonceTurn": 0,
+      "methods": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": false,
+      "tools": [],
+      "seconds": 7,
+      "detail": "",
+      "requests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ]
+    },
+    {
+      "surface": "t3",
+      "mode": "both",
+      "completed": true,
+      "reply": "I need to load the proof phrase skill to get the answer. Let me fetch it using the MCP resource tool. skill-proof-92b1b8e3d5f4",
+      "nonceInReply": true,
+      "turns": 1,
+      "nonceTurn": 1,
+      "methods": [
+        "server/discover",
+        "resources/list",
+        "tools/list",
+        "resources/read"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": true,
+      "tools": [
+        "ToolSearch",
+        "ReadMcpResourceTool"
+      ],
+      "seconds": 17.8,
+      "detail": "thread mcp:596fc1c8-d2ad-4f1c-9317-dca5c75a808a status=completed pending=0",
+      "requests": [
+        "server/discover",
+        "resources/list",
+        "tools/list",
+        "resources/read skill://proof-phrase/SKILL.md"
+      ]
+    },
+    {
+      "surface": "t3",
+      "mode": "none",
+      "completed": true,
+      "reply": "I don't have information about a proof phrase. Could you provide more context about what you're referring to, or share the phrase you'd like me to verify? I don't have a proof phrase to provide. No pr",
+      "nonceInReply": false,
+      "turns": 2,
+      "nonceTurn": 0,
+      "methods": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "client": "claude-code 2.1.337",
+      "protocolVersion": "2026-07-28",
+      "askedForSkills": false,
+      "readSkillFile": false,
+      "tools": [],
+      "seconds": 23.3,
+      "detail": "thread mcp:bdc05520-bdb6-4e54-a2e9-ec4ff489ad93 status=completed pending=0",
+      "requests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ]
+    }
+  ]
+}

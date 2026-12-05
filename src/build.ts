@@ -1,0 +1,371 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { LocalService } from "./plan.ts";
+import type { StateDir } from "./state.ts";
+import { createIgnore, manifestDigest, manifestOf } from "./sync.ts";
+
+// Code services are built into images with Railpack, the builder Railway uses
+// for a service with no Dockerfile, so the container that runs here is built
+// the way the deployed one is. A service with a Dockerfile uses it instead.
+
+export const RAILPACK_VERSION = "0.44.0";
+const RAILPACK_FRONTEND = `ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION}`;
+
+export interface BuildResult {
+  key: string;
+  ok: boolean;
+  ms: number;
+  log: string;
+  /** The runtimes Railpack installed, e.g. "bun 1.3, node 22". */
+  provider?: string;
+  /** The build produced an image identical to the previous one. */
+  cached?: boolean;
+  /** Content-addressed tag of the built image. */
+  image?: string;
+  /** No build ran: nothing the build reads has changed since the image was built. */
+  skipped?: boolean;
+  /** No build ran: only the start command changed, and the image was given the new one. */
+  restamped?: boolean;
+}
+
+/** Path to a railpack binary: one on PATH, else a pinned download. */
+export async function ensureRailpack(): Promise<string> {
+  if (process.env.RLOCAL_RAILPACK) return process.env.RLOCAL_RAILPACK;
+  const onPath = spawnSync("railpack", ["--version"], { encoding: "utf8" });
+  if (onPath.status === 0) return "railpack";
+
+  const directory = join(homedir(), ".cache", "railway-local", "bin", `v${RAILPACK_VERSION}`);
+  const binary = join(directory, "railpack");
+  if (existsSync(binary)) return binary;
+
+  const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+  const os = process.platform === "darwin" ? "apple-darwin" : "unknown-linux-musl";
+  const asset = `railpack-v${RAILPACK_VERSION}-${arch}-${os}.tar.gz`;
+  const base = `https://github.com/railwayapp/railpack/releases/download/v${RAILPACK_VERSION}`;
+  const [archive, checksums] = await Promise.all([
+    fetch(`${base}/${asset}`).then(response => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`download ${asset}: HTTP ${response.status}`)))),
+    fetch(`${base}/checksums.txt`).then(response => (response.ok ? response.text() : Promise.reject(new Error(`download checksums: HTTP ${response.status}`)))),
+  ]);
+  const expected = checksums.split("\n").find(line => line.endsWith(asset))?.split(/\s+/)[0];
+  const actual = createHash("sha256").update(Buffer.from(archive)).digest("hex");
+  if (!expected || expected !== actual) throw new Error(`railpack ${asset}: checksum mismatch`);
+
+  mkdirSync(directory, { recursive: true });
+  const extract = spawnSync("tar", ["-xzf", "-", "-C", directory], { input: Buffer.from(archive) });
+  if (extract.status !== 0) {
+    rmSync(directory, { recursive: true, force: true });
+    throw new Error(`could not unpack ${asset}`);
+  }
+  chmodSync(binary, 0o755);
+  return binary;
+}
+
+// Railpack's frontend merges layers with BuildKit's MergeOp. Docker's default
+// builder only has it when the daemon uses the containerd image store (Docker
+// Desktop and OrbStack do; a stock Linux daemon does not). Without it, build
+// in a `docker-container` builder, which always has it.
+let builderArgs: string[] | undefined;
+export function railpackBuilder(): string[] {
+  if (builderArgs) return builderArgs;
+  const driver = spawnSync("docker", ["info", "--format", "{{.DriverStatus}}"], { encoding: "utf8" }).stdout ?? "";
+  if (driver.includes("io.containerd.snapshotter")) return (builderArgs = []);
+  const name = "rlocal";
+  if (spawnSync("docker", ["buildx", "inspect", name], { stdio: "ignore" }).status !== 0) {
+    spawnSync("docker", ["buildx", "create", "--name", name, "--driver", "docker-container"], { stdio: "ignore" });
+  }
+  return (builderArgs = ["--builder", name]);
+}
+
+export async function buildService(service: LocalService, state: StateDir, railpack: string | undefined): Promise<BuildResult> {
+  const build = service.build!;
+  const started = performance.now();
+  const logFile = state.path("build", `${service.key}.log`);
+  mkdirSync(join(logFile, ".."), { recursive: true });
+  const log = createWriteStream(logFile);
+  const finish = (ok: boolean, extra: Partial<BuildResult> = {}): BuildResult => {
+    log.end();
+    const pinned = ok ? pin(build.tag) : undefined;
+    if (pinned) rememberBuild(service, state, pinned.image);
+    return {
+      key: service.key,
+      ok: ok && Boolean(pinned),
+      ms: performance.now() - started,
+      log: logFile,
+      ...extra,
+      ...(pinned ? { image: pinned.image, cached: pinned.existed } : {}),
+    };
+  };
+
+  if (build.clone && !existsSync(build.clone.directory)) {
+    const { repo, branch, directory } = build.clone;
+    mkdirSync(join(directory, ".."), { recursive: true });
+    const args = ["clone", "--depth", "1", ...(branch ? ["--branch", branch] : []), `https://github.com/${repo}.git`, directory];
+    if ((await run("git", args, { ...process.env, GIT_TERMINAL_PROMPT: "0" }, log)) !== 0) {
+      log.write(`\ngithub("${repo}") is not this checkout and could not be cloned. Run rlocal from a checkout of it.\n`);
+      return finish(false);
+    }
+  }
+  if (!existsSync(build.context)) {
+    log.write(`Build directory does not exist: ${build.context}\n`);
+    return finish(false);
+  }
+
+  // Railway makes a service's variables available to its build.
+  const env = Object.fromEntries(Object.entries(service.env).map(([name, entry]) => [name, entry.value]));
+
+  if (build.builder === "dockerfile") {
+    const args = ["buildx", "build", "--load", "--provenance=false", "--progress", "plain", "-t", build.tag, "-f", join(build.context, build.dockerfile ?? "Dockerfile")];
+    for (const name of Object.keys(env)) args.push("--build-arg", name);
+    args.push(build.context);
+    const code = await run("docker", args, { ...process.env, ...env }, log);
+    return finish(code === 0, { provider: "dockerfile" });
+  }
+
+  const planFile = state.path("build", `${service.key}.railpack-plan.json`);
+  const infoFile = state.path("build", `${service.key}.railpack-info.json`);
+  const prepare = ["prepare", build.context, "--plan-out", planFile, "--info-out", infoFile, "--hide-pretty-plan"];
+  if (build.buildCommand) prepare.push("--build-cmd", build.buildCommand);
+  if (build.startCommand) prepare.push("--start-cmd", build.startCommand);
+  for (const [name, value] of Object.entries(env)) prepare.push("--env", `${name}=${value}`);
+  if ((await run(railpack ?? "railpack", prepare, process.env, log)) !== 0) return finish(false);
+
+  let provider: string | undefined;
+  try {
+    const info = JSON.parse(readFileSync(infoFile, "utf8")) as { detectedProviders?: string[]; resolvedPackages?: Record<string, { resolvedVersion?: string }> };
+    // The runtimes Railpack installs, e.g. "bun 1.3, node 22".
+    const packages = Object.entries(info.resolvedPackages ?? {}).map(([name, pkg]) => `${name} ${(pkg.resolvedVersion ?? "").split(".").slice(0, 2).join(".")}`.trim());
+    provider = packages.join(", ") || info.detectedProviders?.[0];
+  } catch {}
+
+  // Variables reach the build as BuildKit secrets, never as image layers. The
+  // hash is what makes BuildKit run the steps that read secrets again, so it
+  // covers the variables the build reads (buildVariables), not every variable
+  // the service has: a new runtime variable must not redo the install.
+  const inputs = buildInputs(service);
+  const secretsHash = createHash("sha256").update(JSON.stringify(inputs.variables.map(name => [name, env[name] ?? ""]))).digest("hex");
+  const args = [
+    "buildx", "build", ...railpackBuilder(), "--load", "--provenance=false", "--progress", "plain",
+    "--build-arg", `BUILDKIT_SYNTAX=${RAILPACK_FRONTEND}`,
+    "--build-arg", `secrets-hash=${secretsHash}`,
+    "--build-arg", `cache-key=${service.build!.tag}`,
+    "-f", planFile,
+    "-t", build.tag,
+  ];
+  for (const name of Object.keys(env)) args.push("--secret", `id=${name},env=${name}`);
+  args.push(build.context);
+  const seen: string[] = [];
+  let code = await run("docker", args, { ...process.env, ...env }, log, seen);
+  // The builder's own process going away (a starved or freshly started machine) says nothing about the code: build once more.
+  if (code !== 0 && builderWentAway(seen.join(""))) {
+    log.write("\nThe builder stopped answering before it built anything (not an error in this service). Building once more.\n\n");
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    code = await run("docker", args, { ...process.env, ...env }, log);
+  }
+  return finish(code === 0, provider ? { provider } : {});
+}
+
+/** BuildKit lost its frontend or its daemon connection: an infrastructure failure, never the build's own. */
+export function builderWentAway(output: string): boolean {
+  return /frontend grpc server closed unexpectedly|rpc error: code = Unavailable|error reading from server: EOF|buildkit.*connection (refused|reset)/i.test(output.slice(-4000));
+}
+
+// ---- building only when something the build reads has changed -----------------
+//
+// A build is a function of the files in its context, the build settings and
+// the variables the build reads. Those are fingerprinted when an image is
+// built; while the fingerprint holds and the image is still here, the next
+// `up` runs that image without building. So a change to a runtime variable, a
+// healthcheck or a replica count restarts the service and builds nothing, and
+// a change to one service's source builds that service only.
+//
+// Which variables does a build read? Railway hands a build every variable of
+// its service, so "all of them" is always correct and always wasteful. Here a
+// variable counts as a build input when the build declares it or plausibly
+// reads it:
+// - Dockerfile: it is named by an `ARG` (the only way a Dockerfile build
+//   sees it).
+// - Railpack: its name configures the builder or a package manager
+//   (RAILPACK_*, NIXPACKS_*, NODE_*, NPM_*, PIP_*, CI, ...); or it is named in
+//   the build command, in package.json's install/build scripts or in
+//   railpack.json; or the service has a build step (a build command, or a
+//   package.json "build" script) and the name appears anywhere in its source
+//   (a bundler inlines such variables: NEXT_PUBLIC_*, VITE_*).
+// A service that only interprets its source at run time (no build step) reads
+// its variables at run time. RLOCAL_ALWAYS_BUILD=1 builds on every `up`, as
+// before.
+
+const BUILDER_VARIABLE = /^(RAILPACK_|NIXPACKS_|NODE_|NPM_|YARN_|PNPM_|BUN_|COREPACK_|PIP_|UV_|POETRY_|PYTHON|BUNDLE_|GEM_|CARGO_|RUST|GO[A-Z]*$|MAVEN_|GRADLE_|JAVA_|COMPOSER_|MIX_|HEX_|DENO_|CI$|GITHUB_TOKEN$)/;
+const BUILD_SCRIPTS = ["preinstall", "install", "postinstall", "prepare", "prebuild", "build", "postbuild"];
+const names = (text: string, candidates: string[]): string[] => candidates.filter(name => new RegExp(`(^|[^A-Za-z0-9_])${name.replace(/[^A-Za-z0-9_]/g, "\\$&")}([^A-Za-z0-9_]|$)`).test(text));
+
+/** The variables of a service that its build reads, by name, sorted. `files` is the build context: path -> text ("" for a file not read). */
+export function buildVariables(build: { builder: string; dockerfile?: string; buildCommand?: string }, variables: string[], files: Record<string, string | undefined>): string[] {
+  const found = new Set<string>();
+  if (build.builder === "dockerfile") {
+    const dockerfile = files[build.dockerfile ?? "Dockerfile"] ?? "";
+    const declared = new Set([...dockerfile.matchAll(/^\s*ARG\s+([A-Za-z_][A-Za-z0-9_]*)/gim)].map(match => match[1]!));
+    for (const name of variables) if (declared.has(name)) found.add(name);
+    return [...found].sort();
+  }
+  let scripts: Record<string, string> = {};
+  try {
+    scripts = (JSON.parse(files["package.json"] ?? "{}") as { scripts?: Record<string, string> }).scripts ?? {};
+  } catch {}
+  const declared = [build.buildCommand ?? "", ...BUILD_SCRIPTS.map(script => scripts[script] ?? ""), files["railpack.json"] ?? ""].join("\n");
+  const hasBuildStep = Boolean(build.buildCommand || scripts.build);
+  const source = hasBuildStep ? Object.values(files).join("\n") : "";
+  for (const name of variables) if (BUILDER_VARIABLE.test(name)) found.add(name);
+  for (const name of names(`${declared}\n${source}`, variables)) found.add(name);
+  return [...found].sort();
+}
+
+interface BuildInputs {
+  fingerprint: string;
+  /** Names of the variables the build reads. Never a value. */
+  variables: string[];
+}
+
+interface BuildRecord extends BuildInputs {
+  image: string;
+  /** The start command a Railpack image was built with (it is part of the image, not of the build). */
+  start?: string;
+  /** For whoever follows the project: what this service is made from. */
+  service: string;
+  context: string;
+}
+
+const recordFile = (state: StateDir, key: string): string => state.path("build", `${key}.inputs.json`);
+const computed = new Map<string, BuildInputs>();
+
+/** Fingerprints what the build of a service reads, as it is on disk now. Computed once per process and service. */
+function buildInputs(service: LocalService): BuildInputs {
+  const build = service.build!;
+  const known = computed.get(service.key);
+  if (known) return known;
+  // The whole context, .gitignore or not: an ignored file can still be copied into an image.
+  const ignored = createIgnore(build.context, { gitignore: false });
+  const manifest = manifestOf(build.context, ignored);
+  const files: Record<string, string | undefined> = {};
+  for (const path of Object.keys(manifest)) {
+    // Text a build could read a variable's name from; large and binary files are not searched.
+    try {
+      if (statSync(join(build.context, path)).size <= 512 * 1024) files[path] = readFileSync(join(build.context, path), "utf8");
+    } catch {}
+  }
+  const variables = buildVariables(build, Object.keys(service.env), files);
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([RAILPACK_VERSION, build.builder, build.dockerfile ?? "", build.buildCommand ?? "", build.tag, manifestDigest(manifest), variables.map(name => [name, service.env[name]?.value ?? ""])]))
+    .digest("hex");
+  const inputs = { fingerprint, variables };
+  computed.set(service.key, inputs);
+  return inputs;
+}
+
+function rememberBuild(service: LocalService, state: StateDir, image: string): void {
+  try {
+    const build = service.build!;
+    const record: BuildRecord = { ...buildInputs(service), image, ...(build.startCommand ? { start: build.startCommand } : {}), service: service.name, context: build.context };
+    writeFileSync(recordFile(state, service.key), `${JSON.stringify(record, null, 2)}\n`);
+  } catch {}
+}
+
+/**
+ * The image this service already has, when nothing its build reads has
+ * changed since that image was built; undefined when a build is due. Writes
+ * nothing to the build log: an untouched log is the proof that no build ran.
+ */
+export async function reuseBuild(service: LocalService, state: StateDir): Promise<BuildResult | undefined> {
+  const build = service.build!;
+  // One process can apply many times (up --watch): look at the files again.
+  computed.delete(service.key);
+  if (process.env.RLOCAL_ALWAYS_BUILD === "1" || !existsSync(build.context)) return undefined;
+  const started = performance.now();
+  let record: BuildRecord;
+  try {
+    record = JSON.parse(readFileSync(recordFile(state, service.key), "utf8")) as BuildRecord;
+  } catch {
+    return undefined;
+  }
+  let inputs: BuildInputs;
+  try {
+    inputs = buildInputs(service);
+  } catch {
+    return undefined;
+  }
+  if (record.fingerprint !== inputs.fingerprint || !record.image) return undefined;
+  if (spawnSync("docker", ["image", "inspect", record.image, "--format", "{{.Id}}"], { stdio: "ignore" }).status !== 0) return undefined;
+  const done = (image: string, extra: Partial<BuildResult> = {}): BuildResult => ({ key: service.key, ok: true, ms: performance.now() - started, log: state.path("build", `${service.key}.log`), cached: true, skipped: true, image, ...extra });
+  if (build.builder !== "railpack" || (record.start ?? "") === (build.startCommand ?? "")) return done(record.image);
+  // Railpack keeps the start command in the image's own configuration. A new
+  // one is a new configuration on the same layers: no build, a new tag.
+  if (!build.startCommand) return undefined;
+  const stamped = spawnSync("docker", ["buildx", "build", "--load", "--provenance=false", "-t", build.tag, "-"], { input: `FROM ${record.image}\nCMD [${JSON.stringify(build.startCommand)}]\n`, encoding: "utf8" });
+  const pinned = stamped.status === 0 ? pin(build.tag) : undefined;
+  if (!pinned) return undefined;
+  rememberBuild(service, state, pinned.image);
+  return done(pinned.image, { cached: false, restamped: true });
+}
+
+// Every build produces a new image ID, even when all layers come from cache
+// (the image config carries a build timestamp), and Compose recreates a
+// container whenever its image ID changes. So the image is tagged by what is
+// in it. Unchanged source resolves to the tag, and the image, that is already
+// running, and `up` leaves that container alone.
+function pin(tag: string): { image: string; existed: boolean } | undefined {
+  const inspect = spawnSync("docker", ["image", "inspect", tag, "--format", "{{json .RootFS.Layers}}\n{{json .Config}}"], { encoding: "utf8" });
+  if (inspect.status !== 0) return undefined;
+  const [layers, rawConfig] = inspect.stdout.split("\n");
+  const config = JSON.parse(rawConfig ?? "{}") as { Env?: string[]; Entrypoint?: unknown; Cmd?: unknown; WorkingDir?: string; User?: string };
+  // RAILPACK_BUILT_AT is the build time; everything else describes the image.
+  const env = (config.Env ?? []).filter(entry => !entry.startsWith("RAILPACK_BUILT_AT="));
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([layers, env, config.Entrypoint, config.Cmd, config.WorkingDir, config.User]))
+    .digest("hex")
+    .slice(0, 12);
+  const pinned = `${tag.replace(/:[^:/]+$/, "")}:${fingerprint}`;
+  const existed = spawnSync("docker", ["image", "inspect", pinned, "--format", "{{.Id}}"], { encoding: "utf8" }).status === 0;
+  if (!existed && spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
+  return { image: pinned, existed };
+}
+
+/** Drops this service's image tags from earlier builds. */
+export function pruneImages(repository: string, keep: string): void {
+  const listed = spawnSync("docker", ["images", repository, "--format", "{{.Repository}}:{{.Tag}}"], { encoding: "utf8" });
+  for (const tag of (listed.stdout ?? "").split("\n")) {
+    if (tag && tag !== keep && !tag.endsWith(":latest") && !tag.endsWith(":<none>")) spawnSync("docker", ["rmi", tag], { stdio: "ignore" });
+  }
+}
+
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, seen?: string[]): Promise<number> {
+  return new Promise(resolve => {
+    // Variable values stay out of the build log.
+    const shown = args.map((arg, index) => (args[index - 1] === "--env" ? `${arg.split("=")[0]}=…` : /\s/.test(arg) ? JSON.stringify(arg) : arg));
+    log.write(`$ ${command} ${shown.join(" ")}\n`);
+    const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", chunk => log.write(chunk));
+    child.stderr.on("data", chunk => {
+      log.write(chunk);
+      // Kept short: only the end of what the builder said is ever looked at.
+      if (seen) {
+        seen.push(String(chunk));
+        if (seen.length > 60) seen.splice(0, seen.length - 60);
+      }
+    });
+    child.on("error", error => {
+      log.write(`${error.message}\n`);
+      resolve(127);
+    });
+    child.on("close", code => resolve(code ?? 1));
+  });
+}
+
+export function tail(file: string, lines: number): string {
+  try {
+    return readFileSync(file, "utf8").trimEnd().split("\n").slice(-lines).join("\n");
+  } catch {
+    return "";
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "finishedAt": "2026-12-01T23:19:04.779Z",
+  "targets": [
+    {
+      "target": "internet",
+      "passed": 21,
+      "failed": 0,
+      "seconds": 22.819355916999996,
+      "note": "public HTTPS to sandbox d7b66912-b170-4f56-a82a-0da4ec03dd4e"
+    }
+  ]
+}

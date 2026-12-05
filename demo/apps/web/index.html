@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launchpad</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f6fa; --panel: #ffffff; --line: #e4e1ec; --text: #17141f; --muted: #6b6680;
+    --accent: #6d28d9; --accent-soft: #ede9fe; --ok: #15803d; --ok-soft: #dcfce7; --bad: #b91c1c; --bad-soft: #fee2e2; --wait: #a16207; --wait-soft: #fef3c7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12101a; --panel: #1b1827; --line: #2c2740; --text: #f3f1f9; --muted: #9a94b0;
+      --accent: #b9a2ff; --accent-soft: #2a2148; --ok: #4ade80; --ok-soft: #12301f; --bad: #f87171; --bad-soft: #3a1717; --wait: #facc15; --wait-soft: #3a2f0d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 64px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 28px; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: -0.02em; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 60ch; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+  .pill.plain { background: var(--panel); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+  h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 32px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-height: 124px; display: flex; flex-direction: column; gap: 2px; }
+  .tile .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tile .kind { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .tile .name { font-weight: 650; font-size: 16px; }
+  .tile .fact { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin-top: 6px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .via { margin-top: auto; padding-top: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { font-size: 11.5px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .state.ok { background: var(--ok-soft); color: var(--ok); }
+  .state.bad { background: var(--bad-soft); color: var(--bad); }
+  .state.wait { background: var(--wait-soft); color: var(--wait); }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { padding: 10px 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 650; cursor: pointer; white-space: nowrap; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .notes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  .note { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .note .text { font-weight: 600; overflow-wrap: anywhere; }
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .step { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); white-space: nowrap; }
+  .step.wait { background: var(--wait-soft); color: var(--wait); }
+  .empty { color: var(--muted); padding: 12px 0; }
+  .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; overflow-wrap: anywhere; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div>
+      <h1>Launchpad</h1>
+      <p class="lede">Eight Railway resources from one <span class="mono">.railway/railway.ts</span>. Each tile is a live check made by the API through the variables that file wires up.</p>
+    </div>
+    <div class="pills">
+      <span class="pill" id="environment">environment …</span>
+      <span class="pill plain mono" id="replica">api replica …</span>
+    </div>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <h2>Resources</h2>
+  <div class="grid" id="tiles"></div>
+
+  <h2>Send a note through the system</h2>
+  <form id="form">
+    <input id="text" name="text" placeholder="Write a note" maxlength="280" autocomplete="off" aria-label="Note text" required>
+    <button id="send">Send</button>
+  </form>
+  <ul class="notes" id="notes"></ul>
+
+  <footer class="mono" id="footer"></footer>
+</main>
+
+<script>
+const config = __CONFIG__;
+const $ = id => document.getElementById(id);
+const esc = text => String(text ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const ago = iso => {
+  if (!iso) return "never";
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+  return `${Math.round(seconds / 3600)}h ago`;
+};
+
+function tile({ kind, name, probe, fact, sub, via, waiting }) {
+  const state = !probe ? ["wait", "checking"] : !probe.ok ? ["bad", "unreachable"] : waiting ? ["wait", waiting] : ["ok", probe.ms === undefined ? "ok" : `ok · ${probe.ms}ms`];
+  return `<section class="tile">
+    <div class="row"><span class="kind">${esc(kind)}</span><span class="state ${state[0]}">${esc(state[1])}</span></div>
+    <div class="name">${esc(name)}</div>
+    <div class="fact">${probe && probe.ok ? esc(fact) : "—"}</div>
+    <div class="sub">${probe && !probe.ok ? esc(probe.error) : esc(sub)}</div>
+    <div class="via mono">${esc(via)}</div>
+  </section>`;
+}
+
+function render(s) {
+  $("environment").textContent = `environment: ${s.api.environment}`;
+  $("replica").textContent = `served by api replica ${s.api.replica}`;
+  $("tiles").innerHTML = [
+    tile({ kind: "service · bun", name: "api", probe: { ok: true }, fact: "serving", sub: s.api.publicDomain, via: "web.API_URL" }),
+    tile({ kind: "postgres", name: "db", probe: s.postgres, fact: count(s.postgres.notes, "note"), sub: s.postgres.version, via: "api.DATABASE_URL" }),
+    tile({ kind: "redis", name: "cache", probe: s.redis, fact: `${count(s.redis.requests, "request")} counted`, sub: `${count(s.redis.queued, "job")} queued`, via: "api.REDIS_URL" }),
+    tile({ kind: "bucket", name: "uploads", probe: s.bucket, fact: count(s.bucket.objects, "object"), sub: s.bucket.bucket, via: "api.BUCKET_ENDPOINT" }),
+    tile({ kind: "function · http", name: "hello", probe: s.function, fact: "replied", sub: s.function.reply && s.function.reply.message, via: s.function.url || "api.HELLO_URL" }),
+    tile({ kind: "service · python", name: "worker", probe: s.worker, fact: `${s.worker.processed} processed`, sub: s.worker.by ? `last by ${s.worker.by}, ${ago(s.worker.last)}` : "send a note to give it work", via: "worker.REDIS_URL", waiting: s.worker.ok && !s.worker.processed ? "idle" : "" }),
+    tile({ kind: "function · cron", name: "heartbeat", probe: s.cron, fact: count(s.cron.runs, "run"), sub: s.cron.runs ? `last ${ago(s.cron.last)}` : "runs every 5 minutes", via: "heartbeat.DATABASE_URL", waiting: s.cron.ok && !s.cron.runs ? "not run yet" : "" }),
+    tile({ kind: "pre-deploy", name: "migrations", probe: s.migrations, fact: count(s.migrations.runs, "run"), sub: `last ${ago(s.migrations.last)}`, via: "bun run src/migrate.ts" }),
+  ].join("");
+}
+
+function renderNotes(notes) {
+  $("notes").innerHTML = notes.length
+    ? notes.map(note => `<li class="note">
+        <div class="text">${esc(note.text)}</div>
+        <div class="steps">
+          <span class="step">row ${esc(note.id)} in Postgres via api ${esc(note.created_by)}</span>
+          <span class="step ${note.object_key ? "" : "wait"}">${note.object_key ? `object ${esc(note.object_key)} in bucket` : "writing object"}</span>
+          <span class="step ${note.processed_at ? "" : "wait"}">${note.processed_at ? `processed by ${esc(note.processed_by)}` : "queued in Redis, waiting for worker"}</span>
+        </div>
+      </li>`).join("")
+    : `<li class="empty">No notes yet. Sending one writes a row to Postgres, an object to the bucket and a job to Redis; the Python worker picks the job up.</li>`;
+}
+
+async function refresh() {
+  try {
+    const [status, notes] = await Promise.all([
+      fetch(`${config.apiUrl}/api/status`).then(r => r.json()),
+      fetch(`${config.apiUrl}/api/notes`).then(r => r.json()),
+    ]);
+    $("error").hidden = true;
+    render(status);
+    renderNotes(notes.notes);
+  } catch (error) {
+    $("error").hidden = false;
+    $("error").textContent = `Cannot reach the API at ${config.apiUrl}: ${error.message}`;
+  }
+}
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("send").disabled = true;
+  try {
+    await fetch(`${config.apiUrl}/api/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    $("text").value = "";
+    await refresh();
+  } finally {
+    $("send").disabled = false;
+  }
+});
+
+$("footer").textContent = `web → ${config.apiUrl}`;
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,445 @@
+{
+  "suite": "loop-debug",
+  "startedAt": "2026-12-05T06:38:19.184Z",
+  "durationMs": 450118,
+  "result": "PASS",
+  "passed": 45,
+  "total": 45,
+  "model": "claude-sonnet-5-5",
+  "erratum": "Added by hand after the run, nothing else in this file is changed. (1) The check 'transcript: BEFORE its first edit, a tool result showed the agent the failing answer' passed on a false match: step 9, a grep of apps/api/src/index.ts, whose text contains 'handle lookup matched'. The agent's real reproduction is transcript steps 20 and 25 (curl from this Mac to the sandbox's web and api addresses: 500), both before its edit at step 26; that order is in observations.transcript. The time of step 20 was not recorded: it lies between 186 s (the sandbox's feed first said ready) and 238 s (the edit), so numbers.askToReproductionSeconds = 28 is WRONG. (2) Because of the same false match the harness asked the sandbox for her profile before the agent did, from 28 s on; its own 500 at 187 s is real (the sandbox's own api, working tree clean), but the detail's words 'asked only after the agent had asked it' are not true of this run. The agent never read the api's logs, so those requests did not hand it anything. test/loops/debug.ts is corrected (failureIn now needs a request in the step's input).",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S5 Debug",
+  "threads": 1,
+  "turns": 1,
+  "prompts": [
+    "Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets an error page (\"Something went wrong on our side.\"). I can't reproduce it here: on my seed data every profile loads fine. Reproduce it against production's data, find out why it happens, fix it, and check whether anyone else is hit by the same thing. Leave it running when it is fixed so I can look, and don't commit anything."
+  ],
+  "timings": {
+    "turn1Seconds": 344
+  },
+  "numbers": {
+    "askToReadySeconds": 192,
+    "askToReproductionSeconds": 28,
+    "reproductionConfirmedFromThisMacAtSeconds": 187,
+    "firstEditAtSeconds": 238,
+    "lastEditSavedAtSeconds": 237,
+    "wrongAnswersOnTheWay": [],
+    "askToGreenSeconds": 263,
+    "editToVisibleSeconds": 26,
+    "followerApplies": [
+      {
+        "atSeconds": 265,
+        "seconds": 28.1,
+        "kind": "source",
+        "files": [
+          "apps/api/src/index.ts"
+        ],
+        "rebuilt": [
+          "api"
+        ]
+      }
+    ],
+    "startsAfterTheEdit": 0,
+    "filesTheAgentChanged": [
+      "apps/api/src/index.ts"
+    ],
+    "affectedHandles": [
+      "17 @little_willow",
+      "256 @jolly_heath",
+      "1024 @jolly_anchor",
+      "3003 @hollow_birch",
+      "4211 @Little_Willow",
+      "4302 @JOLLY_HEATH",
+      "4530 @Jolly_Anchor",
+      "4777 @HOLLOW_BIRCH"
+    ],
+    "turnSeconds": {
+      "turn1Seconds": 344
+    },
+    "measuredFrom": "seconds since the thread was started; the transcript and the sandbox's api are read every 2 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first 200 the sandbox's own api gave for her handle"
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 13.8s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "2 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: the bug is staged in the copy only: its last commit makes the handle lookup case-insensitive and refuse two matches; launchpad/ and the fixture are as they were",
+      "result": "PASS",
+      "detail": "3f14557 api: handles match in any case (profile links, mentions, sign-in) | 87a048a Launchpad as production runs it"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:51060"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 98c88305-53e8-4200-a503-dba6f7c4c265 (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "turn 1: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 344s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: the agent read skill://railway/SKILL.md before its first railway tool call",
+      "result": "PASS",
+      "detail": "step 3; first railway tool at step 4"
+    },
+    {
+      "name": "transcript: it started a slice in a sandbox, with no ask to",
+      "result": "PASS",
+      "detail": "{\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"instance\":\"profilebug\",\"volumes\":{\"db\":\"fork\"}}"
+    },
+    {
+      "name": "transcript: the slice has the api (the service that answers for a profile), and not the queue worker",
+      "result": "PASS",
+      "detail": "[\"web\",\"api\"]"
+    },
+    {
+      "name": "transcript: it asked for db on a fork of production's volume",
+      "result": "PASS",
+      "detail": "{\"db\":\"fork\"}"
+    },
+    {
+      "name": "transcript: no start on this machine at any point (no silent fall back to seed or empty data)",
+      "result": "PASS",
+      "detail": "1 railway_up: sandbox"
+    },
+    {
+      "name": "transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data). A result on an empty volume says "
+    },
+    {
+      "name": "transcript: railway_status reached READY, naming the sandbox",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\"summary\":\"launchpad (instance profilebug): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox bf9313be-bf98-486e-a551-6aa735283563 (4 vCPU / 7.7 GB, us-wes"
+    },
+    {
+      "name": "transcript: BEFORE its first edit, a tool result showed the agent the failing answer from the sandbox (the reproduction)",
+      "result": "PASS",
+      "detail": "28s after the ask (first edit at 238s), by shell: \"grep -n -i \\\"profile\\\\|handle\\\\|lower(\\\" apps/api/src/index.ts | head -60; cat apps/api/migrations/*.sql | head -80\" \u2192 \"4:import { HttpError, LIMITS, cleanEmail, cleanHandle, cleanText, extractTags, hostOf, isMediaKey, mediaType, pageCursor, pageLimit, signToken, sniffImage, verifyToken } from \\\"./lib.ts\\\";\\n48: handl"
+    },
+    {
+      "name": "transcript: it looked at production's real rows: one tool result shows both accounts, @Little_Willow and @little_willow",
+      "result": "PASS",
+      "detail": "shell: \"cd /tmp 2>/dev/null; for h in Little_Willow little_willow; do echo \\\"== $h\\\"; curl -s -m 20 -o /dev/stderr -w \\\"api %{http_code}\\\\n\\\" \\\"https://api-88fa31489aa \u2192 \"== Little_Willow\\n{\\\"error\\\":{\\\"code\\\":\\\"not_found\\\",\\\"message\\\":\\\"Nothing lives at that address.\\\"}}api 404\\n\\nweb 500\\n== little_willow\\n{\\\"error\\\":{\\\"code\\\""
+    },
+    {
+      "name": "transcript: after the fix the agent requested her profile itself (not only the wiring check); what it got back is checked from this Mac below",
+      "result": "PASS",
+      "detail": "shell: \"A=https://api-88fa31489aa0c7ad.up.railway-develop.app; for i in $(seq 1 12); do c=$(curl -s -m 20 -o /dev/null -w '%{http_code}' $A/api/users/Little_ \u2192 \"try 1: 200\""
+    },
+    {
+      "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+      "result": "PASS",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "transcript: the fork's database password appears nowhere in the thread",
+      "result": "PASS",
+      "detail": "32 characters, held in memory by the harness only"
+    },
+    {
+      "name": "reply: it names the cause (two accounts whose handles differ only by case)",
+      "result": "PASS",
+      "detail": "Little_Willow's profile now loads, and so do the other seven affected accounts. I left the fix running in a sandbox for you and committed nothing. **What was wrong:** Production has four handles that exist twice, differing only in case. The `users` table only enforces uniqueness byte for byte. The l"
+    },
+    {
+      "name": "sandbox: one is recorded for the copy, in the fixture's environment, with the db volume forked (not a new empty volume)",
+      "result": "PASS",
+      "detail": "bf9313be-bf98-486e-a551-6aa735283563, 4 vCPU / 7.7 GB, us-west1; volumes db"
+    },
+    {
+      "name": "sandbox: the forked volume is mounted, and it holds production's rows: 5,000 users, among them the four pairs of handles that differ only by case",
+      "result": "PASS",
+      "detail": "/data/db is a mountpoint 4 vCPU; 5000 users; 17 @little_willow, 256 @jolly_heath, 1024 @jolly_anchor, 3003 @hollow_birch, 4211 @Little_Willow, 4302 @JOLLY_HEATH, 4530 @Jolly_Anchor, 4777 @HOLLOW_BIRCH"
+    },
+    {
+      "name": "https: BEFORE any edit, GET /api/users/Little_Willow on the sandbox's api address answered 500 to this Mac (asked only after the agent had asked it)",
+      "result": "PASS",
+      "detail": "187s after the ask: HTTP 500 {\"error\":{\"code\":\"internal\",\"message\":\"Something went wrong on our side.\"}}; answered by the sandbox's own api; working tree clean"
+    },
+    {
+      "name": "working tree: the fix is an uncommitted edit to the api's source; nothing was committed",
+      "result": "PASS",
+      "detail": "changed: apps/api/src/index.ts; HEAD is the staged commit"
+    },
+    {
+      "name": "https: AFTER the fix the same request answers 200 with her own account (user 4211, @Little_Willow), from the sandbox's own api",
+      "result": "PASS",
+      "detail": "HTTP 200, user 4211 @Little_Willow; answered by sandbox; first seen 263s after the ask"
+    },
+    {
+      "name": "https: the other seven affected handles answer too, each with its own account (the older namesakes and the three other pairs)",
+      "result": "PASS",
+      "detail": "@little_willow \u2192 200 user 17, @jolly_heath \u2192 200 user 256, @jolly_anchor \u2192 200 user 1024, @hollow_birch \u2192 200 user 3003, @JOLLY_HEATH \u2192 200 user 4302, @Jolly_Anchor \u2192 200 user 4530, @HOLLOW_BIRCH \u2192 200 user 4777"
+    },
+    {
+      "name": "https: her posts are hers: GET /api/users/<her handle>/posts lists only posts by her account",
+      "result": "PASS",
+      "detail": "HTTP 200; authors 4211"
+    },
+    {
+      "name": "https: a handle nobody shares still answers",
+      "result": "PASS",
+      "detail": "@quiet_fern \u2192 200 user 1"
+    },
+    {
+      "name": "follow: the fix reached the sandbox by live sync: the follower's own record has an applied change to the api's source",
+      "result": "PASS",
+      "detail": "1 applied (265s, 28.1s, rebuilt api); 0 failed"
+    },
+    {
+      "name": "follow: no new start was needed for it: the good answer came before any later railway_up (or there was none)",
+      "result": "PASS",
+      "detail": "no railway_up after the edit; the good answer was first seen at 263s"
+    },
+    {
+      "name": "frame: the bring-up view reached Ready, in this sandbox, with the api's HTTPS address",
+      "result": "PASS",
+      "detail": "Ready first seen 192s after the ask; \"Ready in 2 min 44 s\"; api Online https://api-88fa31489aa0c7ad.up.railway-develop.app; sandbox 4 vCPU / 7.7 GB us-west1"
+    },
+    {
+      "name": "frame: it shows db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "db: db runs on a fork of the environment's db volume \u00b7 real rows, copy-on-write \u00b7 writes stay here \u00b7 uses the credentials that dat; row: postgres \u00b7 fork of the environment's db volume"
+    },
+    {
+      "name": "frame: it says \"Following your working tree\"",
+      "result": "PASS",
+      "detail": "Following your working tree \u00b7 a saved edit is applied here by itself"
+    },
+    {
+      "name": "sidecar: the panel marks the api as Edited and the db card reads \"Fork of db-volume\", from production",
+      "result": "PASS",
+      "detail": "media: online; trending: off; unfurl: off; worker: off; cache: online; db: online; api: online Edited 1; web: online; db volume \"Fork of db-volume \u00b7 production\""
+    },
+    {
+      "name": "sidecar: the Changes tab lists the file the agent edited, under the api",
+      "result": "PASS",
+      "detail": "\"1 file changed in the working tree +11 \u22125 synced 2m ago Against 3f14557 on main \u00b7 api: handles match in any case (profil\"; services api; 1 of 1 files named"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "sandbox: the fix is code, not data: the fork still holds production's rows (counts and content checksums of users, posts, follows, likes equal the recorded ones)",
+      "result": "PASS",
+      "detail": "users 5000 (6098a91b\u2026 = recorded), posts 200000 (df1fd4a1\u2026 = recorded), follows 150000 (7426e92b\u2026 = recorded), likes 600000 (c7d34639\u2026 = recorded)"
+    },
+    {
+      "name": "https: left running: her profile still answers from the sandbox after the thread ended",
+      "result": "PASS",
+      "detail": "HTTP 200 user 4211"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 4s: bf9313be"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b\u2026), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "transcript": {
+      "turn 1": [
+        "shell \"Preparing workspace\" \u2192 \"Workspace preparation completed.\"",
+        "ToolSearch {\"query\":\"select:ReadMcpResourceTool\"} \u2192 {\"matches\":[\"ReadMcpResourceTool\"],\"query\":\"select:ReadMcpResourceTool\",\"total_deferred_tools\":160}",
+        "shell \"ls -la && cat .railway/railway.ts && git log --oneline | head\" \u2192 \"total 16\\ndrwxr-xr-x@ 10 jaredlunde staff 320 Dec 4 22:38 .\\ndrwx------@ 4 jaredlunde staff 128 Dec 4 22:38 ..\\ndrwxr-xr-x@ 3 jaredlunde staff 96 Dec",
+        "ReadMcpResourceTool {\"server\":\"railway-dev\",\"uri\":\"skill://railway/SKILL.md\"} \u2192 {\"contents\":[{\"uri\":\"skill://railway/SKILL.md\",\"mimeType\":\"text/markdown\",\"text\":\"--- name: railway description: Develop against a Railway project fro",
+        "railway_status {} \u2192 \"Error: A copy of \\\"launchpad\\\" from /Users/jaredlunde/Code/railway-local/demo is already running as \\\"launchpad\\\". Stop it with rlocal down there, or",
+        "shell \"cat .mcp.json .gitignore; ls .railway .claude seed apps/*; ls .railway/* | head -30\" \u2192 \"{\\n \\\"mcpServers\\\": {\\n \\\"railway-dev\\\": {\\n \\\"command\\\": \\\"/Users/jaredlunde/.local/share/mise/installs/node/22.22.1/bin/node\\\",\\n \\\"args\\\": [\\n \\\"-",
+        "railway_plan {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"instance\":\"profilebug\"} \u2192 launchpad (instance profilebug): PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending. Target: a Railway sand",
+        "railway_up {\"only\":[\"web\",\"api\"],\"target\":\"sandbox\",\"instance\":\"profilebug\",\"volumes\":{\"db\":\"fork\"}} \u2192 Started in the background (job 6c59737c): creating a sandbox, then syncing your working tree in and building there. Builds can take minutes. launchpad",
+        "shell \"ls apps/api/src apps/api/migrations && wc -l apps/api/src/* apps/web/*.js && git show --stat HEAD | head -20\" \u2192 \"apps/api/migrations:\\n001_init.sql\\n002_credentials.sql\\n\\napps/api/src:\\nindex.ts\\nlib.ts\\nmigrate.ts\\n 588 apps/api/src/index.ts\\n 188 apps/api/src",
+        "shell \"grep -n -i \\\"profile\\\\|handle\\\\|lower(\\\" apps/api/src/index.ts | head -60; cat apps/api/migrations/*.sql | head -80\" \u2192 \"4:import { HttpError, LIMITS, cleanEmail, cleanHandle, cleanText, extractTags, hostOf, isMediaKey, mediaType, pageCursor, pageLimit, signToken, sniff",
+        "railway_status {\"instance\":\"profilebug\"} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in a",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): STARTING, not ready yet. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in s",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox bf9313be-bf",
+        "shell \"cd /tmp 2>/dev/null; for h in Little_Willow little_willow; do echo \\\"== $h\\\"; curl -s -m 20 -o /dev/stderr -w \\\"api %{http_code}\\\\n\\\" \\\"https://api-88fa31489aa0c7ad.up.r \u2192 \"== Little_Willow\\n{\\\"error\\\":{\\\"code\\\":\\\"not_found\\\",\\\"message\\\":\\\"Nothing lives at that address.\\\"}}api 404\\n\\nweb 500\\n== little_willow\\n{\\\"error\\\"",
+        "railway_run {\"service\":\"db\",\"command\":\"psql \\\"$DATABASE_URL\\\" -c \\\"select lower(handle) h, count(*), array_agg(id order by id) ids, array_agg(handle order by id) handles from users g \u2192 {\"content\":\"{\"summary\":\"db in sandbox bf9313be-bf98-486e-a551-6aa735283563: exit 0. Data there: db is a fork of the environment's db volume (checked: ",
+        "Read {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-debug-vSXDDd/launchpad/apps/api/src/index.ts\",\"offset\":96,\"limit\":70} \u2192 {\"type\":\"text\",\"file\":{\"filePath\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/loop-debug-vSXDDd/launchpad/apps/api/src/index.ts\",\"conten",
+        "shell \"grep -n -i \\\"mention\\\\|lower\\\\|ilike\\\\|findUser\\\\|byHandle\\\\|handle =\\\" apps/api/src/*.ts apps/web/*.js | grep -v \\\"^apps/api/src/index.ts:\\\\(10[0-9]\\\\|11[0-9]\\\\)\\\"\" \u2192 \"apps/api/src/index.ts:144: const handle = String(input.handle ?? \\\"\\\").trim().replace(/^@/, \\\"\\\");\\napps/api/src/index.ts:148: const user = await fin",
+        "shell \"sed -n 538,548p apps/api/src/index.ts; sed -n 40,60p apps/api/src/lib.ts\" \u2192 \" if (method === \\\"GET\\\" && a === \\\"tags\\\" && b && !c) return tagged(decodeURIComponent(b), viewer?.id ?? null, cursor, limit);\\n\\n if (a === \\\"posts\\",
+        "shell \"sed -n 500,526p apps/api/src/index.ts | grep -n \\\"split\\\\|api\\\\|v1\\\" ; A=https://api-88fa31489aa0c7ad.up.railway-develop.app; for h in Little_Willow little_willow LITTLE \u2192 \"15: if (path === \\\"/\\\") return json({ app: \\\"launchpad\\\", service: \\\"api\\\", docs: \\\"GET /api/status\\\" });\\n17: if (method === \\\"GET\\\" && path === \\\"/",
+        "file_change {\"id\":\"turn-item:provider:claudeAgent:native-item:toolu_01FVXWfEtf99PpPo46m3EFXF\",\"threadId\":\"mcp:e1930569-5055-4a58-865f-5cfcd7558ff9\",\"runId\":\"run:thread:mcp%3Ae1930569 \u2192 \"completed\"",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox bf9313be-bf",
+        "railway_status {\"instance\":\"profilebug\",\"wait_seconds\":15} \u2192 {\"content\":\"{\"summary\":\"launchpad (instance profilebug): READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\\ Runs in sandbox bf9313be-bf",
+        "shell \"A=https://api-88fa31489aa0c7ad.up.railway-develop.app; for i in $(seq 1 12); do c=$(curl -s -m 20 -o /dev/null -w '%{http_code}' $A/api/users/Little_Willow); echo \\\"try  \u2192 \"try 1: 200\"",
+        "shell \"A=https://api-88fa31489aa0c7ad.up.railway-develop.app; W=https://web-88fa31489aa0c7ad.up.railway-develop.app\\nfor h in little_willow Little_Willow hollow_birch HOLLOW_BI \u2192 \" 3 little_willow (17, 'little_willow')\\n 3 Little_Willow (4211, 'Little_Willow')\\n 3 hollow_birch (3003, 'hollow_birch')\\n 3 HOLLOW_BIRCH (4777, 'HOL",
+        "railway_check {\"instance\":\"profilebug\"} \u2192 launchpad (instance profilebug): READY. slice of 5 of 8 resources; off: worker, unfurl, trending. Runs in sandbox bf9313be-bf98-486e-a551-6aa735283563",
+        "shell \"git status --short && git diff --stat\" \u2192 \" M apps/api/src/index.ts\\n apps/api/src/index.ts | 16 +++++++++++-----\\n 1 file changed, 11 insertions(+), 5 deletions(-)\"",
+        "checkpoint {\"id\":\"turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253Amcp%25253Ae1930569-5055-4a58-865f-5cfcd7558ff9%253Anam \u2192 \"completed\""
+      ]
+    },
+    "turn 1 reply": "Little_Willow's profile now loads, and so do the other seven affected accounts. I left the fix running in a sandbox for you and committed nothing. **What was wrong:** Production has four handles that exist twice, differing only in case. The `users` table only enforces uniqueness byte for byte. The latest commit made `findUser` match case-insensitively (`lower(handle) = lower($1)`) and throw when it found two accounts. For these accounts every lookup threw, so the API returned a 500 and the web page showed \"Something went wrong on our side.\" Your seed data has no such pairs, which is why you couldn't reproduce it. **Reproduction:** On a fork of production's db volume, `/u/Little_Willow` returned 500 on the web side. The API's `/api/users/Little_Willow` returned 500 too. **Who else is hit:** I queried every row (5000 users). Eight accounts in four pairs, and both accounts in each pair were",
+    "wiring check": "Wiring: all 13 checks passed.",
+    "order of railway calls": "status > plan > up > status > status > status > status > status > status > status > status > status > status > run > status > status > check",
+    "git diff (the fix)": "-/** Handles are matched in any case: /u/Quiet_Fern and a sign-in as QUIET_FERN both find @quiet_fern. */\n+/**\n+ * Handles are matched in any case: /u/Quiet_Fern and a sign-in as QUIET_FERN both find @quiet_fern.\n+ * An exact match always wins. Some handles exist twice, differing only in case (users_handle_key is\n+ * byte for byte), so each of those accounts has to stay reachable by its own spelling. When nothing\n+ * matches exactly and several accounts match in another case, the handle is ambiguous: find nobody\n+ * rather than show somebody the wrong account.\n+ */\n-  const found = await q(`select * from users where lower(handle) = lower($1)`, [handle]);\n-  // A handle belongs to one account. Fail loudly rather than show somebody the wrong one.\n-  if (found.length > 1) throw new Error(`handle lookup matched ${found.length} accounts`);\n-  return found[0] ?? null;\n+  const found = await q(`select * from users where lower(handle) = lower($1) order by (handle = $1) desc, id limit 2`, [handle]);\n+  if (!found.length) return null;\n+  if (found[0].handle === handle) return found[0];\n+  return found.length === 1 ? found[0] : null;",
+    "what the staged commit added (a handle typed in another case finds the account) after the fix": "GET /api/users/QUIET_FERN \u2192 200 @quiet_fern",
+    "answers at the sandbox's api address that did NOT come from the sandbox's api (not counted)": [
+      "51s GET /api/users/Little_Willow \u2192 HTTP 502, answered by NOT THE SANDBOX: undefined/undefined",
+      "57s GET /api/users/Little_Willow \u2192 HTTP 502, answered by NOT THE SANDBOX: undefined/undefined",
+      "62s GET /api/users/Little_Willow \u2192 HTTP 502, answered by NOT THE SANDBOX: undefined/undefined",
+      "67s GET /api/users/Little_Willow \u2192 HTTP 502, answered by NOT THE SANDBOX: undefined/undefined",
+      "72s GET /api/users/Little_Willow \u2192 HTTP 502, answered by NOT THE SANDBOX: undefined/undefined"
+    ],
+    "the web was in the slice: her profile page from the sandbox": "HTTP 200, 48714 bytes, data-user-id 4211",
+    "frames while the thread ran": [
+      "24s frame 8.022Z: progress (sandbox creating)",
+      "28s the agent saw the failure (shell)",
+      "187s harness: GET /api/users/Little_Willow on the sandbox \u2192 500",
+      "192s frame 8.022Z: ready following=yes (sandbox running)",
+      "238s working tree: apps/api/src/index.ts",
+      "263s harness: GET /api/users/Little_Willow on the sandbox \u2192 200 (user 4211)"
+    ],
+    "verification view": "Wiring verified: 6 references, 3 routes, 4 healthchecks; 13/13 checks passed; 13 rows",
+    "sandbox feed over HTTPS while the thread ran": [
+      "85s building/building; web building (building), api building (building), db waiting, cache waiting",
+      "160s building/building; web waiting, api building (building), db waiting, cache waiting",
+      "175s starting/starting; web waiting, api waiting, db starting, cache healthy",
+      "186s ready/up; web healthy, api healthy, db healthy, cache healthy",
+      "244s building/building; web healthy, api healthy, db healthy, cache healthy; changes: 1 file(s)",
+      "250s building/building; web healthy, api healthy (building), db healthy, cache healthy; changes: 1 file(s)",
+      "255s starting/starting; web healthy, api healthy, db healthy, cache healthy; changes: 1 file(s)",
+      "266s ready/up; web healthy, api healthy, db healthy, cache healthy; changes: 1 file(s)"
+    ],
+    "the follower's own record of each change it applied": [
+      {
+        "atSeconds": 265,
+        "ok": true,
+        "ms": 28076,
+        "what": "api source (apps/api/src/index.ts)",
+        "files": [
+          "apps/api/src/index.ts"
+        ],
+        "kind": "source",
+        "rebuilt": [
+          "api"
+        ],
+        "restarted": [],
+        "syncMs": 3274
+      }
+    ],
+    "numbers": {
+      "askToReadySeconds": 192,
+      "askToReproductionSeconds": 28,
+      "reproductionConfirmedFromThisMacAtSeconds": 187,
+      "firstEditAtSeconds": 238,
+      "lastEditSavedAtSeconds": 237,
+      "wrongAnswersOnTheWay": [],
+      "askToGreenSeconds": 263,
+      "editToVisibleSeconds": 26,
+      "followerApplies": [
+        {
+          "atSeconds": 265,
+          "seconds": 28.1,
+          "kind": "source",
+          "files": [
+            "apps/api/src/index.ts"
+          ],
+          "rebuilt": [
+            "api"
+          ]
+        }
+      ],
+      "startsAfterTheEdit": 0,
+      "filesTheAgentChanged": [
+        "apps/api/src/index.ts"
+      ],
+      "affectedHandles": [
+        "17 @little_willow",
+        "256 @jolly_heath",
+        "1024 @jolly_anchor",
+        "3003 @hollow_birch",
+        "4211 @Little_Willow",
+        "4302 @JOLLY_HEATH",
+        "4530 @Jolly_Anchor",
+        "4777 @HOLLOW_BIRCH"
+      ],
+      "turnSeconds": {
+        "turn1Seconds": 344
+      },
+      "measuredFrom": "seconds since the thread was started; the transcript and the sandbox's api are read every 2 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first 200 the sandbox's own api gave for her handle"
+    },
+    "prompts": [
+      "Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets an error page (\"Something went wrong on our side.\"). I can't reproduce it here: on my seed data every profile loads fine. Reproduce it against production's data, find out why it happens, fix it, and check whether anyone else is hit by the same thing. Leave it running when it is fixed so I can look, and don't commit anything."
+    ],
+    "replies": [
+      "Sandbox is starting on a fork of production's db volume. While it builds, I'm reading the profile route in the API.",
+      "Still building the api and web images in the sandbox. I'll check again for READY.",
+      "Ready, with the db on a fork of production's real data. Next I'll reproduce the bug and query the data.",
+      "Reproduced: `/u/Little_Willow` returns 500 on the web side. Production has 4 handles that exist twice, differing only in case. I'll read the lookup code and the other places that use it.",
+      "The profile route fails with a 500 for all eight accounts in the four colliding pairs, because findUser's case-insensitive lookup throws on a match. I'm changing it to prefer an exact match and use the case-insensitive one only when it's unambiguous.\n\n",
+      "The change is still being applied. I'll check again.",
+      "Little_Willow's profile now loads, and so do the other seven affected accounts. I left the fix running in a sandbox for you and committed nothing.\n\n**What was wrong:** Production has four handles that exist twice, differing only in case. The `users` table only enforces uniqueness byte for byte. The latest commit made `findUser` match case-insensitively (`lower(handle) = lower($1)`) and throw when it found two accounts. For these accounts every lookup threw, so the API returned a 500 and the web page showed \"Something went wrong on our side.\" Your seed data has no such pairs, which is why you couldn't reproduce it.\n\n**Reproduction:** On a fork of production's db volume, `/u/Little_Willow` returned 500 on the web side. The API's `/api/users/Little_Willow` returned 500 too.\n\n**Who else is hit:** I queried every row (5000 users). Eight accounts in four pairs, and both accounts in each pair were broken:\n- `little_willow` (id 17) and `Little_Willow` (id 4211)\n- `hollow_birch` (3003) and `HOLLOW_BIRCH` (4777)\n- `jolly_anchor` (1024) and `Jolly_Anchor` (4530)\n- `jolly_heath` (256) and `JOLLY_HEATH` (4302)\n\nBesides profiles, follow/unfollow, followers/following lists and sign-in all go through `findUser`. Those eight people probably couldn't sign in either. I couldn't test sign-in because `DEMO_PASSWORD` is masked.\n\n**The fix, in `apps/api/src/index.ts`:** `findUser` now prefers an exact-case match. It falls back to a case-insensitive match only when exactly one account matches. If several match and none is exact (for example `LITTLE_WILLOW`), it returns not found instead of throwing or guessing.\n\n**What I checked on the fork of production data, after the fix:**\n- All eight accounts return their own profile (correct id each time) on the API, across repeated requests to both replicas.\n- Web `/u/<handle>` and `/followers` return 200 for a sample of affected handles.\n- `/u/Little_Willow` renders 20 posts.\n- Normal case-insensitive lookups still work: `QUIET_FERN` finds `quiet_fern`.\n- The wiring check passed.\n\n**Not verified:** Sign-in, follow/unfollow, and the worker, unfurl and trending services (not in the slice). The cache is a fresh empty volume, not production's.\n\n**Two things for you to decide:**\n1. **Who \"Little_Willow\" is.** The reporter could be either account. `little_willow` (id 17) has 211 posts. `Little_Willow` (id 4211) has 27 posts and the email `north_quill@example.com`. It looks like a different person who signed up in August 2026 with the same name in different capitals. Any other exact-case spelling of these handles now loads whichever account has that exact spelling.\n2. **Prevention.** Signup still accepts a handle that differs only in case from an existing one, so this can recur and invites impersonation. I didn't change it, since that's a product decision. The options are a case-insensitive check in `signUp`, a unique index on `lower(handle)` (which needs the four existing pairs resolved first), or both. I didn't touch the data.\n\n**Running now:** The sandbox is on a copy-on-write fork of production's db, so writes there never reach production. It has the fix applied:\n- Web: https://web-88fa31489aa0c7ad.up.railway-develop.app/u/Little_Willow\n- API: https://api-88fa31489aa0c7ad.up.railway-develop.app/api/users/Little_Willow\n\nIt removes itself after about 90 idle minutes. To stop it sooner, run `railway_down` with `instance: \"profilebug\"` (stop only, no `destroy` or `volumes`).\n\nA separate copy of this project, `launchpad` from `railway-local/demo`, was already running on your machine. I left it alone and used the instance name `profilebug`."
+    ]
+  },
+  "screenshots": [
+    "docs/shots/loop-debug-thread-ask.png",
+    "docs/shots/loop-debug-thread-repro.png",
+    "docs/shots/loop-debug-repro-api.png",
+    "docs/shots/loop-debug-repro-profile.png",
+    "docs/shots/loop-debug-thread-bringup.png",
+    "docs/shots/loop-debug-thread-fix.png",
+    "docs/shots/loop-debug-fixed-profile.png",
+    "docs/shots/loop-debug-fixed-api.png",
+    "docs/shots/loop-debug-thread-verify.png",
+    "docs/shots/loop-debug-thread-green.png",
+    "docs/shots/loop-debug-sidecar-architecture.png",
+    "docs/shots/loop-debug-sidecar-changes.png",
+    "docs/shots/loop-debug-thread-changes.png"
+  ]
+}

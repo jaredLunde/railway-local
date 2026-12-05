@@ -1,0 +1,9 @@
+{
+  "name": "railway-local-t3-mcp-app-proof",
+  "private": true,
+  "type": "module",
+  "description": "Proves an MCP App renders inside T3 Code. Run: node --experimental-strip-types run.ts",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}

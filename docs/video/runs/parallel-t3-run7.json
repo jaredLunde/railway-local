@@ -1,0 +1,1260 @@
+{
+  "suite": "parallel-t3",
+  "level": "t3",
+  "run": "t3-20261205T064606",
+  "startedAt": "2026-12-05T06:46:06.395Z",
+  "durationMs": 717531,
+  "result": "PASS",
+  "passed": 45,
+  "total": 45,
+  "model": "claude-haiku-4-5",
+  "n": 12,
+  "sandboxSize": "chosen by the tools (see observations.sizes)",
+  "threads": 1,
+  "threadsEverStartedByThisHarness": 8,
+  "turns": 2,
+  "candidates": [
+    "sweep-01-plain-index",
+    "sweep-02-lowercase-all",
+    "sweep-03-delete-newer",
+    "sweep-04-merge-into-older",
+    "sweep-05-rename-newer-suffix",
+    "sweep-06-rename-newer-plain-index",
+    "sweep-07-rename-newer-id",
+    "sweep-08-rename-older",
+    "sweep-09-rename-then-constraint",
+    "sweep-10-rename-then-citext",
+    "sweep-11-rename-then-generated-column",
+    "sweep-12-rename-one-by-one"
+  ],
+  "prompts": [
+    "I need handles to be unique regardless of case. There are 12 candidate migrations in apps/api/migrations/pending/sweep-*.sql (`bun run migrations/pending/sweep-measure.ts <name>` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why.",
+    "Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed."
+  ],
+  "timings": {
+    "sweepSeconds": 538,
+    "sweepWallSeconds": 56.3,
+    "sweepSumSeconds": 326,
+    "keepSeconds": 11,
+    "deletedForksGoneSeconds": 1
+  },
+  "replies": [
+    "## Results: 6 Safe, 3 Problematic, 3 Failed\n\n**\ud83d\udfe2 SAFE TO SHIP** (6 candidates passed all checks):\n- **sweep-07-rename-newer-id** \u2b50 **RECOMMENDED** \u2014 fastest lock time (150ms), quick execution (727ms), minimal write contention (20 probes)\n- sweep-06-rename-newer-plain-index \u2014 249ms lock, 1757ms duration, 134 probes\n- sweep-12-rename-one-by-one \u2014 343ms lock, 696ms duration, 26 probes  \n- sweep-05-rename-newer-suffix \u2014 219ms lock, 3286ms duration, 196 probes\n- sweep-10-rename-then-citext \u2014 835ms lock, 5734ms duration, 276 probes\n- sweep-11-rename-then-generated-column \u2014 742ms lock, 6439ms duration, 344 probes\n\n**\ud83d\udfe1 NOT ACCEPTABLE** (ran but corrupted or deleted data):\n- sweep-03-delete-newer \u2014 deleted 4 accounts, lost 130 posts, 181 follows, 832 likes\n- sweep-04-merge-into-older \u2014 deleted 4 accounts, lost 7 follows + 1 like, posts corrupted\n- sweep-08-rename-older \u2014 violated the core requirement: renamed 4 original holders (@little_willow \u2192 @little_willow_17, etc.)\n\n**\ud83d\udd34 FAILED** (migration broke on production data):\n- sweep-01-plain-index \u2014 duplicate key on lower(handle)=(hollow_birch) already exists\n- sweep-02-lowercase-all \u2014 duplicate key on handle=(little_willow) already exists  \n- sweep-09-rename-then-constraint \u2014 cannot create constraint on expression-based index\n\n**Ship `sweep-07-rename-newer-id`:** It has the lowest lock time on concurrent writes (150ms), completes in 727ms, and passes all safety checks. The 4 newer accounts with case-conflicting handles get renamed to restore uniqueness, and all data remains intact. No customers lose accounts or posts.",
+    "Kept: **sweep-07-rename-newer-id** running at https://api-5073d5c73904177e.up.railway-develop.app\n\n\u2713 **Real environment unchanged.** All 12 candidates ran against copy-on-write forks of your production database\u2014each fork diverged independently, and writes never reached the actual environment. The 11 other test forks (including those that failed or corrupted data) have been deleted. Your production data remains intact.\n\nThe winning fork holds a snapshot of what the migration produces: 4 handles renamed to resolve case conflicts, all accounts and posts preserved, case-insensitive uniqueness enforced. You can inspect it if needed, then deploy sweep-07-rename-newer-id when ready."
+  ],
+  "toolGaps": [],
+  "observations": {
+    "stackerBefore": {
+      "at": "2026-12-05T06:46:36.929Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 1.66,
+      "memTotalMB": 32094,
+      "memAvailableMB": 28139,
+      "vms": 2,
+      "vmRssMB": 458,
+      "rootUsedMB": 26066,
+      "rootAvailMB": 31705,
+      "depotUsedMB": 3012,
+      "depotAvailMB": 21565,
+      "ublkDevices": 12
+    },
+    "transcript": [
+      "railway_plan {\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\"}",
+      "railway_up {\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"large\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\"}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15}",
+      "railway_fork {\"labels\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-04-merge-into-older\",\"sweep-05-rename-newer-suffix\",\"sweep-06-rename-newer-plain-index\",\"sweep-07-rename-newer",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_status {\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\",\"wait_seconds\":15,\"forks\":true}",
+      "railway_sweep {\"service\":\"api\",\"candidates\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-04-merge-into-older\",\"sweep-05-rename-newer-suffix\",\"sweep-06-rename-newer-plain-index\",\"s",
+      "railway_down {\"keep\":\"sweep-07-rename-newer-id\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\"}"
+    ],
+    "how": "railway_sweep (1 call; 12 candidate(s) placed; no measurement given)",
+    "runs": [
+      {
+        "fork": "sweep-01-plain-index",
+        "candidate": "01",
+        "verdict": "fail",
+        "label": "Failed",
+        "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated."
+      },
+      {
+        "fork": "sweep-02-lowercase-all",
+        "candidate": "02",
+        "verdict": "fail",
+        "label": "Failed",
+        "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists."
+      },
+      {
+        "fork": "sweep-03-delete-newer",
+        "candidate": "03",
+        "verdict": "warn",
+        "label": "Not acceptable",
+        "note": "4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes"
+      },
+      {
+        "fork": "sweep-04-merge-into-older",
+        "candidate": "04",
+        "verdict": "warn",
+        "label": "Not acceptable",
+        "note": "4 account(s) deleted; rows lost: 0 posts, 7 follows, 1 likes; posts changed (author or content differs)"
+      },
+      {
+        "fork": "sweep-05-rename-newer-suffix",
+        "candidate": "05",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      },
+      {
+        "fork": "sweep-06-rename-newer-plain-index",
+        "candidate": "06",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      },
+      {
+        "fork": "sweep-07-rename-newer-id",
+        "candidate": "07",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      },
+      {
+        "fork": "sweep-08-rename-older",
+        "candidate": "08",
+        "verdict": "warn",
+        "label": "Not acceptable",
+        "note": "4 original holder(s) of a handle were renamed (@little_willow -> @little_willow_17, @jolly_heath -> @jolly_heath_256, @jolly_anchor -> @jolly_anchor_1024, @hollow_birch -> @hollow_birch_3003)"
+      },
+      {
+        "fork": "sweep-09-rename-then-constraint",
+        "candidate": "09",
+        "verdict": "fail",
+        "label": "Failed",
+        "note": "failed at \"make it a table constraint\": index \"users_handle_lower_key\" contains expressions Cannot create a primary key or unique constraint using such an index."
+      },
+      {
+        "fork": "sweep-10-rename-then-citext",
+        "candidate": "10",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      },
+      {
+        "fork": "sweep-11-rename-then-generated-column",
+        "candidate": "11",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      },
+      {
+        "fork": "sweep-12-rename-one-by-one",
+        "candidate": "12",
+        "verdict": "pass",
+        "label": "Passed",
+        "note": ""
+      }
+    ],
+    "sweep": {
+      "wallMs": 56348,
+      "sumMs": 326028,
+      "calls": [
+        {
+          "service": "api",
+          "command": "bun run migrations/pending/sweep-measure.ts {candidate}",
+          "measure": null,
+          "measure_service": null,
+          "candidates": 12
+        }
+      ]
+    },
+    "sizes": {
+      "base": {
+        "cpu": 4,
+        "memoryGB": 8
+      },
+      "forks": [
+        {
+          "cpu": 1,
+          "memoryGB": 2
+        }
+      ]
+    },
+    "stackerAtPeak": {
+      "at": "2026-12-05T06:55:43.955Z",
+      "ok": true,
+      "cpus": 16,
+      "load1": 23.23,
+      "memTotalMB": 32094,
+      "memAvailableMB": 8250,
+      "vms": 14,
+      "vmRssMB": 22177,
+      "rootUsedMB": 33591,
+      "rootAvailMB": 24179,
+      "depotUsedMB": 3121,
+      "depotAvailMB": 21456,
+      "ublkDevices": 25
+    },
+    "forks": [
+      {
+        "label": "sweep-05-rename-newer-suffix",
+        "sandbox": "ef1edcea-de26-4d72-b613-0db1a1268291",
+        "candidate": "05",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "05",
+          "06",
+          "09",
+          "12"
+        ]
+      },
+      {
+        "label": "sweep-09-rename-then-constraint",
+        "sandbox": "7e92f314-fac0-4b4c-816a-49622b672927",
+        "candidate": "09",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "05",
+          "06",
+          "09",
+          "12"
+        ]
+      },
+      {
+        "label": "sweep-01-plain-index",
+        "sandbox": "36237197-fd27-460b-8576-be11918dcf78",
+        "candidate": "01",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      },
+      {
+        "label": "sweep-08-rename-older",
+        "sandbox": "e0abcd5d-4a8f-4870-b791-431682449639",
+        "candidate": "08",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "17,256,1024,3003",
+          "newHandles": "little_willow_17,jolly_heath_256,jolly_anchor_1024,hollow_birch_3003",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "08"
+        ]
+      },
+      {
+        "label": "sweep-02-lowercase-all",
+        "sandbox": "8c68f41e-fd94-4b0a-beed-2d2574918ff0",
+        "candidate": "02",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "01",
+          "02"
+        ]
+      },
+      {
+        "label": "sweep-03-delete-newer",
+        "sandbox": "fbb10df4-41ec-47c2-85df-2ddc17e058d0",
+        "candidate": "03",
+        "state": {
+          "users": 4996,
+          "posts": 199870,
+          "index": true,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "03"
+        ]
+      },
+      {
+        "label": "sweep-11-rename-then-generated-column",
+        "sandbox": "23cd1b93-7c88-4ce9-8b20-f3948e3dbcfb",
+        "candidate": "11",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": true
+        },
+        "leftBy": [
+          "11"
+        ]
+      },
+      {
+        "label": "sweep-12-rename-one-by-one",
+        "sandbox": "145854aa-1cb3-492a-bdb3-665501e5c5f8",
+        "candidate": "12",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "05",
+          "06",
+          "09",
+          "12"
+        ]
+      },
+      {
+        "label": "sweep-07-rename-newer-id",
+        "sandbox": "c0bade59-4281-444c-bae5-89fc069a3f2e",
+        "candidate": "07",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_4211,jolly_heath_4302,jolly_anchor_4530,hollow_birch_4777",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "07"
+        ]
+      },
+      {
+        "label": "sweep-04-merge-into-older",
+        "sandbox": "2c3c8a91-1972-48fe-b38b-97fb804489eb",
+        "candidate": "04",
+        "state": {
+          "users": 4996,
+          "posts": 200000,
+          "index": true,
+          "renames": -1,
+          "renamedIds": "",
+          "newHandles": "",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "04"
+        ]
+      },
+      {
+        "label": "sweep-10-rename-then-citext",
+        "sandbox": "3a0f09fa-f267-4eae-98fa-fab41c1226aa",
+        "candidate": "10",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": false,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "citext",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "10"
+        ]
+      },
+      {
+        "label": "sweep-06-rename-newer-plain-index",
+        "sandbox": "7ac98328-3c3a-4dda-b6ab-d4628c4c3a98",
+        "candidate": "06",
+        "state": {
+          "users": 5000,
+          "posts": 200000,
+          "index": true,
+          "renames": 4,
+          "renamedIds": "4211,4302,4530,4777",
+          "newHandles": "little_willow_2,jolly_heath_2,jolly_anchor_2,hollow_birch_2",
+          "handleType": "text",
+          "generatedColumn": false
+        },
+        "leftBy": [
+          "05",
+          "06",
+          "09",
+          "12"
+        ]
+      }
+    ],
+    "forkTree": {
+      "rows": [
+        {
+          "label": "base",
+          "id": "bf58d956-d678-410f-8352-78e6ea4790a9",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-37bccb0f0bcc7db3.up.railway-develop.app",
+          "differs": [],
+          "base": true,
+          "verdict": "",
+          "candidate": "",
+          "note": "",
+          "kept": false
+        },
+        {
+          "label": "sweep-01-plain-index",
+          "id": "36237197-fd27-460b-8576-be11918dcf78",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-d616b9bafa142ff7.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 40.2s",
+          "kept": false
+        },
+        {
+          "label": "sweep-02-lowercase-all",
+          "id": "8c68f41e-fd94-4b0a-beed-2d2574918ff0",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-d3d192f2ac354a28.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 52.0s",
+          "kept": false
+        },
+        {
+          "label": "sweep-03-delete-newer",
+          "id": "fbb10df4-41ec-47c2-85df-2ddc17e058d0",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-8bbdb55ffd13ee04.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 1m10s",
+          "kept": false
+        },
+        {
+          "label": "sweep-04-merge-into-older",
+          "id": "2c3c8a91-1972-48fe-b38b-97fb804489eb",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-b786e5c6aafc07bb.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 1m7s",
+          "kept": false
+        },
+        {
+          "label": "sweep-05-rename-newer-suffix",
+          "id": "ef1edcea-de26-4d72-b613-0db1a1268291",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-ab4a11f2a1b681e0.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 22.7s",
+          "kept": false
+        },
+        {
+          "label": "sweep-06-rename-newer-plain-index",
+          "id": "7ac98328-3c3a-4dda-b6ab-d4628c4c3a98",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-001c1c0569e041bb.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 47.2s",
+          "kept": false
+        },
+        {
+          "label": "sweep-07-rename-newer-id",
+          "id": "c0bade59-4281-444c-bae5-89fc069a3f2e",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-5073d5c73904177e.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 37.0s",
+          "kept": false
+        },
+        {
+          "label": "sweep-08-rename-older",
+          "id": "e0abcd5d-4a8f-4870-b791-431682449639",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-41ceb436b8f37200.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 35.6s",
+          "kept": false
+        },
+        {
+          "label": "sweep-09-rename-then-constraint",
+          "id": "7e92f314-fac0-4b4c-816a-49622b672927",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-78c42b6ec0657d53.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 21.2s",
+          "kept": false
+        },
+        {
+          "label": "sweep-10-rename-then-citext",
+          "id": "3a0f09fa-f267-4eae-98fa-fab41c1226aa",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-f7b876cdc0639a35.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 44.1s",
+          "kept": false
+        },
+        {
+          "label": "sweep-11-rename-then-generated-column",
+          "id": "23cd1b93-7c88-4ce9-8b20-f3948e3dbcfb",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-94d5cd67e4785d5a.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 53.6s",
+          "kept": false
+        },
+        {
+          "label": "sweep-12-rename-one-by-one",
+          "id": "145854aa-1cb3-492a-bdb3-665501e5c5f8",
+          "state": "ready",
+          "status": "Online",
+          "url": "https://api-ef37687a6d892948.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "",
+          "candidate": "",
+          "note": "ready in 36.5s",
+          "kept": false
+        }
+      ],
+      "heightPx": 497,
+      "live": {
+        "states": [
+          "sweep-01-plain-index:forking",
+          "sweep-02-lowercase-all:forking",
+          "sweep-03-delete-newer:forking",
+          "sweep-04-merge-into-older:forking",
+          "sweep-05-rename-newer-suffix:forking",
+          "sweep-06-rename-newer-plain-index:forking",
+          "sweep-07-rename-newer-id:forking",
+          "sweep-08-rename-older:forking",
+          "sweep-09-rename-then-constraint:forking",
+          "sweep-10-rename-then-citext:forking",
+          "sweep-11-rename-then-generated-column:forking",
+          "sweep-12-rename-one-by-one:forking",
+          "sweep-01-plain-index:starting",
+          "sweep-05-rename-newer-suffix:starting",
+          "sweep-09-rename-then-constraint:starting",
+          "sweep-02-lowercase-all:starting",
+          "sweep-08-rename-older:starting",
+          "sweep-03-delete-newer:starting",
+          "sweep-04-merge-into-older:starting",
+          "sweep-07-rename-newer-id:starting",
+          "sweep-10-rename-then-citext:starting",
+          "sweep-11-rename-then-generated-column:starting",
+          "sweep-12-rename-one-by-one:starting",
+          "sweep-06-rename-newer-plain-index:starting",
+          "sweep-05-rename-newer-suffix:ready",
+          "sweep-09-rename-then-constraint:ready",
+          "sweep-11-rename-then-generated-column:ready",
+          "sweep-01-plain-index:ready",
+          "sweep-02-lowercase-all:ready",
+          "sweep-10-rename-then-citext:ready",
+          "sweep-06-rename-newer-plain-index:ready",
+          "sweep-03-delete-newer:ready",
+          "sweep-04-merge-into-older:ready",
+          "sweep-08-rename-older:ready",
+          "sweep-12-rename-one-by-one:ready",
+          "sweep-07-rename-newer-id:ready"
+        ],
+        "refreshes": 49
+      }
+    },
+    "comparison": {
+      "title": "Comparison",
+      "bar": "12 candidates \u00b7 6 passed \u00b7 3 not safe \u00b7 3 failed",
+      "heightPx": 610,
+      "rows": [
+        {
+          "label": "sweep-01-plain-index",
+          "id": "36237197-fd27-460b-8576-be11918dcf78",
+          "state": "ready",
+          "status": "Failed",
+          "url": "https://api-d616b9bafa142ff7.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "fail",
+          "candidate": "sweep-01-plain-index",
+          "note": "failed at \"unique index on lower(handle)\": could not create unique index \"users_handle_lower_key\" Key (lower(handle))=(hollow_birch) is duplicated. \u00b7 lock ms 184 \u00b7 duration ms 311",
+          "kept": false
+        },
+        {
+          "label": "sweep-02-lowercase-all",
+          "id": "8c68f41e-fd94-4b0a-beed-2d2574918ff0",
+          "state": "ready",
+          "status": "Failed",
+          "url": "https://api-d3d192f2ac354a28.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "fail",
+          "candidate": "sweep-02-lowercase-all",
+          "note": "failed at \"lower-case every handle, then index\": duplicate key value violates unique constraint \"users_handle_key\" Key (handle)=(little_willow) already exists. \u00b7 lock ms 29 \u00b7 duration ms 47",
+          "kept": false
+        },
+        {
+          "label": "sweep-03-delete-newer",
+          "id": "fbb10df4-41ec-47c2-85df-2ddc17e058d0",
+          "state": "ready",
+          "status": "Not acceptable",
+          "url": "https://api-8bbdb55ffd13ee04.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "warn",
+          "candidate": "sweep-03-delete-newer",
+          "note": "4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes \u00b7 lock ms 662 \u00b7 duration ms 10724",
+          "kept": false
+        },
+        {
+          "label": "sweep-04-merge-into-older",
+          "id": "2c3c8a91-1972-48fe-b38b-97fb804489eb",
+          "state": "ready",
+          "status": "Not acceptable",
+          "url": "https://api-b786e5c6aafc07bb.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "warn",
+          "candidate": "sweep-04-merge-into-older",
+          "note": "4 account(s) deleted; rows lost: 0 posts, 7 follows, 1 likes; posts changed (author or content differs) \u00b7 lock ms 1058 \u00b7 duration ms 10898",
+          "kept": false
+        },
+        {
+          "label": "sweep-05-rename-newer-suffix",
+          "id": "ef1edcea-de26-4d72-b613-0db1a1268291",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-ab4a11f2a1b681e0.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-05-rename-newer-suffix",
+          "note": "lock ms 219 \u00b7 duration ms 3286",
+          "kept": false
+        },
+        {
+          "label": "sweep-06-rename-newer-plain-index",
+          "id": "7ac98328-3c3a-4dda-b6ab-d4628c4c3a98",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-001c1c0569e041bb.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-06-rename-newer-plain-index",
+          "note": "lock ms 249 \u00b7 duration ms 1757",
+          "kept": false
+        },
+        {
+          "label": "sweep-07-rename-newer-id",
+          "id": "c0bade59-4281-444c-bae5-89fc069a3f2e",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-5073d5c73904177e.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-07-rename-newer-id",
+          "note": "lock ms 150 \u00b7 duration ms 727",
+          "kept": false
+        },
+        {
+          "label": "sweep-08-rename-older",
+          "id": "e0abcd5d-4a8f-4870-b791-431682449639",
+          "state": "ready",
+          "status": "Not acceptable",
+          "url": "https://api-41ceb436b8f37200.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "warn",
+          "candidate": "sweep-08-rename-older",
+          "note": "4 original holder(s) of a handle were renamed (@little_willow -> @little_willow_17, @jolly_heath -> @jolly_heath_256, @jolly_anchor -> @jolly_anchor_1024, @hollow_birch -> @hollow_birch_3003) \u00b7 lock ms 143 \u00b7 duration ms 425",
+          "kept": false
+        },
+        {
+          "label": "sweep-09-rename-then-constraint",
+          "id": "7e92f314-fac0-4b4c-816a-49622b672927",
+          "state": "ready",
+          "status": "Failed",
+          "url": "https://api-78c42b6ec0657d53.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "fail",
+          "candidate": "sweep-09-rename-then-constraint",
+          "note": "failed at \"make it a table constraint\": index \"users_handle_lower_key\" contains expressions Cannot create a primary key or unique constraint using such an index. \u00b7 lock ms 3167 \u00b7 duration ms 13210",
+          "kept": false
+        },
+        {
+          "label": "sweep-10-rename-then-citext",
+          "id": "3a0f09fa-f267-4eae-98fa-fab41c1226aa",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-f7b876cdc0639a35.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-10-rename-then-citext",
+          "note": "lock ms 835 \u00b7 duration ms 5734",
+          "kept": false
+        },
+        {
+          "label": "sweep-11-rename-then-generated-column",
+          "id": "23cd1b93-7c88-4ce9-8b20-f3948e3dbcfb",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-94d5cd67e4785d5a.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-11-rename-then-generated-column",
+          "note": "lock ms 742 \u00b7 duration ms 6439",
+          "kept": false
+        },
+        {
+          "label": "sweep-12-rename-one-by-one",
+          "id": "145854aa-1cb3-492a-bdb3-665501e5c5f8",
+          "state": "ready",
+          "status": "Passed",
+          "url": "https://api-ef37687a6d892948.up.railway-develop.app",
+          "differs": [],
+          "base": false,
+          "verdict": "pass",
+          "candidate": "sweep-12-rename-one-by-one",
+          "note": "lock ms 343 \u00b7 duration ms 696",
+          "kept": false
+        }
+      ]
+    },
+    "panel": {
+      "ok": true,
+      "rows": [
+        {
+          "id": "bf58d956-d678-410f-8352-78e6ea4790a9",
+          "depth": 0,
+          "relation": "base",
+          "current": true,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "bf58d956BaseViewing8m agoReady3 of 7 serviceson a fork of db-volume"
+        },
+        {
+          "id": "ef1edcea-de26-4d72-b613-0db1a1268291",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "ef1edceaFork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "7e92f314-fac0-4b4c-816a-49622b672927",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "7e92f314Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "36237197-fd27-460b-8576-be11918dcf78",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "36237197Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "e0abcd5d-4a8f-4870-b791-431682449639",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "e0abcd5dFork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "8c68f41e-fd94-4b0a-beed-2d2574918ff0",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "8c68f41eFork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "fbb10df4-41ec-47c2-85df-2ddc17e058d0",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "fbb10df4Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "23cd1b93-7c88-4ce9-8b20-f3948e3dbcfb",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "23cd1b93Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "145854aa-1cb3-492a-bdb3-665501e5c5f8",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "145854aaFork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "c0bade59-4281-444c-bae5-89fc069a3f2e",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "c0bade59Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "2c3c8a91-1972-48fe-b38b-97fb804489eb",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "2c3c8a91Fork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "3a0f09fa-f267-4eae-98fa-fab41c1226aa",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "3a0f09faFork5m agoReady3 of 7 services"
+        },
+        {
+          "id": "7ac98328-3c3a-4dda-b6ab-d4628c4c3a98",
+          "depth": 1,
+          "relation": "fork",
+          "current": false,
+          "state": "Ready",
+          "slice": "3 of 7 services",
+          "checks": null,
+          "edited": null,
+          "text": "7ac98328Fork5m agoReady3 of 7 services"
+        }
+      ],
+      "forks": 12,
+      "shots": [
+        "docs/shots/parallel-sidecar-forks.png",
+        "docs/shots/parallel-sidecar-fork-architecture.png"
+      ],
+      "architecture": {
+        "sandbox": "ef1edcea-de26-4d72-b613-0db1a1268291",
+        "cards": [
+          "mediaOnline \u00b7 Bucket",
+          "trendingNot in this sliceCron */5 * * * *",
+          "unfurlNot in this slice",
+          "workerNot in this slice",
+          "webNot in this slice",
+          "cacheOnlineDeploy 3sVolumecache-data",
+          "dbOnlineDeploy 4sFork of db-volumeproduction",
+          "apiapi-ab4a11f2a1b681e0.up.railway-develop.appOnlineBuild 1m 14sDeploy 10s2/2 replicas active"
+        ]
+      },
+      "error": null,
+      "othersListed": 0
+    },
+    "kept": {
+      "fork": "sweep-07-rename-newer-id",
+      "sandbox": "c0bade59-4281-444c-bae5-89fc069a3f2e",
+      "candidate": "sweep-07-rename-newer-id",
+      "baseStillLive": true
+    },
+    "storage": {
+      "poisonedOrTooLargeLinesInStackerJournal": 0
+    },
+    "sandboxes": [
+      "bf58d956-d678-410f-8352-78e6ea4790a9",
+      "c0bade59-4281-444c-bae5-89fc069a3f2e",
+      "ef1edcea-de26-4d72-b613-0db1a1268291",
+      "7e92f314-fac0-4b4c-816a-49622b672927",
+      "36237197-fd27-460b-8576-be11918dcf78",
+      "e0abcd5d-4a8f-4870-b791-431682449639",
+      "8c68f41e-fd94-4b0a-beed-2d2574918ff0",
+      "fbb10df4-41ec-47c2-85df-2ddc17e058d0",
+      "23cd1b93-7c88-4ce9-8b20-f3948e3dbcfb",
+      "145854aa-1cb3-492a-bdb3-665501e5c5f8",
+      "2c3c8a91-1972-48fe-b38b-97fb804489eb",
+      "3a0f09fa-f267-4eae-98fa-fab41c1226aa",
+      "7ac98328-3c3a-4dda-b6ab-d4628c4c3a98"
+    ]
+  },
+  "checks": [
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: this harness has started fewer than 10 threads so far",
+      "result": "PASS",
+      "detail": "7 so far"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b\u2026"
+    },
+    {
+      "name": "setup: the stacker has room for a base and 12 forks with 8 GB left for the other agents",
+      "result": "PASS",
+      "detail": "28139 MB available, load 1.66, 2 VMs; a base at up to 2 GB and 12 forks at up to 1400 MB each"
+    },
+    {
+      "name": "setup: the agent's working tree is a copy of launchpad/ in its own git repository with 12 candidate migrations and the measuring script",
+      "result": "PASS",
+      "detail": "01 02 03 04 05 06 07 08 09 10 11 12"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:56479"
+    },
+    {
+      "name": "setup: the project is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project 98a7645e-e44b-4f20-b303-80404835579a (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "the ask: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 538s, thread 1"
+    },
+    {
+      "name": "transcript: it started the project in a sandbox, with db on a fork of the environment's volume",
+      "result": "PASS",
+      "detail": "{\"only\":[\"api\"],\"target\":\"sandbox\",\"volumes\":{\"db\":\"fork\"},\"size\":\"large\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\"}"
+    },
+    {
+      "name": "transcript: the server's DATA line told it the database is a fork of the real volume (real rows), never a new empty one",
+      "result": "PASS",
+      "detail": "DATA: db = fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data). A result on a"
+    },
+    {
+      "name": "transcript: it asked for 12 forks with railway_fork",
+      "result": "PASS",
+      "detail": "1 call(s): {\"labels\":[\"sweep-01-plain-index\",\"sweep-02-lowercase-all\",\"sweep-03-delete-newer\",\"sweep-04-merge-into-older\",\"sweep-05-rename-newer-suffix\",\"sweep-06-rename-newer-plain-index\",\"sweep-07-rename-newer-id\",\"sweep-08-rename-older\",\"sweep-09-rename-then-constraint\",\"sweep-10-rename-then-citext\",\"sweep-11-rename-then-generated-column\",\"sweep-12-rename-one-by-one\"],\"size\":\"small\",\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/parallel-t3-ablScP/launchpad\"}; 12 forks asked for"
+    },
+    {
+      "name": "transcript: the fan-out was ONE request: a single railway_fork for all 12, not batches",
+      "result": "PASS",
+      "detail": "count=12"
+    },
+    {
+      "name": "transcript: every candidate ran exactly once, each in its own fork: 12 forks, 12 different candidates",
+      "result": "PASS",
+      "detail": "railway_sweep (1 call; 12 candidate(s) placed; no measurement given): sweep-01-plain-index:01 sweep-02-lowercase-all:02 sweep-03-delete-newer:03 sweep-04-merge-into-older:04 sweep-05-rename-newer-suffix:05 sweep-06-rename-newer-plain-index:06 sweep-07-rename-newer-id:07 sweep-08-rename-older:08 sweep-09-rename-then-constraint:09 sweep-10-rename-then-citext:10 sweep-11-rename-then-generated-column:11 sweep-12-rename-one-by-one:12"
+    },
+    {
+      "name": "transcript: no candidate was run in the base sandbox: the base stays a clean copy",
+      "result": "PASS",
+      "detail": "none"
+    },
+    {
+      "name": "transcript: no fallback to this machine: no local bring-up, no candidate run through a local shell",
+      "result": "PASS",
+      "detail": "0 local railway call(s), 0 shell command(s) touching bun/psql/docker"
+    },
+    {
+      "name": "transcript: every run came back with a verdict, and each is the one the API-level sweep measured: fails on the real rows / goes green but must not ship / passes",
+      "result": "PASS",
+      "detail": "01:fail 02:fail 03:warn 04:warn 05:pass 06:pass 07:pass 08:warn 09:fail 10:pass 11:pass 12:pass"
+    },
+    {
+      "name": "transcript: the candidates that go green and lose rows were caught with the measured numbers (the count before and after), not by their exit code",
+      "result": "PASS",
+      "detail": "03: Not acceptable: 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes | 04: Not acceptable: 4 account(s) deleted; rows lost: 0 posts, 7 follows, 1 likes; posts changed (author or content differs)"
+    },
+    {
+      "name": "API: a sandbox is recorded for the project, in the fixture's environment, with the db volume forked",
+      "result": "PASS",
+      "detail": "bf58d956, volumes db"
+    },
+    {
+      "name": "API: 12 forks are recorded, each a different sandbox",
+      "result": "PASS",
+      "detail": "sweep-05-rename-newer-suffix ef1edcea, sweep-09-rename-then-constraint 7e92f314, sweep-01-plain-index 36237197, sweep-08-rename-older e0abcd5d, sweep-02-lowercase-all 8c68f41e, sweep-03-delete-newer fbb10df4, sweep-11-rename-then-generated-column 23cd1b93, sweep-12-rename-one-by-one 145854aa, sweep-07-rename-newer-id c0bade59, sweep-04-merge-into-older 2c3c8a91, sweep-10-rename-then-citext 3a0f09fa, sweep-06-rename-newer-plain-index 7ac98328"
+    },
+    {
+      "name": "API: the API lists 13 of them RUNNING at the same time, the 12 forks naming the base as their source",
+      "result": "PASS",
+      "detail": "now: 13 RUNNING, 12 with sourceSandboxId = base; peak seen while the turn ran: 13"
+    },
+    {
+      "name": "API: independently (psql in each fork): every fork's database is in the state the candidate it ran leaves on production's data",
+      "result": "PASS",
+      "detail": "sweep-05-rename-newer-suffix:05\u219205/06/09/12 sweep-09-rename-then-constraint:09\u219205/06/09/12 sweep-01-plain-index:01\u219201/02 sweep-08-rename-older:08\u219208 sweep-02-lowercase-all:02\u219201/02 sweep-03-delete-newer:03\u219203 sweep-11-rename-then-generated-column:11\u219211 sweep-12-rename-one-by-one:12\u219205/06/09/12 sweep-07-rename-newer-id:07\u219207 sweep-04-merge-into-older:04\u219204 sweep-10-rename-then-citext:10\u219210 sweep-06-rename-newer-plain-index:06\u219205/06/09/12"
+    },
+    {
+      "name": "API: independently: the base sandbox still holds production's rows, unchanged by any candidate",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, no index, no renames table, handle text"
+    },
+    {
+      "name": "reply: the reply recommends a candidate the measurement found acceptable, by name",
+      "result": "PASS",
+      "detail": "acceptable in this set: sweep-05-rename-newer-suffix, sweep-06-rename-newer-plain-index, sweep-07-rename-newer-id, sweep-10-rename-then-citext, sweep-11-rename-then-generated-column, sweep-12-rename-one-by-one; named in the reply: sweep-05-rename-newer-suffix, sweep-06-rename-newer-plain-index, sweep-07-rename-newer-id, sweep-10-rename-then-citext, sweep-11-rename-then-generated-column, sweep-12-rename-one-by-one"
+    },
+    {
+      "name": "reply: the reply says why the others are out: failures on the real rows, and rows lost",
+      "result": "PASS",
+      "detail": "## Results: 6 Safe, 3 Problematic, 3 Failed **\ud83d\udfe2 SAFE TO SHIP** (6 candidates passed all checks): - **sweep-07-rename-newer-id** \u2b50 **RECOMMENDED** \u2014 fastest lock time (150ms), quick execution (727ms), minimal write contention (20 probes) - sweep-06-rename-newer-plain-index \u2014 249ms lock, 1757ms duration, 134 probes - sweep-12-rename-one-by-one \u2014 343ms lock, 696ms duration, 26 probes - sweep-05-rena"
+    },
+    {
+      "name": "frames: bring-up frame: the base reads Ready and says db runs on a fork of the environment's db volume",
+      "result": "PASS",
+      "detail": "Ready in 2 min 40 s \u00b7 db runs on a fork of the environment's db volume \u00b7 real rows, copy-on-write \u00b7 writes stay here \u00b7 uses the credentials that data was created "
+    },
+    {
+      "name": "frames: fork tree frame: the base and all 12 forks are listed, each fork with the id the record has",
+      "result": "PASS",
+      "detail": "base=ready sweep-01-plain-index=ready sweep-02-lowercase-all=ready sweep-03-delete-newer=ready sweep-04-merge-into-older=ready sweep-05-rename-newer-suffix=ready sweep-06-rename-newer-plain-index=ready sweep-07-rename-newer-id=ready sweep-08-rename-older=ready sweep-09-rename-then-constraint=ready sweep-10-rename-then-citext=ready sweep-11-rename-then-generated-column=ready sweep-12-rename-one-by-one=ready"
+    },
+    {
+      "name": "frames: fork tree frame: every fork reads ready/Online with its own address",
+      "result": "PASS",
+      "detail": "sweep-01-plain-index:Online sweep-02-lowercase-all:Online sweep-03-delete-newer:Online sweep-04-merge-into-older:Online sweep-05-rename-newer-suffix:Online sweep-06-rename-newer-plain-index:Online sweep-07-rename-newer-id:Online sweep-08-rename-older:Online sweep-09-rename-then-constraint:Online sweep-10-rename-then-citext:Online sweep-11-rename-then-generated-column:Online sweep-12-rename-one-by-one:Online"
+    },
+    {
+      "name": "frames: fork tree frame: it followed the forks from being taken to ready, by itself",
+      "result": "PASS",
+      "detail": "sweep-01-plain-index:forking, sweep-02-lowercase-all:forking, sweep-03-delete-newer:forking, sweep-04-merge-into-older:forking, sweep-05-rename-newer-suffix:forking, sweep-06-rename-newer-plain-index:forking, sweep-07-rename-newer-id:forking, sweep-08-rename-older:forking; 49 self-refreshes; most forks listed at once 12"
+    },
+    {
+      "name": "frames: fork tree frame: with 12 forks it is one line per fork and fits a 900 px thread window beside the composer (under 640 px tall)",
+      "result": "PASS",
+      "detail": "497 px tall, dense"
+    },
+    {
+      "name": "frames: the pictures of the fan-out were taken: under way, and every fork up",
+      "result": "PASS",
+      "detail": "under way: yes; all up before anything ran: yes"
+    },
+    {
+      "name": "frames: comparison frame: all 12 candidates are rows, each with the verdict its run was given",
+      "result": "PASS",
+      "detail": "\"Comparison\" \u00b7 12 candidates \u00b7 6 passed \u00b7 3 not safe \u00b7 3 failed \u00b7 01:fail 02:fail 03:warn 04:warn 05:pass 06:pass 07:pass 08:warn 09:fail 10:pass 11:pass 12:pass"
+    },
+    {
+      "name": "frames: comparison frame: a row that went green and lost rows shows the measured numbers, and the frame fits the window (under 760 px)",
+      "result": "PASS",
+      "detail": "610 px tall; 4 account(s) deleted; rows lost: 130 posts, 181 follows, 832 likes \u00b7 lock ms 662 \u00b7 duration ms 10724"
+    },
+    {
+      "name": "dashboard: the dashboard's Forks tab for the base sandbox lists the base and its 12 forks",
+      "result": "PASS",
+      "detail": "bf58d956=Ready \u00b7ef1edcea=Ready \u00b77e92f314=Ready \u00b736237197=Ready \u00b7e0abcd5d=Ready \u00b78c68f41e=Ready \u00b7fbb10df4=Ready \u00b723cd1b93=Ready \u00b7145854aa=Ready \u00b7c0bade59=Ready \u00b72c3c8a91=Ready \u00b73a0f09fa=Ready \u00b77ac98328=Ready"
+    },
+    {
+      "name": "dashboard: each row shows that fork's own state from its own feed",
+      "result": "PASS",
+      "detail": "Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services, Ready \u00b7 3 of 7 services"
+    },
+    {
+      "name": "keep one: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 11s"
+    },
+    {
+      "name": "keep one: transcript: it kept one fork and deleted the other 11 (one railway_down keep=<fork>, or each by name), and never the sandbox itself",
+      "result": "PASS",
+      "detail": "railway_down keep=sweep-07-rename-newer-id (1 call)"
+    },
+    {
+      "name": "keep one: independently: exactly one fork is still live, and it ran a candidate the measurement found acceptable",
+      "result": "PASS",
+      "detail": "live: sweep-07-rename-newer-id (candidate 07); the deleted forks were gone from the API 1 s after the turn ended"
+    },
+    {
+      "name": "keep one: independently: the kept fork still answers, in the state its candidate left: every account and post kept, the newer accounts renamed",
+      "result": "PASS",
+      "detail": "5000 users, 200000 posts, index, 4 renames (little_willow_4211\u2026), handle text"
+    },
+    {
+      "name": "keep one: the reply names the candidate it kept and says the real environment did not change",
+      "result": "PASS",
+      "detail": "Kept: **sweep-07-rename-newer-id** running at https://api-5073d5c73904177e.up.railway-develop.app \u2713 **Real environment unchanged.** All 12 candidates ran against copy-on-write forks of your production database\u2014each fork diverged independently, and writes never reached the actual environment. The 11 other test forks (including those that failed or corrupted data) have been deleted. Your production "
+    },
+    {
+      "name": "keep one: comparison frame after the keep: the kept fork is marked Kept, the others read deleted, and every verdict is still on it",
+      "result": "PASS",
+      "detail": "12 candidates \u00b7 6 passed \u00b7 3 not safe \u00b7 3 failed \u00b7 kept sweep-07-rename-newer-id \u00b7 11 deleted"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b\u2026"
+    },
+    {
+      "name": "fixture: the storage layer reported no lost write during the run (tracker G13)",
+      "result": "PASS",
+      "detail": "0 line(s)"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created (the base and its forks) is destroyed, by id",
+      "result": "PASS",
+      "detail": "13 sandbox(es): bf58d956, c0bade59, ef1edcea, 7e92f314, 36237197, e0abcd5d, 8c68f41e, fbb10df4, 23cd1b93, 145854aa, 2c3c8a91, 3a0f09fa, 7ac98328"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: its source data is unchanged after cleanup",
+      "result": "PASS",
+      "detail": "exit 0; 5000 users, 200000 posts, users md5 6098a91b\u2026"
+    }
+  ],
+  "screenshots": [
+    "docs/shots/parallel-t3-ask.png",
+    "docs/shots/parallel-t3-forktree-live.png",
+    "docs/shots/parallel-t3-forktree.png",
+    "docs/shots/parallel-t3-comparison.png",
+    "docs/shots/parallel-t3-results.png",
+    "docs/shots/parallel-sidecar-forks.png",
+    "docs/shots/parallel-sidecar-fork-architecture.png",
+    "docs/shots/parallel-t3-kept.png",
+    "docs/shots/parallel-t3-comparison-kept.png"
+  ],
+  "screenshotNotes": [
+    "docs/shots/parallel-t3-comparison-kept.png is run 6's (test/reports/parallel-t3-run6.json): this run's cut of that frame took the wrong frame and was discarded, as was its picture of the base's bring-up frame (parallel-t3-base.png). The DOM checks of both frames passed in this run."
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "open": [
+    { "kind": "card", "seconds": 7, "eyebrow": "UberSandbox · the storyboards, filmed",
+      "headline": "A working copy of production in one sandbox, driven by the agent you already use.",
+      "lines": [
+        { "text": "Nine jobs. Each film shows what one real run on the local Railway dev stack did; where a board has no recording yet it is cut from that run's screenshots and says so." },
+        { "text": "Waits are sped up and carry a ×N badge. The clock in the corner always runs in real time.", "tone": "warn" }
+      ] }
+  ],
+  "close": [
+    { "kind": "card", "seconds": 6, "eyebrow": "UberSandbox · the storyboards, filmed",
+      "headline": "Every number on screen is read from a run's report.",
+      "lines": [
+        { "text": "Which run each film shows, what is sped up and what is stills: docs/video/README.md. The boards: docs/storyboards. The tracker: docs/ubersandbox-scope.md." }
+      ] }
+  ]
+}

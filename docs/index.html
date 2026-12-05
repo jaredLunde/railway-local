@@ -1,0 +1,571 @@
+<title>Railway Local Runner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Layout: one reading column of prose; transcripts, tables and figures may run wider inside their own scrollers. */
+  :root {
+    --bg: #f6f5f9; --panel: #ffffff; --line: #e0dcea; --text: #18141f; --muted: #645e78;
+    --accent: #6a2fd0; --accent-soft: #ece6fb;
+    --term-bg: #17131f; --term-text: #e7e3f1; --term-dim: #9289aa; --term-ok: #63d391; --term-bad: #ff8a8a; --term-link: #b9a3ff; --term-warn: #f2c66d;
+    --ok: #14713a; --ok-soft: #def5e6; --no: #8a5a12; --no-soft: #fbefd5; --bad: #b3261e;
+    --display: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+    --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121019; --panel: #1b1826; --line: #2d2840; --text: #f1eef8; --muted: #a29bb8;
+      --accent: #b79dff; --accent-soft: #2a2147;
+      --term-bg: #0c0a12; --term-text: #e7e3f1; --term-dim: #8c84a4; --term-ok: #63d391; --term-bad: #ff8a8a; --term-link: #b9a3ff; --term-warn: #f2c66d;
+      --ok: #6fdc9b; --ok-soft: #12301f; --no: #f0c36a; --no-soft: #382c0f; --bad: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121019; --panel: #1b1826; --line: #2d2840; --text: #f1eef8; --muted: #a29bb8;
+    --accent: #b79dff; --accent-soft: #2a2147;
+    --term-bg: #0c0a12; --term-text: #e7e3f1; --term-dim: #8c84a4; --term-ok: #63d391; --term-bad: #ff8a8a; --term-link: #b9a3ff; --term-warn: #f2c66d;
+    --ok: #6fdc9b; --ok-soft: #12301f; --no: #f0c36a; --no-soft: #382c0f; --bad: #ff8a80;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.6 var(--body); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-block: 48px 80px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 56px; }
+  section { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.015em; }
+  h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.08; font-weight: 600; }
+  h2 { font-size: 26px; line-height: 1.2; font-weight: 600; }
+  h3 { font-size: 17px; font-weight: 600; letter-spacing: 0; }
+  p { margin: 0; max-width: 68ch; }
+  .lede { font-size: 19px; line-height: 1.5; color: var(--muted); max-width: 62ch; }
+  .kicker { font: 600 12.5px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+  code, .mono { font-family: var(--mono); font-size: 0.86em; }
+  p code, li code, td code { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  a { color: var(--accent); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; border-block: 1px solid var(--line); }
+  .fact { padding: 18px 20px 18px 0; display: flex; flex-direction: column; gap: 2px; }
+  .fact b { font: 600 30px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+  .fact span { color: var(--muted); font-size: 14px; line-height: 1.4; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
+  .shot { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot .dark { display: none; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .shot .dark { display: block; } :root:not([data-theme="light"]) .shot .light { display: none; } }
+  :root[data-theme="dark"] .shot .dark { display: block; }
+  :root[data-theme="dark"] .shot .light { display: none; }
+  .term { background: var(--term-bg); color: var(--term-text); border-radius: 12px; overflow: hidden; min-width: 0; }
+  .term .bar { font: 400 12.5px/1 var(--mono); color: var(--term-dim); padding: 12px 16px; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
+  .term .bar b { color: var(--term-text); font-weight: 600; }
+  .term pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; font: 400 12.5px/1.55 var(--mono); tab-size: 2; }
+  .term .ok { color: var(--term-ok); } .term .bad { color: var(--term-bad); } .term .dim { color: var(--term-dim); }
+  .term .link { color: var(--term-link); } .term .head { font-weight: 600; } .term .warn { color: var(--term-warn); }
+  .code { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; overflow: hidden; }
+  .code .bar { font: 600 12.5px/1 var(--mono); color: var(--muted); padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .code pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; font: 400 12.5px/1.6 var(--mono); }
+  .code .c { color: var(--muted); } .code .k { color: var(--accent); }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  @media (max-width: 820px) { .split { grid-template-columns: minmax(0, 1fr); } }
+  .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; counter-reset: step; }
+  @media (max-width: 820px) { .flow { grid-template-columns: minmax(0, 1fr); } }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; counter-increment: step; }
+  .step::before { content: counter(step); font: 600 12.5px/1 var(--mono); color: var(--accent); }
+  .step p { font-size: 14px; line-height: 1.45; color: var(--muted); }
+  .step .file { font: 400 12px/1.3 var(--mono); color: var(--muted); margin-top: auto; padding-top: 6px; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.45; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { font: 600 12.5px/1.3 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { font-weight: 500; min-width: 190px; }
+  .tag { display: inline-block; font: 600 11.5px/1 var(--mono); padding: 4px 7px; border-radius: 5px; margin-right: 6px; white-space: nowrap; }
+  .tag.yes { background: var(--ok-soft); color: var(--ok); } .tag.no { background: var(--no-soft); color: var(--no); }
+  .checks { columns: 2 380px; column-gap: 32px; }
+  .group { break-inside: avoid; margin: 0 0 18px; }
+  .group h3 { margin-bottom: 6px; }
+  .group ul { list-style: none; margin: 0; padding: 0; font-size: 14.5px; line-height: 1.45; }
+  .group li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px; padding: 3px 0; }
+  .group li::before { content: "✓"; color: var(--ok); font-weight: 600; }
+  .group li span { color: var(--muted); }
+  ul.plain { margin: 0; padding-left: 20px; max-width: 72ch; display: flex; flex-direction: column; gap: 8px; }
+  .small { color: var(--muted); font-size: 14px; }
+  table.matrix td, table.matrix th { white-space: nowrap; }
+  table.matrix td.n { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.matrix td.pass { color: var(--ok); } table.matrix td.fail { color: var(--bad); font-weight: 600; } table.matrix td.na { color: var(--muted); }
+  table.matrix tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
+  details { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  details + details { margin-top: -8px; }
+  summary { cursor: pointer; padding: 12px 16px; font-weight: 600; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+  summary span { font-weight: 400; color: var(--muted); font-size: 14px; }
+  summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+  details .checks { padding: 4px 16px 8px; }
+  .note { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; color: var(--muted); max-width: 70ch; }
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 20px; }
+</style>
+
+<div class="wrap">
+  <section>
+    <span class="kicker">Prototype · rlocal</span>
+    <h1>One Railway IaC file, running on a laptop</h1>
+    <p class="lede"><code>rlocal up</code> reads <code>.railway/railway.ts</code>, builds the services with Railpack and starts the whole project in Docker. The same command runs it inside a Railway sandbox, where each public service gets a real HTTPS URL.</p>
+    <div class="facts">
+      <div class="fact"><b>411</b><span>checks pass across 5 targets: offline, this Mac, a clean Linux Docker, inside a Railway sandbox, and over the internet</span></div>
+      <div class="fact"><b>16/16</b><span>deliberately injected bugs caught by the harness</span></div>
+      <div class="fact"><b>13</b><span>IaC files whose graph matches what the Railway CLI itself evaluates</span></div>
+      <div class="fact"><b>4m49s</b><span>from a bare sandbox VM to the demo live on public HTTPS</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The demo</h2>
+    <p>The demo project is a small app whose only job is to exercise every kind of resource. Its page asks the API to reach each dependency through the variables the IaC file wires up, and shows what answered.</p>
+    <figure>
+      <div class="shot">
+        <img class="light" src="shots/web-light.png" alt="The Launchpad demo page: eight tiles, each reporting a live check of one resource, and three notes that passed through Postgres, the bucket, Redis and the worker" width="1180" height="1010">
+        <img class="dark" src="shots/web-dark.png" alt="The Launchpad demo page in dark theme" width="1180" height="1010">
+      </div>
+      <figcaption><code>http://web.launchpad.localhost</code>, served from this laptop. The "served by" pill alternates between two API replicas. Each note is a row in Postgres, an object in the bucket and a job the Python worker took off Redis.</figcaption>
+    </figure>
+    <div class="term">
+      <div class="bar"><b>$ rlocal up</b> &nbsp;from deleted state, build cache warm</div>
+<pre>launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 56ms as "local"
+
+<span class="head">Plan</span>
+  web        service   railpack ./apps/web · health /health                                            <span class="link">http://web.launchpad.localhost</span>
+  api        service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                  <span class="link">http://api.launchpad.localhost</span>
+  worker     service   railpack ./apps/worker · volume /data                                           private
+  hello      function  ghcr.io/railwayapp/function-bun:1.4.0                                           <span class="link">http://hello.launchpad.localhost</span>
+  heartbeat  cron fn   ghcr.io/railwayapp/function-bun:1.4.0 · cron */5 * * * *                        on schedule
+  db         postgres  ghcr.io/railwayapp-templates/postgres-ssl:18 · volume /var/lib/postgresql/data  <span class="link">localhost:5432</span>
+  cache      redis     railwayapp/redis:8.2 · volume /bitnami                                          <span class="link">localhost:6379</span>
+  uploads    bucket    S3-compatible, bucket uploads-local                                             <span class="link">http://storage.launchpad.localhost</span>
+
+<span class="head">Build</span>
+  <span class="ok">✓</span>  worker     railpack · python 3.13                          no change, 2.3s
+  <span class="ok">✓</span>  web        railpack · node 26.13                           no change, 2.5s
+  <span class="ok">✓</span>  api        railpack · bun 1.4, node 26.13                  no change, 2.7s
+
+<span class="head">Start</span>
+  <span class="ok">✓</span>  uploads    bucket storage ready                            1.7s
+  <span class="ok">✓</span>  cache      accepting connections                           2.8s
+  <span class="ok">✓</span>  db         accepting connections                           3.6s
+  <span class="ok">✓</span>  api        pre-deploy: bun run src/migrate.ts              4.3s
+  <span class="ok">✓</span>  web        healthy at /health                              5.7s
+  <span class="ok">✓</span>  api        healthy at /health (2 replicas)                 6.2s
+  <span class="ok">✓</span>  worker     running                                         6.7s
+  <span class="ok">✓</span>  hello      running                                         6.7s
+  <span class="ok">✓</span>  scheduler  cron ready                                      6.7s
+  <span class="ok">✓</span>  router     4 routes on port 80                             6.8s
+  <span class="warn">◷</span>  heartbeat  scheduled */5 * * * * UTC                       rlocal run heartbeat
+
+<span class="head">Ready in 9.9s</span>
+  web      <span class="link">http://web.launchpad.localhost</span>
+  api      <span class="link">http://api.launchpad.localhost</span>
+  hello    <span class="link">http://hello.launchpad.localhost</span>
+  db       <span class="link">postgresql://postgres:•••@localhost:5432/railway</span>
+  cache    <span class="link">redis://default:•••@localhost:6379</span>
+  uploads  <span class="link">http://storage.launchpad.localhost</span>
+  canvas   <span class="link">http://launchpad.localhost</span>
+
+<span class="head">Different from Railway</span>
+  ·  api          3 replicas across us-west2, europe-west4: running 2 here, behind the same
+                  load-balanced route
+  ·  public URLs  web.API_URL, api.WEB_ORIGIN point at local routes: plain http on *.localhost.
+                  Browsers, Node and Python reach them. Bun's fetch and curl resolve *.localhost to
+                  the container itself, so server code should call RAILWAY_PRIVATE_DOMAIN, as it
+                  should on Railway
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop</pre>
+    </div>
+    <div class="code">
+      <div class="bar">demo/.railway/railway.ts, the whole program</div>
+<pre>export default <span class="k">defineRailway</span>(() =&gt; {
+  const db = <span class="k">postgres</span>("db");
+  const cache = <span class="k">redis</span>("cache");
+  const uploads = <span class="k">bucket</span>("uploads", { region: "sjc" });
+
+<span class="c">  // A Railway Function: one file, served over HTTP.</span>
+  const hello = <span class="k">fn</span>("hello", { codeFile: "./functions/hello.ts" });
+
+  const api = <span class="k">service</span>("api", {
+    root: "apps/api",
+    start: "bun run src/index.ts",
+    preDeploy: "bun run src/migrate.ts",
+    healthcheck: "/health",
+    replicas: { "us-west2": 2, "europe-west4": 1 },
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      REDIS_URL: cache.env.REDIS_URL,
+      BUCKET_NAME: <span class="k">ref</span>(uploads, "BUCKET"),
+      BUCKET_ENDPOINT: <span class="k">ref</span>(uploads, "ENDPOINT"),
+      BUCKET_ACCESS_KEY_ID: <span class="k">ref</span>(uploads, "ACCESS_KEY_ID"),
+      BUCKET_SECRET_ACCESS_KEY: <span class="k">ref</span>(uploads, "SECRET_ACCESS_KEY"),
+<span class="c">      // The browser origin allowed to call this API.</span>
+      WEB_ORIGIN: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+<span class="c">      // Service-to-service over the private network.</span>
+      HELLO_URL: "http://${{hello.RAILWAY_PRIVATE_DOMAIN}}:${{hello.PORT}}",
+      SESSION_SECRET: { generator: "secret(32)" },
+<span class="c">      // Set in the dashboard, never in git. Locally: .railway/local.env</span>
+      PAYMENTS_API_KEY: <span class="k">preserve</span>(),
+    },
+  });
+
+  const worker = <span class="k">service</span>("worker", {
+    root: "apps/worker",
+    start: "python main.py",
+    volumeMounts: { "/data": <span class="k">volume</span>("worker-journal") },
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      REDIS_URL: cache.env.REDIS_URL,
+    },
+  });
+
+  const web = <span class="k">service</span>("web", {
+    root: "apps/web",
+    start: "node server.js",
+    healthcheck: "/health",
+    env: {
+      API_URL: "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  });
+
+<span class="c">  // A function on a schedule: Railway starts it every five minutes.</span>
+  const heartbeat = <span class="k">fn</span>("heartbeat", {
+    codeFile: "./functions/heartbeat.ts",
+    deploy: { cronSchedule: "*/5 * * * *", restartPolicyType: "NEVER" },
+    env: { DATABASE_URL: db.env.DATABASE_URL },
+  });
+
+  return <span class="k">project</span>("launchpad", {
+    resources: [web, api, worker, hello, heartbeat, db, cache, uploads],
+  });
+});</pre>
+    </div>
+    <p>The same file is what <code>railway config apply</code> would send to Railway. Nothing in it is local-specific, and nothing about the laptop is configured anywhere else except one line in <code>.railway/local.env</code> for the <code>preserve()</code> secret.</p>
+  </section>
+
+  <section>
+    <h2>In a Railway sandbox, over the internet</h2>
+    <p>A Railway sandbox is a root Linux VM with a Docker engine. <code>rlocal sandbox up</code> creates one, uploads itself and the project, and runs the same <code>rlocal up</code> inside it. Nothing about the project changes. The one difference is the front door: the sandbox publishes one domain per public service, Railway's edge terminates TLS, and the file's <code>https://</code> URLs are real.</p>
+    <figure>
+      <div class="shot">
+        <img class="light" src="shots/sandbox-web-light.png" alt="The same Launchpad page, loaded from a Railway sandbox's public URL, with all eight tiles reporting ok" width="1180" height="1010">
+        <img class="dark" src="shots/sandbox-web-dark.png" alt="The same page from the sandbox in dark theme" width="1180" height="1010">
+      </div>
+      <figcaption>The page loaded by headless Chromium from the sandbox's public <code>up.railway.app</code> URL. The footer shows the browser calling the API at its own real HTTPS domain, cross-origin.</figcaption>
+    </figure>
+    <div class="term">
+      <div class="bar"><b>$ rlocal sandbox up</b> &nbsp;from no sandbox at all</div>
+<pre><span class="ok">✓</span> sandbox d7b66912-b170-4f56-a82a-0da4ec03dd4e running in us-west2 after 6.4s, 4 domains published
+<span class="ok">✓</span> uploaded rlocal (60 KB) and the project (20 KB) in 2.9s
+  running rlocal up inside the sandbox
+
+<span class="head">Installed Docker plugins this machine was missing: compose v5.8.1, buildx v0.39.1</span>
+<span class="head">launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 381ms as "local"</span>
+
+<span class="head">Plan</span>
+  web        service   railpack ./apps/web · health /health                                            <span class="link">https://web-a7c64668fc753d03.up.railway.app</span>
+  api        service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                  <span class="link">https://api-a7c64668fc753d03.up.railway.app</span>
+  worker     service   railpack ./apps/worker · volume /data                                           private
+  hello      function  ghcr.io/railwayapp/function-bun:1.4.0                                           <span class="link">https://hello-a7c64668fc753d03.up.railway.app</span>
+  heartbeat  cron fn   ghcr.io/railwayapp/function-bun:1.4.0 · cron */5 * * * *                        on schedule
+  db         postgres  ghcr.io/railwayapp-templates/postgres-ssl:18 · volume /var/lib/postgresql/data  <span class="link">localhost:5432</span>
+  cache      redis     railwayapp/redis:8.2 · volume /bitnami                                          <span class="link">localhost:6379</span>
+  uploads    bucket    S3-compatible, bucket uploads-local                                             <span class="link">http://storage.launchpad.localhost</span>
+
+<span class="head">Build</span>
+  <span class="ok">✓</span>  worker     railpack · python 3.13                          built in 2m48s
+  <span class="ok">✓</span>  web        railpack · node 26.13                           built in 2m53s
+  <span class="ok">✓</span>  api        railpack · bun 1.4, node 26.13                  built in 3m6s
+
+<span class="head">Start</span>
+  <span class="ok">✓</span>  uploads    bucket storage ready                            27.8s
+  <span class="ok">✓</span>  cache      accepting connections                           28.3s
+  <span class="ok">✓</span>  db         accepting connections                           31.8s
+  <span class="ok">✓</span>  api        pre-deploy: bun run src/migrate.ts              33.5s
+  <span class="ok">✓</span>  web        healthy at /health                              1m1s
+  <span class="ok">✓</span>  api        healthy at /health (2 replicas)                 1m1s
+  <span class="ok">✓</span>  worker     running                                         1m1s
+  <span class="ok">✓</span>  hello      running                                         1m1s
+  <span class="ok">✓</span>  router     4 routes on port 80                             1m1s
+  <span class="ok">✓</span>  scheduler  cron ready                                      1m2s
+  <span class="warn">◷</span>  heartbeat  scheduled */5 * * * * UTC                       rlocal run heartbeat
+
+<span class="head">Ready in 4m25s</span>
+  web      <span class="link">https://web-a7c64668fc753d03.up.railway.app</span>
+  api      <span class="link">https://api-a7c64668fc753d03.up.railway.app</span>
+  hello    <span class="link">https://hello-a7c64668fc753d03.up.railway.app</span>
+  db       <span class="link">postgresql://postgres:•••@localhost:5432/railway</span>
+  cache    <span class="link">redis://default:•••@localhost:6379</span>
+  uploads  <span class="link">http://storage.launchpad.localhost</span>
+  canvas   <span class="link">https://canvas-a7c64668fc753d03.up.railway.app</span>
+
+<span class="head">Different from Railway</span>
+  ·  api  3 replicas across us-west2, europe-west4: running 2 here, behind the same load-balanced
+          route
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop
+
+<span class="head">Reachable from the internet</span>
+  web     <span class="link">https://web-a7c64668fc753d03.up.railway.app</span>
+  api     <span class="link">https://api-a7c64668fc753d03.up.railway.app</span>
+  hello   <span class="link">https://hello-a7c64668fc753d03.up.railway.app</span>
+  canvas  <span class="link">https://canvas-a7c64668fc753d03.up.railway.app</span>
+
+  rlocal sandbox exec &lt;rlocal args&gt;   run rlocal inside it      rlocal sandbox destroy   delete it
+  The sandbox is destroyed after 120 idle minutes.</pre>
+    </div>
+    <ul class="plain">
+      <li><b>The sandbox had Docker but not Compose or buildx.</b> <code>rlocal</code> installs the two plugins itself, pinned and checksum-verified, so a bare sandbox needs no preparation.</li>
+      <li><b>Each published domain needs its own port.</b> The router listens on one port per public service, and <code>--public-domain web=&lt;domain&gt;@&lt;port&gt;</code> tells the planner which real domain forwards where.</li>
+      <li><b>Public URLs work from every runtime here.</b> A real domain resolves through public DNS, so the Bun and curl limit on <code>*.localhost</code> does not apply.</li>
+      <li><b>It goes through your own CLI login.</b> <code>rlocal sandbox</code> shells out to <code>railway sandbox</code> and never reads a token.</li>
+    </ul>
+    <p>The run above took 4m49s from nothing, nearly all of it pulling images and building three services cold in a new VM. A run earlier the same day took 2m22s, and a re-run on a warm sandbox takes about 20 seconds.</p>
+    <p class="note">The sandbox lives in project <code>rlocal-sandbox-proof</code> in the personal workspace and is destroyed after 120 idle minutes, the most the API allows. <code>rlocal sandbox up</code> in <code>demo/</code> brings a new one up; <code>rlocal sandbox destroy</code> deletes it. The in-sandbox suite and the internet suite below ran in two different sandboxes, because I recreated it between them to capture this transcript.</p>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <p><code>railway/iac</code> is an authoring layer: a file returns a graph of resources and the references between them. The Railway CLI turns that graph into a patch for the platform. <code>rlocal</code> is a second backend for the same graph, one that emits a Docker Compose project.</p>
+    <div class="flow">
+      <div class="step"><h3>Evaluate</h3><p>A child <code>node</code> imports the file and calls its default export, the way the CLI does. No API call.</p><span class="file">src/evaluate.ts</span></div>
+      <div class="step"><h3>Plan</h3><p>A pure function assigns names and ports, resolves every <code>${{ref}}</code>, and decides start order.</p><span class="file">src/plan.ts</span></div>
+      <div class="step"><h3>Build</h3><p>Code services become images via Railpack, or their Dockerfile. Images are tagged by content.</p><span class="file">src/build.ts</span></div>
+      <div class="step"><h3>Render</h3><p>The plan becomes a compose file, a Caddy config for public routes and a crontab.</p><span class="file">src/compose.ts</span></div>
+      <div class="step"><h3>Start</h3><p>Three waves: data, then pre-deploy commands, then everything else. Each waits for health.</p><span class="file">src/cli.ts</span></div>
+    </div>
+    <figure>
+      <div class="shot">
+        <img class="light" src="shots/canvas-light.png" alt="The generated canvas page: five services on the left, Postgres, Redis and the bucket on the right, with an arrow for every reference" width="1000" height="800">
+        <img class="dark" src="shots/canvas-dark.png" alt="The generated canvas page in dark theme" width="1000" height="800">
+      </div>
+      <figcaption><code>http://launchpad.localhost</code>, written at <code>up</code> from the same plan. Each arrow is a variable on the left resource that reads a value from the right one.</figcaption>
+    </figure>
+    <h3>What each thing in the file becomes</h3>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>In railway.ts</th><th>On the laptop</th></tr></thead>
+        <tbody>
+          <tr><td><code>postgres()</code> <code>redis()</code> <code>mysql()</code></td><td>The image Railway runs, a named volume at the same mount path, a generated password kept between runs, and Railway's variable names (<code>DATABASE_URL</code>, <code>PGHOST</code>, <code>REDIS_URL</code>). The Postgres variable set is copied from the CLI's compiler.</td></tr>
+          <tr><td><code>service()</code> with code</td><td>An image built by Railpack, the builder Railway uses, or by the service's Dockerfile. <code>build</code> and <code>start</code> are passed through. The service's variables reach the build as secrets.</td></tr>
+          <tr><td><code>fn()</code></td><td>The function image with the base64 start command. This is already the shape Railway stores, so nothing is translated.</td></tr>
+          <tr><td><code>bucket()</code></td><td>One S3-compatible server with a bucket per resource, exposing the variable names Railway's buckets use.</td></tr>
+          <tr><td><code>preDeploy</code></td><td>A one-shot container that must exit 0 before the service starts. It runs when the service is deployed, not on every <code>up</code>.</td></tr>
+          <tr><td><code>healthcheck</code></td><td>The same HTTP GET as a Compose healthcheck. <code>up</code> waits on it.</td></tr>
+          <tr><td><code>cronSchedule</code></td><td>The container is created and left stopped. A scheduler container starts it on the schedule, and <code>rlocal run</code> starts it now.</td></tr>
+          <tr><td><code>replicas</code></td><td>Up to two containers behind one load-balanced route. Regions collapse into the count.</td></tr>
+          <tr><td><code>RAILWAY_PRIVATE_DOMAIN</code></td><td><code>api.railway.internal</code>: the name it has on Railway, as a network alias. Code that uses it runs unchanged.</td></tr>
+          <tr><td><code>RAILWAY_PUBLIC_DOMAIN</code></td><td><code>api.launchpad.localhost</code>, routed by a Caddy container. Browsers resolve <code>*.localhost</code> with no setup.</td></tr>
+          <tr><td><code>secret(32)</code> generators</td><td>Generated once and stored, so a database keeps its password across restarts.</td></tr>
+          <tr><td><code>preserve()</code></td><td>The value lives only on Railway. Locally it is read from <code>.railway/local.env</code>, and <code>up</code> warns when it is missing.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Because the plan knows where every value came from, it can show it. <code>rlocal env api</code> prints each variable with its origin:</p>
+    <div class="term">
+      <div class="bar"><b>$ rlocal env api</b></div>
+<pre>api  ·  21 variables
+
+  BUCKET_ACCESS_KEY_ID      •••                                                         railway.ts → uploads.ACCESS_KEY_ID
+  BUCKET_ENDPOINT           <span class="link">http://storage.railway.internal:7070</span>                        railway.ts → uploads.ENDPOINT
+  BUCKET_NAME               uploads-local                                               railway.ts → uploads.BUCKET
+  BUCKET_SECRET_ACCESS_KEY  •••                                                         railway.ts → uploads.SECRET_ACCESS_KEY
+  DATABASE_URL              <span class="link">postgresql://postgres:•••@db.railway.internal:5432/railway</span>  railway.ts → db.DATABASE_URL
+  HELLO_URL                 <span class="link">http://hello.railway.internal:3000</span>                          railway.ts → hello.RAILWAY_PRIVATE_DOMAIN, hello.PORT
+  REDIS_URL                 <span class="link">redis://default:•••@cache.railway.internal:6379</span>             railway.ts → cache.REDIS_URL
+  WEB_ORIGIN                <span class="link">http://web.launchpad.localhost</span>                              railway.ts → web.RAILWAY_PUBLIC_DOMAIN
+  PAYMENTS_API_KEY          •••                                                         .railway/local.env
+  SESSION_SECRET            •••                                                         generated secret, kept in .railway/local
+  PORT                      8080                                                        provided by Railway
+  RAILWAY_DEPLOYMENT_ID     cfb9d4c5-a1bc-4086-ab0c-2fef00a2cf30                        provided by Railway
+  RAILWAY_ENVIRONMENT       local                                                       provided by Railway
+  RAILWAY_ENVIRONMENT_ID    f2f42bc1-7d08-48ba-a259-3412aad8aeb4                        provided by Railway
+  RAILWAY_ENVIRONMENT_NAME  local                                                       provided by Railway
+  RAILWAY_PRIVATE_DOMAIN    api.railway.internal                                        provided by Railway
+  RAILWAY_PROJECT_ID        90f8180f-1d63-4f08-a444-a4a65215f486                        provided by Railway
+  RAILWAY_PROJECT_NAME      launchpad                                                   provided by Railway
+  RAILWAY_PUBLIC_DOMAIN     api.launchpad.localhost                                     provided by Railway
+  RAILWAY_SERVICE_ID        4fae0041-1c8e-4d47-ac32-c97b4c60d675                        provided by Railway
+  RAILWAY_SERVICE_NAME      api                                                         provided by Railway</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Proof</h2>
+    <p><code>npm run prove</code> runs every suite on every target and writes one JSON report per target. The harness drives the real <code>rlocal</code> binary against real containers. Each project under test is a fresh copy of a fixture, run as its own instance, so tests never touch a project you have running.</p>
+    <div class="scroll">
+      <table class="matrix">
+        <thead><tr><th>Suite</th><th>Unit<br><span style="font-weight:400;text-transform:none;letter-spacing:0">offline, no Docker</span></th><th>macOS<br><span style="font-weight:400;text-transform:none;letter-spacing:0">this Mac&#x27;s Docker</span></th><th>Linux<br><span style="font-weight:400;text-transform:none;letter-spacing:0">clean Docker-in-Docker</span></th><th>Sandbox<br><span style="font-weight:400;text-transform:none;letter-spacing:0">inside a Railway sandbox</span></th><th>Internet<br><span style="font-weight:400;text-transform:none;letter-spacing:0">sandbox, from this Mac</span></th></tr></thead>
+        <tbody>
+          <tr><td>Unit</td><td class="n pass">26 / 26</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n na">not run here</td></tr>
+          <tr><td>Demo</td><td class="n na">not run here</td><td class="n pass">43 / 43</td><td class="n pass">43 / 43</td><td class="n pass">43 / 43</td><td class="n na">not run here</td></tr>
+          <tr><td>Scenarios</td><td class="n na">not run here</td><td class="n pass">73 / 73</td><td class="n pass">73 / 73</td><td class="n pass">73 / 73</td><td class="n na">not run here</td></tr>
+          <tr><td>Conformance</td><td class="n na">not run here</td><td class="n pass">16 / 16</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n na">not run here</td></tr>
+          <tr><td>Internet</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n na">not run here</td><td class="n pass">21 / 21</td></tr>
+          <tr class="total"><td>Total</td><td class="n pass">26 / 26</td><td class="n pass">132 / 132</td><td class="n pass">116 / 116</td><td class="n pass">116 / 116</td><td class="n pass">21 / 21</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Reports from <code>npm run prove</code>, the last finished 2026-12-01 23:19 UTC. Time per target: macOS 4m18s, linux 6m12s, sandbox 7m15s, internet 0m22s.</p>
+
+    <h3>What the suites are</h3>
+    <ul class="plain">
+      <li><b>Unit.</b> The planner is a pure function, so these run with no Docker and no network: reference resolution, every database engine, ports, replicas, restart policies, volumes, real public domains, instances, and the compose file each produces.</li>
+      <li><b>Demo.</b> From deleted state: every resource reached through the variables the file wires, a request that crosses API, Postgres, bucket, Redis and the Python worker, cron, replicas, secrets kept out of output, re-runs that replace nothing, a code change that replaces one service, data surviving a restart, and a teardown that leaves nothing behind.</li>
+      <li><b>Scenarios.</b> One small project per behaviour the demo cannot show, mostly failures: a build that fails, a pre-deploy command that fails, a crash loop, a healthcheck that never passes, a config file that throws, lost state, a busy port, a service leaving the file, a run-once service, cron firing on its real schedule, healthchecks in images with no curl, two checkouts of one project, and watch mode.</li>
+      <li><b>Conformance.</b> <code>railway config plan --json</code> prints the graph the Railway CLI evaluated without changing anything. For 13 files, every resource <code>rlocal</code> evaluated is compared with the CLI's.</li>
+      <li><b>Internet.</b> The demo in the sandbox, tested from this machine: public DNS, a trusted certificate, Railway's edge header, CORS between two real origins, a note posted from here and processed there, and headless Chromium loading the page and reading all eight tiles.</li>
+    </ul>
+
+    <h3>Does the harness actually catch bugs?</h3>
+    <p><code>node test/mutate.ts</code> answers that directly. It breaks one behaviour of <code>rlocal</code> in its source, runs the part of the harness meant to cover it, expects a failure, and restores the source. A mutation that survives is a hole in the tests.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Bug injected</th><th>Caught by</th></tr></thead>
+        <tbody>
+          <tr><td>Pre-deploy commands are not run (replaced with `true`)</td><td> up exits non-zero</td></tr>
+          <tr><td>Dollar signs are no longer escaped for Compose</td><td> dollar signs in a variable reach the container unchanged</td></tr>
+          <tr><td>HTTP healthchecks always pass</td><td> up exits non-zero</td></tr>
+          <tr><td>A crash-looping service is never detected</td><td> it gives up after three restarts instead of waiting for a timeout</td></tr>
+          <tr><td>A service that exits 0 and is never restarted counts as a failure</td><td> up succeeds when a never-restart service exits 0</td></tr>
+          <tr><td>Lost state is not detected before starting a database</td><td> up refuses instead of starting Redis with a password its data does not know</td></tr>
+          <tr><td>A second checkout may take over a running project</td><td> a second checkout under the same name is refused</td></tr>
+          <tr><td>A busy host port is used anyway</td><td> up succeeds with 6379 held by another process</td></tr>
+          <tr><td>Plan no longer reports a service that left the file</td><td> plan shows the removal before it happens</td></tr>
+          <tr><td>Local.env values are ignored for preserve() variables</td><td> local.env supplies them, and overrides one service&#x27;s variable</td></tr>
+          <tr><td>The scheduler&#x27;s crontab starts nothing</td><td> the scheduler starts it within a minute, with no rlocal process running</td></tr>
+          <tr><td>Watch mode ignores every file</td><td> saving a file puts the new version live with no command</td></tr>
+          <tr><td>A failed build no longer stops `up`</td><td> it names the service whose build failed</td></tr>
+          <tr><td>Private domains lose their .railway.internal alias</td><td> rlocal up exits 0</td></tr>
+          <tr><td>Built images are tagged by build time instead of content</td><td> a second up with no changes replaces no container</td></tr>
+          <tr><td>Generated secrets are printed unmasked</td><td> no generated secret appears in up, plan, env, status or check output</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>What it found while being built</h3>
+    <p>The strongest evidence that the harness works is the list of real problems it turned up, in this tool and outside it.</p>
+    <ul class="plain">
+      <li><b>The demo file was not valid for Railway.</b> The conformance suite ran the real CLI against it and got "Bucket uploads is missing a region". I had claimed the same file could be applied to Railway. It can now; the CLI reports no diagnostics.</li>
+      <li><b>Re-uploading to the sandbox wiped generated passwords.</b> The first internet run failed with a Postgres authentication error: the upload had deleted <code>rlocal</code>'s state while the data volume kept the old password. The upload now preserves state, and <code>rlocal</code> refuses with a recovery hint when a database's password is newer than its data.</li>
+      <li><b>A stock Linux daemon cannot run Railpack builds with the default builder.</b> Found on the first clean-Linux run; Docker Desktop and OrbStack hide it.</li>
+      <li><b>Bun and curl resolve <code>*.localhost</code> to the container itself.</b> Found when the demo's bucket calls failed.</li>
+      <li><b><code>rlocal check</code> probed the wrong port for real domains.</b> Found by the internet suite.</li>
+      <li><b>A bug in <code>railway-ts-sdk</code>.</b> Its CLI-version gate finds the CLI through the shell variable <code>$_</code>. When <code>railway config plan</code> is started by another program, <code>$_</code> is stale and evaluation fails with "requires Railway CLI 5.42.1 or newer", on a newer CLI. Anything that spawns the CLI can hit this, CI included.</li>
+      <li><b>An SDK example that Railway rejects.</b> <code>examples/iac/api-postgres-bucket.ts</code> declares a bucket with no region, which the CLI refuses.</li>
+      <li><b>One wrong test.</b> A check asserted on a container's name where Compose may keep either numbered replica. It failed intermittently until I traced it; the tool was right and the test was not.</li>
+    </ul>
+
+    <h3>Every check, by target</h3>
+    <details><summary>macOS: 132 of 132 passed <span>this Mac&#x27;s Docker · darwin 25.6.0 arm64 · Docker 29.4.0 · OrbStack / overlayfs · Node v22.22.1</span></summary>
+      <div class="checks"><div class="group"><h3>demo: from nothing</h3><ul><li><div>no containers or volumes before the run <span>· clean</span></div></li><li><div>rlocal up exits 0 <span>· 11.1s</span></div></li></ul></div><div class="group"><h3>demo: every resource, reached the way the file wires it</h3><ul><li><div>web serves the page and got API_URL from the file <span>· HTTP 200</span></div></li><li><div>api: Railway-provided variables are set <span>· api.railway.internal, env local</span></div></li><li><div>api: generated secret and preserve() value are present <span>· SESSION_SECRET, PAYMENTS_API_KEY</span></div></li><li><div>postgres: api queries it through DATABASE_URL <span>· PostgreSQL 18.7</span></div></li><li><div>redis: api reads and writes through REDIS_URL <span>· counter at 1</span></div></li><li><div>bucket: api lists objects through the bucket credentials <span>· uploads-local</span></div></li><li><div>function: api calls hello over the private network <span>· http://hello.railway.internal:3000</span></div></li><li><div>pre-deploy ran exactly once before the api started <span>· 1 run</span></div></li><li><div>function: hello answers on its public route <span>· HTTP 200</span></div></li><li><div>api allows the web origin the file gave it (CORS) <span>· http://web.launchpad-e2e.localhost:8080</span></div></li><li><div>the canvas page is served and lists every reference <span>· HTTP 200</span></div></li></ul></div><div class="group"><h3>demo: a request that crosses every service</h3><ul><li><div>POST a note: row in Postgres, object in the bucket, job in Redis <span>· note 1, notes/1.txt</span></div></li><li><div>the Python worker took the job and marked the note <span>· worker@d0f631068283</span></div></li><li><div>the object is in the bucket <span>· 1 object(s)</span></div></li><li><div>the worker wrote its journal to the volume <span>· /data/journal.log</span></div></li><li><div>requests are balanced across 2 api replicas <span>· 36e1ccdeb72f, a2736ab5dbc2</span></div></li></ul></div><div class="group"><h3>demo: cron</h3><ul><li><div>rlocal run heartbeat starts the cron function, which exits 0 <span>· 0.5s</span></div></li><li><div>the cron function wrote to Postgres <span>· 0 -&gt; 1 runs</span></div></li><li><div>the scheduler holds its schedule <span>· */5 * * * *</span></div></li></ul></div><div class="group"><h3>demo: from this machine</h3><ul><li><div>Postgres accepts connections on its TCP proxy port <span>· localhost:15432</span></div></li><li><div>Redis accepts connections on its TCP proxy port <span>· localhost:16379</span></div></li><li><div>rlocal check: every reference, route and healthcheck <span>· 17 of 17 passed</span></div></li></ul></div><div class="group"><h3>demo: secrets stay out of the output</h3><ul><li><div>no generated secret appears in up, plan, env, status or check output <span>· 5 secrets, 7 outputs scanned</span></div></li><li><div>--show-values prints them when asked <span>· env db --show-values</span></div></li><li><div>state.json and compose.json are readable by the owner only <span>· 600, 600</span></div></li><li><div>env reports where each value comes from <span>· config, generated, override, railway</span></div></li></ul></div><div class="group"><h3>demo: re-running</h3><ul><li><div>a second up with no changes replaces no container <span>· 6.0s, 10 containers kept</span></div></li><li><div>and does not run the pre-deploy command again <span>· still 1 run</span></div></li><li><div>plan reports no changes <span>· 0 to change</span></div></li><li><div>a change to one service replaces only that service <span>· api 2 -&gt; 1 replica; 8 other containers untouched</span></div></li><li><div>the redeployed service ran its pre-deploy command again <span>· 2 runs</span></div></li><li><div>plan shows the pending change back to 2 replicas <span>· ~ api  replicas 1 -&gt; 2</span></div></li><li><div>the change is reverted by running the file again <span>· api back to 2 replicas</span></div></li></ul></div><div class="group"><h3>demo: a code change</h3><ul><li><div>editing one service&#x27;s source rebuilds and replaces only it <span>· replaced: launchpad-e2e-web-1</span></div></li><li><div>the new code is being served <span>· &lt;h1&gt;Launchpad, edited&lt;/h1&gt;</span></div></li><li><div>up names what changed <span>· web  rebuilt from changed source</span></div></li></ul></div><div class="group"><h3>demo: data survives a restart</h3><ul><li><div>down stops every container and keeps the volumes <span>· 0 running, 4 volumes kept</span></div></li><li><div>up again: the notes are still in Postgres <span>· 1 note(s)</span></div></li><li><div>and the database kept its generated password <span>· same credentials, no re-init</span></div></li><li><div>the worker&#x27;s journal is still on its volume <span>· /data/journal.log</span></div></li></ul></div><div class="group"><h3>demo: teardown</h3><ul><li><div>down --volumes leaves no container, volume or network behind <span>· nothing left</span></div></li></ul></div><div class="group"><h3>scenario: a build fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 0.9s</span></div></li><li><div>it names the service whose build failed <span>· Build failed: app</span></div></li><li><div>it shows the build&#x27;s own error <span>· tail of the build log</span></div></li><li><div>nothing was started <span>· 0 containers</span></div></li></ul></div><div class="group"><h3>scenario: a pre-deploy command fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 1.1s</span></div></li><li><div>it reports the command&#x27;s exit code <span>· job  exited 7</span></div></li><li><div>it shows the command&#x27;s output <span>· migration 3 failed</span></div></li><li><div>the service was not started <span>· 0 job containers running</span></div></li></ul></div><div class="group"><h3>scenario: a service keeps crashing</h3><ul><li><div>up exits non-zero <span>· exit 1</span></div></li><li><div>it gives up after three restarts instead of waiting for a timeout <span>· 1.6s</span></div></li><li><div>it shows the service&#x27;s last words <span>· fatal: cannot open config</span></div></li></ul></div><div class="group"><h3>scenario: a healthcheck never passes</h3><ul><li><div>up exits non-zero <span>· exit 1 in 11.3s</span></div></li><li><div>it says the healthcheck failed <span>· web  healthcheck failed</span></div></li><li><div>within the service&#x27;s healthcheckTimeout, not the default five minutes <span>· 11.3s for a 6s timeout</span></div></li></ul></div><div class="group"><h3>scenario: the config file throws</h3><ul><li><div>plan exits non-zero <span>· exit 1</span></div></li><li><div>the file&#x27;s own error message is shown <span>· boom from the config file</span></div></li><li><div>and the path of the file <span>· .railway/railway.ts</span></div></li><li><div>up refuses the same way and starts nothing <span>· exit 1</span></div></li></ul></div><div class="group"><h3>scenario: values the file does not carry</h3><ul><li><div>up still succeeds <span>· exit 0</span></div></li><li><div>it names the preserve() secret with no local value <span>· API_KEY</span></div></li><li><div>it names the reference to a resource that does not exist <span>· ${{nobody.RAILWAY_PRIVATE_DOMAIN}}</span></div></li><li><div>it names the shared variable nobody set <span>· TEAM_TOKEN</span></div></li><li><div>the service starts with those empty and the rest intact <span>· API_KEY=, FINE=yes</span></div></li><li><div>local.env supplies them, and overrides one service&#x27;s variable <span>· API_KEY, TEAM_TOKEN, app.FINE</span></div></li><li><div>the two warnings it resolved are gone <span>· only the missing resource remains</span></div></li></ul></div><div class="group"><h3>scenario: a service leaves the file</h3><ul><li><div>up starts both services <span>· keeper, extra</span></div></li><li><div>plan shows the removal before it happens <span>· - extra  no longer in the file</span></div></li><li><div>up removes the service that left <span>· extra removed</span></div></li><li><div>and keeps the one that stayed <span>· keeper running</span></div></li></ul></div><div class="group"><h3>scenario: a service that runs once</h3><ul><li><div>up succeeds when a never-restart service exits 0 <span>· exit 0</span></div></li><li><div>and reports that it ran to completion <span>· once  ran to completion</span></div></li><li><div>the container is left exited, not restarted <span>· Exited (0) 2 seconds ago</span></div></li><li><div>its output is in the logs <span>· did the work once</span></div></li></ul></div><div class="group"><h3>scenario: cron fires on its schedule</h3><ul><li><div>up creates the cron container without starting it <span>· created</span></div></li><li><div>the scheduler starts it within a minute, with no rlocal process running <span>· started 22:57:00 UTC</span></div></li><li><div>and it ran the service&#x27;s command <span>· tick at 22:57:00</span></div></li><li><div>rlocal run returns a failing cron service&#x27;s exit code <span>· exit 5</span></div></li><li><div>rlocal run rejects a name that is not a service <span>· error</span></div></li></ul></div><div class="group"><h3>scenario: healthchecks without curl</h3><ul><li><div>up waits for all three and exits 0 <span>· 2.8s</span></div></li><li><div>wget: healthy with busybox wget as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>python: healthy with python3 urllib as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>node: healthy with node fetch as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>the images really lack curl <span>· no curl in any of them</span></div></li><li><div>and the python and node images lack wget too <span>· no wget either</span></div></li></ul></div><div class="group"><h3>scenario: a host port is already taken</h3><ul><li><div>up succeeds with 6379 held by another process <span>· exit 0</span></div></li><li><div>Redis is published on a different port <span>· localhost:16379</span></div></li><li><div>and REDIS_PUBLIC_URL carries that port <span>· …@localhost:16379</span></div></li><li><div>the port is kept on the next run <span>· still 16379</span></div></li></ul></div><div class="group"><h3>scenario: the state file is lost</h3><ul><li><div>up starts Redis with a generated password <span>· first run</span></div></li><li><div>up refuses instead of starting Redis with a password its data does not know <span>· exit 1</span></div></li><li><div>and says how to recover <span>· rlocal down --volumes</span></div></li><li><div>nothing was started <span>· 0 running</span></div></li><li><div>after down --volumes it starts cleanly again <span>· fresh data, fresh password</span></div></li></ul></div><div class="group"><h3>scenario: MySQL, an image service, a Dockerfile build</h3><ul><li><div>up exits 0 <span>· 10.4s</span></div></li><li><div>the nginx image service answers on its route <span>· HTTP 200</span></div></li><li><div>its custom domain is reported as mapped <span>· site.example.com</span></div></li><li><div>the Dockerfile service was built and runs <span>· probe up</span></div></li><li><div>dollar signs in a variable reach the container unchanged <span>· PRICE=costs $5, not ${HOME}</span></div></li><li><div>MySQL accepts its generated root password and has the database <span>· select 6*7 = 42</span></div></li><li><div>the consumer&#x27;s MYSQL_URL points at the private name <span>· mysql://root:•••@mysql.railway.internal:3306/railway</span></div></li><li><div>rlocal check passes <span>· 4 of 4 checks passed</span></div></li></ul></div><div class="group"><h3>scenario: two copies of one project</h3><ul><li><div>the first copy starts <span>· instance a</span></div></li><li><div>a second checkout under the same name is refused <span>· refused, naming the other checkout</span></div></li><li><div>and the first copy is untouched <span>· keeper still running</span></div></li><li><div>with its own instance name it runs beside the first <span>· a and b both running</span></div></li></ul></div><div class="group"><h3>scenario: watch mode</h3><ul><li><div>up --watch starts the project and then watches <span>· Watching .railway, site</span></div></li><li><div>the first version is served <span>· version one</span></div></li><li><div>saving a file puts the new version live with no command <span>· version two after 4.9s</span></div></li><li><div>it says which file changed and what it replaced <span>· site (rebuilt from changed source)</span></div></li><li><div>the container was replaced <span>· new container id</span></div></li><li><div>a broken build is reported and the watcher keeps going <span>· Build failed: site</span></div></li><li><div>the last good version is still served <span>· version two</span></div></li><li><div>Ctrl-C stops watching and leaves the project running <span>· site still running</span></div></li></ul></div><div class="group"><h3>conformance: the same graph the Railway CLI evaluates</h3><ul><li><div>demo: every resource matches the CLI&#x27;s <span>· 8 resources, plan ok</span></div></li><li><div>sdk example api-postgres-bucket.ts: every resource matches the CLI&#x27;s <span>· 3 resources, CLI diagnostics: Bucket uploads is missing a region. Set one of: sjc, iad, ams, sin.; Custom-doma</span></div></li><li><div>sdk example function.ts: every resource matches the CLI&#x27;s <span>· 3 resources, CLI diagnostics: Custom-domain registration is not supported by Railway configuration. Add hello.</span></div></li><li><div>sdk example minimal.ts: every resource matches the CLI&#x27;s <span>· 1 resources, plan ok</span></div></li><li><div>sdk example todo-list.ts: every resource matches the CLI&#x27;s <span>· 3 resources, plan ok</span></div></li><li><div>sdk example workers.ts: every resource matches the CLI&#x27;s <span>· 3 resources, plan ok</span></div></li><li><div>fixture stack: every resource matches the CLI&#x27;s <span>· 3 resources, CLI diagnostics: Custom-domain registration is not supported by Railway configuration. Add site.e</span></div></li><li><div>fixture clients: every resource matches the CLI&#x27;s <span>· 3 resources, plan ok</span></div></li><li><div>fixture cron: every resource matches the CLI&#x27;s <span>· 2 resources, plan ok</span></div></li><li><div>fixture variants: every resource matches the CLI&#x27;s <span>· 1 resources, plan ok</span></div></li><li><div>fixture warnings: every resource matches the CLI&#x27;s <span>· 1 resources, plan ok</span></div></li><li><div>fixture ports: every resource matches the CLI&#x27;s <span>· 2 resources, plan ok</span></div></li><li><div>fixture unhealthy: every resource matches the CLI&#x27;s <span>· 1 resources, plan ok</span></div></li></ul></div><div class="group"><h3>conformance: the demo file is one Railway would accept</h3><ul><li><div>railway config plan reports no errors for the demo <span>· ok, 0 diagnostics</span></div></li></ul></div><div class="group"><h3>conformance: Postgres variables are the CLI compiler&#x27;s</h3><ul><li><div>rlocal&#x27;s Postgres recipe equals the compiler&#x27;s variable block <span>· 12 variables, templates identical</span></div></li><li><div>and DATABASE_URL resolves through those templates <span>· postgresql://postgres:•••@db.railway.internal:5432/railway</span></div></li></ul></div></div>
+    </details>
+    <details><summary>Linux: 116 of 116 passed <span>clean Docker-in-Docker · linux 7.0.11-orbstack-00360-gc9bc4d96ac70 arm64 · Docker 28.5.2 · Alpine Linux v3.22 (containerized) / overlay2 · Node v22.23.5</span></summary>
+      <div class="checks"><div class="group"><h3>demo: from nothing</h3><ul><li><div>no containers or volumes before the run <span>· clean</span></div></li><li><div>rlocal up exits 0 <span>· 110.4s</span></div></li></ul></div><div class="group"><h3>demo: every resource, reached the way the file wires it</h3><ul><li><div>web serves the page and got API_URL from the file <span>· HTTP 200</span></div></li><li><div>api: Railway-provided variables are set <span>· api.railway.internal, env local</span></div></li><li><div>api: generated secret and preserve() value are present <span>· SESSION_SECRET, PAYMENTS_API_KEY</span></div></li><li><div>postgres: api queries it through DATABASE_URL <span>· PostgreSQL 18.7</span></div></li><li><div>redis: api reads and writes through REDIS_URL <span>· counter at 1</span></div></li><li><div>bucket: api lists objects through the bucket credentials <span>· uploads-local</span></div></li><li><div>function: api calls hello over the private network <span>· http://hello.railway.internal:3000</span></div></li><li><div>pre-deploy ran exactly once before the api started <span>· 1 run</span></div></li><li><div>function: hello answers on its public route <span>· HTTP 200</span></div></li><li><div>api allows the web origin the file gave it (CORS) <span>· http://web.launchpad-e2e.localhost</span></div></li><li><div>the canvas page is served and lists every reference <span>· HTTP 200</span></div></li></ul></div><div class="group"><h3>demo: a request that crosses every service</h3><ul><li><div>POST a note: row in Postgres, object in the bucket, job in Redis <span>· note 1, notes/1.txt</span></div></li><li><div>the Python worker took the job and marked the note <span>· worker@404fa146d90d</span></div></li><li><div>the object is in the bucket <span>· 1 object(s)</span></div></li><li><div>the worker wrote its journal to the volume <span>· /data/journal.log</span></div></li><li><div>requests are balanced across 2 api replicas <span>· 60166ce5a776, b97dd96133ed</span></div></li></ul></div><div class="group"><h3>demo: cron</h3><ul><li><div>rlocal run heartbeat starts the cron function, which exits 0 <span>· 0.4s</span></div></li><li><div>the cron function wrote to Postgres <span>· 0 -&gt; 1 runs</span></div></li><li><div>the scheduler holds its schedule <span>· */5 * * * *</span></div></li></ul></div><div class="group"><h3>demo: from this machine</h3><ul><li><div>Postgres accepts connections on its TCP proxy port <span>· localhost:5432</span></div></li><li><div>Redis accepts connections on its TCP proxy port <span>· localhost:6379</span></div></li><li><div>rlocal check: every reference, route and healthcheck <span>· 17 of 17 passed</span></div></li></ul></div><div class="group"><h3>demo: secrets stay out of the output</h3><ul><li><div>no generated secret appears in up, plan, env, status or check output <span>· 5 secrets, 7 outputs scanned</span></div></li><li><div>--show-values prints them when asked <span>· env db --show-values</span></div></li><li><div>state.json and compose.json are readable by the owner only <span>· 600, 600</span></div></li><li><div>env reports where each value comes from <span>· config, generated, override, railway</span></div></li></ul></div><div class="group"><h3>demo: re-running</h3><ul><li><div>a second up with no changes replaces no container <span>· 5.8s, 10 containers kept</span></div></li><li><div>and does not run the pre-deploy command again <span>· still 1 run</span></div></li><li><div>plan reports no changes <span>· 0 to change</span></div></li><li><div>a change to one service replaces only that service <span>· api 2 -&gt; 1 replica; 8 other containers untouched</span></div></li><li><div>the redeployed service ran its pre-deploy command again <span>· 2 runs</span></div></li><li><div>plan shows the pending change back to 2 replicas <span>· ~ api  replicas 1 -&gt; 2</span></div></li><li><div>the change is reverted by running the file again <span>· api back to 2 replicas</span></div></li></ul></div><div class="group"><h3>demo: a code change</h3><ul><li><div>editing one service&#x27;s source rebuilds and replaces only it <span>· replaced: launchpad-e2e-web-1</span></div></li><li><div>the new code is being served <span>· &lt;h1&gt;Launchpad, edited&lt;/h1&gt;</span></div></li><li><div>up names what changed <span>· web  rebuilt from changed source</span></div></li></ul></div><div class="group"><h3>demo: data survives a restart</h3><ul><li><div>down stops every container and keeps the volumes <span>· 0 running, 4 volumes kept</span></div></li><li><div>up again: the notes are still in Postgres <span>· 1 note(s)</span></div></li><li><div>and the database kept its generated password <span>· same credentials, no re-init</span></div></li><li><div>the worker&#x27;s journal is still on its volume <span>· /data/journal.log</span></div></li></ul></div><div class="group"><h3>demo: teardown</h3><ul><li><div>down --volumes leaves no container, volume or network behind <span>· nothing left</span></div></li></ul></div><div class="group"><h3>scenario: a build fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 0.7s</span></div></li><li><div>it names the service whose build failed <span>· Build failed: app</span></div></li><li><div>it shows the build&#x27;s own error <span>· tail of the build log</span></div></li><li><div>nothing was started <span>· 0 containers</span></div></li></ul></div><div class="group"><h3>scenario: a pre-deploy command fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 0.6s</span></div></li><li><div>it reports the command&#x27;s exit code <span>· job  exited 7</span></div></li><li><div>it shows the command&#x27;s output <span>· migration 3 failed</span></div></li><li><div>the service was not started <span>· 0 job containers running</span></div></li></ul></div><div class="group"><h3>scenario: a service keeps crashing</h3><ul><li><div>up exits non-zero <span>· exit 1</span></div></li><li><div>it gives up after three restarts instead of waiting for a timeout <span>· 1.0s</span></div></li><li><div>it shows the service&#x27;s last words <span>· fatal: cannot open config</span></div></li></ul></div><div class="group"><h3>scenario: a healthcheck never passes</h3><ul><li><div>up exits non-zero <span>· exit 1 in 15.2s</span></div></li><li><div>it says the healthcheck failed <span>· web  healthcheck failed</span></div></li><li><div>within the service&#x27;s healthcheckTimeout, not the default five minutes <span>· 15.2s for a 6s timeout</span></div></li></ul></div><div class="group"><h3>scenario: the config file throws</h3><ul><li><div>plan exits non-zero <span>· exit 1</span></div></li><li><div>the file&#x27;s own error message is shown <span>· boom from the config file</span></div></li><li><div>and the path of the file <span>· .railway/railway.ts</span></div></li><li><div>up refuses the same way and starts nothing <span>· exit 1</span></div></li></ul></div><div class="group"><h3>scenario: values the file does not carry</h3><ul><li><div>up still succeeds <span>· exit 0</span></div></li><li><div>it names the preserve() secret with no local value <span>· API_KEY</span></div></li><li><div>it names the reference to a resource that does not exist <span>· ${{nobody.RAILWAY_PRIVATE_DOMAIN}}</span></div></li><li><div>it names the shared variable nobody set <span>· TEAM_TOKEN</span></div></li><li><div>the service starts with those empty and the rest intact <span>· API_KEY=, FINE=yes</span></div></li><li><div>local.env supplies them, and overrides one service&#x27;s variable <span>· API_KEY, TEAM_TOKEN, app.FINE</span></div></li><li><div>the two warnings it resolved are gone <span>· only the missing resource remains</span></div></li></ul></div><div class="group"><h3>scenario: a service leaves the file</h3><ul><li><div>up starts both services <span>· keeper, extra</span></div></li><li><div>plan shows the removal before it happens <span>· - extra  no longer in the file</span></div></li><li><div>up removes the service that left <span>· extra removed</span></div></li><li><div>and keeps the one that stayed <span>· keeper running</span></div></li></ul></div><div class="group"><h3>scenario: a service that runs once</h3><ul><li><div>up succeeds when a never-restart service exits 0 <span>· exit 0</span></div></li><li><div>and reports that it ran to completion <span>· once  ran to completion</span></div></li><li><div>the container is left exited, not restarted <span>· Exited (0) 1 second ago</span></div></li><li><div>its output is in the logs <span>· did the work once</span></div></li></ul></div><div class="group"><h3>scenario: cron fires on its schedule</h3><ul><li><div>up creates the cron container without starting it <span>· created</span></div></li><li><div>the scheduler starts it within a minute, with no rlocal process running <span>· started 23:03:00 UTC</span></div></li><li><div>and it ran the service&#x27;s command <span>· tick at 23:03:00</span></div></li><li><div>rlocal run returns a failing cron service&#x27;s exit code <span>· exit 5</span></div></li><li><div>rlocal run rejects a name that is not a service <span>· error</span></div></li></ul></div><div class="group"><h3>scenario: healthchecks without curl</h3><ul><li><div>up waits for all three and exits 0 <span>· 12.3s</span></div></li><li><div>wget: healthy with busybox wget as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>python: healthy with python3 urllib as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>node: healthy with node fetch as the only HTTP client <span>· Up 2 seconds (healthy)</span></div></li><li><div>the images really lack curl <span>· no curl in any of them</span></div></li><li><div>and the python and node images lack wget too <span>· no wget either</span></div></li></ul></div><div class="group"><h3>scenario: a host port is already taken</h3><ul><li><div>up succeeds with 6379 held by another process <span>· exit 0</span></div></li><li><div>Redis is published on a different port <span>· localhost:16379</span></div></li><li><div>and REDIS_PUBLIC_URL carries that port <span>· …@localhost:16379</span></div></li><li><div>the port is kept on the next run <span>· still 16379</span></div></li></ul></div><div class="group"><h3>scenario: the state file is lost</h3><ul><li><div>up starts Redis with a generated password <span>· first run</span></div></li><li><div>up refuses instead of starting Redis with a password its data does not know <span>· exit 1</span></div></li><li><div>and says how to recover <span>· rlocal down --volumes</span></div></li><li><div>nothing was started <span>· 0 running</span></div></li><li><div>after down --volumes it starts cleanly again <span>· fresh data, fresh password</span></div></li></ul></div><div class="group"><h3>scenario: MySQL, an image service, a Dockerfile build</h3><ul><li><div>up exits 0 <span>· 39.0s</span></div></li><li><div>the nginx image service answers on its route <span>· HTTP 200</span></div></li><li><div>its custom domain is reported as mapped <span>· site.example.com</span></div></li><li><div>the Dockerfile service was built and runs <span>· probe up</span></div></li><li><div>dollar signs in a variable reach the container unchanged <span>· PRICE=costs $5, not ${HOME}</span></div></li><li><div>MySQL accepts its generated root password and has the database <span>· select 6*7 = 42</span></div></li><li><div>the consumer&#x27;s MYSQL_URL points at the private name <span>· mysql://root:•••@mysql.railway.internal:3306/railway</span></div></li><li><div>rlocal check passes <span>· 4 of 4 checks passed</span></div></li></ul></div><div class="group"><h3>scenario: two copies of one project</h3><ul><li><div>the first copy starts <span>· instance a</span></div></li><li><div>a second checkout under the same name is refused <span>· refused, naming the other checkout</span></div></li><li><div>and the first copy is untouched <span>· keeper still running</span></div></li><li><div>with its own instance name it runs beside the first <span>· a and b both running</span></div></li></ul></div><div class="group"><h3>scenario: watch mode</h3><ul><li><div>up --watch starts the project and then watches <span>· Watching .railway, site</span></div></li><li><div>the first version is served <span>· version one</span></div></li><li><div>saving a file puts the new version live with no command <span>· version two after 4.0s</span></div></li><li><div>it says which file changed and what it replaced <span>· site (rebuilt from changed source)</span></div></li><li><div>the container was replaced <span>· new container id</span></div></li><li><div>a broken build is reported and the watcher keeps going <span>· Build failed: site</span></div></li><li><div>the last good version is still served <span>· version two</span></div></li><li><div>Ctrl-C stops watching and leaves the project running <span>· site still running</span></div></li></ul></div></div>
+    </details>
+    <details><summary>Sandbox: 116 of 116 passed <span>inside a Railway sandbox · linux 6.18.60-railway x64 · Docker 29.1.2 · Ubuntu 26.04.1 LTS (containerized) / overlayfs · Node v26.14.0</span></summary>
+      <div class="checks"><div class="group"><h3>demo: from nothing</h3><ul><li><div>no containers or volumes before the run <span>· clean</span></div></li><li><div>rlocal up exits 0 <span>· 22.4s</span></div></li></ul></div><div class="group"><h3>demo: every resource, reached the way the file wires it</h3><ul><li><div>web serves the page and got API_URL from the file <span>· HTTP 200</span></div></li><li><div>api: Railway-provided variables are set <span>· api.railway.internal, env local</span></div></li><li><div>api: generated secret and preserve() value are present <span>· SESSION_SECRET, PAYMENTS_API_KEY</span></div></li><li><div>postgres: api queries it through DATABASE_URL <span>· PostgreSQL 18.7</span></div></li><li><div>redis: api reads and writes through REDIS_URL <span>· counter at 1</span></div></li><li><div>bucket: api lists objects through the bucket credentials <span>· uploads-local</span></div></li><li><div>function: api calls hello over the private network <span>· http://hello.railway.internal:3000</span></div></li><li><div>pre-deploy ran exactly once before the api started <span>· 1 run</span></div></li><li><div>function: hello answers on its public route <span>· HTTP 200</span></div></li><li><div>api allows the web origin the file gave it (CORS) <span>· http://web.launchpad-e2e.localhost</span></div></li><li><div>the canvas page is served and lists every reference <span>· HTTP 200</span></div></li></ul></div><div class="group"><h3>demo: a request that crosses every service</h3><ul><li><div>POST a note: row in Postgres, object in the bucket, job in Redis <span>· note 1, notes/1.txt</span></div></li><li><div>the Python worker took the job and marked the note <span>· worker@fe7fb31c4827</span></div></li><li><div>the object is in the bucket <span>· 1 object(s)</span></div></li><li><div>the worker wrote its journal to the volume <span>· /data/journal.log</span></div></li><li><div>requests are balanced across 2 api replicas <span>· 5789a15d0eeb, 8e454e67231a</span></div></li></ul></div><div class="group"><h3>demo: cron</h3><ul><li><div>rlocal run heartbeat starts the cron function, which exits 0 <span>· 1.9s</span></div></li><li><div>the cron function wrote to Postgres <span>· 0 -&gt; 1 runs</span></div></li><li><div>the scheduler holds its schedule <span>· */5 * * * *</span></div></li></ul></div><div class="group"><h3>demo: from this machine</h3><ul><li><div>Postgres accepts connections on its TCP proxy port <span>· localhost:15432</span></div></li><li><div>Redis accepts connections on its TCP proxy port <span>· localhost:16379</span></div></li><li><div>rlocal check: every reference, route and healthcheck <span>· 17 of 17 passed</span></div></li></ul></div><div class="group"><h3>demo: secrets stay out of the output</h3><ul><li><div>no generated secret appears in up, plan, env, status or check output <span>· 5 secrets, 7 outputs scanned</span></div></li><li><div>--show-values prints them when asked <span>· env db --show-values</span></div></li><li><div>state.json and compose.json are readable by the owner only <span>· 600, 600</span></div></li><li><div>env reports where each value comes from <span>· config, generated, override, railway</span></div></li></ul></div><div class="group"><h3>demo: re-running</h3><ul><li><div>a second up with no changes replaces no container <span>· 10.2s, 10 containers kept</span></div></li><li><div>and does not run the pre-deploy command again <span>· still 1 run</span></div></li><li><div>plan reports no changes <span>· 0 to change</span></div></li><li><div>a change to one service replaces only that service <span>· api 2 -&gt; 1 replica; 8 other containers untouched</span></div></li><li><div>the redeployed service ran its pre-deploy command again <span>· 2 runs</span></div></li><li><div>plan shows the pending change back to 2 replicas <span>· ~ api  replicas 1 -&gt; 2</span></div></li><li><div>the change is reverted by running the file again <span>· api back to 2 replicas</span></div></li></ul></div><div class="group"><h3>demo: a code change</h3><ul><li><div>editing one service&#x27;s source rebuilds and replaces only it <span>· replaced: launchpad-e2e-web-1</span></div></li><li><div>the new code is being served <span>· &lt;h1&gt;Launchpad, edited&lt;/h1&gt;</span></div></li><li><div>up names what changed <span>· web  rebuilt from changed source</span></div></li></ul></div><div class="group"><h3>demo: data survives a restart</h3><ul><li><div>down stops every container and keeps the volumes <span>· 0 running, 4 volumes kept</span></div></li><li><div>up again: the notes are still in Postgres <span>· 1 note(s)</span></div></li><li><div>and the database kept its generated password <span>· same credentials, no re-init</span></div></li><li><div>the worker&#x27;s journal is still on its volume <span>· /data/journal.log</span></div></li></ul></div><div class="group"><h3>demo: teardown</h3><ul><li><div>down --volumes leaves no container, volume or network behind <span>· nothing left</span></div></li></ul></div><div class="group"><h3>scenario: a build fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 2.3s</span></div></li><li><div>it names the service whose build failed <span>· Build failed: app</span></div></li><li><div>it shows the build&#x27;s own error <span>· tail of the build log</span></div></li><li><div>nothing was started <span>· 0 containers</span></div></li></ul></div><div class="group"><h3>scenario: a pre-deploy command fails</h3><ul><li><div>up exits non-zero <span>· exit 1 in 1.8s</span></div></li><li><div>it reports the command&#x27;s exit code <span>· job  exited 7</span></div></li><li><div>it shows the command&#x27;s output <span>· migration 3 failed</span></div></li><li><div>the service was not started <span>· 0 job containers running</span></div></li></ul></div><div class="group"><h3>scenario: a service keeps crashing</h3><ul><li><div>up exits non-zero <span>· exit 1</span></div></li><li><div>it gives up after three restarts instead of waiting for a timeout <span>· 3.6s</span></div></li><li><div>it shows the service&#x27;s last words <span>· fatal: cannot open config</span></div></li></ul></div><div class="group"><h3>scenario: a healthcheck never passes</h3><ul><li><div>up exits non-zero <span>· exit 1 in 15.4s</span></div></li><li><div>it says the healthcheck failed <span>· web  healthcheck failed</span></div></li><li><div>within the service&#x27;s healthcheckTimeout, not the default five minutes <span>· 15.4s for a 6s timeout</span></div></li></ul></div><div class="group"><h3>scenario: the config file throws</h3><ul><li><div>plan exits non-zero <span>· exit 1</span></div></li><li><div>the file&#x27;s own error message is shown <span>· boom from the config file</span></div></li><li><div>and the path of the file <span>· .railway/railway.ts</span></div></li><li><div>up refuses the same way and starts nothing <span>· exit 1</span></div></li></ul></div><div class="group"><h3>scenario: values the file does not carry</h3><ul><li><div>up still succeeds <span>· exit 0</span></div></li><li><div>it names the preserve() secret with no local value <span>· API_KEY</span></div></li><li><div>it names the reference to a resource that does not exist <span>· ${{nobody.RAILWAY_PRIVATE_DOMAIN}}</span></div></li><li><div>it names the shared variable nobody set <span>· TEAM_TOKEN</span></div></li><li><div>the service starts with those empty and the rest intact <span>· API_KEY=, FINE=yes</span></div></li><li><div>local.env supplies them, and overrides one service&#x27;s variable <span>· API_KEY, TEAM_TOKEN, app.FINE</span></div></li><li><div>the two warnings it resolved are gone <span>· only the missing resource remains</span></div></li></ul></div><div class="group"><h3>scenario: a service leaves the file</h3><ul><li><div>up starts both services <span>· keeper, extra</span></div></li><li><div>plan shows the removal before it happens <span>· - extra  no longer in the file</span></div></li><li><div>up removes the service that left <span>· extra removed</span></div></li><li><div>and keeps the one that stayed <span>· keeper running</span></div></li></ul></div><div class="group"><h3>scenario: a service that runs once</h3><ul><li><div>up succeeds when a never-restart service exits 0 <span>· exit 0</span></div></li><li><div>and reports that it ran to completion <span>· once  ran to completion</span></div></li><li><div>the container is left exited, not restarted <span>· Exited (0) 3 seconds ago</span></div></li><li><div>its output is in the logs <span>· did the work once</span></div></li></ul></div><div class="group"><h3>scenario: cron fires on its schedule</h3><ul><li><div>up creates the cron container without starting it <span>· created</span></div></li><li><div>the scheduler starts it within a minute, with no rlocal process running <span>· started 23:10:00 UTC</span></div></li><li><div>and it ran the service&#x27;s command <span>· tick at 23:10:00</span></div></li><li><div>rlocal run returns a failing cron service&#x27;s exit code <span>· exit 5</span></div></li><li><div>rlocal run rejects a name that is not a service <span>· error</span></div></li></ul></div><div class="group"><h3>scenario: healthchecks without curl</h3><ul><li><div>up waits for all three and exits 0 <span>· 14.9s</span></div></li><li><div>wget: healthy with busybox wget as the only HTTP client <span>· Up 4 seconds (healthy)</span></div></li><li><div>python: healthy with python3 urllib as the only HTTP client <span>· Up 3 seconds (healthy)</span></div></li><li><div>node: healthy with node fetch as the only HTTP client <span>· Up 4 seconds (healthy)</span></div></li><li><div>the images really lack curl <span>· no curl in any of them</span></div></li><li><div>and the python and node images lack wget too <span>· no wget either</span></div></li></ul></div><div class="group"><h3>scenario: a host port is already taken</h3><ul><li><div>up succeeds with 6379 held by another process <span>· exit 0</span></div></li><li><div>Redis is published on a different port <span>· localhost:16379</span></div></li><li><div>and REDIS_PUBLIC_URL carries that port <span>· …@localhost:16379</span></div></li><li><div>the port is kept on the next run <span>· still 16379</span></div></li></ul></div><div class="group"><h3>scenario: the state file is lost</h3><ul><li><div>up starts Redis with a generated password <span>· first run</span></div></li><li><div>up refuses instead of starting Redis with a password its data does not know <span>· exit 1</span></div></li><li><div>and says how to recover <span>· rlocal down --volumes</span></div></li><li><div>nothing was started <span>· 0 running</span></div></li><li><div>after down --volumes it starts cleanly again <span>· fresh data, fresh password</span></div></li></ul></div><div class="group"><h3>scenario: MySQL, an image service, a Dockerfile build</h3><ul><li><div>up exits 0 <span>· 41.4s</span></div></li><li><div>the nginx image service answers on its route <span>· HTTP 200</span></div></li><li><div>its custom domain is reported as mapped <span>· site.example.com</span></div></li><li><div>the Dockerfile service was built and runs <span>· probe up</span></div></li><li><div>dollar signs in a variable reach the container unchanged <span>· PRICE=costs $5, not ${HOME}</span></div></li><li><div>MySQL accepts its generated root password and has the database <span>· select 6*7 = 42</span></div></li><li><div>the consumer&#x27;s MYSQL_URL points at the private name <span>· mysql://root:•••@mysql.railway.internal:3306/railway</span></div></li><li><div>rlocal check passes <span>· 4 of 4 checks passed</span></div></li></ul></div><div class="group"><h3>scenario: two copies of one project</h3><ul><li><div>the first copy starts <span>· instance a</span></div></li><li><div>a second checkout under the same name is refused <span>· refused, naming the other checkout</span></div></li><li><div>and the first copy is untouched <span>· keeper still running</span></div></li><li><div>with its own instance name it runs beside the first <span>· a and b both running</span></div></li></ul></div><div class="group"><h3>scenario: watch mode</h3><ul><li><div>up --watch starts the project and then watches <span>· Watching .railway, site</span></div></li><li><div>the first version is served <span>· version one</span></div></li><li><div>saving a file puts the new version live with no command <span>· version two after 7.2s</span></div></li><li><div>it says which file changed and what it replaced <span>· site (rebuilt from changed source)</span></div></li><li><div>the container was replaced <span>· new container id</span></div></li><li><div>a broken build is reported and the watcher keeps going <span>· Build failed: site</span></div></li><li><div>the last good version is still served <span>· version two</span></div></li><li><div>Ctrl-C stops watching and leaves the project running <span>· site still running</span></div></li></ul></div></div>
+    </details>
+    <details><summary>Internet: 21 of 21 passed <span>sandbox, from this Mac · darwin 25.6.0 arm64 · Docker 29.4.0 · OrbStack / overlayfs · Node v22.22.1</span></summary>
+      <div class="checks"><div class="group"><h3>internet: the sandbox</h3><ul><li><div>the sandbox is running in the Railway account <span>· d7b66912-b170-4f56-a82a-0da4ec03dd4e RUNNING in us-west2</span></div></li><li><div>rlocal inside it reports the project&#x27;s containers running <span>· 10 running</span></div></li></ul></div><div class="group"><h3>internet: reached from this machine over HTTPS</h3><ul><li><div>the web domain resolves to a public address, not this machine <span>· web-a7c64668fc753d03.up.railway.app -&gt; 153.52.255.51</span></div></li><li><div>the page is served with a certificate this machine trusts <span>· HTTP 200 over TLS</span></div></li><li><div>through Railway&#x27;s edge <span>· x-railway-edge: lax1</span></div></li><li><div>the page was given the API&#x27;s real https URL <span>· https://api-a7c64668fc753d03.up.railway.app</span></div></li><li><div>api: its public domain variable is the published domain <span>· api-a7c64668fc753d03.up.railway.app</span></div></li><li><div>api reaches Postgres, Redis and the bucket <span>· PostgreSQL 18.7; redis counter 1; bucket uploads-local</span></div></li><li><div>api calls the function over the private network <span>· http://hello.railway.internal:3000</span></div></li><li><div>the pre-deploy command ran <span>· 1 run(s)</span></div></li><li><div>the function answers on its own domain <span>· HTTP 200</span></div></li><li><div>the canvas page is published <span>· HTTP 200</span></div></li><li><div>the API allows the web page&#x27;s https origin (CORS) <span>· https://web-a7c64668fc753d03.up.railway.app</span></div></li></ul></div><div class="group"><h3>internet: a request that crosses every service</h3><ul><li><div>POST a note from this machine <span>· note 1, notes/1.txt</span></div></li><li><div>the worker in the sandbox processed it <span>· worker@f02e0a65f2aa</span></div></li><li><div>requests are balanced across 2 api replicas <span>· eb1b3dd82824, 1190a2224f7c</span></div></li></ul></div><div class="group"><h3>internet: driving rlocal inside the sandbox</h3><ul><li><div>rlocal sandbox exec run heartbeat runs the cron function <span>· 0 -&gt; 1 runs in 4.8s</span></div></li><li><div>rlocal check passes inside the sandbox <span>· 17 of 17 passed</span></div></li></ul></div><div class="group"><h3>internet: a real browser</h3><ul><li><div>Chromium loads the page over HTTPS and all eight tiles report ok <span>· 8 ok, 0 unreachable</span></div></li><li><div>and it shows the note posted above <span>· note rendered in the page</span></div></li><li><div>a screenshot of it was saved as evidence <span>· docs/shots/sandbox-web-light.png</span></div></li></ul></div></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Compared with <code>railway dev</code></h2>
+    <p><code>railway dev</code> already runs a project locally, so this is the bar. The left column is read from the CLI source at <code>e158019</code>, in <code>src/commands/dev.rs</code> and <code>src/controllers/develop/</code>. I did not run <code>railway dev</code> itself.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th></th><th>railway dev</th><th>rlocal</th></tr></thead>
+        <tbody>
+          <tr><td>Source of truth</td><td>The deployed environment, fetched from the API</td><td><code>.railway/railway.ts</code></td></tr>
+          <tr><td>Login and linked project</td><td>Required</td><td>Not needed</td></tr>
+          <tr><td>Code services</td><td>Run on the host with a command and directory you type in per service. Unconfigured services are skipped.</td><td>Built into containers with Railpack or the Dockerfile</td></tr>
+          <tr><td>Variable references</td><td>Arrive resolved from the API; local hostnames are substituted by string replacement</td><td>Resolved locally from the graph</td></tr>
+          <tr><td>Private network names</td><td><code>.railway.internal</code> is stripped to the service slug</td><td>Kept as on Railway</td></tr>
+          <tr><td>Pre-deploy, healthchecks, start order</td><td>Not handled</td><td>Handled</td></tr>
+          <tr><td>Cron, buckets, replicas</td><td>Not handled</td><td>Handled</td></tr>
+          <tr><td>Runs somewhere other than your laptop</td><td>No</td><td>Yes: a Railway sandbox, with public HTTPS URLs</td></tr>
+          <tr><td>HTTPS on the laptop</td><td><span class="tag yes">better</span>Yes, via mkcert</td><td>No. Local routes are plain HTTP.</td></tr>
+          <tr><td>Real variable values</td><td><span class="tag yes">better</span>Yes, from the environment</td><td>No. <code>preserve()</code> values come from a local file.</td></tr>
+          <tr><td>Iteration on code you already run natively</td><td><span class="tag yes">better</span>A host process restarts instantly</td><td>A rebuild and container swap, about 10 seconds</td></tr>
+          <tr><td>Terminal UI</td><td><span class="tag yes">better</span>Per-service log panes</td><td>Plain output and <code>rlocal logs -f</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The two are not rivals so much as two halves. <code>railway dev</code> answers "run what is deployed". This answers "run what the file says", which also works before the project exists on Railway, in CI, and for an agent that needs a throwaway copy.</p>
+  </section>
+
+  <section>
+    <h2>What it does not do</h2>
+    <ul class="plain">
+      <li><b>Public URLs from Bun or curl inside a container.</b> Browsers, Node and Python resolve <code>api.launchpad.localhost</code> correctly from anywhere. Bun's <code>fetch</code> and <code>curl</code> resolve every <code>*.localhost</code> name to the container itself, so server code calling another service's public URL fails in those two. Private domains work everywhere. I found this when the demo's bucket calls failed, and pointed bucket credentials at the private name. A real fix needs either a domain Railway owns that resolves to loopback, or HTTPS on a real hostname.</li>
+      <li><b>HTTPS on the laptop.</b> An <code>https://</code> prefix in a variable is rewritten to <code>http://</code> for local domains. In a sandbox the URLs are real HTTPS and nothing is rewritten.</li>
+      <li><b>Data.</b> Databases and buckets start empty. Nothing is copied from a Railway environment.</li>
+      <li><b>Offline builds.</b> Evaluating and planning need no network. Building pulls the Railpack images and your dependencies.</li>
+      <li><b>Platform features.</b> Regions, CDN, tracing, image auto-updates and serverless sleep are skipped, and <code>up</code> lists each one it skipped.</li>
+      <li><b>Not exercised.</b> MongoDB is implemented and unit-tested, but Mongo 8 refuses to start on this machine's kernel, which is a MongoDB bug, so no container test covers it. Cloning a <code>github()</code> source that is not the current checkout is implemented but was not run.</li>
+      <li><b>A real deployment to compare against.</b> Nothing here applies the file to Railway and runs the same checks against the deployed project. That would be the direct test of fidelity.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Run it</h2>
+    <div class="split">
+      <div class="term">
+        <div class="bar"><b>setup</b> &nbsp;needs Docker and Node 22.6+</div>
+<pre>cd ~/Code/railway-local/demo
+npm install
+../bin/rlocal up --watch      <span class="dim"># on this machine</span>
+../bin/rlocal sandbox up      <span class="dim"># in a Railway sandbox</span>
+cd .. &amp;&amp; npm run prove         <span class="dim"># every suite, every target</span></pre>
+      </div>
+      <div class="term">
+        <div class="bar"><b>a five-minute demo</b></div>
+<pre><span class="dim"># 1. open the app and the canvas</span>
+open http://web.launchpad.localhost
+open http://launchpad.localhost
+<span class="dim"># 2. send a note in the page, watch it cross services</span>
+<span class="dim"># 3. prove the wiring without the app</span>
+../bin/rlocal check
+<span class="dim"># 4. where does DATABASE_URL come from?</span>
+../bin/rlocal env api
+<span class="dim"># 5. fire the cron function; its tile ticks up</span>
+../bin/rlocal run heartbeat
+<span class="dim"># 6. edit apps/api/src/index.ts and save:</span>
+<span class="dim">#    watch mode rebuilds and swaps only the api</span>
+<span class="dim"># 7. change replicas in railway.ts, then</span>
+../bin/rlocal plan</pre>
+      </div>
+    </div>
+    <p>In watch mode a save looks like this. Only the service whose files changed is rebuilt and replaced:</p>
+    <div class="term">
+      <div class="bar"><b>$ rlocal up --watch</b> &nbsp;after the initial start</div>
+<pre>  Watching .railway, apps/web, apps/api, apps/worker for changes. Ctrl-C leaves everything running.
+
+2:29:33 PM  .railway/functions/hello.ts changed
+  <span class="ok">✓</span>  hello      running                                         6.7s
+  <span class="ok">✓</span>  live in 9.3s: hello (start command)
+
+2:29:43 PM  apps/api/src/index.ts changed
+  <span class="ok">✓</span>  api        railpack · bun 1.4, node 26.13                  built in 1.7s
+  <span class="ok">✓</span>  api        pre-deploy: bun run src/migrate.ts              1.7s
+  <span class="ok">✓</span>  api        healthy at /health (2 replicas)                 6.4s
+  <span class="ok">✓</span>  live in 10.2s: api (rebuilt from changed source)</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>If we ship it</h2>
+    <p>This belongs in the CLI as a mode of <code>railway dev</code>, for example <code>railway dev --file</code>. The CLI already evaluates the file and already has a compose generator, a port allocator and a TUI. The new parts are the graph-to-local planner, Railpack builds, and the cron, bucket and pre-deploy handling. The SDK needs nothing; the context it passes already carries <code>command</code>, so a file can branch on a local run.</p>
+    <ul class="plain">
+      <li><b>Hybrid values.</b> When a project is linked, <code>preserve()</code> and shared variables could be pulled from Railway instead of a local file. That merges the two halves in the table above.</li>
+      <li><b>A loopback domain Railway owns.</b> It would fix the Bun and curl limit, and with it HTTPS becomes possible.</li>
+      <li><b>Sandbox previews.</b> <code>rlocal sandbox up</code> is most of a "preview this branch" command already: a clean VM, a public URL per service, torn down when idle. The instance name was built for running one per branch.</li>
+      <li><b>Parity testing.</b> The internet suite is written against URLs, not against Docker. Pointed at a real deployment of the same file, it would show where local and deployed behaviour differ.</li>
+    </ul>
+  </section>
+
+  <footer>Code, demo project and tests: <span class="mono">~/Code/railway-local</span>. Transcripts and tables on this page are generated from captured output and the JSON reports in <span class="mono">test/reports/</span>; nothing is typed in by hand. Measured on an Apple silicon Mac with OrbStack and in Railway sandboxes in us-west2, 2026-12-01.</footer>
+</div>

@@ -1,0 +1,283 @@
+import { ISOLATED_RESOLVERS, hostResolvConf, privateNetwork, resolveAttached } from "./isolation.ts";
+import { caddyFramedProxy } from "./preview-headers.ts";
+import type { Attached } from "./isolation.ts";
+import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
+import type { LocalPlan, LocalService } from "./plan.ts";
+
+// local plan -> a Docker Compose project. The output is plain Compose (JSON
+// is valid YAML), so it also runs anywhere `docker compose` does without this
+// tool: `docker compose -f .railway/local/compose.json up`.
+
+export const IMAGES = {
+  router: "caddy:2-alpine",
+  storage: "versity/versitygw:v1.11.0",
+  cron: "docker:28-cli",
+  probe: "busybox:1.36",
+};
+
+export interface ComposeService {
+  image: string;
+  entrypoint?: string[];
+  command?: string[];
+  environment?: Record<string, string>;
+  networks?: Record<string, { aliases: string[] }>;
+  dns?: string[];
+  extra_hosts?: string[];
+  ports?: string[];
+  volumes?: string[];
+  restart?: string;
+  user?: string;
+  healthcheck?: Record<string, unknown>;
+  depends_on?: Record<string, { condition: string }>;
+  deploy?: { replicas: number };
+  profiles?: string[];
+  labels?: Record<string, string>;
+  stop_grace_period?: string;
+}
+
+export interface ComposeFile {
+  name: string;
+  services: Record<string, ComposeService>;
+  volumes: Record<string, Record<string, never>>;
+}
+
+export interface Rendered {
+  compose: ComposeFile;
+  caddyfile: string;
+  crontab: string;
+  /** Services `up` starts; cron services are created but left stopped. */
+  longRunning: string[];
+  oneShot: string[];
+  cron: string[];
+}
+
+export function predeployKey(key: string): string {
+  return `${key}-predeploy`;
+}
+
+export function containerName(plan: LocalPlan, key: string, index = 1): string {
+  return `${plan.slug}-${key}-${index}`;
+}
+
+/**
+ * The resolvers every container is given when this machine sits on a Railway
+ * private network, which is where a sandbox with a public address has to run
+ * (src/isolation.ts has the whole story).
+ *
+ * Docker answers a name it has a container for and hands every other name to
+ * the machine's resolver. On a private network that resolver knows the
+ * ENVIRONMENT's services (`api.railway.internal`, and plain `api` through the
+ * search list), so a name nothing here answers to (a service left out of the
+ * slice, or one that is building, crashed or being replaced) resolved to the
+ * real service. So the containers get the resolvers the platform itself gives
+ * an ISOLATED sandbox: they still find each other and the internet, and a
+ * private name that is not running here does not resolve at all. The guard in
+ * src/isolation.ts is what refuses the connection; this is what makes the
+ * failure a clean "no such host", and what still holds before the guard is up.
+ *
+ * RLOCAL_CONTAINER_DNS overrides: a comma-separated list, or `host` to leave
+ * the machine's resolver in place (the guard still rejects the connection).
+ */
+export function isolatedDns(resolvConf: string | undefined = hostResolvConf(), override: string | undefined = process.env.RLOCAL_CONTAINER_DNS): string[] | undefined {
+  if (override?.trim()) return override.trim() === "host" ? undefined : override.split(",").map(entry => entry.trim()).filter(Boolean);
+  return privateNetwork(resolvConf) ? [...ISOLATED_RESOLVERS] : undefined;
+}
+
+export interface ContainerNetwork {
+  dns?: string[];
+  /** `name:address` for each environment service the slice is attached to (--attach-private-network), so only those private names resolve. */
+  extraHosts?: string[];
+}
+
+/** How this machine's containers resolve names: nothing special on a laptop; isolated, plus what the slice attached, on a private network. */
+export function containerNetwork(plan: Pick<LocalPlan, "attached">, attached: Attached[] = resolveAttached(Object.fromEntries((plan.attached ?? []).map(entry => [entry.name, entry.host]))), dns: string[] | undefined = isolatedDns()): ContainerNetwork {
+  const hostOf = new Map((plan.attached ?? []).map(entry => [entry.name, entry.host]));
+  // One address per name, IPv4 first: the project's network is IPv4.
+  const extraHosts = attached.flatMap(entry => {
+    const address = entry.addresses.find(candidate => !candidate.includes(":")) ?? entry.addresses[0];
+    return address && hostOf.has(entry.name) ? [`${hostOf.get(entry.name)}:${address.includes(":") ? `[${address}]` : address}`] : [];
+  });
+  return { ...(dns?.length ? { dns } : {}), ...(extraHosts.length ? { extraHosts } : {}) };
+}
+
+export function render(plan: LocalPlan, stateDir: string, options: ContainerNetwork = containerNetwork(plan)): Rendered {
+  const services: Record<string, ComposeService> = {};
+  const longRunning: string[] = [];
+  const oneShot: string[] = [];
+  const cron: string[] = [];
+
+  for (const service of plan.services) {
+    const environment = Object.fromEntries(Object.entries(service.env).map(([name, entry]) => [name, escape(entry.value)]));
+    const dependsOn: Record<string, { condition: string }> = {};
+    for (const dependency of service.dependsOn) dependsOn[dependency] = { condition: "service_healthy" };
+    const volumes = service.volumes.map(volume => `${volume.hostPath ?? volume.volume}:${volume.mountPath}`);
+    const labels = {
+      "dev.railway.local.root": plan.root,
+      "dev.railway.local.service": service.name,
+      "dev.railway.local.kind": service.kind,
+    };
+
+    if (service.preDeploy.length && !service.cron) {
+      const key = predeployKey(service.key);
+      services[key] = {
+        image: service.image,
+        entrypoint: ["/bin/sh", "-c", escape(service.preDeploy.join(" && "))],
+        environment,
+        ...(volumes.length ? { volumes } : {}),
+        restart: "no",
+        ...(Object.keys(dependsOn).length ? { depends_on: { ...dependsOn } } : {}),
+        labels: { ...labels, "dev.railway.local.role": "pre-deploy" },
+      };
+      oneShot.push(key);
+      dependsOn[key] = { condition: "service_completed_successfully" };
+    }
+
+    services[service.key] = {
+      image: service.image,
+      ...(service.start ? { entrypoint: ["/bin/sh", "-c", escape(service.start)] } : {}),
+      environment,
+      networks: { default: { aliases: [service.privateDomain] } },
+      ...(service.tcp.length ? { ports: service.tcp.map(port => `127.0.0.1:${port.host}:${port.internal}`) } : {}),
+      ...(volumes.length ? { volumes } : {}),
+      restart: service.restart,
+      ...(service.user ? { user: service.user } : {}),
+      ...(service.healthcheck ? { healthcheck: healthcheck(service) } : {}),
+      ...(Object.keys(dependsOn).length ? { depends_on: dependsOn } : {}),
+      ...(service.replicas > 1 ? { deploy: { replicas: service.replicas } } : {}),
+      ...(service.cron ? { profiles: ["cron"] } : {}),
+      labels: { ...labels, ...(service.cron ? { "dev.railway.local.cron": service.cron } : {}) },
+      stop_grace_period: "3s",
+    };
+    (service.cron ? cron : longRunning).push(service.key);
+  }
+
+  if (plan.storage) {
+    const directories = plan.buckets.map(bucket => `/data/${bucket.bucket}`).join(" ");
+    services[STORAGE_KEY] = {
+      image: IMAGES.storage,
+      entrypoint: ["/bin/sh", "-c", `mkdir -p ${directories} && exec versitygw --port :${plan.storage.port} --region auto posix /data`],
+      environment: { ROOT_ACCESS_KEY: plan.storage.accessKey, ROOT_SECRET_KEY: plan.storage.secretKey },
+      networks: { default: { aliases: ["storage.railway.internal"] } },
+      volumes: ["railway-storage:/data"],
+      restart: "on-failure",
+      healthcheck: {
+        test: ["CMD-SHELL", `nc -z 127.0.0.1 ${plan.storage.port}`],
+        interval: "2s",
+        timeout: "3s",
+        retries: 30,
+        start_period: "20s",
+        start_interval: "500ms",
+      },
+      labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "storage" },
+      stop_grace_period: "3s",
+    };
+    longRunning.push(STORAGE_KEY);
+  }
+
+  if (cron.length) {
+    services[CRON_KEY] = {
+      image: IMAGES.cron,
+      // busybox crond re-reads the directory when it changes, so a new
+      // schedule needs no restart.
+      entrypoint: ["crond", "-f", "-l", "8", "-c", "/etc/rlocal-cron"],
+      environment: { TZ: "UTC" },
+      volumes: [`${stateDir}/cron:/etc/rlocal-cron:ro`, "/var/run/docker.sock:/var/run/docker.sock"],
+      restart: "on-failure",
+      labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "cron-scheduler" },
+      stop_grace_period: "1s",
+    };
+    longRunning.push(CRON_KEY);
+  }
+
+  services[ROUTER_KEY] = {
+    image: IMAGES.router,
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--watch"],
+    // A real domain resolves through public DNS; only local names need an alias.
+    networks: { default: { aliases: [...new Set(plan.router.routes.filter(route => !route.external).map(route => route.host))] } },
+    // Local routes listen on loopback. A port a real domain forwards to must
+    // be reachable from outside the machine.
+    ports: [
+      `127.0.0.1:${plan.router.port}:${plan.router.port}`,
+      ...[...new Set([...plan.router.routes, ...plan.router.canvasSites].filter(site => site.external && site.listen !== plan.router.port).map(site => site.listen))].map(port => `${port}:${port}`),
+    ],
+    volumes: [`${stateDir}/router:/etc/caddy:ro`],
+    restart: "on-failure",
+    labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "router" },
+    stop_grace_period: "1s",
+  };
+  longRunning.push(ROUTER_KEY);
+
+  // See isolatedDns: on a Railway private network no container may resolve a name through the machine's resolver.
+  if (options.dns?.length) for (const service of Object.values(services)) service.dns = [...options.dns];
+  if (options.extraHosts?.length) for (const service of Object.values(services)) service.extra_hosts = [...options.extraHosts];
+
+  const volumes: ComposeFile["volumes"] = {};
+  for (const volume of plan.volumes) volumes[volume] = {};
+  if (plan.storage) volumes["railway-storage"] = {};
+
+  const crontab = plan.services
+    .filter(service => service.cron)
+    .map(service => `${service.cron} docker start ${containerName(plan, service.key)} >/dev/null 2>&1`)
+    .join("\n");
+
+  return {
+    compose: { name: plan.slug, services, volumes },
+    caddyfile: caddyfile(plan),
+    crontab: crontab ? `${crontab}\n` : "",
+    longRunning,
+    oneShot,
+    cron,
+  };
+}
+
+function healthcheck(service: LocalService): Record<string, unknown> {
+  const check = service.healthcheck!;
+  const interval = 2;
+  return {
+    test: ["CMD-SHELL", escape(check.test)],
+    interval: `${interval}s`,
+    timeout: "5s",
+    retries: Math.max(3, Math.ceil(check.timeoutSec / interval)),
+    start_period: `${Math.min(check.timeoutSec, 120)}s`,
+    start_interval: "500ms",
+  };
+}
+
+// One Caddy site per public domain. `dynamic a` re-resolves the service name,
+// so a route follows restarts and spreads requests across replicas.
+function caddyfile(plan: LocalPlan): string {
+  const lines = ["{", "\tauto_https off", "\tadmin off", "}", ""];
+  for (const route of plan.router.routes) {
+    const proxy = ["\t\tdynamic a {", `\t\t\tname ${route.upstream}`, `\t\t\tport ${route.port}`, "\t\t\trefresh 1s", "\t\t}", "\t\tlb_policy round_robin", "\t\tlb_try_duration 5s", "\t\tlb_try_interval 250ms"];
+    // A sandbox's published addresses may be framed by the dashboard it belongs to (src/preview-headers.ts); a local route never is.
+    const framed = route.external && plan.router.frameOrigins?.length ? plan.router.frameOrigins : undefined;
+    lines.push(`http://${route.host}:${route.listen} {`, ...(framed ? caddyFramedProxy(proxy, framed) : ["\treverse_proxy {", ...proxy, "\t}"]), "}", "");
+  }
+  // The canvas site also serves the live state feed (src/state-feed.ts). A
+  // page on another origin polls it (Railway's dashboard, beside an agent), so
+  // it is readable cross-origin and never cached. It holds no secret values,
+  // and the site is as public as the domain it is published on.
+  lines.push(
+    `${plan.router.canvasSites.map(site => `http://${site.host}:${site.listen}`).join(", ")} {`,
+    "\troot * /etc/caddy/site",
+    "\t@feed path /_rlocal/*",
+    '\theader @feed Access-Control-Allow-Origin "*"',
+    '\theader @feed Access-Control-Allow-Methods "GET, OPTIONS"',
+    '\theader @feed Cache-Control "no-store"',
+    "\t@feedPreflight {",
+    "\t\tmethod OPTIONS",
+    "\t\tpath /_rlocal/*",
+    "\t}",
+    "\trespond @feedPreflight 204",
+    "\tfile_server",
+    "}",
+    "",
+  );
+  lines.push(`:${plan.router.port} {`, `\trespond "No local route for {host}. Routes are listed at ${plan.router.canvasUrl}" 404`, "}", "");
+  return lines.join("\n");
+}
+
+// Compose interpolates `$VAR` in every string; `$$` is a literal dollar.
+function escape(value: string): string {
+  return value.replaceAll("$", "$$$$");
+}

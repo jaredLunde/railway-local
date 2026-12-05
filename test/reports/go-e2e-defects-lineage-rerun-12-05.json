@@ -1,0 +1,106 @@
+{
+  "source": "packages/orchestrator/tests/factoryvm-volumes-e2e",
+  "command": [
+    "/Users/jaredlunde/Library/Caches/go-build/c5/c511b7d33fba35e049abaea1f8c865ead4051f96eb268345a99ef71a684039aa-d/factoryvm-volumes-e2e",
+    "-image",
+    "sandbox-base-f100275041f6",
+    "-region",
+    "us-east4",
+    "-stacker",
+    "dev-jared-stacker-dpiad-0",
+    "-skip",
+    "base,api,guard,retry,abandon,recreate,consistent,autothaw,hostfreeze,counts,sleep",
+    "-out",
+    "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/lineage-rerun.json"
+  ],
+  "startedAt": "2026-12-05T04:56:28.603583Z",
+  "finishedAt": "2026-12-05T04:57:57.50672Z",
+  "region": "us-east4",
+  "stacker": "dev-jared-stacker-dpiad-0",
+  "image": "sandbox-base-f100275041f6",
+  "skipped": [
+    "base",
+    "api",
+    "guard",
+    "retry",
+    "abandon",
+    "recreate",
+    "consistent",
+    "autothaw",
+    "hostfreeze",
+    "counts",
+    "sleep"
+  ],
+  "passed": 4,
+  "checks": [
+    {
+      "section": "lineage",
+      "check": "8 generations of fork-of-fork over 256 MiB: 1674 ms at generation 1, 1384 ms at generation 8 (all, ms: [1674 1095 1159 1682 1569 1148 1108 1384])"
+    },
+    {
+      "section": "lineage",
+      "check": "generation 8 and generation 4 both hold generation 0's 256 MiB (sha256 matches) and do not share writes; the VM booted in 3.8 s"
+    },
+    {
+      "section": "parent",
+      "check": "deleting a parent volume that has forks, and a fork that has a fork, is allowed (1070 ms): RBS forks hold their own references"
+    },
+    {
+      "section": "parent",
+      "check": "the grandchild boots after both ancestors are gone, all 64 MiB read back (sha256 matches), it is writable and forks again (FORK_CONSISTENCY_FILESYSTEM)"
+    }
+  ],
+  "measurements": {
+    "bootOnGeneration8ForkMs": 3787.304,
+    "createsAnsweredWithVolumeMountCount": 4,
+    "forkLineage": {
+      "dataMiB": 256,
+      "generations": [
+        {
+          "consistency": "FORK_CONSISTENCY_CRASH",
+          "forkMs": 1673.9,
+          "generation": 1
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1094.817,
+          "generation": 2
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1158.681,
+          "generation": 3
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1682.154,
+          "generation": 4
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1569.262,
+          "generation": 5
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1148.346,
+          "generation": 6
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1108.446,
+          "generation": 7
+        },
+        {
+          "consistency": "FORK_CONSISTENCY_FILESYSTEM",
+          "forkMs": 1384.294,
+          "generation": 8
+        }
+      ]
+    },
+    "parentDeletion": {
+      "forkOfOrphanMs": 1851.412,
+      "removeParentWithForksMs": 1070.16
+    }
+  }
+}

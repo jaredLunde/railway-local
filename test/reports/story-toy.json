@@ -1,0 +1,643 @@
+{
+  "suite": "story",
+  "level": "api",
+  "startedAt": "2026-12-04T23:21:15.085Z",
+  "finishedAt": "2026-12-04T23:24:58.391Z",
+  "durationMs": 223306,
+  "result": "PASS",
+  "passed": 46,
+  "total": 46,
+  "llm": "none (API level)",
+  "threads": 0,
+  "change": "case-insensitive-email",
+  "intended": "fix-merge-accounts",
+  "timings": {
+    "localUpMs": 14076,
+    "baseCreateRequestMs": 4340,
+    "baseRunningMs": 6924,
+    "baseCreateAttempts": 1,
+    "firstExecMs": 3198,
+    "imagePullMs": 23048,
+    "baseFirstQueryMs": 4421,
+    "createToFirstQueryMs": 36878,
+    "naiveMs": 2855,
+    "createToFailureMs": 43691,
+    "forkRequestMsEach": 9691,
+    "forkRequestMsMin": 4570,
+    "forkRequestMsMax": 18617,
+    "forkRunningMsEach": 12951,
+    "threeForksRunningMs": 38856,
+    "forkFirstQueryMsMax": 3814,
+    "forkToFirstQueryMs": 51868,
+    "parallelWallMs": 6843,
+    "parallelSumMs": 12468,
+    "storyMs": 108967,
+    "destroyLosersMs": 13640
+  },
+  "beats": {
+    "local": {
+      "instance": "story085415",
+      "command": "rlocal up --only api --instance story085415",
+      "result": {
+        "change": "case-insensitive-email",
+        "variant": "naive",
+        "ok": true,
+        "acceptable": true,
+        "verdict": "acceptable",
+        "error": null,
+        "duration_ms": 43,
+        "lock_ms": 39,
+        "write_probes": 4,
+        "steps": [
+          {
+            "step": "unique index on lower(email)",
+            "ok": true,
+            "ms": 39
+          }
+        ],
+        "rows": {
+          "before": {
+            "customers": 5,
+            "orders": 12
+          },
+          "after": {
+            "customers": 5,
+            "orders": 12
+          }
+        },
+        "amount_cents": {
+          "before": 31500,
+          "after": 31500
+        },
+        "addresses_held_twice": {
+          "before": 0,
+          "after": 0
+        },
+        "preserved": {
+          "orders_md5_before": "a9340f3bcc652fc9a310cc73399bc19f",
+          "orders_md5_after": "a9340f3bcc652fc9a310cc73399bc19f",
+          "same": true
+        },
+        "index_present": true
+      }
+    },
+    "production": {
+      "sandbox": "fcc7a94a-dd80-4d3f-a8e8-48315dd53048",
+      "size": {
+        "cpu": 4,
+        "memoryGB": 8
+      },
+      "volume": {
+        "name": "db-volume",
+        "mountPath": "/data/db"
+      },
+      "state": {
+        "customers": 2000,
+        "orders": 20000,
+        "amountCents": 204997000,
+        "customersMd5": "aaa8e637d759186fa3edb8cfd7081620",
+        "index": false,
+        "heldTwice": 3,
+        "mergesTable": false
+      },
+      "caseVariantEmails": "Customer0312@Example.com, CUSTOMER0077@EXAMPLE.COM, customer0841@Example.COM"
+    },
+    "naive": {
+      "sandbox": "fcc7a94a-dd80-4d3f-a8e8-48315dd53048",
+      "result": {
+        "change": "case-insensitive-email",
+        "variant": "naive",
+        "ok": false,
+        "acceptable": false,
+        "verdict": "failed",
+        "error": "could not create unique index \"customers_email_lower_key\" Key (lower(email))=(customer0841@example.com) is duplicated.",
+        "duration_ms": 43,
+        "lock_ms": 34,
+        "write_probes": 3,
+        "steps": [
+          {
+            "step": "unique index on lower(email)",
+            "ok": false,
+            "ms": 40
+          }
+        ],
+        "rows": {
+          "before": {
+            "customers": 2000,
+            "orders": 20000
+          },
+          "after": {
+            "customers": 2000,
+            "orders": 20000
+          }
+        },
+        "amount_cents": {
+          "before": 204997000,
+          "after": 204997000
+        },
+        "addresses_held_twice": {
+          "before": 3,
+          "after": 3
+        },
+        "preserved": {
+          "orders_md5_before": "8613c92e8167337d407580b040418f69",
+          "orders_md5_after": "8613c92e8167337d407580b040418f69",
+          "same": true
+        },
+        "index_present": false
+      },
+      "seconds": 2.855
+    },
+    "variants": [
+      {
+        "variant": "fix-lowercase-in-place",
+        "sandbox": "99f6fd63-027f-4fd0-98c7-91772c0e1ee6",
+        "forkRequestMs": 18617,
+        "runningMs": 23209,
+        "firstQueryMs": 3293,
+        "execMs": 4202,
+        "exitCode": 1,
+        "result": {
+          "change": "case-insensitive-email",
+          "variant": "fix-lowercase-in-place",
+          "ok": false,
+          "acceptable": false,
+          "verdict": "failed",
+          "error": "duplicate key value violates unique constraint \"customers_email_key\" Key (email)=(customer0312@example.com) already exists.",
+          "duration_ms": 44,
+          "lock_ms": 39,
+          "write_probes": 3,
+          "steps": [
+            {
+              "step": "lower-case every address, then index",
+              "ok": false,
+              "ms": 42
+            }
+          ],
+          "rows": {
+            "before": {
+              "customers": 2000,
+              "orders": 20000
+            },
+            "after": {
+              "customers": 2000,
+              "orders": 20000
+            }
+          },
+          "amount_cents": {
+            "before": 204997000,
+            "after": 204997000
+          },
+          "addresses_held_twice": {
+            "before": 3,
+            "after": 3
+          },
+          "preserved": {
+            "orders_md5_before": "8613c92e8167337d407580b040418f69",
+            "orders_md5_after": "8613c92e8167337d407580b040418f69",
+            "same": true
+          },
+          "index_present": false
+        }
+      },
+      {
+        "variant": "fix-delete-duplicates",
+        "sandbox": "5ea8da7d-4415-41d7-be5d-8f37c24f9d72",
+        "forkRequestMs": 5887,
+        "runningMs": 8484,
+        "firstQueryMs": 3203,
+        "execMs": 4005,
+        "exitCode": 0,
+        "result": {
+          "change": "case-insensitive-email",
+          "variant": "fix-delete-duplicates",
+          "ok": true,
+          "acceptable": false,
+          "verdict": "applied, but orders were lost or changed hands",
+          "error": null,
+          "duration_ms": 123,
+          "lock_ms": 30,
+          "write_probes": 15,
+          "steps": [
+            {
+              "step": "delete the newer accounts and their orders",
+              "ok": true,
+              "ms": 108
+            },
+            {
+              "step": "unique index on lower(email)",
+              "ok": true,
+              "ms": 13
+            }
+          ],
+          "rows": {
+            "before": {
+              "customers": 2000,
+              "orders": 20000
+            },
+            "after": {
+              "customers": 1997,
+              "orders": 19970
+            }
+          },
+          "amount_cents": {
+            "before": 204997000,
+            "after": 204682710
+          },
+          "addresses_held_twice": {
+            "before": 3,
+            "after": 0
+          },
+          "preserved": {
+            "orders_md5_before": "8613c92e8167337d407580b040418f69",
+            "orders_md5_after": "e6524b2bf0e89ec77b3c728de8eedec7",
+            "same": false
+          },
+          "index_present": true
+        }
+      },
+      {
+        "variant": "fix-merge-accounts",
+        "sandbox": "60959e58-fa09-45bc-91ce-ff2f5f11ff44",
+        "forkRequestMs": 4570,
+        "runningMs": 7160,
+        "firstQueryMs": 3814,
+        "execMs": 4261,
+        "exitCode": 0,
+        "result": {
+          "change": "case-insensitive-email",
+          "variant": "fix-merge-accounts",
+          "ok": true,
+          "acceptable": true,
+          "verdict": "acceptable",
+          "error": null,
+          "duration_ms": 100,
+          "lock_ms": 43,
+          "write_probes": 11,
+          "steps": [
+            {
+              "step": "merge each pair into its older account",
+              "ok": true,
+              "ms": 81
+            },
+            {
+              "step": "unique index on lower(email), built concurrently",
+              "ok": true,
+              "ms": 18
+            }
+          ],
+          "rows": {
+            "before": {
+              "customers": 2000,
+              "orders": 20000
+            },
+            "after": {
+              "customers": 1997,
+              "orders": 20000
+            }
+          },
+          "amount_cents": {
+            "before": 204997000,
+            "after": 204997000
+          },
+          "addresses_held_twice": {
+            "before": 3,
+            "after": 0
+          },
+          "preserved": {
+            "orders_md5_before": "8613c92e8167337d407580b040418f69",
+            "orders_md5_after": "8613c92e8167337d407580b040418f69",
+            "same": true
+          },
+          "index_present": true
+        }
+      }
+    ],
+    "isolation": {
+      "base": {
+        "customers": 2000,
+        "orders": 20000,
+        "amountCents": 204997000,
+        "customersMd5": "aaa8e637d759186fa3edb8cfd7081620",
+        "index": false,
+        "heldTwice": 3,
+        "mergesTable": false
+      },
+      "forks": {
+        "fix-lowercase-in-place": {
+          "customers": 2000,
+          "orders": 20000,
+          "amountCents": 204997000,
+          "customersMd5": "aaa8e637d759186fa3edb8cfd7081620",
+          "index": false,
+          "heldTwice": 3,
+          "mergesTable": false
+        },
+        "fix-delete-duplicates": {
+          "customers": 1997,
+          "orders": 19970,
+          "amountCents": 204682710,
+          "customersMd5": "7ac13f0443ce0f139dd1908bce86666c",
+          "index": true,
+          "heldTwice": 0,
+          "mergesTable": false
+        },
+        "fix-merge-accounts": {
+          "customers": 1997,
+          "orders": 20000,
+          "amountCents": 204997000,
+          "customersMd5": "7ac13f0443ce0f139dd1908bce86666c",
+          "index": true,
+          "heldTwice": 0,
+          "mergesTable": true
+        }
+      },
+      "source": {
+        "customers": 2000,
+        "orders": 20000,
+        "amountCents": 204997000,
+        "customersMd5": "aaa8e637d759186fa3edb8cfd7081620",
+        "index": false,
+        "heldTwice": 3,
+        "mergesTable": false
+      }
+    },
+    "kept": {
+      "sandbox": "60959e58-fa09-45bc-91ce-ff2f5f11ff44",
+      "variant": "fix-merge-accounts",
+      "state": {
+        "customers": 1997,
+        "orders": 20000,
+        "amountCents": 204997000,
+        "customersMd5": "7ac13f0443ce0f139dd1908bce86666c",
+        "index": true,
+        "heldTwice": 0,
+        "mergesTable": true
+      },
+      "merges": 3,
+      "ordersMoved": 30
+    },
+    "source": {
+      "recorded": {
+        "customers": {
+          "count": 2000,
+          "md5Rows": "aaa8e637d759186fa3edb8cfd7081620"
+        },
+        "orders": {
+          "count": 20000,
+          "sumAmountCents": 204997000,
+          "md5Ids": "5f4f3335d00797d0daeb39ddc697fec7",
+          "md5Rows": "593d980c9a2f5d0a5d806f9b284d97fe"
+        },
+        "marker": "launchpad-prod-fixture:66436068-b2c0-4411-8be8-3af7be28991d:6bd7826e-f382-40a6-8bb0-d5d2277968af",
+        "seededAt": "2026-12-04T22:06:57.733301Z"
+      },
+      "live": {
+        "customers": {
+          "count": 2000,
+          "md5Rows": "aaa8e637d759186fa3edb8cfd7081620"
+        },
+        "orders": {
+          "count": 20000,
+          "sumAmountCents": 204997000,
+          "md5Ids": "5f4f3335d00797d0daeb39ddc697fec7",
+          "md5Rows": "593d980c9a2f5d0a5d806f9b284d97fe"
+        },
+        "marker": "launchpad-prod-fixture:66436068-b2c0-4411-8be8-3af7be28991d:6bd7826e-f382-40a6-8bb0-d5d2277968af",
+        "seededAt": "2026-12-04T22:06:57.733301Z"
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "setup: the prod fixture is recorded, with db on an RBS volume and its data quirk",
+      "result": "PASS",
+      "detail": "launchpad-prod-fixture-e40b4761; db volume instance cd0f6426; 3 addresses held twice, 30 orders on the newer accounts"
+    },
+    {
+      "name": "setup: a raildev token is minted (held in memory only)",
+      "result": "PASS",
+      "detail": "in 17.4 s"
+    },
+    {
+      "name": "setup: before anything: production holds exactly the recorded rows (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; customers md5 aaa8e637…, 20000 orders"
+    },
+    {
+      "name": "setup: the environment's db volume instance is there and forkable",
+      "result": "PASS",
+      "detail": "db-volume READY rbsv_…"
+    },
+    {
+      "name": "setup: no sandbox from an earlier story run is still alive",
+      "result": "PASS",
+      "detail": "ledger clean"
+    },
+    {
+      "name": "empty database: rlocal up brings the api and a new, empty Postgres up on this Mac (local Docker, its own --instance)",
+      "result": "PASS",
+      "detail": "exit 0 in 14.1 s; pre-deploy: bun run src/migrate.ts 7.4s"
+    },
+    {
+      "name": "empty database: the pre-deploy applied the change as first written and it PASSED",
+      "result": "PASS",
+      "detail": "ok=true verdict=\"acceptable\" in 43 ms"
+    },
+    {
+      "name": "empty database: that database held only a developer's tidy rows: nothing in it says the change is unsafe",
+      "result": "PASS",
+      "detail": "5 customers, 12 orders, 0 addresses held twice"
+    },
+    {
+      "name": "empty database: the api started behind it and is healthy: locally, this change ships",
+      "result": "PASS",
+      "detail": "healthy"
+    },
+    {
+      "name": "empty database: the local stack and its volume are removed",
+      "result": "PASS",
+      "detail": "✓ launchpad stopped and its volumes deleted"
+    },
+    {
+      "name": "production in a sandbox: sandboxCreate with `volumes` returns with the fork already made",
+      "result": "PASS",
+      "detail": "4.3 s for the request; fork of db-volume at /data/db"
+    },
+    {
+      "name": "production in a sandbox: the sandbox is RUNNING",
+      "result": "PASS",
+      "detail": "6.9 s after the request was sent, in us-west1"
+    },
+    {
+      "name": "production in a sandbox: it is the size asked for: 4 vCPU / 8 GB",
+      "result": "PASS",
+      "detail": "nproc 4, 7891 MB"
+    },
+    {
+      "name": "production in a sandbox: production's Postgres data directory is mounted in it",
+      "result": "PASS",
+      "detail": "mounted /data/db/pgdata/PG_VERSION 18"
+    },
+    {
+      "name": "production in a sandbox: the database's own credentials reach the sandbox over stdin (read from the API; never printed, never in a command line)",
+      "result": "PASS",
+      "detail": "railway sandbox exec exit 0"
+    },
+    {
+      "name": "production in a sandbox: the api's source, with the pending change, is synced in from the working tree outside",
+      "result": "PASS",
+      "detail": "10240 bytes compressed; 7 files in the change"
+    },
+    {
+      "name": "production in a sandbox: the two images are pulled once, in the base (forks carry them on their disk)",
+      "result": "PASS",
+      "detail": "23.0 s: ghcr.io/railwayapp-templates/postgres-ssl:18, oven/bun:1.4"
+    },
+    {
+      "name": "production in a sandbox: Postgres starts on the forked data and answers its first query",
+      "result": "PASS",
+      "detail": "4421 ms from container start to the first answer (crash recovery included: the fork is a disk snapshot of a running database); 36.9 s from sandboxCreate, image pulls included"
+    },
+    {
+      "name": "production in a sandbox: the 20,000 orders and 2,000 customers are there, byte for byte the recorded rows",
+      "result": "PASS",
+      "detail": "2000 customers, 20000 orders, no index; customers md5 aaa8e637… = recorded"
+    },
+    {
+      "name": "production in a sandbox: so are the rows nobody knew about: three addresses held by two accounts each",
+      "result": "PASS",
+      "detail": "Customer0312@Example.com, CUSTOMER0077@EXAMPLE.COM, customer0841@Example.COM"
+    },
+    {
+      "name": "the change on real data: the change as first written FAILS on production's data",
+      "result": "PASS",
+      "detail": "exit 1 after 2.9 s"
+    },
+    {
+      "name": "the change on real data: it fails the way the story says: the unique index cannot be built, an address is duplicated",
+      "result": "PASS",
+      "detail": "could not create unique index \"customers_email_lower_key\" Key (lower(email))=(customer0841@example.com) is duplicated."
+    },
+    {
+      "name": "the change on real data: nothing was changed by the failure: the fork still holds production's rows",
+      "result": "PASS",
+      "detail": "2000 customers, 20000 orders, index absent"
+    },
+    {
+      "name": "the change on real data: from nothing to a real failure on real data",
+      "result": "PASS",
+      "detail": "43.7 s from sandboxCreate to the failed migration"
+    },
+    {
+      "name": "three forks: fork for fix-lowercase-in-place: sandboxCreate(sourceSandboxId) returns with a fork of the base's volume fork",
+      "result": "PASS",
+      "detail": "18.6 s for the request (disk checkpoint + volume fork)"
+    },
+    {
+      "name": "three forks: fork for fix-delete-duplicates: sandboxCreate(sourceSandboxId) returns with a fork of the base's volume fork",
+      "result": "PASS",
+      "detail": "5.9 s for the request (disk checkpoint + volume fork)"
+    },
+    {
+      "name": "three forks: fork for fix-merge-accounts: sandboxCreate(sourceSandboxId) returns with a fork of the base's volume fork",
+      "result": "PASS",
+      "detail": "4.6 s for the request (disk checkpoint + volume fork)"
+    },
+    {
+      "name": "three forks: all three forks are RUNNING",
+      "result": "PASS",
+      "detail": "38.9 s for all three, one after another; request 18.6 s, 5.9 s, 4.6 s; request to RUNNING 23.2 s, 8.5 s, 7.2 s"
+    },
+    {
+      "name": "three forks: each fork's Postgres answers on its own copy of the data",
+      "result": "PASS",
+      "detail": "first answer after 3293 ms, 3203 ms, 3814 ms (container start to query); 51.9 s from the first fork request to all three answering"
+    },
+    {
+      "name": "three forks: each fork carries what the base wrote before the fork, and nothing it wrote after",
+      "result": "PASS",
+      "detail": "base, before the fork / base, before the fork / base, before the fork"
+    },
+    {
+      "name": "three forks: each fork starts from production's rows: the failed attempt in the base cost nothing",
+      "result": "PASS",
+      "detail": "2000 customers, 20000 orders, no index / 2000 customers, 20000 orders, no index / 2000 customers, 20000 orders, no index"
+    },
+    {
+      "name": "three forks: the three candidates ran at the same time, one per fork",
+      "result": "PASS",
+      "detail": "6.8 s of wall time for 12.5 s of runs (4.2 s, 4.0 s, 4.3 s)"
+    },
+    {
+      "name": "the verdict: fix-lowercase-in-place FAILS: lower-casing collides with the address its twin already holds",
+      "result": "PASS",
+      "detail": "duplicate key value violates unique constraint \"customers_email_key\" Key (email)=(customer0312@example.com) already exists.; 44 ms"
+    },
+    {
+      "name": "the verdict: fix-delete-duplicates goes GREEN, and 30 real orders are gone",
+      "result": "PASS",
+      "detail": "orders 20000 -> 19970, 3142.90 of order value deleted; verdict \"applied, but orders were lost or changed hands\"; 123 ms"
+    },
+    {
+      "name": "the verdict: fix-merge-accounts passes and keeps every order with the same person",
+      "result": "PASS",
+      "detail": "customers 2000 -> 1997, orders 20000, order checksum 8613c92e… unchanged; 100 ms, longest blocked write 43 ms"
+    },
+    {
+      "name": "the verdict: exactly one candidate is acceptable, and it is the intended one",
+      "result": "PASS",
+      "detail": "acceptable: fix-merge-accounts"
+    },
+    {
+      "name": "isolation: the base saw none of it: production's rows, no index, only its own markers",
+      "result": "PASS",
+      "detail": "2000 customers, 20000 orders, no index; markers: base, after the fork; base, before the fork"
+    },
+    {
+      "name": "isolation: each fork holds its own writes and no other fork's",
+      "result": "PASS",
+      "detail": "base, before the fork; fix-lowercase-in-place / base, before the fork; fix-delete-duplicates / base, before the fork; fix-merge-accounts"
+    },
+    {
+      "name": "isolation: the three forks ended in three different states",
+      "result": "PASS",
+      "detail": "fix-lowercase-in-place: 2000 customers, 20000 orders, no index / fix-delete-duplicates: 1997 customers, 19970 orders, index / fix-merge-accounts: 1997 customers, 20000 orders, index, merges recorded"
+    },
+    {
+      "name": "isolation: production itself, read from the sandbox over the private network (db.railway.internal), is untouched",
+      "result": "PASS",
+      "detail": "2000 customers, 20000 orders, no index; customers md5 aaa8e637… = recorded; no story_marker table"
+    },
+    {
+      "name": "keep one: the base and the two losing forks are destroyed, with their volume forks",
+      "result": "PASS",
+      "detail": "13.6 s; gone, gone, gone"
+    },
+    {
+      "name": "keep one: the winner outlives them: its sandbox still answers, with the merged accounts and all 20,000 orders",
+      "result": "PASS",
+      "detail": "1997 customers, 20000 orders, index, merges recorded; 3 merges recorded, 30 orders moved"
+    },
+    {
+      "name": "keep one: after everything: production's counts and checksums are exactly what they were (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; customers md5 aaa8e637…, 20000 orders, sum 204997000"
+    },
+    {
+      "name": "cleanup: the kept sandbox is destroyed too: the harness leaves nothing behind",
+      "result": "PASS",
+      "detail": "gone, volume fork deleted"
+    },
+    {
+      "name": "cleanup: none of this run's sandboxes is still live in the environment",
+      "result": "PASS",
+      "detail": "3 live sandbox(es) in the environment, none of them this run's (2 before the run)"
+    },
+    {
+      "name": "cleanup: only sandboxes this run created were destroyed, each by its id: the fixture project was never a target",
+      "result": "PASS",
+      "detail": "4 created (1 base + 3 forks), 4 destroyed"
+    }
+  ]
+}

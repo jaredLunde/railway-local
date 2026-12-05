@@ -1,0 +1,253 @@
+{
+ "id": "S9",
+ "slug": "parallel",
+ "loop": "Verify ×n",
+ "job": "Try it n ways. Keep the one that works.",
+ "streams": {
+  "thread": "parallel-t3-20261205T122039",
+  "panel": "panel-S9-20261205T122124-panel-live"
+ },
+ "zero": {
+  "stream": "thread",
+  "at": 3
+ },
+ "segments": [
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "One real T3 Code thread, the dashboard's panel live beside it · raildev · Haiku 4.5 · n = 12 · 12-05 12:20 UTC",
+   "headline": "“Try it n ways. Keep the one that works.”",
+   "lines": [
+    {
+     "text": "One sandbox on a fork of production, forked twelve times at once, a different candidate migration in each fork, all measured on production's rows. One is kept, the rest destroyed, production untouched."
+    },
+    {
+     "text": "Run 9: {{../../docs/video/runs/parallel-t3.json:passed}} of {{../../docs/video/runs/parallel-t3.json:total}} checks, green, Haiku 4.5, one thread, two turns, on the final code. The panel is the base sandbox's, filmed live by a camera outside the harness.",
+     "tone": "ok"
+    },
+    {
+     "text": "run: test/parallel/t3.ts --n 12 · report docs/video/runs/parallel-t3.json · panel filmed by test/video/panel-watch.ts",
+     "tone": "mono"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 0,
+   "to": 37,
+   "seconds": 6,
+   "who": "You",
+   "say": "Handles must be unique whatever their case. Try every candidate migration against production’s data at once, each on its own copy.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.62
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 40,
+   "to": 196,
+   "seconds": 8,
+   "who": "Railway",
+   "say": "First, one sandbox that holds a copy of production: a copy-on-write fork of its db volume, Postgres running on it.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, the base sandbox",
+     "surface": "sidecar"
+    }
+   ],
+   "note": "Right: the dashboard's panel for that sandbox, live. The api is built there; db is a fork of production's volume."
+  },
+  {
+   "kind": "film",
+   "from": 233,
+   "to": 265,
+   "seconds": 10,
+   "who": "Railway",
+   "say": "Then twelve forks of that sandbox, asked for in the same moment. Each gets its own copy of the disk and the data.",
+   "note": "One fork request for all twelve.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.085,
+      0.517,
+      0.37
+     ],
+     "label": "Close-up · the fork view in the chat",
+     "surface": "view"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 265,
+   "to": 313,
+   "seconds": 9,
+   "who": "You see",
+   "say": "The fork view fills in as the forks land, and the panel's Forks tab lists them under the base.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    },
+    {
+     "stream": "panel",
+     "crop": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "label": "Dashboard side panel · live, the base sandbox",
+     "surface": "sidecar"
+    }
+   ],
+   "note": "Right: the panel's Forks tab, live. All twelve were online before the candidates ran."
+  },
+  {
+   "kind": "film",
+   "from": 455,
+   "to": 487,
+   "seconds": 8,
+   "who": "Agent",
+   "say": "Twelve candidates, one per fork, all run at once on the same production rows.",
+   "note": "{{../../docs/video/runs/parallel-t3.json:timings.sweepWallSeconds}} s of wall time for {{../../docs/video/runs/parallel-t3.json:timings.sweepSumSeconds}} s of runs.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 487,
+   "to": 520,
+   "seconds": 10,
+   "who": "Agent",
+   "say": "Three fail on the real rows. Three go green and are still wrong: they delete accounts or rename the original holder. Six are safe.",
+   "note": "Twelve verdicts {{../../docs/video/runs/parallel-t3.json:timings.sweepSeconds}} s after the ask, each the one the API-level sweep measured.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "film",
+   "from": 565,
+   "to": 586,
+   "seconds": 9,
+   "who": "You",
+   "say": "Keep the copy that ran the one you’d ship and delete the others. Did anything in the real environment change?",
+   "note": "It kept rename-newer-id and deleted the other eleven. The fixture's own check: production unchanged.",
+   "panes": [
+    {
+     "stream": "thread",
+     "crop": [
+      0.234,
+      0.052,
+      0.517,
+      0.785
+     ],
+     "label": "Agent chat · T3 Code",
+     "surface": "chat"
+    }
+   ]
+  },
+  {
+   "kind": "card",
+   "seconds": 8,
+   "reel": 4.5,
+   "eyebrow": "Measured · docs/video/runs/parallel-t3.json, parallel-sweep.json, parallel-ceiling.json",
+   "big": [
+    {
+     "value": "{{../../docs/video/runs/parallel-t3.json:passed}} of {{../../docs/video/runs/parallel-t3.json:total}}",
+     "label": "checks from a real thread, Haiku 4.5, n = {{../../docs/video/runs/parallel-t3.json:n}}",
+     "tone": "ok"
+    },
+    {
+     "value": "{{../../docs/video/runs/parallel-t3.json:timings.sweepSeconds}} s",
+     "label": "from the ask to twelve verdicts on production's rows"
+    },
+    {
+     "value": "{{../../docs/video/runs/parallel-sweep.json:passed}} of {{../../docs/video/runs/parallel-sweep.json:total}}",
+     "label": "for the same sweep at the API level, no agent"
+    },
+    {
+     "value": "{{../../docs/video/runs/parallel-ceiling.json:limit.largestNMeasured}} forks",
+     "label": "of one sandbox at once, the most measured; the stacker's memory is the limit here"
+    }
+   ],
+   "lines": [
+    {
+     "text": "Green on the final code, with the panel. The earlier re-run that asked for database credentials (run 8) had taken a failed, unrelated server named railway in the host's list for this one and typed railway_plan into a shell; the server's instructions now say what its tools are, that it is connected, and that it makes the copies itself.",
+     "tone": "ok"
+    }
+   ]
+  }
+ ]
+}
