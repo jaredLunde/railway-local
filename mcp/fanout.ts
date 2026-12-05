@@ -425,3 +425,23 @@ export function logsScript(project: string, service: string, lines: number, buil
     "echo __logs_done",
   ].join("; ");
 }
+
+// ---- words for a start that is failing while it still retries ---------------------------------------
+
+/**
+ * What the sandbox's feed showed, twice, while `up` has not given up: stated as what was seen and when, with the
+ * start still retrying. Never a final verdict: the next status says how it ended, or that it recovered.
+ */
+export function failingNow(failures: Array<{ service: string; why: string; lines: string[] }>, seenAt: [string, string] | undefined, mask: (text: string) => string = text => text): string {
+  const clock = (iso: string) => iso.slice(11, 19);
+  return [
+    `NOT COMING UP as of ${seenAt ? `${clock(seenAt[1])} UTC` : "now"}: ${failures.map(failure => `${failure.service} ${failure.why}`).join("; ")}. Seen in the sandbox's own state feed twice in a row${seenAt ? ` (${clock(seenAt[0])} and ${clock(seenAt[1])} UTC)` : ""}. The start is still retrying and has not given up: this is what was seen, not how it ended.`,
+    ...failures.flatMap(failure => (failure.lines.length ? [`Last lines of ${failure.service}:`, ...failure.lines.map(line => `  ${mask(line).slice(0, 240)}`)] : [])),
+    "If those lines are a fault in the code or the Railway file, fix it and call railway_up again (it replaces the start still in flight). Otherwise call railway_status again: it returns when the start ends, and says so if it recovered.",
+  ].join("\n");
+}
+
+/** How many forks a sweep must make itself: one per candidate that has neither a free fork nor one already coming up. Pure. */
+export function forksToMake(candidates: number, free: number, coming: number): number {
+  return Math.max(0, candidates - free - coming);
+}

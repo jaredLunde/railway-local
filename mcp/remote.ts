@@ -17,6 +17,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import type { FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { CheckResult } from "../src/check.ts";
+import * as checkModule from "../src/check.ts";
 import type { Container } from "../src/docker.ts";
 import { evaluate, findConfigFile } from "../src/evaluate.ts";
 import type { Evaluated } from "../src/evaluate.ts";
@@ -36,7 +37,7 @@ import { editInFlight, following, followingLines, stopFollowing } from "../src/w
 /** Stops the follower of a sandbox (the base, or a fork): after this nothing is sent there until the next railway_up. */
 export const stopFollower = (site: Site, fork?: string): boolean => (sandboxBackend() === "raildev" ? stopFollowing(site.stateDir, { target: "raildev", ...(fork ? { box: fork } : {}) }, "railway_down") : false);
 import { buildCanvas, forkState, maskUrlPasswords, parseSandboxLog, parseUpLog, toSandboxUpArgs } from "./model.ts";
-import type { Canvas, ForkTree, ForkView, JobView, SandboxView, StageStep, TargetName } from "./model.ts";
+import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, StageStep, TargetName } from "./model.ts";
 
 const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
 
@@ -211,7 +212,8 @@ export function readJob(site: Site, fork?: string): { job: JobView; file: JobFil
   // The `rlocal up` inside has said "Ready in …": the slice is up. What the process on this machine still does after
   // that (asking each address for its frame headers, the changes document, starting the follower) changes nothing
   // that runs, so nobody is made to wait for it.
-  const ready = exitCode === undefined && sandbox.inside && progress.step === "ready";
+  // "Ready in" is printed only after every service passed its own readiness wait; a log that also holds a failure is not that.
+  const ready = exitCode === undefined && sandbox.inside && upVerified(progress);
   const state: JobView["state"] = exitCode === undefined ? (ready ? "succeeded" : alive(file.pid) ? "running" : "failed") : exitCode === 0 ? "succeeded" : "failed";
   if (state === "failed") {
     progress.step = "failed";
@@ -219,6 +221,11 @@ export function readJob(site: Site, fork?: string): { job: JobView; file: JobFil
     if (!sandbox.inside && !progress.failLines?.length) progress.failLines = log.trim().split("\n").slice(-8).map(line => maskUrlPasswords(line).slice(0, 240));
   }
   return { file, job: { id: file.id, state, startedAt: file.startedAt, elapsedMs: Math.max(0, Math.round(endedAt - Date.parse(file.startedAt))), progress, sandbox, ...(exitCode === undefined ? {} : { exitCode }) } };
+}
+
+/** True when the `rlocal up` inside has reported its end and nothing in its report failed: the only thing READY may rest on before the process exits. Pure. */
+export function upVerified(progress: JobProgress): boolean {
+  return progress.step === "ready" && Boolean(progress.readyIn) && progress.buildFailed.length === 0 && !progress.error && !progress.failedService;
 }
 
 /** The environment a child `rlocal sandbox …` runs with: the target, the instance, and the token already in memory so it need not mint its own. */
@@ -497,10 +504,10 @@ export async function shellIn(site: Site, box: Box, command: string, timeoutMs =
  * rlocal's own wiring check, run inside the sandbox, and in the same exec what runs there and what it has mounted
  * afterwards. `results` is undefined when nothing of the slice was running (the check was not run).
  */
-export async function checkIn(site: Site, box: Box): Promise<{ results?: CheckResult[]; rows: Container[]; mounted?: Mounted }> {
+export async function checkIn(site: Site, box: Box, groups?: string[]): Promise<{ results?: CheckResult[]; rows: Container[]; mounted?: Mounted }> {
   await connect();
   const running = `docker ps -q --filter label=com.docker.compose.project=${site.remoteProject} --filter status=running`;
-  const ran = await execIn(site.root, box, `if [ -n "$(${running})" ]; then { ${remoteRlocal(site.slug, ["check", "--json"])}; }; echo "__check_exit:$?"; else echo __check_nothing; fi; ${LOOK_COMMAND}`, { timeoutMs: 180_000 });
+  const ran = await execIn(site.root, box, `if [ -n "$(${running})" ]; then { ${remoteRlocal(site.slug, ["check", "--json", ...(groups?.length ? ["--groups", groups.join(",")] : [])])}; }; echo "__check_exit:$?"; else echo __check_nothing; fi; ${LOOK_COMMAND}`, { timeoutMs: 180_000 });
   const look = noteLook(site, box, ran.output);
   if (!look.rows) throw new Unreachable(box, lastLine(ran.output) || `exit ${ran.status}`);
   if (ran.output.includes("__check_nothing")) return { rows: look.rows, ...(look.mounted ? { mounted: look.mounted } : {}) };
@@ -524,6 +531,20 @@ export interface CheckRecord {
   /** What each stateful service was on, and the guard, as read in that exec. */
   data: string;
   results: CheckResult[];
+}
+
+/** The probes that are run on every check, whatever else still stands: whether production can be reached from here. */
+export const ALWAYS_FRESH = ["Isolation"];
+
+/**
+ * SEAM(check owner, `rlocal check --groups`): a check can only reuse part of an earlier one when the rlocal inside can
+ * run the rest alone. src/check.ts says so by exporting CHECK_GROUPS = true; until it does, every check runs every probe.
+ */
+export const canCheckGroups = (): boolean => (checkModule as { CHECK_GROUPS?: unknown }).CHECK_GROUPS === true;
+
+/** What of an earlier passing check may be carried into a new one (never an isolation probe), and what must be run now. Pure. */
+export function reuseOf(results: CheckResult[]): { carried: CheckResult[]; rerun: string[] } {
+  return { carried: results.filter(entry => !ALWAYS_FRESH.includes(entry.group)), rerun: [...ALWAYS_FRESH] };
 }
 
 const checkPath = (site: Site, fork?: string): string => join(mcpDir(site), `check-${fork ?? "base"}.json`);
@@ -657,6 +678,22 @@ export function pendingOf(site: Site, fork?: string, options: { forks?: boolean 
   return pending;
 }
 
+/** Where a wait is, in one line, for a progress notification. Changes only when something moved. */
+export function progressLine(site: Site, fork: string | undefined, pending: Pending[]): string {
+  const parts: string[] = [];
+  for (const entry of pending) {
+    if (entry.kind === "up") {
+      const job = readJob(site, fork)?.job;
+      const inside = job?.sandbox?.inside;
+      parts.push(`${entry.what}: ${!job ? "starting" : !inside ? (job.sandbox?.step === "create" ? "reaching the sandbox" : "syncing") : `${job.progress.step}${job.progress.built.length ? `, built ${job.progress.built.join(", ")}` : ""}${job.progress.started.length ? `, up ${job.progress.started.join(", ")}` : ""}`}`);
+    } else if (entry.kind === "forks") {
+      const all = forkProgress(site);
+      parts.push(`forks: ${all.filter(fork => fork.step === "ready").length} ready, ${all.filter(fork => fork.step === "failed").length} failed, ${forksInFlight(site).length} coming up`);
+    } else parts.push(entry.what);
+  }
+  return parts.join("; ");
+}
+
 /** Resolves when a record under the project's state changes (a job ends, a fork moves on, the follower writes), or after `ms`. */
 export function nextChange(site: Site, ms: number): Promise<void> {
   return new Promise(resolve => {
@@ -683,12 +720,22 @@ export function nextChange(site: Site, ms: number): Promise<void> {
  * a build that failed or a container that crashed is reported at once, with its lines, instead of when `up` gives up.
  * A crash is believed when the feed says it twice, in two of its own writes.
  */
-export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; waitedMs: number }> {
+export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean; onProgress?: (message: string) => void } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; seenAt?: [string, string]; forkFailed?: string[]; waitedMs: number }> {
   const began = Date.now();
   let seen: { at: string; names: string } | undefined;
+  const failedForks = () => (options.forks !== false && !fork ? forkProgress(site).filter(entry => entry.step === "failed").map(entry => entry.label) : []);
+  const failedBefore = new Set(failedForks());
+  let said = "";
   for (;;) {
     const pending = pendingOf(site, fork, options);
     if (pending.length === 0 || Date.now() >= deadline) return { pending, waitedMs: Date.now() - began };
+    // A fork that fails while the others are still coming up is news the agent gets now, not when the last one is up.
+    const newlyFailed = failedForks().filter(label => !failedBefore.has(label));
+    if (newlyFailed.length) return { pending, forkFailed: newlyFailed, waitedMs: Date.now() - began };
+    if (options.onProgress) {
+      const now = progressLine(site, fork, pending);
+      if (now !== said) options.onProgress((said = now));
+    }
     const up = pending.find(entry => entry.kind === "up");
     const found = up && options.failFast !== false ? readJob(site, fork) : undefined;
     const box = found?.job.sandbox?.inside ? boxOf(site, fork) : undefined;
@@ -696,7 +743,7 @@ export async function settle(site: Site, fork: string | undefined, deadline: num
       const [doc] = await Promise.all([feedOf(box, 2500), nextChange(site, 1000)]);
       const failures = feedFailures(doc, Date.parse(found.job.startedAt));
       const names = failures.map(failure => failure.service).sort().join(",");
-      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") return { pending, failed: failures, waitedMs: Date.now() - began };
+      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") return { pending, failed: failures, seenAt: [seen.at, doc.updatedAt], waitedMs: Date.now() - began };
       if (failures.length && doc && (!seen || seen.names !== names)) seen = { at: doc.updatedAt, names };
       if (!failures.length) seen = undefined;
       continue;

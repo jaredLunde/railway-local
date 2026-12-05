@@ -29,7 +29,7 @@ serial that can be concurrent.
 | `railway_logs` | 5.16 s, 2 | 2.5 s, 1 | same |
 | `railway_show` | 2.6 s, 1 | 2.9 s, 1 | one exec. Could be zero (the feed) once the feed carries mounts and guard; see residuals |
 | `railway_check`, every probe | 20.5 s, 4 | 19.0 s, 1 | 16.5 s is `rlocal check --json` itself inside the sandbox (`src/check.ts`, not ours) + one exec |
-| `railway_check`, nothing it reads changed | 20.5 s, 4 | 2.65 s, 1 | one exec: what runs, mounts, guard read now; says what was not re-run |
+| `railway_check`, nothing it reads changed | 20.5 s, 4 | 19.0 s, 1 today | reuse of unchanged probes is built but off until `rlocal check --groups` exists (decision 1); then: isolation probes + one exec |
 | `railway_env` | 3.07 s, 1 | unchanged | one exec + `rlocal env` starting inside (0.7 s) |
 | `railway_plan` | 0.06 s, 0 | unchanged | none |
 | `railway_sweep` n=1 (11 s command) | 34.3 s, 9 | see "Sweep" | |
@@ -54,9 +54,9 @@ After (`mcp/remote.ts` `settle`, `pendingOf`, `nextChange`; `mcp/server.ts` `san
 - READY is reported when the `rlocal up` inside has printed "Ready in …". The 6 s the process on this machine then
   spends on frame-header probes and the changes document (`src/sandbox.ts`) no longer delays the agent.
 - After the wait: one exec (containers, mounts, guard), which is what the answer states.
-- FAILED before `up` gives up: while a bring-up runs inside the sandbox, its public state feed is read once a
+- Failing before `up` gives up: while a bring-up runs inside the sandbox, its public state feed is read once a
   second (an HTTPS GET, no exec). A build that failed or a container the feed calls crashed, seen in two of the
-  feed's own writes, ends the wait with FAILED and that service's last lines. `railway_up` called after that
+  feed's own writes, ends the wait with what was seen and that service's last lines (decision 3). `railway_up` called after that
   replaces the start still in flight instead of answering "already in flight".
 - An edit that failed to apply leads the status result (`EDIT NOT APPLIED: …` with the error lines).
 - `railway_run`, `railway_check` and `railway_logs` wait for an apply in flight (run and check also for a bring-up)
@@ -70,15 +70,14 @@ After (`mcp/remote.ts` `settle`, `pendingOf`, `nextChange`; `mcp/server.ts` `san
 
 ### The check that still stands
 
-`railway_check` repeated after a code-only edit paid 20 s for the same answer. Now (`mcp/remote.ts` `checkStands`,
-`wiringOf`): a check that passed is kept with a digest of everything a wiring check reads from the Railway file
-(variables with their origins, references, routes, healthchecks, volumes, the slice). The next call answers
-`Wiring: UNCHANGED SINCE VERIFIED at <time> UTC (n min ago), not run again` only when all of these hold: it passed;
-same sandbox; under an hour old; the file evaluates to the same digest; no `railway_up` ended since; no apply is in
-flight or failed; no apply since added, removed or restarted a service; and one exec made now shows every service
-up with the same data and guard as then. The result says why it still holds, what was read just now, and what was
-NOT done (the connection and login probes, the route requests). `fresh=true` runs everything. The PRODUCTION line
-in that result claims only the guard read just now, never the earlier check's attempt on production's addresses.
+`railway_check` repeated after a code-only edit paid 20 s for the same answer. Built (`mcp/remote.ts` `checkStands`,
+`wiringOf`, `reuseOf`), and off until the check can run one group alone (decision 1 below): a check that passed is
+kept with a digest of everything a wiring check reads from the Railway file (variables with their origins,
+references, routes, healthchecks, volumes, the slice). The next call carries the reference, route and health rows,
+each labelled `[verified <time> UTC, not re-run]`, only when all of these hold: it passed; same sandbox; under an
+hour old; the file evaluates to the same digest; no `railway_up` ended since; no apply is in flight or failed; no
+apply since added, removed or restarted a service; the isolation probes, run now in the same exec, pass; and that
+exec shows every service up with the same data and guard as then. Isolation probes are never carried.
 
 ### Sweep
 
@@ -101,7 +100,7 @@ After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
 
 | Job | Calls | What each waits for and returns |
 |---|---|---|
-| S1 iterate | save; `railway_run` (or `curl` the preview) | run waits for the apply of the save, returns the output, exit code, DATA line. `railway_check` after a code-only edit: 2.65 s, "unchanged since verified" |
+| S1 iterate | save; `railway_run` (or `curl` the preview) | run waits for the apply of the save, returns the output, exit code, DATA line. `railway_check` after a code-only edit: isolation fresh, the rest carried with their time, once `rlocal check --groups` exists |
 | S2 verify a migration three ways | `railway_up`; `railway_status`; `railway_sweep`; `railway_down keep=` | status: READY with data and guard read. sweep: forks made, awaited, one exec each, verdicts. down keep: one call |
 | S3 build across services | `railway_up`; `railway_status`; then per change: save, `railway_run`/`railway_status` | status returns FAILED with the lines the moment a build fails or a container crashes; `railway_up` again replaces the failed start |
 | S4 ship | `railway_check fresh=true`; `railway_status` | the full proof once before the merge; status carries tree-follow state, preview and panel links |
@@ -117,7 +116,7 @@ After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
 |---|---|---|
 | Cold start, `railway_status` calls until READY | 11 calls | 1 call (by construction; not re-measured cold with the new code) |
 | status / run / logs / show | see table | measured 20:37 UTC: 2.69 / 2.71, 2.69 / 2.53 / 2.89 s, 1 exec each |
-| check, all probes / unchanged | 20.5 s | measured 20:41 UTC: 19.0 s, 1 exec / 2.65 and 2.67 s, 1 exec |
+| check, all probes | 20.5 s, 4 execs | measured 20:41 UTC: 19.0 s, 1 exec |
 | save an edit, `railway_run` at once | answered "not yet the code you saved" | pending |
 | sweep n=1 including making the fork | fork 7.0 s + status polling + sweep 34.3 s | pending |
 
@@ -200,24 +199,35 @@ Noted here only, not built (the workspace design is under review):
 | The exec floor under every sandbox call | 2.3 s per call | Not ours to cut per call any further (one exec each). Removed by part 2's channel |
 | `railway_check` with every probe | 16.5 s inside | `src/check.ts` owner. From here it is one exec |
 | On-screen views refreshing: an exec about every 3 s while a view is open | no agent latency; load on Backboard | Should read the feed (`feedOf` exists). Needs the feed to carry enough for the canvas, or an adapter from feed services to container rows. Not built |
-| Status/show at zero execs | 2.7 s | Needs mounts and the network guard in the feed (asked of the feed owner), or the DATA and PRODUCTION lines would have to say "not verified just now" |
-| Save-to-"applying" gap | up to 0.3 s after a save (the follower's debounce) a call can still miss the edit | Needs the follower to record the edit it has noticed (`pendingSince`); `applyOf` already reads it if present |
+| Status/show at zero execs | 2.7 s | Needs mounts and the network guard in the feed (asked of the feed owner; relayed), or the DATA and PRODUCTION lines would have to say "not verified just now" |
+| `railway_check` carrying unchanged probes | about 16 s per repeat check | Needs `rlocal check --groups` (asked; relayed) |
+| Save-to-"applying" gap | up to 0.3 s after a save (the follower's debounce) a call can still miss the edit | Not pursued: the local follower goes away under `docs/design/workspace.md` |
 | S7 in one call fewer | one model round trip | `railway_up resume=true` (start from this checkout's latest template). Not built |
 | Local target: FAILED before `up` gives up | up to `up`'s own timeout | Local `rlocal up` owner; status already returns the moment the job exits |
 | First call in a new server | up to 13 s token mint if the call arrives sooner than that after start | `src/raildev.ts` (a token cache across processes); the mint now starts at server start |
 
-## 4. Decisions for the owner
+## 4. Decisions (decided 2026-12-05 by the coordinator; each has a test in `test/mcp.test.ts`, named "decision n")
 
-1. **`railway_check` answers "unchanged since verified" by default.** It reads health, mounts and guard now and says
-   plainly what it did not re-run; `fresh=true` forces everything. The alternative (always run, 19 s) is the
-   stricter reading of "verify rather than assume".
-2. **READY when the inner `up` says ready**, about 6 s before the local process exits. Nothing that runs changes in
-   those seconds, but the follower starts only at the end of them.
-3. **FAILED from the feed, on two consecutive sightings of a crash**, while `up` is still trying. A service that
-   crashes and then recovers inside that window would be reported FAILED once; the next status tells the truth.
-4. **`railway_sweep` makes forks itself.** One call instead of three; the agent no longer sees the fork step
-   unless it asks for it.
-5. **30-minute status wait.** One blocked call per bring-up. A host with a shorter limit needs the env override.
+1. **Check reuse: only probes whose inputs provably did not change, each labelled; isolation and data never.**
+   The isolation probes run on every check, and the data and guard are read on every check. A reference, route or
+   health probe may be carried from the last passing check only under the conditions in "The check that still
+   stands", and each carried row says `[verified <time> UTC, not re-run]`. `fresh=true` runs everything.
+   Consequence today: `rlocal check` cannot run one group alone, so nothing can be carried without skipping
+   isolation, and **every `railway_check` runs every probe (19 s)**. The reuse path is built and switched on by
+   `src/check.ts` exporting `CHECK_GROUPS = true` and accepting `--groups Isolation` (asked of the check owner;
+   `mcp/remote.ts` `canCheckGroups`, marked `SEAM`). The 2.65 s measured earlier was the first version, which
+   skipped the isolation probes; it is withdrawn.
+2. **READY at "Ready in": yes**, because that line is printed only after every service passed `up`'s own readiness
+   wait. `upVerified` also refuses a report that holds any failure, and a Ready line that did not come from
+   inside the sandbox.
+3. **A start seen failing while it still retries: yes, as what was seen.** Two consecutive feed sightings end the
+   wait. The first line stays `STARTING`; the result leads with `NOT COMING UP as of <time>: …`, both sighting
+   times, "still retrying and has not given up: this is what was seen, not how it ended", and the lines. If the
+   start then ends READY, that status says the earlier failure did not last.
+4. **`railway_sweep` makes the forks it lacks: yes** (`forksToMake`).
+5. **30-minute wait: yes, with progress notifications** (a line whenever the bring-up's step, the built or started
+   services, or the forks' counts change), returning at once when the start ends either way, when a start is seen
+   failing, and when a fork fails while others are still coming up.
 
 ## 5. Boundaries added, moved or crossed (for `docs/ARCHITECTURE.md`)
 

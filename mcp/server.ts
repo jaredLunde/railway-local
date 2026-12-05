@@ -34,7 +34,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, planInSandbox, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, dataTruthShort, describeSweep, logsScript, outputTail, parseRun, productionLine, runScript, verdictOf } from "./fanout.ts";
+import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, logsScript, outputTail, parseRun, productionLine, runScript, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -146,7 +146,7 @@ const TOOLS = [
     title: "Prove the wiring",
     description:
       "Proves the running slice is wired correctly, independent of the application code: for every variable that references another resource it connects from inside the consuming service's own container (and logs in, for Postgres and Redis URLs), requests every public route through the local router, and reads every healthcheck. Use it after railway_status reports READY, and again after a change, to verify rather than assume. Returns each check as passed or failed with the reason. The user is shown the result as evidence: a one-line verdict, then every check with what was tested, from where, and the answer, failures first. Give them the verdict; do not list the checks again.",
-    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, fresh: { type: "boolean", description: "Sandbox only. Run every probe again even when nothing a wiring check reads has changed since it last passed. Left out, such a call answers \"unchanged since verified at <time>\" after reading what runs, the data and the guard, and says what it did not run." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, fresh: { type: "boolean", description: "Sandbox only. Run every probe again. Left out, a probe whose inputs have not changed since it last passed may be answered \"verified at <time>, not re-run\"; the isolation probes, the data and the guard are read fresh on every call." } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: withApp,
   },
@@ -897,6 +897,9 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   return sandboxResult(canvas, site, `Started in the background (job ${job.id})${how}${passedBy}`, true, fork);
 }
 
+/** Starts (by job id) that a status call reported as failing while they were still retrying: the next status says how that ended. */
+const reportedFailing = new Map<string, string>();
+
 async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
@@ -908,11 +911,15 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   }
   const forksView = input.view === true && input.forks === true;
   // The wait: for the bring-up, the forks, the sweep or the edit that is in flight, and not a moment longer. A view never waits.
-  const settled = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0, failed: undefined } : await remote.settle(site, fork, deadline);
+  const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message) });
   // Then one look at the sandbox (one exec: containers, mounts, guard), which is what the answer states.
   const canvas = await remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
+  // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
   const early = settled.failed?.length && canvas.phase === "starting" ? settled.failed : undefined;
-  if (early) Object.assign(canvas, { phase: "failed", ready: false });
+  const jobId = canvas.job?.id ?? "";
+  if (early && jobId) reportedFailing.set(jobId, early.map(failure => `${failure.service} ${failure.why}`).join("; "));
+  const recovered = !early && jobId && canvas.phase === "ready" && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) did not last: the start recovered and ended READY.` : "";
+  if (recovered) reportedFailing.delete(jobId);
   const flying = remote.forksInFlight(site);
   // Forks that did not come up say so, each with its reason: otherwise they are simply absent, and the agent waits for nothing.
   const tree = canvas.forkTree?.forks ?? [];
@@ -932,20 +939,14 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     gone ? `Sandbox ${canvas.sandbox!.id} no longer exists: a sandbox removes itself after ${canvas.sandbox!.idleMinutes ?? 120} idle minutes, with the data forks it held. Nothing is running. railway_up target="sandbox" makes a new one.` : "",
     idle && (gone || !canvas.sandbox?.id) ? savedTemplates(await remote.templates(site)) : "",
   ].filter(Boolean).join("\n");
-  // A bring-up that will not come up by waiting: said now, with the lines, while `up` inside has not given up yet.
-  const failedEarly = early
-    ? [
-        `FAILED before the bring-up gave up: ${early.map(failure => `${failure.service} ${failure.why}`).join("; ")} (the sandbox's own state feed said so twice in a row).`,
-        ...early.flatMap(failure => (failure.lines.length ? [`Last lines of ${failure.service}:`, ...failure.lines.map(line => `  ${maskUrlPasswords(line).slice(0, 240)}`)] : [])),
-        "Fix the cause, then call railway_up again: it replaces the start still in flight.",
-      ].join("\n")
-    : "";
+  const failedEarly = early ? failingNow(early, settled.seenAt, maskUrlPasswords) : "";
+  const forkNews = settled.forkFailed?.length && settled.pending.length ? `Returned early: fork${settled.forkFailed.length === 1 ? "" : "s"} ${settled.forkFailed.join(", ")} failed while the others are still coming up.` : "";
   // The last edit: applied, or not. An edit that failed to apply leads, with why: READY below it is the version before the edit.
   const last = input.view || fork ? undefined : remote.applyOf(site).status;
   const editFailed = last?.alive && last.last && !last.last.ok ? `EDIT NOT APPLIED: ${last.last.what}: ${(last.last.error ?? "").split("\n").slice(0, 12).join("\n")}\nWhat runs is the last good version. Fix the file and save; it is applied by itself, and railway_status waits for it.` : "";
   // The first line stays the state of the slice; what the forks are doing, and what there is to come back to, follow it.
   const answer = sandboxResult(canvas, site, "", input.view === true, fork, Boolean(early));
-  const more = [failedEarly, editFailed, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  const more = [failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -974,26 +975,35 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const [waited] = await Promise.all([liveCode(site, fork, 600), remote.connect()]);
   if (remote.readJob(site, fork)?.job.state === "failed") return sandboxResult(await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), strict: true }), site, "Not checked: the last railway_up failed.", true, fork);
   const slice = remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(remote.record(site)?.upArgs);
-  const stands = input.fresh === true ? undefined : remote.checkStands(site, fork, box, sandboxPlanOf(site, slice));
+  // What still stands of the last passing check (never an isolation probe), and only when the rest can be run alone.
+  const stands = input.fresh === true || !remote.canCheckGroups() ? undefined : remote.checkStands(site, fork, box, sandboxPlanOf(site, slice));
   if (stands) {
-    // Nothing the check reads has changed since it passed. What can have changed is read now, in one exec: what runs, what it reads, the guard.
-    const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: stands.record.results, strict: true, fresh: true });
-    const truth = canvas.data ? JSON.stringify([canvas.data.map(entry => [entry.service, entry.on]), canvas.guard ?? null]) : "";
-    if (canvas.phase === "ready" && truth === stands.record.data) {
-      const at = stands.record.at.slice(11, 19);
-      const ago = Math.max(1, Math.round((Date.now() - Date.parse(stands.record.at)) / 60_000));
-      if (canvas.checks) canvas.checks.verdict = `${canvas.checks.verdict} (verified ${at} UTC; unchanged since)`;
-      const shown = onScreen("railway_check", canvas.mode);
-      const lines = [
-        waited,
-        describeCanvas(canvas).replace(/^Wiring: all (\d+) checks passed\.$/m, `Wiring: UNCHANGED SINCE VERIFIED at ${at} UTC (${ago} min ago), not run again: all $1 checks passed then.`),
-        `Why that still holds: the Railway file evaluates to the same variables, references, routes, healthchecks and volumes as then; there was no railway_up since; ${stands.edits ? `the ${stands.edits} edit${stands.edits === 1 ? "" : "s"} applied since changed code only${stands.last ? ` (last: ${stands.last})` : ""}` : "no edit was applied since"}.`,
-        "Read in the sandbox just now (one exec): every service of the slice is up, and the data and guard below.",
-        "NOT done just now: connecting and logging in from inside each container, and the requests through the router. railway_check fresh=true runs them again (about 15 s).",
-        canvas.data ? [dataTruthLine(canvas.data), productionLine(canvas.data, canvas.guard)].filter(Boolean).join("\n") : dataLine(canvas),
-        shown,
-      ];
-      return text(lines.filter(Boolean).join("\n"), { on_screen: shown, unchangedSince: stands.record.at, ...(canvas as unknown as Record<string, unknown>) });
+    // ONE exec: the isolation probes run now, then what runs, what it reads and the guard.
+    const { carried, rerun } = remote.reuseOf(stands.record.results);
+    const now = await remote.checkIn(site, box, rerun);
+    const at = stands.record.at.slice(11, 19);
+    const fresh = (now.results ?? []).filter(entry => rerun.includes(entry.group));
+    if (now.results && fresh.length) {
+      const merged = [...fresh, ...carried.map(entry => ({ ...entry, detail: `${entry.detail} [verified ${at} UTC, not re-run]` }))];
+      const canvas = await remote.snapshot({ tool: "railway_check", site, ...(fork ? { fork } : {}), checks: merged });
+      const truth = canvas.data ? JSON.stringify([canvas.data.map(entry => [entry.service, entry.on]), canvas.guard ?? null]) : "";
+      if (canvas.phase === "ready" && truth === stands.record.data && fresh.every(entry => entry.ok)) {
+        const ago = Math.max(1, Math.round((Date.now() - Date.parse(stands.record.at)) / 60_000));
+        if (canvas.checks) canvas.checks.verdict = `${canvas.checks.verdict} (${fresh.length} run now; ${carried.length} verified ${at} UTC, unchanged since)`;
+        const shown = onScreen("railway_check", canvas.mode);
+        const rows = merged.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
+        const lines = [
+          waited,
+          describeCanvas(canvas).replace(/^Wiring: all (\d+) checks passed\.$/m, `Wiring: ${fresh.length} isolation probe${fresh.length === 1 ? "" : "s"} RUN NOW and passed; ${carried.length} other probes UNCHANGED SINCE VERIFIED at ${at} UTC (${ago} min ago), not run again.`),
+          `Why those ${carried.length} still hold: the Railway file evaluates to the same variables, references, routes, healthchecks and volumes as then; there was no railway_up since; ${stands.edits ? `the ${stands.edits} edit${stands.edits === 1 ? "" : "s"} applied since changed code only${stands.last ? ` (last: ${stands.last})` : ""}` : "no edit was applied since"}.`,
+          "Read in the sandbox just now, in the same exec: every service of the slice is up, and the data and guard below.",
+          "NOT done just now: connecting and logging in along each reference, the route requests, the healthcheck reads (each row below says when it was verified). railway_check fresh=true runs them again.",
+          sandboxData(canvas),
+          ...rows,
+          shown,
+        ];
+        return text(lines.filter(Boolean).join("\n"), { on_screen: shown, unchangedSince: stands.record.at, ...(canvas as unknown as Record<string, unknown>) });
+      }
     }
   }
   // ONE exec: the check, then what runs and what is mounted, read after it.
@@ -1342,8 +1352,8 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   // Too few free forks: the missing ones are made by this call (one per candidate still without one), then waited for.
   let made = 0;
   const coming = () => remote.forksInFlight(site).length;
-  if (usable().length + coming() < candidates.length) {
-    made = candidates.length - usable().length - coming();
+  if (forksToMake(candidates.length, usable().length, coming()) > 0) {
+    made = forksToMake(candidates.length, usable().length, coming());
     const forked = await toolFork({ cwd: input.cwd, instance: input.instance, count: made, label: "sweep" });
     if (forked.isError) throw new Error(forked.content[0]?.text ?? "the forks could not be made");
   }

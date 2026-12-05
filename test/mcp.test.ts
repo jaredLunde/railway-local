@@ -1060,3 +1060,79 @@ test("status waits by default for what is in flight, up to a limit the hosts all
   assert.doesNotMatch(source, /await sleep\(/, "no fixed sleep in the server");
   assert.doesNotMatch(readFileSync(join(import.meta.dirname, "..", "mcp", "remote.ts"), "utf8"), /setTimeout\(resolve, 2500/, "no fixed pause between looks");
 });
+
+// ---- the decisions of 2026-12-05 (docs/speed/mcp.md section 4), one test each ---------------------------------------
+
+import { failingNow, forksToMake } from "../mcp/fanout.ts";
+import { ALWAYS_FRESH, canCheckGroups, progressLine, readJob as jobOf, reuseOf, upVerified } from "../mcp/remote.ts";
+
+test("decision 1: an isolation probe is never carried over from an earlier check, and nothing is carried until the check can run a group alone", () => {
+  const results = [
+    { group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "db", detail: "logged in" },
+    { group: "Isolation", ok: true, subject: "sandbox", what: "private address", target: "10.0.0.1", detail: "rejected" },
+    { group: "Route", ok: true, subject: "web", what: "GET /", target: "router", detail: "200" },
+  ] as never[];
+  const { carried, rerun } = reuseOf(results);
+  assert.deepEqual(carried.map((entry: any) => entry.group), ["Reference", "Route"]);
+  assert.deepEqual(rerun, ALWAYS_FRESH);
+  assert.ok(ALWAYS_FRESH.includes("Isolation"));
+  // Until src/check.ts can run a group alone, every railway_check runs every probe: there is no path that skips isolation.
+  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
+  assert.match(source, /input\.fresh === true \|\| !remote\.canCheckGroups\(\) \? undefined/);
+  assert.equal(typeof canCheckGroups(), "boolean");
+  assert.match(source, /verified \$\{at\} UTC, not re-run/, "each carried probe says when it was verified");
+});
+
+test("decision 2: READY is never reported before the inner up's own result exists, and never over a failure in it", () => {
+  const head = "✓ sandbox abc reused\n✓ synced rlocal (1 file) and the project (no changes) in 1.0s\n  running rlocal up inside the sandbox\n";
+  const site = speedSite();
+  const put = (log: string) => {
+    writeFileSync(join(site.stateDir, "mcp", "up.log"), log);
+    writeFileSync(join(site.stateDir, "mcp", "sandbox-up-base.json"), JSON.stringify({ id: "1", pid: process.pid, startedAt: new Date().toISOString(), args: [], log: join(site.stateDir, "mcp", "up.log"), exit: join(site.stateDir, "mcp", "up.exit") }));
+    return jobOf(site)!.job.state;
+  };
+  assert.equal(put(`${head}Build\n  ✓ api  railpack  12.1s\nStart\n  ✓ db  healthy  2.0s\n`), "running", "every service started so far is up, and it is still not READY");
+  assert.equal(put(`${head}Build\n  ✓ api  railpack  12.1s\nStart\n  ✓ db  healthy  2.0s\n  ✓ api  healthy  3.0s\nReady in 20.1s\n`), "succeeded", "the inner up reported its end");
+  assert.equal(put(`${head}Build\n  ✗ api  railpack  build failed\nReady in 20.1s\n`), "running", "a report that holds a failure is not a verification");
+  assert.equal(put("Start\n  ✓ api  healthy  3.0s\nReady in 20.1s\n"), "running", "nor a Ready line that did not come from inside the sandbox");
+  assert.equal(upVerified({ step: "ready", built: [], buildFailed: [], started: [] }), false, "no result, no READY");
+  const canvas = buildCanvas({ tool: "railway_status", plan: demoPlan().plan, project: demoPlan().evaluated.project, cwd: "/x", containers: containersFor(demoPlan().plan), job: job("running") });
+  assert.notEqual(canvas.phase, "ready");
+});
+
+test("decision 3: a start seen failing while it still retries is told as what was seen, never as how it ended", () => {
+  const words = failingNow([{ service: "api", why: "crashed (exited 1)", lines: ["Error: boom at postgres://u:secret@db/x"] }], ["2026-12-05T12:00:01.000Z", "2026-12-05T12:00:04.000Z"], maskUrlPasswords);
+  assert.match(words, /^NOT COMING UP as of 12:00:04 UTC: api crashed \(exited 1\)/);
+  assert.match(words, /twice in a row \(12:00:01 and 12:00:04 UTC\)/);
+  assert.match(words, /still retrying and has not given up: this is what was seen, not how it ended/);
+  assert.match(words, /says so if it recovered/);
+  assert.doesNotMatch(words, /^FAILED|secret/m);
+  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
+  assert.doesNotMatch(source, /phase: "failed", ready: false/, "the first line of such a status stays STARTING");
+  assert.match(source, /did not last: the start recovered and ended READY/);
+});
+
+test("decision 4: a sweep makes exactly the forks it lacks", () => {
+  assert.equal(forksToMake(3, 0, 0), 3);
+  assert.equal(forksToMake(3, 1, 1), 1);
+  assert.equal(forksToMake(3, 3, 0), 0);
+  assert.equal(forksToMake(2, 5, 0), 0);
+});
+
+test("decision 5: the long wait says where it is, and ends at once when a fork fails or the start ends", async () => {
+  const site = speedSite();
+  mkdirSync(join(site.stateDir, "mcp", "forks"), { recursive: true });
+  const fork = (label: string, step: string) => writeFileSync(join(site.stateDir, "mcp", "forks", `fork-${label}.json`), JSON.stringify({ label, pid: process.pid, step, requestedAt: new Date().toISOString() }));
+  fork("a", "booting");
+  fork("b", "booting");
+  const said: string[] = [];
+  setTimeout(() => fork("b", "failed"), 150);
+  const waited = await settle(site, undefined, Date.now() + 30_000, { failFast: false, onProgress: message => said.push(message) });
+  assert.deepEqual(waited.forkFailed, ["b"]);
+  assert.ok(waited.waitedMs < 2500, `returned ${waited.waitedMs} ms in, with fork a still coming up`);
+  assert.deepEqual(waited.pending.map(entry => entry.kind), ["forks"]);
+  assert.match(said[0] ?? "", /forks: 0 ready, 0 failed, 2 coming up/);
+  assert.equal(progressLine(site, undefined, waited.pending), "forks: 0 ready, 1 failed, 1 coming up");
+  // The server passes MCP progress on when the host asked for it.
+  assert.match(readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8"), /notifications\/progress/);
+});
