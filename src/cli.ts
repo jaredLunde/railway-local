@@ -691,27 +691,12 @@ async function serve(flags: Flags): Promise<void> {
       queue = done.then(() => undefined);
       return done;
     },
-    exec: (command, where, timeoutSec) =>
-      new Promise(resolve => {
-        const service = where.service ? first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service) : undefined;
-        if (where.service && !service) return resolve({ exitCode: 127, output: `no service named ${where.service} in this slice` });
-        const child = service ? spawn("docker", ["exec", containerName(first.plan, service.key), "sh", "-c", command], { stdio: ["ignore", "pipe", "pipe"] }) : spawn("sh", ["-c", command], { cwd: first.evaluated.root, stdio: ["ignore", "pipe", "pipe"] });
-        let output = "";
-        const take = (chunk: Buffer) => {
-          if (output.length < 512 * 1024) output += chunk;
-        };
-        child.stdout!.on("data", take);
-        child.stderr!.on("data", take);
-        const timer = setTimeout(() => child.kill("SIGKILL"), timeoutSec * 1000);
-        child.on("error", error => {
-          clearTimeout(timer);
-          resolve({ exitCode: 127, output: error.message });
-        });
-        child.on("close", code => {
-          clearTimeout(timer);
-          resolve({ exitCode: code ?? 137, output });
-        });
-      }),
+    // Where a run's command line starts: `sh -c` here, or in a service's container.
+    runner: where => {
+      if (!where.service) return { argv: ["sh", "-c"] };
+      const service = first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service);
+      return service ? { argv: ["docker", "exec", containerName(first.plan, service.key), "sh", "-c"] } : { error: `no service named ${where.service} in this slice` };
+    },
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
       const keys = Object.keys(first.rendered.compose.services).filter(key => key !== ROUTER_KEY);

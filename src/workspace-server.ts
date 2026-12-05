@@ -47,8 +47,8 @@ export interface CoreOptions {
   stateDir: string;
   /** Builds and applies the workspace as it is now. Called one at a time. */
   build: () => Promise<BuildOutcome>;
-  /** Runs a command: in the workspace's directory, or in a service's container. */
-  exec?: (command: string, where: { workspace?: boolean; service?: string }, timeoutSec: number) => Promise<{ exitCode: number; output: string }>;
+  /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
+  runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
   /** Proves the wiring (`rlocal check`). */
   check?: () => Promise<{ passed: number; failed: number; failures?: string[] }>;
   /** Which services a set of changed paths rebuilds. */
@@ -398,7 +398,7 @@ export class WorkspaceCore {
     try {
       this.writeManifest({ ...was, ...(id ? { sandboxId: id } : {}), branch, head: head.out, preparing: true });
       // Restored onto fresh data: what ran once there has not run here.
-      if (options.freshData) for (const name of readdirSync(this.replies).filter(entry => entry.startsWith("once-"))) rmSync(join(this.replies, name), { force: true });
+      if (options.freshData) rmSync(join(this.options.stateDir, "runs"), { recursive: true, force: true });
     } catch (error) {
       return fail(7, this.step!.what, String(error));
     }
@@ -645,10 +645,75 @@ export class WorkspaceCore {
     return { matches };
   }
 
+  // ---- runs: started detached, their output and exit status in files, so they outlive a call and this process ----
+
+  private runDir(name: string): string {
+    return join(this.options.stateDir, "runs", name);
+  }
+
+  /** What is known of a run by its files: finished (exit code), still running, or unknown (it has no result and no process). */
+  private readRun(name: string): { exitCode?: number; output: string; running?: boolean; unknown?: boolean; name: string; ranOn?: number } {
+    const dir = this.runDir(name);
+    let output = "";
+    try {
+      const text = readFileSync(join(dir, "out"));
+      output = text.subarray(Math.max(0, text.length - 512 * 1024)).toString("utf8");
+    } catch {}
+    let ranOn: number | undefined;
+    try {
+      ranOn = Number(readFileSync(join(dir, "ranOn"), "utf8")) || undefined;
+    } catch {}
+    const base = { name, output, ...(ranOn ? { ranOn } : {}) };
+    try {
+      return { ...base, exitCode: Number(readFileSync(join(dir, "status"), "utf8").trim()) };
+    } catch {}
+    let pid = 0;
+    try {
+      pid = Number(readFileSync(join(dir, "pid"), "utf8")) || 0;
+    } catch {}
+    let alive = false;
+    try {
+      if (pid) {
+        process.kill(pid, 0);
+        alive = true;
+      }
+    } catch {}
+    // No result and nothing running: it was started and how it ended is not known. Never "it did not run".
+    return alive ? { ...base, running: true } : { ...base, unknown: true };
+  }
+
+  /** Starts `command` detached from this process (it holds no stdin and survives the daemon); resolves when it has started. */
+  private startRun(name: string, command: string, where: { workspace?: boolean; service?: string }, ranOn: number): { error?: string } {
+    const runner = this.options.runner ? this.options.runner(where) : where.service ? { error: `no way to run in ${where.service} from here` } : { argv: ["sh", "-c"] };
+    if ("error" in runner) return { error: runner.error };
+    const dir = this.runDir(name);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "ranOn"), String(ranOn));
+    writeFileSync(join(dir, "out"), "");
+    // The wrapper writes the exit status only when the command has ended, in one rename.
+    const wrapper = 'exec >"$RLOCAL_RUN_DIR/out" 2>&1 </dev/null; "$@"; code=$?; echo $code >"$RLOCAL_RUN_DIR/status.tmp"; mv "$RLOCAL_RUN_DIR/status.tmp" "$RLOCAL_RUN_DIR/status"';
+    const child = spawn("sh", ["-c", wrapper, "rlocal-run", ...runner.argv, command], { cwd: this.options.root, detached: true, stdio: "ignore", env: { ...process.env, RLOCAL_RUN_DIR: dir } });
+    child.on("error", () => {});
+    child.unref();
+    writeFileSync(join(dir, "pid"), String(child.pid ?? 0));
+    return {};
+  }
+
   private async run(request: RunRequest): Promise<Record<string, unknown>> {
-    // A command the caller marked `once` that already ran is reported, not run again (design 4.5).
-    const onceFile = request.once && safeId(request.once) ? join(this.replies, `once-${safeId(request.once)}.json`) : undefined;
-    if (onceFile && !request.rerun && existsSync(onceFile)) return { ...(JSON.parse(readFileSync(onceFile, "utf8")) as Record<string, unknown>), where: this.where(), recorded: true };
+    const given = request.name ?? request.once;
+    const name = given ? safeId(given) : `run-${Date.now().toString(36)}-${(this.runCounter += 1)}`;
+    if (!name) return { where: this.where(), output: "", error: "a run's name is letters, digits, dot, dash, underscore and colon" };
+    const limitMs = Math.max(1, Math.min(3600, request.timeoutSec ?? 120)) * 1000;
+    const settle = async (waitMs: number) => {
+      await this.until(() => !this.readRun(name).running, waitMs);
+      return this.readRun(name);
+    };
+    // Asked for by name with no command: how that run stands now (waiting up to the call's limit for it to end).
+    if (!request.command && given && existsSync(this.runDir(name))) return { where: this.where(), ...(await settle(request.timeoutSec ? limitMs : 0)) };
+    // A command marked `once` that was already started is reported, not started again (design 4.5): finished, still
+    // running, or unknown if it has no result and no process.
+    if (request.once && !request.rerun && existsSync(this.runDir(name))) return { where: this.where(), ...(await settle(0)), recorded: true };
     let edit: (EditResult & { generation?: number; rebuilds?: string[] }) | undefined;
     if (request.edit) {
       edit = await this.edit(request.edit.operations ?? []);
@@ -657,22 +722,21 @@ export class WorkspaceCore {
     }
     const passed = await this.barrier(Math.max(request.needs ?? 0, edit?.generation ?? 0));
     if (passed.buildFailed) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: passed.buildFailed };
-    if (passed.timedOut) return { where: this.where(), ...(edit ? { edit } : {}), output: "", running: true };
+    if (passed.timedOut) return { where: this.where(), ...(edit ? { edit } : {}), output: "", error: "the build of this generation is still running" };
     const ranOn = this.applied;
-    let result: { exitCode: number; output: string } | undefined;
+    let result: ReturnType<WorkspaceCore["readRun"]> | undefined;
     if (request.command) {
-      // Before anything runs, a `once` command is recorded as started: if this process dies mid-command, the next caller
-      // is told the outcome is unknown instead of the command silently running a second time.
-      if (onceFile) writeFileSync(onceFile, JSON.stringify({ unknown: true, output: "", ranOn }));
-      result = await (this.options.exec ?? execHere(this.options.root))(request.command, request.in ?? { workspace: true }, Math.max(1, Math.min(3600, request.timeoutSec ?? 120)));
+      const started = this.startRun(name, request.command, request.in ?? { workspace: true }, ranOn);
+      if (started.error) return { where: this.where(), ...(edit ? { edit } : {}), exitCode: 127, output: started.error, ranOn };
+      // It outlives the call's limit: reported as running, with the name to read it by later.
+      result = await settle(limitMs);
     }
     // A command can write files: flush again, and say so.
     const after = await this.workspace.flush();
-    const check = request.check && this.options.check ? await this.barrier(after).then(() => this.options.check!()) : undefined;
-    const reply = { ...(result ? { exitCode: result.exitCode, output: result.output } : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}) };
-    if (onceFile) writeFileSync(onceFile, JSON.stringify(reply));
-    return { where: this.where(), ...reply };
+    const check = request.check && this.options.check && !result?.running ? await this.barrier(after).then(() => this.options.check!()) : undefined;
+    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}) };
   }
+  private runCounter = 0;
 }
 
 /** A glob (`**`, `*`, `?`) as a pattern over workspace-relative paths. Pure. */
@@ -686,28 +750,4 @@ export function globToRegExp(glob: string): RegExp {
     .replaceAll("/\u0000", "(?:/.*)?")
     .replaceAll("\u0000", ".*");
   return new RegExp(`^${source}$`);
-}
-
-/** Runs a command with `sh -c` in the workspace's directory. A service's container needs the caller's `exec`. */
-function execHere(root: string): NonNullable<CoreOptions["exec"]> {
-  return (command, where, timeoutSec) =>
-    new Promise(resolve => {
-      if (where.service) return resolve({ exitCode: 127, output: `no way to run in ${where.service} from here` });
-      const child = spawn("sh", ["-c", command], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
-      let output = "";
-      const take = (chunk: Buffer) => {
-        if (output.length < 512 * 1024) output += chunk;
-      };
-      child.stdout.on("data", take);
-      child.stderr.on("data", take);
-      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutSec * 1000);
-      child.on("error", error => {
-        clearTimeout(timer);
-        resolve({ exitCode: 127, output: error.message });
-      });
-      child.on("close", code => {
-        clearTimeout(timer);
-        resolve({ exitCode: code ?? 137, output });
-      });
-    });
 }

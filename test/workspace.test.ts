@@ -912,3 +912,50 @@ test("W12 (local Docker): the daemon restarts by policy, stops at the limit, lea
     if (ids.length) docker("rm", "-f", ...ids);
   }
 });
+
+test("a run that outlives the call's limit is reported as running, with a name, and read later by that name; it holds no stdin and outlives the daemon", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state, core: daemon } = await core();
+  let second: InstanceType<typeof WorkspaceCore> | undefined;
+  try {
+    const began = Date.now();
+    const first = (await daemon.handle("/run", { command: "echo started; sleep 2; echo finished; exit 7", name: "slow-one", timeoutSec: 1 })).reply as { running?: boolean; name: string; output: string; exitCode?: number; ranOn: number };
+    assert.deepEqual([first.running, first.name, first.exitCode, first.output], [true, "slow-one", undefined, "started\n"]);
+    assert.ok(Date.now() - began < 1900, "the call returned at its limit, not at the command's end");
+    // The daemon is replaced while the command runs: the command is not this process's child to lose.
+    daemon.close();
+    second = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) }).start();
+    const still = (await second.handle("/run", { name: "slow-one" })).reply as { running?: boolean };
+    assert.equal(still.running, true);
+    const done = (await second.handle("/run", { name: "slow-one", timeoutSec: 10 })).reply as { running?: boolean; exitCode?: number; output: string; ranOn: number };
+    assert.deepEqual([done.running, done.exitCode, done.output, done.ranOn], [undefined, 7, "started\nfinished\n", first.ranOn]);
+    // A command reads nothing from stdin: one that tries gets end-of-file, not this process's input.
+    const stdin = (await second.handle("/run", { command: "cat; echo eof-seen" })).reply as { output: string; exitCode: number };
+    assert.deepEqual([stdin.output, stdin.exitCode], ["eof-seen\n", 0]);
+  } finally {
+    daemon.close();
+    second?.close();
+  }
+});
+
+test("once: a command already started is never started again: its result if it finished, running if it runs, unknown if the machine lost it", async () => {
+  const { root, state, core: daemon } = await core();
+  try {
+    const first = (await daemon.handle("/run", { command: "echo x >> counter.txt; cat counter.txt", once: "migrate-9" })).reply as { output: string; exitCode: number; recorded?: boolean };
+    const again = (await daemon.handle("/run", { command: "echo x >> counter.txt; cat counter.txt", once: "migrate-9" })).reply as { output: string; exitCode: number; recorded?: boolean };
+    assert.deepEqual([first.output, first.recorded, again.output, again.exitCode, again.recorded, readFileSync(join(root, "counter.txt"), "utf8")], ["x\n", undefined, "x\n", 0, true, "x\n"]);
+    // Started, and the machine went down before it ended: there is a claim, no result and no process.
+    const dir = join(state, "runs", "migrate-10");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "out"), "applying 0007_add_column...\n");
+    writeFileSync(join(dir, "pid"), "999999");
+    const lost = (await daemon.handle("/run", { command: "echo must-not-run >> counter.txt", once: "migrate-10" })).reply as { unknown?: boolean; recorded?: boolean; output: string; exitCode?: number };
+    assert.deepEqual([lost.unknown, lost.recorded, lost.exitCode, lost.output], [true, true, undefined, "applying 0007_add_column...\n"]);
+    assert.equal(readFileSync(join(root, "counter.txt"), "utf8"), "x\n", "it was not run a second time");
+    // Only an explicit rerun starts it again.
+    const rerun = (await daemon.handle("/run", { command: "echo y >> counter.txt; cat counter.txt", once: "migrate-10", rerun: true })).reply as { output: string; recorded?: boolean };
+    assert.deepEqual([rerun.output, rerun.recorded], ["x\ny\n", undefined]);
+  } finally {
+    daemon.close();
+  }
+});
