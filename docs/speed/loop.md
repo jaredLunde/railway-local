@@ -274,3 +274,90 @@ Asked after S8's "edit → live" turned out never to have been exercised. Each o
 - The no-Railway-file path of S8 was not measured separately.
 - `machine.guard` and the `fork` kind of `machine.mounts` were unit-tested and read on local Docker (where the
   guard is `none` and there are no forks), not yet read in a sandbox.
+
+## 10. Workspace daemon (design v5, build step 5): the two gate runs, and the route contract
+
+Nothing of the daemon beyond the apply server is built yet. These are the two runs that gate the step, and this
+agent's answer to the contract the tools owner assumed (`docs/speed/mcp.md` section 7).
+
+### Gate 1: the watcher (design 4.2; open item 7). Run 2026-12-05, no product code
+
+Script: `fs.watch` as the daemon would hold it, in one process, on a git repository of 60 files and on a flush
+directory outside it; a second process makes the changes. macOS 15 / Node 22.22 on this machine, and Linux
+(`node:22-slim`, Node 22.23) in a container. 100 ms of quiet ends a burst; a generation is counted only when the
+content of the non-ignored tree changed.
+
+| | `fs.watch(root, { recursive: true })` | one plain `fs.watch` per directory (added as directories appear) |
+|---|---|---|
+| Order: a change, then the flush sentinel, 200 times with no pause: was the change delivered first? | **macOS: no, 16 of 200 arrived after their sentinel.** Linux: 200 of 200 in order | macOS 200 of 200; Linux 200 of 200 |
+| One generation per change (13 cases) | macOS 13 of 13. **Linux 9 of 13: after a `git checkout` replaced the files, later edits to them produced no event at all** (a write, a delete, a 40-file edit, two saves) | macOS 13 of 13; Linux 13 of 13 |
+
+The 13 cases, with what each must produce: a plain write (1); an atomic-rename save, temp file then rename over (1);
+the same bytes written again (0); `git add` + `commit` (0: the worktree does not change, and `.git` is ignored); a
+`git checkout` between branches that differ in 60 files (1), and back (1); a write (1); `git stash` then `pop`,
+ending as it began (0); a build writing 300 files into ignored directories (0); a new directory with a file (1); a
+delete (1); 40 files written over ~400 ms by another process (1); two saves 300 ms apart (2). In no case did a
+change arrive after the barrier had answered.
+
+What this decides for the daemon:
+- **The watcher is one plain watch per directory, not Node's recursive watch.** On Linux the recursive one goes
+  deaf to a file once git (or an editor's atomic save) has replaced it, which would be a silent stale build; on
+  macOS it does not keep order with a second directory, which is what the flush sentinel rests on.
+- With per-directory watches the sentinel-in-a-second-directory barrier holds on both systems in this run (one run
+  of 200 each; W2 (a) must keep asserting it).
+- A generation is a change of content, not an event: bursts with no content change (a rewrite of the same bytes, a
+  stash and pop) raise none.
+- This also bears on the old path: the follower on the user's machine uses the recursive watch (correct on macOS in
+  these cases). An in-sandbox watcher must not.
+Not run: an editor's own save sequence beyond write-temp-rename; a `git checkout` of thousands of files (whether a
+burst can straddle the 100 ms quiet period: the 40-files-over-400-ms case stayed one burst because each write
+restarts the period, and a checkout that pauses longer than that would make two generations, both correct); inotify
+watch limits on a large repository.
+
+### Gate 2: can the router hold a request on the daemon's answer (design 4.2; open item 5). Run 2026-12-05
+
+Yes, with the router rlocal already uses (Caddy 2.11.9, the `caddy:2-alpine` image), through `forward_auth`
+to the daemon: no extra proxy. Measured against a stand-in daemon and upstream:
+
+| Case | Result |
+|---|---|
+| daemon answers 200 at once | 200 from the service in 5–19 ms |
+| daemon holds 1 s, 3 s, 65 s, then 200 | the request reaches the service after exactly that long (1.01 s, 3.01 s, 65.01 s): Caddy has no timeout of its own here |
+| a POST with a body, held 2 s | arrives whole after the hold |
+| 20 requests held at once, 2 s each | all answered after 2 s |
+| daemon answers 503 with a body and `Retry-After` (build failed) | the client gets that 503, body and header, and the service is not called |
+| `X-Rlocal-Wait: 0` | the daemon answers 503 at once (3 ms) |
+| daemon not running | 503 with rlocal's own words through `handle_errors` ("…is not answering; this is not your service answering") |
+| `X-Rlocal-Generation` on the response | set from the daemon's answer; a client that sends its own value does not get it back |
+| the daemon over a Unix socket | works on Linux (a held request passed after 3.05 s); from Docker on macOS a socket on a bind mount is not reachable, so the local target uses TCP on the host gateway |
+
+Two things the Caddyfile must do, both found by getting them wrong first: the three directives go inside a `route`
+block in this order (strip the client's `X-Rlocal-Generation`; `forward_auth` with `copy_headers
+X-Rlocal-Generation`; `reverse_proxy` with `header_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}`),
+because Caddy's default order runs `request_header` after `forward_auth` and would strip the daemon's value; and the
+hold applies only to the sites on the loopback-published router port (the VM's own shell), never to the sites the
+public domain forwards to, which the Caddyfile already keeps apart (`route.external`). `X-Rlocal-Pending` on
+public responses needs the same `forward_auth` in a non-holding mode there. Not run: that a request from a workload
+container to a sibling is told apart from the VM's own shell (it goes to the sibling's private name, not through the
+router's loopback port, so by construction it is not held; no run of it).
+
+### The route contract (`docs/speed/mcp.md` section 7): confirmed or corrected
+
+For the tools owner. The design's section 7.2 is the authority; where the table below says "confirmed", the
+daemon will be built to the line as written.
+
+| Line assumed | Answer |
+|---|---|
+| `POST /read`, `/edit`, `/search`, `/list`, `/run` on the daemon's socket, JSON in and out, one request per tool call | Confirmed. They are added to the apply server's HTTP server (same socket; `POST /apply` stays). |
+| `where` = `{ sandbox?: { id, name? }, fork?, branch, generation, applied }` | Confirmed, with one addition: `failed?: { generation, service }` when the newest generation's build failed, so a first line can say "generation 8 failed" without a second request. On the local target `sandbox` is absent. |
+| a file hash is the first 16 hex of SHA-256 of the content | Confirmed. |
+| `/read` errors `missing / binary / too-large / outside / directory`; 256 KiB per file per call | Confirmed. |
+| `/edit` operations `write / replace / delete / rename` with `hash?`; all or none; reply `ok, generation, hashes, rebuilds, refused { index, path, reason, currentHash?, matches? }` | Confirmed. All or none is done as the design says: every hash compared first, temporary files written, then renames; a failure before the renames changes nothing. Correction: `generation` in the reply is the generation the watcher raised for this edit, which the daemon learns by passing its own flush barrier after the renames, so `/edit` answers after one barrier (tens of ms), not before. |
+| a whole-file `write` over an existing file the caller never read (no `hash`) is refused as `stale` | Confirmed (the design says a stale edit is refused, never merged; a write with no hash over a file that exists is exactly an edit made without seeing it). A `write` that creates a file needs no hash, and is refused `exists` if the file appeared meanwhile. |
+| a `replace` on a file the caller never read must match exactly once | Confirmed (design 7.2), reasons `no-match` / `many-matches` with `matches`. With `all: true` it may match many. |
+| `rebuilds` names the services the generation rebuilds | Confirmed, from the build inputs (`src/build.ts`): a path `.dockerignore` keeps out of an image rebuilds nothing; an empty list means "no service is made from these files". |
+| `/run`: `in`, `edit?`, `check?`, `once?`, `rerun?`, `name?`, `timeoutSec`; a refused edit runs nothing | Confirmed. `ranOn` is the generation that was applied when the command started (after the barrier); `changedTo` the generation after the flush that follows it. `once` and `unknown` as design 4.5. |
+| `/search` `{ pattern, globs?, context, max }`, `/list` `{ path }` or `{ glob }` | Confirmed; both honour the watcher's ignore rules (`src/sync.ts`), and `truncated` is set rather than a silent cut. |
+
+Asked of the tools owner: nothing changes on its side except reading `where.failed`. Asked of the sandbox-client
+owner: none of seed, export, seal or fork is specified from this side yet; this agent has not started them.
