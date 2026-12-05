@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath } from "./apply-client.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore } from "./workspace-server.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
@@ -835,7 +835,7 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
     feed.publish(settled, { phase: "up" });
     mark("up:feed-published");
   };
-  const loaded = await apply(flags, Boolean(flags.reapply), live).catch(error => {
+  const loaded = await apply(flags, Boolean(flags.reapply), live, served).catch(error => {
     stages.emit({ stage: "up-end", ok: false, ms: Math.round(performance.now() - began), error: error instanceof Error ? error.message : String(error) });
     if (error instanceof watching.NotRunning) {
       out(error.message);
@@ -934,7 +934,7 @@ function imagesPresent(images: string[]): boolean {
 
 // One pass of evaluate -> plan -> build -> compose up. `quiet` is the watch
 // form: it prints only what changed.
-async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => void): Promise<Loaded | undefined> {
+async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => void, served = false): Promise<Loaded | undefined> {
   const started = performance.now();
   // Once per process: the apply server has looked already.
   // A copy of a machine where this slice was up (a fork: RLOCAL_COPY_OF names its source) has that machine's plugins.
@@ -1138,6 +1138,15 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
     feed.publishChanges(loaded);
     mark("up:changes-published");
   };
+
+  // On the workspace path the daemon is part of what "ready" means: the tools' first call goes to it. It is started
+  // here, and has answered a request, before anything below says the project is ready.
+  if (serverMode() && !flags.serve && !served) {
+    ensureServer(flags, loaded);
+    const answers = await waitForServer(state.dir);
+    mark("up:daemon-answers", { ok: answers });
+    if (!answers) throw new Error("the project's services are up, but rlocal's daemon did not answer within 20 s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.");
+  }
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];
   if (quiet) {

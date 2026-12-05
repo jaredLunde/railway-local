@@ -471,3 +471,42 @@ test("W22: the router asks the daemon before a local route's service, in a route
   const external = caddyfile({ ...plan, router: { ...plan.router, routes: plan.router.routes.map(route => ({ ...route, external: true })) } }, undefined, 41234);
   assert.ok(!external.includes("forward_auth"));
 });
+
+test("ready is never reported before the daemon answers: up waits for a request to be answered, and its source says ready only after", async () => {
+  const { SERVER_FILE, socketPath, waitForServer } = await import("../src/apply-client.ts");
+  const { createServer } = await import("node:http");
+  const { rmSync } = await import("node:fs");
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-ready-")));
+  const stateDir = join(base, ".railway", "local");
+  mkdirSync(stateDir, { recursive: true });
+  // No daemon: not ready, and the wait says so instead of passing.
+  assert.equal(await waitForServer(stateDir, 150, 20), false);
+  // Announced (the record is written when the process is spawned) but not listening yet: still not ready.
+  const socket = socketPath(stateDir);
+  rmSync(socket, { force: true });
+  writeFileSync(join(stateDir, SERVER_FILE), JSON.stringify({ pid: process.pid, socket, stamp: "x", startedAt: new Date().toISOString(), args: [], instance: "" }));
+  assert.equal(await waitForServer(stateDir, 150, 20), false);
+  // It starts listening a moment later: the wait ends then, not before.
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ where: {}, entries: [] }));
+    });
+  });
+  const began = Date.now();
+  setTimeout(() => server.listen(socket), 200);
+  try {
+    assert.equal(await waitForServer(stateDir, 5000, 20), true);
+    assert.ok(Date.now() - began >= 180, "it did not pass before the daemon listened");
+  } finally {
+    server.close();
+  }
+  // In `apply`, the wait comes after the last wave and before every line that says ready or live.
+  const source = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  const apply = source.slice(source.indexOf("async function apply("), source.indexOf("interface WatchResult"));
+  const wait = apply.indexOf("await waitForServer(state.dir)");
+  assert.ok(wait > 0);
+  for (const later of ["heading(`Ready in", "live in ${duration(", "watching.appliedLine("]) assert.ok(wait < apply.indexOf(later), `the daemon answers before ${later}`);
+  assert.ok(apply.indexOf("up:wave-end") < wait);
+});

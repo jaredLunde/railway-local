@@ -147,6 +147,21 @@ export function requestServer(stateDir: string, route: string, body: unknown, id
 }
 
 /**
+ * Resolves true once the project's daemon answers a request, false if it has not within `boundMs`. `rlocal up` on the
+ * workspace path waits on this before it says the project is ready: a first call made the moment `up` returns must
+ * find the daemon there.
+ */
+export async function waitForServer(stateDir: string, boundMs = 20_000, everyMs = 50): Promise<boolean> {
+  const deadline = Date.now() + boundMs;
+  for (;;) {
+    const answer = await requestServer(stateDir, "/list", { glob: "__rlocal_ready_probe__" });
+    if (answer?.status === 200) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, everyMs));
+  }
+}
+
+/**
  * The relay a held stream runs: one JSON line in (`{ id, route, body }`), one JSON line out (`{ id, status, reply }`),
  * each passed to the daemon on its socket. It holds nothing: when its input ends (the caller's connection dropped) it
  * exits, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.

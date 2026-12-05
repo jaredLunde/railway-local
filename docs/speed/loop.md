@@ -523,3 +523,15 @@ case) and "W22: the router asks the daemon before a local route's service…" (t
 routes `X-Rlocal-Generation` / `X-Rlocal-Pending` (asking the daemon there would make a person's preview depend on
 it; needs a way that fails open); the stale-read count from the router's log; a run of it in a sandbox (whether the
 guard lets the router's container reach the machine's gateway address is not known).
+
+### Ready includes the daemon (found by the tools owner's first live run; fixed 2026-12-05)
+
+`rlocal up` on the workspace path used to print "Ready in" and return before the daemon it had started was
+listening, so a first call made at once found no daemon. Now `apply` starts the daemon after the last wave and waits
+until it has answered a request (`waitForServer`, 20 s bound) before any line that says ready or live; if it does
+not answer, `up` fails and says why. Live on local Docker: three stops and starts, each followed at once by a `/read`
+through the relay: 200 each time. Test: "ready is never reported before the daemon answers…" in
+`test/workspace.test.ts`. **For the tools owner:** the channel's 15 s wait for the record can become a short safety
+net (a second or two): after an `up` that returned 0 with `RLOCAL_WORKSPACE=1` the daemon has already answered. It
+still matters after the daemon is replaced (rlocal's own source changed: the old one answers 409 and exits, and the
+next `rlocal up` or `up --reapply` starts a new one), which is the one moment a call can find none.
