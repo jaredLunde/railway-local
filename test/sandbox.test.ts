@@ -352,3 +352,51 @@ test("a copy that was NOT taken under a hold: its containers are stopped by the 
   assert.equal(guarded.run(COPY_BOOT_SHELL).output.split("\n").at(-1), "guard=on running=3 stopped=0");
   assert.deepEqual(guarded.running(), ["api", "db", "web"]);
 });
+
+// ---- resume by name: which of the three cases applies (docs/design/workspace.md 5.3) ---------------------------
+
+test("resume returns to the code as it was left: a running sandbox first, else its capture or save, else the refs it exported; a shared name is never guessed", async () => {
+  const { chooseResume } = await import("../src/sandbox.ts");
+  const live = [{ id: "aaaaaaaa-0000-0000-0000-000000000001", name: "app-1f2e", status: "RUNNING" }, { id: "bbbbbbbb-0000-0000-0000-000000000002", name: "app-gone", status: "DESTROYING" }];
+  const capture = (key: string, from: string, name: string, at: string, extra: Record<string, unknown> = {}) => ({ key, createdAt: at, sourceSandboxId: from, sourceSandboxName: name, volumeMountPaths: [] as string[], ...extra });
+  const captures = [
+    capture("teardown.bbbbbbbb-0000-0000-0000-000000000002", "bbbbbbbb-0000-0000-0000-000000000002", "app-gone", "2026-12-05T10:00:00Z", { teardownPrepare: "timed_out" }),
+    capture("teardown.cccccccc-0000-0000-0000-000000000003", "cccccccc-0000-0000-0000-000000000003", "app-twice", "2026-12-04T10:00:00Z"),
+    capture("teardown.dddddddd-0000-0000-0000-000000000004", "dddddddd-0000-0000-0000-000000000004", "app-twice", "2026-12-05T09:00:00Z"),
+    capture("app-saved.eeeeeeee", "eeeeeeee-0000-0000-0000-000000000005", "app-saved", "2026-12-05T08:00:00Z", { volumeMountPaths: ["/data/db"] }),
+  ];
+  const refs = [
+    { ref: "refs/remotes/rlocal-ffffffff/app-old", commit: "1".repeat(40) },
+    { ref: "refs/rlocal/ffffffff/wip/app-old", commit: "2".repeat(40) },
+    { ref: "refs/remotes/origin/main", commit: "3".repeat(40) },
+  ];
+  // 1. Still running: the same sandbox, whatever captures exist.
+  assert.deepEqual(chooseResume("app-1f2e", live, captures, refs), { how: "running", id: live[0]!.id, name: "app-1f2e" });
+  assert.equal(chooseResume(live[0]!.id, live, captures, refs).how, "running", "by id too");
+  // 2. Gone (a sandbox being destroyed is gone): its capture, with how its teardown step ended; a save may carry data.
+  assert.deepEqual(chooseResume("app-gone", live, captures, refs), { how: "capture", key: captures[0]!.key, from: "bbbbbbbb-0000-0000-0000-000000000002", name: "app-gone", capturedAt: "2026-12-05T10:00:00Z", kind: "teardown", prepare: "timed_out", withData: false });
+  const saved = chooseResume("app-saved", live, captures, refs);
+  assert.deepEqual([saved.how, (saved as { kind?: string }).kind, (saved as { withData?: boolean }).withData], ["capture", "save", true]);
+  // Two destroyed sandboxes shared a name: listed newest first, not guessed; the id says which.
+  const twice = chooseResume("app-twice", live, captures, refs);
+  assert.equal(twice.how, "ambiguous");
+  assert.deepEqual((twice as { candidates: Array<{ from: string }> }).candidates.map(each => each.from.slice(0, 8)), ["dddddddd", "cccccccc"]);
+  assert.equal(chooseResume("cccccccc-0000-0000-0000-000000000003", live, captures, refs).how, "capture");
+  // 3. Only what was exported into this repository: the branch, with its work in progress.
+  assert.deepEqual(chooseResume("app-old", live, captures, refs), { how: "refs", id8: "ffffffff", branch: "app-old", commit: "1".repeat(40), wip: "2".repeat(40) });
+  assert.equal(chooseResume("main", live, captures, refs).how, "nothing", "a branch of the user's own remote is not a sandbox's");
+  assert.equal(chooseResume("never-was", live, captures, refs).how, "nothing");
+});
+
+test("W13: a sandbox's identity is the platform's: it is created with a name, asks for a capture on teardown, and its workspace branch is that name", async () => {
+  const { sandboxCreateInput } = await import("../src/raildev.ts");
+  const { sandboxName, workBranch } = await import("../src/sandbox.ts");
+  const name = sandboxName("Launch Pad!");
+  assert.match(name, /^Launch-Pad--[0-9a-f]{4}$/);
+  assert.notEqual(sandboxName("launchpad"), sandboxName("launchpad"), "two sandboxes of one project get two names");
+  const input = sandboxCreateInput({ environmentId: "env", name, captureOnTeardown: true });
+  assert.deepEqual([input.name, input.captureOnTeardown], [name, true]);
+  assert.equal("name" in sandboxCreateInput({ environmentId: "env" }), false, "the old path asks for neither");
+  assert.equal(workBranch({ id: "0a1b2c3d-1111", name }), name);
+  assert.equal(workBranch({ id: "0a1b2c3d-1111" }), "rlocal-0a1b2c3d");
+});

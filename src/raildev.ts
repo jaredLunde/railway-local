@@ -471,6 +471,25 @@ export async function listTemplates(environmentId: string): Promise<TemplateFact
   return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key)).map(templateOf);
 }
 
+/** A disk the platform holds that a sandbox can be booted from again: a teardown capture or a save, with the sandbox it came from. */
+export interface CaptureFacts {
+  /** The checkpoint's key: `teardown.<sandbox id>` for a capture, the name it was saved under for a save. */
+  key: string;
+  createdAt: string;
+  expiresAt?: string | null;
+  sourceSandboxId?: string | null;
+  sourceSandboxName?: string | null;
+  /** How the sandbox's own pre-teardown step ended: `ok`, `failed`, `timed_out`, `absent`. Only on a capture. */
+  teardownPrepare?: string | null;
+  volumeMountPaths: string[];
+}
+
+/** Every capture and save of an environment, newest first. One query; no sandbox is booted or reached. */
+export async function listCaptures(environmentId: string): Promise<CaptureFacts[]> {
+  const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: CaptureFacts[] }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { key createdAt expiresAt sourceSandboxId sourceSandboxName teardownPrepare volumeMountPaths } }`, { e: environmentId });
+  return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 /** Deletes a template and the volume forks it holds. Sandboxes already started from it keep their own forks. Already gone counts as done. */
 export async function deleteTemplate(environmentId: string, name: string): Promise<boolean> {
   try {

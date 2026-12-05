@@ -363,7 +363,83 @@ same 316 ms). Not cut yet.
   project's containers exist"), so the lifetime rows above show the platform's half: a running durable session
   holds, an ended one does not.
 
-## 11. The workspace is a repository in the sandbox: seed and export (build step 7's client half)
+## 11. The workspace is a repository in the sandbox: seed, export, identity, forks, resume (the client's half of build steps 6, 7, 9)
 
-Built behind `RLOCAL_WORKSPACE=1`; nothing of the old path is removed. Unit tests: `test/seed.test.ts` (7),
-`test/export.test.ts` (10). LIVE-SEED-EXPORT-PENDING
+Built behind `RLOCAL_WORKSPACE=1` (the daemon's switch); nothing of the old path is removed. "Measured" is this
+area's agent's own run on raildev on 2026-12-05 (`test/harness/workspace.ts`, a small sandbox, a functional slot, one
+run unless said); "unit" is `npm test`.
+
+### Seed (`src/seed.ts`; design 3.1)
+
+At create, beside the platform making the machine: `makeSeed` builds a git bundle of the checkout (the history of
+HEAD; then, if the tree is dirty, the uncommitted work as ONE commit made with an index of its own and
+`git commit-tree`, labelled `rlocal: uncommitted at seed`). Untracked files that by name hold secrets are left out
+and named (`secretFile` of `src/sync.ts`; a `.pem`/`.key` only when it holds a private key). The bundle goes up
+through the Files API (`uploadFile`: written beside its name, then renamed) while the bring-up's one exec starts;
+the exec's seed stage waits for it, compares its SHA-256, runs `git bundle verify`, fetches the user's commit into
+`refs/remotes/host/<their branch>` and the work commit into the sandbox's seed mark, checks out a branch named for
+the sandbox, and only then writes the mark (`refs/rlocal/seeded/<sandbox id>`). The project is not synced any more
+on this path; rlocal itself still is (it is not the workspace).
+
+- Refused before anything is created, with what to do: not a repository; no commit; a shallow clone; a project that
+  is a subdirectory of its repository (not supported yet on this path: see "not built").
+- There is no re-seed: a sandbox with its mark answers `seed held`; a copy (a fork, a disk booted from a capture)
+  inherits the mark under its own id (`inheritSeedScript`) and is never seeded; a disk that carries only another
+  sandbox's mark and was not brought up as a copy is refused, nothing overwritten.
+- On a template's disk the same fetch and a forced checkout make the tree the seed's (that is at create);
+  `.railway/local` and installed dependencies survive and are kept out of every snapshot by the repository's own
+  `info/exclude`.
+- The user's repository gets one ref, `refs/rlocal/<id8>/seed` (what the sandbox started from; the base of an
+  export's thin bundle). HEAD, index, status, hooks and configuration are untouched (unit).
+- `.railway/local.env` (rlocal's own input; gitignored and secret-named, so not in the bundle) is handed over beside
+  the seed on each `sandbox up`, as the old path did.
+- The sandbox's own record, `/work/.rlocal/seed.json`: its id, name, branch, workspace directory, idle timeout, the
+  seeded commits, what was left out, and the export target (this host and path).
+
+Measured (run 2, sandbox 2ee5360f, the fixture app's copy made dirty: one modified file, one untracked file, one
+untracked `.env.harness`): 2 commits, 71 KB bundle; in the sandbox `host/main` and `HEAD^` are the checkout's HEAD,
+HEAD is the labelled commit, branch `launchpad-b107` = the sandbox's platform name, no remote, tree clean, the
+untracked file present, `.env.harness` absent and named in the output; the daemon's `where.branch` is
+`launchpad-b107`. The time the seed adds was not isolated in this run (it rides the bring-up's exec; the bring-up
+was 265 s cold on a small machine, almost all of it builds).
+
+Unit (`test/seed.test.ts`, 8): the clone at a known commit; the dirty tree as one labelled commit with the user's
+HEAD, index, status and a failing pre-commit hook untouched; W5; W1 (no re-seed; a copy; an unfinished copy); a
+wrong checksum and a truncated bundle that passes `bundle verify`; a template's disk; the four refusals; resume from
+refs.
+
+### Export (`src/export.ts`; design 3.2)
+
+`exportOnce(far, repo)`: `/snapshot` on the held stream; one exec in the workspace that lists every branch and
+snapshot, says which branches were rewritten, and writes a thin bundle of the changed refs whose commits the target
+lacks (against what the target holds) with its SHA-256; the bundle read through the Files API and checked; then in
+the target: one `update-ref --stdin` transaction (vanished and rewritten branches moved under `old/<n>/`, dead
+snapshots dropped), one `git fetch --atomic` with explicit refspecs (branches never forced, snapshots replaced),
+and refs whose commit is already there pointed at it. Refs as in the design: `refs/remotes/rlocal-<id8>/<branch>`,
+`refs/rlocal/<id8>/wip|old/<n>|seed`. No remote, no `.git/config` change, no hook, no FETCH_HEAD, no gc started.
+One exporter per target: `rlocal-export.lock` in its git directory names the process; a dead holder is replaced.
+`exportForDestroy`: `/close`, export, export again; verified only if the second moved nothing at the same
+generation. `destroyBox` (`src/sandbox.ts`) sends `discard: true` only then; otherwise the destroy goes without it
+and the platform captures the disk (`captureOnTeardown` is set at create and on every fork).
+`attachExporter` is the loop for an attached client (export, then again on each new generation, the latest
+winning); it is not started by anything yet (see "for other owners").
+
+Measured (run 2): the first export (a snapshot and the seed-relative branch, 883 bytes) 5265 ms; after a commit
+made in the sandbox, 854 bytes in 4200 ms, `refs/remotes/rlocal-2ee5360f/launchpad-b107` = the sandbox's commit,
+listed by `git branch -r`, `git diff HEAD...<ref>` shows the change, no remote; the checkout's HEAD, status and
+`.git/config` byte-identical; with nothing new 0 bytes in 2010 ms. The design's budget is 5 s off the reply path.
+Where the time goes (not broken down by marks yet; from the pieces' own measured costs): one round trip for
+`/snapshot` (0.3 to 0.4 s), a new socket and token for the exec (about 1 s), a new socket and token for the file
+read (about 1.4 s for a first operation, `docs/speed/backboard.md`), and git here. Ours to cut: the bundle written
+by the daemon on the held stream (one round trip instead of an exec; needs a `/bundle` route, the daemon owner's)
+and one Files socket kept for the client's life.
+
+Unit (`test/export.test.ts`, 10): W3 in six tests (the branch a user can fetch and merge, with the user's tree and
+configuration untouched and the refs surviving `gc --prune=now` and `fetch --all --prune`; branches named `wip`,
+`wip/main`, `old`, `foo.1`, `rlocal/x`; the four delete/rename cases; a rewritten branch, twice at one generation;
+a client killed after each step, the target sound and the next export complete, 40 rounds by default and 100 with
+`RLOCAL_W3_ROUNDS=100`, which passed three times today at 135 to 195 s; a bundle that arrives short; two clients
+on one target), W5 for a file created in the sandbox, F13 (discard only after a verified, quiet export; a native
+write after the final snapshot, an unreachable sandbox and a failed export are all "not verified"), and the loop.
+
+LIVE-REST-PENDING

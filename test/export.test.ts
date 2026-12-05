@@ -184,11 +184,14 @@ test("W3: a branch the sandbox rewrote is never force-updated: its earlier tip i
 
 test("W3: a client killed at any step of an export leaves the target a complete earlier or later state, and the next export carries on", async () => {
   const steps = ["listed", "downloaded", "moved", "fetched"] as const;
+  // Ten kills at each of the four steps here; the design's hundred rounds (W3) are run with RLOCAL_W3_ROUNDS=100
+  // (2 to 3 minutes on a busy machine: passed twice on 2026-12-05, docs/speed/sandbox.md section 11).
+  const ROUNDS = Number(process.env.RLOCAL_W3_ROUNDS) || 40;
   const w = world("main");
   g(w.work, "checkout", "-q", "-b", "side", "main");
   g(w.work, "branch", "-q", "other", "main");
   let other = "other";
-  for (let round = 0; round < 100; round += 1) {
+  for (let round = 0; round < ROUNDS; round += 1) {
     // Something of every kind each round: a commit, a rename of the other branch, work in progress.
     edit(w, "a.txt", `round ${round}\n`);
     commit(w, `round ${round}`);

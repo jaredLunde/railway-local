@@ -9,6 +9,9 @@
 //                file is not sent
 //   export       the sandbox's commits and work in progress arrive in the checkout's repository as refs, with no
 //                remote, the checkout's own tree untouched
+//   forks        the base is sealed for one copy; two forks (the second a copy of the first) each come up on a branch
+//                of their own behind the guard, with the base's uncommitted work; an edit in one is in no other;
+//                keep one: the other's work is verified in the checkout and it is destroyed with no capture; home moves
 //   lifetime     with an idle timeout of one minute the sandbox outlives three of them while the daemon's session
 //                runs, with no heartbeat and nothing else attached; once the daemon has left it is reaped
 //
@@ -17,14 +20,15 @@
 // A functional run: it takes one of the two raildev slots (docs/DIRECTIVES.md, "Running on raildev") and releases it.
 // Creates one small sandbox and destroys it. Never writes to the fixture project.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connection.ts";
 import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
 import { deleteTemplate, listTemplates, readSandbox } from "../../src/raildev.ts";
-import { farOf, remoteProjectDir } from "../../src/sandbox.ts";
+import { attachByName, farOf, remoteProjectDir } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
@@ -233,6 +237,75 @@ async function exported(staged: Stage, target: SandboxTarget, name: string): Pro
   run.check("export: with nothing new, an export moves nothing and no bundle travels", third.complete && third.bytes === 0 && Object.keys(third.updated).length === 0, `complete ${third.complete}, ${third.bytes} bytes, ${Object.keys(third.updated).length} refs, ${third.ms} ms`);
 }
 
+/** W13: from a directory that holds nothing of the sandbox, by its name: attach, edit, export. */
+async function byName(target: SandboxTarget, name: string): Promise<void> {
+  const elsewhere = mkdtempSync(join(tmpdir(), "rlocal-elsewhere-"));
+  git(elsewhere, "init", "-q", "--bare");
+  const config = readFileSync(join(elsewhere, "config"), "utf8");
+  const attached = await attachByName(target.environmentId, name);
+  const edit = await connectionTo(attached.target).request<EditReply>("/edit", { operations: [{ op: "write", path: "apps/api/by-name.harness.txt", content: "edited from a directory that knows only the name\n" }] });
+  const out = await exportOnce({ ...farOf({ id: attached.target.sandboxId, environment: attached.target.environmentId }, "launchpad") }, elsewhere);
+  const wip = targetRefs(elsewhere, attached.target.sandboxId)[`refs/rlocal/${id8(attached.target.sandboxId)}/wip/${name}`];
+  run.check("identity: from an empty directory, by the sandbox's name alone: attached, edited, and its work exported into a repository there, whose configuration is untouched (W13)", attached.target.sandboxId === target.sandboxId && attached.target.projectDir === target.projectDir && edit.reply.ok === true && out.complete && Boolean(wip) && git(elsewhere, "show", `${wip}:apps/api/by-name.harness.txt`).includes("knows only the name") && readFileSync(join(elsewhere, "config"), "utf8") === config, `name ${name} -> sandbox ${attached.target.sandboxId.slice(0, 8)}, workspace ${attached.target.projectDir} (from the sandbox's own record), branch ${attached.branch}; edit ok ${edit.reply.ok}; export complete ${out.complete}${out.why ? ` (${out.why})` : ""}: ${out.bytes} bytes (a whole bundle: this repository held nothing) in ${out.ms} ms; config byte-identical: ${readFileSync(join(elsewhere, "config"), "utf8") === config}`);
+  rmSync(elsewhere, { recursive: true, force: true });
+}
+
+async function forks(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const base = connectionTo(target);
+  // Work in the base that is in no commit: both forks must have it.
+  const marker = `at the seal ${Date.now().toString(36)}`;
+  await base.request("/edit", { operations: [{ op: "write", path: "apps/api/at-seal.harness.txt", content: `${marker}\n` }] });
+  const baseHead = (await execOnce(target, "git rev-parse HEAD", { cwd: target.projectDir })).output.trim();
+  const timing = join(LOGS, "fork-timing.jsonl");
+  rmSync(timing, { force: true });
+  process.env.RLOCAL_TIMING_FILE = timing;
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", "one,two", "--size", SIZE, "--idle-minutes", "20"], "2-fork", 25 * 60_000);
+  delete process.env.RLOCAL_TIMING_FILE;
+  const marks = existsSync(timing) ? readFileSync(timing, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { phase: string; ms?: number; sealedMs?: number; ok?: boolean; label?: string; guard?: string; running?: number }) : [];
+  const saved = recordOf(project)!;
+  const [one, two] = ["one", "two"].map(label => saved.forks?.find(fork => fork.label === label));
+  run.timings.forkS = forked.seconds;
+  const sealed = marks.find(entry => entry.phase === "copy:sealed");
+  const unsealed = marks.find(entry => entry.phase === "copy:unsealed");
+  if (sealed?.ms !== undefined) run.timings.sealMs = sealed.ms;
+  if (unsealed?.sealedMs !== undefined) run.timings.baseSealedForMs = unsealed.sealedMs;
+  run.check("forks: two forks asked for together both end ready", forked.status === 0 && Boolean(one?.id && two?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /fork|ready|sealed/i.test(line)).slice(-6).join(" | "), 400)}`);
+  if (!one?.id || !two?.id) return;
+  const facts = await Promise.all([one, two].map(fork => readSandbox(fork.id, target.environmentId)));
+  run.check("forks: the base is sealed for ONE copy however many are asked for: the first fork is a copy of the base, the second a copy of the first; the base is open again", sealed?.ok === true && unsealed?.ok === true && facts[0]?.sourceSandboxId === target.sandboxId && facts[1]?.sourceSandboxId === one.id && ((await base.request<{ lock?: string }>("/state", {})).reply.lock === "open"), `seal ${sealed?.ms} ms; the base was sealed for ${unsealed?.sealedMs} ms in all; lineage: one <- ${String(facts[0]?.sourceSandboxId).slice(0, 8)} (base ${target.sandboxId.slice(0, 8)}), two <- ${String(facts[1]?.sourceSandboxId).slice(0, 8)} (one ${one.id.slice(0, 8)})`);
+  const boots = marks.filter(entry => entry.phase === "boot:state");
+  run.check("forks: a fork boots with no workload container running, and the guard is installed before any container is started", boots.length === 2 && boots.every(entry => entry.running === 0), `first exec in each fork saw: ${boots.map(entry => `guard=${entry.guard} running=${entry.running}`).join("; ")}`);
+  const inForks = await Promise.all([one, two].map(async fork => {
+    const there: SandboxTarget = { ...target, sandboxId: fork.id };
+    const state = await connectionTo(there).request<{ lock?: string; manifest?: { sandboxId?: string } }>("/state", {});
+    const read = await connectionTo(there).request<ReadReply>("/read", { files: [{ path: "apps/api/at-seal.harness.txt" }] });
+    const seen = await execOnce(there, `echo "head=$(git rev-parse HEAD)"; echo "branch=$(git symbolic-ref --short HEAD)"; echo "guard=$(nft list tables 2>/dev/null | grep -c rlocal_guard)"; echo "containers=$(docker ps -q | wc -l | tr -d ' ')"`, { cwd: target.projectDir });
+    const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+    return { fork, there, lock: state.reply.lock, manifest: state.reply.manifest?.sandboxId, branch: read.reply.where?.branch, content: read.reply.files?.[0]?.content, fact };
+  }));
+  run.check("forks: each fork is on its own branch, named for it, at the base's commit, with the base's uncommitted work as it was at the seal (W7, the code half)", inForks.every(each => each.lock === "open" && each.manifest === each.fork.id && each.branch === each.fork.name && each.fact.branch === each.fork.name && each.fact.head === baseHead && each.content === `${marker}\n`), inForks.map(each => `${each.fork.label}: lock ${each.lock}, branch ${each.branch} (name ${each.fork.name}), HEAD ${String(each.fact.head).slice(0, 8)} (base ${baseHead.slice(0, 8)}), the file written before the seal: ${each.content === `${marker}\n`}, guard tables ${each.fact.guard}, ${each.fact.containers} containers running`).join("; "));
+  // An edit in one fork is in that fork only.
+  await connectionTo(inForks[0]!.there).request("/edit", { operations: [{ op: "write", path: "apps/api/only-in-one.harness.txt", content: "one\n" }] });
+  const elsewhere = await Promise.all([target, inForks[1]!.there].map(async there => (await connectionTo(there).request<ReadReply>("/read", { files: [{ path: "apps/api/only-in-one.harness.txt" }] })).reply.files?.[0]?.error));
+  run.check("forks: an edit in one fork is in no other sandbox", elsewhere.every(error => error === "missing"), `base: ${elsewhere[0]}, two: ${elsewhere[1]}`);
+  // Each fork's work goes to the checkout on its own branch.
+  const exports = await Promise.all(inForks.map(each => exportOnce(farOf({ id: each.fork.id, environment: target.environmentId }, "launchpad"), project)));
+  run.check("forks: each fork's work is exported to the checkout on that fork's own branch", exports.every(each => each.complete) && inForks.every(each => Object.keys(targetRefs(project, each.fork.id)).some(ref => ref === `refs/rlocal/${id8(each.fork.id)}/wip/${each.fork.name}` || ref === `refs/remotes/rlocal-${id8(each.fork.id)}/${each.fork.name}`)), inForks.map((each, index) => `${each.fork.label}: complete ${exports[index]!.complete}${exports[index]!.why ? ` (${exports[index]!.why})` : ""}, ${Object.keys(targetRefs(project, each.fork.id)).join(", ")}`).join("; "));
+  // Keep one: the other is destroyed, its work verified in the checkout first, so with discard: no capture is taken.
+  const kept = await cli(project, ["sandbox", "destroy", ...where, "--keep", "one"], "3-keep", 10 * 60_000);
+  const after = recordOf(project)!;
+  let gone = "";
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    gone = (await readSandbox(two.id, target.environmentId).catch(() => undefined))?.status ?? "gone";
+    if (/DESTROYED|gone/.test(gone)) break;
+    await sleep(5000);
+  }
+  const captures = (await listTemplates(target.environmentId).catch(() => [])).map(entry => entry.name);
+  run.check("keep one: the others are destroyed only after their unpushed work is verified in the checkout, with discard (no capture is taken); home is now the kept fork", kept.status === 0 && /DESTROYED|gone/.test(gone) && !captures.includes(`teardown.${two.id}`) && (after as { home?: string }).home === one.id && /home is now/.test(kept.output) && Boolean(targetRefs(project, two.id)[`refs/remotes/rlocal-${id8(two.id)}/${two.name}`]), `exit ${kept.status} in ${kept.seconds} s; two is ${gone}; teardown.${two.id.slice(0, 8)}… captured: ${captures.includes(`teardown.${two.id}`)}; record's home: ${String((after as { home?: string }).home).slice(0, 8)} (one ${one.id.slice(0, 8)}); two's branch still in the checkout: ${Boolean(targetRefs(project, two.id)[`refs/remotes/rlocal-${id8(two.id)}/${two.name}`])}; ${run.oneLine(kept.output.split("\n").filter(line => /home is now|kept fork|not verified/.test(line)).join(" | "), 300)}`);
+  for (const each of inForks) disconnect(each.there);
+}
+
 async function lifetime(staged: Stage, target: SandboxTarget): Promise<void> {
   // Work that is in no export: written straight to the disk, after the last one.
   await execOnce(target, `echo "on the disk only" > apps/api/unexported.harness.txt`, { cwd: target.projectDir });
@@ -295,6 +368,8 @@ try {
       await seeded(staged, target, up.output, saved.name);
       await connection(staged, target);
       await exported(staged, target, saved.name ?? "");
+      await byName(target, saved.name ?? "");
+      if (!SKIP.has("forks")) await forks(staged, target, where);
       if (!SKIP.has("lifetime")) await lifetime(staged, target);
       disconnect(target);
     }

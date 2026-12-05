@@ -13,14 +13,14 @@ import { connectionTo, disconnect, downloadFile, execOnce, startDurable, uploadF
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
 import type { Exported, Far } from "./export.ts";
-import { dropSeedRefs, keepSeedRef, makeSeed, seedPath, seedScript, seedable } from "./seed.ts";
+import { git as gitIn, dropSeedRefs, inheritSeedScript, keepSeedRef, makeSeed, seedPath, seedScript, seedable } from "./seed.ts";
 import type { Seed } from "./seed.ts";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE, dashboardOrigins } from "./preview-headers.ts";
 import type { LocalPlan, Slice } from "./plan.ts";
-import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, listTemplates, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
+import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, listCaptures, listTemplates, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
 import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
 import { StateDir, readOverrides } from "./state.ts";
 import { mark, remoteTimingEnv, shellMark } from "./timing.ts";
@@ -121,6 +121,8 @@ export interface ForkRecord extends Box {
   parent: string;
   /** The one kept by `sandbox destroy --keep`, when the others were destroyed. */
   kept?: boolean;
+  /** Workspace path: the fork this one's disk was copied from, when that was not the base (the first fork of the request). */
+  via?: string;
 }
 
 export interface Saved extends Box {
@@ -135,6 +137,8 @@ export interface Saved extends Box {
   forking?: string[];
   /** The template (`rlocal sandbox save`) this sandbox was started from, if it was. */
   template?: string;
+  /** Workspace path: the fork that became home when it was kept (`sandbox destroy --keep`). A pointer; the fork's facts are the platform's and its own. */
+  home?: string;
   /** `app` when `sandbox up --preview-headers app` asked for the apps' own frame headers; absent: the dashboard may frame them (src/preview-headers.ts). */
   previewHeaders?: "app";
 }
@@ -194,6 +198,8 @@ export interface SandboxFlags {
   deleteTemplate?: string;
   /** `sandbox up --preview-headers app|dashboard`: whose frame headers the sandbox's addresses serve. Remembered. */
   previewHeaders?: "app" | "dashboard";
+  /** Workspace path, `sandbox up` with no sandbox recorded: carry on in the sandbox of this name (or id). Running, else its capture or save, else what it exported here (`chooseResume`). */
+  resume?: string;
   /** `sandbox up --no-auto-template`: neither start from an automatic template nor save one. Default: both. */
   autoTemplate?: boolean;
   /** `sandbox up --template-data`: when the automatic template carries data, start on the template's copy of it instead of fresh forks of the environment's volumes. Only ever by this explicit word. */
@@ -288,6 +294,8 @@ function updateSaved(loaded: Loaded, change: (saved: Saved) => Saved): Saved {
 
 /** The fork named by label or id, or the project's own sandbox when no name is given. */
 export function pickBox(saved: Saved, name?: string): Box {
+  // After keep-one, home is the kept fork: a call that names no sandbox acts there. "base" still names the base.
+  if (!name && saved.home && saved.forks?.some(fork => fork.id === saved.home)) name = saved.home;
   if (!name || name === "base" || name === saved.id) return saved;
   const fork = saved.forks?.find(candidate => candidate.label === name || candidate.id === name);
   if (!fork) throw new Error(`No fork named "${name}". Forks: ${saved.forks?.map(candidate => candidate.label).join(", ") || "none"}.`);
@@ -440,6 +448,42 @@ export const workBranch = (box: Pick<Box, "id" | "name">): string => box.name ??
 
 /** A name for a new sandbox: the project's, and four characters that make it this one. The platform keeps it unique among the environment's live sandboxes. */
 export const sandboxName = (slug: string): string => `${slug.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 40) || "sandbox"}-${randomBytes(2).toString("hex")}`;
+
+/**
+ * Shell, in a copy, before `rlocal up`: waits until the copy's daemon says its workspace is open (the ready procedure
+ * is through), asking through the relay with a new request id each time. A daemon that says `failed` ends it at once
+ * (exit 48): a copy that could not be made ready runs nothing.
+ */
+const untilOpen = (slug: string): string =>
+  [
+    `i=0; while :; do`,
+    `  s=$(printf '{"id":"open-%s-%s","route":"/state","body":{}}\n' "$$" "$i" | node --experimental-strip-types --disable-warning=ExperimentalWarning ${TOOL_DIR}/src/apply-client.ts --relay ${remoteProjectDir(slug)} 2>/dev/null)`,
+    `  case "$s" in *'"lock":"open"'*) break;; *'"lock":"failed"'*) ${signal("failed the copy could not be made ready (its daemon says which step)")}; exit 48;; esac`,
+    `  i=$((i+1)); [ "$i" -gt 600 ] && { ${signal("failed the copy's daemon did not say ready in 10 minutes")}; exit 48; }; sleep 1`,
+    `done`,
+  ].join("\n");
+
+/**
+ * Asks a copy's daemon to run the ready procedure, as soon as it listens. Resolves when the workspace is open;
+ * rejects with the step and reason when it ended `failed`.
+ */
+async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>): Promise<void> {
+  const began = performance.now();
+  let last = "the daemon did not answer";
+  for (let attempt = 0; performance.now() - began < 120_000; attempt += 1) {
+    try {
+      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(ready.freshData ? { freshData: true } : {}) }, { timeoutMs: 15 * 60_000 });
+      if (answer.status === 200 && answer.reply.lock === "open") return void mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+      if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
+      last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
+    } catch (error) {
+      if ((error as { final?: boolean }).final) throw error;
+      last = (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error(`the copy was not made ready: ${last}`);
+}
 
 export const daemonCommand = (slug: string): string => `cd ${remoteProjectDir(slug)} && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec ${TOOL_DIR}/bin/rlocal up --serve --durable`;
 
@@ -821,6 +865,14 @@ interface BringUpOptions {
   seed?: Promise<Seed> | undefined;
   /** Workspace path: this machine is a copy of a seeded one (a fork). Its workspace came with its disk; it is never seeded. */
   copy?: boolean;
+  /** Workspace path: the idle timeout the sandbox was created with, written into its own seed record (the daemon's linger is half of it, at most ten minutes). */
+  idleMinutes?: number;
+  /**
+   * Workspace path, a copy: the ready procedure (design 5.2) is asked of the copy's daemon as soon as it is started,
+   * and `rlocal up` inside does not begin until the daemon says the workspace is open: on its own branch, behind a
+   * verified guard. `restore` keeps the branch (a disk booted from a save or a capture) and may be on fresh data.
+   */
+  ready?: { kind: "fork" | "restore"; branch?: string; freshData?: boolean };
 }
 
 /** What a bring-up learned, beyond its exit status. */
@@ -893,7 +945,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       stageSync(loaded, box.id, "tool", tool, TOOL_DIR, TOOL_EXCLUDES, whole.has("tool")),
       // On the workspace path the project is not synced: the workspace is a repository in the sandbox, seeded once.
       workspace
-        ? { script: options.copy ? ":" : seedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, branch: workBranch(box), say: signal, ...(seed ? { seed } : {}) }), sent: 0, removed: 0, bytes: seed?.bytes ?? 0, full: false, commit: () => {} }
+        ? { script: options.copy ? inheritSeedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, say: signal }) : seedScript({ projectDir: remoteProjectDir(slug), sandboxId: box.id, branch: workBranch(box), say: signal, ...(seed ? { seed } : {}) }), sent: 0, removed: 0, bytes: seed?.bytes ?? 0, full: false, commit: () => {} }
         : stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
     ];
     const parts = [...(options.before?.parts ?? []), ...syncs.flatMap(sync => (sync.part ? [sync.part] : []))];
@@ -908,7 +960,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       }
       if (seed) {
         // What this sandbox was seeded from and where its work goes back to: the sandbox's own record, not this checkout's.
-        parts.push({ name: "seed.json", data: Buffer.from(`${JSON.stringify({ kind: "rlocal.seed", sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), head: seed.head, start: seed.start, uncommitted: seed.uncommitted, hostBranch: seed.branch, leftOut: seed.leftOut, target: { kind: "checkout", host: hostname(), path: cwd }, seededAt: new Date().toISOString() }, null, 2)}\n`) });
+        parts.push({ name: "seed.json", data: Buffer.from(`${JSON.stringify({ kind: "rlocal.seed", sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), projectDir: remoteProjectDir(slug), idleTimeoutMinutes: options.idleMinutes ?? null, head: seed.head, start: seed.start, uncommitted: seed.uncommitted, hostBranch: seed.branch, leftOut: seed.leftOut, target: { kind: "checkout", host: hostname(), path: cwd }, seededAt: new Date().toISOString() }, null, 2)}\n`) });
         stage.push(`mkdir -p ${WORK_DIR}/.rlocal && cp "$IN/seed.json" ${WORK_DIR}/.rlocal/seed.json`);
         const sending = performance.now();
         upload = uploadFile({ sandboxId: box.id, environmentId: box.environment! }, seedPath(seed.nonce), readFileSync(seed.file)).then(
@@ -954,7 +1006,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       ...stage.map(script => `${script} || exit $?`),
       `rm -rf "$IN"`,
       signal("staged"),
-      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${signal("deps")} && ${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : {}) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      ...(workspace && options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${workspace && options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : {}) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
     ].filter(Boolean).join("\n");
 
     let staged = false;
@@ -1000,10 +1053,12 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           if (seed.submodules.length) say(`${sym.warn} ${c.dim(`submodules are not carried into a sandbox yet: ${seed.submodules.join(", ")}`)}`);
         } else say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is this sandbox's own repository, at ${head.slice(0, 8)} on ${workBranch(box)}; nothing from this machine overwrites it`)}`);
       } else if (line === "deps" && workspace) {
-        daemon = startDurable({ sandboxId: box.id, environmentId: box.environment! }, daemonCommand(slug)).then(
-          () => undefined,
-          error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
-        );
+        daemon = startDurable({ sandboxId: box.id, environmentId: box.environment! }, daemonCommand(slug))
+          .then(() => (options.ready ? makeReady(targetOf(box, slug), box.id, options.ready) : undefined))
+          .then(
+            () => undefined,
+            error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
+          );
       } else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };
     const filter = signalFilter(text => {
@@ -1071,6 +1126,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
 /** How a sandbox began. Said in the output, and written beside the project for the state feed (`start` in ORIGIN_FILE). */
 export type Began =
   | { path: "reused" }
+  | { path: "capture"; template: string; kind: "teardown" | "save" }
   | { path: "cold"; reason?: string; saves?: string }
   | { path: "automatic-template"; template: string; data: "environment" | "template" | "none" }
   | { path: "template"; template: string };
@@ -1236,7 +1292,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     const args = forkUpArgs(saved, rlocalArgs);
     out(`${sym.ok} sandbox ${c.bold(box.id)} ${c.dim(`reused (${flags.box})`)}`);
     const probes = previewProbes(box, saved);
-    const up = await bringUp(loaded, box, args, undefined, saved, { holdsSnapshot: box.snapshot, onOutput: probes.watch });
+    const up = await bringUp(loaded, box, args, undefined, saved, { holdsSnapshot: box.snapshot, onOutput: probes.watch, copy: box.id !== saved.id });
     if (up.snapshot && up.snapshot !== box.snapshot && box.id !== saved.id) updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === box.id ? { ...fork, snapshot: up.snapshot! } : fork)) }));
     if (up.status === 0) await reachable(box, flags.idleMinutes, probes);
     return up.status;
@@ -1272,6 +1328,33 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     writeSaved(loaded, saved);
   }
 
+  // Resume by name (design 5.3), when this checkout points at no sandbox: the three cases, in order; the output says which.
+  const resumeName = workspacePath() && !saved?.id ? (flags.resume ?? process.env.RLOCAL_RESUME ?? "").trim() : "";
+  let resumed: Resume | undefined;
+  if (resumeName) {
+    const environment = saved?.environment ?? flags.environment;
+    if (!environment) throw new Error(`Resuming ${resumeName} needs the environment it was in: pass --railway-project and --railway-environment.`);
+    const [live, captures] = await Promise.all([liveSandboxes(environment), listCaptures(environment)]);
+    const exported = gitIn(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/", "refs/rlocal/"], { allowFailure: true }).out.split("\n").filter(Boolean).map(line => ({ commit: line.slice(0, line.indexOf(" ")), ref: line.slice(line.indexOf(" ") + 1) }));
+    resumed = chooseResume(resumeName, live, captures, exported);
+    mark("resume:chosen", { how: resumed.how });
+    if (resumed.how === "nothing") throw new Error(`Nothing named ${resumeName} can be resumed: no sandbox of that name is running in this environment, the platform holds no capture or save of one, and this repository holds no branch it exported.`);
+    if (resumed.how === "ambiguous") throw new Error(`More than one sandbox was named ${resumeName}. Say which by its id:\n${resumed.candidates.map(each => `  ${each.from}  captured ${each.capturedAt}  (${each.key})`).join("\n")}`);
+    if (resumed.how === "running") {
+      // Case 1: still running. This checkout's record becomes a pointer to it; everything else is the platform's and the sandbox's own.
+      const facts = live.find(box => box.id === (resumed as { id: string }).id)!;
+      saved = { ...(saved ?? { domains: {} }), id: facts.id, ...(facts.name ? { name: facts.name } : {}), ...(flags.project ?? saved?.project ? { project: flags.project ?? saved?.project } : {}), environment, domains: domainsOf(loaded, facts), region: facts.region, ...(facts.volumes.length ? { volumes: Object.fromEntries(facts.volumes.map(volume => [volume.mountPath.split("/").pop()!, { mountPath: volume.mountPath, source: volume.sourceVolumeInstanceId, service: volume.mountPath.split("/").pop()!, credentials: [] }])) } : {}) } as Saved;
+      writeSaved(loaded, saved);
+      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`${facts.id}: it is still running. The same workspace, data and services.`)}`);
+    } else if (resumed.how === "capture") {
+      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`from its ${resumed.kind === "teardown" ? "capture" : "save"} of ${resumed.capturedAt.slice(0, 16).replace("T", " ")} UTC (${resumed.key}): code, uncommitted changes and build cache as they were on its disk.`)} ${resumed.withData ? c.dim("Its data is the data saved with it.") : c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}${resumed.prepare && resumed.prepare !== "ok" ? c.dim(` The sandbox's own teardown step did not finish (${resumed.prepare}): files are as they lay on the disk.`) : ""}`);
+    } else {
+      out(`${sym.ok} resuming ${c.bold(resumed.branch)} ${c.dim(`from what it exported into this repository (refs/remotes/rlocal-${resumed.id8}/${resumed.branch} at ${resumed.commit.slice(0, 8)}${resumed.wip ? ", with its work in progress put back as uncommitted changes" : ""}): a new sandbox, everything rebuilt. Ignored files are not restored.`)} ${c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}`);
+    }
+  }
+  const fromCapture = resumed?.how === "capture" ? resumed : undefined;
+  const fromRefs = resumed?.how === "refs" ? resumed : undefined;
+
   const named = flags.template ? templateName(flags.template) : undefined;
   if (named && saved?.id && saved.template !== named) {
     throw new Error(`This project already runs in sandbox ${saved.id}${saved.template ? `, started from template ${saved.template}` : ""}. A template starts a new sandbox: destroy this one first (rlocal sandbox destroy), or start from the template in another checkout.`);
@@ -1283,7 +1366,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
 
   const wantedForks = Object.entries(flags.volumes ?? {}).filter(([, how]) => how === "fork").map(([name]) => name);
   /** The automatic template this bring-up would be saved as, and is started from when the environment holds it. */
-  const automatic = backend.target === "raildev" && !named && flags.autoTemplate !== false && process.env.RLOCAL_AUTO_TEMPLATE !== "off" ? autoTemplateName(loaded, rlocalArgs, wantedForks) : undefined;
+  const automatic = backend.target === "raildev" && !named && !fromCapture && flags.autoTemplate !== false && process.env.RLOCAL_AUTO_TEMPLATE !== "off" ? autoTemplateName(loaded, rlocalArgs, wantedForks) : undefined;
   /** How this sandbox began, said in the output and written beside the project for the state feed. */
   let began: Began = { path: "reused" };
   /** Shell and parts for the first exec of a sandbox started from a template. */
@@ -1294,7 +1377,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
   /** Workspace path: the seed of a sandbox created here. */
   let seedMaking: Promise<Seed> | undefined;
   // Refused before anything is created: a checkout a sandbox cannot be seeded from.
-  if (workspacePath() && !saved?.id) seedable(cwd);
+  if (workspacePath() && !saved?.id && !resumed) seedable(cwd);
   if (!saved?.id) {
     const home = saved ?? flags;
     // One published domain per public service, each on its own router port.
@@ -1308,19 +1391,22 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       const environment = home.environment!;
       // At once: which volumes to fork, and whether the environment holds this bring-up's automatic template.
       const [volumes, listed] = await Promise.all([
-        named ? Promise.resolve([]) : resolveVolumes(loaded, environment, flags.volumes ?? {}),
+        named || fromCapture?.withData ? Promise.resolve([]) : resolveVolumes(loaded, environment, flags.volumes ?? {}),
         automatic ? listTemplates(environment).catch(() => [] as TemplateFacts[]) : Promise.resolve([] as TemplateFacts[]),
       ]);
       mark("volumes:resolved", { count: volumes.length });
       const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData) });
       if (named) began = { path: "template", template: named };
+      else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
       else began = choice;
-      if (choice.path === "automatic-template") template = choice.template;
+      if (fromCapture) template = fromCapture.key;
+      else if (choice.path === "automatic-template") template = choice.template;
       // Fresh forks of the environment's volumes need the environment's credentials for them: read while the machine boots.
       if (volumes.length && !(choice.path === "automatic-template" && choice.data === "template")) environmentFacts = readEnvironmentFor({ ...(home.project ? { project: home.project } : {}), environment, volumes: Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }])) });
       // Workspace path: the platform holds the sandbox's name, and captures its disk before any teardown nobody declared safe.
-      const naming = workspacePath() ? { name: sandboxName(loaded.plan.slug), captureOnTeardown: true as const } : {};
-      const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ ...naming, environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named, templateData: Boolean(flags.templateData) } : undefined);
+      // A resumed sandbox takes the name it had (free again once the earlier one is gone).
+      const naming = workspacePath() ? { name: fromCapture?.name ?? fromRefs?.branch ?? sandboxName(loaded.plan.slug), captureOnTeardown: true as const } : {};
+      const requestFor = (from: string | undefined): SandboxCreate => templateStartRequest({ ...naming, environmentId: environment, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map(prefix => ({ prefix, port: portOf.get(prefix)! })), volumes: volumes.map(({ volumeInstanceId, mountPath }) => ({ volumeInstanceId, mountPath })) }, from ? { name: from, explicit: from === named || Boolean(fromCapture?.withData && from === fromCapture.key), templateData: Boolean(flags.templateData) } : undefined);
       const sized = toSandboxSize(flags.size);
       const size = sized ? { ...SANDBOX_SIZES[sized], region: RAILDEV_SIZE.region } : process.env.RLOCAL_SANDBOX_SIZE === "default" ? undefined : RAILDEV_SIZE;
       let asked: Box["requested"];
@@ -1367,10 +1453,10 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       };
       let facts: SandboxFacts;
       // Workspace path: the seed is made while the platform makes the machine (the request is on its way by then).
-      if (workspacePath()) {
+      if (workspacePath() && !fromCapture) {
         seedMaking = new Promise<Seed>((resolve, reject) => setTimeout(() => {
           try {
-            resolve(makeSeed(cwd));
+            resolve(makeSeed(cwd, fromRefs ? { commit: fromRefs.commit, branch: fromRefs.branch, ...(fromRefs.wip ? { wip: fromRefs.wip } : {}) } : undefined));
           } catch (error) {
             reject(error);
           }
@@ -1398,7 +1484,7 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
       }
       info = facts;
       /** On the template's own copy of the data (a named template, or --template-data), not on fresh forks of the environment's. */
-      const templatesData = Boolean(template) && (template === named || (began.path === "automatic-template" && began.data === "template"));
+      const templatesData = Boolean(template) && (template === named || Boolean(fromCapture?.withData) || (began.path === "automatic-template" && began.data === "template"));
       if (volumes.length && !templatesData) mounted = Object.fromEntries(volumes.map(volume => [volume.name, { mountPath: volume.mountPath, source: volume.volumeInstanceId, service: volume.name, credentials: [] }]));
       if (template) {
         const box: Box = { id: facts.id, ...(home.project ? { project: home.project } : {}), environment, domains: {} };
@@ -1493,6 +1579,9 @@ export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs:
     },
     onOutput: probes.watch,
     seed: seedMaking,
+    idleMinutes: flags.idleMinutes,
+    // Booted from a capture or a save: a copy of that disk. Its workspace is kept as it lay, on its branch; what ran once on the old data has not run on this data.
+    ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData } } : {}),
   });
   if (up.refused === "stale template" && record.template) {
     // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.
@@ -1704,7 +1793,28 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
   out(`${sym.ok} asking for ${labels.length === 1 ? "1 fork" : `${labels.length} forks at once`} of ${c.bold(source.id)}${resources ? c.dim(`, each ${resources.cpu} vCPU / ${resources.memoryGB} GB`) : ""}`);
   if (saved.ledger) markPending(saved.ledger, true);
 
+  // Workspace path (design 5.1): the base is sealed for ONE copy, however many are asked for. The first fork is taken
+  // from the sealed base; the others are taken from that fork once it runs and before anything is started in it.
+  const ws = workspacePath();
+  const slug = loaded.plan.slug;
+  let firstRuns!: (id: string | undefined) => void;
+  const firstRunning = new Promise<string | undefined>(resolve => (firstRuns = resolve));
+  let siblingsLeft = Math.max(0, labels.length - 1);
+  let siblingsDone!: () => void;
+  const siblingsTaken = new Promise<void>(resolve => (siblingsDone = resolve));
+  if (siblingsLeft === 0) siblingsDone();
+  const siblingTaken = (): void => {
+    siblingsLeft -= 1;
+    if (siblingsLeft === 0) siblingsDone();
+  };
+  const baseName = source.name ?? `${slug}-${source.id.slice(0, 4)}`;
   const one = async (label: string, copyTaken: () => void): Promise<number> => {
+    const isFirst = label === labels[0];
+    let countedSibling = isFirst || !ws;
+    const sibling = (): void => {
+      if (!countedSibling) siblingTaken();
+      countedSibling = true;
+    };
     const log = fileOf(label, "log");
     const lines: string[] = [];
     const sink = (text: string) => {
@@ -1713,7 +1823,11 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
     };
     let recorded: ForkRecord | undefined;
     try {
-      const request = { environmentId: environment, sourceSandboxId: source.id, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map((prefix, index) => ({ prefix, port: FIRST_PORT + index })), ...(resources ? { resources } : {}) };
+      // The others wait for the first fork to run; if it never does, none of them is asked for.
+      const from = ws && !isFirst ? await firstRunning : source.id;
+      if (!from) throw new Error(`the first fork (${labels[0]}), which this one is copied from, was not made`);
+      const forkName = `${baseName}-${label}`.slice(0, 63);
+      const request = { ...(ws ? { name: forkName, captureOnTeardown: true as const } : {}), environmentId: environment, sourceSandboxId: from, idleTimeoutMinutes: flags.idleMinutes, domains: prefixes.map((prefix, index) => ({ prefix, port: FIRST_PORT + index })), ...(resources ? { resources } : {}) };
       let created: SandboxFacts | undefined;
       let busy = 0;
       while (!created) {
@@ -1736,7 +1850,7 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
           // No answer at all: the platform may have made the fork anyway. One that names this source and nobody recorded is this request's.
           await new Promise(resolve => setTimeout(resolve, 5000));
           const known = new Set([...(readSaved(loaded)?.forks ?? []).map(fork => fork.id), ...adopted]);
-          const stray = (await sandboxRoom(environment).catch(() => ({ live: [] }))).live.find(sandbox => sandbox.sourceSandboxId === source.id && !known.has(sandbox.id));
+          const stray = (await sandboxRoom(environment).catch(() => ({ live: [] }))).live.find(sandbox => sandbox.sourceSandboxId === from && !known.has(sandbox.id));
           if (!stray || adopted.has(stray.id)) throw error;
           adopted.add(stray.id);
           created = await readSandbox(stray.id, environment);
@@ -1745,14 +1859,20 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
       }
       // The platform has answered: this fork's copy of the disk is taken.
       copyTaken();
+      sibling();
       // Recorded as soon as it exists, so a destroy takes it along whatever happens next.
-      const record: ForkRecord = { id: created.id, label, parent: source.id, domains: {}, createdAt: new Date().toISOString(), ...(resources ? { requested: resources } : {}) };
+      const record: ForkRecord = { id: created.id, ...(created.name ? { name: created.name } : {}), label, parent: source.id, ...(from !== source.id ? { via: from } : {}), domains: {}, createdAt: new Date().toISOString(), ...(resources ? { requested: resources } : {}) };
       recorded = record;
       updateSaved(loaded, now => ({ ...now, forks: [...(now.forks ?? []), record], forking: (now.forking ?? []).filter(name => name !== label) }));
       if (saved.ledger) await recordVm(saved.ledger, created.id);
       note(label, { step: "booting", id: created.id, acceptedAt: new Date().toISOString(), ...(busy ? { busy } : {}) });
       const facts = await waitRunning(created.id, environment, prefixes.length, 300_000);
       mark("fork:running", { label, box: created.id, volumes: facts.volumes.length });
+      if (ws && isFirst) {
+        // Running, and nothing started in it: now the others are copied from it, and only then is it brought up.
+        firstRuns(created.id);
+        await siblingsTaken;
+      }
       record.domains = domainsOf(loaded, facts);
       record.region = facts.region;
       const box: Box = { ...record, project: saved.project, environment };
@@ -1776,6 +1896,7 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
+        ...(ws ? { ready: { kind: "fork" as const, branch: workBranch(record) } } : {}),
         onSize: size => {
           record.size = size;
           mark("fork:reachable", { label, box: created!.id, ok: true });
@@ -1793,6 +1914,8 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
       return status;
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
+      if (ws && isFirst) firstRuns(undefined);
+      sibling();
       if (!recorded) release(label);
       sink(`error ${message}\n`);
       const exit = fileOf(label, "exit");
@@ -1805,27 +1928,45 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
 
   // Nothing may run in a copy before the guard is in its kernel, so the source is not copied while its disk says
   // "restart these containers" (src/isolation.ts): held now, released when the last copy has been taken.
-  const held = await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
-  mark("copy:held", { box: source.id, ok: held.status === 0 });
+  // On the workspace path the one mechanism is the daemon's seal: a sealed disk holds no workload container at all.
+  const sealedAt = performance.now();
+  const held = ws
+    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string }>("/seal", {}, { timeoutMs: 11 * 60_000 }).then(
+        answer => ({ status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
+        error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
+      )
+    : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
+  mark(ws ? "copy:sealed" : "copy:held", { box: source.id, ok: held.status === 0, ms: Math.round(performance.now() - sealedAt) });
   if (held.status !== 0) {
     for (const label of labels) {
       release(label);
       note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source could not be prepared for copying" });
     }
     if (saved.ledger) markPending(saved.ledger, false);
-    throw new Error(`Sandbox ${source.id} could not be prepared for copying (its containers' restart policies could not be held, exit ${held.status}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
+    throw new Error(`Sandbox ${source.id} could not be prepared for copying (${ws ? "its workspace could not be sealed" : `its containers' restart policies could not be held, exit ${held.status}`}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
   }
   let copies = labels.length;
   let released: Promise<unknown> | undefined;
   const copied = (): void => {
     copies -= 1;
-    if (copies === 0) released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 }));
+    if (copies !== 0) return;
+    if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
+    // The one copy of the base is taken: its services come back. The others are copies of the first fork.
+    released = connectionTo(targetOf(source, slug)).request<{ ok?: boolean; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).then(
+      answer => {
+        mark("copy:unsealed", { box: source.id, ok: answer.status === 200 && answer.reply.ok === true, sealedMs: Math.round(performance.now() - sealedAt) });
+        if (answer.reply.changedWhileSealed?.length) out(`${sym.warn} ${c.dim(`files changed in the base while it was sealed for the fork (written straight to its disk): ${answer.reply.changedWhileSealed.join(", ")}`)}`);
+      },
+      () => void mark("copy:unsealed", { box: source.id, ok: false }),
+    );
   };
+  // On the workspace path only the first fork is a copy of the base.
+  if (ws) copies = 1;
 
   let results: number[];
   try {
     results = await Promise.all(labels.map(async label => {
-      let counted = false;
+      let counted = ws && label !== labels[0];
       const once = (): void => {
         if (!counted) copied();
         counted = true;
@@ -2071,6 +2212,41 @@ function forgetSync(loaded: Loaded, ids: string[]): void {
  * only. Forked volumes are deleted with their sandbox; the environment's own
  * volumes are never touched.
  */
+// ---- resume: carry on in a sandbox by its name (docs/design/workspace.md 5.3) -----------------------------------
+
+/** What "resume <name>" finds, tried in this order; the result says which applied. */
+export type Resume =
+  | { how: "running"; id: string; name: string }
+  | { how: "capture"; key: string; from: string; name: string; capturedAt: string; kind: "teardown" | "save"; prepare?: string; withData: boolean }
+  | { how: "refs"; id8: string; branch: string; commit: string; wip?: string }
+  | { how: "ambiguous"; candidates: Array<{ key: string; from: string; capturedAt: string }> }
+  | { how: "nothing" };
+
+/**
+ * Which of resume's three cases applies. Pure: the rule, unit-tested. (1) A live sandbox with that name: the same
+ * workspace, data and services. (2) Gone, with a capture or save of a sandbox of that name: a new sandbox from that
+ * disk; if sandboxes that shared the name left several, the newest is NOT guessed: they are listed, and the id says
+ * which. (3) Only refs exported into this repository: a new sandbox seeded from them. `wanted` is a name or an id.
+ */
+export function chooseResume(wanted: string, live: Array<{ id: string; name?: string | null; status: string }>, captures: Array<{ key: string; createdAt: string; sourceSandboxId?: string | null; sourceSandboxName?: string | null; teardownPrepare?: string | null; volumeMountPaths: string[] }>, refs: Array<{ ref: string; commit: string }>): Resume {
+  const running = live.find(box => (box.name === wanted || box.id === wanted) && !/DESTROY|FAILED|ERROR|STOPPED/.test(box.status));
+  if (running) return { how: "running", id: running.id, name: running.name ?? wanted };
+  const fits = captures.filter(row => row.sourceSandboxName === wanted || row.sourceSandboxId === wanted || row.key === wanted || row.key === `teardown.${wanted}`).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const sources = new Set(fits.map(row => row.sourceSandboxId ?? row.key));
+  if (sources.size > 1) return { how: "ambiguous", candidates: fits.map(row => ({ key: row.key, from: row.sourceSandboxId ?? "", capturedAt: row.createdAt })) };
+  const capture = fits[0];
+  if (capture) return { how: "capture", key: capture.key, from: capture.sourceSandboxId ?? "", name: capture.sourceSandboxName ?? wanted, capturedAt: capture.createdAt, kind: capture.key.startsWith("teardown.") ? "teardown" : "save", ...(capture.teardownPrepare ? { prepare: capture.teardownPrepare } : {}), withData: capture.volumeMountPaths.length > 0 };
+  // Only what was exported: refs/remotes/rlocal-<id8>/<branch>, with its snapshot if one was in progress.
+  const branches = refs.filter(entry => /^refs\/remotes\/rlocal-[0-9a-f]{8}\//.test(entry.ref) && (entry.ref.endsWith(`/${wanted}`) || entry.ref.startsWith(`refs/remotes/rlocal-${wanted.replace(/-/g, "").slice(0, 8)}/`)));
+  const branch = branches[0];
+  if (branch && branches.length === 1) {
+    const [, id, name] = /^refs\/remotes\/rlocal-([0-9a-f]{8})\/(.+)$/.exec(branch.ref)!;
+    const wip = refs.find(entry => entry.ref === `refs/rlocal/${id}/wip/${name}`)?.commit;
+    return { how: "refs", id8: id!, branch: name!, commit: branch.commit, ...(wip ? { wip } : {}) };
+  }
+  return { how: "nothing" };
+}
+
 // ---- work out: the sandbox's work, in the user's repository (src/export.ts) --------------------------------------
 
 /** How this file reaches a sandbox's workspace: the platform's id, its environment, the directory inside. */
@@ -2094,6 +2270,19 @@ export function farOf(box: Pick<Box, "id" | "environment">, slug: string): Far &
     read: path => downloadFile(target, path),
     close: async () => void (await ask("/close")),
   };
+}
+
+/**
+ * A sandbox reached by its name alone (W13): no fact about it is read from a checkout. The platform says which
+ * sandbox has the name; the sandbox's own seed record says where its workspace is. From any directory.
+ */
+export async function attachByName(environmentId: string, wanted: string): Promise<{ target: SandboxTarget; name: string; branch?: string; seededFrom?: { host: string; path: string } }> {
+  const found = (await liveSandboxes(environmentId)).filter(box => box.name === wanted || box.id === wanted);
+  if (found.length !== 1) throw new Error(found.length ? `More than one live sandbox answers to ${wanted}.` : `No sandbox named ${wanted} is running in this environment.`);
+  const box = found[0]!;
+  const record = JSON.parse((await downloadFile({ sandboxId: box.id, environmentId }, `${WORK_DIR}/.rlocal/seed.json`)).toString("utf8")) as { projectDir?: string; branch?: string; target?: { host: string; path: string } };
+  if (!record.projectDir) throw new Error(`Sandbox ${wanted} does not say where its workspace is (it was not seeded on the workspace path).`);
+  return { target: { sandboxId: box.id, environmentId, projectDir: record.projectDir }, name: box.name ?? wanted, ...(record.branch ? { branch: record.branch } : {}), ...(record.target ? { seededFrom: record.target } : {}) };
 }
 
 /** Exports a sandbox's work into this checkout's repository, once, and says what moved. */
@@ -2158,7 +2347,8 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
       }
     }));
     const gone = others.filter(fork => !failed.some(line => line.startsWith(`${fork.label}:`)));
-    updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
+    updateSaved(loaded, now => ({ ...now, ...(workspacePath() ? { home: kept.id } : {}), forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
+    if (workspacePath()) out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out, and rlocal sandbox destroy --fork base removes it now.`)}`);
     forgetSync(loaded, gone.map(fork => fork.id));
     out(`${sym.ok} kept fork ${c.bold(kept.label)} ${c.dim(kept.id)}; ${gone.length} other fork(s) destroyed with their volume forks${gone.length ? c.dim(` (${gone.map(fork => fork.label).join(", ")})`) : ""}`);
     if (failed.length) throw new Error(`Could not destroy ${failed.length} fork(s), which are still recorded:\n${failed.join("\n")}`);

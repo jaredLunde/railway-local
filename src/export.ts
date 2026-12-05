@@ -100,19 +100,18 @@ export function exportScript(input: { has: Record<string, string>; also: string[
     `cat > "$T/haves" <<'RLOCAL_EOF'\n${haves}\nRLOCAL_EOF`,
     // Only the commits this repository really has can be the base of a bundle made here.
     `while read h; do [ -n "$h" ] && git cat-file -e "$h^{commit}" 2>/dev/null && echo "$h"; done < "$T/haves" > "$T/base"`,
-    `: > "$T/send"`,
+    `: > "$T/send"; sed 's/^/^/' "$T/base" > "$T/not"`,
     `git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/rlocal/wip | while read sha ref; do`,
     `  echo "ref $sha $ref"`,
     `  was=$(awk -v r="$ref" '$2 == r { print $1 }' "$T/has")`,
     `  [ "$was" = "$sha" ] && continue`,
     `  case "$ref" in refs/heads/*) [ -n "$was" ] && { git merge-base --is-ancestor "$was" "$sha" 2>/dev/null || echo "rewritten $ref"; };; esac`,
     // A commit the target already holds (it is one of its commits, or an ancestor of one) needs no bundle.
-    `  held=""; while read h; do git merge-base --is-ancestor "$sha" "$h" 2>/dev/null && { held=1; break; }; done < "$T/base"`,
-    `  [ -n "$held" ] || echo "$ref" >> "$T/send"`,
+    `  [ -z "$(git rev-list -n 1 "$sha" --stdin < "$T/not" 2>/dev/null)" ] || echo "$ref" >> "$T/send"`,
     `done`,
     `if [ -s "$T/send" ]; then`,
     `  mkdir -p ${quote(input.bundle.slice(0, input.bundle.lastIndexOf("/")))}`,
-    `  { cat "$T/send"; sed 's/^/^/' "$T/base"; } | git bundle create -q ${quote(input.bundle)} --stdin || { echo "failed bundle"; exit 3; }`,
+    `  cat "$T/send" "$T/not" | git bundle create -q ${quote(input.bundle)} --stdin || { echo "failed bundle"; exit 3; }`,
     `  echo "bundle ${input.bundle} $(sha256sum < ${quote(input.bundle)} | cut -d' ' -f1) $(wc -c < ${quote(input.bundle)} | tr -d ' ')"`,
     `else echo "bundle none"; fi`,
   ].join("\n");

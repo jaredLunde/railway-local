@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { UNCOMMITTED_AT_SEED, dropSeedRefs, git, id8, keepSeedRef, makeSeed, seedScript, seedable, seededRef } from "../src/seed.ts";
+import { UNCOMMITTED_AT_SEED, dropSeedRefs, git, id8, inheritSeedScript, keepSeedRef, makeSeed, seedScript, seedable, seededRef } from "../src/seed.ts";
 
 // Offline. Code in (docs/design/workspace.md 3.1): the seed of a sandbox's workspace, made from a checkout and
 // unpacked by the script the sandbox runs, here in a scratch directory with this machine's git and sh.
@@ -148,8 +148,18 @@ test("W1: a sandbox is seeded once: a second seed changes nothing, and a sandbox
   assert.match(again.out, new RegExp(`SAY seed held ${head}`));
   assert.equal(g(projectDir, "rev-parse", "HEAD"), head);
   assert.equal(readFileSync(join(projectDir, "app.js"), "utf8"), "uncommitted in the sandbox\n");
-  // A copy of the disk (a fork, a template) is another sandbox: it holds no seed mark of its own.
-  assert.equal(sh(seedScript({ projectDir, sandboxId: "ffffffff-0000-0000-0000-000000000000", branch: "b", say })).status, 46);
+  // A copy of the disk is another sandbox. Asked as if it were an original, it is refused and nothing is overwritten;
+  // brought up as the copy it is, it inherits the seed under its own id and is then never seeded.
+  const COPY = "ffffffff-0000-0000-0000-000000000000";
+  const asOriginal = sh(seedScript({ projectDir, sandboxId: COPY, branch: "b", say }));
+  assert.equal(asOriginal.status, 47);
+  assert.match(asOriginal.out, /never made ready as its own; nothing was overwritten/);
+  const asCopy = sh(inheritSeedScript({ projectDir, sandboxId: COPY, say }));
+  assert.equal(asCopy.status, 0, asCopy.out);
+  assert.match(asCopy.out, new RegExp(`SAY seed held ${head}`));
+  assert.match(sh(seedScript({ projectDir, sandboxId: COPY, branch: "b", say })).out, /SAY seed held/);
+  assert.equal(readFileSync(join(projectDir, "app.js"), "utf8"), "uncommitted in the sandbox\n");
+  assert.equal(sh(inheritSeedScript({ projectDir: join(scratch("box"), "nothing"), sandboxId: COPY, say })).status, 47);
   dropSeedRefs(root, later.refs);
   later.dispose();
   seed.dispose();
@@ -215,4 +225,28 @@ test("a checkout a sandbox cannot be seeded from is refused before anything is c
   const shallow = scratch("shallow");
   spawnSync("git", ["clone", "-q", "--depth", "1", `file://${root}`, shallow]);
   assert.throws(() => seedable(shallow), /shallow clone[\s\S]*git fetch --unshallow/);
+});
+
+test("resume from exported refs alone: the branch's commit is seeded and the work in progress comes back as uncommitted changes, deletions and new files included", () => {
+  const root = checkout();
+  // What an earlier sandbox exported: a commit, and a snapshot of work in progress on top of it.
+  const commit = g(root, "rev-parse", "HEAD");
+  const index = { GIT_INDEX_FILE: join(scratch("idx"), "index"), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  git(root, ["read-tree", "HEAD"], { env: index });
+  const blob = git(root, ["hash-object", "-w", "--stdin"], { input: "new in the sandbox\n" }).out;
+  const changed = git(root, ["hash-object", "-w", "--stdin"], { input: "console.log('changed in the sandbox')\n" }).out;
+  git(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},fresh.js`, "--cacheinfo", `100644,${changed},app.js`, "--force-remove", "gone.js"], { env: index });
+  const wip = git(root, ["commit-tree", git(root, ["write-tree"], { env: index }).out, "-p", commit, "-m", "rlocal: work in progress"], { env: index }).out;
+  const seed = makeSeed(root, { commit, branch: "app-1f2e", wip });
+  const projectDir = join(scratch("box"), "work", "app");
+  const ran = sh(seedScript({ projectDir, sandboxId: SANDBOX, branch: "app-1f2e", say, seed, bundlePath: seed.file }));
+  assert.equal(ran.status, 0, ran.out);
+  assert.equal(g(projectDir, "rev-parse", "HEAD"), commit, "HEAD is the exported commit, not the snapshot");
+  assert.equal(readFileSync(join(projectDir, "app.js"), "utf8"), "console.log('changed in the sandbox')\n");
+  assert.equal(readFileSync(join(projectDir, "fresh.js"), "utf8"), "new in the sandbox\n");
+  assert.equal(existsSync(join(projectDir, "gone.js")), false);
+  assert.deepEqual(g(projectDir, "status", "--porcelain").split("\n").map(line => line.trim()).sort(), ["?? fresh.js", "D gone.js", "M app.js"]);
+  keepSeedRef(root, seed, SANDBOX);
+  assert.equal(g(root, "for-each-ref", "--format=%(refname)", "refs/rlocal/"), `refs/rlocal/${id8(SANDBOX)}/seed`);
+  seed.dispose();
 });

@@ -45,7 +45,7 @@ export interface Seed {
   /** Submodule paths the superproject records: not carried yet (design build step 8). */
   submodules: string[];
   /** The refs this seed made in the user's repository, to move or delete once the sandbox exists or does not. */
-  refs: { base: string; work: string };
+  refs: { base: string; work: string; restore?: string };
   ms: number;
   dispose(): void;
 }
@@ -91,8 +91,9 @@ export function seedable(root: string): { head: string; branch: string } {
  * history. Refuses, saying what to do, a shallow clone (a bundle made there cannot be fetched from), a project that
  * is a subdirectory of its repository, and a repository with no commit.
  */
-export function makeSeed(root: string): Seed {
+export function makeSeed(root: string, from?: { commit: string; branch: string; wip?: string }): Seed {
   const began = performance.now();
+  if (from) return seedFromRefs(root, from, began);
   const { head, branch } = seedable(root);
 
   // What is uncommitted, as a tree, built in an index of its own: the user's index and `git status` do not move.
@@ -141,9 +142,31 @@ export function makeSeed(root: string): Seed {
   };
 }
 
+/**
+ * The seed of a sandbox that carries on from what an earlier one exported into this repository (resume's third case):
+ * the exported branch's commit, and, when work was in progress, its snapshot, which the sandbox puts back as
+ * uncommitted changes. Nothing of the user's own tree is read.
+ */
+function seedFromRefs(root: string, from: { commit: string; branch: string; wip?: string }, began: number): Seed {
+  const scratch = mkdtempSync(join(tmpdir(), "rlocal-seed-"));
+  const nonce = randomBytes(6).toString("hex");
+  const refs = { base: `refs/rlocal/seed/${nonce}/base`, work: `refs/rlocal/seed/${nonce}/work`, ...(from.wip ? { restore: `refs/rlocal/seed/${nonce}/restore` } : {}) };
+  git(root, ["update-ref", "--stdin"], { input: `create ${refs.base} ${from.commit}\ncreate ${refs.work} ${from.commit}\n${from.wip ? `create ${refs.restore} ${from.wip}\n` : ""}` });
+  const file = join(scratch, "seed.bundle");
+  try {
+    git(root, ["bundle", "create", "-q", file, refs.base, refs.work, ...(refs.restore ? [refs.restore] : [])]);
+  } catch (error) {
+    dropSeedRefs(root, refs);
+    rmSync(scratch, { recursive: true, force: true });
+    throw error;
+  }
+  const data = readFileSync(file);
+  return { file, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"), nonce, head: from.commit, start: from.commit, uncommitted: false, branch: from.branch, commits: Number(git(root, ["rev-list", "--count", from.commit]).out), leftOut: [], submodules: [], refs, ms: Math.round(performance.now() - began), dispose: () => rmSync(scratch, { recursive: true, force: true }) };
+}
+
 /** Deletes a seed's refs (the sandbox it was made for was never created). */
 export function dropSeedRefs(root: string, refs: Seed["refs"]): void {
-  git(root, ["update-ref", "--stdin"], { input: `delete ${refs.base}\ndelete ${refs.work}\n`, allowFailure: true });
+  git(root, ["update-ref", "--stdin"], { input: `delete ${refs.base}\ndelete ${refs.work}\n${refs.restore ? `delete ${refs.restore}\n` : ""}`, allowFailure: true });
 }
 
 /** The first eight characters of a sandbox id: how its refs are named in the user's repository. */
@@ -156,7 +179,7 @@ export const id8 = (sandboxId: string): string => sandboxId.replace(/-/g, "").sl
  */
 export function keepSeedRef(root: string, seed: Pick<Seed, "refs" | "start">, sandboxId: string): string {
   const kept = `refs/rlocal/${id8(sandboxId)}/seed`;
-  git(root, ["update-ref", "--stdin"], { input: `update ${kept} ${seed.start}\ndelete ${seed.refs.base}\ndelete ${seed.refs.work}\n` });
+  git(root, ["update-ref", "--stdin"], { input: `update ${kept} ${seed.start}\ndelete ${seed.refs.base}\ndelete ${seed.refs.work}\n${seed.refs.restore ? `delete ${seed.refs.restore}\n` : ""}` });
   return kept;
 }
 
@@ -165,6 +188,22 @@ export const seedPath = (nonce: string): string => `/work/.rlocal/seed-${nonce}.
 
 /** The ref, in the SANDBOX's repository, that says this sandbox was seeded and from which commit. Named by the full id: a copy of the disk (a fork, a template) does not carry one for its own id. */
 export const seededRef = (sandboxId: string): string => `refs/rlocal/seeded/${sandboxId}`;
+
+/**
+ * Shell, run in a COPY (a fork, a disk booted from a save or a capture): the copy inherits its source's seed, under
+ * its own id, so that nothing ever takes it for a sandbox that still needs one. A copy with no seed at all is refused.
+ */
+export function inheritSeedScript(input: { projectDir: string; sandboxId: string; say: (words: string) => string }): string {
+  const marker = seededRef(input.sandboxId);
+  return [
+    `if ! git -C ${input.projectDir} rev-parse -q --verify ${marker} >/dev/null 2>&1; then`,
+    `  from=$(git -C ${input.projectDir} for-each-ref --count=1 --format='%(objectname)' refs/rlocal/seeded/ 2>/dev/null)`,
+    `  [ -n "$from" ] || { ${input.say("failed this copy holds no seeded workspace")}; exit 47; }`,
+    `  git -C ${input.projectDir} update-ref ${marker} "$from" || exit 47`,
+    `fi`,
+    input.say(`seed held $(git -C ${input.projectDir} rev-parse HEAD)`),
+  ].join("\n");
+}
 
 /** What rlocal itself puts in a workspace that is not the project: kept out of every snapshot by the repository's own exclude file, never by the project's .gitignore. */
 const WORKSPACE_EXCLUDES = [".railway/local/", ".railway/local.env", ".rlocal-sync", "/node_modules/"];
@@ -189,7 +228,16 @@ export function seedScript(input: { projectDir: string; sandboxId: string; branc
   const { projectDir, sandboxId, branch, say, seed } = input;
   const marker = seededRef(sandboxId);
   const held = `git -C ${projectDir} rev-parse -q --verify ${marker} >/dev/null 2>&1`;
-  if (!seed) return `{ ${held} && ${say(`seed held $(git -C ${projectDir} rev-parse HEAD)`)}; } || { ${say("stale seed")}; exit 46; }`;
+  // No bundle in hand. Seeded before: held. No seed mark of any sandbox: never seeded, the caller sends one. A mark
+  // of ANOTHER sandbox only: this disk is a copy that was never finished as one, and what its tree should be is not
+  // this call's to guess: refused, nothing is overwritten.
+  if (!seed) {
+    return [
+      `if ${held}; then ${say(`seed held $(git -C ${projectDir} rev-parse HEAD)`)}`,
+      `elif [ -z "$(git -C ${projectDir} for-each-ref --count=1 refs/rlocal/seeded/ 2>/dev/null)" ]; then ${say("stale seed")}; exit 46`,
+      `else ${say("failed this sandbox's workspace is a copy of another sandbox's that was never made ready as its own; nothing was overwritten")}; exit 47; fi`,
+    ].join("\n");
+  }
   const bundle = input.bundlePath ?? seedPath(seed.nonce);
   const hostBranch = seed.branch || "HEAD";
   const fail = (words: string): string => `{ ${say(`failed ${words}`)}; exit 47; }`;
@@ -201,11 +249,13 @@ export function seedScript(input: { projectDir: string; sandboxId: string; branc
     `  mkdir -p ${projectDir} && cd ${projectDir} || ${fail("the workspace directory could not be made")}`,
     `  [ -d .git ] || git init -q -b ${quote(branch)} . || ${fail("git init failed in the workspace")}`,
     `  git bundle verify -q ${bundle} >/dev/null 2>&1 || ${fail("git refused the seed bundle (bundle verify)")}`,
-    `  git fetch -q --no-tags ${bundle} ${quote(`+${seed.refs.base}:refs/remotes/host/${hostBranch}`)} ${quote(`+${seed.refs.work}:${marker}.incoming`)} || ${fail("git could not fetch from the seed bundle")}`,
+    `  git fetch -q --no-tags ${bundle} ${quote(`+${seed.refs.base}:refs/remotes/host/${hostBranch}`)} ${quote(`+${seed.refs.work}:${marker}.incoming`)}${seed.refs.restore ? ` ${quote(`+${seed.refs.restore}:${marker}.restore`)}` : ""} || ${fail("git could not fetch from the seed bundle")}`,
     // A commit made in the sandbox needs an author; the machine has none of its own. Never over one that is set.
     `  git config user.name >/dev/null || git config user.name rlocal; git config user.email >/dev/null || git config user.email rlocal@sandbox.invalid`,
     `  mkdir -p .git/info && printf '%s\\n' ${WORKSPACE_EXCLUDES.map(quote).join(" ")} > .git/info/exclude`,
     `  git checkout -q -f -B ${quote(branch)} ${marker}.incoming && git clean -q -fd || ${fail("git could not check the seed out")}`,
+    // Carrying on from an export: the work that was in progress comes back as uncommitted changes (modified, deleted and new files).
+    ...(seed.refs.restore ? [`  git restore --source=${marker}.restore --worktree -- . && git update-ref -d ${marker}.restore || ${fail("the work in progress could not be put back")}`] : []),
     // Last: the mark that this sandbox is seeded exists only once its tree is the seed's.
     `  git update-ref ${marker} ${marker}.incoming && git update-ref -d ${marker}.incoming && rm -f ${bundle}`,
     `  ${say(`seed done $(git rev-parse HEAD)`)}`,
