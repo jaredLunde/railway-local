@@ -50,6 +50,15 @@ quoted or closely paraphrased from the owner.
    `docs/ARCHITECTURE.md`), and build them. Do not treat them as someone else's question.
    (2026-12-05)
 
+7b. **The sandbox is the workspace.** "Agent outside the sandbox" is the sandbox-as-tool
+   pattern: the agent's loop and keys run outside; the code lives in the sandbox, and the agent
+   reads, edits and runs it there through tools. It does NOT mean editing a local checkout and
+   syncing it in. A fork of a sandbox is a fork of the workspace, code and data together. Work
+   leaves a sandbox through git. The first build of this project got this wrong at the root
+   (local checkout + follower sync, the Okteto pattern); `docs/design/code-model.md` repeated
+   the mistake and is withdrawn. Research and sources: the owner's challenge of 2026-12-05 and
+   `docs/design/workspace.md`. (2026-12-05)
+
 ## How to work
 
 8. **Commit as you go.** Local checkpoint commits at every milestone, on a branch, without
