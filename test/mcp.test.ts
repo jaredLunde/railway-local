@@ -1136,3 +1136,26 @@ test("decision 5: the long wait says where it is, and ends at once when a fork f
   // The server passes MCP progress on when the host asked for it.
   assert.match(readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8"), /notifications\/progress/);
 });
+
+import { parseFeed, withLines } from "../mcp/remote.ts";
+
+test("the failure report still carries the last lines now that the public feed has none: they come from the full document, and no token does", () => {
+  const since = Date.parse("2026-12-05T12:00:08.000Z");
+  const base = { kind: "rlocal.state", updatedAt: "2026-12-05T12:00:20.000Z", upStartedAt: "2026-12-05T12:00:10.000Z" };
+  // What the public URL serves: the state, no lines, no build error.
+  const redacted = { ...base, services: [{ name: "api", state: "crashed" }, { name: "web", state: "waiting", build: { state: "failed" } }] } as never;
+  // What the file in the sandbox holds.
+  const whole = parseFeed(`noise before\n${JSON.stringify({ ...base, services: [{ name: "api", state: "crashed", detail: "exited 1", lastLines: ["TypeError: boom", "    at index.ts:3"] }, { name: "web", state: "waiting", build: { state: "failed", error: "tsc exited 2", lastLines: ["x.ts(1,1): error TS1005"] } }] })}\n`);
+  const seen = feedFailures(redacted, since);
+  assert.deepEqual(seen.map(failure => [failure.service, failure.lines.length]), [["api", 0], ["web", 0]], "the public document says that, not why");
+  const told = withLines(seen, feedFailures(whole, since));
+  const report = failingNow(told, ["2026-12-05T12:00:17.000Z", "2026-12-05T12:00:20.000Z"], maskUrlPasswords);
+  assert.match(report, /Last lines of api:\n  TypeError: boom\n {6}at index\.ts:3/);
+  assert.match(report, /web build failed: tsc exited 2/);
+  assert.match(report, /Last lines of web:\n  x\.ts\(1,1\): error TS1005/);
+  // When the full document cannot be read, what was seen is still reported, without lines.
+  assert.deepEqual(withLines(seen, []), seen);
+  assert.equal(parseFeed("cat: no such file"), undefined);
+  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "remote.ts"), "utf8");
+  assert.doesNotMatch(source, /feed-token|Bearer|FEED_TOKEN/, "the MCP server never reads or carries the feed's token");
+});

@@ -29,7 +29,7 @@ import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sa
 import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
 import { StateDir } from "../src/state.ts";
-import { FEED_PATH } from "../src/state-feed.ts";
+import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
 import type { FeedDocument } from "../src/state-feed.ts";
 import { editInFlight, following, followingLines, stopFollowing } from "../src/watch.ts";
 
@@ -618,6 +618,25 @@ export async function feedOf(box: Box | undefined, timeoutMs = 4000): Promise<Fe
   }
 }
 
+/**
+ * The whole state document (log lines, build output), which the sandbox does not serve publicly: read from its file
+ * in the sandbox, in one exec. No token is read or carried. Undefined when it could not be read.
+ */
+export async function fullFeedOf(site: Site, box: Box): Promise<FeedDocument | undefined> {
+  const ran = await execIn(site.root, box, `cat /work/${site.slug}/.railway/local/${FULL_FEED_FILE} 2>/dev/null`, { timeoutMs: 20_000 }).catch(() => undefined);
+  return ran ? parseFeed(ran.output) : undefined;
+}
+
+/** A state document out of text that should hold one. Pure. */
+export function parseFeed(text: string): FeedDocument | undefined {
+  try {
+    const doc = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as FeedDocument;
+    return doc?.kind === "rlocal.state" ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A service the feed says will not come up by waiting: its build failed, or its container crashed. */
 export interface FeedFailure {
   service: string;
@@ -634,6 +653,11 @@ export function feedFailures(doc: FeedDocument | undefined, since: number): Feed
     else if (service.state === "crashed") failures.push({ service: service.name, why: `crashed${service.detail ? ` (${service.detail})` : ""}`, lines: (service.lastLines ?? []).slice(-14) });
   }
   return failures;
+}
+
+/** The failures the public feed showed, each with the reason and last lines the full document has for it. Pure. */
+export function withLines(seen: FeedFailure[], whole: FeedFailure[]): FeedFailure[] {
+  return seen.map(failure => whole.find(entry => entry.service === failure.service) ?? failure);
 }
 
 // ---- waiting: for the thing awaited, and no longer ---------------------------------------------------
@@ -743,7 +767,11 @@ export async function settle(site: Site, fork: string | undefined, deadline: num
       const [doc] = await Promise.all([feedOf(box, 2500), nextChange(site, 1000)]);
       const failures = feedFailures(doc, Date.parse(found.job.startedAt));
       const names = failures.map(failure => failure.service).sort().join(",");
-      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") return { pending, failed: failures, seenAt: [seen.at, doc.updatedAt], waitedMs: Date.now() - began };
+      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") {
+        // The public document says that it failed, not why: the lines are in the full one, read in the sandbox (one exec, only now).
+        const whole = feedFailures(await fullFeedOf(site, box), Date.parse(found.job.startedAt));
+        return { pending, failed: withLines(failures, whole), seenAt: [seen.at, doc.updatedAt], waitedMs: Date.now() - began };
+      }
       if (failures.length && doc && (!seen || seen.names !== names)) seen = { at: doc.updatedAt, names };
       if (!failures.length) seen = undefined;
       continue;
