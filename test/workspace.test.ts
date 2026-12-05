@@ -920,16 +920,22 @@ test("a run that outlives the call's limit is reported as running, with a name, 
   const { root, state, core: daemon } = await core();
   let second: InstanceType<typeof WorkspaceCore> | undefined;
   try {
-    const began = Date.now();
-    const first = (await daemon.handle("/run", { command: "echo started; sleep 5; echo finished; exit 7", name: "slow-one", timeoutSec: 1 })).reply as { running?: boolean; name: string; output: string; exitCode?: number; ranOn: number };
-    assert.deepEqual([first.running, first.name, first.exitCode, first.output], [true, "slow-one", undefined, "started\n"]);
-    assert.ok(Date.now() - began < 4500, "the call returned at its limit, not at the command's end");
+    // The command ends only when it is released: no clock decides what this test sees, however loaded the machine is.
+    const release = join(state, "release-slow-one");
+    const first = (await daemon.handle("/run", { command: `echo started; while [ ! -f '${release}' ]; do sleep 0.1; done; echo finished; exit 7`, name: "slow-one", timeoutSec: 1 })).reply as { running?: boolean; name: string; output: string; exitCode?: number; ranOn: number };
+    // The call returned at its limit, not at the command's end: the command cannot have ended.
+    assert.deepEqual([first.running, first.name, first.exitCode], [true, "slow-one", undefined]);
     // The daemon is replaced while the command runs: the command is not this process's child to lose.
     daemon.close();
     second = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) }).start();
-    const still = (await second.handle("/run", { name: "slow-one" })).reply as { running?: boolean };
-    assert.equal(still.running, true);
-    const done = (await second.handle("/run", { name: "slow-one", timeoutSec: 20 })).reply as { running?: boolean; exitCode?: number; output: string; ranOn: number };
+    let still = (await second.handle("/run", { name: "slow-one" })).reply as { running?: boolean; output: string };
+    for (let tries = 0; still.output !== "started\n" && tries < 300; tries += 1) {
+      await sleep(100);
+      still = (await second.handle("/run", { name: "slow-one" })).reply as typeof still;
+    }
+    assert.deepEqual([still.running, still.output], [true, "started\n"]);
+    writeFileSync(release, "");
+    const done = (await second.handle("/run", { name: "slow-one", timeoutSec: 60 })).reply as { running?: boolean; exitCode?: number; output: string; ranOn: number };
     assert.deepEqual([done.running, done.exitCode, done.output, done.ranOn], [undefined, 7, "started\nfinished\n", first.ranOn]);
     // A command reads nothing from stdin: one that tries gets end-of-file, not this process's input.
     const stdin = (await second.handle("/run", { command: "cat; echo eof-seen" })).reply as { output: string; exitCode: number };
@@ -1003,6 +1009,281 @@ test("W2 (b), with cancellation: a build of an older generation is stopped where
     assert.deepEqual(published.at(-1), [daemon.applied, undefined]);
     assert.ok(published.some(([applied, pending]) => pending !== undefined && pending > applied));
     assert.deepEqual((daemon.state().holds as { stale: number }).stale, 0);
+  } finally {
+    daemon.close();
+  }
+});
+
+// ---- requests sent up the held stream (design 6.3) ----
+
+/** A daemon on a real socket with its record, as `serve` in src/cli.ts wires it, and relays started on it as a held stream would start them. */
+async function served() {
+  const { answerHttp } = await import("../src/workspace-server.ts");
+  const { relay, SERVER_FILE } = await import("../src/apply-client.ts");
+  const { createServer } = await import("node:http");
+  const { PassThrough } = await import("node:stream");
+  const made = await core();
+  const socket = join(tmpdir(), `rl-up-${process.pid}-${Math.random().toString(36).slice(2, 8)}.sock`);
+  const server = createServer((request, response) => answerHttp(made.core, request, response));
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  const record = join(made.state, "record");
+  mkdirSync(record, { recursive: true });
+  writeFileSync(join(record, SERVER_FILE), JSON.stringify({ pid: process.pid, socket, stamp: "", startedAt: "", args: [], instance: "" }));
+  /** One held stream: what the client reads from it, and how it writes to it or drops it. */
+  const stream = async () => {
+    const input = new PassThrough();
+    const lines: Array<Record<string, unknown>> = [];
+    const clients = made.core.state().clients as number;
+    const ended = relay(record, input, line => void lines.push(JSON.parse(line) as Record<string, unknown>));
+    for (let tries = 0; (made.core.state().clients as number) === clients && tries < 200; tries += 1) await sleep(10);
+    const next = async (at: number): Promise<Record<string, unknown>> => {
+      for (let tries = 0; lines.length <= at && tries < 500; tries += 1) await sleep(10);
+      assert.ok(lines.length > at, "a line came up the stream");
+      return lines[at]!;
+    };
+    return { lines, next, write: (line: unknown) => void input.write(`${JSON.stringify(line)}\n`), drop: () => (input.end(), ended) };
+  };
+  return { ...made, stream, close: () => (made.core.close(), server.closeAllConnections(), server.close()) };
+}
+
+test("W21 (daemon's half): a request sent up the held stream is answered by the attached client, and with no client attached the caller is told so at once", async () => {
+  const { core: daemon, stream, close } = await served();
+  try {
+    // Nobody attached: said at once, in plain words, and not kept under the id (it is true only now).
+    const began = Date.now();
+    const none = await daemon.handle("/up", { route: "/tool", body: { tool: "railway_fork" } }, "up-1");
+    assert.deepEqual([none.status, none.reply], [503, { noClient: true, error: "no client attached" }]);
+    assert.ok(Date.now() - began < 1000, "nothing waits for a client to appear");
+    // A client attaches (its stream runs the relay). The same request, the same id: now it goes up, as one line.
+    const client = await stream();
+    assert.equal((daemon.state() as { clients: number }).clients, 1);
+    const asking = daemon.handle("/up", { route: "/tool", body: { tool: "railway_fork", arguments: { n: 2 } } }, "up-1");
+    assert.deepEqual(await client.next(0), { up: "up-1", route: "/tool", body: { tool: "railway_fork", arguments: { n: 2 } } });
+    // Its answer comes down the same stream and is the caller's answer, status and reply as they are.
+    client.write({ up: "up-1", status: 200, reply: { result: "2 forks" } });
+    assert.deepEqual(await asking, { status: 200, reply: { result: "2 forks" } });
+    // An ordinary request still goes down the same stream and is answered on it.
+    client.write({ id: "r-1", route: "/state", body: {} });
+    const down = await client.next(1);
+    assert.deepEqual([down.id, down.status, (down.reply as { clients: number }).clients], ["r-1", 200, 1]);
+    // Asked again by its id, an answered request is the kept answer: nothing goes up twice.
+    assert.deepEqual(await daemon.handle("/up", { route: "/tool", body: {} }, "up-1"), { status: 200, reply: { result: "2 forks" } });
+    // Asked again while the first asking is still in flight: one line up, one answer for both.
+    const twice = [daemon.handle("/up", { route: "/tool", body: { n: 1 } }, "up-2"), daemon.handle("/up", { route: "/tool", body: { n: 1 } }, "up-2")];
+    await client.next(2);
+    await sleep(100);
+    assert.equal(client.lines.filter(line => line.up === "up-2").length, 1);
+    client.write({ up: "up-2", status: 409, reply: { error: "refused there" } });
+    assert.deepEqual(await Promise.all(twice), [{ status: 409, reply: { error: "refused there" } }, { status: 409, reply: { error: "refused there" } }]);
+    // A client with nobody serving (501) is no client.
+    const unserved = daemon.handle("/up", { route: "/tool", body: {} });
+    client.write({ up: (await client.next(3)).up, status: 501, reply: { error: "no client on your machine is serving requests from this sandbox" } });
+    assert.deepEqual(await unserved, { status: 503, reply: { noClient: true, error: "no client attached" } });
+    // The client leaves: nobody is attached again, and a caller is told so at once.
+    await client.drop();
+    for (let tries = 0; (daemon.state() as { clients: number }).clients && tries < 200; tries += 1) await sleep(10);
+    assert.equal((await daemon.handle("/up", { route: "/tool", body: {} })).status, 503);
+  } finally {
+    close();
+  }
+});
+
+test("W21 (daemon's half): a stream that drops before the answer: the request goes up again under the same id on the next stream; with no next stream, or no answer, the caller is told the outcome is not known", async () => {
+  const { core: daemon, stream, close } = await served();
+  try {
+    daemon.upWaitMs = { answer: 5000, stream: 400 };
+    // Sent up, and the stream drops before the client's answer arrives.
+    const first = await stream();
+    const asking = daemon.handle("/up", { route: "/tool", body: { tool: "railway_sweep" } }, "up-drop");
+    const line = await first.next(0);
+    await first.drop();
+    // The client reconnects: the SAME line comes up the new stream (the client answers it from what it kept, so the
+    // handler there does not run twice), and its answer is the caller's.
+    const second = await stream();
+    assert.deepEqual(await second.next(0), line);
+    second.write({ up: "up-drop", status: 200, reply: { result: "swept" } });
+    assert.deepEqual(await asking, { status: 200, reply: { result: "swept" } });
+    // Two clients on one sandbox: the one that serves answers; one that does not (501) is passed over.
+    const other = await stream();
+    const shared = daemon.handle("/up", { route: "/tool", body: {} }, "up-two");
+    second.write({ up: (await second.next(1)).up, status: 501, reply: {} });
+    assert.equal((await other.next(0)).up, "up-two");
+    other.write({ up: "up-two", status: 200, reply: { by: "other" } });
+    assert.deepEqual(await shared, { status: 200, reply: { by: "other" } });
+    await other.drop();
+    // The stream drops and no client comes back: the caller is not left waiting, and is not told "it did not run".
+    const lost = daemon.handle("/up", { route: "/tool", body: {} }, "up-lost");
+    await second.next(2);
+    await second.drop();
+    const gone = await lost;
+    assert.deepEqual([gone.status, (gone.reply as { gone?: boolean }).gone, /not known/.test((gone.reply as { error: string }).error)], [502, true, true]);
+    // That answer is kept: the same id asked again does not send the request up a second time.
+    const third = await stream();
+    assert.deepEqual(await daemon.handle("/up", { route: "/tool", body: {} }, "up-lost"), gone);
+    await sleep(100);
+    assert.equal(third.lines.length, 0);
+    // A client that never answers: the wait ends, in the same words.
+    const silent = await daemon.handle("/up", { route: "/tool", body: {}, timeoutSec: 0.3 });
+    assert.deepEqual([silent.status, (silent.reply as { timedOut?: boolean }).timedOut], [504, true]);
+    await third.drop();
+  } finally {
+    close();
+  }
+});
+
+test("a request asked again by its id while the first asking is still being answered is carried out once (a stream that dropped mid-run)", async () => {
+  const { root, core: daemon } = await core();
+  try {
+    const command = "echo x >> count.txt; sleep 0.4; cat count.txt";
+    const [one, two] = await Promise.all([daemon.handle("/run", { command }, "run-twice"), daemon.handle("/run", { command }, "run-twice")]);
+    assert.deepEqual([(one.reply as { output: string }).output, two], ["x\n", one]);
+    assert.equal(readFileSync(join(root, "count.txt"), "utf8"), "x\n");
+    // A refusal that is true only for now is not kept: sealed, the edit waits and is refused; lifted, the same id is carried out.
+    daemon.sealedWaitMs = 50;
+    await daemon.seal();
+    assert.equal((await daemon.handle("/edit", { operations: [{ op: "write", path: "src/late.ts", content: "export {};\n" }] }, "edit-late")).status, 423);
+    await daemon.unseal();
+    assert.equal(((await daemon.handle("/edit", { operations: [{ op: "write", path: "src/late.ts", content: "export {};\n" }] }, "edit-late")).reply as { ok: boolean }).ok, true);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W21 (both halves): the client's Connection.serve answers what the daemon sends up, over a stream that runs the real relay; a handler that leaves is no client", async () => {
+  const { Connection } = await import("../src/connection.ts");
+  const { core: daemon, stream, close } = await served();
+  const connection = new Connection(async onText => {
+    const held = await stream();
+    // What the relay writes is what the client's side of the stream reads.
+    let read = 0;
+    const pump = setInterval(() => {
+      while (read < held.lines.length) onText(`${JSON.stringify(held.lines[read++])}\n`);
+    }, 5);
+    let end: () => void = () => {};
+    const ended = new Promise<void>(resolve => (end = resolve));
+    return { write: line => held.write(JSON.parse(line)), ended, close: () => (clearInterval(pump), void held.drop().then(end)) };
+  });
+  try {
+    let calls = 0;
+    connection.serve(async (route, body) => ({ status: 200, reply: { route, body, call: (calls += 1) } }));
+    // The stream opens on the client's first request; from then the daemon has a client.
+    assert.equal((await connection.request("/state")).status, 200);
+    const answer = await daemon.handle("/up", { route: "/tool", body: { tool: "railway_status" } }, "both-1");
+    assert.deepEqual(answer, { status: 200, reply: { route: "/tool", body: { tool: "railway_status" }, call: 1 } });
+    // Attached but serving nothing: the daemon says "no client attached", at once.
+    connection.serve(undefined);
+    assert.deepEqual(await daemon.handle("/up", { route: "/tool", body: {} }), { status: 503, reply: { noClient: true, error: "no client attached" } });
+    assert.equal(calls, 1);
+  } finally {
+    connection.close();
+    close();
+  }
+});
+
+test("/git answers the repository's own facts outside the barrier: branch, commit, base, commits since, uncommitted changes and the diff, while a build is failing or still running, and writes nothing", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  const base = git(root, "rev-parse", "HEAD").trim();
+  git(root, "switch", "-q", "-c", "work-1234");
+  writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 1;\n");
+  git(root, "commit", "-q", "-am", "set v1");
+  const head = git(root, "rev-parse", "HEAD").trim();
+  let fail = true;
+  let building = 0;
+  let checks = 0;
+  const daemon = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    base: () => base,
+    build: async () => {
+      building += 1;
+      await sleep(fail ? 30 : 600);
+      building -= 1;
+      return fail ? { ok: false, service: "api", lines: ["ERROR: failed to build"] } : { ok: true };
+    },
+    check: async () => ({ passed: (checks += 1), failed: 0 }),
+  }).start();
+  try {
+    // An uncommitted change, a new file with a space in its name, a rename: and the build of it fails.
+    writeFileSync(join(root, "src", "f2.ts"), "export const v2 = 2;\n");
+    writeFileSync(join(root, "src", "new file.ts"), "export {};\n");
+    git(root, "mv", "src/f3.ts", "src/f3-moved.ts");
+    assert.ok((await daemon.barrier()).buildFailed, "the newest generation failed to build");
+    const index = readFileSync(join(root, ".git", "index"));
+    const answer = await daemon.handle("/git", { diff: true });
+    const facts = answer.reply as { where: { branch: string; failed?: { generation: number } }; branch: string; head: string; tree: string; base: string; commits: string[]; uncommitted: Array<{ code: string; path: string }>; stat: string; diff: string; diffCut?: boolean };
+    assert.equal(answer.status, 200);
+    assert.ok(facts.where.failed, "it answered while the build is failed: a run would have returned the failure instead");
+    assert.deepEqual([facts.branch, facts.head, facts.tree, facts.base], ["work-1234", head, git(root, "rev-parse", "HEAD^{tree}").trim(), base]);
+    assert.deepEqual(facts.commits, [`${head.slice(0, 7)} set v1`]);
+    assert.deepEqual(facts.uncommitted.map(entry => `${entry.code}|${entry.path}`).sort(), [" M|src/f2.ts", "??|src/new file.ts", "R |src/f3-moved.ts"].sort());
+    // The stat and the diff are of the working tree against the base: the commit and the uncommitted edit both.
+    assert.match(facts.stat, /src\/f1\.ts/);
+    assert.match(facts.diff, /\+export const v1 = 1;[\s\S]*\+export const v2 = 2;/);
+    // Narrowed to paths, and cut at a size with the cut said.
+    const narrowed = (await daemon.handle("/git", { diff: true, paths: ["src/f2.ts", "../outside"], diffBytes: 1000 })).reply as { diff: string; stat: string };
+    assert.ok(/f2\.ts/.test(narrowed.diff) && !/f1\.ts/.test(narrowed.diff) && !/f1\.ts/.test(narrowed.stat));
+    writeFileSync(join(root, "src", "big.ts"), `${"// a long line of a big file\n".repeat(400)}`);
+    git(root, "add", "-N", "src/big.ts");
+    const cut = (await daemon.handle("/git", { diff: true, diffBytes: 1000 })).reply as { diff: string; diffCut?: boolean };
+    assert.deepEqual([cut.diff.length, cut.diffCut], [1000, true]);
+    git(root, "rm", "-q", "--cached", "src/big.ts");
+    // Nothing was written by asking: the index is byte for byte what it was.
+    assert.ok(index.equals(readFileSync(join(root, ".git", "index"))));
+    // While a build runs, it does not wait for it.
+    fail = false;
+    writeFileSync(join(root, "src", "big.ts"), "export {};\n");
+    await daemon.workspace.flush();
+    for (let tries = 0; !building && tries < 100; tries += 1) await sleep(10);
+    const during = (await daemon.handle("/git", {})).reply as { where: { generation: number; applied: number } };
+    assert.ok(building === 1 && during.where.applied < during.where.generation, "answered while the build was still running");
+    // Sealed and closing serve it too (reads go on).
+    daemon.closing();
+    assert.equal((await daemon.handle("/git", {})).status, 200);
+  } finally {
+    daemon.close();
+  }
+  // A directory that is no repository says so, in the same shape.
+  const plain = await core();
+  try {
+    const none = (await plain.core.handle("/git", {})).reply as { branch: string; commits: string[]; error: string };
+    assert.deepEqual([none.branch, none.commits, none.error], ["", [], "this workspace holds no git repository"]);
+  } finally {
+    plain.core.close();
+  }
+});
+
+test("a check that passes records what it proved (the generation, the commit and tree, and whether the tree was clean), and /state and /git return it after the daemon is replaced", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  let failed = 0;
+  const make = () => new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), check: async () => ({ passed: 3, failed }) }).start();
+  let daemon = make();
+  try {
+    const head = git(root, "rev-parse", "HEAD").trim();
+    const clean = (await daemon.handle("/run", { check: true })).reply as { check: { failed: number }; ranOn: number };
+    const verified = (daemon.state() as { verified: { generation: number; head: string; tree: string; clean: boolean } }).verified;
+    assert.deepEqual([verified.generation, verified.head, verified.tree, verified.clean], [clean.ranOn, head, git(root, "rev-parse", "HEAD^{tree}").trim(), true]);
+    // An uncommitted change, checked: the record says the tree proved was not a commit, and names the paths.
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 1;\n");
+    await daemon.handle("/run", { check: true });
+    const dirty = (daemon.state() as { verified: { generation: number; clean: boolean; uncommitted: string[] } }).verified;
+    assert.deepEqual([dirty.generation, dirty.clean, dirty.uncommitted], [verified.generation + 1, false, ["src/f1.ts"]]);
+    // A check that fails proves nothing: the record stays what it was.
+    failed = 1;
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 2;\n");
+    await daemon.handle("/run", { check: true });
+    assert.equal((daemon.state() as { verified: { generation: number } }).verified.generation, dirty.generation);
+    daemon.close();
+    daemon = make();
+    assert.equal(((await daemon.handle("/git", {})).reply as { verified: { generation: number } }).verified.generation, dirty.generation);
   } finally {
     daemon.close();
   }

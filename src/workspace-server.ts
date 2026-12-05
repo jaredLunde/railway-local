@@ -1,4 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshot, workspaceFiles } from "./workspace.ts";
@@ -74,6 +76,8 @@ export interface CoreOptions {
   removeContainers?: () => Promise<{ ok: boolean; detail?: string }>;
   /** Ready, step 2: installs the isolation guard and verifies it. */
   installGuard?: () => Promise<{ ok: boolean; detail?: string }>;
+  /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
+  base?: () => string | undefined;
   /** Ready, step 8: true once the environment's variables have been handed over by a client. */
   haveVariables?: () => boolean;
 }
@@ -103,6 +107,12 @@ export const HOLD_BOUND_MS = 60_000;
 
 /** How many replies are kept for a caller that asks again with the same request id, and for how long. */
 export const KEPT_REPLIES = { count: 400, ms: 60 * 60_000 };
+
+/** Statuses whose reply is not kept under its request id: nothing was done, for a reason that can change. */
+const NOT_KEPT = new Set([404, 423, 503]);
+
+/** How long a request sent up waits for its answer, and how long for another stream once the one it was sent on has gone. */
+export const UP_WAIT_MS = { answer: 120_000, stream: 15_000 };
 
 const safeId = (id: string): string | undefined => (/^[A-Za-z0-9._:-]{1,120}$/.test(id) ? id.replace(/[:.]/g, "_") : undefined);
 
@@ -164,15 +174,11 @@ export class WorkspaceCore {
     return this;
   }
 
-  close(): void {
-    this.workspace.close();
-    for (const waiter of this.waiters.splice(0)) waiter();
-  }
-
   /** Stops watching (the process is going). Not the lock's `closing`: see `closing()`. */
   close(): void {
     this.workspace.close();
     for (const waiter of this.waiters.splice(0)) waiter();
+    for (const id of [...this.ups.keys()]) this.settleUp(id, { status: 502, reply: { gone: true, error: "the daemon stopped before the client answered; whether the request was carried out is not known" } });
   }
 
   // ---- builds: one at a time, always of the latest generation ----
@@ -305,7 +311,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, clients: this.clients.length, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -523,6 +529,103 @@ export class WorkspaceCore {
     };
   }
 
+  // ---- requests sent UP the held stream to the attached client (design 6.3) ----
+  //
+  // A tool run by an agent whose home is this sandbox, aimed at a fork or at Backboard, is carried out by the client on
+  // the user's machine. That client holds a stream to this daemon whose command is the relay (src/apply-client.ts); the
+  // relay keeps one request open here (`/attach`) for as long as it lives, and that is what "a client is attached"
+  // means. A request goes up as ONE line, `{ "up": "<id>", "route": "…", "body": … }`, and its answer comes back as one
+  // line, `{ "up": "<id>", "status": <n>, "reply": … }` (the format agreed with src/connection.ts `serve`).
+  //
+  //   - nobody attached: the caller is told so at once (503, `noClient`). Nothing waits for a client to appear;
+  //   - the stream it went up on ends before the answer: it is sent again, under the same id, on another attached
+  //     stream or the next one to attach (the client keeps its answers by id, so nothing is carried out twice); if
+  //     none comes within `UP_WAIT_MS.stream`, the caller is told the client is gone and the outcome is not known (502);
+  //   - a client that answers 501 has nobody serving: the next attached client is asked, and if there is none the
+  //     answer is the same "no client attached".
+
+  private readonly clients: Array<{ send: (line: string) => void }> = [];
+  private readonly ups = new Map<string, { line: string; on?: { send: (line: string) => void }; declined: Set<unknown>; settle: (answer: { status: number; reply: unknown }) => void; orphaned?: NodeJS.Timeout }>();
+  /** How long a request sent up waits (tests shorten them). */
+  upWaitMs = { ...UP_WAIT_MS };
+
+  /** A relay is here: lines written to `send` go up its stream. Returns what to call when it has gone. */
+  attach(send: (line: string) => void): () => void {
+    const client = { send };
+    this.clients.push(client);
+    // Requests whose stream went away are asked again on this one.
+    for (const [id, entry] of this.ups) if (!entry.on) this.sendUp(id);
+    return () => {
+      const at = this.clients.indexOf(client);
+      if (at < 0) return;
+      this.clients.splice(at, 1);
+      for (const [id, entry] of this.ups) {
+        if (entry.on !== client) continue;
+        entry.on = undefined;
+        this.sendUp(id);
+      }
+    };
+  }
+
+  /** Writes a pending upward request to an attached client that has not declined it; with none, starts the wait for one. */
+  private sendUp(id: string): void {
+    const entry = this.ups.get(id);
+    if (!entry) return;
+    clearTimeout(entry.orphaned);
+    const client = this.clients.find(candidate => !entry.declined.has(candidate));
+    if (client) {
+      entry.on = client;
+      try {
+        client.send(entry.line);
+      } catch {}
+      return;
+    }
+    // Everyone attached has said nobody is serving there: that is "no client", now.
+    if (this.clients.length) return this.settleUp(id, NO_CLIENT());
+    entry.orphaned = setTimeout(() => this.settleUp(id, { status: 502, reply: { gone: true, error: "the client on your machine went away before it answered; whether the request was carried out is not known" } }), this.upWaitMs.stream);
+  }
+
+  private settleUp(id: string, answer: { status: number; reply: unknown }): void {
+    const entry = this.ups.get(id);
+    if (!entry) return;
+    this.ups.delete(id);
+    clearTimeout(entry.orphaned);
+    entry.settle(answer);
+  }
+
+  /** Sends one request up to the attached client and resolves with its answer: its status and reply, as they are. */
+  up(route: string, body: unknown, options: { id?: string; timeoutMs?: number } = {}): Promise<{ status: number; reply: unknown }> {
+    if (this.clients.length === 0) return Promise.resolve(NO_CLIENT());
+    const id = (options.id && safeId(options.id)) || randomUUID();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => this.settleUp(id, { status: 504, reply: { timedOut: true, error: `the client on your machine has not answered in ${Math.round((options.timeoutMs ?? this.upWaitMs.answer) / 1000)} s; whether the request was carried out is not known` } }), options.timeoutMs ?? this.upWaitMs.answer);
+      this.ups.set(id, {
+        line: `${JSON.stringify({ up: id, route, body: body ?? null })}\n`,
+        declined: new Set(),
+        settle: answer => {
+          clearTimeout(timer);
+          resolve(answer);
+        },
+      });
+      this.sendUp(id);
+    });
+  }
+
+  /** The client's answer to a request sent up. False when nothing here was waiting for it. */
+  upReply(id: string, status: number, reply: unknown): boolean {
+    const entry = this.ups.get(id);
+    if (!entry) return false;
+    if (status === 501) {
+      // Nobody serves on that stream: ask the next one.
+      if (entry.on) entry.declined.add(entry.on);
+      entry.on = undefined;
+      this.sendUp(id);
+      return true;
+    }
+    this.settleUp(id, { status: status || 502, reply });
+    return true;
+  }
+
   // ---- the routes ----
 
   /**
@@ -531,24 +634,40 @@ export class WorkspaceCore {
    */
   async handle(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
     const key = id ? safeId(id) : undefined;
-    if (key) {
-      try {
-        return JSON.parse(readFileSync(join(this.replies, `${key}.json`), "utf8")) as { status: number; reply: unknown };
-      } catch {}
-    }
-    let answer: { status: number; reply: unknown };
+    if (!key) return this.answer(route, body, id);
     try {
-      answer = await this.route(route, (body ?? {}) as Record<string, unknown>);
+      return JSON.parse(readFileSync(join(this.replies, `${key}.json`), "utf8")) as { status: number; reply: unknown };
+    } catch {}
+    // Asked again while the first asking is still being answered (the caller's stream dropped mid-request): the same
+    // answer, when it comes. Never a second run beside the first.
+    const flying = this.answering.get(key);
+    if (flying) return flying;
+    const answering = this.answer(route, body, id).then(answer => {
+      // Kept: everything that did, or may have done, something. Not kept: an answer that says nothing was done because
+      // of how things stand right now (no such route; preparing; sealed; no client attached), which must not outlive
+      // the moment it was true.
+      if (!NOT_KEPT.has(answer.status)) {
+        try {
+          const file = join(this.replies, `${key}.json`);
+          writeFileSync(`${file}.tmp-${process.pid}`, JSON.stringify(answer));
+          renameSync(`${file}.tmp-${process.pid}`, file);
+          this.prune();
+        } catch {}
+      }
+      return answer;
+    });
+    this.answering.set(key, answering);
+    void answering.finally(() => this.answering.delete(key));
+    return answering;
+  }
+  private readonly answering = new Map<string, Promise<{ status: number; reply: unknown }>>();
+
+  private async answer(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
+    try {
+      return await this.route(route, (body ?? {}) as Record<string, unknown>, id);
     } catch (error) {
-      answer = { status: 500, reply: { where: this.where(), error: error instanceof Error ? error.message : String(error) } };
+      return { status: 500, reply: { where: this.where(), error: error instanceof Error ? error.message : String(error) } };
     }
-    if (key && answer.status !== 404) {
-      try {
-        writeFileSync(join(this.replies, `${key}.json`), JSON.stringify(answer));
-        this.prune();
-      } catch {}
-    }
-    return answer;
   }
 
   private prune(): void {
@@ -558,8 +677,11 @@ export class WorkspaceCore {
     for (const entry of aged.slice(0, names.length - KEPT_REPLIES.count)) rmSync(join(this.replies, entry.name), { force: true });
   }
 
-  private async route(route: string, body: Record<string, unknown>): Promise<{ status: number; reply: unknown }> {
+  private async route(route: string, body: Record<string, unknown>, id?: string): Promise<{ status: number; reply: unknown }> {
     const root = this.options.root;
+    // The upward path is a relay, not an operation on this workspace: no lock state stops it.
+    if (route === "/up") return this.up(String(body.route ?? ""), body.body, { ...(id ? { id } : {}), ...(Number(body.timeoutSec) > 0 ? { timeoutMs: Number(body.timeoutSec) * 1000 } : {}) });
+    if (route === "/up/reply") return { status: 200, reply: { taken: this.upReply(String(body.up ?? ""), Number(body.status) || 0, body.reply) } };
     if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state() } };
     if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore" })) } };
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
@@ -596,6 +718,11 @@ export class WorkspaceCore {
       await this.workspace.flush();
       return { status: 200, reply: { where: this.where(), ...this.search(body) } };
     }
+    if (route === "/git") {
+      // Read-only facts of the repository, outside the barrier: they are wanted most when a build is failing.
+      await this.workspace.flush();
+      return { status: 200, reply: { where: this.where(), ...this.gitFacts(body as { diff?: boolean; paths?: string[]; diffBytes?: number }), ...(this.verified() ? { verified: this.verified() } : {}) } };
+    }
     if (route === "/snapshot") {
       // For the exporter: the snapshot of the tree as it is after a flush, with every branch the repository has.
       await this.workspace.flush();
@@ -606,6 +733,70 @@ export class WorkspaceCore {
       return { status: 200, reply: { where: this.where(), ...passed } };
     }
     return { status: 404, reply: { error: `no route ${route}` } };
+  }
+
+  /**
+   * What the repository says of itself (design 3.3: branch, commit and uncommitted changes are owned by the workspace's
+   * git): branch, HEAD and its tree, the base it was seeded from, the commits since, what is uncommitted, and the stat
+   * (and, asked for, the diff) of the working tree against the base, or against HEAD when no base is known. Nothing is
+   * written: no index refresh, no lock taken.
+   */
+  gitFacts(options: { diff?: boolean; paths?: string[]; diffBytes?: number } = {}): Record<string, unknown> {
+    const git = (args: string[]): { ok: boolean; out: string } => {
+      const ran = spawnSync("git", ["-C", this.options.root, "-c", "core.quotePath=false", ...args], { encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64 * 1024 * 1024 });
+      return { ok: ran.status === 0, out: ran.stdout ?? "" };
+    };
+    const empty = { branch: "", head: "", tree: "", commits: [] as string[], uncommitted: [] as Array<{ code: string; path: string }>, stat: "" };
+    if (git(["rev-parse", "--is-inside-work-tree"]).out.trim() !== "true") return { ...empty, error: "this workspace holds no git repository" };
+    const head = git(["rev-parse", "-q", "--verify", "HEAD^{commit}"]).out.trim();
+    const wanted = this.options.base?.() ?? "";
+    const base = wanted && /^[0-9a-f]{7,64}$/.test(wanted) && git(["cat-file", "-e", `${wanted}^{commit}`]).ok ? wanted : "";
+    const commits = base && head ? git(["log", "--format=%h %s", "-n", "50", `${base}..HEAD`]).out.split("\n").filter(Boolean) : [];
+    // -z: paths as they are, whatever they hold; a rename or copy is followed by the path it came from.
+    const fields = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]).out.split("\0");
+    const uncommitted: Array<{ code: string; path: string }> = [];
+    for (let at = 0; at < fields.length; at += 1) {
+      const field = fields[at]!;
+      if (field.length < 4) continue;
+      uncommitted.push({ code: field.slice(0, 2), path: field.slice(3) });
+      if (/[RC]/.test(field.slice(0, 2))) at += 1;
+    }
+    const paths = (options.paths ?? []).map(path => insidePath(String(path))).filter((path): path is string => Boolean(path));
+    const against = base || (head ? "HEAD" : "");
+    const stat = against ? git(["diff", "--stat=100", against, "--", ...paths]).out.trimEnd().split("\n").slice(-60).join("\n") : "";
+    const limit = Math.max(1000, Math.min(400_000, Number(options.diffBytes) || 60_000));
+    const diff = options.diff && against ? git(["diff", against, "--", ...paths]).out.replace(/\n$/, "") : undefined;
+    return {
+      branch: git(["symbolic-ref", "--short", "-q", "HEAD"]).out.trim() || (head ? "HEAD" : ""),
+      head,
+      tree: head ? git(["rev-parse", "HEAD^{tree}"]).out.trim() : "",
+      ...(base ? { base } : {}),
+      ...(commits.at(-1)?.endsWith("rlocal: uncommitted at seed") ? { seededUncommitted: true } : {}),
+      commits,
+      uncommitted: uncommitted.slice(0, 300),
+      ...(uncommitted.length > 300 ? { uncommittedCut: uncommitted.length } : {}),
+      stat,
+      ...(diff === undefined ? {} : { diff: diff.slice(0, limit), ...(diff.length > limit ? { diffCut: true } : {}) }),
+    };
+  }
+
+  /** What the last passing check proved: the generation it ran on, and the commit and tree the repository was at. On disk, so it outlives this process. */
+  verified(): { generation: number; head: string; tree: string; clean: boolean; uncommitted: string[]; at: string } | undefined {
+    try {
+      return JSON.parse(readFileSync(join(this.options.stateDir, "verified.json"), "utf8")) as ReturnType<WorkspaceCore["verified"]>;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private recordVerified(generation: number): void {
+    const facts = this.gitFacts() as { head: string; tree: string; uncommitted: Array<{ path: string }> };
+    if (!facts.head) return;
+    try {
+      const file = join(this.options.stateDir, "verified.json");
+      writeFileSync(`${file}.tmp-${process.pid}`, `${JSON.stringify({ generation, head: facts.head, tree: facts.tree, clean: facts.uncommitted.length === 0, uncommitted: facts.uncommitted.map(entry => entry.path), at: new Date().toISOString() })}\n`);
+      renameSync(`${file}.tmp-${process.pid}`, file);
+    } catch {}
   }
 
   private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {
@@ -760,10 +951,48 @@ export class WorkspaceCore {
     }
     // A command can write files: flush again, and say so.
     const after = await this.workspace.flush();
-    const check = request.check && this.options.check && !result?.running ? await this.barrier(after).then(() => this.options.check!()) : undefined;
+    let check: Awaited<ReturnType<NonNullable<CoreOptions["check"]>>> | undefined;
+    if (request.check && this.options.check && !result?.running) {
+      const at = await this.barrier(after);
+      check = await this.options.check();
+      // A check that passed, on a tree nobody changed while it ran: that commit and tree are what was verified.
+      if (check.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation) this.recordVerified(at.generation);
+    }
     return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}) };
   }
   private runCounter = 0;
+}
+
+const NO_CLIENT = () => ({ status: 503, reply: { noClient: true, error: "no client attached" } });
+
+/**
+ * The daemon's HTTP side for everything but `/apply`: a workspace route is JSON in and JSON out (a request id, in the
+ * header `X-Request-Id` or the body's `id`, makes it safe to ask again); `/attach` is a relay saying it is here, held
+ * open, on which the lines of requests going up are written.
+ */
+export function answerHttp(core: WorkspaceCore, request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === "/attach") {
+    response.writeHead(200, { "content-type": "application/x-ndjson" });
+    response.flushHeaders();
+    request.resume();
+    const detach = core.attach(line => void response.write(line));
+    response.on("close", detach);
+    request.on("error", detach);
+    return;
+  }
+  let text = "";
+  request.on("data", chunk => (text += chunk));
+  request.on("end", () => {
+    let asked: unknown = {};
+    try {
+      asked = JSON.parse(text || "{}");
+    } catch {}
+    const id = String(request.headers["x-request-id"] ?? (asked as { id?: string }).id ?? "") || undefined;
+    void core.handle(request.url ?? "", asked, id).then(answer => {
+      response.writeHead(answer.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(answer.reply));
+    });
+  });
 }
 
 /** A glob (`**`, `*`, `?`) as a pattern over workspace-relative paths. Pure. */

@@ -162,34 +162,90 @@ export async function waitForServer(stateDir: string, boundMs = 20_000, everyMs 
 }
 
 /**
- * The relay a held stream runs: one JSON line in (`{ id, route, body }`), one JSON line out (`{ id, status, reply }`),
- * each passed to the daemon on its socket. It holds nothing: when its input ends (the caller's connection dropped) it
- * exits, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.
+ * Says to the project's daemon "a relay is here" and holds that request open: every line the daemon writes on it is a
+ * request going UP to the client (`onLine`). When the daemon goes (it was replaced, it is not up yet) it is asked
+ * again, until `stop` is called. While this is held the daemon counts a client as attached.
+ */
+export function attachServer(stateDir: string, onLine: (line: string) => void, everyMs = 500): () => void {
+  let stopped = false;
+  let current: ReturnType<typeof request> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const again = () => {
+    if (stopped || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      open();
+    }, everyMs);
+  };
+  const open = () => {
+    if (stopped) return;
+    const record = readServer(stateDir);
+    if (!record) return again();
+    const req = request({ socketPath: record.socket, path: "/attach", method: "POST" }, response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return again();
+      }
+      let buffer = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => {
+        buffer += chunk;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) if (line.trim()) onLine(`${line}\n`);
+      });
+      response.on("close", again);
+    });
+    req.on("error", again);
+    req.end();
+    current = req;
+  };
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    current?.destroy();
+  };
+}
+
+/**
+ * The relay a held stream runs. Down: one JSON line in (`{ id, route, body }`), one JSON line out
+ * (`{ id, status, reply }`), each passed to the daemon on its socket. Up: a request the daemon sends to the client is
+ * one line out (`{ up, route, body }`), and the client's answer is one line in (`{ up, status, reply }`), handed back
+ * to the daemon. It holds nothing: when its input ends (the caller's connection dropped) it exits, the daemon sees its
+ * client gone, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.
  */
 export async function relay(stateDir: string, input: NodeJS.ReadableStream = process.stdin, output: (line: string) => void = line => void process.stdout.write(line)): Promise<void> {
   let buffer = "";
   const pending = new Set<Promise<void>>();
+  const detach = attachServer(stateDir, output);
   const one = async (line: string) => {
-    let asked: { id?: string; route?: string; body?: unknown } = {};
+    let asked: { id?: string; route?: string; body?: unknown; up?: unknown; status?: unknown; reply?: unknown } = {};
     try {
       asked = JSON.parse(line) as typeof asked;
     } catch {
       return void output(`${JSON.stringify({ status: 400, reply: { error: "not a JSON line" } })}\n`);
     }
+    // The client's answer to a request that went up: back to whoever waits in the daemon. Nothing is written for it.
+    if (typeof asked.up === "string") return void (await requestServer(stateDir, "/up/reply", { up: asked.up, status: asked.status, reply: asked.reply }));
     const answer = await requestServer(stateDir, String(asked.route ?? ""), asked.body, asked.id);
     output(`${JSON.stringify({ id: asked.id, ...(answer ?? { status: 503, reply: { error: "rlocal's daemon is not answering here" } }) })}\n`);
   };
-  for await (const chunk of input) {
-    buffer += chunk;
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      const task = one(line).finally(() => pending.delete(task));
-      pending.add(task);
+  try {
+    for await (const chunk of input) {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const task = one(line).finally(() => pending.delete(task));
+        pending.add(task);
+      }
     }
+    await Promise.all(pending);
+  } finally {
+    detach();
   }
-  await Promise.all(pending);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === "--relay") {

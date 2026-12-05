@@ -177,8 +177,12 @@ never do. "Runs" says where its processes execute.
     beside the old path and called by nothing of it yet: the per-directory watcher and the generation, the flush
     barrier, `edit` as compare-and-replace on content hash, read; and its request side (`src/workspace-server.ts`): builds
     coalesced on the latest generation, `applied`, the barrier, and the routes `/read`, `/edit`, `/list`, `/search`,
-    `/run`, `/wait` served on the apply server's socket, with replies kept by request id. `src/apply-client.ts
-    --relay` is the one-line-in, one-line-out relay a held stream runs. With `RLOCAL_WORKSPACE=1` the daemon builds
+    `/run`, `/wait`, `/git` (the repository's own facts, outside the barrier) served on the apply server's socket,
+    with replies kept by request id (`answerHttp`). `src/apply-client.ts --relay` is the one-line-in, one-line-out
+    relay a held stream runs; while it runs it holds `/attach` open on the daemon, which is what "a client is
+    attached" means, and a request the daemon sends UP to that client (`POST /up`, design 6.3) leaves on the relay's
+    output as `{ up, route, body }` and is answered on its input as `{ up, status, reply }` (the other end is
+    `Connection.serve`, `src/connection.ts`). With `RLOCAL_WORKSPACE=1` the daemon builds
     each generation itself and `up` starts no follower. On that path the router holds a request to a local route on the daemon's answer
     (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
     `GET /hold` only).

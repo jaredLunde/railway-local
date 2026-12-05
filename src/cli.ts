@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath, waitForServer } from "./apply-client.ts";
-import { WorkspaceCore } from "./workspace-server.ts";
+import { WorkspaceCore, answerHttp } from "./workspace-server.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -710,6 +710,15 @@ async function serve(flags: Flags): Promise<void> {
       const service = first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service);
       return service ? { argv: ["docker", "exec", containerName(first.plan, service.key), "sh", "-c"] } : { error: `no service named ${where.service} in this slice` };
     },
+    // The commit the workspace was seeded from: the sandbox's own record, written at the seed (src/seed.ts) beside the workspace.
+    base: () => {
+      try {
+        const head = (JSON.parse(readFileSync(join(dirname(first.evaluated.root), ".rlocal", "seed.json"), "utf8")) as { head?: unknown }).head;
+        return typeof head === "string" ? head : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
       const keys = Object.keys(first.rendered.compose.services).filter(key => key !== ROUTER_KEY);
@@ -747,23 +756,8 @@ async function serve(flags: Flags): Promise<void> {
   });
 
   const server = createServer((request, response) => {
-    if (request.method === "POST" && request.url && request.url !== "/apply") {
-      // A workspace route: JSON in, JSON out; a request id makes it safe to ask again.
-      let text = "";
-      request.on("data", chunk => (text += chunk));
-      request.on("end", () => {
-        let asked: unknown = {};
-        try {
-          asked = JSON.parse(text || "{}");
-        } catch {}
-        const id = String(request.headers["x-request-id"] ?? (asked as { id?: string }).id ?? "") || undefined;
-        void core.handle(request.url!, asked, id).then(answer => {
-          response.writeHead(answer.status, { "content-type": "application/json" });
-          response.end(JSON.stringify(answer.reply));
-        });
-      });
-      return;
-    }
+    // A workspace route, or a relay attaching (src/workspace-server.ts).
+    if (request.method === "POST" && request.url && request.url !== "/apply") return answerHttp(core, request, response);
     if (request.method !== "POST" || request.url !== "/apply") {
       response.writeHead(404).end();
       return;

@@ -696,3 +696,66 @@ router's hold and the public headers, the relay, the durable entry point. Not bu
   `RLOCAL_WORKSPACE=1` (the switch of the default belongs to the step that moves S8 over, with its harness run);
 - nothing but `/read`, `/edit`, `/wait` and the hold has run inside a sandbox; seal, ready, snapshots and
   supervision have not (and snapshots cannot until the workspace there is a git repository).
+
+## 12. Second daemon agent (2026-12-05, from 23:50 UTC): `/up`, `/git`, the verified record
+
+Marks: **unit** = a named test under `npm test`, run by this agent; **live** = run on raildev or local Docker, the
+run named; **read** = read in the code; **not run** says so.
+
+### `POST /up`: a request sent up the held stream (design 6.3). It answers now: for the tools owner
+
+Built to the line format the client owner published (`docs/speed/sandbox.md` section 10, "Requests coming UP the
+stream"; `Connection.serve`, commit `9d56a83`), unchanged:
+
+| Direction | Line |
+|---|---|
+| daemon -> client (the relay's stdout) | `{ "up": "<id>", "route": "<what is asked>", "body": … }` |
+| client -> daemon (the relay's stdin) | `{ "up": "<id>", "status": <n>, "reply": … }` |
+
+- **Ask:** `POST /up { route, body, timeoutSec? }` on the daemon's socket (`requestServer(stateDir, "/up", …, id)`).
+  The HTTP status and the reply are the client's own, as they are. `route` and `body` are the tools owner's to
+  name (the daemon passes them through); for a tool call, `route: "/tool"`, `body: { tool, arguments }` fits what
+  `mcp/uplink.ts` carries today. This differs from the line `mcp.md` 8.2 proposed (`{ "up": { id, tool, arguments } }`):
+  the client's published format won, because it was already built and tested.
+- **No client attached:** `503 { noClient: true, error: "no client attached" }`, at once (**unit**: under a second,
+  nothing waits for a client to appear). The same when every attached client answers 501 (nobody serving there).
+- **What "attached" is:** a relay holds `POST /attach` open on the daemon for as long as it lives; `/state` carries
+  `clients: <n>`. Two clients: the first that serves answers; one that answers 501 is passed over.
+- **The stream drops before the answer:** the same line goes up again, same id, on another attached stream or the
+  next to attach; the client answers it from what it kept. If none comes in 15 s: `502 { gone: true, error: "… whether
+  the request was carried out is not known" }`. No answer in `timeoutSec` (default 120): `504 { timedOut: true }`.
+- **The id:** the request's own id (`X-Request-Id`) is the id that goes up, so a caller that asks again after a
+  replaced daemon reaches the client's kept answer. 502 and 504 are kept under the id (outcome unknown is never
+  retried by itself); "no client attached" is not kept.
+- Tests (**unit**, `test/workspace.test.ts`): two named "W21 (daemon's half)…" through a real socket and the real
+  relay, and "W21 (both halves)…" against the real `Connection.serve`. **Not run** in a sandbox yet (piece 1's run
+  below carries it).
+
+For the tools owner: `sendUp` in `mcp/inside.ts` can become one `requestServer(stateDir, "/up", { route, body }, id)`;
+`attachRelay` becomes `connectionTo(target).serve(handler)`; `mcp/uplink.ts` and the second stream can go.
+
+Two things fixed on the way, both in how a reply is kept by request id (**unit**: "a request asked again by its id
+while the first asking is still being answered is carried out once…"): a request asked again while the first asking
+was still running used to run a second time beside it (a stream that dropped mid-`/run`); and a refusal that is
+true only for the moment (404, 423 sealed, 503 preparing or no client) used to be kept and returned for ever under
+that id.
+
+### `POST /git`: the repository's facts, outside the barrier (asked in `docs/speed/mcp.md` 8.5)
+
+`POST /git { diff?, paths?, diffBytes? }` -> `{ where, branch, head, tree, base?, seededUncommitted?, commits,
+uncommitted: [{ code, path }], stat, diff?, diffCut?, verified? }`: the shape of `Changes` in `mcp/changes.ts`, so
+`changesOf` becomes one request and `parseChanges` is not needed. It flushes (so `where` is current) and does not
+wait for a build: it answers while the newest generation is building or has failed, and while sealed or closing.
+`base` is `head` of the sandbox's own `/work/.rlocal/seed.json` when that commit exists in the repository. Paths
+come from `git status -z`, so they are as they are (spaces, quotes). At most 300 uncommitted paths
+(`uncommittedCut` says how many there were); the stat's last 60 lines; the diff cut at `diffBytes` (1,000 to
+400,000; default 60,000). Nothing is written (`GIT_OPTIONAL_LOCKS=0`; the index is byte-identical: **unit**).
+A directory with no repository: the same shape, empty, with `error`. Test: "/git answers the repository's own
+facts outside the barrier…". **Not run** in a sandbox yet.
+
+### The verified record (asked in `docs/speed/mcp.md` 8.7)
+
+A `/run { check: true }` whose check passes, on a tree that did not move while it ran, records
+`{ generation, head, tree, clean, uncommitted: [path], at }` in `.railway/local/workspace/verified.json`; `/state`
+and `/git` return it as `verified`. So what ship pushes as "the verified commit" can be the sandbox's own fact, not
+a file in a checkout. Test: "a check that passes records what it proved…". Not done: `refused.near` on `/edit`.
