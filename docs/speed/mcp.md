@@ -1,0 +1,239 @@
+# Speed: the MCP server (`mcp/**`)
+
+Owner: the MCP agent. Scoreboard: `test/bench/speed.ts` (`npm run bench`). Everything below was measured on raildev
+against the real-app fixture (slice web + api, db forked), tool handlers called directly, no model. "Before" is
+`test/reports/bench-speed.json` (run bench-1205192226). "After" is commit 9328326 and later, timed with a scratch
+driver that calls `callTool` and counts exec marks the same way the bench does; the scoreboard owner should re-run
+`npm run bench -- --only tools,forks` to put the after column in the report (see "For the scoreboard").
+
+Status of this document: the tool-latency work that holds under any code model is done and measured (part 1). The
+design for running every tool over one long-lived session per sandbox plus the Files API is part 2; it is a design,
+not built, and its latencies are expectations until `docs/speed/backboard.md` has the measured session numbers.
+
+## 1. What is built and measured
+
+### The floor
+
+One exec session into a sandbox through `railway sandbox exec` costs 2.3 s when it runs `true` (bench floor row;
+the CLI process alone is 0.12 s). Every sandbox tool is that floor times the number of execs it opens, plus what the
+command itself takes inside. So the work was: one exec per call, no call that only exists to wait, and nothing
+serial that can be concurrent.
+
+### Per tool
+
+| Tool (sandbox target) | Before: median, execs | After: median, execs | What remains, and whose it is |
+|---|---|---|---|
+| `railway_status` (nothing in flight) | 2.7–4.4 s, 1–2 | 2.7 s, 1 | one exec (2.3 s) + `docker ps`, `docker inspect`, `nft` inside (0.3 s). Transport. |
+| `railway_run` (api: `true`) | 5.25 s, 2 | 2.7 s, 1 | same: one exec + container lookup and mount read inside (0.4 s) |
+| `railway_run` (db: one psql query) | 5.27 s, 2 | 2.7 s, 1 | same |
+| `railway_logs` | 5.16 s, 2 | 2.5 s, 1 | same |
+| `railway_show` | 2.6 s, 1 | 2.9 s, 1 | one exec. Could be zero (the feed) once the feed carries mounts and guard; see residuals |
+| `railway_check`, every probe | 20.5 s, 4 | 19.0 s, 1 | 16.5 s is `rlocal check --json` itself inside the sandbox (`src/check.ts`, not ours) + one exec |
+| `railway_check`, nothing it reads changed | 20.5 s, 4 | 2.65 s, 1 | one exec: what runs, mounts, guard read now; says what was not re-run |
+| `railway_env` | 3.07 s, 1 | unchanged | one exec + `rlocal env` starting inside (0.7 s) |
+| `railway_plan` | 0.06 s, 0 | unchanged | none |
+| `railway_sweep` n=1 (11 s command) | 34.3 s, 9 | see "Sweep" | |
+| `railway_down fork=` / `keep=` | 1.0 s, 0 | unchanged | one child CLI + one GraphQL request |
+
+### Waiting
+
+Before: `MAX_WAIT_SECONDS = 15`, a 1.5 s loop with an exec per look. A cold start took 11 `railway_status` calls
+(measured again today: 176.7 s, 11 calls), and READY reached the agent 6.0–9.6 s after the job exited.
+
+After (`mcp/remote.ts` `settle`, `pendingOf`, `nextChange`; `mcp/server.ts` `sandboxStatus`):
+
+- One `railway_status` call waits for whatever is in flight and returns the moment it ends: the bring-up (its exit
+  file, watched with `fs.watch`), forks coming up (their progress files), a sweep running in this server, an edit
+  the follower is applying (its status file). No timer decides when to look; a 1–2 s safety tick only catches a
+  process that died without writing.
+- The limit is 30 minutes (`MAX_WAIT_SECONDS = 1800`, `RAILWAY_MCP_MAX_WAIT_SECONDS` lowers it). The hosts' real
+  limits: Claude Code 2.1.337 defaults to 100,000,000 ms per MCP tool call (`MCP_TOOL_TIMEOUT`, read from the
+  binary) and a 630 s tool call was run through it headless and returned its result (scratch server, haiku,
+  632.9 s total). T3 Code gives Codex 3,900 s (`CODEX_T3_MCP_TOOL_TIMEOUT_SEC` in its bundle) and runs Claude Code
+  for Claude. The "about 20 s" in the old comment is the limit on a view's own call to the server; a view never waits.
+- READY is reported when the `rlocal up` inside has printed "Ready in …". The 6 s the process on this machine then
+  spends on frame-header probes and the changes document (`src/sandbox.ts`) no longer delays the agent.
+- After the wait: one exec (containers, mounts, guard), which is what the answer states.
+- FAILED before `up` gives up: while a bring-up runs inside the sandbox, its public state feed is read once a
+  second (an HTTPS GET, no exec). A build that failed or a container the feed calls crashed, seen in two of the
+  feed's own writes, ends the wait with FAILED and that service's last lines. `railway_up` called after that
+  replaces the start still in flight instead of answering "already in flight".
+- An edit that failed to apply leads the status result (`EDIT NOT APPLIED: …` with the error lines).
+- `railway_run`, `railway_check` and `railway_logs` wait for an apply in flight (run and check also for a bring-up)
+  instead of answering "not yet the code you saved" or refusing; the result says what it waited for and how long.
+- A sandbox that is gone: the platform is asked whether it exists at the same time as the exec is tried (when it
+  has not answered in the last 30 s), so "gone" takes one GraphQL request, not three exec timeouts with pauses.
+- Read-only sandbox calls (`run`, `logs`, `check`, `env`, `show`, `plan`) no longer share the serial queue: three
+  `railway_run fork=…` sent together take the time of one. Calls that start, stop or record something still queue,
+  and every call on the local target does (they share `state.json` and the Docker project).
+- No fixed sleep is left in `mcp/server.ts`; the pauses between retries of a look are gone from `mcp/remote.ts`.
+
+### The check that still stands
+
+`railway_check` repeated after a code-only edit paid 20 s for the same answer. Now (`mcp/remote.ts` `checkStands`,
+`wiringOf`): a check that passed is kept with a digest of everything a wiring check reads from the Railway file
+(variables with their origins, references, routes, healthchecks, volumes, the slice). The next call answers
+`Wiring: UNCHANGED SINCE VERIFIED at <time> UTC (n min ago), not run again` only when all of these hold: it passed;
+same sandbox; under an hour old; the file evaluates to the same digest; no `railway_up` ended since; no apply is in
+flight or failed; no apply since added, removed or restarted a service; and one exec made now shows every service
+up with the same data and guard as then. The result says why it still holds, what was read just now, and what was
+NOT done (the connection and login probes, the route requests). `fresh=true` runs everything. The PRODUCTION line
+in that result claims only the guard read just now, never the earlier check's attempt on production's addresses.
+
+### Sweep
+
+Before: 34.3 s for an 11 s command at n=1: 4 execs one after another in the base before any fork was touched
+(10.9 s), then 5 execs per fork (22.8 s). 46 s at n=4 (24 execs). And three calls: fork, status (polled), sweep.
+
+After (`mcp/server.ts` `toolSweep`, `mcp/fanout.ts` `runScript`/`parseRun`):
+
+- One call. `railway_sweep` makes the forks it lacks (one per candidate), waits for them, then runs.
+- One exec per fork: mounts and guard read, the guard decided inside the sandbox, the measurement before the
+  candidate (a measurement that cannot run stops there with the fork unused), the candidate, the measurement after.
+- The base's reference measurement runs at the same time as the forks (one exec, which also lists its containers
+  for the view). If the base cannot be measured, each fork's own before-measurement is the reference, and the
+  result says so.
+- Each verdict is written to the sweep record (which the comparison view reads) and sent as an MCP progress
+  notification the moment it exists.
+- Measured: pending the run recorded under "Runs" below.
+
+### Per job: the ideal sequence, and what each call waits for
+
+| Job | Calls | What each waits for and returns |
+|---|---|---|
+| S1 iterate | save; `railway_run` (or `curl` the preview) | run waits for the apply of the save, returns the output, exit code, DATA line. `railway_check` after a code-only edit: 2.65 s, "unchanged since verified" |
+| S2 verify a migration three ways | `railway_up`; `railway_status`; `railway_sweep`; `railway_down keep=` | status: READY with data and guard read. sweep: forks made, awaited, one exec each, verdicts. down keep: one call |
+| S3 build across services | `railway_up`; `railway_status`; then per change: save, `railway_run`/`railway_status` | status returns FAILED with the lines the moment a build fails or a container crashes; `railway_up` again replaces the failed start |
+| S4 ship | `railway_check fresh=true`; `railway_status` | the full proof once before the merge; status carries tree-follow state, preview and panel links |
+| S5 debug | `railway_run` (reproduce); `railway_logs`; save; `railway_run` (confirm) | each one exec; the confirming run waits for the fix to be live |
+| S6 review | `railway_status` or `railway_show` | panel link, previews, fork tree in one result |
+| S7 resume | `railway_status`; `railway_up template=`; `railway_status` | first status lists templates from the platform (connection begun at server start); second returns READY. One call fewer needs a `resume` argument on `railway_up`: not built, see residuals |
+| S8 local Docker | `railway_up`; `railway_status`; … | status waits on the job's exit file (was a 1 s loop capped at 15 s); nothing else changed |
+| S9 try it 12 ways | `railway_up`; `railway_status`; `railway_sweep` (12 candidates); `railway_down keep=` | as S2 |
+
+### Runs
+
+| What | Before | After |
+|---|---|---|
+| Cold start, `railway_status` calls until READY | 11 calls | 1 call (by construction; not re-measured cold with the new code) |
+| status / run / logs / show | see table | measured 20:37 UTC: 2.69 / 2.71, 2.69 / 2.53 / 2.89 s, 1 exec each |
+| check, all probes / unchanged | 20.5 s | measured 20:41 UTC: 19.0 s, 1 exec / 2.65 and 2.67 s, 1 exec |
+| save an edit, `railway_run` at once | answered "not yet the code you saved" | pending |
+| sweep n=1 including making the fork | fork 7.0 s + status polling + sweep 34.3 s | pending |
+
+## 2. Design: every tool over one long-lived session per sandbox, plus the Files API
+
+The platform already has what removes the 2.3 s floor: `/ws/exec` with channel reuse and pipelining
+(`packages/tcp-proxy/handlers/ssh_listener/ws/exec_reuse.go`, `exec_pipeline.go`: one WebSocket, `exec_hello`
+asking for `reuse` and `pipeline`, then one `init_exec` after another), resumable named sessions
+(`SandboxSession`), `sandboxExecBatch` (1–100 commands, one session), and the Files API over SFTP on `/ws/files`.
+This project opened a new session per call through the CLI. The client for these belongs in `src/` (the Backboard
+owner is measuring the paths and writing the client note in `docs/speed/backboard.md`); `mcp/` must not hold a
+second transport. What `mcp/` needs from that client is one interface, and `mcp/remote.ts` already funnels every
+sandbox call through three functions (`shellIn`, `rlocalIn`, `execIn` via `containersIn`/`mountedIn`/`checkIn`),
+so the change on this side is their body, not the tools.
+
+### The interface `mcp/` needs (from `src/`)
+
+```ts
+interface SandboxChannel {
+  /** One command on the open channel. Rejects only when the channel cannot be (re)opened. */
+  exec(command: string, options?: { stdin?: Buffer; timeoutMs?: number; onOutput?: (text: string) => void }): Promise<{ exitCode: number | undefined; stdout: string; stderr: string; ms: number }>;
+  /** Several commands sent together (pipelined on the socket, or one sandboxExecBatch). */
+  batch(commands: string[], options?: { timeoutMs?: number; stopOnError?: boolean }): Promise<Array<{ exitCode: number; stdout: string; stderr: string; durationMs: number }>>;
+  files: { read(path): Promise<Buffer>; write(path, data): Promise<void>; stat(path); list(path); rename(a, b); remove(path); mkdir(path) };
+  /** A long-running subscription: lines of a file or command as they appear, until closed. */
+  follow(command: string, onLine: (line: string) => void): { close(): void };
+  close(): void;
+}
+function channelTo(box: Box): SandboxChannel; // one per sandbox per server process, opened on first use, reopened when dropped
+```
+
+One channel per sandbox and fork, kept by the server process (an MCP server lives as long as the conversation),
+opened when `railway_up` first reaches the sandbox or on the first call, reopened on drop with the token renewed.
+
+### Per tool over the channel
+
+"Inside" is the time the command takes in the sandbox, measured today as (tool time − 2.3 s exec floor). "Channel"
+is one request and its reply on an open socket: expected tens of milliseconds on raildev, to be replaced by the
+measured number from `docs/speed/backboard.md`.
+
+| Tool | Over the channel | Expected | The floor that remains |
+|---|---|---|---|
+| `railway_status`, nothing in flight | no request at all: a `follow` on the feed file (`tail -F` of `state.json`'s directory, or `inotifywait`) keeps the last document in memory; mounts and guard join the feed (asked of the feed owner) or are one pipelined `exec` | 0–0.3 s | none, or the mount read (0.3 s) |
+| `railway_status`, waiting | the same subscription: READY, a crash or a failed build arrives as the feed line is written (today: a GET a second and a 2.5 s refresher) | the event + 0 s | the refresher's interval, until the feed is written on events |
+| `railway_run` | one `exec` of today's script; output streamed (`onOutput`) so a long command shows progress through MCP progress notifications | command + 0.4 s | the command; `docker exec` start (0.1–0.2 s) |
+| `railway_logs` | one `exec`; with `follow`, a later call can return only what is new since the last | 0.2–0.3 s | `docker logs` |
+| `railway_check`, every probe | one `exec` of `rlocal check --json` | 16.5 s | the check itself (`src/check.ts`) |
+| `railway_check`, unchanged | no request when the feed carries mounts and guard; else one `exec` | 0–0.3 s | |
+| `railway_env` | one `exec`; or a file read of what `rlocal up` already wrote, if it writes the masked variables | 0.7 s / 0.05 s | node starting inside, unless it becomes a file read |
+| `railway_show` | from the subscription | 0 s | none |
+| `railway_sweep` | one channel per fork, the script as today; verdicts as each `exec` returns | slowest candidate + measure + 0.4 s | the candidate |
+| `railway_fork`, `railway_save`, `railway_down`, `railway_up` (create) | platform GraphQL; unchanged | as today | platform |
+| `railway_up` (existing sandbox), the follower's apply | Files API for what changed (or nothing, under the workspace design), then one `exec` | apply + transfer | build and start |
+
+What this would change in `mcp/`: the bodies of `shellIn`/`execIn` callers in `mcp/remote.ts`; `settle` reads the
+subscription instead of GET-polling; `psCache`/`mountedCache` become the subscription's last document. The tool
+handlers, scripts, parsers and tests stay.
+
+### What the current tools would need to become the agent's hands in the sandbox
+
+Noted here only, not built (the workspace design is under review):
+
+- File tools (read, write, edit by exact string, list, search) are the Files API plus one `exec` for search (`rg`
+  is in the base image); each must take `fork=` like every tool today and resolve paths under the workspace root.
+- `railway_run` today runs inside a service's container. A workspace command runs in the sandbox itself, in the
+  repository; it needs a second place to run (an argument, or a second tool), a background mode with a log to read
+  back, and streamed output.
+- "Wait for the edit to be live" moves from the follower's status file to the watcher inside the sandbox: an edit
+  tool's result should carry the rebuild it started, and `settle`'s `apply` kind should read that from the feed.
+  `applyOf` in `mcp/remote.ts` is the single place that answers "is an edit on its way in" (marked `SEAM`).
+- Results today name the sandbox and its data; they would also name branch, commit and uncommitted changes, read
+  from the sandbox's own git.
+- The instructions and skill (15,500 bytes, near full) would have to say that the workspace is the sandbox and the
+  host's own file tools do not touch it. That is a rewrite of the method section, not an addition.
+
+## 3. Residuals (what is left in `mcp/**`, by seconds)
+
+| Item | Seconds | State |
+|---|---|---|
+| The exec floor under every sandbox call | 2.3 s per call | Not ours to cut per call any further (one exec each). Removed by part 2's channel |
+| `railway_check` with every probe | 16.5 s inside | `src/check.ts` owner. From here it is one exec |
+| On-screen views refreshing: an exec about every 3 s while a view is open | no agent latency; load on Backboard | Should read the feed (`feedOf` exists). Needs the feed to carry enough for the canvas, or an adapter from feed services to container rows. Not built |
+| Status/show at zero execs | 2.7 s | Needs mounts and the network guard in the feed (asked of the feed owner), or the DATA and PRODUCTION lines would have to say "not verified just now" |
+| Save-to-"applying" gap | up to 0.3 s after a save (the follower's debounce) a call can still miss the edit | Needs the follower to record the edit it has noticed (`pendingSince`); `applyOf` already reads it if present |
+| S7 in one call fewer | one model round trip | `railway_up resume=true` (start from this checkout's latest template). Not built |
+| Local target: FAILED before `up` gives up | up to `up`'s own timeout | Local `rlocal up` owner; status already returns the moment the job exits |
+| First call in a new server | up to 13 s token mint if the call arrives sooner than that after start | `src/raildev.ts` (a token cache across processes); the mint now starts at server start |
+
+## 4. Decisions for the owner
+
+1. **`railway_check` answers "unchanged since verified" by default.** It reads health, mounts and guard now and says
+   plainly what it did not re-run; `fresh=true` forces everything. The alternative (always run, 19 s) is the
+   stricter reading of "verify rather than assume".
+2. **READY when the inner `up` says ready**, about 6 s before the local process exits. Nothing that runs changes in
+   those seconds, but the follower starts only at the end of them.
+3. **FAILED from the feed, on two consecutive sightings of a crash**, while `up` is still trying. A service that
+   crashes and then recovers inside that window would be reported FAILED once; the next status tells the truth.
+4. **`railway_sweep` makes forks itself.** One call instead of three; the agent no longer sees the fork step
+   unless it asks for it.
+5. **30-minute status wait.** One blocked call per bring-up. A host with a shorter limit needs the env override.
+
+## 5. Boundaries added, moved or crossed (for `docs/ARCHITECTURE.md`)
+
+- `mcp/remote.ts` reads `src/state-feed.ts`'s public document over HTTPS (`feedOf`, `feedFailures`): `mcp/` now
+  depends on the feed's `FeedDocument` type and `FEED_PATH`.
+- `mcp/remote.ts` reads the follower's status through `following()` only (`applyOf`); it does not scan the tree.
+- The scripts a sandbox is sent for a tool call are built and parsed in `mcp/fanout.ts` (pure); `mcp/remote.ts`
+  sends them through `execIn` from `src/sandbox.ts`. `mcp/` holds no transport.
+- `mcp/remote.ts` owns two new records under `.railway/local/mcp/`: `check-<fork|base>.json` (the last passing
+  check) and, as before, `sweep.json` (now written per verdict).
+- `callTool(name, input, notify?)` gained a third argument (MCP progress notifications).
+
+## 6. For the scoreboard (`test/bench/**` owner)
+
+- `statusUntil` passes `wait_seconds: 15`: drop it, and record the number of status calls (expected 1).
+- `forkRound` calls fork, status, sweep. Add a round that calls only `railway_sweep` on a base with no forks.
+- Add `railway_check` twice in the tools section (the second is the unchanged path) and `fresh: true` for the full one.
+- Add a "save, then `railway_run` at once" row to iterate: the run must wait for the apply and read the new code.
+- A crash-loop bring-up and a build-failure bring-up, timed from the failure inside to FAILED at the agent.

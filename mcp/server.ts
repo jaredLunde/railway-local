@@ -115,7 +115,7 @@ const TOOLS = [
     title: "Start a slice",
     description:
       `Builds and starts the project (or a slice of it) as containers, on this machine or (target="sandbox") in a Railway sandbox, wired together the way Railway wires it: same variable names, private network names, healthchecks, pre-deploy commands, a public route per service. Code services are built from the files in the project directory as they are right now, so the way to try a code change is: edit the files in your own working tree, call railway_up again (only what changed is rebuilt and replaced), then railway_status. In a sandbox the same holds: your working tree is synced in on each railway_up (only the files that changed), the public services get HTTPS preview URLs, and volumes={"db": "fork"} starts a database on a fork of the environment's real data. template="<name>" starts the sandbox from one saved with railway_save instead: already built, on its own fork of the data as it was saved. ${SLICE_TEXT} ` +
-      "Returns immediately with a job id while the build and start continue in the background: a first build can take minutes. After calling it, call railway_status repeatedly until it reports READY or FAILED; do not assume it is up. Calling railway_up while a start is still in flight returns that job instead of starting another. " +
+      "Returns immediately with a job id while the build and start continue in the background: a first build can take minutes. After calling it, call railway_status once: it returns when the start ends, READY or FAILED; do not assume it is up. Calling railway_up while a start is still in flight returns that job instead of starting another. " +
       "The user is shown one live view of the bring-up: each service moving through build, pre-deploy and deploy to Online, then the URLs, or the failing service's log. It keeps itself current while you wait, so there is nothing to narrate.",
     inputSchema: { type: "object", properties: { ...cwdProperty, ...targetProperty, ...sliceProperties, ...volumesProperty, ...templateProperty, ...sizeProperty, ...forkProperty, ...instanceProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -125,7 +125,7 @@ const TOOLS = [
     name: "railway_status",
     title: "Status of the slice",
     description:
-      "Reports the state of the slice in text: READY, STARTING, FAILED or STOPPED on the first line, then per service its state, replicas and URL or port, what data each volume holds, which services are off, and the progress or failure of the last railway_up (with the log tail when it failed). This is how you wait for railway_up: while a start is in flight this call waits up to wait_seconds for it to finish, then returns; call it again until the first line says READY or FAILED. Also use it any time to learn what is running. It draws nothing for the user: the view from railway_up is already following the same bring-up. To put the architecture in front of the user, call railway_show.",
+      "Reports the state of the slice in text: READY, STARTING, FAILED or STOPPED on the first line, then per service its state, replicas and URL or port, what data each volume holds, which services are off, and the progress or failure of the last railway_up (with the log tail when it failed). This is how you wait: while a start, forks, a sweep or an edit being applied is in flight, this call returns the moment it ends (READY, or FAILED with the failing lines); one call is enough. Also use it any time to learn what is running. It draws nothing for the user: the view from railway_up is already following the same bring-up. To put the architecture in front of the user, call railway_show.",
     inputSchema: {
       type: "object",
       properties: {
@@ -164,7 +164,7 @@ const TOOLS = [
     title: "Fork the sandbox",
     description:
       "Forks the running sandbox, once or many times at once: each fork is a new sandbox with a copy of the base's disk (code, built images) and its own copy-on-write fork of every data volume the base has, taken at this moment, with the slice brought up in it on its own HTTPS preview URLs. A fork sees everything written before the fork and then diverges: nothing done in a fork reaches the base, another fork, or the environment's real data. Use it to give a risky change (a migration, a destructive script) its own copy of the data, or to try alternatives side by side: one fork per alternative, then railway_sweep runs them all at once and compares. " +
-      `Ask for all the forks you need in ONE call (count, or labels to name them), up to ${MAX_FORKS}: the requests go out together, the platform copies one sandbox at a time (about 2 s each), and each fork boots and starts its slice without waiting for the others, so n forks cost little more time than one. Calling again while forks are still coming up adds more. Only for a project running with target="sandbox", once railway_status says READY. Returns at once; follow with railway_status, which lists every fork with its state and URL, until none is forking or starting. Address a fork afterwards with fork=<label> on railway_run, railway_up (sync your current working tree into that fork and rebuild there), railway_status, railway_check, railway_logs and railway_env; railway_down fork=<label> deletes one, railway_down keep=<label> deletes all but one. ` +
+      `Ask for all the forks you need in ONE call (count, or labels to name them), up to ${MAX_FORKS}: the requests go out together, the platform copies one sandbox at a time (about 2 s each), and each fork boots and starts its slice without waiting for the others, so n forks cost little more time than one. Calling again while forks are still coming up adds more. Only for a project running with target="sandbox", once railway_status says READY. Returns at once; one railway_status then waits until every fork is up and lists each with its state and URL. Address a fork afterwards with fork=<label> on railway_run, railway_up (sync your current working tree into that fork and rebuild there), railway_status, railway_check, railway_logs and railway_env; railway_down fork=<label> deletes one, railway_down keep=<label> deletes all but one. ` +
       "The user is shown the fork tree: the base and each fork with its state and its own preview address, and after railway_sweep what ran in each and how it came out. It follows the forks by itself.",
     inputSchema: {
       type: "object",
@@ -185,7 +185,7 @@ const TOOLS = [
     name: "railway_sweep",
     title: "Try every candidate, one per fork",
     description:
-      "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. First make the forks (railway_fork with count = the number of candidates, wait until railway_status lists them READY), then call this once. " +
+      "Runs n alternatives at the same time, each in its own fork of the sandbox, and compares them: candidate 1 in one fork, candidate 2 in the next, and so on, never in the base. Use it when there are several ways to do something risky to data (candidate migrations, fix scripts, settings) and the question is which of them survive the real data. One call: it makes the forks it lacks (one per candidate), waits for them, and runs. " +
       "Each candidate's command runs with sh -c inside the service's container in its fork. A verdict is given per fork from three things kept apart: the exit code (non-zero = FAIL); the measurement, if you give one: a command (usually a query in the database's service) that prints what must NOT change, such as row counts and checksums of the tables the change has no business touching, one \"name value\" per line. It is run in the untouched base first and then in every fork after its candidate, and any line that differs is reported with both values (a candidate that goes green and loses rows is a WARN, not a pass); and the command's own report, if its last line of output is a JSON object: a boolean ok / acceptable / pass decides against it, reason(s) / why / error is quoted, and its numbers are shown. " +
       "Returns one line per candidate (PASS / WARN / FAIL with the reason and the numbers). Every fork is left in the state its candidate produced, so you can look closer with railway_run fork=<label>; a fork that has run a candidate is not reused. Then railway_down keep=<fork> keeps the winner and deletes the rest. Nothing reaches the base or the Railway environment the data was forked from. " +
       "The user is shown the fork tree as the comparison table: per fork the candidate, its verdict, what the measurement found and the numbers. Do not repeat it.",
@@ -456,7 +456,7 @@ function jobLogTail(loaded: Loaded, lines: number): string {
 function nextStep(canvas: Canvas, loaded: Loaded): string {
   switch (canvas.phase) {
     case "starting":
-      return "Not ready yet. Call railway_status again now (it waits for progress); repeat until it says READY or FAILED. The bring-up view on screen is following it for the user.";
+      return "Not ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.";
     case "ready":
       return canvas.checks ? "" : `Everything in the slice is up${canvas.tool === "railway_status" ? ", and the bring-up view on screen already shows the user each service Online with its URL" : ""}. Call railway_check to prove the wiring.`;
     case "failed":
@@ -768,7 +768,7 @@ const sandboxData = (canvas: Canvas): string => (canvas.data ? [dataTruthLine(ca
 function sandboxNext(canvas: Canvas, site: remote.Site, fork?: string): string {
   switch (canvas.phase) {
     case "starting":
-      return "Not ready yet. Call railway_status again now (it waits for progress); repeat until it says READY or FAILED. The bring-up view on screen is following it for the user.";
+      return "Not ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.";
     case "ready":
       return canvas.checks ? "" : `Everything in the slice is up in the sandbox${canvas.tool === "railway_status" ? ", and the bring-up view on screen already shows the user each service Online with its HTTPS address" : ""}. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.`;
     case "failed": {
@@ -828,7 +828,9 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   const fork = input.fork?.trim() || undefined;
   const volumes = toVolumes(input.volumes);
   const size = toSandboxSize(input.size);
-  const flying = remote.readJob(site, fork);
+  let flying = remote.readJob(site, fork);
+  // A start whose build has failed or whose container has crashed (the sandbox's feed says so) is not waited out: this call replaces it.
+  if (flying?.job.state === "running" && !flying.file.shared && flying.job.sandbox?.inside && remote.feedFailures(await remote.feedOf(remote.boxOf(site, fork), 2500), Date.parse(flying.job.startedAt)).length && remote.cancelUp(site, fork)) flying = undefined;
   if (flying?.job.state === "running") return sandboxResult(await remote.snapshot({ tool: "railway_up", site, ...(fork ? { fork } : {}) }), site, flying.file.shared ? `Fork ${fork} is still being brought up by railway_fork (its slice is starting on its own copy of the data); this call did not start another. Wait for it: call railway_status fork="${fork}" until it says READY or FAILED.` : "A start is already in flight for this sandbox; this call did not start another.", true, fork);
   const prior = remote.readTarget(site.stateDir, site.instance);
   const existing = remote.record(site);
@@ -1535,5 +1537,7 @@ export function createServer(): Server {
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   // No IaC file and a link to raildev: start minting the token now, so the first railway_plan does not wait for it.
   warmToken(DEFAULTS.cwd);
+  // A server aimed at sandboxes: connect now (the token takes about 13 s to mint, once), not on the first call.
+  if (process.env.RLOCAL_SANDBOX_TARGET === "raildev") remote.warm();
   await createServer().connect(new StdioServerTransport());
 }

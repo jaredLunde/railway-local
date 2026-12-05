@@ -132,6 +132,9 @@ export function connect(): Promise<void> {
 
 export const isConnected = (): boolean => connected;
 
+/** Begins the connection when the server starts, so the first call that needs the platform finds it there. Never throws. */
+export const warm = (): void => void (sandboxBackend() === "raildev" && connect().catch(() => {}));
+
 // ---- jobs: `rlocal sandbox up`, one per sandbox ---------------------------------
 
 interface JobFile {
@@ -721,11 +724,13 @@ function templateEnvironment(site: Site): string | undefined {
 }
 
 /**
- * The templates a sandbox can be started from. The platform's list when it
- * answers within `waitMs` (it is the truth: a teammate's are there, a deleted
- * one is not); else what this checkout saved itself.
+ * The templates a sandbox can be started from. The platform's list (it is the
+ * truth: a teammate's are there, a deleted one is not), which costs one request
+ * once the server is connected: the connection is begun when the server starts
+ * (`warm`), so the first call does not pay for it. `waitMs` only bounds a
+ * platform that does not answer; then it is what this checkout saved itself.
  */
-export async function templates(site: Site, waitMs = 6000): Promise<TemplateView[]> {
+export async function templates(site: Site, waitMs = 25_000): Promise<TemplateView[]> {
   if (sandboxBackend() !== "raildev") return [];
   const environment = templateEnvironment(site);
   const known = readTemplateRecords(site.stateDir, "raildev");

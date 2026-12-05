@@ -114,8 +114,8 @@ Start from one, don't rebuild. `references/templates.md`.
    slice costs a build.
 2. **Start the slice.** Starting returns at once with a job; the build goes on
    in the background and a first build can take minutes.
-3. **Wait by asking for status until it says READY or FAILED.** Status waits
-   for progress itself, so call it again rather than sleeping or guessing. Do
+3. **Wait with one status call.** It returns the moment the start ends,
+   READY or FAILED (with the failing lines); never sleep or guess. Do
    not act on a slice that has not reported READY.
 4. **Check the wiring.** The check connects along every reference from inside
    each service (and logs in to the databases), requests every public route and
@@ -128,8 +128,8 @@ Start from one, don't rebuild. `references/templates.md`.
    script, a query), run the command inside the service; in a fork first when
    it could damage data.
 6. **Change, then let it land.** Save the edit. Where status says it follows
-   your working tree, the edit is applied by itself: do not start again, ask
-   for status until the change is applied. Elsewhere start the same slice
+   your working tree, the edit is applied by itself: do not start again;
+   status, run and check wait for it to land. Elsewhere start the same slice
    again. Then repeat steps 4 and 5: an answer from before it landed is the
    old code's.
 7. **Settle what is left running, last.** On this machine: stop the slice,
@@ -218,14 +218,14 @@ The only section that names tools and arguments.
 |---|---|---|
 | Plan | `railway_plan` | Takes a slice and `target`; previews only. Shows a view. |
 | Start | `railway_up` | Takes a slice. `target`: `"local"` or `"sandbox"`; leave it out to stay where the last start went. Returns a job at once. Shows a live bring-up view. |
-| Wait, or see what is running | `railway_status` | First line is READY, STARTING, FAILED or STOPPED. `wait_seconds` (0 to 15) is how long one call waits. In a sandbox it also gives the preview addresses, the dashboard link and every fork's state. Text only. |
+| Wait, or see what is running | `railway_status` | First line is READY, STARTING, FAILED or STOPPED. One call waits until what is in flight ends. In a sandbox it also gives the preview addresses, the dashboard link and every fork's state. Text only. |
 | Prove the wiring | `railway_check` | Only meaningful after READY. Shows the evidence as a view. |
 | Logs of one service | `railway_logs` | `service`, `lines`. Secrets masked. |
 | One command inside a service | `railway_run` | `service`, `command` (run with `sh -c` in its container), `fork`. For a migration, a script, a query through the database's client. Runs where the slice runs. Says what data it ran on. |
 | Variables of one service | `railway_env` | `service`. Values of secrets are always masked. |
 | Show the architecture | `railway_show` | Only when the person asks to see it, or a picture answers better than a sentence. Not a way to wait. |
-| Fork a sandbox | `railway_fork` | `count` (1 to 24) or `labels`, `size`. Sandbox only, after READY; all made at once. Shows the fork tree. Then wait with `railway_status`. |
-| One candidate per fork, compared | `railway_sweep` | `service`, `candidates` (names, with `command` containing `{candidate}`), `measure`, `measure_service`. Needs a ready, unused fork per candidate. Shows the comparison. |
+| Fork a sandbox | `railway_fork` | `count` (1 to 24) or `labels`, `size`. Sandbox only, after READY; all made at once. Shows the fork tree. One `railway_status` waits for them. |
+| One candidate per fork, compared | `railway_sweep` | `service`, `candidates` (names, with `command` containing `{candidate}`), `measure`, `measure_service`. Makes the forks it lacks and waits for them. Shows the comparison. |
 | Save as a template | `railway_save` | `name`. Sandbox, after READY. |
 | Stop | `railway_down` | Keeps data. `volumes: true` deletes it: only on request. In a sandbox: stops the slice and keeps the sandbox; `destroy: true` deletes the sandbox and its forks (the person's call); `fork: "<label>"` deletes one fork; `keep: "<label>"` deletes every fork but that one; `template: "<name>"` deletes only that template (on request). |
 
