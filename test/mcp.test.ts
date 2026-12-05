@@ -1159,3 +1159,192 @@ test("the failure report still carries the last lines now that the public feed h
   const source = readFileSync(join(import.meta.dirname, "..", "mcp", "remote.ts"), "utf8");
   assert.doesNotMatch(source, /feed-token|Bearer|FEED_TOKEN/, "the MCP server never reads or carries the feed's token");
 });
+
+// ---- the workspace tools (docs/design/workspace.md section 7), against a stand-in daemon ----------------------------
+
+import { StandInDaemon } from "./mcp/daemon.ts";
+import { Seen, describeKeep, describeRun, describeShip, hashOf, homeLine, localChangeNote, mayMerge, whereLine } from "../mcp/workspace.ts";
+
+const workspaceServer = async (daemon: StandInDaemon | undefined) => {
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../mcp/server.ts");
+  server.setWorkspaceChannels(() => daemon);
+  const call = async (name: string, input: Record<string, unknown> = {}) => {
+    const result = await server.callTool(name, { cwd: tmpdir(), ...input });
+    return { text: result.content[0]!.text, isError: result.isError === true, structured: result.structuredContent as any };
+  };
+  return { server, call, done: () => (delete process.env.RAILWAY_MCP_WORKSPACE, server.setWorkspaceChannels(() => undefined)) };
+};
+const tree = () => new StandInDaemon({ "apps/api/src/index.ts": "import { db } from './db';\nexport const title = 'Launchpad';\nexport const limit = 10;\n", "apps/api/src/db.ts": "export const db = 1;\n", "apps/web/page.tsx": "export const title = 'Launchpad';\n", "README.md": "# Launchpad\n\nline 3\nline 4\n" });
+
+test("the file tools reach the sandbox: read several files and ranges, search with context, list, write, and edit across files all or none, one round trip each", async () => {
+  const daemon = tree();
+  const { call, done } = await workspaceServer(daemon);
+  try {
+    const read = await call("railway_read", { paths: ["apps/api/src/index.ts", { path: "README.md", from: 3, to: 4 }, "nope.ts"] });
+    assert.match(read.text, /^In sandbox pinned-posts \(4aa004c5\), branch rlocal\/pinned-posts, generation 1 \(live\)\.\n/);
+    assert.match(read.text, /--- apps\/api\/src\/index\.ts \(4 lines\) ---\nimport \{ db \}/);
+    assert.match(read.text, /--- README\.md \(lines 3-4 of 5\) ---\nline 3\nline 4/);
+    assert.match(read.text, /--- nope\.ts: no such file ---/);
+    const found = await call("railway_search", { pattern: "title", context: 1 });
+    assert.match(found.text, /2 matches for "title":\n--- apps\/api\/src\/index\.ts ---\n1- import \{ db \} from '\.\/db';\n2: export const title = 'Launchpad';\n3- export const limit = 10;/);
+    assert.match((await call("railway_list", { path: "apps/api/src" })).text, /apps\/api\/src\/db\.ts {2}\d+\napps\/api\/src\/index\.ts/);
+    // Several edits across files in one call.
+    const edited = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "'Launchpad'", new: "'Pinned'" }, { path: "apps/web/page.tsx", old: "'Launchpad'", new: "'Pinned'" }] });
+    assert.match(edited.text, /Changed 2 files in the sandbox: apps\/api\/src\/index\.ts, apps\/web\/page\.tsx\. That is generation 2\. Rebuilding api, web for it/);
+    assert.equal(edited.structured.generation, 2);
+    // All or none: the second edit does not match, so the first is not applied either.
+    const refused = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20" }, { path: "apps/web/page.tsx", old: "not there", new: "x" }] });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/page\.tsx\) was refused: old was not found/);
+    assert.match(daemon.files.get("apps/api/src/index.ts")!, /limit = 10/);
+    assert.equal(daemon.generation, 2);
+    const written = await call("railway_write", { files: [{ path: "apps/api/migrations/003.sql", content: "alter table posts add pinned boolean;\n" }] });
+    assert.match(written.text, /apps\/api\/migrations\/003\.sql\. That is generation 3/);
+    // One request per call, nothing else.
+    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/edit"]);
+  } finally {
+    done();
+  }
+});
+
+test("an edit in the sandbox never overwrites a change it has not seen: a file changed through the other door since the last read is refused, then read again", async () => {
+  const daemon = tree();
+  const { call, done } = await workspaceServer(daemon);
+  try {
+    await call("railway_read", { path: "apps/api/src/db.ts" });
+    daemon.nativeWrite("apps/api/src/db.ts", "export const db = 2; // changed in the sandbox by its own agent\n");
+    const stale = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 3" });
+    assert.match(stale.text, /NOTHING WAS CHANGED.*the file has changed since you last read it\. Read it again, then edit/s);
+    assert.match(daemon.files.get("apps/api/src/db.ts")!, /db = 2/);
+    await call("railway_read", { path: "apps/api/src/db.ts" });
+    assert.equal((await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 2", new: "db = 3" })).isError, false);
+    // A whole-file write over a file never read is refused the same way; and an ambiguous replace says how many.
+    daemon.files.set("never-read.md", "someone's work\n");
+    assert.match((await call("railway_write", { path: "never-read.md", content: "gone\n" })).text, /NOTHING WAS CHANGED/);
+    assert.equal(daemon.files.get("never-read.md"), "someone's work\n");
+    daemon.files.set("twice.ts", "a\na\n");
+    assert.match((await call("railway_edit", { path: "twice.ts", old: "a", new: "b" })).text, /occurs more than once.*\(2 matches\)/s);
+  } finally {
+    done();
+  }
+});
+
+test("no tool answers on stale code: a run sent with or right after an edit waits for that edit's build and names the generation it ran on; a failed build is returned, never an older result", async () => {
+  const daemon = tree();
+  daemon.buildMs = 120;
+  const { call, done } = await workspaceServer(daemon);
+  try {
+    await call("railway_read", { path: "apps/api/src/index.ts" });
+    // Edit, then run at once: the command sees generation 2, not 1.
+    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20" });
+    assert.equal(daemon.applied, 1, "the build is still going when the run is sent");
+    const ran = await call("railway_run", { service: "api", command: "bun test" });
+    assert.match(ran.text, /generation 2 \(live\)\.\nexit 0, on generation 2\.\nran bun test on generation 2/);
+    // The edit and the run in ONE call, with the check: one round trip, one generation.
+    const before = daemon.requests.length;
+    const both = await call("railway_run", { service: "api", command: "bun test", check: true, edits: [{ path: "apps/api/src/index.ts", old: "limit = 20", new: "limit = 30" }] });
+    assert.equal(daemon.requests.length - before, 1);
+    assert.match(both.text, /exit 0, on generation 3 \(your edit made it; the build was waited for\)\./);
+    assert.match(both.text, /Check: all 17 passed, on the same generation\./);
+    // A refused edit: nothing is run.
+    const none = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "no such text", new: "x" }] });
+    assert.match(none.text, /NOTHING WAS CHANGED.*The command was NOT run\./s);
+    assert.equal(none.structured.ran, false);
+    // A build that fails: the failure, not the previous generation's answer.
+    daemon.failBuild = generation => (generation === 4 ? ["src/index.ts(3,1): error TS1005: ';' expected."] : undefined);
+    const broken = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "limit = 30", new: "limit = 30 oops" }] });
+    assert.match(broken.text, /NOT RUN: generation 4 failed to build \(api\).*error TS1005/s);
+    assert.doesNotMatch(broken.text, /ran bun test/);
+    assert.equal(broken.isError, true);
+    // In the workspace itself, and a command that changes files reports the new generation.
+    daemon.failBuild = () => undefined;
+    daemon.exec = (command, place) => ({ exitCode: 0, output: `${place}: ${command}`, writes: { "apps/api/bun.lock": "x" } });
+    const fixed = await call("railway_run", { where: "workspace", command: "bun install", edits: [{ path: "apps/api/src/index.ts", old: " oops", new: "" }] });
+    assert.match(fixed.text, /exit 0, on generation 5.*The command changed files: the workspace is now at generation 6\.\nworkspace: bun install/s);
+  } finally {
+    done();
+  }
+});
+
+test("a command that must not run twice does not: the second call returns the recorded result, and an unknown outcome is said, not re-run", async () => {
+  const daemon = tree();
+  const { call, done } = await workspaceServer(daemon);
+  try {
+    let runs = 0;
+    daemon.exec = () => ({ exitCode: 0, output: `migrated ${(runs += 1)}` });
+    assert.match((await call("railway_run", { service: "api", command: "bun migrate", once: "add-pinned" })).text, /exit 0.*migrated 1/s);
+    assert.match((await call("railway_run", { service: "api", command: "bun migrate", once: "add-pinned" })).text, /"add-pinned" had already run .*it was not run again/);
+    assert.equal(runs, 1);
+    daemon.once.set("half", { command: "bun migrate", at: "2026-12-05T11:00:00.000Z", session: false });
+    const unknown = await call("railway_run", { service: "api", command: "bun migrate", once: "half" });
+    assert.match(unknown.text, /NOT RUN: "half" was started at 2026-12-05T11:00:00\.000Z and its outcome is not known/);
+    assert.equal(runs, 1);
+    assert.match(describeRun({ where: { branch: "b", generation: 3, applied: 3 }, output: "", running: { name: "r-1", since: "12:00" } }), /Still running as "r-1".*railway_run name="r-1"/s);
+  } finally {
+    done();
+  }
+});
+
+test("with no channel attached the workspace tools say so and change nothing; outside workspace mode they are not offered", async () => {
+  const { call, done, server } = await workspaceServer(undefined);
+  try {
+    const answer = await call("railway_edit", { path: "a", old: "b", new: "c" });
+    assert.equal(answer.isError, true);
+    assert.match(answer.text, /none is attached\. Nothing was read or changed\./);
+    const handlers = (server.createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+    const names = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name);
+    for (const name of ["railway_read", "railway_write", "railway_edit", "railway_search", "railway_list", "railway_open", "railway_ship"]) assert.ok(names.includes(name), name);
+    const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
+    for (const key of ["where", "edits", "check", "once", "rerun"]) assert.ok(run.inputSchema.properties[key], key);
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    const plain = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name);
+    assert.ok(!plain.includes("railway_read"), "beside the old path, not instead of it, until the workspace path is the only one");
+    assert.equal((await server.callTool("railway_read", { path: "a" })).isError, true);
+  } finally {
+    done();
+  }
+});
+
+test("every result says where it acted, and status gives the one instruction about the agent's home", () => {
+  assert.equal(whereLine({ sandbox: { id: "4aa004c5-b4df", name: "pinned-posts" }, fork: "try-2", branch: "rlocal/try-2", generation: 7, applied: 6 }), "In sandbox pinned-posts (4aa004c5), fork try-2, branch rlocal/try-2, generation 7 (generation 6 is live; 7 is building).");
+  assert.equal(whereLine({ branch: "main", generation: 3, applied: 3 }), "In local (this machine's directory), branch main, generation 3 (live).");
+  assert.match(homeLine({ kind: "sandbox-outside", name: "pinned-posts" }), /^Your workspace is sandbox pinned-posts: the code is in the sandbox\. Read and edit it there with the workspace tools/);
+  assert.match(homeLine({ kind: "sandbox-inside", name: "pinned-posts" }), /edit it with your own file tools and shell\. Reach any other sandbox, and every fork, through the workspace tools/);
+  assert.match(homeLine({ kind: "local", directory: "/code/app" }), /^Your workspace is \/code\/app on this machine: edit it with your own file tools\.$/);
+});
+
+test("the local-change note is information only: it names the files changed on this machine, says the sandbox did not see them, and blocks nothing", () => {
+  const before = { head: "aaaaaaaa1", dirty: { "notes.md": "1" } };
+  assert.equal(localChangeNote(before, before), "");
+  assert.equal(localChangeNote(undefined, before), "", "not a git checkout: nothing to compare");
+  const note = localChangeNote(before, { head: "aaaaaaaa1", dirty: { "notes.md": "1", "apps/api/src/index.ts": "9" } });
+  assert.match(note, /^Note: 1 project file changed on this machine since this session attached \(apps\/api\/src\/index\.ts\)\. The sandbox is the workspace, so this result did not see those changes: they are not in the sandbox\./);
+  assert.match(note, /Nothing was blocked\.$/);
+  assert.match(localChangeNote(before, { head: "bbbbbbbb2", dirty: { "notes.md": "1" } }), /this checkout's HEAD moved \(aaaaaaaa to bbbbbbbb\)/);
+  assert.equal(new Seen().of("home/base", "x"), undefined);
+  assert.equal(hashOf("a").length, 16);
+});
+
+test("keep-one in the workspace model: home moves to the kept fork, the preview address changes, the base stays and the result says how to remove it", () => {
+  const words = describeKeep({ fork: "try-2", branch: "rlocal/try-2", preview: "https://api-222.up.railway-develop.app", ran: "sweep-02" }, { name: "pinned-posts", preview: "https://api-111.up.railway-develop.app", idleMinutes: 120 }, [{ label: "try-1", branch: "rlocal/try-1", exported: true }, { label: "try-3", branch: "rlocal/try-3", exported: true, changedSinceExport: ["apps/api/x.ts"] }], false);
+  assert.match(words, /^Kept try-2 \(it ran sweep-02\)\. Home is now try-2: its code and its data\./);
+  assert.match(words, /The preview is now https:\/\/api-222\S+ The address you had open, https:\/\/api-111\S+, is the base and still shows the base\./);
+  assert.match(words, /Their work is in your repository as branches: rlocal\/try-1, rlocal\/try-3\./);
+  assert.match(words, /try-3 could be verified as exported \(changed after the last export: apps\/api\/x\.ts\): those were destroyed without discard, so the platform captured their disks first/);
+  assert.match(words, /The base \(pinned-posts\) was not destroyed\..*railway_down sandbox="pinned-posts" destroy=true removes it now\./);
+  assert.match(words, /To keep the data, railway_save data=true\./);
+  assert.match(describeKeep({ fork: "try-2", branch: "b" }, { name: "base", idleMinutes: 120 }, [], true), /Your agent's home is still base\..*not offered yet\./s);
+});
+
+test("ship: nothing merges on a tree that was not verified, and a merge needs the person's confirmation", () => {
+  const verified = { commit: "c0ffee00c0ffee", tree: "tree-verified", base: "base0000" };
+  assert.deepEqual(mayMerge({ verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" }), { ok: true, why: "the merged tree equals the verified tree" });
+  assert.equal(mayMerge({ verified, target: { branch: "main", head: "moved111" }, mergedTree: "tree-other", differs: ["docs/a.md"] }).ok, false);
+  assert.match(mayMerge({ verified, target: { branch: "main", head: "moved111" } }).why, /would conflict: main moved from base0000 to moved111/);
+  const pushed = { commit: verified.commit, branch: "pinned-posts", remote: "origin" };
+  assert.match(describeShip({ pushed, askedMerge: false }), /^Pushed c0ffee00c0ff to pinned-posts on origin: this is the verified commit\./);
+  assert.match(describeShip({ pushed, askedMerge: true, prediction: { verified, target: { branch: "main", head: "moved111" }, mergedTree: "tree-other", differs: ["docs/a.md"] } }), /NOT MERGED: the merged tree would not be the verified tree.*docs\/a\.md.*Nothing merges on a tree that was not verified/s);
+  assert.match(describeShip({ pushed, askedMerge: true, confirmed: false, prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /NOT MERGED: the merge needs the person's confirmation/);
+  assert.match(describeShip({ pushed, askedMerge: true, confirmed: true, merged: "squashed", prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /Merged, squashed: a different commit, the same tree as was verified\./);
+});

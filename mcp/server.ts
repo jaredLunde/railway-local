@@ -43,6 +43,8 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
+import { NO_CHANNEL, RUN_PROPERTIES, Seen, fileTool, homeLine, localChangeNote, runTool } from "./workspace.ts";
+import type { Baseline, Channel } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -265,6 +267,94 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
 ];
+
+/**
+ * The workspace tools (docs/design/workspace.md section 7): offered beside the old tools when RAILWAY_MCP_WORKSPACE=1,
+ * until the workspace path is the only one. Their requests and words are in mcp/workspace.ts.
+ */
+const workspaceTarget = {
+  sandbox: { type: "string", description: "The sandbox to act in, by name or id. Leave it out for your home workspace." },
+  fork: { type: "string", description: "A fork of the sandbox, by its label, to act in that fork instead. Leave it out for the base." },
+};
+export const WORKSPACE_TOOLS = [
+  {
+    name: "railway_read",
+    title: "Read files in the sandbox",
+    description:
+      "Reads files of the project where it actually lives: in the sandbox (the sandbox is the workspace; the files on this machine are not what runs). Several files in one call, each whole or a range of lines. Returns each file's content, or why not (missing, binary, over 256 KiB, outside the workspace). Use this, not your own file reader, for the project's code; use railway_search first when you do not know where something is. The result's first line says which sandbox, branch and generation it shows.",
+    inputSchema: {
+      type: "object",
+      properties: { paths: { type: "array", description: 'The files, relative to the workspace root: a path, or {"path", "from", "to"} for a range of lines (1-based, inclusive). Up to 40.', items: { anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" }, from: { type: "number" }, to: { type: "number" } }, required: ["path"] }] } }, path: { type: "string", description: "One file, instead of paths." }, from: { type: "number" }, to: { type: "number" }, ...workspaceTarget, ...cwdProperty },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_search",
+    title: "Search the code in the sandbox",
+    description:
+      "Searches the project's files in the sandbox for a regular expression and returns every match with the lines around it, so you rarely need to read the file afterwards. Narrow with globs. Use this, not a local grep: the code that runs is in the sandbox.",
+    inputSchema: {
+      type: "object",
+      properties: { pattern: { type: "string", description: "A regular expression (ripgrep syntax)." }, globs: { type: "array", items: { type: "string" }, description: 'Only these paths, e.g. ["apps/api/**/*.ts"]. Prefix with ! to exclude.' }, context: { type: "number", description: "Lines shown before and after each match, 0 to 10. Default 2." }, max: { type: "number", description: "At most this many matches, 1 to 500. Default 100." }, ...workspaceTarget, ...cwdProperty },
+      required: ["pattern"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_list",
+    title: "List files in the sandbox",
+    description: "Lists a directory of the project in the sandbox, or every path matching a glob, with each entry's type and size. Ignored files (dependencies, build output) are left out.",
+    inputSchema: { type: "object", properties: { path: { type: "string", description: 'A directory relative to the workspace root. Default: the root.' }, glob: { type: "string", description: 'Instead of path: a glob, e.g. "apps/**/migrations/*.sql".' }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_edit",
+    title: "Edit files in the sandbox",
+    description:
+      "Changes the project's files in the sandbox by exact replacement: each edit names a file, the exact text to replace (old) and what to put there (new). Several edits, across several files, in ONE call, applied all or none: if any is refused, nothing changes and the result says which and why. old must occur exactly once unless all=true. A file changed by anyone since you last read it is refused rather than overwritten: read it again. An edit can also delete a file (delete=true) or rename it (rename_to). The result gives the generation the edit produced and which services are rebuilding for it; railway_run and railway_check wait for that build, so there is nothing to wait for by hand. This is how you edit in the sandbox: your own file tools change files on this machine, which are not what runs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        edits: { type: "array", description: "The edits, applied in order, all or none. Up to 100.", items: { type: "object", properties: { path: { type: "string" }, old: { type: "string", description: "The exact text to replace, whitespace included." }, new: { type: "string" }, all: { type: "boolean", description: "Replace every occurrence." }, delete: { type: "boolean", description: "Delete the file." }, rename_to: { type: "string", description: "Rename the file to this path." } }, required: ["path"] } },
+        path: { type: "string", description: "For one edit, instead of edits." },
+        old: { type: "string" },
+        new: { type: "string" },
+        all: { type: "boolean" },
+        ...workspaceTarget,
+        ...cwdProperty,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "railway_write",
+    title: "Write files in the sandbox",
+    description:
+      "Creates or overwrites whole files of the project in the sandbox: several in one call, all or none, missing directories made. For a change to part of an existing file use railway_edit (smaller, and it cannot clobber the rest). A file that changed since you last read it is refused rather than overwritten. The result gives the generation produced and what is rebuilding.",
+    inputSchema: { type: "object", properties: { files: { type: "array", description: "The files to write. Up to 50.", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] } }, path: { type: "string", description: "For one file, instead of files." }, content: { type: "string" }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "railway_open",
+    title: "Open the sandbox in the host",
+    description:
+      "Opens the sandbox as an environment in the user's coding host, so an agent can run inside it, beside the code, with its own file tools (the same sandbox, code, data and results; nothing is copied or converted). Call it only when the person asks to open the sandbox or to work inside it. Takes about 45 s the first time on a sandbox and 10 to 15 s after; the result says what the person does next (one sign-in of their agent the first time). The thread you are in stays here and keeps working through the workspace tools.",
+    inputSchema: { type: "object", properties: { ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "railway_ship",
+    title: "Ship the verified commit",
+    description:
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. Never push or merge the sandbox\'s work any other way.',
+    inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+];
+
 
 // The working method (which slice for which job, plan first, wait, check,
 // exercise the change, stop) lives in the skill this server carries
@@ -946,6 +1036,12 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const editFailed = last?.alive && last.last && !last.last.ok ? `EDIT NOT APPLIED: ${last.last.what}: ${(last.last.error ?? "").split("\n").slice(0, 12).join("\n")}\nWhat runs is the last good version. Fix the file and save; it is applied by itself, and railway_status waits for it.` : "";
   // The first line stays the state of the slice; what the forks are doing, and what there is to come back to, follow it.
   const answer = sandboxResult(canvas, site, "", input.view === true, fork, Boolean(early));
+  // Workspace mode: every status begins with the one instruction about the agent's home, and carries the local-change note.
+  if (workspaceMode() && !input.view && answer.content[0] && canvas.sandbox?.id) {
+    const lead = [homeLine({ kind: "sandbox-outside", name: canvas.sandbox.id.slice(0, 8) }), localNote(site.root)].filter(Boolean).join("\n");
+    answer.content[0].text = `${lead}\n${answer.content[0].text}`;
+    if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
+  }
   const more = [failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
@@ -1426,6 +1522,55 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
 /** The reference a fork's measurement is compared with: the base's, else its own before the candidate. */
 const inBaseOr = (base: string | undefined, own: string | undefined): string => base ?? own?.trim() ?? "";
 
+// ---- the workspace path, beside the old one -------------------------------------------------------------------
+
+/** True when this server offers the workspace tools (chosen by whoever starts it, until the workspace path is the only one). */
+export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE === "1";
+
+/**
+ * SEAM(sandbox-client owner, the held connection): the channel to the daemon of the workspace a call is aimed at, or
+ * undefined when none is attached. src/ will provide it; a test hands in a stand-in daemon.
+ */
+let channelFor: (input: Record<string, unknown>) => Channel | undefined = () => undefined;
+export const setWorkspaceChannels = (provider: (input: Record<string, unknown>) => Channel | undefined): void => void (channelFor = provider);
+const seen = new Seen();
+
+/** The checkout as it is now: HEAD and the hash of every file git lists as changed. No process watches the tree. */
+function checkoutBaseline(cwd: string): Baseline | undefined {
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8", timeout: 5000 });
+  const status = spawnSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { cwd, encoding: "utf8", timeout: 5000 });
+  if (head.status !== 0 || status.status !== 0) return undefined;
+  const dirty: Record<string, string> = {};
+  for (const entry of status.stdout.split("\0").filter(Boolean)) {
+    const path = entry.slice(3);
+    try {
+      dirty[path] = randomless(readFileSync(join(cwd, path)));
+    } catch {
+      dirty[path] = "deleted";
+    }
+  }
+  return { head: head.stdout.trim(), dirty };
+}
+const randomless = (bytes: Buffer): string => `${bytes.length}:${bytes.subarray(0, 64).toString("hex")}:${bytes.subarray(-64).toString("hex")}`;
+const baselines = new Map<string, Baseline | undefined>();
+
+/** The local-change note for a result, when home is a sandbox and a project file changed on this machine since the session attached. */
+function localNote(cwd: string): string {
+  if (!baselines.has(cwd)) baselines.set(cwd, checkoutBaseline(cwd));
+  return localChangeNote(baselines.get(cwd), checkoutBaseline(cwd));
+}
+
+async function toolWorkspace(name: string, input: Record<string, unknown>): Promise<ToolResult> {
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
+  if (!baselines.has(cwd)) baselines.set(cwd, checkoutBaseline(cwd));
+  if (name === "railway_open" || name === "railway_ship") return { content: [{ type: "text", text: `${name} runs on the client attached to the sandbox (docs/design/workspace.md 6.1, 6.5), which is not built yet. Nothing was opened, pushed or merged.` }], isError: true };
+  const channel = channelFor(input);
+  if (!channel) return { content: [{ type: "text", text: NO_CHANNEL }], isError: true };
+  const answer = name === "railway_run" ? await runTool(input, channel, seen, output => maskUrlPasswords(tailOf(output))) : await fileTool(name, input, channel, seen);
+  const note = name === "railway_run" ? localNote(cwd) : "";
+  return { ...text([answer.text, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
+}
+
 const HANDLERS: Record<string, (input: any) => Promise<ToolResult>> = {
   railway_plan: toolPlan,
   railway_up: toolUp,
@@ -1485,7 +1630,8 @@ const calls = new AsyncLocalStorage<{ progress?: (message: string, done?: number
 const progress = (message: string, done?: number, total?: number): void => calls.getStore()?.progress?.(message, done, total);
 
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void): Promise<ToolResult> {
-  const handler = HANDLERS[name];
+  const workspace = workspaceMode() && (WORKSPACE_TOOLS.some(tool => tool.name === name) || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
+  const handler = workspace ? (args: Record<string, unknown>) => toolWorkspace(name, args) : HANDLERS[name];
   if (!handler) return { content: [{ type: "text", text: `Unknown tool ${name}.` }], isError: true };
   const started = Date.now();
   try {
@@ -1501,7 +1647,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     // In a sandbox only the calls that start, stop or record something take the queue: a command, the logs, a check
     // and the variables each go to the sandbox in their own exec and wait for nobody (three railway_run fork=… at once
     // take the time of one). On this machine every call shares state.json and the Docker project, so all queue.
-    const alone = name === "railway_status" || name === "railway_sweep" || (CONCURRENT_IN_SANDBOX.has(name) && goesToSandbox(args));
+    const alone = workspace || name === "railway_status" || name === "railway_sweep" || (CONCURRENT_IN_SANDBOX.has(name) && goesToSandbox(args));
     let output = await calls.run({ ...(notify ? { progress: notify } : {}) }, () => (alone ? handler(args) : serial(() => handler(args))));
     output = remindOfSkill(name, args as Record<string, unknown>, output);
     const canvas = output.structuredContent as Partial<Canvas> | undefined;
@@ -1516,7 +1662,8 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
 
 export function createServer(): Server {
   const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  // In workspace mode the six tools are listed, and railway_run gains where, edits, check, once, rerun and name.
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES }, required: [] } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const token = request.params._meta?.progressToken;
     const notify = token === undefined ? undefined : (message: string, done = 0, total?: number) => void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: done, ...(total === undefined ? {} : { total }), message } }).catch(() => {});

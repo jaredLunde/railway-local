@@ -1,0 +1,415 @@
+// The workspace tools (docs/design/workspace.md v5, section 7): how an agent reaches a sandbox it is not running in.
+// read, write, edit, search, list and run, each ONE request to the workspace's daemon and one reply.
+//
+// This file is the MCP side only, and it is pure but for the channel it is handed: the tool definitions, the
+// request each call becomes, and the words each reply becomes. It holds no transport. A `Channel` is the held
+// connection to one workspace's daemon (the sandbox-client owner builds it in src/; the daemon owner builds the
+// routes). Until those exist the tools are offered only when RAILWAY_MCP_WORKSPACE=1 and answer that no channel
+// is attached; the unit tests run them against a stand-in daemon (test/mcp/daemon.ts) that keeps this contract.
+//
+// The contract with the daemon, as this file assumes it (section "Contract" of docs/speed/mcp.md):
+//   POST /read    { files: [{ path, from?, to? }] }                     -> { where, files: [FileRead] }
+//   POST /edit    { operations: [Operation] }                           -> { where, ok, generation?, hashes?, rebuilds?, refused? }
+//   POST /search  { pattern, globs?, context?, max? }                   -> { where, matches: [Match], truncated? }
+//   POST /list    { path?, glob? }                                      -> { where, entries: [Entry], truncated? }
+//   POST /run     { command, in, edit?, check?, once?, rerun?, timeoutSec?, needs? } -> RunReply
+// Every reply carries `where`: the sandbox, the branch, and the generation the reply reflects.
+import { createHash } from "node:crypto";
+
+// ---- the contract ----------------------------------------------------------------------------------------------
+
+/** Where a reply acted, and what it reflects. The first line of every result is made from this. */
+export interface Where {
+  /** Absent for the local target: the workspace is the user's own directory. */
+  sandbox?: { id: string; name?: string };
+  /** Set when the sandbox is a fork: its label. */
+  fork?: string;
+  branch: string;
+  /** The newest generation of the workspace when the daemon answered. */
+  generation: number;
+  /** The newest generation whose build finished and whose containers run. */
+  applied: number;
+}
+
+export interface Channel {
+  /** One request to the daemon, one reply. Rejects when the daemon could not be reached. */
+  request(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<unknown>;
+}
+
+export interface FileRead {
+  path: string;
+  content?: string;
+  /** The hash of the whole file, which an edit of it must carry. */
+  hash?: string;
+  /** The lines returned, and how many the file has. */
+  lines?: { from: number; to: number; total: number };
+  /** Why there is no content. */
+  error?: "missing" | "binary" | "too-large" | "outside" | "directory";
+  size?: number;
+}
+
+export type Operation =
+  | { op: "write"; path: string; content: string; hash?: string }
+  | { op: "replace"; path: string; old: string; new: string; all?: boolean; hash?: string }
+  | { op: "delete"; path: string; hash?: string }
+  | { op: "rename"; path: string; to: string; hash?: string };
+
+export interface EditReply {
+  where: Where;
+  ok: boolean;
+  /** The generation these operations produced, when they were applied. */
+  generation?: number;
+  hashes?: Record<string, string | null>;
+  /** The services the daemon is rebuilding for this generation. */
+  rebuilds?: string[];
+  /** Why nothing was changed: the operation (0-based) and what the daemon found. */
+  refused?: { index: number; path: string; reason: "stale" | "no-match" | "many-matches" | "missing" | "exists" | "outside" | "binary"; currentHash?: string; matches?: number };
+}
+
+export interface Match {
+  path: string;
+  line: number;
+  text: string;
+  before?: string[];
+  after?: string[];
+}
+
+export interface Entry {
+  path: string;
+  type: "file" | "directory" | "link";
+  size?: number;
+}
+
+export interface CheckSummary {
+  passed: number;
+  failed: number;
+  failures?: Array<{ group: string; subject: string; what: string; target: string; detail: string }>;
+}
+
+export interface RunReply {
+  where: Where;
+  /** Absent while the command is still running (`running`), or when its outcome is not known (`unknown`). */
+  exitCode?: number;
+  output: string;
+  /** The generation the command ran on: the barrier let it start only once this was applied. */
+  ranOn?: number;
+  /** Set when the command itself changed files. */
+  changedTo?: number;
+  /** The command outlived the call: read it later by this name. */
+  running?: { name: string; since: string };
+  /** A `once` command that was started earlier and whose end nobody recorded. It was NOT run again. */
+  unknown?: { name: string; startedAt: string };
+  /** A `once` command that had already run: this is its recorded result, not a new run. */
+  recorded?: { name: string; at: string };
+  /** The edit that went first, when the call carried one. A refused edit means nothing was run. */
+  edit?: EditReply;
+  /** The build of the generation the command needed failed: nothing was run, and this is why. */
+  buildFailed?: { generation: number; service: string; lines: string[] };
+  check?: CheckSummary;
+}
+
+// ---- what the server remembers per workspace ---------------------------------------------------------------------
+
+/** The hash of each file as this server last saw it, per workspace: an edit carries it, so a change made since is refused, never overwritten. */
+export class Seen {
+  private readonly hashes = new Map<string, string>();
+  note(target: string, path: string, hash: string | null | undefined): void {
+    if (hash) this.hashes.set(`${target}\n${path}`, hash);
+    else if (hash === null) this.hashes.delete(`${target}\n${path}`);
+  }
+  of(target: string, path: string): string | undefined {
+    return this.hashes.get(`${target}\n${path}`);
+  }
+}
+
+/** The same hash the daemon gives a file's content. */
+export const hashOf = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex").slice(0, 16);
+
+// ---- the first line of every result ------------------------------------------------------------------------------
+
+/** "In sandbox <name> (<id8>), fork <label>, branch <b>, generation <n>." Every result begins with it. Pure. */
+export function whereLine(where: Where): string {
+  const place = where.sandbox ? `sandbox ${where.sandbox.name ? `${where.sandbox.name} (${where.sandbox.id.slice(0, 8)})` : where.sandbox.id.slice(0, 8)}${where.fork ? `, fork ${where.fork}` : ""}` : "local (this machine's directory)";
+  const live = where.applied >= where.generation ? "live" : `generation ${where.applied} is live; ${where.generation} is building`;
+  return `In ${place}, branch ${where.branch}, generation ${where.generation} (${live}).`;
+}
+
+/** The one instruction about the agent's home, which every railway_status result begins with (design rule 9). Pure. */
+export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "local"; directory: string }): string {
+  if (home.kind === "sandbox-outside") return `Your workspace is sandbox ${home.name}: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.`;
+  if (home.kind === "sandbox-inside") return `Your workspace is this sandbox (${home.name}): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.`;
+  return `Your workspace is ${home.directory} on this machine: edit it with your own file tools.`;
+}
+
+// ---- the local-change note (7.3): information only ---------------------------------------------------------------
+
+export interface Baseline {
+  head: string;
+  /** Path -> hash of each file `git status` listed as changed when the baseline was taken. */
+  dirty: Record<string, string>;
+}
+
+/**
+ * The project files changed on this machine since the baseline, when the workspace is a sandbox: the note says
+ * which, that the sandbox did not see them, and how to bring them in. Empty when nothing changed. Nothing is ever
+ * refused because of it. Pure.
+ */
+export function localChangeNote(before: Baseline | undefined, now: Baseline | undefined): string {
+  if (!before || !now) return "";
+  const changed = [...new Set([...Object.keys(now.dirty), ...Object.keys(before.dirty)])].filter(path => now.dirty[path] !== before.dirty[path]).sort();
+  const moved = before.head !== now.head;
+  if (!changed.length && !moved) return "";
+  const what = [changed.length ? `${changed.length} project file${changed.length === 1 ? "" : "s"} changed on this machine since this session attached (${changed.slice(0, 6).join(", ")}${changed.length > 6 ? ", …" : ""})` : "", moved ? `this checkout's HEAD moved (${before.head.slice(0, 8)} to ${now.head.slice(0, 8)})` : ""].filter(Boolean).join("; and ");
+  return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes" : "that"}: they are not in the sandbox. They can be brought in: import them into the sandbox, then merge there. Nothing was blocked.`;
+}
+
+// ---- requests ----------------------------------------------------------------------------------------------------
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/** railway_read's arguments as the daemon's request. A path is a string, or { path, from, to } for a range of lines. */
+export function readRequest(input: { path?: unknown; paths?: unknown; from?: unknown; to?: unknown }): { files: Array<{ path: string; from?: number; to?: number }> } {
+  const one = text(input.path).trim();
+  const files = [...(one ? [{ path: one, from: input.from, to: input.to }] : []), ...list<unknown>(input.paths).map(entry => (typeof entry === "string" ? { path: entry } : (entry as { path?: unknown; from?: unknown; to?: unknown })))]
+    .map(entry => ({ path: text(entry.path).trim(), ...(Number.isInteger(entry.from) ? { from: entry.from as number } : {}), ...(Number.isInteger(entry.to) ? { to: entry.to as number } : {}) }))
+    .filter(entry => entry.path);
+  if (files.length === 0) throw new Error('paths is required: the files to read, e.g. ["apps/api/src/index.ts", {"path": "README.md", "from": 1, "to": 40}].');
+  if (files.length > 40) throw new Error("At most 40 files per call. Search first, then read what matters.");
+  return { files };
+}
+
+/** railway_write's and railway_edit's arguments as one list of operations, each carrying the hash this server last saw. */
+export function editOperations(input: { path?: unknown; content?: unknown; files?: unknown; old?: unknown; new?: unknown; all?: unknown; edits?: unknown }, seen: Seen, target: string): Operation[] {
+  const operations: Operation[] = [];
+  const hashed = <T extends Operation>(operation: T): T => {
+    const hash = seen.of(target, operation.path);
+    return hash ? { ...operation, hash } : operation;
+  };
+  const path = text(input.path).trim();
+  if (path && typeof input.content === "string") operations.push(hashed({ op: "write", path, content: input.content }));
+  for (const file of list<{ path?: unknown; content?: unknown }>(input.files)) if (text(file.path).trim() && typeof file.content === "string") operations.push(hashed({ op: "write", path: text(file.path).trim(), content: file.content }));
+  const edits = [...(path && typeof input.old === "string" ? [{ path, old: input.old, new: input.new, all: input.all }] : []), ...list<Record<string, unknown>>(input.edits)];
+  for (const edit of edits) {
+    const where = text(edit.path).trim();
+    if (!where) throw new Error("Every edit needs a path.");
+    if (edit.delete === true) operations.push(hashed({ op: "delete", path: where }));
+    else if (text(edit.rename_to).trim()) operations.push(hashed({ op: "rename", path: where, to: text(edit.rename_to).trim() }));
+    else if (typeof edit.old === "string" && edit.old !== "") operations.push(hashed({ op: "replace", path: where, old: edit.old, new: text(edit.new), ...(edit.all === true ? { all: true } : {}) }));
+    else throw new Error(`The edit of ${where} needs old (the exact text to replace) and new, or delete=true, or rename_to.`);
+  }
+  if (operations.length === 0) throw new Error("Nothing to change: pass edits (path, old, new), or files (path, content).");
+  if (operations.length > 100) throw new Error("At most 100 operations per call.");
+  return operations;
+}
+
+// ---- replies, in words -------------------------------------------------------------------------------------------
+
+const WHY: Record<NonNullable<FileRead["error"]>, string> = {
+  missing: "no such file",
+  binary: "a binary file; not shown",
+  "too-large": "over 256 KiB; read a range of lines (from, to) or search it",
+  outside: "outside the workspace",
+  directory: "a directory; use railway_list",
+};
+
+/** What railway_read returns: where it acted, then each file whole, or why not. */
+export function describeRead(reply: { where: Where; files: FileRead[] }): string {
+  const parts = reply.files.map(file => {
+    if (file.error) return `--- ${file.path}: ${WHY[file.error]}${file.size !== undefined && file.error === "too-large" ? ` (${file.size} bytes)` : ""} ---`;
+    const range = file.lines && (file.lines.from > 1 || file.lines.to < file.lines.total) ? `lines ${file.lines.from}-${file.lines.to} of ${file.lines.total}` : file.lines ? `${file.lines.total} lines` : "";
+    return `--- ${file.path}${range ? ` (${range})` : ""} ---\n${file.content ?? ""}`;
+  });
+  return [whereLine(reply.where), ...parts].join("\n");
+}
+
+const REFUSED: Record<NonNullable<EditReply["refused"]>["reason"], string> = {
+  stale: "the file has changed since you last read it. Read it again, then edit",
+  "no-match": "old was not found in the file. It must match exactly, whitespace included: read the file and copy the text",
+  "many-matches": "old occurs more than once. Give more of the surrounding text so it matches once, or pass all=true",
+  missing: "no such file",
+  exists: "a file is already there",
+  outside: "the path is outside the workspace",
+  binary: "a binary file cannot be edited as text",
+};
+
+/** What railway_edit and railway_write return: the generation produced and what rebuilds, or exactly why nothing was changed. */
+export function describeEdit(reply: EditReply, operations: Operation[]): string {
+  if (!reply.ok) {
+    const refused = reply.refused;
+    const which = refused ? `operation ${refused.index + 1} of ${operations.length} (${refused.path})` : "an operation";
+    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.`].join("\n");
+  }
+  const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}` : operation.op === "delete" ? `${operation.path} (deleted)` : operation.path)))];
+  const building = reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.";
+  return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} in the sandbox: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`].join("\n");
+}
+
+/** What railway_search returns: each match with its context, so no read has to follow. */
+export function describeSearch(reply: { where: Where; matches: Match[]; truncated?: boolean }, pattern: string): string {
+  if (reply.matches.length === 0) return [whereLine(reply.where), `No match for ${JSON.stringify(pattern)}.`].join("\n");
+  const blocks: string[] = [];
+  let file = "";
+  for (const match of reply.matches) {
+    if (match.path !== file) blocks.push(`--- ${(file = match.path)} ---`);
+    const first = match.line - (match.before?.length ?? 0);
+    for (const [index, line] of (match.before ?? []).entries()) blocks.push(`${first + index}- ${line}`);
+    blocks.push(`${match.line}: ${match.text}`);
+    for (const [index, line] of (match.after ?? []).entries()) blocks.push(`${match.line + 1 + index}- ${line}`);
+  }
+  return [whereLine(reply.where), `${reply.matches.length} match${reply.matches.length === 1 ? "" : "es"} for ${JSON.stringify(pattern)}${reply.truncated ? " (more were cut: narrow the pattern or the globs)" : ""}:`, ...blocks].join("\n");
+}
+
+/** What railway_list returns. */
+export function describeList(reply: { where: Where; entries: Entry[]; truncated?: boolean }): string {
+  const rows = reply.entries.map(entry => (entry.type === "directory" ? `${entry.path}/` : `${entry.path}${entry.size === undefined ? "" : `  ${entry.size}`}`));
+  return [whereLine(reply.where), rows.length ? rows.join("\n") : "(nothing there)", reply.truncated ? "(more were cut: list a subdirectory or pass a glob)" : ""].filter(Boolean).join("\n");
+}
+
+/**
+ * What railway_run returns in the workspace model: where, the generation it ran on, the exit code and the output,
+ * the check when one was asked for. A command that was not run says so in its first words.
+ */
+export function describeRun(reply: RunReply, tail: (output: string) => string = output => output): string {
+  const lines = [whereLine(reply.where)];
+  if (reply.edit && !reply.edit.ok) return [describeEdit(reply.edit, []), "The command was NOT run."].join("\n");
+  if (reply.buildFailed) return [...lines, `NOT RUN: generation ${reply.buildFailed.generation} failed to build (${reply.buildFailed.service}), so there is no running code for it. This is the build failing, not your command:`, ...reply.buildFailed.lines.slice(-14).map(line => `  ${line}`), "Fix it with railway_edit; the next run waits for the new build."].join("\n");
+  if (reply.unknown) return [...lines, `NOT RUN: "${reply.unknown.name}" was started at ${reply.unknown.startedAt} and its outcome is not known (no session, no recorded result). It may have run in part. Look at what it changed before deciding; it runs again only with rerun="${reply.unknown.name}", and only when the person says so.`].join("\n");
+  if (reply.running) return [...lines, `Still running as "${reply.running.name}" (since ${reply.running.since}); this call's time ran out, the command did not stop. Read it later: railway_run name="${reply.running.name}".`, tail(reply.output) || "(no output yet)"].join("\n");
+  const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
+  lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? ` (your edit made it; the build was waited for)` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
+  lines.push(tail(reply.output) || "(no output)");
+  if (reply.check) {
+    lines.push(reply.check.failed ? `Check: ${reply.check.failed} of ${reply.check.passed + reply.check.failed} FAILED.` : `Check: all ${reply.check.passed} passed, on the same generation.`);
+    for (const failure of reply.check.failures ?? []) lines.push(`  FAIL ${failure.group.toLowerCase()} ${failure.subject} ${failure.what} -> ${failure.target}: ${failure.detail}`);
+  }
+  return lines.join("\n");
+}
+
+// ---- after keep-one, and ship ------------------------------------------------------------------------------------
+
+/** The result of railway_down keep=<fork> in the workspace model (6.6): home moves, the address changes, the base stays and how to remove it. Pure. */
+export function describeKeep(kept: { fork: string; branch: string; preview?: string; ran?: string }, base: { name: string; preview?: string; idleMinutes: number }, others: Array<{ label: string; branch: string; exported: boolean; changedSinceExport?: string[] }>, inside: boolean): string {
+  const unsafe = others.filter(other => !other.exported || other.changedSinceExport?.length);
+  return [
+    `Kept ${kept.fork}${kept.ran ? ` (it ran ${kept.ran})` : ""}. Home is now ${kept.fork}: its code and its data. Every workspace tool call without a name acts there from now on.`,
+    kept.preview ? `The preview is now ${kept.preview}.${base.preview ? ` The address you had open, ${base.preview}, is the base and still shows the base.` : ""}` : "",
+    others.length ? `${others.length} other fork${others.length === 1 ? "" : "s"} deleted (${others.map(other => other.label).join(", ")}). Their work is in your repository as branches: ${others.map(other => other.branch).join(", ")}.` : "",
+    unsafe.length ? `Not everything in ${unsafe.map(other => other.label).join(", ")} could be verified as exported${unsafe.some(other => other.changedSinceExport?.length) ? ` (changed after the last export: ${unsafe.flatMap(other => other.changedSinceExport ?? []).slice(0, 6).join(", ")})` : ""}: those were destroyed without discard, so the platform captured their disks first.` : "",
+    `Branch ${kept.branch} is in your repository.`,
+    `The base (${base.name}) was not destroyed. Untouched, it idles out by itself within ${Math.round(base.idleMinutes * 2.5)} minutes; railway_down sandbox="${base.name}" destroy=true removes it now.`,
+    `${kept.fork}'s data lasts as long as it runs: an idle-out discards the volumes. To keep the data, railway_save data=true.`,
+    inside ? `Your agent's home is still ${base.name}. It can carry on in ${kept.fork} through the tools from here (each file operation is a relayed call), or you can continue from your machine. Opening ${kept.fork} as its own environment is not offered yet.` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export interface ShipPrediction {
+  /** The commit the last green check recorded, and its tree. */
+  verified: { commit: string; tree: string; base: string };
+  /** The target branch's head now. */
+  target: { branch: string; head: string };
+  /** The tree a merge would produce, or undefined when it would conflict. */
+  mergedTree?: string;
+  /** Paths that differ between the predicted tree and the verified tree. */
+  differs?: string[];
+}
+
+/** May the merge go ahead? Only when the tree it would produce is the tree that was verified. Pure. */
+export function mayMerge(prediction: ShipPrediction): { ok: boolean; why: string } {
+  if (prediction.mergedTree === undefined) return { ok: false, why: `the merge would conflict: ${prediction.target.branch} moved from ${prediction.verified.base.slice(0, 8)} to ${prediction.target.head.slice(0, 8)} in the same lines` };
+  if (prediction.mergedTree !== prediction.verified.tree) return { ok: false, why: `the merged tree would not be the verified tree: ${prediction.target.branch} moved from ${prediction.verified.base.slice(0, 8)} to ${prediction.target.head.slice(0, 8)}${prediction.differs?.length ? `, and these paths differ: ${prediction.differs.slice(0, 8).join(", ")}` : ""}` };
+  return { ok: true, why: "the merged tree equals the verified tree" };
+}
+
+/** railway_ship's one statement (6.5). Pure. */
+export function describeShip(input: { pushed?: { commit: string; branch: string; remote: string }; pr?: string; prediction?: ShipPrediction; merged?: "merged" | "squashed"; confirmed?: boolean; askedMerge: boolean }): string {
+  const lines: string[] = [];
+  if (input.pushed) lines.push(`Pushed ${input.pushed.commit.slice(0, 12)} to ${input.pushed.branch} on ${input.pushed.remote}: this is the verified commit. Your own branch, index and uncommitted changes were not touched.`);
+  if (input.pr) lines.push(`Pull request: ${input.pr}`);
+  if (input.askedMerge && input.prediction) {
+    const verdict = mayMerge(input.prediction);
+    if (!verdict.ok) lines.push(`NOT MERGED: ${verdict.why}. Nothing merges on a tree that was not verified. To ship: import the new base into the sandbox, merge there, railway_check again, then railway_ship.`);
+    else if (input.confirmed === false) lines.push("NOT MERGED: the merge needs the person's confirmation on their machine, and it could not be asked for here. The pull request above is the way to merge it.");
+    else if (input.merged) lines.push(input.merged === "squashed" ? "Merged, squashed: a different commit, the same tree as was verified." : "Merged: the merged tree equals the verified tree.");
+  }
+  return lines.join("\n") || "Nothing was shipped.";
+}
+
+// ---- the tools ---------------------------------------------------------------------------------------------------
+
+/** What railway_run gains in the workspace model. */
+export const RUN_PROPERTIES = {
+  where: { type: "string", description: 'Where the command runs. "workspace": in the sandbox itself, in the project\'s repository (tests, git, a script). A service name (e.g. "api", "db"): inside that service\'s container. Default: service when given, else "workspace".' },
+  edits: { type: "array", description: "Edits to apply first, as in railway_edit, in the same call: the command runs on the code they produce, after its build. If an edit is refused, nothing is run.", items: { type: "object" } },
+  check: { type: "boolean", description: "Also run the wiring check on the same generation and return its result." },
+  once: { type: "string", description: 'For a command that must not run twice (a migration): a name for it. A second call with the same name returns the first run\'s result, or reattaches to it; it never runs it again.' },
+  rerun: { type: "string", description: "Run a once-command again by its name. Only when the person says so." },
+  name: { type: "string", description: "Read a command that was still running when its call returned, by the name that result gave." },
+} as const;
+
+/** Where a tool call is aimed, as a key for what this server remembers about that workspace. */
+export const targetKey = (input: { sandbox?: unknown; fork?: unknown }): string => `${text(input.sandbox) || "home"}/${text(input.fork) || "base"}`;
+
+export type ToolText = { text: string; structured: Record<string, unknown>; isError?: boolean };
+
+/**
+ * The five file tools, each one request on the channel and one reply. `seen` is this server's memory of file
+ * hashes; a read or an edit updates it from the reply.
+ */
+export async function fileTool(name: string, input: Record<string, unknown>, channel: Channel, seen: Seen): Promise<ToolText> {
+  const key = targetKey(input);
+  if (name === "railway_read") {
+    const reply = (await channel.request("/read", readRequest(input))) as { where: Where; files: FileRead[] };
+    for (const file of reply.files) seen.note(key, file.path, file.error === "missing" ? null : file.hash);
+    return { text: describeRead(reply), structured: { where: reply.where, files: reply.files.map(({ content, ...rest }) => ({ ...rest, ...(content === undefined ? {} : { bytes: Buffer.byteLength(content) }) })) } };
+  }
+  if (name === "railway_search") {
+    const pattern = text(input.pattern);
+    if (!pattern) throw new Error("pattern is required: the regular expression to search for.");
+    const reply = (await channel.request("/search", { pattern, ...(Array.isArray(input.globs) ? { globs: input.globs } : {}), context: Math.max(0, Math.min(10, typeof input.context === "number" ? Math.round(input.context) : 2)), max: Math.max(1, Math.min(500, typeof input.max === "number" ? Math.round(input.max) : 100)) })) as { where: Where; matches: Match[]; truncated?: boolean };
+    return { text: describeSearch(reply, pattern), structured: { where: reply.where, matches: reply.matches.length, files: [...new Set(reply.matches.map(match => match.path))], ...(reply.truncated ? { truncated: true } : {}) } };
+  }
+  if (name === "railway_list") {
+    const reply = (await channel.request("/list", { ...(text(input.glob) ? { glob: text(input.glob) } : { path: text(input.path) || "." }) })) as { where: Where; entries: Entry[]; truncated?: boolean };
+    return { text: describeList(reply), structured: { where: reply.where, entries: reply.entries.length, ...(reply.truncated ? { truncated: true } : {}) } };
+  }
+  if (name === "railway_edit" || name === "railway_write") {
+    const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, edits: input.edits }, seen, key);
+    const reply = (await channel.request("/edit", { operations })) as EditReply;
+    noteEdit(seen, key, reply);
+    return { text: describeEdit(reply, operations), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+  }
+  throw new Error(`Not a workspace file tool: ${name}`);
+}
+
+function noteEdit(seen: Seen, key: string, reply: EditReply): void {
+  for (const [path, hash] of Object.entries(reply.hashes ?? {})) seen.note(key, path, hash);
+  // A stale refusal tells the current hash: it is NOT taken as seen. The agent must read the file to edit it.
+}
+
+/** railway_run in the workspace model: one request (the edits, the barrier, the command and the check all happen behind it). */
+export async function runTool(input: Record<string, unknown>, channel: Channel, seen: Seen, tail?: (output: string) => string): Promise<ToolText> {
+  const key = targetKey(input);
+  const named = text(input.name).trim();
+  const command = text(input.command).trim();
+  if (!command && !named && !text(input.rerun).trim()) throw new Error("command is required: the shell command to run.");
+  const service = text(input.service).trim();
+  const where = text(input.where).trim() || service || "workspace";
+  const operations = Array.isArray(input.edits) && input.edits.length ? editOperations({ edits: input.edits }, seen, key) : undefined;
+  const seconds = Math.max(1, Math.min(600, typeof input.timeout_seconds === "number" ? Math.round(input.timeout_seconds) : 120));
+  const reply = (await channel.request(
+    "/run",
+    { ...(command ? { command } : {}), in: where === "workspace" ? { workspace: true } : { service: where }, ...(operations ? { edit: { operations } } : {}), ...(input.check === true ? { check: true } : {}), ...(text(input.once).trim() ? { once: text(input.once).trim() } : {}), ...(text(input.rerun).trim() ? { rerun: text(input.rerun).trim() } : {}), ...(named ? { name: named } : {}), timeoutSec: seconds },
+    { timeoutMs: (seconds + 30) * 1000 },
+  )) as RunReply;
+  if (reply.edit) noteEdit(seen, key, reply.edit);
+  const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
+  return {
+    text: describeRun(reply, tail),
+    structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed } } : {}), ...(notRun ? { ran: false } : {}) },
+    ...(notRun ? { isError: true } : {}),
+  };
+}
+
+/** What a workspace tool answers while no channel to the workspace's daemon exists (the connection is not built yet, or no client is attached). */
+export const NO_CHANNEL = "The workspace tools need the held connection to the sandbox's daemon, and none is attached. Nothing was read or changed.";

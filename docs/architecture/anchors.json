@@ -112,57 +112,57 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  489
+  579
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  398
+  488
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  844
+  934
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1317
+  1413
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  51
+  53
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  274
+  364
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  102
+  104
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  65
+  67
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  855
+  945
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  1517
+  1663
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  1534
+  1681
  ],
  [
   "mcp/server.ts",
@@ -172,22 +172,22 @@
  [
   "mcp/server.ts",
   "function trace(",
-  1452
+  1597
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  284
+  374
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1213
+  1309
  ],
  [
   "mcp/server.ts",
   "syncing your working tree into sandbox",
-  890
+  980
  ],
  [
   "mcp/skill/railway/SKILL.md",
@@ -222,22 +222,22 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  282
+  284
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  305
+  310
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  925
+  950
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  800
+  820
  ],
  [
   "src/cli.ts",
@@ -247,12 +247,12 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  581
+  591
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  834
+  856
  ],
  [
   "src/cli.ts",
@@ -297,17 +297,17 @@
  [
   "src/isolation.ts",
   "RLOCAL_NETWORK_GUARD?.trim()",
-  196
+  199
  ],
  [
   "src/isolation.ts",
   "export function guardRules",
-  123
+  126
  ],
  [
   "src/isolation.ts",
   "export function guardState",
-  166
+  169
  ],
  [
   "src/link.ts",
@@ -397,7 +397,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1365
+  1346
  ],
  [
   "src/sandbox.ts",
@@ -437,7 +437,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  1847
+  1827
  ],
  [
   "src/sandbox.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2042
+  2022
  ],
  [
   "src/sandbox.ts",
@@ -477,17 +477,17 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  1748
+  1734
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  1804
+  1790
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1140
+  1126
  ],
  [
   "src/sandbox.ts",
@@ -512,7 +512,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  1426
+  1403
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2007
+  1987
  ],
  [
   "src/sandbox.ts",
@@ -562,7 +562,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  1768
+  1754
  ],
  [
   "src/sandbox.ts",
@@ -577,12 +577,12 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2030
+  2010
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  1658
+  1644
  ],
  [
   "src/sandbox.ts",
@@ -592,42 +592,42 @@
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1175
+  1157
  ],
  [
   "src/state-feed.ts",
   "export async function shipChanges",
-  1545
+  1566
  ],
  [
   "src/state-feed.ts",
   "export function changesInputs",
-  1055
+  1061
  ],
  [
   "src/state-feed.ts",
   "export function publishChanges",
-  1529
+  1550
  ],
  [
   "src/state-feed.ts",
   "export function serialize",
-  662
+  668
  ],
  [
   "src/state-feed.ts",
   "export function templateOf",
-  1456
+  1464
  ],
  [
   "src/state-feed.ts",
   "export function withRuntime",
-  453
+  459
  ],
  [
   "src/state-feed.ts",
   "export interface FeedDocument",
-  227
+  231
  ],
  [
   "src/sync.ts",
@@ -637,7 +637,7 @@
  [
   "src/watch.ts",
   "= fsWatch(root",
-  729
+  758
  ],
  [
   "src/watch.ts",
@@ -647,22 +647,22 @@
  [
   "src/watch.ts",
   "export async function applyLock",
-  303
+  295
  ],
  [
   "src/watch.ts",
   "export function editInFlight",
-  288
+  280
  ],
  [
   "src/watch.ts",
   "export function startFollowing",
-  195
+  187
  ],
  [
   "src/watch.ts",
   "if (record!.forks?.length) stop(",
-  573
+  602
  ],
  [
   "test/bench/speed.ts",

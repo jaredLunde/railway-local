@@ -249,3 +249,50 @@ Noted here only, not built (the workspace design is under review):
 - Add `railway_check` twice in the tools section (the second is the unchanged path) and `fresh: true` for the full one.
 - Add a "save, then `railway_run` at once" row to iterate: the run must wait for the apply and read the new code.
 - A crash-loop bring-up and a build-failure bring-up, timed from the failure inside to FAILED at the agent.
+
+## 7. The workspace tools (design v5): what is built, and the contract assumed (2026-12-05)
+
+Built beside the old tools, offered only when the server is started with `RAILWAY_MCP_WORKSPACE=1`. Not run against
+a real daemon: the daemon's routes and the held connection do not exist yet. Everything here was exercised only by
+unit tests against a stand-in daemon (`test/mcp/daemon.ts`), which is this file's reading of the design, not the
+daemon owner's code.
+
+Built (`mcp/workspace.ts`, `mcp/server.ts`):
+
+- `railway_read` (several paths, line ranges), `railway_search` (context lines), `railway_list`, `railway_edit`
+  (several exact replacements across files, delete, rename; all or none), `railway_write`; `railway_run` with
+  `where`, `edits`, `check`, `once`, `rerun`, `name`. Each is one request and one reply.
+- Every result's first line: sandbox name and id, fork, branch, generation, and whether it is live or building.
+- The server remembers the hash of each file it last saw per workspace and sends it with an edit, so a change made
+  since (through the other door, a terminal) is refused, never overwritten. A stale refusal does not update that
+  memory: the agent must read the file again.
+- The local-change note on `railway_run` and `railway_status` (workspace mode): a `git status` baseline at first
+  use, compared again per call; names the files, says the sandbox did not see them, blocks nothing. Not yet on
+  `railway_check` (its workspace path is not built).
+- `railway_status` in workspace mode begins with the one instruction about the agent's home.
+- Result words for keep-one (home moves, the new preview address, the base stays and how to remove it,
+  `save data=true`) and for ship (the merge prediction; no merge on an unverified tree; confirmation), as pure
+  functions with tests. `railway_open` and `railway_ship` are listed and answer that the attached client is not built.
+
+Not built: the channel (the sandbox-client owner's); `railway_fork`/`railway_sweep`/`railway_down` wired to the
+workspace model (their result words exist; the calls still go the old way); the tools from inside a sandbox (the
+relay); the skill and instructions for the workspace model (waiting for `docs/speed/probe.md`: the wording is the
+probe's finding to make); the Changes view reading the sandbox's own git.
+
+### Contract assumed with the daemon (for the daemon owner to confirm or correct)
+
+| Route | Request | Reply |
+|---|---|---|
+| `POST /read` | `{ files: [{ path, from?, to? }] }` | `{ where, files: [{ path, content?, hash?, lines?: { from, to, total }, error?: missing/binary/too-large/outside/directory, size? }] }` |
+| `POST /edit` | `{ operations: [{ op: write/replace/delete/rename, path, content?, old?, new?, all?, to?, hash? }] }` | `{ where, ok, generation?, hashes?: { path: hash or null }, rebuilds?: [service], refused?: { index, path, reason: stale/no-match/many-matches/missing/exists/outside/binary, currentHash?, matches? } }` |
+| `POST /search` | `{ pattern, globs?, context, max }` | `{ where, matches: [{ path, line, text, before, after }], truncated? }` |
+| `POST /list` | `{ path }` or `{ glob }` | `{ where, entries: [{ path, type, size? }], truncated? }` |
+| `POST /run` | `{ command?, in: { workspace: true } or { service }, edit?: { operations }, check?, once?, rerun?, name?, timeoutSec }` | `{ where, exitCode?, output, ranOn?, changedTo?, running?, unknown?, recorded?, edit?, buildFailed?: { generation, service, lines }, check?: { passed, failed, failures? } }` |
+
+`where` is `{ sandbox?: { id, name? }, fork?, branch, generation, applied }`. File hashes are the first 16 hex
+characters of the SHA-256 of the content (`hashOf`). Questions the stand-in answers by assumption: a whole-file
+write over an existing file the caller never read is refused as stale (so a write cannot clobber unseen work);
+`rebuilds` names the services the generation rebuilds; a `run` that carries an edit that is refused runs nothing.
+
+Latency: not measured (nothing real to measure). By the design's model each call is one round trip R (316 ms on
+this raildev, measured by the Backboard owner) plus the daemon's work; the unit tests assert one request per call.
