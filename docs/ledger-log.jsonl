@@ -51,3 +51,5 @@
 {"at":"2026-12-05T20:52:01Z","commit":"ae9eae3091","dirty":21,"row":"F13","result":"failing","check":"F13.1","why":"no test named /never holds code that exists nowhere else|unpushed work.*(kept|saved|refus)/ in the files of npm test","definition":"afb940e1"}
 {"at":"2026-12-05T20:52:01Z","commit":"ae9eae3091","dirty":21,"row":"F14","result":"failing","check":"F14.3","why":"no test named /every wait is told/ in the files of npm test","definition":"79cfdce3"}
 {"at":"2026-12-05T20:52:01Z","commit":"ae9eae3091","dirty":21,"row":"F15","result":"verified","definition":"7adf06d8"}
+{"at":"2026-12-05T20:54:48Z","commit":"429784664b","dirty":20,"row":"C1","result":"failing","check":"C1.3","why":"1 of 16 failed in test/architecture.test.ts: mcp/ calls into src/ only through the pinned entry points","definition":"380f702b"}
+{"at":"2026-12-05T20:54:48Z","commit":"429784664b","dirty":20,"row":"C2","result":"failing","check":"C2.3","why":"1 of 16 failed in test/architecture.test.ts: mcp/ calls into src/ only through the pinned entry points","definition":"f58d56f5"}
