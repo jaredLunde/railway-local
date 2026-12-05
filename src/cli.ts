@@ -13,7 +13,7 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { HOLD_PORT_FILE, containerName, predeployHolds, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -807,6 +807,13 @@ async function serve(flags: Flags): Promise<void> {
     });
   });
   core.start();
+  // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
+  // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
+  if (serverMode()) {
+    const supervisor = new RestartSupervisor(slug, () => core.lock === "open" && busy === 0);
+    supervisor.reconcile();
+    process.once("exit", () => supervisor.close());
+  }
   // The router's question, and nothing else, on a port the router's container can reach: "may a request to this
   // service pass now". It answers with the generation that is live, after holding while one is pending. No route that
   // reads or changes anything is served here.

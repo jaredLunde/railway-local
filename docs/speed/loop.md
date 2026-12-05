@@ -639,3 +639,22 @@ Routes: `/state` (`{ lock, step?, manifest, headMoved?, changedWhileSealed? }`),
 - Not built: `haveVariables` is not wired in `src/cli.ts` (step 8 does not wait there yet: the bring-up already has
   them when it starts the daemon); the teardown prepare file; W7 (a fork's data against the code at the seal) needs
   a real fork and was not run.
+
+### Restart supervision (W12), as built (2026-12-05)
+
+On the workspace path (`RLOCAL_WORKSPACE=1`) every container but rlocal's router is rendered with Docker's restart
+policy `no` and carries its own policy in the label `dev.railway.local.restart` (`no`, `always`, `on-failure`,
+`on-failure:<n>`; `src/compose.ts`). The daemon applies it (`src/docker.ts` `RestartSupervisor`, started in `serve`):
+on a container's exit, `restartDecision` says whether and after how long (never after a stop someone asked for, seen
+as Docker's own `kill`/`stop` event; `always` whatever the exit code; `on-failure` for a non-zero exit up to its
+limit; waits doubling from 100 ms to a minute; ten seconds up resets the count); nothing is started while the
+workspace is sealed, preparing or closing, or while an apply is in hand; at its start it reconciles (a container
+that is down and whose policy says it runs is started). The old path is unchanged: Docker applies the policies.
+
+Tests: three named "W12…": the decision table; the rendering on both paths; and one against local Docker with five
+real containers (restarted twice then left at `on-failure:2`; never; always, exit 0 included; a `docker stop` not
+undone; nothing started while not allowed; one that died with no daemon running started by `reconcile`). **Not
+run:** that Docker leaves a `restart: no` container stopped after a daemon restart or a boot from a checkpoint
+(restarting Docker on this machine would stop every agent's containers; a boot needs a fork); the guard preceding
+the first container start in a booted fork's event log. An apply's own readiness wait (`follow`) still counts crashes
+itself; on this path a service that exits on start is restarted by the supervisor only after the apply has ended.

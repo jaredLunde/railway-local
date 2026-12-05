@@ -5,6 +5,7 @@ import { caddyFramedProxy } from "./preview-headers.ts";
 import type { Attached } from "./isolation.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
+import { RESTART_LABEL } from "./docker.ts";
 import type { Container } from "./docker.ts";
 
 // local plan -> a Docker Compose project. The output is plain Compose (JSON
@@ -241,6 +242,16 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
     stop_grace_period: "1s",
   };
   longRunning.push(ROUTER_KEY);
+
+  // The workspace path: Docker restarts nothing by itself (a disk booted from a copy must start no workload container
+  // ahead of the guard); each container's own policy travels in a label and the daemon applies it (src/docker.ts).
+  if (holdPort(stateDir)) {
+    for (const [key, service] of Object.entries(services)) {
+      if (key === ROUTER_KEY || service.restart === undefined) continue;
+      service.labels = { ...service.labels, [RESTART_LABEL]: service.restart };
+      service.restart = "no";
+    }
+  }
 
   // See isolatedDns: on a Railway private network no container may resolve a name through the machine's resolver.
   if (options.dns?.length) for (const service of Object.values(services)) service.dns = [...options.dns];

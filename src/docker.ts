@@ -122,7 +122,7 @@ export interface ContainerEvent {
   at: number;
 }
 
-const WATCHED_EVENTS = ["create", "start", "die", "destroy", "health_status"];
+const WATCHED_EVENTS = ["create", "start", "die", "destroy", "health_status", "kill", "stop"];
 
 /**
  * The container events of one Compose project, as they happen (`docker events`).
@@ -235,4 +235,119 @@ export function execOk(container: string, command: string[], timeoutMs = 5000): 
       resolve(code === 0);
     });
   });
+}
+
+// ---- restart supervision: each service's own policy, applied by rlocal instead of by Docker ----------------------
+//
+// On the workspace path workload containers are created with Docker's restart policy `no`, so that a disk booted
+// from a copy starts none of them by itself, ahead of the isolation guard. The policy the service was given (never,
+// on failure with a limit, always) is carried in a label and applied here, by the daemon, which is only running
+// once the guard is in place.
+
+/** The label that carries a service's configured restart policy: `no`, `always`, `on-failure` or `on-failure:<n>`. */
+export const RESTART_LABEL = "dev.railway.local.restart";
+
+/**
+ * Whether a container that just exited is started again, and after how long. As Docker does it: never after a stop
+ * someone asked for; `always` whatever the exit code; `on-failure` only for a non-zero exit and at most its limit;
+ * the wait doubles from 100 ms to a minute. Pure.
+ */
+export function restartDecision(policy: string, exit: { code: number; asked: boolean }, restarts: number): { restart: boolean; afterMs: number; why: string } {
+  const afterMs = Math.min(60_000, 100 * 2 ** Math.min(restarts, 10));
+  if (exit.asked) return { restart: false, afterMs: 0, why: "it was stopped on purpose" };
+  if (policy === "always") return { restart: true, afterMs, why: "its policy is always" };
+  const limited = /^on-failure(?::(\d+))?$/.exec(policy);
+  if (!limited) return { restart: false, afterMs: 0, why: policy === "no" ? "its policy is never" : `its policy (${policy}) is not one rlocal restarts for` };
+  if (exit.code === 0) return { restart: false, afterMs: 0, why: "it exited 0" };
+  const limit = limited[1] ? Number(limited[1]) : Infinity;
+  if (restarts >= limit) return { restart: false, afterMs: 0, why: `it has been restarted ${restarts} time${restarts === 1 ? "" : "s"}, its limit` };
+  return { restart: true, afterMs, why: `it exited ${exit.code} and its policy is on-failure` };
+}
+
+/** Applies each container's labelled restart policy for one Compose project. `allowed()` false (sealed, preparing): nothing is started. */
+export class RestartSupervisor {
+  private readonly events: ContainerEvents;
+  private readonly restarts = new Map<string, number>();
+  private readonly startedAt = new Map<string, number>();
+  private readonly asked = new Map<string, number>();
+  private readonly timers = new Set<NodeJS.Timeout>();
+  private closed = false;
+  /** What it did, newest last: for the feed and for tests. */
+  readonly log: Array<{ at: number; container: string; did: "restarted" | "left"; why: string }> = [];
+
+  private readonly project: string;
+  private readonly allowed: () => boolean;
+
+  constructor(project: string, allowed: () => boolean = () => true) {
+    this.project = project;
+    this.allowed = allowed;
+    this.events = new ContainerEvents(project);
+    void this.loop();
+  }
+
+  private policy(id: string): { policy: string; name: string } | undefined {
+    const ran = spawnSync("docker", ["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}|{{.Name}}`, id], { encoding: "utf8" });
+    if (ran.status !== 0) return undefined;
+    const [policy = "", name = ""] = ran.stdout.trim().split("|");
+    return policy ? { policy, name: name.replace(/^\//, "") } : undefined;
+  }
+
+  private async loop(): Promise<void> {
+    while (!this.closed) {
+      await this.events.wait(5000);
+      for (const event of this.events.drain()) {
+        if (event.action === "kill" || event.action === "stop") this.asked.set(event.id, event.at || Date.now());
+        else if (event.action === "start") this.startedAt.set(event.id, Date.now());
+        else if (event.action === "destroy") for (const map of [this.restarts, this.startedAt, this.asked]) map.delete(event.id);
+        else if (event.action === "die") this.died(event.id, event.exitCode ?? 0, event.at || Date.now());
+      }
+    }
+  }
+
+  private died(id: string, code: number, at: number): void {
+    const labelled = this.policy(id);
+    if (!labelled) return;
+    // Ten seconds up is a start that worked: the count begins again, as Docker's does.
+    if (Date.now() - (this.startedAt.get(id) ?? 0) > 10_000) this.restarts.set(id, 0);
+    const askedAt = this.asked.get(id) ?? 0;
+    const decision = restartDecision(labelled.policy, { code, asked: askedAt > 0 && at - askedAt < 15_000 && at >= askedAt - 1000 }, this.restarts.get(id) ?? 0);
+    if (!decision.restart) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: decision.why });
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (this.closed) return;
+      if (!this.allowed()) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: "the workspace is not open (sealed, preparing or closing)" });
+      this.restarts.set(id, (this.restarts.get(id) ?? 0) + 1);
+      const started = spawnSync("docker", ["start", id], { stdio: "ignore" });
+      this.log.push({ at: Date.now(), container: labelled.name, did: started.status === 0 ? "restarted" : "left", why: started.status === 0 ? decision.why : "it is gone" });
+    }, decision.afterMs);
+    this.timers.add(timer);
+  }
+
+  /**
+   * At the daemon's start: a service that should be running and is not (it died while no daemon was there to apply
+   * its policy) is started, by its policy. Returns the containers started.
+   */
+  reconcile(): string[] {
+    if (!this.allowed()) return [];
+    const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=com.docker.compose.project=${this.project}`, "--filter", "status=exited", "--format", `{{.ID}}|{{.Names}}|{{.Label "${RESTART_LABEL}"}}|{{.Status}}`], { encoding: "utf8" });
+    const started: string[] = [];
+    for (const line of (listed.stdout ?? "").split("\n").filter(Boolean)) {
+      const [id = "", name = "", policy = "", status = ""] = line.split("|");
+      const code = Number(/Exited \((\d+)\)/.exec(status)?.[1] ?? 0);
+      // Nobody saw why it stopped. `always` runs; `on-failure` runs if it failed (a container stopped on purpose exits 0 or by signal, 137/143, which a service's own crash does not usually produce).
+      const should = policy === "always" || (/^on-failure/.test(policy) && code !== 0 && code !== 137 && code !== 143);
+      if (!should) continue;
+      if (spawnSync("docker", ["start", id], { stdio: "ignore" }).status === 0) {
+        started.push(name);
+        this.log.push({ at: Date.now(), container: name, did: "restarted", why: "it was down when the daemon started, and its policy says it runs" });
+      }
+    }
+    return started;
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const timer of this.timers) clearTimeout(timer);
+    this.events.close();
+  }
 }

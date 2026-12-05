@@ -827,3 +827,88 @@ test("W6: a copied disk serves nothing and runs nothing until it is on its own b
   assert.deepEqual([result.lock, (result.step as { n: number }).n], ["failed", 4]);
   broken.close();
 });
+
+// ---- restart supervision (W12) -------------------------------------------------------------------------------------
+
+test("W12: a service configured never, on-failure with a limit, and always is restarted (or not) accordingly; never after a stop someone asked for", async () => {
+  const { restartDecision } = await import("../src/docker.ts");
+  const crashed = { code: 3, asked: false };
+  assert.equal(restartDecision("no", crashed, 0).restart, false);
+  assert.equal(restartDecision("always", crashed, 5).restart, true);
+  assert.equal(restartDecision("always", { code: 0, asked: false }, 0).restart, true, "always, whatever the exit code");
+  assert.equal(restartDecision("on-failure", crashed, 50).restart, true, "no limit given: it keeps trying");
+  assert.equal(restartDecision("on-failure", { code: 0, asked: false }, 0).restart, false, "it exited 0: not a failure");
+  assert.deepEqual([0, 1, 2].map(restarts => restartDecision("on-failure:2", crashed, restarts).restart), [true, true, false]);
+  assert.match(restartDecision("on-failure:2", crashed, 2).why, /restarted 2 times, its limit/);
+  for (const policy of ["always", "on-failure", "on-failure:3"]) assert.equal(restartDecision(policy, { code: 137, asked: true }, 0).restart, false, `${policy}: stopped on purpose`);
+  // The wait doubles from 100 ms and stops at a minute.
+  assert.deepEqual([0, 1, 2, 3, 20].map(restarts => restartDecision("always", crashed, restarts).afterMs), [100, 200, 400, 800, 60_000]);
+});
+
+test("W12: on the workspace path every workload container has Docker's policy `no` and carries its own in a label; the old path is as it was", async () => {
+  const { render } = await import("../src/compose.ts");
+  const { RESTART_LABEL } = await import("../src/docker.ts");
+  const { evaluate } = await import("../src/evaluate.ts");
+  const { planLocal } = await import("../src/plan.ts");
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  const old = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-compose-")));
+  const before = render(plan, old).compose.services;
+  assert.ok(Object.values(before).some(service => service.restart && service.restart !== "no"), "the old path leaves restarts to Docker");
+  assert.ok(Object.values(before).every(service => !service.labels?.[RESTART_LABEL]));
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-compose-")));
+  writeFileSync(join(state, "hold-port"), "41234\n");
+  const after = render(plan, state).compose.services;
+  for (const [key, service] of Object.entries(after)) {
+    if (key === "railway-router") continue;
+    if (before[key]!.restart === undefined) continue;
+    assert.equal(service.restart, "no", `${key}: Docker starts it never by itself`);
+    assert.equal(service.labels?.[RESTART_LABEL], before[key]!.restart, `${key}: its own policy is carried`);
+  }
+});
+
+test("W12 (local Docker): the daemon restarts by policy, stops at the limit, leaves a stopped container stopped, starts nothing while not allowed, and reconciles at start", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { RestartSupervisor, RESTART_LABEL } = await import("../src/docker.ts");
+  const project = `rlocal-w12-${process.pid}`;
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const make = (name: string, policy: string, command: string) => docker("create", "--name", `${project}-${name}`, "--restart", "no", "--label", `com.docker.compose.project=${project}`, "--label", `com.docker.compose.service=${name}`, "--label", `${RESTART_LABEL}=${policy}`, "--entrypoint", "sh", "caddy:2-alpine", "-c", command);
+  const starts = (name: string) => Number(docker("inspect", "--format", "{{.State.StartedAt}}|{{.State.Status}}", `${project}-${name}`).length > 0) && docker("events", "--since", "120s", "--until", "0s", "--filter", `container=${project}-${name}`, "--filter", "event=start", "--format", "{{.Action}}").split("\n").filter(Boolean).length;
+  let allowed = true;
+  let supervisor: InstanceType<typeof RestartSupervisor> | undefined;
+  try {
+    make("limited", "on-failure:2", "exit 3");
+    make("never", "no", "exit 3");
+    make("forever", "always", "sleep 1; exit 0");
+    make("stopped", "always", "sleep 300");
+    make("downed", "on-failure", "test -f /tmp/second || { touch /tmp/second; exit 4; }; sleep 300");
+    // One that died while no daemon was there: found and started when the daemon starts.
+    docker("start", `${project}-downed`);
+    await sleep(1500);
+    assert.equal(docker("inspect", "--format", "{{.State.Status}}", `${project}-downed`), "exited", "Docker itself restarts nothing (policy no)");
+    supervisor = new RestartSupervisor(project, () => allowed);
+    await sleep(500);
+    assert.deepEqual(supervisor.reconcile(), [`${project}-downed`]);
+    for (const name of ["limited", "never", "forever", "stopped"]) docker("start", `${project}-${name}`);
+    await sleep(6000);
+    assert.equal(starts("limited"), 3, "started once, restarted twice, then left at its limit");
+    assert.equal(starts("never"), 1);
+    assert.ok(starts("forever") >= 3, "always: again and again, exit 0 included");
+    assert.equal(docker("inspect", "--format", "{{.State.Status}}", `${project}-downed`), "running");
+    // A stop someone asked for is not undone, whatever the policy.
+    docker("stop", "-t", "1", `${project}-stopped`);
+    await sleep(2500);
+    assert.equal(docker("inspect", "--format", "{{.State.Status}}", `${project}-stopped`), "exited");
+    assert.equal(starts("stopped"), 1);
+    // Not allowed (sealed, preparing): nothing is started, however the policy reads.
+    allowed = false;
+    const frozen = starts("forever");
+    await sleep(4000);
+    assert.ok(starts("forever") <= frozen + 1, "at most the restart already under way");
+    assert.equal(docker("inspect", "--format", "{{.State.Status}}", `${project}-forever`), "exited");
+    assert.ok(supervisor.log.some(entry => entry.did === "left" && /not open/.test(entry.why)));
+  } finally {
+    supervisor?.close();
+    const ids = docker("ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`).split("\n").filter(Boolean);
+    if (ids.length) docker("rm", "-f", ...ids);
+  }
+});
