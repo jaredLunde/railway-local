@@ -33,28 +33,20 @@ one prepared state and keep the best. It works because the code is in the thing 
 for a person who wants their editor while the app runs in a cluster. It is not how agent sandboxes
 are built. The first version of this project built that pattern.
 
-**Railway's own use of sandboxes** (monorepo, read 2026-12-05). Railway's public copy: "Isolated
-Linux VMs for coding agents and untrusted code… run commands in it; read and write its files…
-Prepare once, branch many. Clone, install, and sign agents in once. Checkpoint the result, then
-boot or fork copies per attempt… Fork a checkpoint five ways. Keep the winner." Every existing
-consumer keeps the code in the VM and takes work out by git:
+**How Railway's sandbox is meant to be used** (the sandbox product's own page and schema in the
+monorepo, read directly 2026-12-05). "Isolated Linux VMs for coding agents and untrusted code…
+run commands in it; read and write its files… Prepare once, branch many… Fork a checkpoint five
+ways. Keep the winner." Its quick start:
 
-| Consumer | Agent runs | Code lives | Edits | Work leaves |
-|---|---|---|---|---|
-| Cloud agent | in the VM | cloned to `/app` | in the VM | `git push`, PR |
-| Build agents | in the VM | `/app` (clone) | in the VM | push + PR, or publish |
-| Dev studio | in the VM | `/app` | in the VM | `railway up` from the VM |
-| Local Agent (remote MCP) | **outside** (the user's own Claude Code, Cursor…) | in the VM at `/app` | MCP tools `agent-bash`, `agent-read`, `agent-write`, `agent-edit` | ship |
-| Dashboard chat agent | outside, in Backboard | cloned in the sandbox | exec + write-file tools | open a PR |
-| Environment forks (MCP) | outside | cloned to `/workspace/<repo>` | `fork-exec` | `fork-push` to the fork's branch |
+    railway sandbox create --private-network
+    railway sandbox exec -- git clone https://github.com/you/app /app
+    railway sandbox exec -- bash -lc 'cd /app && npm ci'
+    railway sandbox checkpoint create app-ready
+    railway sandbox create --checkpoint app-ready
+    railway sandbox exec -- bash -lc 'cd /app && claude -p "fix the failing test"'
 
-The only thing in the monorepo that syncs an outside tree into a sandbox is this project's own
-dashboard panel. Local Agent is NOT the thing to build on. It is a feature of the cloud-agents product: it lets a
-user's own coding agent do one cloud agent's work, bound to a `CloudAgent` record, its harness and
-its chat (each step is written into that chat so the Railway Agent can take over). It shows the
-same tool shape (run, read, write, edit acting in a VM) and nothing more. The correct base for this
-project is the sandbox product's own primitives: exec sessions, the Files API, checkpoints and
-forks, as the Railway SDK and CLI use them.
+The code is in the sandbox from the first step. This design is that, with the app's services and
+forked production data running beside the code. Other Railway products are out of scope here.
 
 **Capabilities that already exist in the platform and must be used, not rebuilt:** durable,
 resumable exec sessions (reattach by name) and WebSocket exec (`/ws/exec`); `sandboxExecBatch`
