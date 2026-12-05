@@ -1408,3 +1408,68 @@ Gating step 10 (door A):
     show.
 17. What the host shows when its environment vanishes, when the laptop wakes, and when a sandbox
     resumed from a capture returns; the transient SSH key failure the spike saw.
+
+## Responses to the re-review of v4
+
+Written 2026-12-05 by the author of `workspace.md` v5, not by the reviewer. Section numbers are
+v5's. Nothing in v5 is built. What was run is at the end; nothing was run on raildev.
+
+### Majors
+
+- **Q1 (a deleted or renamed branch stops export). Fixed: section 3.2, W3.** The daemon sends its
+  branch list with every bundle. Before the fetch the client moves each exported ref whose branch
+  no longer exists to `refs/rlocal/<id8>/old/<n>/<branch>` and deletes its snapshot ref, in one
+  `update-ref --stdin` transaction, then fetches. The daemon keeps the same order in the sandbox:
+  drop a vanished branch's snapshot, then write the new ones. Ran, each as one export after the
+  change: `wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed
+  to `feat`; a branch deleted with nothing in its place. All four: transaction exit 0, `--atomic`
+  fetch exit 0, the new branch created, the old tip reachable under `old/`. The reviewer's failure
+  was reproduced without the move. One thing the run added: in the sandbox, writing the new
+  snapshot before dropping the vanished one fails the same way, so the order is part of the
+  design. `status` says a branch was deleted in the sandbox and where its last tip is kept.
+- **Q2 (merge learns too late). Fixed: section 6.5, S4, W23.** Before `merge=true` merges, the
+  client fetches the target and computes the tree the merge would produce
+  (`git merge-tree --write-tree`); if it differs from the verified tree, or would conflict, the
+  merge is refused, the differing paths are named, and the offer is to import the new base, merge
+  in the sandbox, verify again and ship that. Ran: base unmoved, predicted tree equals the
+  verified tree; base moved in another file, it differs in exactly that file; base moved on the
+  same line, `merge-tree` exits 1; a squash merge produces the predicted tree; the user's branch
+  and files are untouched by the computation. The merge is confirmed on the user's machine: the
+  host's approval through door B, a prompt from the door's process through door A; where the
+  client cannot ask it prints the pull request's address and does not merge. The merge is
+  requested for the verified commit only, so a push landing between the check and the merge stops
+  it. The post-merge statement stays as the record.
+
+### Minors
+
+- **n1.** Adopted (4.2, W22): the router holds only requests from the VM's own network namespace,
+  and only for a service the pending generation rebuilds; container-to-container traffic is never
+  held. A 503 carries `Retry-After`. A caller with a short timeout gets the 503 at once if it
+  sends `X-Rlocal-Wait: 0` (the skill gives suites that and `rlocal wait`), or its own timeout
+  error otherwise; never a silent stale answer.
+- **n2.** Adopted (4.2): every router response, public ones included, carries
+  `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`; every tool result names the live
+  generation; the stale-read count includes a door-B agent's requests to the public preview during
+  a build, from the transcript. Not countable, stated: a person's browser; anything not in the
+  transcript.
+- **n3.** Adopted and tightened (4.6, W17 f): the linger is the smaller of 10 minutes and half the
+  sandbox's idle timeout. With the reaper's own recent-session rule, an idle sandbox is gone at
+  most 2.5 times its idle timeout after its last work, against the platform's own two; on Free at
+  most 12.5 minutes.
+- **n4.** Adopted (5.2, W12): the daemon applies each service's configured restart policy (never,
+  on failure with its limit, always) and reconciles on start.
+- **n5.** Adopted (6.6, S2): the result of `keep` gives the kept fork's preview address and says
+  the one that was open is the base's.
+- **n6.** Adopted (4.6, loss table, W17 g): `rlocal alive` does not exit while a turn is queued or
+  running. For work that starts inside with the session ended and no client, the daemon records
+  it and `status` shows it; the sandbox can be reaped with that work unfinished; the files are in
+  the capture and the loss table has the row.
+- **n7.** Adopted (6.6): the base stays after `keep` through either door, costs a running sandbox
+  for at most the bound of n3, and the result gives the one call that removes it now.
+
+### What the author ran for v5 (scratch repository, git 2.54.0, macOS)
+
+The four delete and rename cases of Q1 with the move, and the first without it; the snapshot
+order in the sandbox; `git merge-tree --write-tree` for an unmoved base, a base moved in another
+file, a base moved on the same line, and against a squash merge. Not run: the router, the reaper,
+Docker, the hosting site's merge, T3, raildev.

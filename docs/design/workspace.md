@@ -1,8 +1,8 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v4, proposed 2026-12-05. Replaces v3. v4 answers the six majors and eight minors of the
-re-review of v3 (`docs/design/workspace-review.md`, "Re-review of v3"; "Responses to the re-review
-of v3" there says where each is resolved), follows directives 7c, 7d and 7e, and folds in the T3 remote-environment spike (`docs/design/t3-remote-spike.md`) and
+Status: v5, proposed 2026-12-05. Replaces v4. v5 answers the two majors and seven minors of the
+re-review of v4 (`docs/design/workspace-review.md`, "Re-review of v4"; "Responses to the re-review
+of v4" there says where each is resolved), follows directives 7c, 7d and 7e, and folds in the T3 remote-environment spike (`docs/design/t3-remote-spike.md`) and
 what was built since v2 (the apply server, commit `1b7ab54`; the public feed fix, commit
 `75706c2`). Not final until the review recorded at the bottom passes it. `docs/ARCHITECTURE.md`
 becomes the authority as each build step lands (section 14). Paths starting `packages/` are in
@@ -276,6 +276,23 @@ created `[ran]`. With the v4 layout the same fetch, with branches named `wip`, `
 `refs/rlocal/` refs and their objects survived `git gc --prune=now` and `git fetch --all --prune`,
 and a plain `git push origin` did not send them `[ran]`.
 
+**A branch deleted or renamed in the sandbox does not stop export.** The daemon sends its list of
+branches with every bundle. Before the fetch, for each exported branch the target has that the
+sandbox no longer has, the client moves the target's ref to
+`refs/rlocal/<id8>/old/<n>/<branch>` and deletes that branch's snapshot ref, in one
+`git update-ref --stdin` transaction; then it fetches. Nothing is lost: the old tip stays
+reachable. The daemon does the same in the sandbox, in this order: drop the snapshot of a branch
+that no longer exists, then write the new snapshots. Ran, each as one export after the change:
+`wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed to
+`feat`; a branch deleted with nothing in its place. In all four the transaction and the
+`--atomic` fetch exited 0, the new branch was created, and the old tip was reachable under
+`old/<n>/` `[ran]`. Without the move the first case fails with "cannot lock ref" (the reviewer's
+finding, reproduced `[ran]`); and with the daemon's two steps in the other order the new
+snapshot fails the same way `[ran]`, which is why the order is stated. If the client dies between
+the transaction and the fetch, the vanished branch is already under `old/` and the next export
+carries on. `status` shows such a branch as "deleted in the sandbox at generation `<n>`; its last
+exported tip is kept at `refs/rlocal/<id8>/old/<n>/<branch>`".
+
 No remote is configured and `.git/config` is not touched. With no remote of that name,
 `git branch -r` listed the exported branches, and `git fetch --all --prune`,
 `git remote update --prune` and `git gc --prune=now` left them in place `[ran]`. Editors and
@@ -358,13 +375,22 @@ make that right without the agent remembering anything:
 
 1. **The router waits.** Inside the VM every service is reached at the address `railway_status`
    gives (`http://localhost:<port>`, served by rlocal's own router). A request arriving there from
-   inside the VM while `applied` is behind `generation` is held until the current generation is
-   applied, for at most 60 s. Then it is passed on, with the response header
+   the VM's own network namespace (the agent's shell) for a service that the pending generation
+   rebuilds is held until that generation is applied, for at most 60 s. Requests from workload
+   containers to a sibling are never held, so a build of one service does not stall the others;
+   nor are requests to a service the pending generation does not touch. Then it is passed on, with the response header
    `X-Rlocal-Generation: <n>`. If the bound passes, or the build failed, the router answers 503
    with a body the agent can read: "rlocal: generation `<n>` is still building (`<stage>`)" or
    "generation `<n>` failed to build: `<first lines>`; this is not your service answering". So an
-   own-shell `curl` or test sees its change, or an explicit "still building". Requests from
-   outside the VM (the person's preview) are not held; they see the running version, as today.
+   own-shell `curl` or test sees its change, or an explicit "still building". A 503 carries
+   `Retry-After` and the same words. **A caller with a short timeout** has two outcomes, neither a
+   silent stale answer: if it sends `X-Rlocal-Wait: 0` (the skill gives test suites
+   `RLOCAL_WAIT=0` and `rlocal wait` to run first) it gets the 503 at once; if it does not and its
+   own timeout is shorter than the hold, it gets its own client's timeout error. Requests from
+   outside the VM (the person's preview, a door-B agent's `curl` of the public address) are not
+   held; they see the running version, and every response from the router, public ones included,
+   carries `X-Rlocal-Generation: <applied>` and, while a newer generation is building,
+   `X-Rlocal-Pending: <n>`.
    The router is rlocal's (`src/compose.ts` `[code]`), so nothing of the host's is touched. That
    the router (Caddy) can hold a request on an answer from the daemon is `[unverified]`; rule: if
    it cannot, a small rlocal proxy in front of it does the holding.
@@ -377,8 +403,11 @@ see whatever is running.
 
 **Counted.** Every story run records a **stale-read count**: requests that reached a service from
 inside the VM while `applied` was behind `generation` (zero by construction through the router;
-the router's log proves it) plus own-shell commands that bypassed the router while a build was
-pending (from the transcript and the daemon's build log). A run with a non-zero count is not
+the router's log proves it); own-shell commands that bypassed the router while a build was
+pending; and, through door B, the agent's own requests to the public preview while a build was
+pending (both from the transcript against the daemon's build log). Every tool result names the
+generation that is live, so the agent can tell. What cannot be counted: requests from a person's
+browser, and anything the agent does that is not in the transcript. A run with a non-zero count is not
 green. First measured by the probe (7.3).
 
 ### 4.3 The lock
@@ -432,7 +461,8 @@ firing mid-run is `[unverified]` (W9).
 **Who keeps a sandbox alive.** The daemon, from inside, by a means the platform's reaper already
 counts. When a client first attaches it starts one durable named exec session, `rlocal-alive`,
 running `rlocal alive`: a process that asks the daemon whether there is work in hand and exits when
-there has been none for the linger time. A durable session outlives the client that started it
+there has been none for the linger time. **The linger is the smaller of 10 minutes and half the
+sandbox's own idle timeout.** A durable session outlives the client that started it
 (`sandboxes[.]md.ts`: "Commands outlive the client" `[code]`), and the reaper defers while the
 guest reports a command session whose process is running, attached or not
 (`sandbox-lifecycle/activities.ts`, `sessionRunningNow`; the workflow's comment names "a detached
@@ -452,21 +482,31 @@ on, the sandbox stays, and when the laptop wakes the door reconnects to the same
 | Work | How the daemon sees it | Counts until |
 |---|---|---|
 | A build, a start, a `run` through the daemon, an export | its own state | it ends |
-| A request from a tool | it arrives at the daemon | 10 minutes after the last one (the agent thinking between calls) |
-| A file change | the watcher | 10 minutes after the last one |
-| **A door-A agent turn in flight, a long think included** | the host's server has an agent process that is running a turn. Candidate signal: a provider process under the host's server whose output or CPU time advanced. Which signal is reliable for each provider is `[unverified]` and is item 10 of section 15. | 10 minutes after the last sign of it |
+| A request from a tool | it arrives at the daemon | the linger after the last one (the agent thinking between calls) |
+| A file change | the watcher | the linger after the last one |
+| **A door-A agent turn in flight, a long think included** | the host's server has an agent process that is running a turn. Candidate signal: a provider process under the host's server whose output or CPU time advanced. Which signal is reliable for each provider is `[unverified]` and is item 10 of section 15. | the linger after the last sign of it |
 | **A long command in the agent's own shell** (a ten-minute test run that changes no file) | a process descended from the host's server, other than the server and the provider process themselves, is running | it exits; at most 2 hours, so a forgotten `sleep` does not hold a sandbox for ever |
-| A person attached through door A | the host's server has a connected client | while connected; this alone lingers 10 minutes, so an open but untouched window does not hold it |
+| A person attached through door A | the host's server has a connected client | while connected, for one linger after the last input, so an open but untouched window does not hold it |
 | An explicit hold | `hold minutes=<n>`, bounded by the plan's maximum, shown in `status` with its end | the hold ends |
 
-**When it stops.** With none of the above for 10 minutes, `rlocal alive` exits. The platform's
-idle timer then runs as it always has; the sandbox is reaped at its idle timeout, prepared,
-captured (5.4). An abandoned sandbox, an untouched fork, a host left open on an idle thread: all
+**When it stops, and the bound.** With none of the above for one linger, `rlocal alive` exits.
+The platform's reaper then applies its own rule, which also counts a session that ended within
+the idle window `[code]`: the sandbox is reaped no later than two idle timeouts after the session
+ends. So an idle sandbox is gone at most **2.5 times its idle timeout** after its last work
+(linger ≤ half, then at most two), against the platform's own two for any sandbox that has run an
+exec. On Free (5 minutes): at most 12.5 minutes. It is then prepared and captured (5.4). An abandoned sandbox, an untouched fork, a host left open on an idle thread: all
 idle out. The attached client's own heartbeat covers only what the daemon cannot see: a request
 that has been sent and has not arrived.
 
-**Starting again without a client** cannot happen: work starts from a person or an agent, and both
-reach the sandbox through a client or the door, which starts `rlocal alive` again on connect.
+**Work that starts inside with no session and no client.** Only a client outside can create a
+platform session, so the daemon cannot start `rlocal-alive` by itself. `rlocal alive` does not
+exit while the host's server has a turn queued or running, which covers an agent's own follow-on
+turns. The case left: the session has ended, no client is attached, and something in the VM starts
+work by itself. Rule: the daemon snapshots as always, records "work since `<time>` is not holding
+this sandbox alive: no client was attached to start a session", and `status` shows it to the next
+caller; the sandbox can be reaped at its idle timeout with that work unfinished. The files are in
+the capture; the running process is lost. The loss table has the row. A client that attaches
+starts the session again at once.
 
 **What the user sees after an idle-out.** The next call that names the sandbox returns: "sandbox
 `<name>` idled out at `<time>`. Its disk was captured (kept until `<date>`); your repository has
@@ -536,9 +576,12 @@ tells a copy from an original. The id comes from `RAILWAY_SANDBOX_ID` if the sta
 **A container found on a booted disk never runs before the guard.** Sealed captures and a
 completed teardown prepare leave no workload container on the disk. A capture whose prepare was
 cut short can hold some. The rule that covers that case does not depend on the capture: workload
-containers are created with Docker's restart policy `no` (today `on-failure`, `src/compose.ts`
-`[code]`), and the daemon, which already follows container events, restarts a service that
-crashes. Docker then starts no workload container by itself at boot, and step 1 removes what it
+containers are created with Docker's restart policy `no` (today `on-failure`, or the service's own
+`restart`, `src/compose.ts` `[code]`), and the daemon, which already follows container events,
+applies each service's configured policy itself: never, on failure with its retry limit, or
+always. When the daemon starts (after a crash, or replaced by new code) it reconciles: every
+service that should be running and is not is handled by its policy before anything else is
+served. Docker then starts no workload container by itself at boot, and step 1 removes what it
 finds before step 2 verifies the guard. That Docker on the sandbox image leaves a `restart: no`
 container stopped after a boot from a checkpoint is `[unverified]`; W12 runs exactly that case, on
 a flagged capture.
@@ -701,12 +744,30 @@ relayed (6.3). The agent calls it when the user says "ship it".
    untouched `[ran]`. A seed-snapshot or work-in-progress commit is pushed only if the user names
    it.
 3. `pr=true`: it opens a pull request with the user's own `gh`, if present; otherwise it prints
-   the URL to open one. `merge=true`: it merges the pull request the same way. Each is the user's
-   ask, passed through.
-4. It returns one statement: "pushed `<sha>` to `<branch>`: this is the verified commit", and after
-   a merge one of: "merged tree equals the verified tree"; "squashed: a different commit, the same
-   tree"; "not what was verified: the base moved from Y to Y′", with the offer to import the new
-   base, merge in the sandbox and verify again.
+   the address to open one.
+4. `merge=true`: **nothing merges on an unverified tree.** Before merging, the client fetches the
+   target branch and computes the tree the merge would produce
+   (`git merge-tree --write-tree <target> <verified commit>`), and compares it with the verified
+   tree.
+   - Equal: the merge may go ahead. With the base unmoved the predicted tree equalled the verified
+     tree, and a squash merge produced the predicted tree `[ran]`.
+   - Different, or the merge would conflict: **refused.** The result says which paths differ, that
+     the base moved from Y to Y′, and what to do: `railway_ship` offers to import the new base,
+     merge in the sandbox, verify again, and ship that. With the base moved in another file the
+     predicted tree differed from the verified one in exactly that file; with the base moved on
+     the same line `merge-tree` exited 1; the user's branch and files were untouched by the
+     computation in every case `[ran]`.
+   - **The merge is confirmed on the user's machine.** Through door B the host's own approval of
+     the tool call is that confirmation. Through door A the call arrives by relay, and the door's
+     process on the user's machine asks. Where the client cannot ask (no terminal, no host
+     prompt), it does not merge: it stops at printing the pull request's address.
+   - The merge is requested for the verified commit only (the hosting site's "merge if head is
+     `<sha>`"), so a push that lands between the check and the merge stops it.
+5. It returns one statement: "pushed `<sha>` to `<branch>`: this is the verified commit"; and,
+   after a merge by this tool or by the person on the site, the record: "merged tree equals the
+   verified tree", "squashed: a different commit, the same tree", or "not what was verified: the
+   base moved from Y to Y′" (which this tool cannot produce, and which is reported if the person
+   merged it themselves).
 
 A door-A agent's repository has no remote of its own (code came in as a bundle), so `git push`
 there has nowhere to go; the skill in that home says: to ship, call `railway_ship`.
@@ -738,6 +799,16 @@ every later tool call without a name acts there. Nothing else changes.
    earlier threads up to the moment of the fork. The conversation does not move; the note carries
    what matters of it.
 5. The base stays until the user closes it or it idles out, so its thread can still be read.
+
+**The base after keep, through either door.** It is not destroyed by `keep`. Untouched, it has no
+work in hand and is gone within the bound of 4.6 (2.5 times its idle timeout), captured; until
+then it costs what a running sandbox costs. The result of `keep` says so and gives the one call
+that removes it now (`railway_down <base>`).
+
+**The addresses change.** A fork does not inherit its source's public domains
+(`controllers/sandboxes/CLAUDE.md`, Forking `[code]`); each fork is created with its own. The
+result of `keep` therefore says: "the preview is now `<the kept fork's address>`; the address you
+had open, `<the base's>`, is the base and still shows the base".
 
 **Until this has been run** (section 15, item 14), this is what a door-A user gets after keep,
 said plainly in the result: "kept `<fork>`. Your agent's home is still `<base>`. It can carry on
@@ -904,7 +975,7 @@ the wording of `railway_*` results.
 | The agent edits | `edit`: R; the reply says "generation n" | a native write; the watcher makes it generation n |
 | The edit is built | the same build of the touched service: real | the same |
 | The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied" | the same tools, local; or its own `curl` or test, which the router holds for the build's remaining time and answers with `X-Rlocal-Generation: n`, or with "still building" after 60 s |
-| The user closes the laptop mid-turn | the thread is on the laptop: the turn pauses with it; the sandbox lives 10 minutes past the last call, then its idle timeout | the turn carries on in the sandbox; the sandbox stays while it does; on waking, the door reconnects to the same thread |
+| The user closes the laptop mid-turn | the thread is on the laptop: the turn pauses with it; the sandbox lives one linger past the last call, then at most two idle timeouts (4.6) | the turn carries on in the sandbox; the sandbox stays while it does; on waking, the door reconnects to the same thread |
 | The user sees it | the preview updates when the build finishes | the same |
 | Per turn, on top of the model and the build | about 2R to 4R | about nothing |
 | It ends | "your work is on `rlocal-<id8>/<branch>` in your repository" | the same line, from the attached client |
@@ -920,7 +991,7 @@ Identical through both doors after the first beat: the forks are sandboxes the a
 | the agent prepares each candidate | per fork: `edit` in that fork, naming it | R each from B, pipelined across forks; from A by the relay, about 2R (unmeasured) |
 | `railway_sweep` | a table: one row per fork, command, exit, verdict, the generation it ran on | each migration's real time, side by side; each runs `once` |
 | the connection drops mid-migration | on retry: the same rows, each reattached or finished; none run twice | |
-| "keep the second, and carry on" | "kept `<name>`; home is now `<name>`; branches of all three are in your repository. Its data lasts as long as it runs: `save data=true` keeps it." | a verification that each loser's export is complete, then destroy with `discard` |
+| "keep the second, and carry on" | "kept `<name>`; home is now `<name>`; its preview is `<new address>` (the one you had open is the base's); branches of all three are in your repository. Its data lasts as long as it runs: `save data=true` keeps it. The base idles out by itself; `railway_down <base>` removes it now." | a verification that each loser's export is complete, then destroy with `discard` |
 | carrying on, through B | the next tool call acts in the kept fork | nothing |
 | carrying on, through A | once 6.6 has been run: the kept fork opens as a new environment with the hand-over note (a warm open). Until then: the agent continues in the kept fork through the tools from the base, and the result says so. | a warm open; or 2R per file operation |
 
@@ -945,7 +1016,8 @@ user's machine with the user's git (6.5).
 | verification | "verified: commit X on base Y, tree Z" (the last green check; run again if the code moved since) | the check, if it has to run |
 | push | "pushed X to `<branch>` on `<remote>`: this is the verified commit" | an export if one is owed; the user's `git push` |
 | pull request, if asked | its URL | the user's `gh`, or a link to open one |
-| merge, if asked, or done by the person on the site | one of: "merged tree equals the verified tree"; "squashed: a different commit, the same tree"; "not what was verified: the base moved from Y to Y′", with the offer to import the new base, merge in the sandbox and verify again | a fetch of the target branch |
+| merge, if asked | first the check: "the merge would produce the verified tree" and a confirmation on the user's machine, then the merge; or "refused: the base moved from Y to Y′; `<paths>` differ from what was verified", with the offer to import the new base, merge in the sandbox, verify again and ship that. Where the client cannot ask, the pull request's address and nothing more. | a fetch of the target branch; the user's confirmation |
+| after a merge, by the tool or by the person on the site | the record: "merged tree equals the verified tree"; "squashed: a different commit, the same tree"; or, only when the person merged it themselves on a moved base, "not what was verified" | a fetch |
 | production | changed by the platform's own deploy; `railway_status` says when the copy is behind | the platform |
 
 Through A the call is relayed to the client on the user's machine: R more, and it needs that
@@ -1020,6 +1092,7 @@ twelve forks and works in each through the tools.
 | Destroy through rlocal when a file changed after the final snapshot (a native write), or export could not be verified | No code from the disk: no `discard`, so Backboard captures first. The files are listed. |
 | No client attached; idle reap, or destroy from the dashboard, CLI, API or SDK | No code from the disk when the capture succeeds (7 days). In the user's repository: up to the last finished export. |
 | **Any idle-out or destroy: the data** | **The sandbox's volumes are discarded with it.** A capture is of the disk only. A kept winner's migrated data, or the state S5 reproduced, is gone at the first idle-out; resume gives a fresh fork of the environment as it is now. To keep data: `railway_save data=true` (offered in the result of every `keep`), which checkpoints the volumes too; or `hold`. |
+| Work that began inside the VM with no session and no client, and the sandbox was reaped at its idle timeout | The running process. Its files are in the capture. |
 | The teardown prepare did not finish | The capture is still taken, flagged with the skipped steps; uncommitted files are on it as files. |
 | No capture: the machine was not running; the capture failed or passed its limit; the checkpoint lock was not free in 60 s; it was evicted or expired; `discard` without verification | Changes after the last finished export. |
 | Environment deleted | The capture too `[code]`. What was exported remains. |
@@ -1102,17 +1175,20 @@ The panel stays read-only.
 | Failure | What happens |
 |---|---|
 | Client crashes mid-export | The target is unchanged: the SHA-256 or the fetch rejects an incomplete bundle, and `--atomic` updates all refs or none `[ran]`. The next export starts from the target's tips. |
-| The host sits open, idle | No work in hand: `rlocal alive` exits after 10 minutes. The sandbox idles out; Backboard prepares, captures, destroys. The next call says so and offers resume. |
+| The host sits open, idle | No work in hand: `rlocal alive` exits after one linger. The sandbox idles out; Backboard prepares, captures, destroys. The next call says so and offers resume. |
 | The user's laptop sleeps while a door-A agent is mid-turn | The turn, the host's server and `rlocal alive` are in the VM and carry on. The sandbox stays. Export and relayed tools wait. On waking, the door reconnects and export catches up. |
 | The teardown prepare hangs or fails; the daemon is hung | Cut at 30 s. The capture is taken anyway and flagged. |
 | Backboard restarts | It holds no session. Token mint and heartbeat are retried. |
 | The connection drops, or tcp-proxy restarts | A new connector to the same daemon; unanswered requests are resent by id; stored replies are returned. Through door A the host's own tunnel reconnects by its own means `[unverified]`; the workspace is unaffected. |
-| The door-A process on the user's machine exits | No export and no relay until it is back (6.3). The agent in the sandbox keeps its home and the sandbox lives while it has work in hand; with none for 10 minutes it idles out and is captured. |
+| The door-A process on the user's machine exits | No export and no relay until it is back (6.3). The agent in the sandbox keeps its home and the sandbox lives while it has work in hand; with none for one linger it idles out and is captured. |
 | Two clients on one machine attach to one sandbox | One holds the target's export lock and exports and answers the relay; the other does neither. |
 | The daemon crashes or is replaced by new code | The next caller starts it; generation, lock and claims are on disk; an interrupted build runs again; an `edit` either renamed its files or did not. |
 | Two callers edit one file; a native write races an `edit` | The later `edit` carries a stale hash and is refused with the current one. |
 | Two callers, one runs | The barrier waits for the generation current at its flush; the reply names it. |
 | A branch in the sandbox is named `wip`, `old`, `foo.1` or `wip/main` | Exported like any branch; snapshots and old tips are outside the branch namespace `[ran]`. |
+| A branch is deleted or renamed in the sandbox, to a name that is a prefix of the old one or the reverse | Its exported ref is moved under `old/` before the fetch; export carries on `[ran]`. |
+| The base moved between verification and "merge it" | The merge is refused before it happens, with the differing paths and the way to verify again. |
+| A service dies while the daemon is being replaced | The daemon reconciles on start and applies that service's restart policy. |
 | A fork is requested mid-write, mid-commit, mid-build | The seal waits, then stops the containers; if it cannot, no fork is made. A native write or commit during the capture is reported by the fork. |
 | A ready step cannot be completed | `failed`: listed, serving nothing, running nothing, destroyable only. The source is unaffected. |
 | The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. |
@@ -1131,24 +1207,24 @@ at once; the results must be the same.
 |---|---|---|---|
 | W1 | After creation nothing outside overwrites the working tree. | daemon | Import a bundle whose branch conflicts with uncommitted work: tree and index byte-identical before and after. |
 | W2 | No core result reflects code older than the generation current when asked; every result states its generation. | daemon | (a) run immediately after a change, builds slowed, 1,000 times: reply's generation ≥ the change's (also tests the sentinel's ordering). (b) Ten changes in a row: the last build is of the tenth; fewer than ten complete. (c) A run that writes a file reports a new generation. (d) Two callers. (e) A failed build returns the failure. (f) A flush raises no generation and is in no snapshot. |
-| W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. Two clients on one target: one exporter. |
+| W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. After an export: `wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed to `feat`; a branch deleted: each next export succeeds and the old tip is under `old/`. Two clients on one target: one exporter. |
 | W4 | A destroy without `discard` captures the disk first, whatever the prepare does. | Backboard | Unit: idle path; explicit destroy; `discard`; prepare ok, failing, hanging, absent (a capture in all four, outcome recorded); capture failure; lock held; expiry; cap and eviction; added time ≤ 210 s. Live: kill the client, let a short idle timer fire, boot the capture, find the uncommitted file. |
 | W5 | An untracked secret-named file is in no snapshot and no exported object, and is named. | daemon, client | An untracked `.env` in the checkout at seed and one created in the sandbox: no exported ref reaches either blob; both are named in the result. |
 | W6 | A copied disk serves nothing and runs nothing until it is on its own branch behind a verified guard; an impossible step ends in `failed`. | daemon | Client withheld: no container, all requests refused. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
 | W7 | A fork's data matches the code applied at the seal. | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file; the database starts without recovery. |
 | W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. |
 | W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. |
-| W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. |
+| W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart; a service configured never, on-failure with a limit, and always is restarted (or not) by the daemon accordingly; a service killed while the daemon is down is reconciled when it starts. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. |
 | W13 | No sandbox fact is owned by a checkout; the user's git configuration is untouched. | client | Create from one directory; attach, edit, export, destroy from an empty one by name. The target's `.git/config` byte-identical across an export. |
 | W14 | The public feed serves no source or logs. | runtime | The test of `75706c2`, re-run after the changes document is computed in the sandbox. |
 | W15 | Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox. | MCP, client | Count frames per tool call in the story harness. |
 | W16 | A story run is green only with a local-touch count of zero. | harness | Recorded per run, per door; first measured by the probe. |
-| W17 | Work in hand keeps a sandbox alive without the user's machine; nothing else does. | daemon | Live, short idle timeout: (a) a detached `rlocal-alive` session alone holds the reaper off for three idle timeouts; (b) door A, client killed, agent mid-turn (and, separately, a ten-minute own-shell command) for longer than the idle timeout: not reaped; (c) then no work: `rlocal alive` exits after the linger, the sandbox is reaped and captured, and the next call returns the idled-out message; (d) an open host with an idle thread: reaped; (e) a `sleep` left in the agent's shell stops counting after 2 hours (unit, simulated time). |
+| W17 | Work in hand keeps a sandbox alive without the user's machine; nothing else does. | daemon | Live, short idle timeout: (a) a detached `rlocal-alive` session alone holds the reaper off for three idle timeouts; (b) door A, client killed, agent mid-turn (and, separately, a ten-minute own-shell command) for longer than the idle timeout: not reaped; (c) then no work: `rlocal alive` exits after the linger, the sandbox is reaped and captured, and the next call returns the idled-out message; (d) an open host with an idle thread: reaped; (e) a `sleep` left in the agent's shell stops counting after 2 hours (unit, simulated time); (f) an idle sandbox is gone within 2.5 times its idle timeout of its last work, on the shortest idle timeout the plan allows; (g) work begun inside with no session and no client is reported by the next `status`. |
 | W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. |
 | W19 | **The core cannot tell the doors apart.** | harness | Each of the nine stories is run through both doors against the same fixture. Compared: the sequence of generations and builds per logical edit, the check results, the fork states, the branch and tree exported to the user's repository. They must match; what may differ is listed per story (timings, thread location). |
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused. |
-| W22 | A request from inside the VM never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. A request from outside the VM is not held. The stale-read count of every story run is recorded and zero. |
-| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. With no client attached, from A: "needs your machine". |
+| W22 | A request from inside the VM never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. A request from outside the VM is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`. A request from one workload container to another during a build is not held. A request to a service the pending generation does not rebuild is not held. `X-Rlocal-Wait: 0` gets the 503 at once. The stale-read count of every story run is recorded and zero. |
+| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. A client that cannot ask: the pull request's address is printed and nothing merges. With no client attached, from A: "needs your machine". |
 | W24 | After keep-one, "carry on" works from either home. | harness | B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep, keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
 
