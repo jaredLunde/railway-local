@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ISOLATED_RESOLVERS, hostResolvConf, privateNetwork, resolveAttached } from "./isolation.ts";
 import { caddyFramedProxy } from "./preview-headers.ts";
 import type { Attached } from "./isolation.ts";
@@ -14,6 +16,21 @@ export const IMAGES = {
   storage: "versity/versitygw:v1.11.0",
   cron: "docker:28-cli",
 };
+
+/** In the state directory: the secret a reader presents to the router for the full documents (src/state-feed.ts makes it). */
+export const FEED_TOKEN_FILE = "feed-token";
+/** Where the router serves the full state and changes documents, to a request that carries the token; and where it reads them from. */
+export const FULL_FEED_PREFIX = "/_rlocal/full";
+export const FULL_FEED_DIR = "router/full";
+
+function feedToken(stateDir: string): string | undefined {
+  try {
+    const token = readFileSync(join(stateDir, FEED_TOKEN_FILE), "utf8").trim();
+    return /^[A-Za-z0-9_-]{32,}$/.test(token) ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface ComposeService {
   image: string;
@@ -222,7 +239,7 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
 
   return {
     compose: { name: plan.slug, services, volumes },
-    caddyfile: caddyfile(plan),
+    caddyfile: caddyfile(plan, feedToken(stateDir)),
     crontab: crontab ? `${crontab}\n` : "",
     longRunning,
     oneShot,
@@ -245,7 +262,7 @@ function healthcheck(service: LocalService): Record<string, unknown> {
 
 // One Caddy site per public domain. `dynamic a` re-resolves the service name,
 // so a route follows restarts and spreads requests across replicas.
-function caddyfile(plan: LocalPlan): string {
+export function caddyfile(plan: LocalPlan, token?: string): string {
   const lines = ["{", "\tauto_https off", "\tadmin off", "}", ""];
   for (const route of plan.router.routes) {
     const proxy = ["\t\tdynamic a {", `\t\t\tname ${route.upstream}`, `\t\t\tport ${route.port}`, "\t\t\trefresh 1s", "\t\t}", "\t\tlb_policy round_robin", "\t\tlb_try_duration 5s", "\t\tlb_try_interval 250ms"];
@@ -255,20 +272,43 @@ function caddyfile(plan: LocalPlan): string {
   }
   // The canvas site also serves the live state feed (src/state-feed.ts). A
   // page on another origin polls it (Railway's dashboard, beside an agent), so
-  // it is readable cross-origin and never cached. It holds no secret values,
-  // and the site is as public as the domain it is published on.
+  // it is readable cross-origin and never cached. The site is as public as the
+  // domain it is published on, so what it serves to anyone is status and
+  // nothing else: no log line, no build output, no diff, no variable name.
+  // The full documents (with those) live outside the site's root and are
+  // served only to a request that carries the stack's token.
   lines.push(
     `${plan.router.canvasSites.map(site => `http://${site.host}:${site.listen}`).join(", ")} {`,
     "\troot * /etc/caddy/site",
     "\t@feed path /_rlocal/*",
     '\theader @feed Access-Control-Allow-Origin "*"',
     '\theader @feed Access-Control-Allow-Methods "GET, OPTIONS"',
+    '\theader @feed Access-Control-Allow-Headers "Authorization"',
     '\theader @feed Cache-Control "no-store"',
     "\t@feedPreflight {",
     "\t\tmethod OPTIONS",
     "\t\tpath /_rlocal/*",
     "\t}",
     "\trespond @feedPreflight 204",
+    ...(token
+      ? [
+          "\t@fullAllowed {",
+          "\t\tmethod GET",
+          `\t\tpath ${FULL_FEED_PREFIX}/*`,
+          `\t\theader Authorization "Bearer ${token}"`,
+          "\t}",
+          "\thandle @fullAllowed {",
+          `\t\turi strip_prefix ${FULL_FEED_PREFIX}`,
+          `\t\troot * /etc/caddy/${FULL_FEED_DIR.replace(/^router\//, "")}`,
+          "\t\tfile_server",
+          "\t}",
+        ]
+      : []),
+    "\t@fullRefused {",
+    `\t\tpath ${FULL_FEED_PREFIX} ${FULL_FEED_PREFIX}/*`,
+    "\t\tnot method OPTIONS",
+    "\t}",
+    "\trespond @fullRefused 401",
     "\tfile_server",
     "}",
     "",

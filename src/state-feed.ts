@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, statfsSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
@@ -8,6 +9,7 @@ import type { CheckResult } from "./check.ts";
 import { guardState } from "./isolation.ts";
 import type { Container } from "./docker.ts";
 import type { Resource } from "./graph.ts";
+import { FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } from "./compose.ts";
 import { ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE } from "./preview-headers.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
@@ -29,6 +31,13 @@ import type { LocalPlan, LocalService } from "./plan.ts";
 export const FEED_PATH = "/_rlocal/state.json";
 /** Where the document lives under the state directory (the router serves `router/site`). */
 export const FEED_FILE = "router/site/_rlocal/state.json";
+/**
+ * The whole document, with what must not be public (log lines, build output, check details, variable names): outside
+ * the site's root, served by the router at FULL_FEED_PATH only to a request that carries the stack's token
+ * (`Authorization: Bearer <token>`; the token is in FEED_TOKEN_FILE in the state directory, mode 0600).
+ */
+export const FULL_FEED_FILE = `${FULL_FEED_DIR}/state.json`;
+export const FULL_FEED_PATH = `${FULL_FEED_PREFIX}/state.json`;
 
 /** What `up` is doing, or how it ended. The refresher derives the rest from Docker. */
 export type FeedPhase = "building" | "starting" | "up" | "failed" | "stopped";
@@ -848,6 +857,9 @@ export function mountPointOf(mountinfo: string, path: string): { mountPoint: str
 
 export const CHANGES_PATH = "/_rlocal/changes.json";
 export const CHANGES_FILE = "router/site/_rlocal/changes.json";
+/** The changes document with its file list and diffs: source code, so never in the public site. See FULL_FEED_FILE. */
+export const FULL_CHANGES_FILE = `${FULL_FEED_DIR}/changes.json`;
+export const FULL_CHANGES_PATH = `${FULL_FEED_PREFIX}/changes.json`;
 
 export interface ChangedFile {
   path: string;
@@ -1239,7 +1251,7 @@ let changesSeen: { mtimeMs: number; summary: NonNullable<FeedDocument["changes"]
 // The changes document's summary, re-read only when the file is rewritten.
 function changesSummary(stateDir: string): FeedDocument["changes"] {
   try {
-    const file = join(stateDir, CHANGES_FILE);
+    const file = join(stateDir, FULL_CHANGES_FILE);
     const { mtimeMs } = statSync(file);
     if (changesSeen?.mtimeMs === mtimeMs) return changesSeen.summary;
     const doc = JSON.parse(readFileSync(file, "utf8")) as Partial<ChangesDocument>;
@@ -1305,9 +1317,15 @@ function render(saved: Private, containers: Container[], phase: FeedPhase, state
   const stages = { ...progress.stages };
   for (const [key, said] of Object.entries(seen.stages ?? {})) if (!stages[key] || Date.parse(said.at) >= Date.parse(stages[key]!.at)) stages[key] = said;
   const doc = withRuntime(saved.doc, saved.facts, containers, phase, now, progress.builds, progress.preDeploy, { ...seen.lastLines, ...progress.lastLines }, { timings: keptTimings(stateDir, progress.timings), http: heardOf(stateDir, saved, now.getTime()), stages });
+  // The changes document first: the public one in the site is always the summary of the full one beside it.
+  try {
+    writeChanges(stateDir);
+  } catch {}
   const changes = changesSummary(stateDir);
   const machine = readJson<FeedMachine>(join(stateDir, MACHINE_FILE));
-  writeAtomic(join(stateDir, FEED_FILE), serialize({ ...doc, ...(changes ? { changes } : {}), ...(machine?.mounts && machine.guard ? { machine } : {}) }, saved.secrets));
+  const whole: FeedDocument = { ...doc, ...(changes ? { changes } : {}), ...(machine?.mounts && machine.guard ? { machine } : {}) };
+  writeAtomic(join(stateDir, FULL_FEED_FILE), serialize(whole, saved.secrets), 0o600);
+  writeAtomic(join(stateDir, FEED_FILE), serialize(publicFeed(whole), saved.secrets));
 }
 
 /**
@@ -1342,6 +1360,93 @@ export function publish(source: FeedSource, options: { phase?: FeedPhase; checks
   } catch {}
 }
 
+// ---- what anyone may read, and what only a reader with the token may --------------
+//
+// The router serves the canvas site on the stack's public address with no
+// credentials. So the documents in that site carry status and nothing else: no
+// line a service or a build printed, no check's error text, no variable name,
+// no file path or diff of the working tree. Everything is still written, in
+// full, outside the site (FULL_FEED_FILE, FULL_CHANGES_FILE), and the router
+// hands those only to a request that presents the stack's token.
+
+/** A `detail` that rlocal words itself, from a fixed vocabulary. Anything else (a build step's command line) is not public. */
+const PUBLIC_DETAIL = /^(image built|build failed|running now|last run exited \d+|keeps restarting|exited \d+|not started|crashed on start(; restarting)?|running pre-deploy|healthcheck failing|\d+\/\d+ (healthy|ready|running))$/;
+
+/** The state document as anyone may read it. Pure. */
+export function publicFeed(doc: FeedDocument): FeedDocument & { redacted: true } {
+  return {
+    ...doc,
+    redacted: true,
+    services: doc.services.map(service => {
+      const { lastLines: _lines, build, detail, address, ...rest } = service;
+      return {
+        ...rest,
+        // Where it listens, without the user (and the masked password) a connection string carries.
+        ...(address !== undefined ? { address: address.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1") } : {}),
+        ...(detail !== undefined && PUBLIC_DETAIL.test(detail) ? { detail } : {}),
+        ...(build ? { build: { state: build.state } } : {}),
+        // That one resource reads another is the shape of the graph; the names of the variables it does so through are configuration.
+        refs: service.refs.map(reference => ({ ...reference, variable: "", output: "" })),
+      };
+    }),
+    ...(doc.checks ? { checks: { ...doc.checks, results: doc.checks.results.map(result => ({ group: result.group, ok: result.ok, subject: result.subject, what: "", target: "", detail: "", to: result.to })) } } : {}),
+    warnings: doc.warnings.map(warning => ({ subject: warning.subject, message: "" })),
+    ...(doc.machine ? { machine: { mounts: doc.machine.mounts, guard: { ...doc.machine.guard, detail: "" } } } : {}),
+  };
+}
+
+/** The changes document as anyone may read it: how much changed and in which services. No path, no diff. Pure. */
+export function publicChanges(doc: ChangesDocument): ChangesDocument & { redacted: true } {
+  return {
+    version: doc.version,
+    kind: doc.kind,
+    generatedAt: doc.generatedAt,
+    available: doc.available,
+    root: doc.root,
+    ...(doc.base ? { base: { ref: doc.base.ref, commit: doc.base.commit, subject: "", ...(doc.base.branch ? { branch: doc.base.branch } : {}), ...(doc.base.committedAt ? { committedAt: doc.base.committedAt } : {}) } } : {}),
+    files: [],
+    totalFiles: doc.totalFiles,
+    capped: doc.capped,
+    additions: doc.additions,
+    deletions: doc.deletions,
+    services: doc.services,
+    config: doc.config,
+    redacted: true,
+  };
+}
+
+/** The stack's token for the full documents: read, or made on first use (32 random bytes; mode 0600). Undefined only if the state directory cannot be written. */
+export function feedToken(stateDir: string): string | undefined {
+  const file = join(stateDir, FEED_TOKEN_FILE);
+  try {
+    const have = readFileSync(file, "utf8").trim();
+    if (/^[A-Za-z0-9_-]{32,}$/.test(have)) return have;
+  } catch {}
+  try {
+    const token = randomBytes(32).toString("hex");
+    writeAtomic(file, `${token}\n`, 0o600);
+    return token;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes the changes document: in full where only a holder of the token reads it, and its public summary in the
+ * site. Also what moves a document left in the site by an older rlocal (with diffs) out of it.
+ */
+function writeChanges(stateDir: string, doc?: ChangesDocument): void {
+  let full = doc;
+  if (!full) {
+    full = readJson<ChangesDocument>(join(stateDir, FULL_CHANGES_FILE));
+    const served = readJson<ChangesDocument & { redacted?: boolean }>(join(stateDir, CHANGES_FILE));
+    if (!full && served?.kind === "rlocal.changes" && !served.redacted) full = served;
+  }
+  if (!full || full.kind !== "rlocal.changes") return;
+  writeAtomic(join(stateDir, FULL_CHANGES_FILE), `${JSON.stringify(full)}\n`, 0o600);
+  writeAtomic(join(stateDir, CHANGES_FILE), `${JSON.stringify(publicChanges(full))}\n`);
+}
+
 // ---- where this machine came from ------------------------------------------------
 
 /** Beside the project's directory in a sandbox: what `rlocal sandbox up --from-template` recorded about the template (src/sandbox.ts). */
@@ -1369,6 +1474,7 @@ export function templateOf(root: string, read: (file: string) => string | undefi
 
 /** `up` begins: record the plan, and keep the document fresh from here on. */
 export function begin(source: FeedSource, containers?: Container[]): void {
+  feedToken(source.state.dir);
   // The changes document is written when the apply is over (src/cli.ts): it is not what an apply waits on.
   publish(source, { phase: source.plan.services.some(service => service.build && !service.prebuilt) ? "building" : "starting", fresh: true, ...(containers ? { containers } : {}) });
   startRefresher(source.state.dir, source.plan.slug);
@@ -1390,7 +1496,7 @@ export function serveEarly(source: FeedSource & { rendered: { compose: { name: s
       if ((containers ?? source.compose.ps()).some(row => row.service === key && row.state === "running")) return resolve(true);
       const router = rendered.compose.services[key];
       if (!router) return resolve(false);
-      writeAtomic(join(state.dir, "router", "Caddyfile"), rendered.caddyfile);
+      writeAtomic(join(state.dir, "router", "Caddyfile"), rendered.caddyfile, 0o600);
       if (site !== undefined && !existsSync(join(state.dir, "router", "site", "index.html"))) writeAtomic(join(state.dir, "router", "site", "index.html"), site);
       // `down` reads compose.json; on a first `up` it is not there until the builds finish.
       if (!existsSync(join(state.dir, "compose.json"))) writeAtomic(join(state.dir, "compose.json"), `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
@@ -1425,7 +1531,7 @@ export function publishChanges(source: FeedSource & { evaluated: { root?: string
     const root = source.evaluated.root ?? source.plan.root;
     if (!git(root, ["rev-parse", "--is-inside-work-tree"]).ok) return;
     const doc = changesOf(changesInputs(source, secretsOf(source.plan, source.state.state.secrets)));
-    writeAtomic(join(source.state.dir, CHANGES_FILE), `${JSON.stringify(doc)}\n`);
+    writeChanges(source.state.dir, doc);
   } catch {}
 }
 
@@ -1452,8 +1558,10 @@ export async function shipChanges(source: FeedSource & { evaluated: { root: stri
       }
     })();
     const doc = changesOf(changesInputs({ plan: whole, evaluated: source.evaluated }, [...secretsOf(source.plan, source.state.state.secrets), ...Object.values(readOverrides(source.evaluated.root))]));
-    const file = `${remoteProjectDir(source.plan.slug)}/.railway/local/${CHANGES_FILE}`;
-    const result = await execIn(source.evaluated.root, box, `mkdir -p ${dirname(file)} && cat > ${file}.tmp && mv ${file}.tmp ${file}`, { input: Buffer.from(`${JSON.stringify(doc)}\n`), timeoutMs: 30_000 });
+    // Only the full document travels, to where the router serves it to a holder of the token; the sandbox's own feed
+    // writes the public summary into the site from it (render), within a moment.
+    const file = `${remoteProjectDir(source.plan.slug)}/.railway/local/${FULL_CHANGES_FILE}`;
+    const result = await execIn(source.evaluated.root, box, `umask 077 && mkdir -p ${dirname(file)} && cat > ${file}.tmp && mv ${file}.tmp ${file}`, { input: Buffer.from(`${JSON.stringify(doc)}\n`), timeoutMs: 30_000 });
     return result.status === 0 ? doc.totalFiles : undefined;
   } catch {
     return undefined;
@@ -1678,6 +1786,7 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   };
   watchFile(stateDir);
   watchFile(join(stateDir, "build"));
+  watchFile(join(stateDir, FULL_FEED_DIR));
   const done = () => {
     events.close();
     for (const watcher of watchers) watcher.close();

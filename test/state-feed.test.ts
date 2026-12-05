@@ -250,12 +250,12 @@ test("the router serves the feed cross-origin and uncached, from the canvas site
 test("commands record, the published file is rendered: a check survives later writes, a new up drops it", async () => {
   const { mkdtempSync, readFileSync, statSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, FEED_FILE } = await import("../src/state-feed.ts");
+  const { publish, FULL_FEED_FILE } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const plan = demoPlan({ slice: { only: ["api"] }, instance: "sidecar" });
   const stored = { "db.POSTGRES_PASSWORD": "secret-for-db.POSTGRES_PASSWORD" };
   const source = { plan, evaluated, state: { dir, state: { secrets: stored, slice: { only: ["api"] } } }, compose: { ps: () => allHealthy(plan) } };
-  const read = () => JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument;
+  const read = () => JSON.parse(readFileSync(join(dir, FULL_FEED_FILE), "utf8")) as FeedDocument;
 
   publish(source, { phase: "up" });
   assert.equal(read().overall, "ready");
@@ -278,7 +278,7 @@ test("commands record, the published file is rendered: a check survives later wr
   assert.equal(read().checks, undefined);
   assert.equal(read().overall, "starting");
 
-  const served = readFileSync(join(dir, FEED_FILE), "utf8");
+  const served = readFileSync(join(dir, FULL_FEED_FILE), "utf8");
   assert.ok(!served.includes("secret-for-"), "the served file holds no secret");
   assert.equal(statSync(join(dir, "feed.json")).mode & 0o077, 0, "the record beside the state is private to the user");
 });
@@ -470,12 +470,12 @@ test("up's own events say where a service is: the newest run, the last word per 
 test("rlocal's router alone is not the project running: an up that died with only the router up has failed", async () => {
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, routerAlone, FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
+  const { publish, routerAlone, FULL_FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const plan = demoPlan();
   let rows: Container[] = [container("railway-router")];
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
-  const read = () => JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument;
+  const read = () => JSON.parse(readFileSync(join(dir, FULL_FEED_FILE), "utf8")) as FeedDocument;
   publish(source, { phase: "building", fresh: true });
   writeFileSync(join(dir, EVENTS_FILE), `${JSON.stringify({ v: 1, run: "r", seq: 1, stage: "up-start" })}\n${JSON.stringify({ v: 1, run: "r", seq: 2, stage: "build-failed", service: "api", lastLines: ["ERROR: the build is broken on purpose"] })}\n`);
   publish(source, { phase: "failed" });
@@ -566,14 +566,14 @@ test("Launchpad itself: its local.env password is the project's name, and the fe
 test("a real failure's own lines reach the feed: the builder's log tail on a failed build, the container's last lines on a crash, capped and blanked", async () => {
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, FEED_FILE, EVENTS_FILE, LAST_LINES } = await import("../src/state-feed.ts");
+  const { publish, FULL_FEED_FILE, EVENTS_FILE, LAST_LINES } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const plan = demoPlan();
   const secret = "secret-for-api.SESSION_SECRET";
   let rows: Container[] = [container("railway-router")];
   const source = { plan, evaluated, state: { dir, state: { secrets: { "api.SESSION_SECRET": secret } } }, compose: { ps: () => rows } };
-  const read = () => JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument;
-  const text = () => readFileSync(join(dir, FEED_FILE), "utf8");
+  const read = () => JSON.parse(readFileSync(join(dir, FULL_FEED_FILE), "utf8")) as FeedDocument;
+  const text = () => readFileSync(join(dir, FULL_FEED_FILE), "utf8");
   const event = (fields: Record<string, unknown>) => JSON.stringify({ v: 1, run: "r", ...fields });
 
   // A build that failed: the decisive lines, in the builder's own words.
@@ -652,12 +652,12 @@ test("a failed build names the step that failed, not the last one the builder st
 test("each service carries when its build and its deploy began and ended; a service an up left alone keeps its times", async () => {
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, eventsProgress, FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
+  const { publish, eventsProgress, FULL_FEED_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const plan = demoPlan();
   let rows: Container[] = [container("railway-router")];
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
-  const read = () => JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument;
+  const read = () => JSON.parse(readFileSync(join(dir, FULL_FEED_FILE), "utf8")) as FeedDocument;
   const at = (seconds: number) => new Date(Date.parse("2026-12-04T20:00:00.000Z") + seconds * 1000).toISOString();
   const event = (seconds: number, fields: Record<string, unknown>) => JSON.stringify({ v: 1, run: "r1", ts: at(seconds), ...fields });
 
@@ -786,12 +786,12 @@ test("a public service's front page is asked through the router: status, time, a
 test("the feed passes on what the front page answered only for a public service that runs, and says so while it has not been asked", async () => {
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, FEED_FILE } = await import("../src/state-feed.ts");
+  const { publish, FULL_FEED_FILE } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const plan = demoPlan();
   let rows = allHealthy(plan);
   const source = { plan, evaluated, state: { dir, state: { secrets: {} } }, compose: { ps: () => rows } };
-  const read = () => JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument;
+  const read = () => JSON.parse(readFileSync(join(dir, FULL_FEED_FILE), "utf8")) as FeedDocument;
   const publics = plan.services.filter(service => service.publicUrl).map(service => service.name);
   assert.ok(publics.includes("web"));
 
@@ -827,7 +827,7 @@ test("the feed passes on what the front page answered only for a public service 
 test("a machine started from a template says so: its name, when it was saved, and what each volume began as", async () => {
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { publish, templateOf, FEED_FILE, ORIGIN_FILE } = await import("../src/state-feed.ts");
+  const { publish, templateOf, FULL_FEED_FILE, ORIGIN_FILE } = await import("../src/state-feed.ts");
   const dir = mkdtempSync(join(tmpdir(), "rlocal-feed-"));
   const origin = { kind: "rlocal.origin", template: { name: "unique-handles-fixed", savedAt: "2026-12-05T04:31:10.000Z", from: "3d434f00-aaaa-4bbb-8ccc-000000000001", volumes: { db: { mountPath: "/data/db", source: "vol-inst-production-db", service: "db", credentials: ["POSTGRES_PASSWORD"] }, cache: { mountPath: "/data/cache" } } } };
   // Beside the project's directory, where `rlocal sandbox up --from-template` writes it.
@@ -848,10 +848,10 @@ test("a machine started from a template says so: its name, when it was saved, an
   } finally {
     delete process.env.RLOCAL_ORIGIN_FILE;
   }
-  const served = JSON.parse(readFileSync(join(state, FEED_FILE), "utf8")) as FeedDocument;
+  const served = JSON.parse(readFileSync(join(state, FULL_FEED_FILE), "utf8")) as FeedDocument;
   assert.deepEqual(served.template, expected, "the template's name is a name: a secret that resembles it does not blank it");
   publish(source, { phase: "up" });
-  assert.equal((JSON.parse(readFileSync(join(state, FEED_FILE), "utf8")) as FeedDocument).template, undefined, "a machine with no such file was not started from one");
+  assert.equal((JSON.parse(readFileSync(join(state, FULL_FEED_FILE), "utf8")) as FeedDocument).template, undefined, "a machine with no such file was not started from one");
 });
 
 test("the feed is kept current for as long as the router serves it: a settled failure is not a machine gone quiet", async () => {
@@ -893,4 +893,103 @@ test("the apply's own word settles what Docker's lags on, and only for a moment:
   assert.deepEqual(seen, { api: { stage: "crashed", at: NOW.toISOString() } });
   seen = crashStages(seen, [{ action: "health_status: healthy", service: "api", at: t + 900 }]);
   assert.deepEqual(seen, {});
+});
+
+test("nothing but status is public: no log line, build output, check detail, variable name, file path, diff or secret in any document the site serves", async () => {
+  const { mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { publish, publishChanges, publicChanges, publicFeed, feedToken, FEED_FILE, FULL_FEED_FILE, CHANGES_FILE, FULL_CHANGES_FILE, EVENTS_FILE } = await import("../src/state-feed.ts");
+  const { caddyfile, FEED_TOKEN_FILE, FULL_FEED_DIR, FULL_FEED_PREFIX } = await import("../src/compose.ts");
+  const { spawnSync } = await import("node:child_process");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-public-"));
+  const dir = join(root, ".railway", "local");
+  mkdirSync(dir, { recursive: true });
+  const plan = demoPlan();
+  const secret = "sk_live_51NotARealKeyButShapedLikeOne";
+  const logLine = "TypeError: cannot read properties of undefined (reading 'handle') at /app/src/server.ts:41:7";
+  const buildLine = '#11 0.412 error: Could not resolve: "./handle.ts"';
+  const source = { plan: { ...plan, root }, evaluated: { ...evaluated, root }, state: { dir, state: { secrets: { "api.SESSION_SECRET": secret } } }, compose: { ps: () => [container("railway-router"), container("db", { health: "healthy" }), container("api", { state: "exited", exitCode: 1 })] } };
+  const event = (fields: Record<string, unknown>) => JSON.stringify({ v: 1, run: "r", ts: new Date().toISOString(), ...fields });
+
+  // A working tree with an edit, so there is a diff to leak.
+  const git = (...args: string[]) => spawnSync("git", ["-C", root, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
+  mkdirSync(join(root, "apps", "api", "src"), { recursive: true });
+  writeFileSync(join(root, "apps", "api", "src", "server.ts"), "export const answer = 41;\n");
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  writeFileSync(join(root, "apps", "api", "src", "server.ts"), "export const answer = 42; // the very line of source\n");
+
+  // A failed build, a crashed service, a check with error text: everything sensitive the feed ever carries.
+  publish(source, { phase: "starting", fresh: true });
+  writeFileSync(join(dir, EVENTS_FILE), `${event({ seq: 1, stage: "up-start" })}\n${event({ seq: 2, stage: "build-failed", service: "web", lastLines: [buildLine, `KEY=${secret}`] })}\n${event({ seq: 3, stage: "crashed", service: "api", reason: "exited 1", exitCode: 1, lastLines: [logLine, `token ${secret}`] })}\n`);
+  const checks: CheckResult[] = [{ group: "Reference", ok: false, subject: "api", what: "DATABASE_URL", target: "db.railway.internal:5432", detail: `psql: FATAL: password authentication failed for user "postgres" (${secret})` }];
+  publish(source, { phase: "failed", checks });
+  publishChanges(source as never);
+  publish(source, { phase: "failed" });
+
+  // The full documents hold it all (that is what they are for), outside the site, readable by the owner only.
+  const full = readFileSync(join(dir, FULL_FEED_FILE), "utf8");
+  assert.ok(full.includes(logLine) && full.includes("password authentication failed") && full.includes("DATABASE_URL"));
+  const fullChanges = readFileSync(join(dir, FULL_CHANGES_FILE), "utf8");
+  assert.ok(fullChanges.includes("the very line of source"), "the diff is in the full changes document");
+  assert.ok(!FULL_FEED_FILE.startsWith("router/site/") && !FULL_CHANGES_FILE.startsWith("router/site/"));
+  assert.equal(statSync(join(dir, FULL_FEED_FILE)).mode & 0o077, 0);
+  assert.equal(statSync(join(dir, FULL_CHANGES_FILE)).mode & 0o077, 0);
+
+  // Every file in the site, whatever it is called: none of it.
+  const site = join(dir, "router", "site");
+  const served: string[] = [];
+  const walk = (directory: string) => {
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else served.push(path);
+    }
+  };
+  walk(site);
+  assert.ok(served.some(path => path.endsWith(FEED_FILE.replace("router/site/", ""))) && served.some(path => path.endsWith(CHANGES_FILE.replace("router/site/", ""))));
+  for (const path of served) {
+    const text = readFileSync(path, "utf8");
+    for (const [what, needle] of [["a log line", "cannot read properties"], ["a log line's file", "server.ts:41"], ["build output", "Could not resolve"], ["a check's error", "password authentication failed"], ["a variable name", "DATABASE_URL"], ["a secret", secret], ["a diff", "the very line of source"], ["a diff header", "diff --git"], ["a hunk", "@@ -"], ["a changed file's path", "apps/api/src/server.ts"]] as const) {
+      assert.ok(!text.includes(needle), `${path} serves ${what}: ${text.slice(Math.max(0, text.indexOf(needle) - 160), text.indexOf(needle) + 60)}`);
+    }
+    // Nothing shaped like a credential, whatever its value.
+    assert.doesNotMatch(text, /sk_(live|test)_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?:\/\/[^\s"]*:[^\s"@]+@|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, `${path} serves something shaped like a secret`);
+  }
+
+  // What stays public is the status a panel draws: states, counts, the fixed words rlocal chooses itself.
+  const open = JSON.parse(readFileSync(join(dir, FEED_FILE), "utf8")) as FeedDocument & { redacted?: boolean };
+  assert.equal(open.redacted, true);
+  assert.deepEqual([named(open, "api").state, named(open, "api").detail, named(open, "api").lastLines], ["crashed", "exited 1", undefined]);
+  assert.deepEqual(named(open, "web").build, { state: "failed" });
+  assert.deepEqual([open.checks?.failed, open.checks?.results[0]?.subject, open.checks?.results[0]?.detail], [1, "api", ""]);
+  assert.ok(named(open, "api").refs.length > 0 && named(open, "api").refs.every(reference => reference.variable === "" && reference.target), "the graph's edges stay; the variables' names do not");
+  const openChanges = JSON.parse(readFileSync(join(dir, CHANGES_FILE), "utf8"));
+  assert.deepEqual([openChanges.redacted, openChanges.files, openChanges.totalFiles >= 1, openChanges.additions >= 1], [true, [], true, true]);
+  assert.equal(open.changes?.files, openChanges.totalFiles);
+
+  // The projections never pass through a field they were not written for: a detail in free text is dropped.
+  const building = publicFeed({ ...open, services: [{ ...named(open, "web"), state: "building", detail: "RUN npm run build -- --token=abc", build: { state: "building", stage: "RUN npm run build", step: "#12 npm run build" } }] });
+  assert.deepEqual([building.services[0]!.detail, building.services[0]!.build], [undefined, { state: "building" }]);
+  assert.deepEqual(publicChanges(JSON.parse(fullChanges)).files, []);
+
+  // A document an older rlocal left in the site, diffs and all, is moved out the next time anything is published.
+  writeFileSync(join(dir, CHANGES_FILE), fullChanges);
+  publish(source, { phase: "failed" });
+  assert.ok(!readFileSync(join(dir, CHANGES_FILE), "utf8").includes("the very line of source"));
+
+  // The router: the full documents only to a request that carries the token, and a refusal for everyone else.
+  const token = feedToken(dir)!;
+  assert.match(token, /^[0-9a-f]{64}$/);
+  assert.equal(feedToken(dir), token, "one token per stack");
+  assert.equal(statSync(join(dir, FEED_TOKEN_FILE)).mode & 0o077, 0);
+  assert.ok(existsSync(join(dir, FULL_FEED_DIR)));
+  const caddy = caddyfile(plan, token);
+  assert.ok(caddy.includes(`header Authorization "Bearer ${token}"`) && caddy.includes(`path ${FULL_FEED_PREFIX}/*`));
+  assert.match(caddy, /root \* \/etc\/caddy\/site\n/);
+  assert.match(caddy, /respond @fullRefused 401/);
+  const without = caddyfile(plan);
+  assert.ok(!without.includes("@fullAllowed") && without.includes("respond @fullRefused 401"), "with no token nothing serves the full documents at all");
+  for (const text of served.map(path => readFileSync(path, "utf8"))) assert.ok(!text.includes(token), "the token is never in the site");
 });

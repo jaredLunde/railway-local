@@ -905,7 +905,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 
   state.write("compose.json", `${JSON.stringify(rendered.compose, null, 2)}\n`, 0o600);
-  state.write("router/Caddyfile", rendered.caddyfile);
+  state.write("router/Caddyfile", rendered.caddyfile, 0o600);
   mkdirSync(state.path("router", "site"), { recursive: true });
   state.write("router/site/index.html", renderSite(plan));
   mkdirSync(state.path("cron"), { recursive: true });
