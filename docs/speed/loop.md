@@ -535,3 +535,34 @@ through the relay: 200 each time. Test: "ready is never reported before the daem
 net (a second or two): after an `up` that returned 0 with `RLOCAL_WORKSPACE=1` the daemon has already answered. It
 still matters after the daemon is replaced (rlocal's own source changed: the old one answers 409 and exits, and the
 next `rlocal up` or `up --reapply` starts a new one), which is the one moment a call can find none.
+
+### Decisions 4 and 7 as built (`a29c1e2`), and what shows them
+
+- **4.** On a first bring-up, the first non-zero exit of a new container is said at once (a `crashed` event with the
+  service's last lines, so the feed says crashed; the line "exited N on start; restarting under its restart policy
+  (seen once, still trying)"), and `up` keeps waiting; a second exit fails the bring-up as before ("keeps
+  crashing"); if the service comes up instead, its ready line says "recovered: it exited 1 time on start, then came
+  up". `test/run.ts --suite scenarios --only "a service keeps crashing"` passes (3 of 3). The recovered wording has
+  no test: no fixture exits once and then starts.
+- **7.** The isolation probe tries each address twice with one second each (`ISOLATION_WAIT_SEC`), from the machine
+  (`accepts`) and inside the slice's network (`nc -z -w 1 … || nc -z -w 1 …`); anything that connects on either try
+  is reported open. Shown by: a unit test with the event loop kept busy (a listener reported reachable 20 of 20; a
+  closed port refused without waiting; a silent address not reachable after two waits); the same script in a real
+  container on local Docker (listener: open; closed port and silent address: not; done in 2 s); and one live run on
+  raildev in a functional slot, `test/harness/isolation.ts`, 22:32 UTC: `rlocal check` inside passed 12 of 12 with
+  the Isolation rows "refused from the machine and from the slice's network", and the harness's own control check
+  (guard lifted for one connect: production's db accepts; restored: it does not) passed. That control uses the
+  harness's probe, not rlocal's: rlocal's probe reporting REACHABLE against a really reachable production address
+  was not run. The harness ended 30 of 31: the failing check ("with the sandbox's own api stopped, its address
+  answers 5xx") saw the sandbox's own api answer 200 within about a second of `docker stop` reporting none running.
+  Something started it again; this agent's code starts no container outside an apply. Not traced (the release step
+  of an automatic template capture starts "a container that was running when held and died meanwhile", which would
+  fit; that is a guess).
+
+### Still not built of step 5
+
+The lock (`preparing / open / sealing / sealed / closing / failed`); snapshots into `refs/rlocal/<id8>/…`; seal and
+the ready procedure's in-sandbox half (W6, W7); restart supervision under each service's policy with restart `no`
+in Compose (W12); cancelling an older build; named long-running runs; `X-Rlocal-*` on public routes; any run of the
+daemon or the hold inside a sandbox. The local follower is not yet replaced by default: the daemon's watcher does
+its job only with `RLOCAL_WORKSPACE=1`.
