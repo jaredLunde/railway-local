@@ -1,0 +1,289 @@
+<title>Speed scoreboard</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  :root {
+    --bg: #FAFAFA; --card: #FFFFFF; --line: #DCDCE0; --hair: #ECEBEF; --text: #13111C; --text-2: #55536A; --muted: #6C6B7B;
+    --accent: #6E31AA; --accent-soft: #F3EBFB; --ok: #2C6A4D; --ok-soft: #E3F3EB; --warn: #7E6113; --warn-soft: #FBF3DC; --bad: #912422; --bad-soft: #FBECEC;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #13111C; --card: #181622; --line: #33323E; --hair: #211F2D; --text: #FFFFFF; --text-2: #C4C3CC; --muted: #A1A0AB;
+      --accent: #B783EC; --accent-soft: #2A1A3E; --ok: #72C09C; --ok-soft: #1C362A; --warn: #EAC153; --warn-soft: #2A2210; --bad: #E27573; --bad-soft: #2E1414;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #13111C; --card: #181622; --line: #33323E; --hair: #211F2D; --text: #FFFFFF; --text-2: #C4C3CC; --muted: #A1A0AB;
+    --accent: #B783EC; --accent-soft: #2A1A3E; --ok: #72C09C; --ok-soft: #1C362A; --warn: #EAC153; --warn-soft: #2A2210; --bad: #E27573; --bad-soft: #2E1414;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+  h1 { font-size: clamp(26px, 5vw, 38px); line-height: 1.15; }
+  h2 { font-size: 21px; margin-top: 56px; }
+  h3 { font-size: 16px; }
+  h3.gap { margin-top: 28px; }
+  p { margin: 0; }
+  code, .mono { font-family: var(--mono); font-size: 0.87em; overflow-wrap: anywhere; }
+  :not(pre) > code { background: var(--hair); border-radius: 4px; padding: 1px 4px; }
+  small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: var(--muted); } .ok { color: var(--ok); } .bad { color: var(--bad); } .strong { font-weight: 600; }
+  .lede { color: var(--text-2); font-size: 17px; max-width: 68ch; margin-top: 12px; }
+  .sub { color: var(--muted); max-width: 76ch; margin-top: 6px; }
+  .tally { display: flex; flex-wrap: wrap; gap: 14px 32px; margin-top: 24px; }
+  .tally div { display: flex; flex-direction: column; }
+  .tally b { font: 600 26px/1.1 var(--sans); font-variant-numeric: tabular-nums; }
+  .tally span { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; font: 500 12px/1.5 var(--sans); padding: 0 7px; border-radius: 999px; background: var(--hair); color: var(--text-2); vertical-align: 1px; }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); } .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .k { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .jobs { display: grid; gap: 16px; margin-top: 20px; }
+  .job { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+  .job header { display: flex; gap: 12px; align-items: baseline; margin-bottom: 6px; }
+  .job .id { font: 600 13px/1 var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 5px 7px; flex: none; }
+  .measure { border-top: 1px solid var(--hair); padding: 12px 0 10px; }
+  .measure .what { font-weight: 500; }
+  .measure.head .what { font-size: 16px; }
+  .measure dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 0; }
+  .measure dl div { min-width: 0; display: flex; flex-direction: column; }
+  .measure dt { color: var(--muted); font-size: 12px; }
+  .measure dd { margin: 0; font-size: 17px; }
+  .measure.head dd { font-size: 21px; font-weight: 600; }
+  .measure dd span { font-size: 13px; font-weight: 500; white-space: normal; }
+  .floor { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; border-top: 1px solid var(--hair); padding-top: 12px; }
+  .pair b { font-size: 16px; margin-right: 6px; }
+  .poles { border-top: 1px solid var(--hair); margin-top: 12px; padding-top: 12px; }
+  .poles ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .notes { margin: 12px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13.5px; }
+  .notes.bad { color: var(--bad); }
+  .notes li { overflow-wrap: anywhere; }
+  .prov { color: var(--muted); font-size: 12px; margin-top: 12px; overflow-wrap: anywhere; }
+  .scroll.inner { margin: 4px 0 0; border-radius: 8px; }
+  .scroll { overflow-x: auto; margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  table.grid { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 13.5px; }
+  table.grid.wide { min-width: 760px; }
+  table.grid th, table.grid td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  table.grid tr:last-child th, table.grid tr:last-child td { border-bottom: 0; }
+  table.grid th:first-child { text-align: left; font-weight: 500; position: sticky; left: 0; background: var(--card); }
+  table.grid tr:first-child th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+  table.grid.left td, table.grid.left th { text-align: left; }
+  table.grid small { display: block; }
+  table.grid tr.foot td, table.grid tr.foot th { border-top: 1px solid var(--line); }
+  ol.open { list-style: none; margin: 16px 0 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  ol.open li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--hair); }
+  ol.open li:last-child { border-bottom: 0; }
+  ol.open .sec { font-weight: 600; text-align: right; }
+  ol.open .eg { display: block; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font: 12.5px/1.6 var(--mono); margin: 16px 0 0; }
+  @media (max-width: 560px) {
+    .measure dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pair { grid-template-columns: 1fr; }
+    .job { padding: 14px; }
+    .job header { flex-direction: column; gap: 8px; }
+  }
+</style>
+<div class="wrap">
+  <h1>Speed scoreboard: nine jobs, where the seconds go</h1>
+  <p class="lede">Each storyboard is a job with its own measure of speed. For each: the baseline, the latest measurement, the floor (the part that is the platform, or the real build or command itself, measured in the same run), and what is still ours. Measured on raildev, on the real app, with the code as it stands in the two repositories (commits on every row).</p>
+  <p class="sub">Two instruments. The <b>scripted replay</b> calls the MCP server's tools in the order a real thread did, with no model, and tags every step: it locates the poles and re-measures quickly. The <b>real thread</b> column is a T3 Code thread doing the story: last night's green runs are its baseline (one-edit versions of the stories). All of today's numbers are taken on the <b>local-edit model</b>: the agent edits a checkout on this machine and rlocal follows it into the sandbox. That model is under redesign; these are the before.</p>
+  <div class="tally">
+    <div><b>1 / 9</b><span>jobs measured</span></div>
+    <div><b>0 s</b><span>still ours across them, above the floors</span></div>
+    <div><b>0 s</b><span>of that in nobody's area</span></div>
+    <div><b>1</b><span>measurement round; latest 12-05 21:56 UTC</span></div>
+  </div>
+
+  <h2>The nine jobs</h2>
+  <p class="sub">The first line of each job is its whole story from the ask to the outcome; the lines under it are the loops and beats inside. "Still ours" is latest minus floor.</p>
+  <div class="jobs"><article class="job" id="s1">
+    <header><span class="id">S1</span><div><h3>Iterate <span class="tag">not measured yet</span></h3><p class="sub">Change the app and see it live on production's data.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">456 s <small>50/50</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">23</td>
+      <td><code>docs/video/S1-iterate.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">456 s</b> <small>last night, 50/50 checks, sonnet-5-5; 23 railway calls, 15 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/loop-iterate.json (run 11, Sonnet 5.5, 50/50). Latest: –.</p>
+  </article>
+<article class="job" id="s2">
+    <header><span class="id">S2</span><div><h3>Verify a migration three ways <span class="tag">not measured yet</span></h3><p class="sub">Try a migration on real data, three ways, and keep the one that works.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">462 s <small>33/33</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">0</td>
+      <td><code>docs/video/S2-verify.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">462 s</b> <small>last night, 33/33 checks, haiku-4-5; 29 railway calls, 17 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/story-t3.json (12:57 UTC, Haiku 4.5, 33/33). Latest: –.</p>
+  </article>
+<article class="job" id="s3">
+    <header><span class="id">S3</span><div><h3>Build a feature <span class="tag">not measured yet</span></h3><p class="sub">Does the branch build and boot the way Railway runs it; fix it; then build on it.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">405 s <small>35/35</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">13</td>
+      <td><code>docs/video/S3-build.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">405 s</b> <small>last night, 35/35 checks, haiku-4-5; 23 railway calls, 17 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/loop-build.json (10:26 UTC, Haiku 4.5, 35/35); slice widened to web + api and a three-part edit added, to measure edit → green across api, web and a migration. Latest: –.</p>
+  </article>
+<article class="job" id="s4">
+    <header><span class="id">S4</span><div><h3>Ship via merge <span class="tag">not measured yet</span></h3><p class="sub">Merge, and production changes: config applied, services deployed, migration run, verified.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">157.5 s <small>51/51</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">–</td>
+      <td><code>docs/video/S4-ship.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">157.5 s</b> <small>last night, 51/51 checks, no model</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of test/reports/ship.json (01:42 UTC, no model, 51/51). Latest: –.</p>
+  </article>
+<article class="job" id="s5">
+    <header><span class="id">S5</span><div><h3>Debug <span class="tag">not measured yet</span></h3><p class="sub">Reproduce a production bug on production's rows, read the logs, fix it, confirm.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">355 s <small>45/45</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">12</td>
+      <td><code>docs/video/S5-debug.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">355 s</b> <small>last night, 45/45 checks, sonnet-5-5; 18 railway calls, 13 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/loop-debug.json (run 6, Sonnet 5.5, 45/45). Latest: –.</p>
+  </article>
+<article class="job" id="s6">
+    <header><span class="id">S6</span><div><h3>Review in the dashboard panel <span class="tag">not measured yet</span></h3><p class="sub">Open the link: the panel shows live state and the running app, framed.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">–</td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">–</td>
+      <td><code>docs/video/S6-review.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">22 s</b> <small>last night, 11/11 checks, no model</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of test/harness/review.ts (09:56 UTC, no model, 11/11). Latest: –.</p>
+  </article>
+<article class="job" id="s7">
+    <header><span class="id">S7</span><div><h3>Resume from a template <span class="tag">not measured yet</span></h3><p class="sub">Pick up where I left off: running again on yesterday's build and data.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">584 s <small>36/36</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">8</td>
+      <td><code>docs/video/S7-resume.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">584 s</b> <small>last night, 36/36 checks, haiku-4-5, then sonnet-5-5; 31 railway calls, 18 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/loop-template.json (12:38 UTC, Haiku 4.5 then Sonnet 5.5, 36/36). Latest: –.</p>
+  </article>
+<article class="job" id="s8">
+    <header><span class="id">S8</span><div><h3>No IaC, local Docker <span class="tag bad">latest run failed</span></h3><p class="sub">No Railway file: the app running on this machine from the linked environment, then an edit live.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">107 s <small>31/31</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">11</td>
+      <td><code>docs/video/S8-no-iac.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">107 s</b> <small>last night, 31/31 checks, haiku-4-5; 5 railway calls, 2 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    <ul class="notes bad"><li>crashed: the child exited 1 without a result</li></ul>
+    
+    <p class="prov">Replay of docs/video/runs/no-iac-t3.json (10:46 UTC, Haiku 4.5, 31/31); an edit added to measure edit → live. Latest: 12-05 21:56 UTC, railway-local a9ab2172c7 + 2 uncommitted files (105ca6a67f), monorepo 841d7fde13 + 5 uncommitted files (71abdb8179).</p>
+  </article>
+<article class="job" id="s9">
+    <header><span class="id">S9</span><div><h3>Try it n ways (n = 12) <span class="tag">not measured yet</span></h3><p class="sub">Twelve candidate migrations, each on its own fork of production; keep the one that works.</p></div></header>
+    <p class="muted">No measurement yet.</p>
+    <div class="scroll inner"><table class="grid wide"><tr><th>How the agent reaches the workspace</th><th>Replay, baseline</th><th>Replay, latest</th><th>Real thread, baseline</th><th>Real thread, latest</th><th>Local touches</th><th>Film</th></tr>
+    <tr><th>Old model: local checkout, followed in</th>
+      <td class="num">–</td><td class="num">–</td>
+      <td class="num">503 s <small>45/45</small></td>
+      <td class="num"><span class="muted">not run today</span></td>
+      <td class="num">0</td>
+      <td><code>docs/video/S9-parallel.mp4</code></td></tr><tr><th>Door A: the host's agent runs in the sandbox</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr><tr><th>Door B: agent outside, workspace tools</th><td class="muted" colspan="6">door not built yet: no replay, no thread, no film</td></tr></table></div>
+    <p class="floor">Whole story (replay: the first measure above; real thread: the sum of its turns, last night's being the one-edit story). Checks passed are under each thread time. Local touches: shell commands, file reads and file changes the thread made on this machine.</p>
+    <div class="pair"><div><span class="k">Real thread, baseline</span><b class="num">503 s</b> <small>last night, 45/45 checks, haiku-4-5; 26 railway calls, 21 of them status polls</small></div><div><span class="k">Real thread, latest</span><span class="muted">not run yet today</span></div></div>
+    
+    
+    
+    <p class="prov">Replay of docs/video/runs/parallel-t3.json (run 9, Haiku 4.5, 45/45). Latest: –.</p>
+  </article></div>
+
+  <h2>Seconds still ours, by job and by owner</h2>
+  <p class="sub">Each step's time above its floor, in seconds. A step's exec sessions are counted at the cost of one empty session measured in the same run and given to Backboard; the rest goes to the area that owns the step. "Nobody's yet": the ship stand-in and <code>railway config apply</code>, the dashboard panel's own page, local Docker bring-up, and requests over the public address.</p>
+  <div class="scroll"><table class="grid wide"><tr><th>Job</th><th>MCP tools and status waiting<small>mcp.md</small></th><th>Bring-up, templates and forks<small>sandbox.md</small></th><th>Edit loop, builds and check<small>loop.md</small></th><th>Backboard: exec floor and requests<small>backboard.md</small></th><th>Nobody's yet</th><th>Still ours</th></tr><tr><th>S8 <small>No IaC, local Docker</small></th><td class="num muted">·</td><td class="num muted">·</td><td class="num muted">·</td><td class="num muted">·</td><td class="num muted">·</td><td class="num strong">0.0</td></tr><tr class="foot"><th>All nine</th><td class="num strong">0</td><td class="num strong">0</td><td class="num strong">0</td><td class="num strong">0</td><td class="num strong">0</td><td class="num strong">0</td></tr></table></div>
+
+  <h2>Poles across the jobs</h2>
+  <p class="sub">Latest seconds per pole and job; the small figure under each is its floor. Green and red mark a move of more than 5% against the baseline.</p>
+  <div class="scroll"><table class="grid"><tr><th>Pole</th><th>S1</th><th>S2</th><th>S3</th><th>S4</th><th>S5</th><th>S6</th><th>S7</th><th>S8</th><th>S9</th><th>All</th></tr><tr><th>first bring-up</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>waiting for ready</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>edit→live</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>verification</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>fork</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>sweep</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>save</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>template start</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>ship/apply</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>panel/preview load</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>local Docker</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr><tr><th>teardown</th><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="num strong">0<small>0</small></td></tr></table></div>
+
+  <h2>Open poles, largest first</h2>
+  <p class="sub">Every group of steps (job, pole, tool) with more than a second above its floor that has not come down by a tenth since its baseline.</p>
+  <ol class="open"><li class="muted">None above one second.</li></ol>
+    <p class="sub">Nothing has been cut since the baseline yet: every row above is as it was first measured.</p>
+
+  <h2>Not replayed, and gaps</h2>
+  <ul class="notes">
+    <li><b>S4:</b> only the merge's plan and the verification are measured live. <code>railway config apply</code> and the platform's two deployments would change the ship copy, a fixture this benchmark may not modify; their seconds are last night's (<code>test/reports/ship.json</code>) and are marked as recorded.</li>
+    <li><b>S9, and the tail of S2:</b> code alternatives are not yet possible. Candidates are commands only; the story "three implementations, each built in its own fork, compared, one kept" has no baseline until the workspace design lands.</li>
+    <li><b>Real threads at realistic length</b> (ten edits, a second fix attempt, an edit after the comparison) have not been run: the storyboard harnesses ask for the one-edit stories. The replay runs the longer loops; the counts are on each job.</li>
+    <li><b>Token mint</b> (<code>raildev token</code>, once per MCP server process) is in no job measure; it exists only on raildev.</li>
+    <li><b>Teardown</b> is measured and shown as a pole, but is in no job measure: the stories end with the sandbox left running.</li>
+  </ul>
+
+  <h2>Rounds</h2>
+  <div class="scroll"><table class="grid wide left"><tr><th>Round</th><th>Started</th><th>Label</th><th>Boards (clean runs / runs)</th><th>Commits at its first board</th></tr><tr><th class="mono">r2612052156</th><td>12-05 21:56 UTC</td><td>before: the local-edit model as it was before the speed push (1c6528d)</td><td>S8 0/1</td><td class="mono">railway-local a9ab2172c7 + 2 uncommitted files (105ca6a67f), monorepo 841d7fde13 + 5 uncommitted files (71abdb8179)</td></tr></table></div>
+
+  <h2>Reproduce</h2>
+  <pre>npm run bench:boards -- --only S1,S5 --runs 3     # appends a round to test/reports/bench-boards.json
+npm run speed                                      # rebuilds this page from the history</pre>
+  <p class="sub">Every step of every run, with its seconds, floor, exec sessions and the commits it ran on, is in <code>test/reports/bench-boards.json</code>. The floors come from timestamps the product writes (<code>RLOCAL_TIMING_FILE</code> marks on this machine, the events file in the sandbox) and from the commands' own reported durations.</p>
+</div>

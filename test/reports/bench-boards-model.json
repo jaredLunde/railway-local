@@ -1,0 +1,403 @@
+{
+ "suite": "bench-boards-model",
+ "what": "Last night's runs with a model in the loop (real T3 Code threads), for reference beside the scripted replays of test/bench/boards.ts. Thread wall is the sum of the turns' seconds as the harness recorded them. The reports keep no per-call durations, so the split between model and tools is derived on the scoreboard: tools = the scripted replay of the same calls, model and everything else = thread wall minus that.",
+ "writtenAt": "2026-12-05T20:35:48.007Z",
+ "boards": {
+  "S1": {
+   "board": "S1",
+   "report": "docs/video/runs/loop-iterate.json",
+   "startedAt": "2026-12-05T11:09:11.177Z",
+   "model": "claude-sonnet-5-5",
+   "checks": "50/50",
+   "harnessWallSeconds": 573,
+   "threadSeconds": {
+    "turn1Seconds": 408,
+    "turn2Seconds": 22,
+    "turn3Seconds": 26
+   },
+   "threadWallSeconds": 456,
+   "toolCalls": {
+    "railway": 23,
+    "railwayStatus": 15,
+    "shell": 13,
+    "fileChanges": 6,
+    "byTool": {
+     "shell": 13,
+     "ToolSearch": 1,
+     "Read": 4,
+     "railway_plan": 1,
+     "railway_status": 15,
+     "railway_up": 1,
+     "railway_check": 3,
+     "mcp__t3-code__send_to_user": 1,
+     "file_change": 6,
+     "railway_run": 3,
+     "checkpoint": 3
+    }
+   },
+   "numbers": {
+    "askToReadySeconds": 217,
+    "previewBeforeTakenAtSeconds": 207,
+    "previewBeforeHadEdits": [],
+    "firstEditAtSeconds": 270,
+    "featureFirstInApiAnswerAtSeconds": 315,
+    "featureFirstOnProfilePageAtSeconds": 290,
+    "editToVisibleSeconds": 11,
+    "editToVisibleInApiSeconds": 10,
+    "followerApplies": [
+     {
+      "atSeconds": 295,
+      "seconds": 26.3,
+      "kind": "source",
+      "files": [
+       "apps/api/migrations/003_pinned_post.sql"
+      ],
+      "rebuilt": [
+       "api"
+      ]
+     },
+     {
+      "atSeconds": 315,
+      "seconds": 41.9,
+      "kind": "source",
+      "files": [
+       "apps/api/src/index.ts",
+       "apps/web/server.js"
+      ],
+      "rebuilt": [
+       "api",
+       "web"
+      ]
+     },
+     {
+      "atSeconds": 330,
+      "seconds": 25,
+      "kind": "source",
+      "files": [
+       "apps/web/server.js",
+       "apps/web/static/app.css",
+       "apps/web/views.js"
+      ],
+      "rebuilt": [
+       "web"
+      ]
+     }
+    ],
+    "followerApplySecondsMedian": 26.269,
+    "filesTheAgentChanged": [
+     "apps/api/migrations/003_pinned_post.sql",
+     "apps/api/src/index.ts",
+     "apps/web/server.js",
+     "apps/web/static/app.css",
+     "apps/web/views.js"
+    ],
+    "pinnedPost": 5714,
+    "pinnedPostLikes": 49,
+    "wiringChecks": "17/17 checks passed",
+    "turnSeconds": {
+     "build": 408,
+     "pin": 22,
+     "verify": 26
+    },
+    "measuredFrom": "seconds since the thread was started; frame states polled about once a second, the sandbox's addresses every 2.5 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first response that carries the feature"
+   }
+  },
+  "S2": {
+   "board": "S2",
+   "report": "docs/video/runs/story-t3.json",
+   "startedAt": "2026-12-05T12:57:50.244Z",
+   "model": "claude-haiku-4-5",
+   "checks": "33/33",
+   "harnessWallSeconds": 1248,
+   "threadSeconds": {
+    "localSeconds": 48,
+    "sandboxSeconds": 197,
+    "forksSeconds": 207,
+    "keepSeconds": 10
+   },
+   "threadWallSeconds": 462,
+   "toolCalls": {
+    "railway": 29,
+    "railwayStatus": 17,
+    "shell": 0,
+    "fileChanges": 0,
+    "byTool": {
+     "railway_status": 17,
+     "railway_plan": 2,
+     "railway_up": 2,
+     "railway_run": 5,
+     "railway_down": 2,
+     "railway_fork": 1
+    }
+   },
+   "numbers": {
+    "localSeconds": 48,
+    "sandboxSeconds": 197,
+    "forksSeconds": 207,
+    "keepSeconds": 10
+   }
+  },
+  "S3": {
+   "board": "S3",
+   "report": "docs/video/runs/loop-build.json",
+   "startedAt": "2026-12-05T10:26:22.466Z",
+   "model": "claude-haiku-4-5",
+   "checks": "35/35",
+   "harnessWallSeconds": 452,
+   "threadSeconds": {
+    "turn1Seconds": 405
+   },
+   "threadWallSeconds": 405,
+   "toolCalls": {
+    "railway": 23,
+    "railwayStatus": 17,
+    "shell": 6,
+    "fileChanges": 2,
+    "byTool": {
+     "shell": 6,
+     "ToolSearch": 3,
+     "Read": 5,
+     "railway_plan": 1,
+     "railway_up": 3,
+     "railway_status": 17,
+     "file_change": 2,
+     "railway_logs": 1,
+     "railway_check": 1,
+     "checkpoint": 1
+    }
+   },
+   "numbers": {
+    "askToBuildFailureSeconds": 141,
+    "askToCrashSeconds": 292,
+    "askToGreenSeconds": 367,
+    "lastFixSavedAtSeconds": 297,
+    "lastFixToGreenSeconds": 70,
+    "firstEditAtSeconds": 152,
+    "failuresShown": [
+     "api build at 141s",
+     "api deploy at 292s"
+    ],
+    "filesTheAgentChanged": [
+     ".railway/railway.ts",
+     "apps/api/src/server.ts"
+    ],
+    "threadSeconds": 405,
+    "measuredFrom": "seconds since the thread was started; frame states polled about once a second; fix time is the newest mtime among the files the working tree changes"
+   }
+  },
+  "S4": {
+   "board": "S4",
+   "report": "test/reports/ship.json",
+   "startedAt": "2026-12-05T01:42:40.776Z",
+   "model": "none",
+   "checks": "51/51",
+   "threadWallSeconds": null,
+   "mergeToLiveSeconds": 157.5,
+   "numbers": {
+    "planSeconds": 20.1,
+    "applySeconds": 39.3,
+    "deploySeconds": {
+     "api": 68.7,
+     "web": 40.8
+    },
+    "verifySeconds": 16.8,
+    "standInTotalSeconds": 157.3,
+    "mergeToLiveSeconds": 157.5
+   }
+  },
+  "S5": {
+   "board": "S5",
+   "report": "docs/video/runs/loop-debug.json",
+   "startedAt": "2026-12-05T11:43:10.246Z",
+   "model": "claude-sonnet-5-5",
+   "checks": "45/45",
+   "harnessWallSeconds": 475,
+   "threadSeconds": {
+    "turn1Seconds": 355
+   },
+   "threadWallSeconds": 355,
+   "toolCalls": {
+    "railway": 18,
+    "railwayStatus": 13,
+    "shell": 10,
+    "fileChanges": 1,
+    "byTool": {
+     "shell": 10,
+     "ToolSearch": 1,
+     "Read": 1,
+     "railway_status": 13,
+     "railway_plan": 1,
+     "railway_up": 1,
+     "railway_run": 1,
+     "railway_logs": 1,
+     "file_change": 1,
+     "railway_check": 1,
+     "checkpoint": 1
+    }
+   },
+   "numbers": {
+    "askToReadySeconds": 215,
+    "askToReproductionSeconds": 219,
+    "reproductionConfirmedFromThisMacAtSeconds": 224,
+    "firstEditAtSeconds": 248,
+    "lastEditSavedAtSeconds": 247,
+    "wrongAnswersOnTheWay": [],
+    "askToGreenSeconds": 277,
+    "editToVisibleSeconds": 30,
+    "followerApplies": [
+     {
+      "atSeconds": 275,
+      "seconds": 27.2,
+      "kind": "source",
+      "files": [
+       "apps/api/src/index.ts"
+      ],
+      "rebuilt": [
+       "api"
+      ]
+     }
+    ],
+    "startsAfterTheEdit": 0,
+    "filesTheAgentChanged": [
+     "apps/api/src/index.ts"
+    ],
+    "affectedHandles": [
+     "17 @little_willow",
+     "256 @jolly_heath",
+     "1024 @jolly_anchor",
+     "3003 @hollow_birch",
+     "4211 @Little_Willow",
+     "4302 @JOLLY_HEATH",
+     "4530 @Jolly_Anchor",
+     "4777 @HOLLOW_BIRCH"
+    ],
+    "turnSeconds": {
+     "turn1Seconds": 355
+    },
+    "measuredFrom": "seconds since the thread was started; the transcript and the sandbox's api are read every 2 s from this Mac; edit-to-visible is from the newest mtime among changed files to the first 200 the sandbox's own api gave for her handle"
+   }
+  },
+  "S6": {
+   "board": "S6",
+   "report": "docs/video/runs/review.json",
+   "startedAt": "2026-12-05T09:59:22.661Z",
+   "model": "none",
+   "checks": "11/11",
+   "threadWallSeconds": null,
+   "harnessWallSeconds": 22
+  },
+  "S7": {
+   "board": "S7",
+   "report": "docs/video/runs/loop-template.json",
+   "startedAt": "2026-12-05T12:38:33.671Z",
+   "model": {
+    "thread1": "claude-haiku-4-5",
+    "thread2": "claude-sonnet-5-5"
+   },
+   "checks": "36/36",
+   "harnessWallSeconds": 647,
+   "threadSeconds": {
+    "thread1Seconds": 418,
+    "thread2Seconds": 166
+   },
+   "threadWallSeconds": 584,
+   "toolCalls": {
+    "railway": 31,
+    "railwayStatus": 18,
+    "shell": 5,
+    "fileChanges": 0,
+    "byTool": {
+     "shell": 5,
+     "ToolSearch": 3,
+     "Read": 3,
+     "railway_plan": 2,
+     "railway_up": 2,
+     "railway_status": 18,
+     "railway_check": 2,
+     "railway_run": 6,
+     "railway_save": 1,
+     "checkpoint": 2
+    }
+   },
+   "numbers": {
+    "coldBringUpSeconds": 234,
+    "fromTemplateBringUpSeconds": 77.1,
+    "ratio": 3,
+    "coldJob": {
+     "sandbox": "12.5s",
+     "ready": "3m1s"
+    },
+    "fromTemplateJob": {
+     "sandbox": "15.5s",
+     "ready": "18.1s"
+    },
+    "askToReadySecondsThread2": 121.3,
+    "thread1Seconds": 418,
+    "thread2Seconds": 166,
+    "measured": "bring-up seconds are from the MCP server's own trace: the first railway_up of the thread to the first railway_status that said ready; the job lines are rlocal's own (sandbox create-to-running, and `Ready in` inside the sandbox)"
+   }
+  },
+  "S8": {
+   "board": "S8",
+   "report": "docs/video/runs/no-iac-t3.json",
+   "startedAt": "2026-12-05T10:46:14.538Z",
+   "model": "claude-haiku-4-5",
+   "checks": "31/31",
+   "harnessWallSeconds": 107,
+   "threadSeconds": {
+    "threadSeconds": 107
+   },
+   "threadWallSeconds": 107,
+   "toolCalls": {
+    "railway": 5,
+    "railwayStatus": 2,
+    "shell": 10,
+    "fileChanges": 0,
+    "byTool": {
+     "shell": 10,
+     "ToolSearch": 3,
+     "Read": 1,
+     "railway_status": 2,
+     "railway_plan": 1,
+     "railway_up": 1,
+     "railway_check": 1
+    }
+   },
+   "numbers": {}
+  },
+  "S9": {
+   "board": "S9",
+   "report": "docs/video/runs/parallel-t3.json",
+   "startedAt": "2026-12-05T12:20:08.405Z",
+   "model": "claude-haiku-4-5",
+   "checks": "45/45",
+   "harnessWallSeconds": 680,
+   "threadSeconds": {
+    "sweepSeconds": 492,
+    "keepSeconds": 11
+   },
+   "threadWallSeconds": 503,
+   "toolCalls": {
+    "railway": 26,
+    "railwayStatus": 21,
+    "shell": 0,
+    "fileChanges": 0,
+    "byTool": {
+     "railway_plan": 1,
+     "railway_up": 1,
+     "railway_status": 21,
+     "railway_fork": 1,
+     "railway_sweep": 1,
+     "railway_down": 1
+    }
+   },
+   "numbers": {
+    "sweepSeconds": 492,
+    "sweepWallSeconds": 31.3,
+    "sweepSumSeconds": 179.2,
+    "keepSeconds": 11,
+    "deletedForksGoneSeconds": 1
+   }
+  }
+ }
+}
