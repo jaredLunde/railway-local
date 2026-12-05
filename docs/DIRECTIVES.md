@@ -119,3 +119,20 @@ quoted or closely paraphrased from the owner.
 - Speed scoreboard and per-area residuals: `docs/speed/`
 - Tracker and history: `docs/ubersandbox-scope.md`
 - Storyboards, proof, films: `docs/storyboards/`, `docs/proof/`, `docs/video/`
+
+## Running on raildev (coordination, set by the coordinator 2026-12-05)
+
+The single harness lock was the build's bottleneck: agents queued 15 to 30 minutes for it.
+Rules now:
+
+- **Timing runs and real T3 threads are exclusive:** hold `/tmp/t3-harness.lock`
+  (`mkdir` to take, `rmdir` to release; never remove one you do not hold). Nothing else may be
+  running on raildev from this project while a timing run is in flight, so slot holders must
+  check the lock is free before starting and must not start while it is held.
+- **Functional runs (does it work, not how fast) may run two at a time:** take one of
+  `/tmp/raildev-slot-1` or `/tmp/raildev-slot-2` the same way, and only while
+  `/tmp/t3-harness.lock` is free. Small sandboxes only; destroy what you create; if the stacker
+  refuses for space, release the slot and wait.
+- **A Backboard reload needs the exclusive lock** and both slots free.
+- Hold anything for as short a time as the run needs. Write what you hold and why into the
+  directory as a file named `owner` so others can see it.
