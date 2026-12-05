@@ -1,0 +1,278 @@
+# Speed: the sandbox client (`src/sandbox.ts`, `src/raildev.ts`, `src/environment.ts`, `src/isolation.ts`)
+
+Owner: the sandbox agent. Everything below was measured on raildev against the real-app fixture (slice web + api,
+`db=fork` unless said). "Before" is `test/reports/bench-speed.json` (run bench-1205192226) and
+`bench-speed-n12.json`. "After" is commit fce7023 and later, timed at the CLI with the product's own
+`RLOCAL_TIMING_FILE` marks (one run each unless a range is given), from a private snapshot of the tree at 762cba8 or
+later (the feed refresher loop of 75706c2..762cba8 inflated timings taken inside a sandbox; nothing below is from
+that window except where it says so). The scoreboard owner should re-run
+`npm run bench` to put the after column in the report; see "For the scoreboard" for the marks that changed.
+
+Two things in this area outrank speed and were done first: section 1.
+
+## 1. Correctness: what a copy of a sandbox may run, and what it may hold
+
+### 1.1 Nothing runs in a copy before the guard (invariant I4)
+
+The isolation guard is an nftables table in the guest's kernel. A fork or a template is a copy of the DISK, booted
+fresh. The Docker engine in the copy starts again every container that has a restart policy, and it does so before
+anyone can reach the machine: there is no boot hook in our layers (PID 1 is `rlwy-init`; dockerd is a platform
+extension it starts with fixed flags; there is no systemd). Before this change a fork booted with db, cache, web and
+api running and no guard in the kernel until `rlocal up` got there.
+
+Now a machine is never copied while its disk says "restart these" (`src/isolation.ts`):
+
+| Step | Where | What |
+|---|---|---|
+| hold | source, one exec before the copy is asked for | each container's restart policy is recorded in `/work/.rlocal-held`, every policy is set to `no`, `sync` |
+| copy | platform | `sandboxCreate(sourceSandboxId)` or `sandboxCheckpointCreate` |
+| release | source, one exec after the last copy is taken | policies put back; a container that was running when held and died meanwhile is started |
+| boot check | the copy, first lines of its first exec | prints `guard=<on\|off> running=<n> stopped=<n>`; if containers run with no guard (a copy rlocal did not take), they are stopped at once; then the policies are put back, which starts nothing |
+| `rlocal up` | the copy, same exec | installs the guard, then starts the first container (`src/cli.ts`, `apply`) |
+
+Two copies in flight are counted (`.rlocal-held.n`); the source stays held until the last one is taken. If the hold
+fails, no fork is asked for.
+
+Proof. `test/sandbox.test.ts`: five tests against a stand-in machine (a stand-in `docker` and `nft`); the first
+reproduces the window (a copy taken as it is starts three containers unguarded), the others fail if a container runs
+in a copy before the guard, if release starts something in a copy, or if a second copy in flight is not covered.
+Live: the fork's first exec reported `boot:state {guard: "off", running: 0, stopped: 0}`; after `up`,
+`nft list tables` in the fork lists `inet rlocal_guard`; base and fork answer 200.
+
+Not covered: a copy made outside rlocal (a fork from the dashboard or the API) boots with its containers running;
+they are stopped only when rlocal first execs into it. Closing that needs the platform (a boot hook) or containers
+that never carry a restart policy.
+
+Cost: one exec on the source before a fork or a save (see the fork waterfall).
+
+### 1.2 What of the environment's secrets is written where (item R7)
+
+| What | Where | Before | Now |
+|---|---|---|---|
+| The environment's facts as read (every service's decrypted variables) | this machine's memory | read, then sent whole | read; never sent whole |
+| The snapshot handed to the sandbox | sandbox | `/work/<slug>/.railway/local/environment.snapshot.json` on the disk, all variables | `/run/rlocal/<slug>/environment.snapshot.json` on a tmpfs (0700 dir, 0600 file); scoped |
+| What the snapshot contains | | every variable of every service, shared variables | only what each mounted volume's data was initialised with (Postgres: `POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB`, `PGDATA`); every other value withheld, by `scopeSnapshot` in `src/environment.ts`. The fixture: 115 values withheld |
+| What was handed, kept to hand to a copy | this machine | nothing | `.railway/local/sandbox.raildev.handed.json`, 0600, the scoped snapshot per sandbox and per template with data |
+| rlocal's kept copy inside | sandbox disk, `.railway/local/environment.json`, 0600 (`src/load.ts`) | all variables | the scoped content. Still on the disk |
+| The compose file | sandbox disk, `.railway/local/compose.json`, 0600 | the slice's resolved environment | unchanged: holds the mounted data's credentials |
+| Docker's records of the containers | sandbox disk, `/var/lib/docker/containers/*/config.v2.json` | same | unchanged |
+
+So a fork or a template no longer carries the handed snapshot at all (a copy is of the disk; verified live with
+`find / -xdev -name 'environment*.json'` in base and fork), and nothing but the mounted data's own credentials ever
+leaves this machine. What a copy still carries is those credentials, three times (rlocal's kept copy, the compose
+file, Docker's records). Whether that matters for a template without data was decided by the coordinator under
+directive 7e: it is not a reason to withhold automatic templates, and they are on for sandboxes on forked data.
+
+Tests: `test/environment.test.ts` ("a sandbox is handed the mounted data's own credentials and no other secret of
+the environment") fails if a third-party key, another service's password, a generated secret, a URL with
+credentials, a shared secret or production's public database URL would be handed over.
+
+## 2. The floor every path stands on
+
+One exec into a sandbox costs 2.3–3.4 s before its command runs (the CLI's session through Backboard to the VM;
+3.2–3.4 s is the first exec into a machine that has just reached RUNNING). `sandboxCreate` to RUNNING is 9.4–11.6 s
+from nothing, 13 s for a fork (copy + boot), 17 s from a template. These are the platform's. So the work in this
+area was: one exec per bring-up, nothing serial that can run beside the boot, nothing sent or asked that the
+machine already holds.
+
+## 3. Per job
+
+### S1 iterate, S3 build, S5 debug: the first bring-up
+
+Time from the command to `rlocal up` starting inside the sandbox (everything before the builds):
+
+| Phase | Before | After | Whose |
+|---|---|---|---|
+| process start, evaluate, aim the CLI | 0.4 s | 0.34 s | ours |
+| resolve the volumes to fork | 0.63 s | 0.84 s, with the templates list beside it | ours (one GraphQL read) |
+| create, fork volumes, boot to RUNNING | 11.6 s incl. a first exec (`nproc`) | 9.4 s | platform |
+| sync rlocal (tar over a blocking exec) | 4.6 s | in the one exec | |
+| sync the project | 4.4 s | in the one exec | |
+| read the environment (10 requests) and hand it over (an exec) | 6.8 s | read in 2 requests while the VM boots; in the one exec | |
+| the one exec opens, unpacks 630 KB, stages | 2.6 s | 3.6 s (3.4 s until its first line) | transport |
+| **`rlocal up` starts inside** | **~31 s** | **14.2 s** | |
+
+After the slice is ready inside:
+
+| Phase | Before | After | Whose |
+|---|---|---|---|
+| frame-header probe per public address | 3.8 s, one blocking curl after another, after the exec closed | 0.9–1.1 s after the exec closes: all at once, each started when `up` says its service is healthy | one HTTPS round trip to raildev's edge per address (0.8–1.1 s each, measured with curl) |
+| changes document | 2.4–4.2 s | unchanged | `src/state-feed.ts`, not this area |
+
+Floor for the part that is ours: the create request cannot be sent before the volume instances are known (one read,
+0.6–0.8 s); then platform until RUNNING; then one exec. Nothing else remains before `rlocal up`.
+
+The builds (web 83–100 s, api ~10 s after it, pulls 16 s) are the loop owner's. What this area was asked for is that
+nobody waits for a build already done: section 4.
+
+### Re-up of a running sandbox (`sandbox up` again)
+
+Before: 3 execs (two marker checks, the hand-over) and 10 GraphQL reads before `rlocal up`. After: one exec, staged
+2.8 s after it opens; the snapshot is checked in place by its hash (`snapshot: "held"`), nothing is read from the
+environment. Floor: one exec.
+
+### S2 (3 forks), S9 (12 forks): a fork is the copy it is
+
+What a fork's disk holds, and how each is proven instead of re-sent:
+
+| Thing | Before | Now |
+|---|---|---|
+| rlocal and the project tree | two blocking execs that compared a marker, per fork, queued behind every other fork's (5 s → 54 s at n=12) | the fork's first exec checks both markers in place before it does anything (`stale tool` / `stale project` and exit 42 otherwise); a file edited since the base's last sync rides the same exec |
+| the environment snapshot | 10 GraphQL reads and a 238 KB blocking exec per fork | handed again from this machine's record of what the base was handed (no read; it is the snapshot the copied data came with), in the same exec |
+| the machine's size | one exec (`nproc`) | first line of the same exec |
+| containers | all running at boot, unguarded | none running at boot (1.1); started by `rlocal up` under the guard |
+
+n = 1, request to ready, two runs after (35.9 s and 34.0 s) against 54.0 s before (median of 3):
+
+| Phase | Before | After (run 1, run 2) | Whose |
+|---|---|---|---|
+| hold the source | none | 4.0 s, 3.3 s (one exec: 2.3 s of it is the exec itself) | ours: the price of 1.1 |
+| `sandboxCreate(sourceSandboxId)` answered | 8.2 s | 7.7 s, 5.7 s | platform |
+| boot to RUNNING | 5.1 s | 3.6 s, 3.5 s | platform |
+| first exec answers | 3.1 s | 2.9 s, 3.1 s | transport |
+| Docker answers in the booted copy; boot check | not waited for | 3.0 s, 3.5 s | platform (dockerd start) |
+| two syncs, hand-over | 9.9 s | 0.05 s | |
+| `rlocal up` inside | ~20 s | 14.2 s, 14.5 s, with the loop owner's copy-start (`RLOCAL_COPY_OF`) | loop owner |
+| release the source | none | 2.9 s, beside the fork's boot; delays nothing | ours |
+
+The hold did not cause the 60 s create seen once (that run was inside the refresher-loop window): with the hold the
+create answered in 7.7 s and 5.7 s.
+
+What is left that is ours in a fork: the hold, 3.3–4.0 s. It cannot overlap the fork request (the platform takes the
+checkpoint inside the request; a hold that lands after it protects nothing). It goes away when workload containers
+carry no restart policy at all and the in-sandbox daemon restarts them (`docs/design/workspace.md` 5.2): then there
+is nothing to hold. Measured here for that design: a container whose policy was set to `no` before the fork was NOT
+started by Docker when the fork booted (`boot:state running=0`, five boots: three forks, two template starts).
+
+Across forks: every request is still sent at once; nothing in the fork job blocks any more (no `spawnSync` is left
+on the raildev path). The platform takes one checkpoint per fork, one at a time (answered after 9 s … 41 s for
+n=12): that queue is Backboard's (section 6).
+
+### S7 resume: start from a named template
+
+Before 70.5 s to READY through the MCP tool (60.9 s to the CLI's exit). After, CLI to exit 34.3 s, addresses
+answering at 31.7 s:
+
+| Phase | Before | After | Whose |
+|---|---|---|---|
+| create from the template, boot to RUNNING | 16.8 s incl. four execs (read record, origin, Docker, `nproc`) | 7.8 s | platform |
+| the one exec opens | 2.5 s | 2.9 s | transport |
+| Docker answers in the booted disk; boot check | in the 16.8 s | 2.9 s | platform |
+| two syncs, environment read and hand-over | 9.8 s | 0.06 s (nothing changed; snapshot from this checkout's record) | |
+| `rlocal up` inside | 26 s (pre-deploy 7.3 s) | 16.7 s (pre-deploy 7.4 s) | loop owner |
+| frame probes | 3.7 s | 1.1 s | one HTTPS round trip |
+| changes document | 2.5 s | 2.6 s | `src/cli.ts` / feed |
+
+One exec instead of seven: this checkout's own record of the template says what its disk holds, the first exec
+verifies it (`"savedAt"` in `/work/.rlocal-template.json`) before anything is sent on that belief. A template saved
+by another checkout is asked once (one more exec, 3.1 s; see residuals).
+
+### Save, teardown
+
+Save: 13.6 s (was 7.6 s): record write + hold in one exec 3.3 s, the platform's checkpoint 7.0 s (was 4.9 s in the
+baseline run), release 3.0 s. The hold and release are the price of 1.1; the release is awaited so that a save never
+returns with the source's restart policies still off. Destroy: every sandbox at once (base + two forks acknowledged
+in 1.1 s; one sandbox 0.9 s, of which 0.56 s is the platform's answer). The ledger path (a project rlocal created)
+destroys at once and polls every 0.5 s instead of 2 s.
+
+### S4 ship, S8 local Docker
+
+`fetchEnvironment`: 10 requests → 2 (the environment; then one document with the project's name, every service's
+variables and the proxied services' TCP proxies), with the old one-per-service path kept for an API that refuses
+the combined document. Measured on raildev: 1.5 s + 0.64 s.
+
+## 4. Automatic templates
+
+After a bring-up is verified ready, `sandbox up` leaves a detached `rlocal sandbox save <name>` behind (it never
+delays READY; its outcome is in `.railway/local/auto-template.log`). The name is
+`auto-<project>-<16 hex of sha256(buildInputs)>`; `buildInputs` (`src/sandbox.ts`) is the slice, the volumes, each
+service's image or build recipe from the Railway file, and per build context its Dockerfiles and dependency files
+(lockfiles, manifests, tool-version files). Not ordinary source.
+
+`sandbox up` with no sandbox yet lists the environment's templates beside resolving the volumes and starts from the
+one with this name (`chooseStart`), syncs the working tree as it is and applies the difference. Another name is
+ignored; the save that follows replaces the project's older automatic templates (`supersededTemplates`). Opt out:
+`--no-auto-template` or `RLOCAL_AUTO_TEMPLATE=off`. The output says which path was taken, and
+`/work/.rlocal-origin.json` carries it for the feed (`start: cold | automatic-template | template`).
+
+The hard rule: a sandbox started from an automatic template mounts fresh forks of the environment's volumes, by the
+same request a start from nothing sends (`templateStartRequest`; the test compares the two requests field by
+field). A template that carries data is never started from unless `--template-data` says so (`chooseStart`, tested).
+A template the person named (`--from-template`) brings the data it was saved with, as before.
+
+On for every raildev sandbox, with or without forked data (Backboard 21a42da777: `includeVolumes: false`).
+
+Measured, the same checkout's first bring-up of web + api on a fork of production's db, twice:
+
+| | From nothing (before: bench; after: this area's run) | From the automatic template |
+|---|---|---|
+| command to addresses answering | 181.8 s before; 168.8 s after | **37.0 s, 37.6 s** |
+| create + boot | 9.4 s | 7.8 s, 8.3 s |
+| template's record read (saved by another checkout) | | 3.1 s (one exec) |
+| the one exec opens; Docker answers | 3.6 s | 6.0–6.6 s |
+| `rlocal up` inside | 152 s (pulls 17 s, builds 107 s, start 21 s) | 17.3 s, 18.4 s (nothing pulled or built; db started on the fresh fork; pre-deploy 7.7 s on the environment's current data) |
+
+Both template starts were from a template another checkout's run had saved an hour earlier (`auto-launchpad-
+c3aa12a3e89338f7`, from sandbox 8b771f0a): same build inputs, same name, from any checkout. The output said
+"volume db forked from the environment as it is now … nothing of the data is the template's", the create request
+was marked `from: automatic-template` with one volume, and `/work/.rlocal-origin.json` read
+`start: automatic-template, data: environment`.
+
+Not measured: the save job itself on a sandbox with volumes from this checkout (both runs found the template
+already there), and the replacement of an older automatic template live (unit tested only).
+
+## 5. What a fork needs from `up` (for the loop owner)
+
+A fork's `rlocal up` runs with `RLOCAL_COPY_OF=<source sandbox id>` in its environment. In a copy:
+
+- the images, the plugins and the build state are the source's (the disk is a copy);
+- the data is a copy of data the source's pre-deploy already ran on, with the same image: the pre-deploy has nothing
+  to do unless the tree changed;
+- every container exists and is stopped (1.1); the ones whose configuration is unchanged only need starting;
+- web and api are replaced because their environment names the fork's own public addresses. That is correct, not waste.
+
+## 6. Needed from other owners
+
+Landed: Backboard's data-less capture (21a42da777); the CLI's `--no-auto-template` / `--template-data`, copy-start
+via `RLOCAL_COPY_OF`, the origin in the feed (fdb59a7).
+
+Open:
+
+1. Backboard: forks of one source that are asked for together should share one checkpoint (answered after 9 s … 41 s
+   for n=12 today). Not done client-side (checkpoint, then n creates from it) because that loses `sourceSandboxId`.
+2. Loop: a start from a template on the template's own data could skip the pre-deploy as copy-start does in a fork
+   (7.4 s of S7); the changes document still costs 2.5 s after `sandbox up` has printed its last line.
+3. Loader, compose: section 1.2's residual, if it is wanted at all (directive 7e).
+
+## 7. For the scoreboard
+
+Marks gone: `sync:tool`, `sync:project`, `environment:handed-over`, `template:origin-written`, `docker:ready`.
+New: `environment:read {bytes, withheld}`, `remote:staged {ms, bytes, toolSent, toolFull, projectSent, projectFull,
+snapshot: sent|held|none}`, `boot:state {guard, running, stopped}`, `copy:held`, `copy:released`,
+`preview:answered`, `auto-template:scheduled`, `save:refused`, `save:end`. `vm:reachable` now fires when the first
+line of the bring-up's exec arrives; `remote:exec-start` carries `attempt` and `bytes`.
+
+## 8. Residuals in this area, by seconds
+
+| What | Seconds | Why it is still there |
+|---|---|---|
+| Hold before a fork or a save | 3.3–4.0 | One exec; needed while containers carry restart policies (1.1). Gone with the daemon of `docs/design/workspace.md` |
+| Release after a save | 3.0 | Awaited on purpose. Could be left to a detached process if returning before the source is back to normal is acceptable |
+| Reading a template's record when another checkout saved it | 3.1 | One exec. Needs the first exec to answer before the tar is sent (a stream held open, which is the workspace design's connection) |
+| Frame probes after `up` | 1.0 | One HTTPS round trip per address to raildev's edge; started as each service turns healthy |
+| The volumes read before the create request | 0.6–0.8 | The request needs the volume instance ids as they are now |
+| First exec into a machine that has just reached RUNNING | 2.6–3.4 | Transport. 0.3 s once a stream is held (Backboard's measurement) |
+
+Everything else between the command and `rlocal up`, and between `rlocal up` and the last line, is the platform's
+or another owner's, as the tables say.
+
+## 9. For the workspace design (`docs/design/workspace.md`): what this area has measured
+
+- 5.2, "Docker leaves a `restart: no` container stopped after a boot from a checkpoint": true on the sandbox image,
+  five boots out of five (three forks, two template starts), each reported by the copy's first exec as
+  `guard=off running=0 stopped=0`. The containers had been created with `on-failure` and set to `no` by
+  `docker update` before the capture.
+- Seal-like times today (hold = policies off + flush, no container stopped): 3.3–4.0 s through one exec, of which
+  2.3 s is the exec. Capture: fork create 5.7–7.7 s; checkpoint with one volume 7.0 s. Ready in a fork (first exec
+  answering to services healthy): 20–21 s, of which 3 s is dockerd starting.
+- Steps 3, 5, 6, 7 of the build order are not started in this area.
