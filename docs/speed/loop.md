@@ -303,8 +303,12 @@ What this decides for the daemon:
 - **The watcher is one plain watch per directory, not Node's recursive watch.** On Linux the recursive one goes
   deaf to a file once git (or an editor's atomic save) has replaced it, which would be a silent stale build; on
   macOS it does not keep order with a second directory, which is what the flush sentinel rests on.
-- With per-directory watches the sentinel-in-a-second-directory barrier holds on both systems in this run (one run
-  of 200 each; W2 (a) must keep asserting it).
+- With per-directory watches the sentinel-in-a-second-directory order held on both systems in this run (one run of
+  200 each). **It then failed once on macOS in the unit tests of the module built on it** (a write's event arrived
+  after the sentinel's; macOS delivers each directory through its own stream). So the barrier as built
+  (`src/workspace.ts` `flush`) does not rest on event order: after the sentinel it looks at the tree itself (a stat
+  per file, re-reading only files whose size or time moved) and counts a change whose event has not arrived. On
+  Linux, where the order holds, that look finds nothing new.
 - A generation is a change of content, not an event: bursts with no content change (a rewrite of the same bytes, a
   stash and pop) raise none.
 - This also bears on the old path: the follower on the user's machine uses the recursive watch (correct on macOS in
@@ -361,3 +365,25 @@ daemon will be built to the line as written.
 
 Asked of the tools owner: nothing changes on its side except reading `where.failed`. Asked of the sandbox-client
 owner: none of seed, export, seal or fork is specified from this side yet; this agent has not started them.
+
+### Built so far (`src/workspace.ts`, `test/workspace.test.ts`; beside the old path, nothing calls it yet)
+
+- `Workspace`: one plain watch per directory, added as directories appear; the generation, persisted, raised once
+  per burst whose content differs (a change made while no process watched is one generation at the next start);
+  `flush()`, the barrier's first half, as above.
+- `applyEdit`: operations `write / replace / delete / rename` across files, each checked against the hash the caller
+  last saw, all or none, written beside the file and renamed into place; reasons as in the contract table.
+- `readFiles`, `workspaceFiles`, `hashOf`, `insidePath`.
+- Tests, named for the invariant: "W2 (a)" (150 rounds: a flush right after a change counts it), "W2 (f)" (a flush
+  raises nothing and writes nothing into the repository), "W2: one generation per change of content…" (the gate's
+  cases, including an edit to a file git just replaced, on macOS and in `node:22-slim`), two "W8" tests (two callers
+  on one base hash; a native write between read and edit; all or none; CRLF, modes, a deleted file, a case-only
+  rename, paths outside and through symbolic links, binary, over the cap; a looping reader over 200 edits sees no
+  torn file).
+
+Not built, in the order they come next: the routes on the apply server (`/read`, `/edit`, `/search`, `/list`, `/run`
+with `where`); builds started by the generation and coalesced, with `applied` and the barrier's second half; the
+lock (`preparing / open / sealing / sealed / closing / failed`); snapshots to `refs/rlocal/<id8>/…`; seal and the
+ready procedure's in-sandbox half; restart supervision under each service's policy (W12); the hold in the
+Caddyfile (gate 2's recipe) with `X-Rlocal-Pending` (W22); replies kept by request id for a reconnect that resends.
+W2 (b) to (e), W6, W7, W12 and W22 have no test yet.

@@ -1,0 +1,438 @@
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
+import type { FSWatcher } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { createIgnore, manifestDigest, manifestOf } from "./sync.ts";
+import type { StatCache } from "./sync.ts";
+
+// The workspace core's first pieces (docs/design/workspace.md, sections 4.2 and 7.2), built beside the old path and
+// used by nothing of it yet:
+//
+// - the watcher and the generation: a number that only goes up, raised once per burst of changes to the content of
+//   the workspace, whoever made them (an edit through the tools, an editor, a terminal, a `git checkout`);
+// - the flush barrier: "everything written before now has been counted";
+// - `edit`: compare-and-replace on content hash across several files, all or none;
+// - read, list and search, with the same idea of what is part of the workspace.
+//
+// Two facts measured before this was written (docs/speed/loop.md, section 10) shape it. Node's recursive
+// `fs.watch` goes deaf on Linux to a file that git or an editor's atomic save has replaced, and on macOS it does not
+// keep order with a second directory; one plain watch per directory does neither. So the tree is watched one
+// directory at a time. And a burst of events is not a change: a generation is raised only when the content differs.
+
+/** How a file's content is named between the daemon and its callers: the first 16 hex characters of its SHA-256. */
+export const hashOf = (content: Buffer | string): string => createHash("sha256").update(content).digest("hex").slice(0, 16);
+
+/** The most of one file a read returns, and the largest file an exact-string edit will open. */
+export const READ_LIMIT = 256 * 1024;
+
+const isBinary = (content: Buffer): boolean => content.subarray(0, 8000).includes(0);
+
+/** A workspace-relative path, `/`-separated, that stays inside the workspace; undefined for anything else. Pure. */
+export function insidePath(path: string): string | undefined {
+  if (typeof path !== "string" || !path || path.includes("\0")) return undefined;
+  const parts: string[] = [];
+  for (const part of path.split(/[\\/]+/)) {
+    if (!part || part === ".") continue;
+    if (part === "..") return undefined;
+    parts.push(part);
+  }
+  if (!parts.length || /^[A-Za-z]:$/.test(parts[0]!) || path.startsWith("/") || path.startsWith("\\")) return undefined;
+  return parts[0] === ".git" ? undefined : parts.join("/");
+}
+
+/** True when `path` (inside `root`) is reached through no symbolic link that leaves `root`: a write there stays in the workspace. */
+function staysInside(root: string, path: string): boolean {
+  const realRoot = realpathSync(root);
+  let at = join(root, path);
+  // The file itself may not exist yet: the nearest thing that does decides.
+  while (!existsSync(at) && at !== root) at = dirname(at);
+  try {
+    if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+    const real = realpathSync(at);
+    return real === realRoot || real.startsWith(`${realRoot}${sep}`);
+  } catch {
+    return false;
+  }
+}
+
+// ---- edit: compare-and-replace, all or none ------------------------------------------------------------------
+
+export interface EditOperation {
+  op: "write" | "replace" | "delete" | "rename";
+  path: string;
+  /** write: the whole new content. */
+  content?: string;
+  /** replace: the exact text to find, and what to put in its place; `all` allows more than one match. */
+  old?: string;
+  new?: string;
+  all?: boolean;
+  /** rename: the new path. */
+  to?: string;
+  /** The hash of the file as the caller last saw it. Required to overwrite or delete a file that exists. */
+  hash?: string;
+}
+
+export type RefusalReason = "stale" | "no-match" | "many-matches" | "missing" | "exists" | "outside" | "binary" | "too-large" | "invalid";
+
+export interface EditResult {
+  ok: boolean;
+  /** path -> its new hash, or null when the edit removed it. */
+  hashes?: Record<string, string | null>;
+  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; matches?: number };
+}
+
+/**
+ * Applies several operations to the files under `root`, all or none. Every operation is checked first against the
+ * files as they are (each hash the caller sent against the content now; each exact string against its matches); only
+ * if all hold is anything written, and then each file is written beside itself and renamed into place, so no reader
+ * sees half a file. A file the caller did not show a hash for is never overwritten or deleted: a stale edit is
+ * refused, never merged. Later operations see the result of earlier ones in the same request.
+ */
+export function applyEdit(root: string, operations: EditOperation[]): EditResult {
+  // path -> the content it will have (null: gone). Read lazily from disk, then carried through the operations.
+  const next = new Map<string, Buffer | null>();
+  const original = new Map<string, Buffer | null>();
+  // path -> the mode it takes with it (a renamed file keeps its own).
+  const modes = new Map<string, number>();
+  const current = (path: string): Buffer | null => {
+    if (next.has(path)) return next.get(path)!;
+    let content: Buffer | null = null;
+    try {
+      const stat = statSync(join(root, path), { throwIfNoEntry: false });
+      if (stat?.isFile()) content = readFileSync(join(root, path));
+      else if (stat) content = Buffer.alloc(0);
+    } catch {}
+    original.set(path, content);
+    next.set(path, content);
+    return content;
+  };
+  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; matches?: number } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
+
+  for (const [index, operation] of operations.entries()) {
+    const path = insidePath(operation.path);
+    if (!path || !staysInside(root, path)) return refuse(index, String(operation.path), "outside");
+    if (statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory() && !next.has(path)) return refuse(index, path, "invalid");
+    const have = current(path);
+    const seen = (): EditResult | undefined => {
+      // The caller must have seen this exact content, unless an earlier operation of this same request made it.
+      if (have === null || original.get(path) !== have) return undefined;
+      return operation.hash === hashOf(have) ? undefined : refuse(index, path, "stale", { currentHash: hashOf(have) });
+    };
+    if (operation.op === "write") {
+      if (typeof operation.content !== "string") return refuse(index, path, "invalid");
+      if (have !== null) {
+        const stale = seen();
+        if (stale) return stale;
+      } else if (operation.hash) return refuse(index, path, "missing");
+      next.set(path, Buffer.from(operation.content));
+    } else if (operation.op === "replace") {
+      if (have === null) return refuse(index, path, "missing");
+      if (typeof operation.old !== "string" || typeof operation.new !== "string" || !operation.old) return refuse(index, path, "invalid");
+      if (have.length > READ_LIMIT * 16) return refuse(index, path, "too-large");
+      if (isBinary(have)) return refuse(index, path, "binary");
+      if (operation.hash !== undefined) {
+        const stale = seen();
+        if (stale) return stale;
+      }
+      const text = have.toString("utf8");
+      const matches = text.split(operation.old).length - 1;
+      if (matches === 0) return refuse(index, path, "no-match", { currentHash: hashOf(have) });
+      if (matches > 1 && !operation.all) return refuse(index, path, "many-matches", { matches, currentHash: hashOf(have) });
+      next.set(path, Buffer.from(operation.all ? text.split(operation.old).join(operation.new) : text.replace(operation.old, () => operation.new!)));
+    } else if (operation.op === "delete") {
+      if (have === null) return refuse(index, path, "missing");
+      const stale = seen();
+      if (stale) return stale;
+      next.set(path, null);
+    } else if (operation.op === "rename") {
+      const to = insidePath(operation.to ?? "");
+      if (!to || !staysInside(root, to)) return refuse(index, String(operation.to ?? ""), "outside");
+      if (have === null) return refuse(index, path, "missing");
+      if (operation.hash !== undefined) {
+        const stale = seen();
+        if (stale) return stale;
+      }
+      // A rename that only changes the case is the same file on a case-insensitive disk: not "exists".
+      const sameFile = to.toLowerCase() === path.toLowerCase();
+      if (!sameFile && current(to) !== null) return refuse(index, to, "exists", { currentHash: hashOf(current(to)!) });
+      const mode = statSync(join(root, path), { throwIfNoEntry: false })?.mode ?? modes.get(path);
+      if (mode !== undefined) modes.set(to, mode);
+      next.set(path, null);
+      next.set(to, have);
+    } else return refuse(index, path, "invalid");
+  }
+
+  // Everything holds. Write what is new beside its place, then move each into place; then remove what goes.
+  const written: Array<{ temp: string; file: string }> = [];
+  const hashes: Record<string, string | null> = {};
+  try {
+    for (const [path, content] of next) {
+      if (content === null || (original.get(path) !== undefined && original.get(path) !== null && original.get(path)!.equals(content) && existsSync(join(root, path)))) continue;
+      const file = join(root, path);
+      mkdirSync(dirname(file), { recursive: true });
+      const temp = join(dirname(file), `.rlocal-edit-${process.pid}-${written.length}.tmp`);
+      const mode = modes.get(path) ?? statSync(file, { throwIfNoEntry: false })?.mode;
+      writeFileSync(temp, content, mode === undefined ? {} : { mode: mode & 0o777 });
+      if (mode !== undefined) chmodSync(temp, mode & 0o777);
+      written.push({ temp, file });
+    }
+  } catch {
+    for (const entry of written) rmSync(entry.temp, { force: true });
+    return { ok: false, refused: { index: -1, path: "", reason: "invalid" } };
+  }
+  // Removals first, so a rename that only changes a name's case lands as the new name.
+  for (const [path, content] of next) if (content === null && original.get(path) !== null) rmSync(join(root, path), { force: true });
+  for (const entry of written) renameSync(entry.temp, entry.file);
+  for (const [path, content] of next) hashes[path] = content === null ? null : hashOf(content);
+  return { ok: true, hashes };
+}
+
+// ---- read, list, search --------------------------------------------------------------------------------------
+
+export interface ReadFile {
+  path: string;
+  content?: string;
+  hash?: string;
+  lines?: { from: number; to: number; total: number };
+  error?: "missing" | "binary" | "too-large" | "outside" | "directory";
+  size?: number;
+}
+
+/** Reads files (whole, or a range of lines): each with the hash of the WHOLE file, which is what an edit is checked against. */
+export function readFiles(root: string, files: Array<{ path: string; from?: number; to?: number }>): ReadFile[] {
+  return files.map(wanted => {
+    const path = insidePath(wanted.path);
+    if (!path || !staysInsideForRead(root, path)) return { path: String(wanted.path), error: "outside" as const };
+    const stat = statSync(join(root, path), { throwIfNoEntry: false });
+    if (!stat) return { path, error: "missing" as const };
+    if (stat.isDirectory()) return { path, error: "directory" as const };
+    const content = readFileSync(join(root, path));
+    if (isBinary(content)) return { path, error: "binary" as const, size: stat.size, hash: hashOf(content) };
+    const all = content.toString("utf8").split("\n");
+    const total = content.length && content[content.length - 1] === 10 ? all.length - 1 : all.length;
+    const from = Math.max(1, wanted.from ?? 1);
+    const to = Math.min(total, wanted.to ?? total);
+    const ranged = wanted.from !== undefined || wanted.to !== undefined;
+    const text = ranged ? all.slice(from - 1, to).join("\n") : content.toString("utf8");
+    if (Buffer.byteLength(text) > READ_LIMIT) return { path, error: "too-large" as const, size: stat.size, hash: hashOf(content), lines: { from: 1, to: total, total } };
+    return { path, content: text, hash: hashOf(content), lines: { from: ranged ? from : 1, to: ranged ? to : total, total } };
+  });
+}
+
+function staysInsideForRead(root: string, path: string): boolean {
+  try {
+    const realRoot = realpathSync(root);
+    const real = realpathSync(join(root, path));
+    return real === realRoot || real.startsWith(`${realRoot}${sep}`);
+  } catch {
+    // Not there at all: "missing" is the answer, not "outside".
+    return true;
+  }
+}
+
+/** Every file of the workspace (what the watcher counts as part of it), sorted. */
+export function workspaceFiles(root: string): string[] {
+  const ignored = createIgnore(root);
+  const found: string[] = [];
+  const walk = (directory: string) => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(root, directory)).sort();
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = directory ? `${directory}/${name}` : name;
+      const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.isDirectory()) {
+        if (!ignored(path, true)) walk(path);
+      } else if (!ignored(path)) found.push(path);
+    }
+  };
+  walk("");
+  return found;
+}
+
+/** A digest of the workspace's content: paths, modes' executable bit and bytes. Two trees with one digest are the same code. */
+export function workspaceDigest(root: string): string {
+  const hash = createHash("sha256");
+  for (const path of workspaceFiles(root)) {
+    try {
+      const stat = lstatSync(join(root, path));
+      hash.update(`${path}\0${stat.isSymbolicLink() ? "l" : stat.mode & 0o111 ? "x" : "-"}\0`);
+      if (stat.isFile()) hash.update(readFileSync(join(root, path)));
+      hash.update("\0");
+    } catch {}
+  }
+  return hash.digest("hex");
+}
+
+// ---- the watcher, the generation, the flush barrier -----------------------------------------------------------
+
+export interface WorkspaceOptions {
+  /** The repository's working tree. */
+  root: string;
+  /** Where the generation is kept and the flush sentinels are written: outside the repository. */
+  stateDir: string;
+  /** How long without an event ends a burst. */
+  quietMs?: number;
+  onGeneration?: (generation: number) => void;
+}
+
+/**
+ * Watches a workspace and counts its generations. One plain watch per directory that is part of the workspace, added
+ * as directories appear; a second on the flush directory, which is outside the repository. `flush()` writes a
+ * sentinel there and waits for its own event, lets the burst in hand settle, and then looks at the tree itself: so
+ * `generation` counts every change written before the call, whether or not its event has arrived.
+ */
+export class Workspace {
+  readonly root: string;
+  private readonly stateFile: string;
+  private readonly flushDir: string;
+  private readonly quietMs: number;
+  private readonly onGeneration: ((generation: number) => void) | undefined;
+  private readonly watches = new Map<string, FSWatcher>();
+  private flushWatch: FSWatcher | undefined;
+  private ignored: (path: string, isDirectory?: boolean) => boolean;
+  private timer: NodeJS.Timeout | undefined;
+  private settled: Array<() => void> = [];
+  private sentinels = new Map<string, () => void>();
+  private counter = 0;
+  private digest = "";
+  private readonly cache: StatCache = new Map();
+
+  /** The content of the workspace as one digest; a file whose size and time have not moved is not read again. */
+  private scan(): string {
+    return manifestDigest(manifestOf(this.root, this.ignored, { cache: this.cache }));
+  }
+  generation = 0;
+
+  constructor(options: WorkspaceOptions) {
+    this.root = resolve(options.root);
+    this.stateFile = join(options.stateDir, "workspace.json");
+    this.flushDir = join(options.stateDir, "flush");
+    this.quietMs = options.quietMs ?? 100;
+    this.onGeneration = options.onGeneration;
+    this.ignored = createIgnore(this.root);
+  }
+
+  /** Starts watching. A change made while nothing was watching (the process was replaced) is one generation, found here. */
+  start(): this {
+    mkdirSync(this.flushDir, { recursive: true });
+    for (const name of readdirSync(this.flushDir)) rmSync(join(this.flushDir, name), { force: true });
+    let kept: { generation?: number; digest?: string } = {};
+    try {
+      kept = JSON.parse(readFileSync(this.stateFile, "utf8")) as typeof kept;
+    } catch {}
+    this.generation = Number(kept.generation) || 0;
+    this.digest = this.scan();
+    if (kept.digest !== this.digest) this.raise();
+    this.flushWatch = fsWatch(this.flushDir, (_event, name) => {
+      const waiting = this.sentinels.get(String(name ?? ""));
+      if (waiting) {
+        this.sentinels.delete(String(name ?? ""));
+        waiting();
+      }
+    });
+    this.add("");
+    return this;
+  }
+
+  close(): void {
+    clearTimeout(this.timer);
+    for (const handle of this.watches.values()) handle.close();
+    this.watches.clear();
+    this.flushWatch?.close();
+    for (const done of this.settled.splice(0)) done();
+  }
+
+  private raise(): void {
+    this.generation += 1;
+    mkdirSync(dirname(this.stateFile), { recursive: true });
+    const temp = `${this.stateFile}.tmp-${process.pid}`;
+    writeFileSync(temp, `${JSON.stringify({ generation: this.generation, digest: this.digest })}\n`);
+    renameSync(temp, this.stateFile);
+    this.onGeneration?.(this.generation);
+  }
+
+  private add(directory: string): void {
+    if (this.watches.has(directory) || (directory && this.ignored(directory, true))) return;
+    let handle: FSWatcher;
+    try {
+      handle = fsWatch(join(this.root, directory), (_event, name) => this.seen(directory ? `${directory}/${String(name ?? "")}` : String(name ?? "")));
+    } catch {
+      return;
+    }
+    handle.on("error", () => {
+      handle.close();
+      this.watches.delete(directory);
+    });
+    this.watches.set(directory, handle);
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(this.root, directory));
+    } catch {}
+    for (const name of names) {
+      const path = directory ? `${directory}/${name}` : name;
+      if (lstatSync(join(this.root, path), { throwIfNoEntry: false })?.isDirectory()) this.add(path);
+    }
+  }
+
+  private seen(path: string): void {
+    if (!path || path === ".git" || path.startsWith(".git/")) return;
+    const stat = lstatSync(join(this.root, path), { throwIfNoEntry: false });
+    if (stat?.isDirectory()) {
+      // A directory that appeared: watch it, and count what was put in it before the watch was there.
+      this.add(path);
+    } else if (!stat) {
+      const gone = this.watches.get(path);
+      if (gone) {
+        gone.close();
+        this.watches.delete(path);
+      }
+    }
+    // The ignore rules themselves may have changed.
+    if (path.endsWith(".gitignore")) this.ignored = createIgnore(this.root);
+    else if (this.ignored(path, Boolean(stat?.isDirectory()))) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.settle(), this.quietMs);
+  }
+
+  private settle(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const now = this.scan();
+    if (now !== this.digest) {
+      this.digest = now;
+      this.raise();
+    }
+    for (const done of this.settled.splice(0)) done();
+  }
+
+  /**
+   * The flush barrier's first half: resolves, with the generation, once every change written before this call has
+   * been counted. Raises no generation itself, and writes nothing into the repository.
+   */
+  async flush(): Promise<number> {
+    const name = `s-${process.pid}-${(this.counter += 1)}`;
+    const delivered = new Promise<void>(resolvePromise => this.sentinels.set(name, resolvePromise));
+    writeFileSync(join(this.flushDir, name), "");
+    // The sentinel's own event; a watcher that never delivers it must not hold a caller for ever.
+    await Promise.race([delivered, new Promise<void>(resolvePromise => setTimeout(resolvePromise, 5000))]);
+    this.sentinels.delete(name);
+    rmSync(join(this.flushDir, name), { force: true });
+    // Changes delivered before the sentinel are in a burst that may not have settled: wait for it.
+    if (this.timer) await new Promise<void>(resolvePromise => this.settled.push(resolvePromise));
+    // The order of events across two directories holds on Linux (one inotify queue) and was measured to fail now and
+    // then on macOS (separate streams). So the barrier does not rest on it alone: it looks at the tree itself, which
+    // costs a stat per file, and counts a change whose event has not arrived yet.
+    this.settle();
+    return this.generation;
+  }
+
+  /** Where a path is, relative to the workspace: for callers that hold an absolute path. */
+  relative(path: string): string {
+    return relative(this.root, path).split(sep).join("/");
+  }
+}

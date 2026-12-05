@@ -173,6 +173,9 @@ never do. "Runs" says where its processes execute.
   - The apply server: one detached `rlocal up --serve` process per running project, asked over
     a Unix socket to re-apply, so an edit does not start a new rlocal (`src/cli.ts:591`,
     `src/apply-client.ts:33`; `bin/rlocal` sends `up --reapply` to it first).
+  - The workspace core's first pieces (`src/workspace.ts`; design `docs/design/workspace.md` 4.2 and 7.2), built
+    beside the old path and called by nothing of it yet: the per-directory watcher and the generation, the flush
+    barrier, `edit` as compare-and-replace on content hash, read. No route serves them yet.
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
   writes the Railway CLI's config (`src/link.ts` reads it); prints a secret value without
   `--show-values`; starts a container on a Railway private network without the guard.
