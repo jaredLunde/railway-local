@@ -505,7 +505,7 @@ test("ready is never reported before the daemon answers: up waits for a request 
   // In `apply`, the wait comes after the last wave and before every line that says ready or live.
   const source = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   const apply = source.slice(source.indexOf("async function apply("), source.indexOf("interface WatchResult"));
-  const wait = apply.indexOf("await waitForServer(state.dir)");
+  const wait = apply.indexOf("await waitForServer(state.dir");
   assert.ok(wait > 0);
   for (const later of ["heading(`Ready in", "live in ${duration(", "watching.appliedLine("]) assert.ok(wait < apply.indexOf(later), `the daemon answers before ${later}`);
   assert.ok(apply.indexOf("up:wave-end") < wait);
