@@ -1169,11 +1169,12 @@ const workspaceServer = async (daemon: StandInDaemon | undefined) => {
   process.env.RAILWAY_MCP_WORKSPACE = "1";
   const server = await import("../mcp/server.ts");
   server.setWorkspaceChannels(() => daemon);
+  // (undefined here means: a provider that has no channel, not the server's own choice of one)
   const call = async (name: string, input: Record<string, unknown> = {}) => {
     const result = await server.callTool(name, { cwd: tmpdir(), ...input });
     return { text: result.content[0]!.text, isError: result.isError === true, structured: result.structuredContent as any };
   };
-  return { server, call, done: () => (delete process.env.RAILWAY_MCP_WORKSPACE, server.setWorkspaceChannels(() => undefined)) };
+  return { server, call, done: () => (delete process.env.RAILWAY_MCP_WORKSPACE, server.setWorkspaceChannels(undefined)) };
 };
 const tree = () => new StandInDaemon({ "apps/api/src/index.ts": "import { db } from './db';\nexport const title = 'Launchpad';\nexport const limit = 10;\n", "apps/api/src/db.ts": "export const db = 1;\n", "apps/web/page.tsx": "export const title = 'Launchpad';\n", "README.md": "# Launchpad\n\nline 3\nline 4\n" });
 
@@ -1347,4 +1348,55 @@ test("ship: nothing merges on a tree that was not verified, and a merge needs th
   assert.match(describeShip({ pushed, askedMerge: true, prediction: { verified, target: { branch: "main", head: "moved111" }, mergedTree: "tree-other", differs: ["docs/a.md"] } }), /NOT MERGED: the merged tree would not be the verified tree.*docs\/a\.md.*Nothing merges on a tree that was not verified/s);
   assert.match(describeShip({ pushed, askedMerge: true, confirmed: false, prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /NOT MERGED: the merge needs the person's confirmation/);
   assert.match(describeShip({ pushed, askedMerge: true, confirmed: true, merged: "squashed", prediction: { verified, target: { branch: "main", head: "base0000" }, mergedTree: "tree-verified" } }), /Merged, squashed: a different commit, the same tree as was verified\./);
+});
+
+import { createServer as httpServer } from "node:http";
+import { SERVER_FILE } from "../src/apply-client.ts";
+
+test("the local target: the six tools reach the daemon on this machine over its socket, one request with an id each, and wait for a daemon that is still starting", async () => {
+  const project = mkdtempSync(join(tmpdir(), "mcp-ws-"));
+  mkdirSync(join(project, ".railway", "local"), { recursive: true });
+  writeFileSync(join(project, ".railway", "railway.ts"), "");
+  const daemon = tree();
+  daemon.where = { branch: "main" };
+  const ids: string[] = [];
+  const socket = join(tmpdir(), `mcp-ws-${process.pid}-${Date.now()}.sock`);
+  const http = httpServer((request, response) => {
+    let body = "";
+    request.on("data", chunk => (body += chunk));
+    request.on("end", async () => {
+      ids.push(String(request.headers["x-request-id"] ?? ""));
+      try {
+        response.end(JSON.stringify(await daemon.request(request.url!, JSON.parse(body))));
+      } catch (error) {
+        response.statusCode = 400;
+        response.end(JSON.stringify({ error: String(error) }));
+      }
+    });
+  });
+  await new Promise<void>(resolve => http.listen(socket, resolve));
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../mcp/server.ts");
+  server.setWorkspaceChannels(undefined);
+  const call = async (name: string, input: Record<string, unknown>) => (result => ({ text: result.content[0]!.text, isError: result.isError === true }))(await server.callTool(name, { cwd: project, target: "local", ...input }));
+  try {
+    // The record appears a moment after the first call: the call waits for it instead of failing.
+    setTimeout(() => writeFileSync(join(project, ".railway", "local", SERVER_FILE), JSON.stringify({ pid: process.pid, socket, stamp: "x", startedAt: new Date().toISOString(), args: [], instance: "" })), 200);
+    const read = await call("railway_read", { path: "apps/api/src/db.ts" });
+    assert.match(read.text, /^In local \(this machine's directory\), branch main, generation 1 \(live\)\.\n--- apps\/api\/src\/db\.ts/);
+    const edited = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 2" });
+    assert.match(edited.text, /Changed 1 file in this directory: apps\/api\/src\/db\.ts\. That is generation 2/);
+    assert.match((await call("railway_run", { service: "api", command: "bun test" })).text, /exit 0, on generation 2\./);
+    assert.match((await call("railway_search", { pattern: "db = 2" })).text, /1 match/);
+    assert.match((await call("railway_list", {})).text, /README\.md/);
+    assert.match((await call("railway_write", { path: "new.md", content: "x\n" })).text, /new\.md/);
+    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/edit", "/run", "/search", "/list", "/edit"]);
+    assert.ok(ids.every(id => /^[0-9a-f]{16}$/.test(id)) && new Set(ids).size === ids.length, "every request carries its own id, so a resend does nothing twice");
+    // What the daemon refuses is told in its words.
+    assert.match((await call("railway_run", { service: "api", command: "x", once: "n" }).then(() => call("railway_run", { service: "api", command: "y", once: "n" }))).text, /The workspace daemon refused \/run \(400\)/);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    http.close();
+    rm(project, { recursive: true, force: true });
+  }
 });

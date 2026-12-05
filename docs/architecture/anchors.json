@@ -112,82 +112,82 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  579
+  581
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  488
+  490
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  934
+  943
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1413
+  1422
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  53
+  54
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  364
+  365
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  104
+  105
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  67
+  68
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  945
+  954
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  1663
+  1700
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  1681
+  1718
  ],
  [
   "mcp/server.ts",
   "from \"../src/check.ts\"",
-  25
+  26
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  1597
+  1634
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  374
+  375
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1309
+  1318
  ],
  [
   "mcp/server.ts",
   "syncing your working tree into sandbox",
-  980
+  989
  ],
  [
   "mcp/skill/railway/SKILL.md",
@@ -222,47 +222,47 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  284
+  285
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  310
+  311
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  950
+  1032
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  820
+  902
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  220
+  221
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  591
+  598
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  856
+  938
  ],
  [
   "src/cli.ts",
   "function parse(argv",
-  145
+  146
  ],
  [
   "src/cli.ts",
   "watching.startFollowing({ root: loaded.evaluated.root, ...(instance",
-  298
+  299
  ],
  [
   "src/compose.ts",

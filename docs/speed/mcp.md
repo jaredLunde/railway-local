@@ -296,3 +296,29 @@ write over an existing file the caller never read is refused as stale (so a writ
 
 Latency: not measured (nothing real to measure). By the design's model each call is one round trip R (316 ms on
 this raildev, measured by the Backboard owner) plus the daemon's work; the unit tests assert one request per call.
+
+### The local target against the real daemon (2026-12-05, after the daemon's commit 708c418)
+
+For the local target the channel is the daemon on this machine, on its Unix socket (`requestServer` in
+`src/apply-client.ts`, a pinned entry point; one request with its own id per call). `railway_up` in workspace mode
+starts the daemon building by itself (`RLOCAL_WORKSPACE=1`). The first request waits for the daemon's record to
+appear (it is listening a moment after `up` returns; the directory is watched, 15 s bound).
+
+Measured once, live, on local Docker (launchpad copy, slice api; scratch script
+`scratchpad/mcp/local-live.ts`, through `callTool`; one run, not a median), ten of ten steps as expected:
+
+| Step | Time | What came back |
+|---|---|---|
+| `railway_status` (one call, from `railway_up` to READY) | 8.9 s | the home line first, then READY |
+| `railway_list` (first call; includes waiting for the daemon to listen) | 0.83 s | entries |
+| `railway_search` (pattern, glob, context) | 0.05 s | matches with context |
+| `railway_read` (two files, one a range) | 0.05 s | both |
+| `railway_edit` (one replacement in the api's source) | 0.17 s | "generation 2. Rebuilding api" |
+| `railway_run` in the api container, sent at once after the edit | 6.3 s | exit 0 "on generation 2", and the grep found the edit: the wait is the rebuild |
+| `railway_run` in the workspace with an edit and `check` in the same call | 7.3 s | exit 0 on generation 3, "Check: all 8 passed, on the same generation" |
+| `railway_write` (new file) | 0.24 s | written on disk |
+| `railway_edit`, two operations, the second not matching | 0.55 s | "NOTHING WAS CHANGED (all or none): operation 2 of 2"; the first file unchanged on disk |
+
+The floor for the file tools here is the daemon's own work (tens of ms); for a run after an edit it is the rebuild
+(6.3 s for this api, the loop owner's number). Not exercised live: `once`/`rerun`, a named long run (the daemon
+does not keep one yet), a stale-hash refusal by a second writer, and anything on a sandbox (no held connection yet).

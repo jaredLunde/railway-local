@@ -22,6 +22,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { requestServer } from "../src/apply-client.ts";
 import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
@@ -439,7 +440,8 @@ function startJob(loaded: Loaded, options: Options): JobView {
     detached: true,
     stdio: "ignore",
     // The token this server already holds (no IaC file: `up` reads the linked environment again) saves the job minting its own.
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
+    // Workspace mode: the daemon this `up` starts watches the tree and builds each generation itself (no follower).
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, ...(workspaceMode() ? { RLOCAL_WORKSPACE: "1" } : {}), ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
   });
   child.unref();
   file.pid = child.pid ?? 0;
@@ -663,7 +665,14 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
         flying = found.file;
         return undefined;
       }
-      return result(snapshot("railway_status", loaded, options), loaded, "", input.view === true);
+      const answer = result(snapshot("railway_status", loaded, options), loaded, "", input.view === true);
+      // Workspace mode: the one instruction about the agent's home comes first. Here the workspace is this directory.
+      if (workspaceMode() && !input.view && answer.content[0]) {
+        const lead = `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
+        answer.content[0].text = `${lead}\n${answer.content[0].text}`;
+        if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
+      }
+      return answer;
     });
     if (answer) return answer;
     // Returns the moment the start ends: its exit file is watched for, not polled.
@@ -1531,8 +1540,55 @@ export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE ==
  * SEAM(sandbox-client owner, the held connection): the channel to the daemon of the workspace a call is aimed at, or
  * undefined when none is attached. src/ will provide it; a test hands in a stand-in daemon.
  */
-let channelFor: (input: Record<string, unknown>) => Channel | undefined = () => undefined;
-export const setWorkspaceChannels = (provider: (input: Record<string, unknown>) => Channel | undefined): void => void (channelFor = provider);
+let handed: ((input: Record<string, unknown>) => Channel | undefined) | undefined;
+export const setWorkspaceChannels = (provider: ((input: Record<string, unknown>) => Channel | undefined) | undefined): void => void (handed = provider);
+
+/**
+ * The channel to the daemon of the workspace a call is aimed at. The local target: the daemon on this machine, on its
+ * Unix socket (src/apply-client.ts `requestServer`; each request carries an id, so a retry does nothing twice). A
+ * sandbox: the held connection, when src/ has one to hand in (SEAM above).
+ */
+function channelFor(input: Record<string, unknown>): Channel | undefined {
+  if (handed) return handed(input);
+  let local = false;
+  let stateDir = "";
+  try {
+    const options = toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS);
+    local = !input.sandbox && !input.fork && targetOf(input as SliceInput, options) === "local";
+    stateDir = stateDirOf(options.cwd);
+  } catch {
+    return undefined;
+  }
+  if (!local) return undefined;
+  return {
+    async request(route, body) {
+      const id = randomBytes(8).toString("hex");
+      let answer = await requestServer(stateDir, route, body, id);
+      // `up` returns a moment before the daemon it started is listening: its record appearing is waited for (the
+      // directory is watched), for at most 15 s, and the same request id is sent again.
+      for (const until = Date.now() + 15_000; !answer && Date.now() < until; ) {
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(done, Math.min(1000, Math.max(0, until - Date.now())));
+          let watcher: ReturnType<typeof watch> | undefined;
+          function done(): void {
+            clearTimeout(timer);
+            watcher?.close();
+            resolve();
+          }
+          try {
+            watcher = watch(stateDir, done);
+          } catch {
+            // The timer covers it.
+          }
+        });
+        answer = await requestServer(stateDir, route, body, id);
+      }
+      if (!answer) throw new Error("No workspace daemon is running for this project on this machine. railway_up starts it; then call this again.");
+      if (answer.status !== 200) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
+      return answer.reply;
+    },
+  };
+}
 const seen = new Seen();
 
 /** The checkout as it is now: HEAD and the hash of every file git lists as changed. No process watches the tree. */
@@ -1567,7 +1623,8 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
   const channel = channelFor(input);
   if (!channel) return { content: [{ type: "text", text: NO_CHANNEL }], isError: true };
   const answer = name === "railway_run" ? await runTool(input, channel, seen, output => maskUrlPasswords(tailOf(output))) : await fileTool(name, input, channel, seen);
-  const note = name === "railway_run" ? localNote(cwd) : "";
+  // The note is about a checkout that is not the workspace: on the local target the checkout IS the workspace.
+  const note = name === "railway_run" && (input.sandbox || input.fork || goesToSandbox(input)) ? localNote(cwd) : "";
   return { ...text([answer.text, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
 }
 

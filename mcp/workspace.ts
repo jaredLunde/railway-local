@@ -242,7 +242,7 @@ export function describeEdit(reply: EditReply, operations: Operation[]): string 
   }
   const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}` : operation.op === "delete" ? `${operation.path} (deleted)` : operation.path)))];
   const building = reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.";
-  return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} in the sandbox: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`].join("\n");
+  return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`].join("\n");
 }
 
 /** What railway_search returns: each match with its context, so no read has to follow. */

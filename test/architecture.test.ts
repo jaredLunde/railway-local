@@ -97,6 +97,7 @@ test("nothing in src/ or mcp/ names a file under test/ as something to run or re
  * rlocal's interface to the MCP server (docs/ARCHITECTURE.md, section 3.6).
  */
 const MCP_ENTRY_POINTS: Record<string, string[]> = {
+  "src/apply-client.ts": ["requestServer"],
   "src/check.ts": ["check"],
   "src/diff.ts": ["diffApplied"],
   "src/docker.ts": ["containerLogs", "dockerAvailable", "sleep"],
