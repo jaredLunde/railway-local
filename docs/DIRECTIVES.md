@@ -143,6 +143,9 @@ Rules now:
   `/tmp/raildev-slot-1` or `/tmp/raildev-slot-2` the same way. They wait only when the lock's
   `owner` says `timing` (or has no owner file). Small sandboxes only; destroy what you create;
   if the stacker refuses for space, release the slot and wait.
+- **A third slot, `/tmp/raildev-slot-3`, is for a run that needs exactly one small sandbox and
+  no forks.** Same rules. If the stacker refuses for space, release it and wait; do not retry
+  in a loop. Never hold more than one slot.
 - **A Backboard reload needs the exclusive lock** and both slots free.
 - Hold anything for as short a time as the run needs. Write what you hold and why into the
   directory as a file named `owner` so others can see it.
