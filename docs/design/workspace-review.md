@@ -1473,3 +1473,104 @@ The four delete and rename cases of Q1 with the move, and the first without it; 
 order in the sandbox; `git merge-tree --write-tree` for an unmoved base, a base moved in another
 file, a base moved on the same line, and against a squash merge. Not run: the router, the reaper,
 Docker, the hosting site's merge, T3, raildev.
+
+## Re-review of v5
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `0f69c66` and the
+author's "Responses to the re-review of v4". **Ran** means run today in a scratch repository (git
+2.54.0, macOS). Nothing was run on raildev.
+
+**2026-12-05 verdict on v5: the design passes review; 0 open blocker, 0 open major, 1 open minor.**
+
+Nothing is left that more design would settle. What remains is the list of runs below, each with
+the build step it gates. Passing review means the design is the one to build step by step on that
+evidence; it does not mean any of it works. Nothing in it is built.
+
+### Q1, run against the described procedure
+
+I wrote the procedure as section 3.2 states it (client: for each exported branch the sandbox no
+longer has, create `refs/rlocal/<id8>/old/<n>/<branch>` at its tip, delete the exported ref and
+its snapshot ref, all in one `git update-ref --stdin` transaction; then `git fetch --atomic`.
+Sandbox: drop snapshots of vanished branches, then write the new ones) and ran one export after
+each change:
+
+| Case | Without the move | With the move |
+|---|---|---|
+| `wip/main` deleted, `wip` created | fetch fails: "cannot lock ref" | transaction exit 0, fetch exit 0 |
+| `fix` renamed to `fix/login` | | exit 0, exit 0 |
+| `feat/login` renamed to `feat` | | exit 0, exit 0 |
+| a branch deleted, nothing in its place | | exit 0, exit 0 |
+
+Afterwards the target held `rlocal-<id8>/{main,wip,fix/login,feat}`, the old tips at
+`old/3/wip/main`, `old/4/fix`, `old/5/feat/login`, `old/6/gone`, and one snapshot per live branch.
+The sandbox's order matters as v5 says: with a branch `a/b` replaced by `a`, writing the new
+snapshot before dropping the old one fails ("cannot lock ref 'refs/rlocal/wip/a'"). **Q1 is
+resolved.**
+
+### Q2, run
+
+`git merge-tree --write-tree <target> <verified commit>`:
+
+| Case | Result |
+|---|---|
+| Base unmoved | exit 0; predicted tree equals the verified tree |
+| Base moved in another file | exit 0; predicted tree differs from the verified tree in exactly that file |
+| Base moved on the same line | exit 1 |
+| Squash merge of the verified commit onto the unmoved base | its tree equals the predicted tree |
+| The user's branch, index and an untracked file | unchanged by the computations |
+
+Refusing on any difference or conflict, confirming on the user's machine, and not merging where
+the client cannot ask are all in 6.5. **Q2 is resolved**, with one sentence to correct (r1).
+
+### n1 to n7, and the two additions
+
+All seven are adopted as asked: the router holds only the VM's own namespace and only for a
+service the pending generation rebuilds, with `Retry-After` and `X-Rlocal-Wait: 0` for
+short-timeout callers (4.2, W22); the generation and pending headers are on every response and
+door-B requests to the preview are counted (4.2); the daemon applies the configured restart
+policy and reconciles on start (5.2); the keep result gives the new address and the call that
+removes the base (6.6); work that starts inside with no session and no client has a row in the
+loss table (4.6).
+
+- **Linger at the smaller of 10 minutes and half the idle timeout:** right. With the reaper's own
+  rule that a session ended within the idle window defers once (read:
+  `sandbox-lifecycle/activities.ts`, `hasActiveSandboxSessionsActivity`), 2.5 times the idle
+  timeout is the correct bound, against the platform's own two.
+- **Merge pinned to the verified commit:** right as far as it goes; see r1.
+
+### Open minor
+
+- **r1. "Merge if head is `<sha>`" pins the pull request's head, not the base.** 6.5 says this
+  means "a push that lands between the check and the merge stops it", and that the tool "cannot
+  produce" a merge of an unverified tree. A push to the pull request's branch is stopped. A push
+  to the target branch in the seconds between the prediction and the merge is not: the hosting
+  site merges onto the new base. That the site's merge behaves either way is unrun (v5 lists the
+  hosting site's merge as not run). Correct the sentence: the window is the time between the
+  prediction and the merge; the post-merge record reports it if it happens. Where the target is
+  not protected there is an exact alternative for the unmoved-base case: a plain, non-forced
+  `git push <remote> <verified sha>:refs/heads/<target>`, which git rejects when the target has
+  moved (ran: rejected as non-fast-forward after the base moved), so the comparison and the update
+  are one step. Not held against the verdict.
+
+### The runs, and the build step each gates
+
+Steps 1 and 2 are these runs and are under way. A later step starts when the runs listed for it
+are recorded in the design with their outcome and the rule each selected. The seventeen of the
+last round stand; v5 adds the eighteenth.
+
+| Gates | Run |
+|---|---|
+| Step 3, the connection | 1. Held stream: two clients on one sandbox; a drop and the time until requests are served again; 330 s with no traffic; a request sent up the stream by the daemon and answered. 2. The SDK's public surface holding one stdin-open exec against raildev with a raildev token. |
+| Step 4, Backboard | None beyond its own unit tests (W4). Capture time is measured with run 6. |
+| Step 5, the daemon and sealed captures | 4. Watcher event order across two directories, on Linux and macOS. 5. Docker on the sandbox image after a boot from a checkpoint: a `restart: no` container stays stopped. 6. Seal, unseal, capture and ready times; a fork of a fork that has started nothing, and both fork timings; whether an exec's environment has `RAILWAY_SANDBOX_ID`. |
+| Step 6, lifetime | 3. A detached durable exec session against the reaper for longer than the idle timeout on raildev's guest (does it report sessions at all), then exit and reap. If it fails, the fallback goes to the owner before step 6 lands. |
+| Step 7, the workspace path | 7. The probe: local-touch and stale-read counts from real threads in both hosts. 8. Files API time for a small and a large bundle; seed time for a small and a large repository; export time after a typical change. 11. How editors and hosting sites show `refs/remotes/<name>/…` with no remote; whether the panel can run an exec with its shell token. |
+| Step 8, submodules and LFS | 9. Git LFS end to end in the image; nested submodules. |
+| Step 9, the remaining jobs | 18. `railway_ship` against a real hosting repository: the pull request, the pinned merge, a squash, and what the site does when the target moves in the window (r1). The fork timings of run 6 choose the fork procedure here. |
+| Step 10, door A | 10. Whether the router can hold a request on the daemon's answer. 12. The desktop app adding the sandbox: the pairing link; the SSH dialog with colons in the user name. 13. A real agent session in the sandbox: sign-in, a turn; which observable tells a turn in flight, per provider. 14. The MCP server starting in the sandbox image and the host's agent there seeing its tools. 15. T3's server as root with `T3CODE_SERVER_BROWSER_SANDBOX=0`; its diff and terminal views. 16. A fork's copied host state: its own environment identity; `railway_open` on it; what threads show. 17. What the host shows when its environment vanishes, when the laptop wakes, and when a sandbox resumed from a capture returns; the transient SSH key failure. |
+| Step 11, both doors, every story | No new run: it is the comparison (W19) with local-touch and stale-read counts of zero. |
+| Step 12, the deletion | Step 11 green, and every harness run again after it. |
+
+A run whose outcome selects a rule that changes the experience (run 3's fallback; LFS refused in
+run 9; door A's pairing needing the dialog) is reported to the owner when it happens, as v5
+already says for each.

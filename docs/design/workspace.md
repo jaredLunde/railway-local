@@ -1356,6 +1356,29 @@ For door A, before step 10 starts:
 research and the code, objections, and whether each was resolved. Building starts when this section
 shows no open objection.)
 
+**2026-12-05 verdict on v5 (re-review, commit `0f69c66`): the design passes review; 0 open blocker, 0 open major, 1 open minor.**
+Full text: `docs/design/workspace-review.md`, "Re-review of v5".
+
+Passing review means this is the design to build, step by step, on the evidence of the runs
+listed there. Nothing in it is built and nothing was run on raildev by the reviewer.
+
+Ran by the reviewer: Q1's four cases against the procedure of 3.2 (each fails without the move and
+exits 0 with it; the snapshot order in the sandbox matters as stated); Q2's prediction with
+`git merge-tree --write-tree` (unmoved base equal; base moved in another file differs in that
+file; a conflict exits 1; a squash gives the predicted tree; the user's tree untouched). n1 to n7
+are adopted; the linger bound of 2.5 times the idle timeout is correct against the reaper's code.
+
+Open minor: r1. "Merge if head is `<sha>`" pins the pull request's head, not the base; a push to
+the target between the prediction and the merge is not stopped. Correct the sentence in 6.5; a
+plain non-forced push of the verified commit is an exact alternative where the target is
+unprotected.
+
+Each later build step starts when its runs are recorded with their outcome: step 3 on runs 1 and
+2; step 5 on 4, 5, 6; step 6 on 3; step 7 on 7, 8, 11; step 8 on 9; step 9 on 18; step 10 on 10
+and 12 to 17; step 12 on step 11 green.
+
+Superseded, kept for the record:
+
 **2026-12-05 verdict on v4 (re-review, commit `a42e7e8`): two design changes short; 0 open blocker, 2 open major, 7 open minor.**
 Full text: `docs/design/workspace-review.md`, "Re-review of v4".
 
