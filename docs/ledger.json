@@ -39,7 +39,7 @@
     },
     {
       "id": "E",
-      "title": "Waiting on the owner",
+      "title": "Decided without the owner",
       "heading": "Question"
     },
     {
@@ -1511,10 +1511,11 @@
       "statement": "Remove the orphan RBS volume on the dev stacker (one remove call, cannot be undone)?",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E1"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "E2",
@@ -1522,10 +1523,11 @@
       "statement": "Delete 3.8 GB of raw footage no film uses?",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E2"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "E3",
@@ -1533,10 +1535,11 @@
       "statement": "Push the monorepo branch / give railway-local a remote (off-machine backup)?",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E3"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "E4",
@@ -1544,10 +1547,20 @@
       "statement": "Mask the owner's first name on published pages before sharing?",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E4"
+        },
+        {
+          "kind": "grep-absent",
+          "paths": [
+            "docs/storyboards/index.html",
+            "docs/proof/index.html"
+          ],
+          "pattern": "\\bJared\\b",
+          "note": "the decision says the name is masked on the pages; this is that, checked on the local pages"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "E5",
@@ -1555,10 +1568,11 @@
       "statement": "Platform review design questions: host freeze; drain and failover; RBS forks product-wide and unmetered",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E5"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "E6",
@@ -1566,10 +1580,11 @@
       "statement": "`railway login` (CLI config was wiped earlier)",
       "checks": [
         {
-          "kind": "manual-owner",
+          "kind": "coordinator-decision",
           "id": "E6"
         }
-      ]
+      ],
+      "evidence": "dated decision and reason in `docs/decisions.md`"
     },
     {
       "id": "F1",

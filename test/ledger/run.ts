@@ -5,7 +5,7 @@ import type { Run } from "./lib.ts";
 // The ledger, computed.
 //
 //   npm run ledger                  run every check; print the table; rewrite docs/LEDGER.md; append changes to
-//                                   docs/ledger-log.jsonl; exit 1 while any row that is not the owner's is red
+//                                   docs/ledger-log.jsonl; exit 1 while any row is failing
 //   npm run ledger -- --row A8      one row: each check, its result and its output (writes nothing)
 //   npm run ledger -- --fast        cheap checks only (no tests, no commands); writes nothing
 //   npm run ledger -- --no-write    every check, table only
@@ -68,12 +68,11 @@ for (const row of ledger.rows) {
 }
 console.log("");
 const sum = totals(ledger, run);
-for (const item of sum) console.log(`${`${item.section.id}. ${item.section.title}`.padEnd(52).slice(0, 52)} ${String(item.verified).padStart(2)} verified  ${String(item.failing).padStart(2)} failing  ${String(item.waiting).padStart(2)} waiting on owner  ${String(item.uncheckable).padStart(2)} not checkable  (of ${item.rows})`);
+for (const item of sum) console.log(`${`${item.section.id}. ${item.section.title}`.padEnd(52).slice(0, 52)} ${String(item.verified).padStart(2)} verified  ${String(item.failing).padStart(2)} failing  ${String(item.uncheckable).padStart(2)} not checkable  (of ${item.rows})`);
 const failing = sum.reduce((total, item) => total + item.failing, 0);
 const verified = sum.reduce((total, item) => total + item.verified, 0);
-const waiting = sum.reduce((total, item) => total + item.waiting, 0);
 const uncheckable = sum.reduce((total, item) => total + item.uncheckable, 0);
-console.log(`\n${verified} verified, ${failing} failing, ${waiting} waiting on owner, ${uncheckable} not checkable, of ${ledger.rows.length} rows. One row in full: npm run ledger -- --row <id>\n`);
+console.log(`\n${verified} verified, ${failing} failing, ${uncheckable} not checkable, of ${ledger.rows.length} rows. One row in full: npm run ledger -- --row <id>\n`);
 
 // ---- the files -----------------------------------------------------------------------------------------------------------------
 

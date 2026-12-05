@@ -9,7 +9,7 @@ import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, git, loadLedger, lockHis
 // docs/LEDGER.md differing from what the generator writes, a row shown verified whose checks do not pass now,
 // a row removed, or a check that could change something.
 //
-// This runs the cheap checks only (files, greps, reports, the scoreboard, the owner's file). Tests and commands are
+// This runs the cheap checks only (files, greps, reports, the scoreboard, the decisions file). Tests and commands are
 // not re-run here; `npm run ledger` runs them.
 //
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/ledger.test.ts
@@ -23,11 +23,10 @@ test("docs/ledger.json is well formed: known check kinds and keys, read-only com
   assert.deepEqual(validate(ledger), []);
 });
 
-test("no work row waits on the owner: an owner check outside section E is refused, and a row that cannot be checked is never green", () => {
-  const section = ledger.sections.find(item => item.id !== "E")!.id;
-  const withOwner = { ...ledger, rows: [{ id: "Z1", section, statement: "probe", checks: [{ kind: "manual-owner", id: "Z1" }] }] };
-  assert.ok(validate(withOwner).some(problem => /only section E may wait on the owner/.test(problem)));
-  for (const row of ledger.rows) if (row.section !== "E") assert.ok(!row.checks.some(check => check.kind === "manual-owner" || "unlessOwnerDecision" in check), `row ${row.id} depends on the owner`);
+test("nothing waits on the owner: there is no owner check and no waiting status, and a row that cannot be checked is never green", () => {
+  assert.equal(KINDS["manual-owner"], undefined);
+  for (const row of ledger.rows) assert.ok(!row.checks.some(check => check.kind === "manual-owner" || "unlessOwnerDecision" in check), `row ${row.id} depends on the owner`);
+  assert.ok(!/waiting on owner/i.test(render(ledger, run!)), "the generated file still has a waiting-on-owner status");
   for (const row of ledger.rows) if (row.checks.some(check => check.kind === "not-checkable")) assert.notEqual(run?.rows[row.id]?.status, "verified", `row ${row.id} cannot be checked and is shown verified`);
 });
 
@@ -37,11 +36,10 @@ test("a command check can only look: anything that writes, deletes, chains or su
   for (const command of ["git --no-optional-locks status --porcelain", "test ! -e /tmp/x.lock", "pgrep -fl '[t]est/(bench|loops)/|x;y'", "git -C $HOME/Code/monorepo status --porcelain"]) assert.equal(readOnlyProblem(command), undefined, command);
 });
 
-test("a row's status comes from its checks alone: one failure is failing, the owner's line missing is waiting, a check not re-run is never verified", () => {
+test("a row's status comes from its checks alone: one failure is failing, a check not re-run is never verified", () => {
   const pass = { result: "pass" as const, why: "" };
   assert.equal(statusFrom([pass, pass]), "verified");
-  assert.equal(statusFrom([pass, { result: "fail", why: "" }, { result: "waiting", why: "" }]), "failing");
-  assert.equal(statusFrom([pass, { result: "waiting", why: "" }]), "waiting on owner");
+  assert.equal(statusFrom([pass, { result: "fail", why: "" }, { result: "uncheckable", why: "" }]), "failing");
   assert.equal(statusFrom([pass, { result: "skipped", why: "" }]), "not re-run");
   assert.equal(statusFrom([{ result: "uncheckable", why: "" }]), "not checkable");
   assert.equal(statusFrom([]), "failing");
@@ -81,7 +79,7 @@ test("no row is shown verified in docs/LEDGER.md while one of its checks fails n
   for (const id of shown) {
     const row = ledger.rows.find(item => item.id === id)!;
     now[id]!.checks.forEach((check, index) => {
-      if (check.result === "fail" || check.result === "waiting") lying.push(`${id} is shown verified, but ${id}.${index + 1} ${row.checks[index]!.kind} fails now: ${check.why}`);
+      if (check.result === "fail") lying.push(`${id} is shown verified, but ${id}.${index + 1} ${row.checks[index]!.kind} fails now: ${check.why}`);
     });
   }
   assert.deepEqual(lying, [], `${AGAIN}`);

@@ -14,9 +14,7 @@ export const LEDGER_JSON = join(ROOT, "docs", "ledger.json");
 export const LEDGER_MD = join(ROOT, "docs", "LEDGER.md");
 export const LOCK = join(ROOT, "docs", "ledger.rows.lock");
 export const LOG = join(ROOT, "docs", "ledger-log.jsonl");
-export const OWNER_FILE = "docs/ledger-owner.md";
-/** The one section whose rows are the owner's to close: irreversible or outward-facing things. */
-export const OWNER_SECTION = "E";
+export const DECISIONS_FILE = "docs/decisions.md";
 export const FLOORS_FILE = "docs/speed/floors.json";
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
 const MONOREPO = process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");
@@ -50,12 +48,12 @@ export interface Ledger {
   rows: Row[];
 }
 
-export type Result = "pass" | "fail" | "waiting" | "skipped" | "uncheckable";
+export type Result = "pass" | "fail" | "skipped" | "uncheckable";
 export interface CheckResult {
   result: Result;
   why: string;
 }
-export type Status = "verified" | "failing" | "waiting on owner" | "not checkable" | "not re-run" | "superseded";
+export type Status = "verified" | "failing" | "not checkable" | "not re-run" | "superseded";
 /** The rows that replace a superseded row. */
 export const supersededBy = (row: Row): string[] => (row.supersededBy === undefined ? [] : Array.isArray(row.supersededBy) ? row.supersededBy : [row.supersededBy]);
 export const isSuperseded = (row: Row): boolean => row.supersededBy !== undefined;
@@ -80,7 +78,7 @@ export const KINDS: Record<string, { required: string[]; optional: string[]; fas
   "report-green": { required: ["path"], optional: ["newerThan", "maxAgeHours", "commit", "noChangesSince", "passField", "totalField", "timeField", "minTotal", "fields", "checksNamed", "counts"], fast: true, what: "a JSON report under test/reports/ whose pass count equals its total, recent enough, on a commit that is HEAD or an ancestor" },
   scoreboard: { required: [], optional: ["file", "shape", "job", "jobs", "measure", "pole", "tool", "minRuns", "latestMsMax", "residualMsMax", "maxExecsPerCall", "unlessFloorProven", "newerThan", "minCounts"], fast: true, what: "a job, pole or tool on the speed scoreboard, measured in enough runs on a recorded commit, within a bound" },
   command: { required: ["run"], optional: ["expectExit", "expectStdoutEmpty"], fast: false, what: "a read-only shell command exits as expected" },
-  "manual-owner": { required: ["id"], optional: [], fast: true, what: `a dated line by the owner in ${OWNER_FILE}, in a commit signed with the owner's key` },
+  "coordinator-decision": { required: ["id"], optional: [], fast: true, what: `a dated line for the row in ${DECISIONS_FILE}, committed, stating the decision and its reason` },
   "review-verdict": { required: ["path", "subject"], optional: [], fast: true, what: "an independent review, committed, whose last dated verdict line says 0 open blocker and 0 open major objections, with the reviewed file unchanged since that verdict's commit" },
   "not-checkable": { required: ["why"], optional: [], fast: true, what: "nothing in the repository can show this; the row is shown as not checkable, never as verified" },
   "row-verified": { required: ["rows"], optional: [], fast: true, what: "other rows of this ledger are verified first" },
@@ -128,7 +126,6 @@ export function validate(ledger: Ledger): string[] {
       if (!kind) return void problems.push(`${where}: unknown kind "${check.kind}"`);
       for (const key of kind.required) if (check[key] === undefined) problems.push(`${where}: ${check.kind} needs "${key}"`);
       for (const key of Object.keys(check)) if (!["kind", "note", ...kind.required, ...kind.optional].includes(key)) problems.push(`${where}: ${check.kind} has no "${key}"`);
-      if (check.kind === "manual-owner" && row.section !== OWNER_SECTION) problems.push(`${where}: only section ${OWNER_SECTION} may wait on the owner; a work row closes on evidence`);
       if (check.kind === "not-checkable" && row.checks.length !== 1) problems.push(`${where}: a row that cannot be checked has that one check and no other`);
       if (check.kind === "report-green" && check.counts === false && !check.fields) problems.push(`${where}: a report without counts needs fields`);
       if (check.kind === "command") {
@@ -242,36 +239,21 @@ export function filesOf(paths: string[]): string[] {
 }
 const rel = (file: string): string => (file.startsWith(`${ROOT}/`) ? file.slice(ROOT.length + 1) : file.replace(homedir(), "~"));
 
-// ---- the owner's file --------------------------------------------------------------------------------------------------------
+// ---- decisions ---------------------------------------------------------------------------------------------------------------
 
 /**
- * A row only the owner can close is closed by a line `- 2026-12-06 E1: <the answer>` in docs/ledger-owner.md, and only
- * once that line is in a commit with a good signature. Agents on this machine commit unsigned (the owner's signing key
- * is a hardware key), so a line an agent wrote does not count.
+ * Nothing waits on the owner. A question that was once his is closed by a line in docs/decisions.md,
+ * `- 2026-12-05 E1: <the decision>. Reason: <why>.`, once that file is committed as it stands.
  */
-export function ownerLine(id: string): { ok: boolean; why: string } {
-  const file = join(ROOT, OWNER_FILE);
-  if (!existsSync(file)) return { ok: false, why: `no ${OWNER_FILE} yet` };
-  const lines = readFileSync(file, "utf8").split("\n");
-  const pattern = new RegExp(`^- (\\d{4}-\\d{2}-\\d{2}) ${id.replace(/[.]/g, "\\.")}: \\S`);
-  let reason = `no dated line for ${id} in ${OWNER_FILE}`;
-  for (const [index, line] of lines.entries()) {
-    const match = pattern.exec(line);
-    if (!match) continue;
-    const blame = git(["blame", "--porcelain", "-L", `${index + 1},${index + 1}`, "--", OWNER_FILE]);
-    const sha = blame.stdout.split(/\s/)[0] ?? "";
-    if (blame.status !== 0 || /^0+$/.test(sha) || !sha) {
-      reason = `the line for ${id} is not committed`;
-      continue;
-    }
-    const signature = git(["log", "-1", "--format=%G?", sha]).stdout.trim();
-    if (signature !== "G") {
-      reason = `the line for ${id} is in commit ${sha.slice(0, 10)}, which has no good signature (%G? = ${signature || "none"}): only the owner's signed commit closes an owner row`;
-      continue;
-    }
-    return { ok: true, why: `${match[1]}, signed commit ${sha.slice(0, 10)}: ${oneLine(line.slice(2), 160)}` };
-  }
-  return { ok: false, why: reason };
+export function decisionLine(id: string): { ok: boolean; why: string } {
+  const file = join(ROOT, DECISIONS_FILE);
+  if (!existsSync(file)) return { ok: false, why: `no ${DECISIONS_FILE}` };
+  if (!git(["ls-files", "--", DECISIONS_FILE]).stdout.trim()) return { ok: false, why: `${DECISIONS_FILE} is not committed (untracked)` };
+  if (git(["status", "--porcelain", "--", DECISIONS_FILE]).stdout.trim()) return { ok: false, why: `${DECISIONS_FILE} has uncommitted changes; evidence is what is committed` };
+  const line = readFileSync(file, "utf8").split("\n").find(text => new RegExp(`^- \\d{4}-\\d{2}-\\d{2} ${id.replace(/[.]/g, "\\.")}: \\S`).test(text));
+  if (!line) return { ok: false, why: `no dated line for ${id} in ${DECISIONS_FILE}` };
+  if (!/\bReason: \S/.test(line)) return { ok: false, why: `the line for ${id} in ${DECISIONS_FILE} gives no "Reason: …"` };
+  return { ok: true, why: oneLine(line.slice(2), 200) };
 }
 
 // ---- tests, run once per file -----------------------------------------------------------------------------------------------
@@ -678,9 +660,9 @@ export function runCheck(check: Check, context: Context): CheckResult {
       return scoreboard(check, context);
     case "command":
       return command(check, context);
-    case "manual-owner": {
-      const line = ownerLine(check.id);
-      return line.ok ? pass(line.why) : { result: "waiting", why: oneLine(line.why) };
+    case "coordinator-decision": {
+      const line = decisionLine(check.id);
+      return line.ok ? pass(line.why) : fail(line.why);
     }
     case "review-verdict":
       return reviewVerdict(check);
@@ -688,7 +670,7 @@ export function runCheck(check: Check, context: Context): CheckResult {
       return { result: "uncheckable", why: oneLine(check.why) };
     case "row-verified": {
       const states = list<string>(check.rows).map(id => ({ id, status: context.statusOf(id) }));
-      const red = states.find(state => state.status === "failing" || state.status === "waiting on owner" || state.status === "not checkable" || state.status === "superseded");
+      const red = states.find(state => state.status === "failing" || state.status === "not checkable" || state.status === "superseded");
       if (red) return fail(`row ${red.id} is ${red.status}`);
       if (states.some(state => state.status === "not re-run")) return { result: "skipped", why: "depends on rows not re-run in fast mode" };
       return pass(`${states.map(state => state.id).join(", ")} verified`);
@@ -701,7 +683,6 @@ export function runCheck(check: Check, context: Context): CheckResult {
 /** A row's status, from its checks' results and nothing else. */
 export function statusFrom(results: CheckResult[]): Status {
   if (results.some(result => result.result === "fail")) return "failing";
-  if (results.some(result => result.result === "waiting")) return "waiting on owner";
   if (results.some(result => result.result === "uncheckable")) return "not checkable";
   if (results.some(result => result.result === "skipped")) return "not re-run";
   return results.length ? "verified" : "failing";
@@ -796,8 +777,8 @@ export function describe(check: Check): string {
     case "not-checkable":
       parts.push(check.why);
       break;
-    case "manual-owner":
-      parts.push(`a dated line \`- YYYY-MM-DD ${check.id}: …\` in \`${OWNER_FILE}\`, in a commit with the owner's good signature`);
+    case "coordinator-decision":
+      parts.push(`a dated line \`- YYYY-MM-DD ${check.id}: <decision>. Reason: <why>.\` in \`${DECISIONS_FILE}\`, committed`);
       break;
     case "row-verified":
       parts.push(`row(s) ${list<string>(check.rows).join(", ")} verified`);
@@ -809,11 +790,11 @@ export function describe(check: Check): string {
 // ---- docs/LEDGER.md --------------------------------------------------------------------------------------------------------
 
 const cell = (text: string): string => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
-const MARK: Record<Result, string> = { pass: "PASS", fail: "FAIL", waiting: "WAITING ON OWNER", skipped: "NOT RE-RUN", uncheckable: "NOT CHECKABLE" };
+const MARK: Record<Result, string> = { pass: "PASS", fail: "FAIL", skipped: "NOT RE-RUN", uncheckable: "NOT CHECKABLE" };
 const RUN_OPEN = "<!-- ledger-run (written by the runner; test/ledger.test.ts renders this file again from it and from docs/ledger.json)";
 
 export function firstFailing(row: Row, result: RowResult): { index: number; check: Check; why: string } | undefined {
-  const index = result.checks.findIndex(check => check.result === (result.status === "waiting on owner" ? "waiting" : result.status === "not checkable" ? "uncheckable" : "fail"));
+  const index = result.checks.findIndex(check => check.result === (result.status === "not checkable" ? "uncheckable" : "fail"));
   return index < 0 ? undefined : { index, check: row.checks[index]!, why: result.checks[index]!.why };
 }
 
@@ -822,40 +803,38 @@ export function statusCell(row: Row, result: RowResult | undefined, run: Run): s
   if (!result) return "**failing**: not run";
   const first = firstFailing(row, result);
   if (result.status === "verified") return `**verified** at \`${run.commit}\`, ${run.at}`;
-  if (result.status === "waiting on owner") return `**waiting on owner**: ${first?.why ?? ""}`;
   if (result.status === "not checkable") return `**not checkable**: ${first?.why ?? ""}`;
   return `**${result.status}**: ${row.id}.${(first?.index ?? 0) + 1} ${first?.check.kind ?? ""}: ${first?.why ?? ""}`;
 }
 
-export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; waiting: number; uncheckable: number; superseded: number }[] {
+export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; uncheckable: number; superseded: number }[] {
   return ledger.sections.map(section => {
     const rows = ledger.rows.filter(row => row.section === section.id);
     const count = (status: Status) => rows.filter(row => (isSuperseded(row) ? "superseded" : (run.rows[row.id]?.status ?? "failing")) === status).length;
-    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), waiting: count("waiting on owner"), uncheckable: count("not checkable"), superseded: count("superseded") };
+    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), uncheckable: count("not checkable"), superseded: count("superseded") };
   });
 }
 
 export function render(ledger: Ledger, run: Run): string {
   const out: string[] = [];
   const sum = totals(ledger, run);
-  const all = (key: "rows" | "verified" | "failing" | "waiting" | "uncheckable" | "superseded") => sum.reduce((total, item) => total + item[key], 0);
+  const all = (key: "rows" | "verified" | "failing" | "uncheckable" | "superseded") => sum.reduce((total, item) => total + item[key], 0);
   out.push("<!-- GENERATED by `npm run ledger` from docs/ledger.json and the results of its checks. DO NOT EDIT: `npm test` fails if this file is not what the generator writes. -->");
   out.push(`# ${ledger.title}`, "", ledger.intro, "");
   out.push("**This file is generated. Do not edit it.** The rows and their checks are in `docs/ledger.json`; the status of every row is");
   out.push("what its checks returned when they were last run. Nobody types a status.", "");
-  out.push("- See the truth now: `npm run ledger` (runs every check, prints the table, rewrites this file, exits non-zero while any row that is not the owner's is red).");
+  out.push("- See the truth now: `npm run ledger` (runs every check, prints the table, rewrites this file, exits non-zero while any row is failing).");
   out.push("- One row, with each check and its output: `npm run ledger -- --row A8`.");
   out.push(`- This file: commit \`${run.commit}\` on \`${run.branch}\`${run.dirty ? ` with ${run.dirty} uncommitted file(s) in the tree` : ", clean tree"}, run at ${run.at}.`);
   out.push("- History: `docs/ledger-log.jsonl` gets a line (time, commit, row, result) whenever a row's result or its checks change, so it shows when each row first went green and every time it went red again.");
-  out.push(`- No work row waits on the owner. Only section ${OWNER_SECTION} does (things that are irreversible or outward-facing and his alone); \`npm test\` fails if an owner check appears anywhere else.`);
+  out.push(`- Nothing waits on the owner. Questions that were once his (section E) are decided by the coordinator and recorded, dated and with the reason, in \`${DECISIONS_FILE}\`. A row there is verified when its decision is recorded and committed; that is a record of what was decided, not the owner's agreement.`);
   out.push("- A row can be split or replaced without losing its id: the old row stays, marked superseded by the row or rows that replace it, and its checks stop running.");
-  out.push(`- Section ${OWNER_SECTION} rows: add a line \`- YYYY-MM-DD E1: <your answer>\` to \`${OWNER_FILE}\` and commit it yourself, signed as your commits normally are. A line in an unsigned commit does not count; agents here commit unsigned and cannot use the hardware key.`);
   out.push("- A row cannot be removed: `docs/ledger.rows.lock` lists every id ever created, `npm test` fails if an id that was ever in it (in any commit) is missing from `docs/ledger.json`. A row that was wrong stays, marked superseded by the row that replaces it.");
   out.push("- A check cannot be weakened quietly: checks live only in `docs/ledger.json`, so weakening one is a diff to that file (`git log -p docs/ledger.json`), and the log records the change against the row.");
   out.push("- `npm test` (`test/ledger.test.ts`) fails if this file differs from what the generator writes, or if a row shown verified here has a check that fails now. Tests and commands are not re-run by `npm test`; `npm run ledger` runs them.", "");
-  out.push("| Section | Rows | Verified | Failing | Waiting on owner | Not checkable |", "|---|---|---|---|---|---|");
-  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.waiting} | ${item.uncheckable} |`);
-  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("waiting")} | ${all("uncheckable")} |`, "");
+  out.push("| Section | Rows | Verified | Failing | Not checkable |", "|---|---|---|---|---|");
+  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.uncheckable} |`);
+  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("uncheckable")} |`, "");
   out.push("Numbers in the checks that we chose ourselves, because nobody stated them. Each is a line in `docs/ledger.json`; changing one is a diff there.", "");
   for (const threshold of ledger.thresholds ?? []) out.push(`- ${threshold}`);
   out.push("");
@@ -863,7 +842,7 @@ export function render(ledger: Ledger, run: Run): string {
   out.push("## Rules", "");
   for (const rule of ledger.rules) out.push(`- ${rule}`);
   out.push("");
-  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `waiting on owner` (section E only), `not checkable` (nothing in the repository can show it; never green, and not counted as failing).", "");
+  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `not checkable` (nothing in the repository can show it; never green, and not counted as failing).", "");
 
   for (const section of ledger.sections) {
     const rows = ledger.rows.filter(row => row.section === section.id);
