@@ -1258,3 +1258,153 @@ The P1 collision on the old layout and its absence on the new one, with branches
 `old`, `foo.1`, `feature`, `wip/main`, `rlocal/x`; survival of `refs/rlocal/` through gc and
 prune; that a plain push does not send them; the ship push from an exported ref. Not run: anything
 about Docker, the router, the reaper, T3 or raildev; each is marked in the design.
+
+## Re-review of v4
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `a42e7e8` and the
+author's "Responses to the re-review of v3". **Read** and **ran** as before (scratch repository,
+git 2.54.0, macOS). Nothing was run on raildev. Directives 7c, 7d, 7e in force; no objection rests
+on where a credential lives.
+
+**2026-12-05 verdict on v4: two design changes short; 0 open blocker, 2 open major, 7 open minor.**
+
+P1 to P6 and m1 to m8 are answered. Two majors remain, both small and both fixable on paper (Q1,
+Q2). **Everything else still open can only be settled by running it, and is listed at the end.
+Build steps 1 (measure) and 2 (probe) depend on neither major and on no open minor; they can
+start now.** Steps 3 onward wait for Q1 and Q2 and for the runs that gate each step.
+
+### The fourteen objections left open on v3
+
+| # | Status | Evidence |
+|---|---|---|
+| P1 | Resolved for names. One case left: Q1. | Ran the new layout: a sandbox with branches `main`, `feature`, `foo.1`, `rlocal/x`, `wip/main`, `wip2` and snapshots of `main`, `feature`, `wip/main` exported in one `--atomic` fetch, exit 0, to `refs/remotes/rlocal-<id8>/*` and `refs/rlocal/<id8>/wip/*`; the snapshot of `wip/main` landed at `refs/rlocal/<id8>/wip/wip/main` with no conflict. `refs/rlocal/` survived `gc --prune=now`; `git push -n --all` and `--mirror` to another remote listed none of them under `--all` (0 lines). |
+| P2 | Resolved in design; rests on one run. | Read `sandbox-lifecycle/activities.ts`: `sessionRunningNow` returns `s.attached \|\| s.runState.running` for a command session, so a detached exec whose process runs counts; `hasActiveSandboxSessionsActivity` also defers on a session that ended within the idle window. Read `sandbox-lifecycle/index.ts`: on timeout the workflow calls that activity and loops if it is true; its comment names "a detached long-running exec whose client disconnected". Two caveats in the same code, both for the run: the activity returns false "when sessions can't be reported (old vm-init…)", and any error in the check reaps. v4 names the run (W17 (a), section 15 item 4) and the fallback, and sends the fallback to the owner. That is the right shape. |
+| P3 | Resolved. | The router's wait and the stale-read count (4.2, 7.3, W22). Residue: n1, n2. |
+| P4 | Adopted; one defect: Q2. | `railway_ship` on the attached client, relayed from door A (6.5, S4, W23). |
+| P5 | Resolved as an honest interim; the rest is a run. | 6.6: until the kept-fork environment has been run, the result says home is still the base and the agent carries on in the fork through the tools. That works by this design without the run, says what it costs, and is the same data and code the user kept. Acceptable. The eventual hand-over (a new environment, a first thread from the hand-over note, the base readable until it idles out) is as seamless as it can be given that a conversation lives with its server; whether T3 accepts a fork's own environment identity is section 15 item 14. Residue: n5. |
+| P6 | Resolved. | Section 13: the new path beside the old (7), submodules and LFS after the seed exists (8), the remaining jobs (9), door A (10), every story through both doors (11), deletion only then (12). The LFS rule leaves one model. The local follower is replaced inside step 5 by the step that proves its replacement, and the local target has one machine, so that is in order. `sandboxExecBatch` is reverted in step 4; read: nothing in `src/` or `mcp/` calls it. Nothing is deleted before its replacement is proven through both doors. |
+| m1 to m8 | Resolved. | One route (the relay) on stated grounds, with the no-client table (6.3); one exporter per target (3.2); one instruction per target and the S8-then-S1 probe thread (7.3); the data row (section 8); one fork under the seal and n−1 from it, with the rule if a fork of a fork fails (5.1); stages of the first open, the hand-over note, dead environments (6.1); restart policy `no` (5.2); the two marks. |
+
+### New objections: major
+
+- **Q1. A branch deleted or renamed in the sandbox can still stop all export.** The target's
+  exported refs are never removed (3.2: "never force-updated"; removed only by `rlocal forget` or a
+  discard). Ran, on v4's layout: export a sandbox that has branch `wip/main`; in the sandbox delete
+  it and create branch `wip`; export again: "cannot lock ref 'refs/remotes/rlocal-<id8>/wip':
+  'refs/remotes/rlocal-<id8>/wip/main' exists", and under `--atomic` nothing else in that fetch is
+  created. The same happens for `git branch -m fix fix/login` (the target still has `fix`), which
+  is an ordinary thing for an agent to do, and in the snapshot namespace for the same pair. It is
+  P1's failure with a rarer trigger: from then on nothing reaches the user's repository. Required:
+  export sends the sandbox's list of branches; for a branch that no longer exists there, the
+  client first moves the target's ref to `refs/rlocal/<id8>/old/<n>/<branch>` (so nothing is
+  lost) and drops its snapshot ref, then fetches; one `update-ref --stdin` transaction plus the
+  fetch. Say what `status` shows for a branch deleted in the sandbox. Add the two cases to W3.
+- **Q2. `merge=true` learns that the wrong thing merged after production has changed.** 6.5 step 4
+  and S4 return, "after a merge", one of three statements, the third being "not what was verified:
+  the base moved". By then the platform has deployed it. S4's whole claim is that what was
+  verified is what ships. Required: the comparison is made before the merge. With the target
+  branch fetched, compute the tree the merge would produce (`git merge-tree --write-tree`, or the
+  hosting site's test merge) and compare it with the verified tree: equal, merge; different,
+  refuse and offer to import the new base, merge in the sandbox and verify again. The post-merge
+  statement stays as the record. And because a merge is the one operation here that changes
+  production and it can arrive by relay from a sandbox, it is confirmed on the user's machine by
+  the attached client (the host's own approval when called through door B; an explicit prompt
+  from the door's process through door A); if that client cannot ask, it prints the pull
+  request's address instead of merging. With those two, reversing today's rule ("do not push or
+  merge", `mcp/skill/railway/SKILL.md:191`) is right: "ship it" is something the user asks the
+  agent to do, and the push uses the user's own git either way. Add to W23: a base that moved
+  between verification and merge is refused, not merged.
+
+### New objections: minor
+
+- **n1. What the router holds.** Hold only requests from the VM's own network namespace (the
+  agent's shell), not from workload containers that reach a sibling through the router, or a
+  build of one service stalls the others for up to 60 s. Hold per service: a request to a service
+  the pending generation does not rebuild need not wait. A test runner with a 5 or 30 s timeout
+  never sees the explanatory 503; put `Retry-After` and the same words on it, and have the skill
+  name `rlocal wait` for suites.
+- **n2. The stale-read count through door B.** After an `edit`, a door-B agent's reflex is `curl`
+  of the public preview address from the user's machine. That is outside the VM, so it is not
+  held, and 4.2's count is defined for requests "from inside the VM". Count it too (from the
+  transcript against the daemon's build log), and consider `X-Rlocal-Generation` and a "pending"
+  header on public responses.
+- **n3. Linger against the plan's idle limit.** `rlocal alive` lingers 10 minutes after the last
+  work, and the reaper then also counts a session that ended within the idle window, so an idle
+  sandbox lives up to 10 minutes plus about twice its idle timeout. On Free (5 minutes, also the
+  maximum) that triples it. Bound the linger by the sandbox's own idle timeout and state the
+  resulting figure.
+- **n4. Restart policy `no`.** Accepted, with two additions: the daemon applies the restart policy
+  the service is configured with (today passed through as `service.restart`, `src/compose.ts:159`),
+  including never and any retry limit, not a blanket "restart on crash"; and when the daemon
+  starts (after a crash, or replaced by new code) it reconciles services that died while it was
+  away.
+- **n5. After keep, the addresses change.** A fork does not inherit its source's public domains
+  (`controllers/sandboxes/CLAUDE.md`, Forking). The preview the user has open is the base's. The
+  keep result should give the kept fork's address and say the old one is the base's.
+- **n6. Who starts `rlocal-alive`.** Accepted that a client must (only an outside client can
+  create a platform session). State the one case it leaves: the session has ended, no client is
+  attached, and work begins again inside the VM by itself (a queued agent turn). Either the
+  daemon's signal for a turn in flight (section 15 item 10) makes that impossible, or the loss
+  table gets a row.
+- **n7. The base after keep.** Accepted that it stays until it idles out. Say that it does so
+  through door B as well, and that an untouched base costs up to the figure of n3.
+
+### The four departures
+
+1. **Restart policy `no` plus daemon restarts:** accepted (n4). It is wholly rlocal's and testable
+   locally, which the alternative was not.
+2. **A client starts `rlocal-alive`:** accepted (n6).
+3. **The base left running after keep:** accepted (n5, n7).
+4. **Ship can merge:** accepted once the check precedes the merge and the merge is confirmed on
+   the user's machine (Q2).
+
+### Is a 60 s hold then 503 a good experience
+
+For the case it is built for, yes: the agent's `curl` after an edit returns the new build's answer
+or a sentence saying the build is still running or failed, never the old build's answer without a
+word. A typical rebuild in a sandbox was measured at about 39 s for a one-line change
+(`docs/ubersandbox-scope.md`, row L3 area), inside the bound. It is wrong for callers with short
+timeouts and for container-to-container traffic (n1). The uncovered paths (`docker exec`, a
+container's own address, a direct database connection) are named and counted, which is the honest
+treatment under rule 8.
+
+### What can only be settled by running it
+
+None of these is held against the verdict. Each has a rule in v4 for either outcome. Step 1 and
+step 2 are these runs.
+
+Gating step 3 (the connection):
+1. Held stream: two clients on one sandbox; a drop and the time until requests are served again;
+   330 s with no traffic; a request sent up the stream by the daemon and answered.
+2. The SDK's public surface holding one stdin-open exec against raildev with a raildev token.
+
+Gating step 5 and step 6 (the daemon, lifetime):
+3. A detached durable exec session against the reaper, for longer than the idle timeout, on
+   raildev's guest (does it report sessions at all); then exit and reap.
+4. Watcher event order across two directories (the flush sentinel), on Linux and on macOS.
+5. Docker on the sandbox image after a boot from a checkpoint: does a `restart: no` container
+   stay stopped.
+6. Seal, unseal, capture and ready times; a fork of a fork that has started nothing, and both
+   fork timings; whether an exec's environment has `RAILWAY_SANDBOX_ID`.
+
+Gating step 7 and step 8 (the workspace path):
+7. The probe: local-touch and stale-read counts from real threads in both hosts (S1 from the
+   user's machine; S8 then S1 in one thread; S1 with the agent inside).
+8. Files API time for a small and a large bundle; seed time for a small and a large repository;
+   export time after a typical change.
+9. Git LFS end to end in the image; nested submodules.
+10. Whether the router can hold a request on the daemon's answer.
+11. How editors and hosting sites show `refs/remotes/<name>/…` with no remote; whether the panel
+    can run an exec with its shell token.
+
+Gating step 10 (door A):
+12. The desktop app adding the sandbox: the pairing link; the SSH dialog with colons in the user
+    name.
+13. A real agent session in the sandbox: sign-in, a turn; which observable tells a turn in flight
+    from an idle provider process, per provider.
+14. The MCP server starting in the sandbox image and the host's agent there seeing its tools.
+15. T3's server as root with `T3CODE_SERVER_BROWSER_SANDBOX=0`; its diff and terminal views.
+16. A fork's copied host state: its own environment identity; `railway_open` on it; what threads
+    show.
+17. What the host shows when its environment vanishes, when the laptop wakes, and when a sandbox
+    resumed from a capture returns; the transient SSH key failure the spike saw.

@@ -1280,6 +1280,34 @@ For door A, before step 10 starts:
 research and the code, objections, and whether each was resolved. Building starts when this section
 shows no open objection.)
 
+**2026-12-05 verdict on v4 (re-review, commit `a42e7e8`): two design changes short; 0 open blocker, 2 open major, 7 open minor.**
+Full text: `docs/design/workspace-review.md`, "Re-review of v4".
+
+P1 to P6 and m1 to m8 are answered. Build steps 1 (measure) and 2 (probe) depend on neither open
+major and can start now. Everything else still open can only be settled by a run; the seventeen
+runs, and the step each gates, are listed at the end of the re-review.
+
+Open major, both fixable on paper:
+- Q1. A branch deleted or renamed in the sandbox (`wip/main` deleted and `wip` created; `fix`
+  renamed to `fix/login`) collides with the ref the target still holds and, under `--atomic`,
+  stops all export (ran). Move a vanished branch's ref to the `old` namespace before the fetch.
+- Q2. `railway_ship merge=true` reports "not what was verified" after the merge, when production
+  has already changed. Compare the predicted merged tree with the verified tree before merging,
+  refuse on a difference, and confirm a merge on the user's machine.
+
+Open minor: n1 what the router holds (own namespace only, per service, short-timeout callers); n2
+stale reads through door B; n3 linger against the plan's idle limit; n4 the daemon applies the
+configured restart policy and reconciles on start; n5 addresses change after keep; n6 work starting
+inside with no session and no client; n7 the base after keep.
+
+Checked first-hand: the v4 ref layout against the collision case (holds for names; Q1 found);
+`sessionRunningNow` and the lifecycle workflow (a detached running exec defers the reaper, by
+reading; unrun); the build order (nothing is deleted before step 11 is green). Accepted
+departures: restart policy `no`; a client starting `rlocal-alive`; the base left running after
+keep; ship may merge once Q2 is fixed.
+
+Superseded, kept for the record:
+
 **2026-12-05 verdict on v3 (re-review, commit `c664325`): not yet; 0 open blocker, 6 open major, 8 open minor.**
 Full text: `docs/design/workspace-review.md`, "Re-review of v3".
 
