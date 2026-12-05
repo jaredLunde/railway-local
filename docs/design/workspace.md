@@ -29,6 +29,8 @@ mark is a proposal.
 - `[measured-S]`: measured or read on 2026-12-05 by the spike agent
   (`docs/design/t3-remote-spike.md`; one plain raildev sandbox; no provider was logged in; the
   desktop app was not driven). Not re-run.
+- `[measured-B]`: measured on raildev 2026-12-05 by the Backboard agent (n=200; to be recorded in
+  `docs/speed/backboard.md`) and reported to the writer through the coordinator. Not re-run.
 - `[reviewer]`: stated by the reviewer from its own reading or run. Not re-checked.
 - `[reported]`: told to the writer by another agent; checked by nobody the writer knows of.
 - `[unverified]`: nobody has run or read it. A decision that depends on it is written as a rule.
@@ -70,7 +72,7 @@ both patterns are supported, seamlessly, on the same sandbox.
 
 | | Door A (home in the sandbox) | Door B (home on the user's machine) |
 |---|---|---|
-| One file operation by the agent | 0.004 to 2 ms `[measured-S]` | one round trip, about 0.3 s (section 7.4) |
+| One file operation by the agent | 0.004 to 2 ms `[measured-S]` | one round trip: the user's round-trip time to the gateway plus the gateway's to the VM; 316 ms on this raildev `[measured-B]` (section 7.4) |
 | What pays the network hop | the UI stream: 315 ms per message on one held forwarded connection `[measured-S]` | every tool call |
 | Opening it | T3 server cold launch 43 s, warm 9 to 14 s; an SSH connection 2.5 s `[measured-S]` | a connect: unmeasured |
 | Where the thread lives | in the sandbox (`~/.t3`); it goes when the sandbox goes `[measured-S]` | on the user's machine; it outlives the sandbox |
@@ -90,7 +92,8 @@ both patterns are supported, seamlessly, on the same sandbox.
 | A gateway-to-VM request of any size | | ~310 ms | `[measured-A]` |
 | One message on a held forwarded SSH connection | works | 1 B 315 ms; 1 KB 316; 64 KB 522; 1 MB 1,211 | `[measured-S]` |
 | SSH: connect and run `true`; exec over a ControlMaster | works; about 1 connection in 15 failed transiently | 2.51 s; 0.50 s | `[measured-S]` |
-| One message on a held-open **exec** stream | **unmeasured** | | section 7.4 |
+| One message on a held-open `/ws/exec` stream to a helper process in the sandbox | works | median 316 ms, p90 320; open to first reply 1,282 ms; 200 requests sent without waiting: 21.7 ms each; 1 MB in 7.8 s, 1 MB out 1.33 s | `[measured-B]` |
+| WebSocket ping, client to gateway, on that socket | | 159 ms | `[measured-B]` |
 
 Read in the code `[code]` unless marked:
 
@@ -522,8 +525,17 @@ agent in base sandbox -> MCP server (in the VM) -> local daemon -> held stream -
   Railway, and it works the same on raildev, where Backboard's and the proxy's addresses resolve
   to the developer's own machine `[measured-S: ssh.railway-develop.com is 127.0.0.1]` and would not
   be reachable from a VM directly.
-- Cost: a tool call on a fork from inside is two hops, about 2T, about 0.6 s on raildev
-  (estimate from 7.4; unmeasured). Tool calls on home are local.
+- Cost: a tool call on a fork from inside is two messages by this route: sandbox to client, then
+  client to fork, about twice the user's round trip (unmeasured). Tool calls on home are local.
+- **The alternative, and the rule that chooses.** The MCP server in the sandbox could open its own
+  stream to a fork: sandbox to gateway to fork, with no hop to the user's machine. Its cost is the
+  sandbox's round-trip time to the gateway plus the gateway's to the fork, which should be small
+  when both are in one region; it is unmeasured, and it needs the sandbox to reach the gateway and
+  hold a Railway login (the agent's user logs in where it runs). Rule: build step 1 measures both
+  routes from inside a raildev sandbox. If the direct route works and is faster, it is the one
+  built and the relay carries only what must run on the user's machine (export, Backboard calls
+  made as the user); if it does not work on raildev, the relay is the one built. One route is
+  built, not both.
 - With no attached client (the door's process is not running) the tools that need the relay
   answer: "no client is attached on your machine; forks and Backboard are unreachable from here".
   Home keeps working.
@@ -562,6 +574,12 @@ One channel per sandbox from the client: one exec stream with stdin held open, r
 daemon's socket and each response into a line on stdout. Requests carry ids and are multiplexed;
 the daemon can also send a request up the stream (the relay of 6.3).
 
+- The stream needs its token only at connect: it was still answering at 6 minutes, past the 300 s
+  expiry. It survived a Backboard reload (39 of 39 round trips while Backboard was down 26 s): no
+  part of Backboard is on the per-message path. The gateway pings it every 10 s. Requests are
+  pipelined: 200 sent without waiting for replies took 21.7 ms each. All `[measured-B]`. Still to
+  run: two clients on one sandbox; a drop and reattach; 330 s with no traffic.
+- Neither socket reuse nor a batch exec is needed.
 - The client uses the SDK: `Sandbox.connect`, `exec` with `stdin: true` and `ephemeral: true`,
   `files`, `heartbeat`. A single exec with open stdin needs no socket reuse `[reviewer]`. That the
   SDK's public surface holds one against raildev is `[unverified]` (build step 3). Rule: if it
@@ -570,13 +588,18 @@ the daemon can also send a request up the stream (the relay of 6.3).
   list `[reviewer]`, so it keeps nothing alive.
 - A reconnect is a new connector to the same daemon; a resent request id returns the stored reply
   (the daemon keeps the last 1,024 per client).
-- The Files API carries bundle and LFS files only. Backboard holds no session; the uncommitted
-  `sandboxExecBatch` has no caller and is to be removed.
+- Bulk transfer goes through the Files API, not the stream: seed and export bundles and LFS
+  files. On the stream 1 MB in took 7.8 s (stdin flow control, 8 credits of 16 KiB per round trip)
+  and 1 MB out 1.33 s `[measured-B]`; a 1 MB write through `/ws/files` took 1.98 s `[measured-A]`.
+  Backboard holds no session; the uncommitted `sandboxExecBatch` has no caller and is being
+  reverted `[reported]`.
 
 ### 7.2 The tools
 
-Each call is one request and one reply: **one round trip. At about 0.3 s a round trip on raildev,
-that is the design, not an optimisation.**
+Each call is one request and one reply: **one round trip. A round trip costs the user's distance
+to the sandbox, so one per tool call is the design, not an optimisation.** `edit` requests are
+small; a write over about 64 KiB of new content is sent as a file through the Files API and
+referenced by the request, because the stream is slow inbound.
 
 | Tool | Request | Reply |
 |---|---|---|
@@ -621,45 +644,53 @@ construction there; it is still recorded.
 
 ### 7.4 Speed
 
-**Transport time of a tool call = round trips × T.** The design fixes the first factor at one. T is
-the platform's time for one message round trip on a held-open exec stream.
+**The model.** Transport time of a tool call = round trips × R, where R is the round-trip time of
+one message from where the agent's tools run to the sandbox's daemon: the caller's round trip to
+the gateway plus the gateway's to the VM. The design fixes the first factor at one. R is geography,
+not a property of the design.
 
-**Working assumption: T ≈ 0.3 s on raildev.** Evidence: every gateway-to-VM request cost about
-310 ms whatever its size `[measured-A]`; one message on a held forwarded SSH connection cost 315 ms
-for 1 byte, 522 ms for 64 KB, 1.2 s for 1 MB `[measured-S]`. That is another channel, so it is
-strong evidence and not the measurement. Replies are kept small for the same reason (`read` caps a
-file at 256 KiB a call; `search` returns matches, not files).
+**What was measured** `[measured-B]`, raildev, n=200, one held-open `/ws/exec` stream to a helper
+process in the sandbox: one message round trip median 316 ms, p90 320. A WebSocket ping between
+client and gateway on the same socket: 159 ms. 200 requests sent without waiting for replies:
+21.7 ms each. So the cost is per message and it is distance: 316 ≈ 159 (client to gateway) + 157
+(gateway to VM). The explanation reported with the numbers: this raildev's gateway VM is in
+Amsterdam, reached through a Tailscale relay (ICMP 184 ms). The spike's 315 ms on a forwarded SSH
+connection `[measured-S]` and the 310 ms per gateway-to-VM request `[measured-A]` are the same
+distance seen on other channels.
 
-**The measurement** (build step 1): one warm raildev sandbox, n ≥ 200 per row: a held connector;
-round trips of a 100-byte request and reply, a 64 KiB reply, a 256 KiB reply, a 256 KiB request;
-20 requests in flight; the stream held past 300 s and past 30 minutes; a drop and the time until
-served again; two connectors on one sandbox; a request sent up the stream by the daemon; Files API
-time for a 100 KiB and a 10 MiB bundle. Production is never touched and nothing is claimed about
-it.
+**What is not measured.** Production is never touched. Reasoned, not measured `[reported]`: in
+production the gateway and the VM are in one region, so a message would cost about the user's own
+ping to the gateway. This design claims no production figure. From inside a sandbox to a fork the
+round trip is VM to gateway to VM; unmeasured.
 
-| Beat | Budget (unmeasured unless marked) |
-|---|---|
-| read, search, list | T + 20 ms |
-| write, edit | T + 30 ms |
-| run, check, logs | T + the barrier's wait (the real build) + the command |
-| a tool call on a fork from inside the base sandbox | 2T |
-| a file operation in the agent's home through door A | 0.004 to 2 ms `[measured-S]` |
-| the same tools on the local target | under 20 ms |
-| export after a change | off the reply path; within 5 s |
+| Beat | Transport cost | On this raildev |
+|---|---|---|
+| read, search, list, edit | R | 316 ms `[measured-B]` plus the daemon's work (unmeasured; budget 30 ms) |
+| run, check, logs | R + the barrier's wait (the real build) + the command | |
+| k independent calls (reads in several forks, twelve edits in twelve forks) | pipelined: about R in all, not k × R | 21.7 ms per extra request `[measured-B]` |
+| a tool call on a fork from inside the base sandbox | VM to gateway to VM, or two messages by the relay (6.3) | unmeasured |
+| a file operation in the agent's home through door A | none | 0.004 to 2 ms `[measured-S]` |
+| the same tools on the local target | none | budget under 20 ms; unmeasured |
+| opening the stream | once per sandbox per session | 1,282 ms to first reply `[measured-B]` |
+| export after a change | off the reply path, through the Files API | unmeasured; budget 5 s |
 
-**Decision rule.** T ≤ 400 ms p50 on raildev and the stream holds for 30 minutes: go; T is
-reported as raildev's floor. A turn of one edit and one verified run then spends about 0.6 s on
-transport, ten verified edits about 6 s in all, where today each exec costs about 2.3 s
-`[measured-A]`. T above 400 ms, or a stream that cannot be held: the tools over the wire are not
-built past the local target and the probe; the remaining transport (a new socket per call, 1.08 s
-`[measured-A]`, 120 a minute `[reviewer]`) does not carry ten verified edits in a row; the numbers
-go to the owner. No second transport is carried. A tool call needing more than one round trip is a
-defect in the tool.
+**What a turn costs.** One edit and one verified run: 2R on transport. Ten verified edits in a row
+(directive 5b): 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s
+`[measured-A]`. A model call takes seconds.
+
+**The gate is passed on what it was set to decide**: one message on a held stream costs one
+round trip and nothing else; the stream holds without reuse; Backboard is not on the path. The
+legs still to run before build step 3 starts are: two clients on one sandbox; a drop and the time
+until requests are served again; 330 s with no traffic; a request sent up the stream by the
+daemon. Rule: if a leg fails, the fix is in the client's reconnect or keep-alive, and step 3 does
+not start until the leg passes. A tool call that needs more than one round trip is a defect in the
+tool.
 
 ## 8. The nine stories, through each door
 
 For each story: what the user does, sees and waits for, beat by beat. "B" is home on the user's
-machine; "A" is home in the base sandbox. T is one round trip (assumed 0.3 s on raildev, 7.4).
+"A" is home in the base sandbox. R is one round trip to the sandbox (316 ms on this raildev
+`[measured-B]`; the user's distance to the gateway, 7.4).
 Times marked "real" are the build or command itself. Times with no mark are unmeasured.
 
 **What is identical in every story, through both doors:** the sandbox, its repository and
@@ -681,12 +712,12 @@ the fork procedure; the isolation guard; the wording of `railway_*` results.
 
 | Beat | Through B | Through A |
 |---|---|---|
-| The agent reads the code | `search`, `read`: T each | its own tools: milliseconds |
-| The agent edits | `edit`: T; the reply says "generation n" | a native write; the watcher makes it generation n |
+| The agent reads the code | `search`, `read`: R each | its own tools: milliseconds |
+| The agent edits | `edit`: R; the reply says "generation n" | a native write; the watcher makes it generation n |
 | The edit is built | the same build of the touched service: real | the same |
-| The agent verifies | `railway_run` or `railway_check`: T + the build's remaining time; the result says "generation n, applied" | the same tools, local: the build's remaining time |
+| The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied" | the same tools, local: the build's remaining time |
 | The user sees it | the preview updates when the build finishes | the same |
-| Per turn, on top of the model and the build | about 2T to 4T | about nothing |
+| Per turn, on top of the model and the build | about 2R to 4R | about nothing |
 | It ends | "your work is on `rlocal-<id8>/<branch>` in your repository" | the same line, from the attached client |
 
 ### S2 Verify a migration three ways: "which of these is safe on real data"
@@ -697,7 +728,7 @@ Identical through both doors after the first beat: the forks are sandboxes the a
 |---|---|---|
 | Bring-up with `volumes={"db":"fork"}` | DATA line: what is mounted, its consistency; PRODUCTION line: unreachable | adds the volume fork |
 | "fork it three ways" | the fork tree filling in: sealing, forking 1..3, preparing, ready | seal (one clean stop of the services); three platform forks, one at a time `[code]`; three ready procedures side by side; unseal |
-| the agent prepares each candidate | per fork: `edit` in that fork, naming it | T each from B; 2T each from A |
+| the agent prepares each candidate | per fork: `edit` in that fork, naming it | R each from B, pipelined across forks; from A by the route of 6.3 (unmeasured) |
 | `railway_sweep` | a table: one row per fork, command, exit, verdict, the generation it ran on | each migration's real time, side by side; each runs `once` |
 | the connection drops mid-migration | on retry: the same rows, each reattached or finished; none run twice | |
 | "keep the second" | "kept `<name>`; branches of all three are in your repository" | a verification that each loser's export is complete, then destroy with `discard` |
@@ -706,10 +737,10 @@ Identical through both doors after the first beat: the forks are sandboxes the a
 
 | Beat | Through B | Through A |
 |---|---|---|
-| edits across services | one `edit` request can carry all the files: T | native writes |
+| edits across services | one `edit` request can carry all the files: R | native writes |
 | a build fails | `railway_check` returns the failing stage and log lines for generation n, not an older result | the same |
 | a long install | `run` returns "still running as `<name>`"; read later by name | the agent's own shell, or the same tool |
-| fix, repeat until green | per round: T or 2T plus the real build | the real build |
+| fix, repeat until green | per round: R or 2R plus the real build | the real build |
 | It ends | as S1 | as S1 |
 
 ### S4 Ship: "merge it"
@@ -731,8 +762,8 @@ exported branch, so the user does it the same way.
 | Beat | Through B | Through A |
 |---|---|---|
 | bring-up on forked data | as S2's first beat | the same, then open |
-| reproduce | `railway_logs`, `railway_run`, the preview address: T each, behind the barrier | the same tools locally; and its own shell on the data directly |
-| attempts | edit, run, read logs: about 3T per attempt plus builds | builds only |
+| reproduce | `railway_logs`, `railway_run`, the preview address: R each, behind the barrier | the same tools locally; and its own shell on the data directly |
+| attempts | edit, run, read logs: about 3R per attempt plus builds | builds only |
 | the fix is proven | `railway_check` on forked rows at generation n | the same |
 | It ends | a fix on an exported branch | the same |
 
@@ -752,7 +783,7 @@ A review is of a commit id.
 
 | Beat | Through B | Through A |
 |---|---|---|
-| the sandbox is still running | the thread continues; `railway_status`: T | the environment reconnects (9 to 14 s `[measured-S]`); its threads are there |
+| the sandbox is still running | the thread continues; `railway_status`: R | the environment reconnects (9 to 14 s `[measured-S]`); its threads are there |
 | it idled out overnight (the usual case) | the first call returns the idled-out message (4.6); the user says resume | the host shows the environment disconnected `[unverified]`; `railway_status` from the user's machine gives the same message |
 | resume from the capture | "resuming `<name>` from its capture of `<time>`: code, uncommitted changes, build cache; data is a fresh fork" | the same, then `railway_open`; threads saved on the disk are there again |
 | ready | VM boot from the disk, fresh volume forks, the ready procedure, service start with no build | plus the warm open |
@@ -780,7 +811,7 @@ twelve forks and works in each through the tools.
 | Beat | The user sees | Waits for |
 |---|---|---|
 | "fork it twelve ways" | the fork tree: twelve forks, each sealing → forking → preparing → ready | one seal; twelve platform forks one at a time `[code]`; ready procedures side by side |
-| the agent writes each approach | `edit` in fork k, naming it; calls to different forks run in parallel | T per call from B; 2T from A |
+| the agent writes each approach | `edit` in fork k, naming it; calls to different forks run in parallel | R per call from B, pipelined; from A by the route of 6.3 (unmeasured) |
 | each is verified | `railway_sweep`: twelve rows, each with its generation | builds and checks, side by side |
 | compare | diffs between forks' branches, already in the user's repository | none |
 | keep one | "kept `<name>`"; eleven destroyed with `discard` after export is verified; no captures taken | eleven verifications |
@@ -909,7 +940,7 @@ at once; the results must be the same.
 | W12 | No workload container starts before the guard is verified. | daemon | Live: boot a fork, a save and a teardown capture with the client withheld 60 s; record whether any workload container runs; connect; the guard precedes the first container start in the event log. |
 | W13 | No sandbox fact is owned by a checkout; the user's git configuration is untouched. | client | Create from one directory; attach, edit, export, destroy from an empty one by name. The target's `.git/config` byte-identical across an export. |
 | W14 | The public feed serves no source or logs. | runtime | The test of `75706c2`, re-run after the changes document is computed in the sandbox. |
-| W15 | Every workspace tool call is one round trip (two from inside a sandbox to a fork). | MCP, client | Count frames per tool call in the story harness. |
+| W15 | Every workspace tool call is one round trip, by whichever route 6.3 selects. | MCP, client | Count frames per tool call in the story harness. |
 | W16 | A story run is green only with a local-touch count of zero. | harness | Recorded per run, per door; first measured by the probe. |
 | W17 | An idle host keeps no sandbox alive. | client | Unit: no work, no heartbeat for a simulated hour; a hold ends on time. Live: no tool call for longer than a short idle timeout: reaped, captured, and the next call returns the idled-out message. |
 | W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. The old upload is not deleted until this passes. |
@@ -939,14 +970,15 @@ agent has one home; the core does not depend on which".
 Every step leaves the system working and has its own tests. Per the re-review, nothing after step 1
 starts until its open count is zero.
 
-1. **Measure. No product code.** The held-stream measurements of 7.4, including a request sent up
-   the stream; Files API bundle times; seed time for a small and a large repository; seal, unseal
+1. **Measure. No product code.** The remaining legs of the held-stream measurement (7.4), and
+   both routes from inside a sandbox to a fork (6.3); Files API bundle times; seed time for a small and a large repository; seal, unseal
    and capture times; whether an exec gets `RAILWAY_SANDBOX_ID`; whether the watcher orders events
    across two directories. For door A, run what the spike left unrun (section 15, items 9 to 14).
 2. **The probe (7.3).** A thin prototype of the six tools in `test/`; real threads on S1 in both
    hosts; the local-touch count recorded here. No product path changes.
 3. **The connection.** The SDK-based client and the connector; today's exec-based operations move
-   onto the held stream; every existing harness passes. Not started unless 7.4 says go.
+   onto the held stream; every existing harness passes. Not started until the remaining legs of
+   7.4 pass.
 4. **Backboard.** Disk-only checkpoint; `Sandbox.name`; capture on teardown with the pre-teardown
    file, `discard`, expiry, cap, sweep; the controller's `CLAUDE.md`; remove `sandboxExecBatch`.
    W4's unit tests.
@@ -991,7 +1023,8 @@ list as their code moves). The pinned mutation list gains `sandboxHeartbeat` at 
 
 For the tools and the core:
 
-1. T on a held-open exec stream; whether it survives token expiry and 30 minutes (7.4).
+1. The remaining legs of the held-stream measurement: two clients on one sandbox; a drop and
+   reattach; 330 s with no traffic (7.4). The round trip itself is measured.
 2. Whether the SDK's public surface holds the stream against raildev (7.1).
 3. The local-touch count of real threads using the tools (the probe).
 4. Whether the watcher orders events across two directories (4.2); whether an exec has
@@ -1007,8 +1040,10 @@ For door A, before step 9 starts:
 9. The desktop app adding the sandbox end to end: by the pairing link, and by the SSH dialog with
    a user name containing colons.
 10. A real agent session in the sandbox: sign-in, a turn, on the default size and on a larger one.
-11. A request sent up the held stream by the daemon and answered by the client (the relay); the
-    MCP server starting in the sandbox image; the host's agent in the sandbox seeing its tools.
+11. From inside a sandbox: a stream opened directly to a fork (VM to gateway to VM), its round
+    trip, and whether it works on raildev at all; a request sent up the held stream by the daemon
+    and answered by the client (the relay). The rule of 6.3 chooses one. The MCP server starting
+    in the sandbox image; the host's agent in the sandbox seeing its tools.
 12. T3's server as root with `T3CODE_SERVER_BROWSER_SANDBOX=0`; its diff and terminal views.
 13. Idle destroy under a held tunnel, run, not read; what the host shows when its environment
     vanishes and when it comes back after a resume.

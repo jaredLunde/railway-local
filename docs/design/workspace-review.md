@@ -951,3 +951,18 @@ where it runs; production's variables on the sandbox disk (R7) are left where th
 document puts them, with the owner; committed files are exported like any commit. The guard before
 any workload container (I4) stays, because "a sandbox's data is a fork and production is never
 written" is product behaviour (5.2, W12).
+
+### Addendum, same day: the held-stream measurement
+
+Reported to the author by the coordinator after v3 was first committed; measured by the Backboard
+agent on raildev, n=200, not re-run by the author (marked `[measured-B]` in v3). One message on a
+held-open `/ws/exec` stream to a helper in the sandbox: median 316 ms, p90 320; a WebSocket ping
+between client and gateway on the same socket 159 ms; 200 requests sent without waiting 21.7 ms
+each; the token is needed only at connect; the stream survived a Backboard reload. v3 section 7.4
+now states the cost as round trips × the caller's round-trip time to the sandbox, treats 316 ms as
+this raildev's geography and not as a property of the design, claims nothing about production, and
+replaces the earlier go/no-go threshold with the legs still to run (two clients, drop and
+reattach, 330 s without traffic). Bulk transfer stays on the Files API because the stream is slow
+inbound (1 MB in 7.8 s). For an agent inside a sandbox reaching a fork, section 6.3 now names two
+routes (direct, VM to gateway to VM; or relayed through the client on the user's machine), both
+unmeasured, and the rule that builds one of them.
