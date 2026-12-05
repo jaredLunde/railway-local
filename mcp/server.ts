@@ -1566,7 +1566,33 @@ function channelFor(input: Record<string, unknown>): Channel | undefined {
   } catch {
     return undefined;
   }
-  if (!local) return undefined;
+  if (!local) {
+    // A sandbox: the held connection to its daemon. `sandbox` names it only as this checkout's own for now (names
+    // through Backboard are the client owner's next step); `fork` picks one of its forks, and home follows a keep.
+    try {
+      const options = toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS);
+      if (targetOf(input as SliceInput, options) !== "sandbox") return undefined;
+      const site = remote.siteFor(options);
+      const fork = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
+      const daemon = remote.daemonOf(site, fork);
+      if (!daemon) return undefined;
+      const box = remote.boxOf(site, fork);
+      return {
+        async request(route, body, options) {
+          await remote.connect();
+          const answer = await daemon.request(route, body, { id: randomBytes(8).toString("hex"), ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}) });
+          if (answer.status === 503) throw new Error(`No workspace daemon answers in sandbox ${box?.id ?? ""}${fork ? ` (fork ${fork})` : ""}. railway_up starts it; then call this again.`);
+          if (answer.status !== 200) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
+          // The daemon does not know which sandbox it is in, or its fork's label: this side does, and every result names it.
+          const reply = answer.reply as { where?: Where } | null;
+          if (reply?.where && box) reply.where = { ...reply.where, sandbox: reply.where.sandbox ?? { id: box.id }, ...(fork && !reply.where.fork ? { fork } : {}) };
+          return reply;
+        },
+      };
+    } catch {
+      return undefined;
+    }
+  }
   return {
     async request(route, body) {
       const id = randomBytes(8).toString("hex");
@@ -1715,7 +1741,7 @@ function goesToSandbox(args: Record<string, unknown>): boolean {
   }
 }
 
-const HOME_FOLLOWS = new Set(["railway_status", "railway_check", "railway_run", "railway_logs", "railway_env", "railway_show", "railway_save", "railway_up"]);
+const HOME_FOLLOWS = new Set(["railway_status", "railway_check", "railway_run", "railway_logs", "railway_env", "railway_show", "railway_save", "railway_up", "railway_read", "railway_search", "railway_list", "railway_edit", "railway_write"]);
 /** The fork that is home for this project copy, if a keep made one so and it still exists. */
 function homeFork(args: Record<string, unknown>): string | undefined {
   try {

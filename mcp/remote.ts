@@ -28,6 +28,7 @@ import { describeTemplate, execIn, pickBox, planInSandbox, readRecord, readTempl
 import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sandbox.ts";
 import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
+import { connectionTo } from "../src/connection.ts";
 import { StateDir } from "../src/state.ts";
 import { FEED_PATH, FULL_FEED_FILE } from "../src/state-feed.ts";
 import type { FeedDocument } from "../src/state-feed.ts";
@@ -232,7 +233,8 @@ export function upVerified(progress: JobProgress): boolean {
 /** The environment a child `rlocal sandbox …` runs with: the target, the instance, and the token already in memory so it need not mint its own. */
 function childEnv(site: Site): NodeJS.ProcessEnv {
   const token = sandboxBackend() === "raildev" ? heldToken() : undefined;
-  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
+  // Workspace mode: the sandbox's daemon is started watching and building by itself (src/sandbox.ts reads the same switch).
+  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(process.env.RAILWAY_MCP_WORKSPACE === "1" ? { RLOCAL_WORKSPACE: "1" } : {}), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string): JobFile {
@@ -348,6 +350,21 @@ export function readForkJob(site: Site): { state: "running" | "succeeded" | "fai
 
 export function record(site: Site): Saved | undefined {
   return readRecord(site.stateDir, sandboxBackend());
+}
+
+/**
+ * The held connection to the daemon of a sandbox (or one fork of it): one stream per sandbox per process, requests
+ * pipelined on it, a dropped stream reopened and a resent id answered from the daemon's stored reply
+ * (src/connection.ts). One request is one round trip. Undefined when there is no such sandbox, or not on raildev.
+ */
+export function daemonOf(site: Site, fork?: string): { request(route: string, body: Record<string, unknown>, options?: { id?: string; timeoutMs?: number }): Promise<{ status: number; reply: unknown; ms: number }> } | undefined {
+  if (sandboxBackend() !== "raildev") return undefined;
+  const saved = record(site);
+  if (!saved?.id) return undefined;
+  const box = pickBox(saved, fork);
+  const environment = box.environment ?? saved.environment;
+  if (!environment) return undefined;
+  return connectionTo({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` });
 }
 
 /** True when the recorded sandbox of a checkout has a fork with this label (read without evaluating the project). */
