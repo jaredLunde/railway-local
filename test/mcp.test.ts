@@ -1439,3 +1439,61 @@ test("after keep-one in workspace mode home is the kept fork: a call that names 
   assert.equal(readTarget(stateDir)?.home, "try-2");
   assert.equal(hasFork(stateDir, "try-2"), false, "no sandbox recorded: nothing to follow");
 });
+
+// ---- the two wordings: the workspace model's in workspace mode, the old path's only when it is off ---------------
+
+import { readdirSync } from "node:fs";
+const OLD_WORDING = /synced (in|over)|as last synced|carries your edits over|edits stay in your own checkout|checkout is the only|you edit here|one working tree|fix in your checkout|edit (in )?(your|its) own (tree|checkout)/i;
+const NEW_WORDING = /edit[^.\n]*\bin the sandbox|sandbox is the workspace/i;
+
+test("the skill and the server's own text teach the workspace model: the sandbox is the workspace, and nothing tells an agent to edit locally for a sandbox", () => {
+  const root = join(import.meta.dirname, "..", "mcp");
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
+  for (const file of [...walk(join(root, "skill")), join(root, "server.ts")]) assert.doesNotMatch(readFileSync(file, "utf8"), OLD_WORDING, file);
+  const skill = readFileSync(join(root, "skill", "railway", "SKILL.md"), "utf8");
+  assert.match(skill, NEW_WORDING);
+  assert.match(readFileSync(join(root, "server.ts"), "utf8"), NEW_WORDING);
+  assert.ok(Buffer.byteLength(skill) < 15_500, `SKILL.md is ${Buffer.byteLength(skill)} bytes`);
+  assert.match(skill, /Files on this machine\s+are not the workspace/);
+  assert.match(skill, /Status begins with one line that says where your\s+workspace is and how to edit it\. Follow it/);
+  for (const tool of ["railway_search", "railway_read", "railway_list", "railway_edit", "railway_write", "railway_run", "railway_open", "railway_ship"]) assert.ok(skill.indexOf(`\`${tool}\``) > skill.indexOf("## Tool reference"), `${tool} is in the reference section, and only there`);
+  // The old words still exist, in the two places that go when the old path goes.
+  assert.match(readFileSync(join(root, "skill-local-edit", "railway", "SKILL.md"), "utf8"), OLD_WORDING);
+  assert.match(readFileSync(join(root, "words-local-edit.ts"), "utf8"), OLD_WORDING);
+});
+
+test("in workspace mode nothing the server says is the old model: instructions, tool descriptions, the sandbox's status line, the skill it serves; with the mode off, the old words, unchanged", async () => {
+  const { createServer } = await import("../mcp/server.ts");
+  const { describeSandbox: sandboxLine } = await import("../mcp/model.ts");
+  const said = async () => {
+    const server = createServer() as any;
+    const handlers = server._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+    const tools = JSON.stringify((await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools);
+    const skill = (await handlers.get("resources/read")!({ method: "resources/read", params: { uri: "skill://railway/SKILL.md" } }, {})).contents[0].text as string;
+    return { instructions: String(server._instructions), tools, skill };
+  };
+  const view = { backend: "raildev", id: "8b85f791-aa6c", label: "base", state: "running", steps: [], previews: [], volumes: [], synced: "no changes" } as never;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  try {
+    const now = await said();
+    for (const [name, words] of Object.entries(now)) assert.doesNotMatch(words, OLD_WORDING, `${name} in workspace mode`);
+    assert.doesNotMatch(now.instructions, /Edit code in your own working tree/);
+    assert.match(now.instructions, /the sandbox is the workspace: the code lives there\. Read, search and edit it in the sandbox with these tools/);
+    assert.match(now.instructions, /files on this machine are not what runs\. railway_status begins with where your workspace is and how to edit it/);
+    assert.ok(now.instructions.length < 2050, `instructions are ${now.instructions.length} characters`);
+    assert.match(now.tools, /you then edit the code in the sandbox with the workspace tools/);
+    assert.match(now.skill, /In a sandbox, the sandbox is the workspace/);
+    const line = sandboxLine({ ...(view as object), workspace: true } as never);
+    assert.match(line, /The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools\./);
+    assert.doesNotMatch(line, OLD_WORDING);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+  }
+  const then = await said();
+  assert.match(then.instructions, /Edit code in your own working tree, then use these tools/);
+  assert.match(then.tools, /your working tree is synced into it on every railway_up, so you still edit here/);
+  assert.match(then.tools, /your working tree is synced in on each railway_up/);
+  assert.match(then.skill, /Your edits stay in your own checkout/);
+  assert.match(sandboxLine(view), /your working tree is synced in on every railway_up \(last: no changes\)/);
+  assert.ok(then.instructions.length < 2050);
+});

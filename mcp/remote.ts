@@ -886,6 +886,7 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
   const state: SandboxView["state"] = !box?.id ? (running ? "creating" : "gone") : running ? (!created ? "creating" : !synced ? "syncing" : "starting") : "running";
   const volumes = label === "base" || !saved ? Object.entries(saved?.volumes ?? {}) : Object.entries(saved.volumes ?? {});
   return {
+    ...(process.env.RAILWAY_MCP_WORKSPACE === "1" ? { workspace: true } : {}),
     backend: sandboxBackend(),
     id: box?.id ?? progress?.id ?? "",
     label,

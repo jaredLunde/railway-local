@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // rlocal as an MCP server, for an agent that works OUTSIDE the environment:
-// it edits code in its own working tree and uses these tools to run a slice
+// it reaches the workspace (a sandbox, or the user's directory) through these tools to run a slice
 // of the project next to it and to see what state that slice is in.
 //
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning mcp/server.ts
@@ -44,6 +44,7 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
+import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
 import { NO_CHANNEL, RUN_PROPERTIES, Seen, describeKeep, fileTool, homeLine, localChangeNote, runTool, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, Where } from "./workspace.ts";
 
@@ -72,7 +73,7 @@ const instanceProperty = {
   instance: { type: "string", description: "Optional name for a second copy of the same project running beside another (letters, digits, dashes). Leave it out unless you started the copy with one; use the same value on every call about that copy." },
 };
 const targetProperty = {
-  target: { type: "string", enum: ["local", "sandbox"], description: 'Where it runs. "local": containers on this machine (needs Docker here). "sandbox": a Railway sandbox, a remote Linux VM with its own HTTPS preview URLs; your working tree is synced into it on every railway_up, so you still edit here. Leave it out to stay where the last railway_up put this project (local if there was none).' },
+  target: { type: "string", enum: ["local", "sandbox"], description: 'Where it runs. "local": containers on this machine (needs Docker here). "sandbox": a Railway sandbox, a remote Linux VM with its own HTTPS preview URLs. The sandbox is the workspace: the code is put in it once, when it is created, and from then on you read and edit the code in the sandbox with the workspace tools. Leave it out to stay where the last railway_up put this project (local if there was none).' },
 };
 const followsTarget = {
   target: { type: "string", enum: ["local", "sandbox"], description: "Leave it out: the call goes wherever the last railway_up put this project. Set it only to ask about the other place." },
@@ -87,7 +88,7 @@ const sizeProperty = {
   size: { type: "string", enum: ["small", "medium", "large"], description: 'Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default (large: builds are several times faster on it). Forks do not have to match: railway_fork takes its own size.' },
 };
 const templateProperty = {
-  template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). Your working tree is then synced over it as on any start. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
+  template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). The code in it is the code as it was saved; you go on editing it there. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
 };
 const sliceProperties = {
   only: { type: "array", items: { type: "string" }, description: 'Run only these services, by name, e.g. ["api"]. The databases they read come along automatically; everything else is left off.' },
@@ -117,7 +118,7 @@ const TOOLS = [
     name: "railway_up",
     title: "Start a slice",
     description:
-      `Builds and starts the project (or a slice of it) as containers, on this machine or (target="sandbox") in a Railway sandbox, wired together the way Railway wires it: same variable names, private network names, healthchecks, pre-deploy commands, a public route per service. Code services are built from the files in the project directory as they are right now, so the way to try a code change is: edit the files in your own working tree, call railway_up again (only what changed is rebuilt and replaced), then railway_status. In a sandbox the same holds: your working tree is synced in on each railway_up (only the files that changed), the public services get HTTPS preview URLs, and volumes={"db": "fork"} starts a database on a fork of the environment's real data. template="<name>" starts the sandbox from one saved with railway_save instead: already built, on its own fork of the data as it was saved. ${SLICE_TEXT} ` +
+      `Builds and starts the project (or a slice of it) as containers, on this machine or (target="sandbox") in a Railway sandbox, wired together the way Railway wires it: same variable names, private network names, healthchecks, pre-deploy commands, a public route per service. Call it to start, or to change the slice; not after an edit. On this machine the workspace is the project directory. In a sandbox the workspace is the sandbox: the code is put in it once, at creation, and you then edit the code in the sandbox with the workspace tools (railway_edit); every edit is built by itself, and railway_run and railway_check wait for that build. The public services get HTTPS preview URLs, and volumes={"db": "fork"} starts a database on a fork of the environment's real data. template="<name>" starts the sandbox from one saved with railway_save instead: already built, on its own fork of the data as it was saved. ${SLICE_TEXT} ` +
       "Returns immediately with a job id while the build and start continue in the background: a first build can take minutes. After calling it, call railway_status once: it returns when the start ends, READY or FAILED; do not assume it is up. Calling railway_up while a start is still in flight returns that job instead of starting another. " +
       "The user is shown one live view of the bring-up: each service moving through build, pre-deploy and deploy to Online, then the URLs, or the failing service's log. It keeps itself current while you wait, so there is nothing to narrate.",
     inputSchema: { type: "object", properties: { ...cwdProperty, ...targetProperty, ...sliceProperties, ...volumesProperty, ...templateProperty, ...sizeProperty, ...forkProperty, ...instanceProperty }, additionalProperties: false },
@@ -167,7 +168,7 @@ const TOOLS = [
     title: "Fork the sandbox",
     description:
       "Forks the running sandbox, once or many times at once: each fork is a new sandbox with a copy of the base's disk (code, built images) and its own copy-on-write fork of every data volume the base has, taken at this moment, with the slice brought up in it on its own HTTPS preview URLs. A fork sees everything written before the fork and then diverges: nothing done in a fork reaches the base, another fork, or the environment's real data. Use it to give a risky change (a migration, a destructive script) its own copy of the data, or to try alternatives side by side: one fork per alternative, then railway_sweep runs them all at once and compares. " +
-      `Ask for all the forks you need in ONE call (count, or labels to name them), up to ${MAX_FORKS}: the requests go out together, the platform copies one sandbox at a time (about 2 s each), and each fork boots and starts its slice without waiting for the others, so n forks cost little more time than one. Calling again while forks are still coming up adds more. Only for a project running with target="sandbox", once railway_status says READY. Returns at once; one railway_status then waits until every fork is up and lists each with its state and URL. Address a fork afterwards with fork=<label> on railway_run, railway_up (sync your current working tree into that fork and rebuild there), railway_status, railway_check, railway_logs and railway_env; railway_down fork=<label> deletes one, railway_down keep=<label> deletes all but one. ` +
+      `Ask for all the forks you need in ONE call (count, or labels to name them), up to ${MAX_FORKS}: the requests go out together, the platform copies one sandbox at a time (about 2 s each), and each fork boots and starts its slice without waiting for the others, so n forks cost little more time than one. Calling again while forks are still coming up adds more. Only for a project running with target="sandbox", once railway_status says READY. Returns at once; one railway_status then waits until every fork is up and lists each with its state and URL. Address a fork afterwards with fork=<label> on railway_run, railway_up (start the slice in that fork again), the workspace tools (read and edit that fork's own code), railway_status, railway_check, railway_logs and railway_env; railway_down fork=<label> deletes one, railway_down keep=<label> deletes all but one. ` +
       "The user is shown the fork tree: the base and each fork with its state and its own preview address, and after railway_sweep what ran in each and how it came out. It follows the forks by itself.",
     inputSchema: {
       type: "object",
@@ -363,12 +364,24 @@ export const WORKSPACE_TOOLS = [
 // these instructions. What stays here is what the skill cannot say for the
 // server: what it is, and that some results are already on the user's screen.
 const INSTRUCTIONS =
-  "Runs a Railway project (.railway/railway.ts in the working directory) beside you, on this machine or in a Railway sandbox. Edit code in your own working tree, then use these tools. " +
+  "Runs a Railway project (.railway/railway.ts in the working directory), on this machine or in a Railway sandbox on a fork of the real data. " +
+  "In a sandbox, the sandbox is the workspace: the code lives there. Read, search and edit it in the sandbox with these tools (railway_search, _read, _edit, _write, _run); files on this machine are not what runs. railway_status begins with where your workspace is and how to edit it: follow that line. " +
   // Seen in real threads: a failed server named plain `railway` in the host's list was taken for this one, and railway_plan was typed into a shell.
-  "They are MCP tools of this server (mcp__<its name>__railway_plan; ToolSearch loads them), not shell commands. This server is connected: it is the one these instructions are under (railway-dev). A failed server named just `railway` is another one, not needed. " +
-  "To get something running again or pick up earlier work, call railway_status before anything else: it lists what still runs and the saved templates to start from. " +
-  "To try something on production's data, or find which of several fixes survives it, use these tools: they make the copies. Never ask for a connection string or credentials. " +
-  "railway_plan, _up, _check, _show, _fork and _sweep each put a view in front of the user. When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
+  "They are MCP tools of this server (mcp__<its name>__railway_plan; ToolSearch loads them), not shell commands. This server (railway-dev) is connected; a failed server named just `railway` is another one, not needed. " +
+  "To pick up earlier work, call railway_status first. " +
+  "To try something on production's data, use these tools: they make the copies. Never ask for a connection string or credentials. " +
+  "When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
+
+/** Which words this server speaks: the workspace model's (above and below), or, while the old path still exists, the ones it was built with. */
+const WORDS = () =>
+  workspaceMode()
+    ? {
+        instructions: INSTRUCTIONS,
+        upReused: (name: string) => `: starting the slice in sandbox ${name}, on the code that is in the sandbox. Builds can take minutes.`,
+        upTemplate: (name: string) => `: creating a sandbox from the saved template "${name}" (its disk with the code and the images already built, and its own fork of the data it was saved with). Nothing is rebuilt unless the code is changed; expect READY in about a minute.`,
+        upNew: ": creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes.",
+      }
+    : LOCAL_EDIT_WORDS;
 
 // ---- jobs: one background `rlocal up` per project copy -------------------
 
@@ -906,7 +919,7 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
   const canvas = await remote.snapshot({ tool: "railway_plan", site, ...(options.slice ? { slice: options.slice } : {}), planOnly: true, firstRun: !saved?.id, volumes });
   const lines = [describeCanvas(canvas)];
   const lost = Boolean(saved?.id) && (await remote.isGone(site, 25_000));
-  lines.push(lost ? `Sandbox ${saved!.id}, where this checkout last ran, no longer exists: railway_up target="sandbox" would make a new one${Object.keys(volumes).length ? "" : " (name its data again with volumes, or start from a saved template)"}.` : saved?.id ? `railway_up would sync your working tree into the existing sandbox ${saved.id} and rebuild what changed.` : `Nothing has been started yet: railway_up target="sandbox" would create a sandbox (${remote.sandboxBackend() === "raildev" ? "on Railway's development environment, " : ""}about 10 s), sync your working tree in and build there.`);
+  lines.push(lost ? `Sandbox ${saved!.id}, where this checkout last ran, no longer exists: railway_up target="sandbox" would make a new one${Object.keys(volumes).length ? "" : " (name its data again with volumes, or start from a saved template)"}.` : saved?.id ? (workspaceMode() ? `railway_up would start this slice in the existing sandbox ${saved.id}, on the code that is in it.` : `railway_up would sync your working tree into the existing sandbox ${saved.id} and rebuild what changed.`) : `Nothing has been started yet: railway_up target="sandbox" would create a sandbox (${remote.sandboxBackend() === "raildev" ? "on Railway's development environment, " : ""}about 10 s), ${workspaceMode() ? "put the code in it once and build there; after that the code is edited in the sandbox" : "sync your working tree in and build there"}.`);
   for (const [name, how] of Object.entries(volumes)) lines.push(how === "fork" ? `${name} would start on a copy-on-write fork of the environment's ${name} volume: its real rows, with the credentials that data was created with. Writes stay in the sandbox.` : `${name} would start on a new empty volume.`);
   // A new conversation's first call: the platform's token is not minted yet, and a sandbox that could not be asked about
   // would be described as existing. Wait for the answer.
@@ -986,10 +999,10 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
   // A template asked for over a record that names another sandbox got past the refusal above only because that sandbox is gone.
   const reused = Boolean(saved?.id) && !(asked && existing?.template !== asked);
   const how = reused
-    ? `: syncing your working tree into sandbox ${fork ?? saved.id}. Builds can take minutes.`
+    ? WORDS().upReused(fork ?? saved.id)
     : template
-      ? `: creating a sandbox from the saved template "${template}" (its disk with the images already built, and its own fork of the data it was saved with), then syncing your working tree over it. Nothing is rebuilt unless your working tree differs from what was saved; expect READY in about a minute.`
-      : ": creating a sandbox, then syncing your working tree in and building there. Builds can take minutes.";
+      ? WORDS().upTemplate(template)
+      : WORDS().upNew;
   // Building from nothing while a saved state exists is a choice the agent should know it made.
   const unused = !saved?.id && !template && !fork ? (await remote.templates(site, 1500)).map(entry => `"${entry.name}"`) : [];
   const passedBy = unused.length ? ` Note: this start builds from nothing, on the environment's data as it is now; it does not use the saved template${unused.length === 1 ? "" : "s"} ${unused.join(", ")}. If the person is coming back to saved work, that is what template="<name>" is for.` : "";
@@ -1797,9 +1810,9 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
 }
 
 export function createServer(): Server {
-  const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS });
+  const server = new Server({ name: "railway-dev", title: "Railway", version: "0.2.0" }, { capabilities: { tools: {}, resources: {} }, instructions: WORDS().instructions });
   // In workspace mode the six tools are listed, and railway_run gains where, edits, check, once, rerun and name.
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES }, required: [] } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: !workspaceMode() ? localEditTools(TOOLS) : workspaceMode() ? [...TOOLS.map(tool => (tool.name === "railway_run" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...RUN_PROPERTIES }, required: [] } } : tool)), ...WORKSPACE_TOOLS] : TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const token = request.params._meta?.progressToken;
     const notify = token === undefined ? undefined : (message: string, done = 0, total?: number) => void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: done, ...(total === undefined ? {} : { total }), message } }).catch(() => {});
@@ -1813,7 +1826,7 @@ export function createServer(): Server {
   // The skill travels with the server: a pointer in the instructions and the
   // files as skill:// resources (and the MCP skills extension, for hosts that
   // ask for it). RAILWAY_MCP_SKILL=0 leaves it out, for a control run.
-  if (process.env.RAILWAY_MCP_SKILL !== "0") registerSkills(server, { dir: join(HERE, "skill") });
+  if (process.env.RAILWAY_MCP_SKILL !== "0") registerSkills(server, { dir: join(HERE, workspaceMode() ? "skill" : "skill-local-edit") });
   // Which resources a host or agent read, for the harness: the skill counts only if it was asked for.
   const internals = server as unknown as { _requestHandlers: Map<string, (request: any, extra: any) => Promise<any>> };
   const read = internals._requestHandlers.get("resources/read");
