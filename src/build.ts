@@ -287,6 +287,33 @@ interface BuildRecord extends BuildInputs {
 const recordFile = (state: StateDir, key: string): string => state.path("build", `${key}.inputs.json`);
 const computed = new Map<string, BuildInputs>();
 
+/**
+ * Which paths a `.dockerignore` keeps out of the build context, so out of the image: a change to one of them is not a
+ * change to the build (Docker leaves them out for a Dockerfile; Railpack reads the same file into its plan's
+ * `exclude`). Deliberately narrower than Docker's own matcher, and never wider: a path is left out only when a pattern
+ * names it or a directory above it, anchored at the context's root, with `*`, `?` and `**` as Docker reads them. A file
+ * with any `!` exception is not interpreted at all (nothing is left out): rebuilding when it was not needed costs
+ * seconds; not rebuilding when it was needed runs the wrong code. The Dockerfile and `.dockerignore` themselves are
+ * always part of a build. Pure.
+ */
+export function contextExcludes(dockerignore: string | undefined, always: string[] = []): (path: string) => boolean {
+  const lines = (dockerignore ?? "").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  if (lines.length === 0 || lines.some(line => line.startsWith("!"))) return () => false;
+  const patterns = lines.map(line => {
+    const cleaned = line.replace(/^\.?\/+/, "").replace(/\/+$/, "");
+    const source = cleaned
+      .split("/")
+      .map(part => (part === "**" ? "\u0000" : part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")))
+      .join("/")
+      .replaceAll("\u0000/", "(?:.*/)?")
+      .replaceAll("/\u0000", "(?:/.*)?")
+      .replaceAll("\u0000", ".*");
+    return new RegExp(`^${source}(?:/|$)`);
+  });
+  const kept = new Set([".dockerignore", ...always]);
+  return path => !kept.has(path) && patterns.some(pattern => pattern.test(path));
+}
+
 /** Fingerprints what the build of a service reads, as it is on disk now. Computed once per process and service. */
 function buildInputs(service: LocalService): BuildInputs {
   const build = service.build!;
@@ -294,7 +321,18 @@ function buildInputs(service: LocalService): BuildInputs {
   if (known) return known;
   // The whole context, .gitignore or not: an ignored file can still be copied into an image.
   const ignored = createIgnore(build.context, { gitignore: false });
-  const manifest = manifestOf(build.context, ignored);
+  const all = manifestOf(build.context, ignored);
+  // What `.dockerignore` keeps out of the context cannot reach the image (a Dockerfile's own ignore file wins over the shared one).
+  const dockerfile = build.dockerfile ?? "Dockerfile";
+  const read = (name: string): string | undefined => {
+    try {
+      return readFileSync(join(build.context, name), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const left = contextExcludes(build.builder === "dockerfile" ? (read(`${dockerfile}.dockerignore`) ?? read(".dockerignore")) : read(".dockerignore"), [dockerfile, `${dockerfile}.dockerignore`]);
+  const manifest = Object.fromEntries(Object.entries(all).filter(([path]) => !left(path)));
   const files: Record<string, string | undefined> = {};
   for (const path of Object.keys(manifest)) {
     // Text a build could read a variable's name from; large and binary files are not searched.

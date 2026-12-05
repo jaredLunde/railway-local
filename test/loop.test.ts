@@ -143,3 +143,47 @@ test("check's probes are tried at the same time and each still gets its own verd
   // "done" is printed only after every probe has ended: a verdict of "refused" is never given for one still in flight.
   assert.match(isolation, /wait; echo __isolation_done$/);
 });
+
+test("check --groups names groups exactly; an unknown one is refused, never a smaller check passed off as the whole", async () => {
+  const { CHECK_GROUPS, parseGroups } = await import("../src/check.ts");
+  assert.deepEqual(parseGroups("isolation"), ["Isolation"]);
+  assert.deepEqual(parseGroups("Health, reference,health"), ["Health", "Reference"]);
+  assert.deepEqual(CHECK_GROUPS, ["Reference", "Route", "Health", "Isolation"]);
+  assert.throws(() => parseGroups("isolaton"), /got isolaton/);
+  assert.throws(() => parseGroups(""), /--groups takes/);
+});
+
+test("the feed says what each running container really has mounted: a fork is a directory that is its own filesystem", async () => {
+  const { mountsOf } = await import("../src/state-feed.ts");
+  const lines = [
+    `db|/launchpad-db-1|${JSON.stringify([{ Type: "bind", Source: "/mnt/db-volume", Destination: "/var/lib/postgresql/data" }])}`,
+    `cache|/launchpad-cache-1|${JSON.stringify([{ Type: "volume", Name: "launchpad_cache-volume", Source: "/var/lib/docker/volumes/launchpad_cache-volume/_data", Destination: "/bitnami" }])}`,
+    `api|/launchpad-api-1|${JSON.stringify([{ Type: "bind", Source: "/work/uploads", Destination: "/uploads" }])}`,
+    `railway-router|/launchpad-railway-router-1|${JSON.stringify([{ Type: "bind", Source: "/work/launchpad/.railway/local/router", Destination: "/etc/caddy" }])}`,
+    `railway-cron|/launchpad-railway-cron-1|${JSON.stringify([{ Type: "bind", Source: "/var/run/docker.sock", Destination: "/var/run/docker.sock" }])}`,
+    "web|/launchpad-web-1|null",
+    "not a line",
+  ].join("\n");
+  const mounts = mountsOf(lines, path => (path.startsWith("/mnt/db-volume") ? { mountPoint: "/mnt/db-volume", filesystem: "ext4" } : undefined), "/work/launchpad/.railway/local");
+  assert.deepEqual(mounts, [
+    { service: "api", container: "launchpad-api-1", mountPath: "/uploads", kind: "directory", source: "/work/uploads" },
+    { service: "cache", container: "launchpad-cache-1", mountPath: "/bitnami", kind: "volume", source: "launchpad_cache-volume" },
+    { service: "db", container: "launchpad-db-1", mountPath: "/var/lib/postgresql/data", kind: "fork", source: "/mnt/db-volume", sandboxMountPath: "/mnt/db-volume", filesystem: "ext4" },
+  ]);
+});
+
+test("a file .dockerignore keeps out of the build context is not a build input; everything else is, and a doubt means rebuild", async () => {
+  const { contextExcludes } = await import("../src/build.ts");
+  const left = contextExcludes("# comment\nmigrations/pending\n*.md\ndocs/**/*.txt\n/tmp/\nsrc/*.test.ts\n", ["Dockerfile"]);
+  // Left out of the image: no rebuild for these.
+  for (const path of ["migrations/pending/x.sql", "migrations/pending", "README.md", "docs/a/b/notes.txt", "docs/notes.txt", "tmp/cache/blob", "src/a.test.ts"]) assert.equal(left(path), true, path);
+  // In the image: a change to any of these is a change to the build.
+  for (const path of ["migrations/001_init.sql", "src/index.ts", "src/deep/a.test.ts", "src/README.md", "docs/readme", "package.json", ".dockerignore", "Dockerfile", "tmpfile", "migrations/pending2/x.sql"]) assert.equal(left(path), false, path);
+  // Docker anchors patterns at the context root: `*.md` is not "any .md at any depth".
+  assert.equal(left("apps/README.md"), false);
+  // An exception makes the file more than this reads: nothing is treated as left out.
+  const withException = contextExcludes("migrations\n!migrations/001_init.sql\n");
+  assert.equal(withException("migrations/pending/x.sql"), false);
+  assert.equal(contextExcludes(undefined)("anything"), false);
+  assert.equal(contextExcludes("")("anything"), false);
+});

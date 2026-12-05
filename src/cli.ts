@@ -8,7 +8,8 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath } from ".
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
-import { check } from "./check.ts";
+import { check, parseGroups } from "./check.ts";
+import type { CheckResult } from "./check.ts";
 import { containerName, render, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
@@ -117,6 +118,7 @@ Options:
                             (also RLOCAL_EVENTS)
       --instance <name>     Run beside another copy of the same project (also RLOCAL_INSTANCE)
       --show-values         Print secret values instead of masking them
+      --groups <a,b>        check: run only these groups' probes (reference, route, health, isolation)
       --json                Machine-readable output (plan, env, check)
 `;
 
@@ -133,6 +135,8 @@ interface Flags extends Options {
   /** up: be the project's apply server (src/apply-client.ts): stay, and apply when asked. */
   serve?: boolean;
   events?: string;
+  /** check: run only these groups' probes. */
+  groups?: Array<CheckResult["group"]>;
   positional: string[];
 }
 
@@ -200,6 +204,7 @@ function parse(argv: string[]): { command: string; flags: Flags } {
     else if (arg === "--no-watch") flags.noWatch = true;
     else if (arg === "--reapply") flags.reapply = true;
     else if (arg === "--serve") flags.serve = true;
+    else if (arg === "--groups") flags.groups = parseGroups(value());
     else if (arg === "--volumes" || arg === "-v") flags.volumes = true;
     else if (arg === "-h" || arg === "--help") command ||= "help";
     else if (arg.startsWith("-")) throw new Error(`Unknown option ${arg}`);
@@ -1330,8 +1335,12 @@ async function status(flags: Flags): Promise<void> {
 async function runCheck(flags: Flags): Promise<void> {
   requireDocker();
   const loaded = await load(flags);
-  const results = await check(loaded);
-  feed.publish(loaded, { checks: results });
+  const results = await check(loaded, flags.groups ? { groups: flags.groups } : {});
+  // The machine's own facts (mounts, the guard) are read again with every check, and say when.
+  feed.readMachine(loaded.state.dir, loaded.plan.slug);
+  // The feed's last check is a whole one: part of a check is the caller's to show, with what it carries from earlier.
+  if (flags.groups) feed.publish(loaded);
+  else feed.publish(loaded, { checks: results });
   if (flags.json) {
     out(JSON.stringify(results, null, 2));
   } else {

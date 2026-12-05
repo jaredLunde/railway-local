@@ -23,8 +23,21 @@ export interface CheckResult {
   detail: string;
 }
 
-export async function check(loaded: Loaded): Promise<CheckResult[]> {
+/** Every group a check has, in the order they are shown. */
+export const CHECK_GROUPS = ["Reference", "Route", "Health", "Isolation"] as const;
+
+/** `--groups isolation,health` as groups: names in any case; an unknown name is an error, never a silently smaller check. */
+export function parseGroups(value: string): Array<CheckResult["group"]> {
+  const groups = value.split(",").map(name => name.trim()).filter(Boolean).map(name => CHECK_GROUPS.find(group => group.toLowerCase() === name.toLowerCase()) ?? name);
+  const unknown = groups.filter(group => !(CHECK_GROUPS as readonly string[]).includes(group));
+  if (unknown.length || !groups.length) throw new Error(`--groups takes any of ${CHECK_GROUPS.join(", ")}${unknown.length ? `; got ${unknown.join(", ")}` : ""}`);
+  return [...new Set(groups)] as Array<CheckResult["group"]>;
+}
+
+/** `options.groups`: run only these groups' probes (every probe of each). Without it, everything. */
+export async function check(loaded: Loaded, options: { groups?: Array<CheckResult["group"]> } = {}): Promise<CheckResult[]> {
   const { plan, compose } = loaded;
+  const wanted = (group: CheckResult["group"]) => !options.groups || options.groups.includes(group);
   const rows = compose.ps();
   const byName = new Map(plan.services.map(service => [service.name, service]));
   const routeOf = new Map(plan.router.routes.map(route => [route.upstream, route]));
@@ -39,7 +52,7 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
     return new Promise(resolve => queueMicrotask(() => void (batch.result ??= connectAll(network, batch.targets)).then(results => resolve(results[index] ?? { ok: false, detail: "could not connect" }))));
   };
 
-  for (const service of plan.services) {
+  for (const service of wanted("Reference") ? plan.services : []) {
     const container = rows.find(row => row.service === service.key && row.state === "running");
     // A cron service has no running container between runs; probe from the
     // project network, which is the network its container joins.
@@ -97,7 +110,7 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
     }
   }
 
-  for (const route of plan.router.routes) {
+  for (const route of wanted("Route") ? plan.router.routes : []) {
     const service = plan.services.find(candidate => candidate.key === route.upstream);
     const path = service?.healthcheck?.path ?? "/";
     jobs.push(
@@ -115,7 +128,7 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
     );
   }
 
-  for (const service of plan.services) {
+  for (const service of wanted("Health") ? plan.services : []) {
     if (!service.healthcheck || service.cron) continue;
     const mine = rows.filter(row => row.service === service.key);
     const healthy = mine.filter(row => row.health === "healthy").length;
@@ -132,7 +145,7 @@ export async function check(loaded: Loaded): Promise<CheckResult[]> {
   }
 
   // In a sandbox: proof, from here, that the environment this sandbox was made in cannot be reached.
-  if (privateNetwork()) {
+  if (wanted("Isolation") && privateNetwork()) {
     const inside = plan.services.map(service => rows.find(row => row.service === service.key && row.state === "running")).find(Boolean);
     jobs.push(isolation(plan, inside ? `container:${inside.name}` : `${plan.slug}_default`));
   }

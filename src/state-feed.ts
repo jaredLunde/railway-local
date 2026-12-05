@@ -5,6 +5,7 @@ import type { FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CheckResult } from "./check.ts";
+import { guardState } from "./isolation.ts";
 import type { Container } from "./docker.ts";
 import type { Resource } from "./graph.ts";
 import { ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
@@ -240,7 +241,66 @@ export interface FeedDocument {
    */
   changes?: { updatedAt: string; available: boolean; files: number; additions: number; deletions: number; services: string[] };
   checks?: { at: string; passed: number; failed: number; results: FeedCheck[] };
+  /**
+   * What the machine itself said, each with the time it was read there: what every running container really has
+   * mounted, and whether the network guard is in the kernel. A reader states them with their age, and asks the
+   * machine itself when that is too old for what it is about to say.
+   */
+  machine?: FeedMachine;
   warnings: Array<{ subject: string; message: string }>;
+}
+
+/** One mount of one running container, as Docker reports it. */
+export interface FeedMount {
+  /** Compose service key, and the container's name. */
+  service: string;
+  container: string;
+  /** Where it is mounted inside the container. */
+  mountPath: string;
+  /** `volume`: a Docker volume (named in `source`). `fork`: a directory that is a filesystem of its own (a forked volume attached to the machine). `directory`: any other directory of the machine. */
+  kind: "volume" | "fork" | "directory";
+  /** The volume's name, or the directory on the machine. */
+  source: string;
+  /** For a directory: where the filesystem that holds it is mounted in the machine, and its type. */
+  sandboxMountPath?: string;
+  filesystem?: string;
+}
+
+export interface FeedMachine {
+  mounts: { readAt: string; containers: FeedMount[] };
+  /** `on`: new connections to the environment's private network are rejected in the kernel. `open`: on that network with no guard. `none`: not on a private network at all (a laptop). */
+  guard: { readAt: string; state: "on" | "open" | "none"; attached: string[]; detail: string };
+}
+
+/**
+ * `docker inspect` lines (`service|name|<json of .Mounts>`) as the mounts of running containers. `mountOf` says
+ * which filesystem a directory lives on. Docker's own socket and rlocal's own files are not data and are left out.
+ * Pure.
+ */
+export function mountsOf(lines: string, mountOf: (path: string) => MountFacts | undefined, stateDir = ""): FeedMount[] {
+  const mounts: FeedMount[] = [];
+  for (const line of lines.split("\n")) {
+    const [service = "", name = "", ...rest] = line.split("|");
+    if (!service || !rest.length) continue;
+    let listed: Array<{ Type?: string; Name?: string; Source?: string; Destination?: string }> = [];
+    try {
+      listed = JSON.parse(rest.join("|")) as typeof listed;
+    } catch {
+      continue;
+    }
+    for (const mount of listed ?? []) {
+      if (!mount.Destination || !mount.Source) continue;
+      if (mount.Source === "/var/run/docker.sock" || (stateDir && mount.Source.startsWith(stateDir))) continue;
+      const base = { service, container: name.replace(/^\//, ""), mountPath: mount.Destination };
+      if (mount.Type === "volume") {
+        mounts.push({ ...base, kind: "volume", source: mount.Name ?? mount.Source });
+        continue;
+      }
+      const on = mountOf(mount.Source);
+      mounts.push({ ...base, kind: on ? "fork" : "directory", source: mount.Source, ...(on ? { sandboxMountPath: on.mountPoint, ...(on.filesystem ? { filesystem: on.filesystem } : {}) } : {}) });
+    }
+  }
+  return mounts.sort((a, b) => (a.container + a.mountPath < b.container + b.mountPath ? -1 : 1));
 }
 
 /** Static facts the runtime half needs but a reader does not. */
@@ -569,6 +629,7 @@ const IDENTIFIER_FIELDS = new Set([
   "refs", // variable NAMES, resource names and output names
   "bucket", "group", "subject", "to", "at", "services",
   "startedAt", "finishedAt", "savedAt", "from", "service", "sourceVolumeInstanceId", "frameBlockedBy", "frameAncestors", "frameAncestorsOriginal",
+  "readAt", "container", "attached",
 ]);
 // ...except these, which are free text wherever they sit (a service's `detail`, a build's `error`).
 const FREE_TEXT_FIELDS = new Set(["detail", "error", "stage", "message", "what", "address", "patch"]);
@@ -1023,6 +1084,47 @@ function mountOf(path: string): MountFacts | undefined {
   }
 }
 
+const MACHINE_FILE = "machine.json";
+
+/** Asks Docker what the project's running containers have mounted. Undefined when it could not be asked. */
+function readMounts(slug: string, stateDir: string): FeedMachine["mounts"] | undefined {
+  try {
+    const ids = spawnSync("docker", ["ps", "-q", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
+    if (ids.status !== 0) return undefined;
+    const list = ids.stdout.split("\n").filter(Boolean);
+    if (!list.length) return { readAt: new Date().toISOString(), containers: [] };
+    const inspected = spawnSync("docker", ["inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}}|{{.Name}}|{{json .Mounts}}', ...list], { encoding: "utf8" });
+    if (inspected.status !== 0) return undefined;
+    return { readAt: new Date().toISOString(), containers: mountsOf(inspected.stdout, mountOf, stateDir) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reads the machine's own facts and keeps them beside the feed, each with the time it was read: `what` says which
+ * are read anew (the mounts change only when a container starts or goes; the guard is asked again every few seconds).
+ * What could not be read keeps its last reading and that reading's time: never a newer time than the fact has.
+ */
+export function readMachine(stateDir: string, slug: string, what: { mounts?: boolean; guard?: boolean } = { mounts: true, guard: true }): FeedMachine | undefined {
+  const was = readJson<FeedMachine>(join(stateDir, MACHINE_FILE));
+  let mounts = was?.mounts;
+  let guard = was?.guard;
+  if (what.mounts || !mounts) mounts = readMounts(slug, stateDir) ?? mounts;
+  if (what.guard || !guard) {
+    try {
+      const now = guardState();
+      guard = { readAt: new Date().toISOString(), state: now.state, attached: now.attached, detail: now.detail };
+    } catch {}
+  }
+  if (!mounts || !guard) return was;
+  const machine: FeedMachine = { mounts, guard };
+  try {
+    writeAtomic(join(stateDir, MACHINE_FILE), `${JSON.stringify(machine)}\n`, 0o600);
+  } catch {}
+  return machine;
+}
+
 /** The subset of `Loaded` (src/load.ts) the feed needs. */
 export interface FeedSource {
   plan: LocalPlan;
@@ -1204,7 +1306,8 @@ function render(saved: Private, containers: Container[], phase: FeedPhase, state
   for (const [key, said] of Object.entries(seen.stages ?? {})) if (!stages[key] || Date.parse(said.at) >= Date.parse(stages[key]!.at)) stages[key] = said;
   const doc = withRuntime(saved.doc, saved.facts, containers, phase, now, progress.builds, progress.preDeploy, { ...seen.lastLines, ...progress.lastLines }, { timings: keptTimings(stateDir, progress.timings), http: heardOf(stateDir, saved, now.getTime()), stages });
   const changes = changesSummary(stateDir);
-  writeAtomic(join(stateDir, FEED_FILE), serialize(changes ? { ...doc, changes } : doc, saved.secrets));
+  const machine = readJson<FeedMachine>(join(stateDir, MACHINE_FILE));
+  writeAtomic(join(stateDir, FEED_FILE), serialize({ ...doc, ...(changes ? { changes } : {}), ...(machine?.mounts && machine.guard ? { machine } : {}) }, saved.secrets));
 }
 
 /**
@@ -1369,6 +1472,8 @@ function slugOf(name: string): string {
 // ---- the refresher: a small detached process per running stack ----------------
 
 const INTERVAL_MS = 2500;
+/** How often the refresher asks the kernel whether the network guard is in place. */
+const GUARD_EVERY_MS = 5000;
 
 function alive(pid: number | undefined): boolean {
   if (!pid) return false;
@@ -1582,6 +1687,9 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   let last = 0;
   let crashed: Record<string, Said> = {};
   const crashLines: Record<string, string[]> = {};
+  // The machine's own facts: mounts when a container starts or goes, the guard every few seconds; both at once to begin with.
+  let guardReadAt = 0;
+  let firstLook = true;
   for (;;) {
     // At most ten documents a second, however fast things happen.
     const since = Date.now() - last;
@@ -1607,6 +1715,13 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
       } catch {}
     }
     for (const key of Object.keys(crashLines)) if (!crashed[key]) delete crashLines[key];
+    const moved = firstLook || happened.some(event => event.action === "start" || event.action === "destroy" || event.action === "die");
+    const guardDue = Date.now() - guardReadAt >= GUARD_EVERY_MS;
+    if (moved || guardDue) {
+      readMachine(stateDir, slug, { mounts: moved, guard: guardDue });
+      if (guardDue) guardReadAt = Date.now();
+      firstLook = false;
+    }
     const rows = containers(slug);
     const now = effectivePhase(saved, rows);
     // Nothing of the project runs and no `up` is at work.
