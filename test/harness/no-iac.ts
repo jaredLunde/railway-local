@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -116,6 +117,23 @@ const realConfig = (name: string): string => {
     return "absent";
   }
 };
+/** SHA-256 of a real CLI config file's bytes ("absent" when there is none). Never its contents. */
+const realConfigDigest = (name: string): string => {
+  try {
+    return createHash("sha256").update(readFileSync(join(homedir(), ".railway", name))).digest("hex");
+  } catch {
+    return "absent";
+  }
+};
+/** What this harness must leave alone in the dev config: its links and whose it is. The CLI rewrites the file itself on every sandbox call (any agent's), so its size and mtime say nothing. Never a token. */
+const realDevFacts = (): string => {
+  try {
+    const parsed = JSON.parse(readFileSync(join(homedir(), ".railway", "config-dev.json"), "utf8")) as { projects?: unknown; user?: { id?: unknown } };
+    return createHash("sha256").update(JSON.stringify([parsed.projects ?? {}, parsed.user?.id ?? null])).digest("hex");
+  } catch {
+    return "unreadable";
+  }
+};
 const realDevLinks = (): string => {
   try {
     return JSON.stringify((JSON.parse(readFileSync(join(homedir(), ".railway", "config-dev.json"), "utf8")) as { projects?: unknown }).projects ?? {});
@@ -146,7 +164,7 @@ function railwayBinary(): string | undefined {
 let slug = "";
 
 async function main(): Promise<void> {
-  const productionConfigBefore = realConfig("config.json");
+  const productionDigestBefore = realConfigDigest("config.json");
   const devLinksBefore = realDevLinks();
   let devConfigAcrossLink = "the real CLI was not run";
   let before: Record<string, string> = {};
@@ -369,9 +387,12 @@ async function main(): Promise<void> {
     let real = false;
     if (bin) {
       const { RAILWAY_TOKEN: _project, ...rest } = process.env;
-      const [productionAt, devAt] = [realConfig("config.json"), realConfig("config-dev.json")];
+      const [productionAt, devAt] = [realConfigDigest("config.json"), realDevFacts()];
+      const tempBefore = existsSync(join(config, "config-dev.json")) ? readFileSync(join(config, "config-dev.json"), "utf8") : "";
       const linked = spawnSync(bin, ["link", "-p", FIXTURE.projectId, "-e", FIXTURE.environmentId, "--json"], { cwd: DIR, encoding: "utf8", timeout: 60_000, env: { ...rest, HOME: CLI_HOME, RAILWAY_ENV: "dev", RAILWAY_API_TOKEN: token } });
-      devConfigAcrossLink = realConfig("config.json") === productionAt && realConfig("config-dev.json") === devAt ? "unchanged" : "CHANGED";
+      // The call wrote the temp HOME's config and nothing of the owner's: config.json byte for byte, config-dev.json's links and user.
+      const tempChanged = existsSync(join(config, "config-dev.json")) && readFileSync(join(config, "config-dev.json"), "utf8") !== tempBefore;
+      devConfigAcrossLink = realConfigDigest("config.json") !== productionAt ? "CHANGED: ~/.railway/config.json was written" : realDevFacts() !== devAt ? "CHANGED: the links or user of ~/.railway/config-dev.json" : linked.status === 0 && !tempChanged ? "CHANGED: the temp HOME's config was not written, so where did the link go" : "unchanged";
       real = linked.status === 0 && existsSync(join(config, "config-dev.json"));
       report.check("the real Railway CLI (HOME in a temp directory, RAILWAY_ENV=dev) links the copy", real, real ? `railway link wrote ${join(config, "config-dev.json").replace(`${REPO}/`, "")}` : oneLine(`${linked.stdout}${linked.stderr}`, 200));
     }
@@ -399,9 +420,9 @@ async function main(): Promise<void> {
     report.check("fixture: every service's latest deployment is the one it was before", JSON.stringify(after) === JSON.stringify(before), Object.entries(after).map(([name, text]) => `${name} ${text.slice(0, 8)}`).join(", "));
     const source = verifySource();
     report.check("fixture: verify-source-unchanged passes", source.ok, source.detail);
-    report.check("~/.railway/config.json (production) was not written during the run: same size and mtime", realConfig("config.json") === productionConfigBefore, `size:mtime ${productionConfigBefore}`);
+    report.check("~/.railway/config.json (production) was not written during the run: byte for byte the same", realConfigDigest("config.json") === productionDigestBefore, `sha256 ${productionDigestBefore.slice(0, 12)}`);
     // Other agents drive raildev's CLI tonight, which rewrites config-dev.json (its sandbox list); so its links are compared, and the files across this run's one CLI call.
-    report.check("~/.railway/config-dev.json: its links are as they were, and neither real file changed across this run's own `railway link`", realDevLinks() === devLinksBefore && devConfigAcrossLink !== "CHANGED", `links ${devLinksBefore === realDevLinks() ? "equal" : "DIFFER"}; across the CLI call: ${devConfigAcrossLink}`);
+    report.check("~/.railway/config-dev.json: its links are as they were, and neither real file changed across this run's own `railway link`", realDevLinks() === devLinksBefore && !devConfigAcrossLink.startsWith("CHANGED"), `links ${devLinksBefore === realDevLinks() ? "equal" : "DIFFER"}; across the CLI call: ${devConfigAcrossLink}`);
     report.check(`timings: plan ${timings.planSeconds}s; up --only api ${timings.upDeployedSeconds}s; up --tree api ${timings.upTreeSeconds}s; up again ${timings.upAgainSeconds}s`, [timings.planSeconds, timings.upDeployedSeconds, timings.upTreeSeconds, timings.upAgainSeconds].every(value => typeof value === "number"), JSON.stringify(timings));
   });
 }

@@ -37,6 +37,12 @@ function chromium(): string | undefined {
 
 export async function internetSuite(report: Report): Promise<void> {
   report.suite("internet: the sandbox");
+  // This suite drives the `railway` CLI against production Railway with the owner's own login, which reads and may
+  // rewrite ~/.railway/config.json. No harness does that unasked: it runs only when the owner says so, in so many words.
+  if (process.env.RLOCAL_ALLOW_PRODUCTION_RAILWAY !== "1") {
+    report.check("the internet suite was not run: it would use the real ~/.railway/config.json (production Railway)", false, "set RLOCAL_ALLOW_PRODUCTION_RAILWAY=1 to run it on purpose");
+    return;
+  }
   let saved: Saved;
   try {
     saved = JSON.parse(readFileSync(join(DEMO, ".railway", "local", "sandbox.json"), "utf8")) as Saved;
