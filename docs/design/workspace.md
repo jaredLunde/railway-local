@@ -49,7 +49,12 @@ consumer keeps the code in the VM and takes work out by git:
 | Environment forks (MCP) | outside | cloned to `/workspace/<repo>` | `fork-exec` | `fork-push` to the fork's branch |
 
 The only thing in the monorepo that syncs an outside tree into a sandbox is this project's own
-dashboard panel. Railway's "Local Agent" is precisely the pattern this design adopts.
+dashboard panel. Local Agent is NOT the thing to build on. It is a feature of the cloud-agents product: it lets a
+user's own coding agent do one cloud agent's work, bound to a `CloudAgent` record, its harness and
+its chat (each step is written into that chat so the Railway Agent can take over). It shows the
+same tool shape (run, read, write, edit acting in a VM) and nothing more. The correct base for this
+project is the sandbox product's own primitives: exec sessions, the Files API, checkpoints and
+forks, as the Railway SDK and CLI use them.
 
 **Capabilities that already exist in the platform and must be used, not rebuilt:** durable,
 resumable exec sessions (reattach by name) and WebSocket exec (`/ws/exec`); `sandboxExecBatch`
