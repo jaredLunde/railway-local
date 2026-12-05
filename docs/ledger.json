@@ -10,7 +10,7 @@
   ],
   "thresholds": [
     "A1: \"with sources\" is read as at least **3 links** in the research.",
-    "A5: \"interactive speed\" is read as a median of at most **1000 ms** per file-tool call on the scoreboard.",
+    "A15, A16 (were A5): \"interactive speed\" is read as a median of at most **1000 ms** per tool call.",
     "B3: the exec floor counts as cut when it is at most **2099 ms** (below the 2.1 s it was).",
     "B5, B8: a residual above zero passes only against a platform floor proven in `docs/speed/floors.json`, and only when the latest time is within **10% of that floor or 250 ms**, whichever is larger.",
     "D4: a verifier's listing of stray sandboxes and templates counts for **12 hours**.",
@@ -45,6 +45,11 @@
     {
       "id": "F",
       "title": "Invariants (docs/ARCHITECTURE.md, section 8): each has a test that fails when it is broken",
+      "heading": "What must be true"
+    },
+    {
+      "id": "G",
+      "title": "Both doors, same stories (door A: remote environment, the host's agent in the sandbox; door B: agent outside through workspace tools)",
       "heading": "What must be true"
     }
   ],
@@ -244,6 +249,10 @@
           "newerThan": "2026-12-05T20:37:12Z",
           "note": "list: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
         }
+      ],
+      "supersededBy": [
+        "A15",
+        "A16"
       ]
     },
     {
@@ -281,7 +290,7 @@
         {
           "kind": "row-verified",
           "rows": [
-            "A5"
+            "A15"
           ]
         }
       ]
@@ -330,7 +339,7 @@
           "kind": "row-verified",
           "rows": [
             "A4",
-            "A5"
+            "A15"
           ]
         }
       ]
@@ -450,7 +459,7 @@
       "id": "A13",
       "section": "A",
       "statement": "All nine storyboards re-run green on the corrected model by real threads",
-      "evidence": "`test/reports/*` green; ladder",
+      "evidence": "`test/reports/*` green; ladder; section G (both doors)",
       "checks": [
         {
           "kind": "report-green",
@@ -622,9 +631,19 @@
           "kind": "row-verified",
           "rows": [
             "A4",
-            "A5",
+            "A15",
+            "A16",
             "A6",
-            "A12"
+            "A12",
+            "G1",
+            "G2",
+            "G3",
+            "G4",
+            "G5",
+            "G6",
+            "G7",
+            "G8",
+            "G9"
           ]
         }
       ]
@@ -638,7 +657,16 @@
         {
           "kind": "row-verified",
           "rows": [
-            "A13"
+            "A13",
+            "G1",
+            "G2",
+            "G3",
+            "G4",
+            "G5",
+            "G6",
+            "G7",
+            "G8",
+            "G9"
           ]
         },
         {
@@ -692,6 +720,150 @@
             }
           ],
           "note": "written by whoever republishes: each artifact's URL and version id, the time and the commit"
+        }
+      ]
+    },
+    {
+      "id": "A15",
+      "section": "A",
+      "statement": "Door B (agent outside, through workspace tools): the agent has file tools in the sandbox (read, write, edit, search, list) and commands, at interactive speed",
+      "evidence": "MCP tools; unit tests; scoreboard latency rows per tool",
+      "checks": [
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(read)\\w*\"",
+          "note": "a read tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(write)\\w*\"",
+          "note": "a write tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(edit)\\w*\"",
+          "note": "a edit tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(search|grep)\\w*\"",
+          "note": "a search tool is offered"
+        },
+        {
+          "kind": "grep-present",
+          "paths": [
+            "mcp/server.ts"
+          ],
+          "pattern": "name: \"railway_\\w*(list|ls|glob)\\w*\"",
+          "note": "a list tool is offered"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/mcp.test.ts",
+          "name": "file tools?.*sandbox|sandbox.*(read|write|edit|search|list).*(file|tree)",
+          "note": "unit tests of the file tools"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(read)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "read: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(write)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "write: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(edit)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "edit: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(search|grep)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "search: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        },
+        {
+          "kind": "scoreboard",
+          "tool": "^railway_\\w*(list|ls|glob)",
+          "latestMsMax": 1000,
+          "newerThan": "2026-12-05T20:37:12Z",
+          "note": "list: \"interactive\" is taken as a median of 1 s per call; the owner has not stated a number"
+        }
+      ]
+    },
+    {
+      "id": "A16",
+      "section": "A",
+      "statement": "Door A (remote environment): the host's agent runs in the sandbox, on the same workspace, at interactive speed",
+      "evidence": "harness report of a real thread attached to the sandbox as a remote environment; architecture test",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/door-a-attach.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "checksNamed": [
+            "agent runs in the sandbox|remote environment.*attach",
+            "read",
+            "edit",
+            "search",
+            "command"
+          ],
+          "note": "the door A harness does not exist yet; this is the report it must write"
+        },
+        {
+          "kind": "test-passes",
+          "file": "test/architecture.test.ts",
+          "name": "remote environment|door A",
+          "note": "an architecture test that pins where door A lives"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/door-a-attach.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "numbers.toolCallMedianMs",
+              "max": 1000
+            }
+          ],
+          "note": "the same 1 s reading of \"interactive\" as door B"
         }
       ]
     },
@@ -1906,6 +2078,672 @@
           "kind": "test-passes",
           "file": "test/mcp.test.ts",
           "name": "the DATA line is what the sandbox says is mounted"
+        }
+      ]
+    },
+    {
+      "id": "G1",
+      "section": "G",
+      "statement": "S1 (Iterate) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s1-door-a.json` and `-door-b.json` green; `docs/video/s1-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s1-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s1-door-a.mp4",
+          "report": "test/reports/s1-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s1-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s1-door-b.mp4",
+          "report": "test/reports/s1-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G2",
+      "section": "G",
+      "statement": "S2 (Verify a migration n ways) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s2-door-a.json` and `-door-b.json` green; `docs/video/s2-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s2-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s2-door-a.mp4",
+          "report": "test/reports/s2-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s2-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s2-door-b.mp4",
+          "report": "test/reports/s2-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G3",
+      "section": "G",
+      "statement": "S3 (Build) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s3-door-a.json` and `-door-b.json` green; `docs/video/s3-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s3-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s3-door-a.mp4",
+          "report": "test/reports/s3-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s3-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s3-door-b.mp4",
+          "report": "test/reports/s3-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "section": "G",
+      "statement": "S4 (Ship) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s4-door-a.json` and `-door-b.json` green; `docs/video/s4-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s4-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s4-door-a.mp4",
+          "report": "test/reports/s4-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s4-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s4-door-b.mp4",
+          "report": "test/reports/s4-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G5",
+      "section": "G",
+      "statement": "S5 (Debug) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s5-door-a.json` and `-door-b.json` green; `docs/video/s5-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s5-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s5-door-a.mp4",
+          "report": "test/reports/s5-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s5-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s5-door-b.mp4",
+          "report": "test/reports/s5-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G6",
+      "section": "G",
+      "statement": "S6 (Review) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s6-door-a.json` and `-door-b.json` green; `docs/video/s6-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s6-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s6-door-a.mp4",
+          "report": "test/reports/s6-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s6-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s6-door-b.mp4",
+          "report": "test/reports/s6-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G7",
+      "section": "G",
+      "statement": "S7 (Resume) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s7-door-a.json` and `-door-b.json` green; `docs/video/s7-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s7-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s7-door-a.mp4",
+          "report": "test/reports/s7-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s7-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s7-door-b.mp4",
+          "report": "test/reports/s7-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G8",
+      "section": "G",
+      "statement": "S8 (No IaC, local) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s8-door-a.json` and `-door-b.json` green; `docs/video/s8-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s8-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s8-door-a.mp4",
+          "report": "test/reports/s8-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s8-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s8-door-b.mp4",
+          "report": "test/reports/s8-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G9",
+      "section": "G",
+      "statement": "S9 (Try it n ways) is done through both doors, by a real thread on the real app, to the same outcome, and both are filmed",
+      "evidence": "`test/reports/s9-door-a.json` and `-door-b.json` green; `docs/video/s9-door-a.mp4` and `-door-b.mp4`; `docs/video/films.json`",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/s9-door-a.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            }
+          ],
+          "note": "door A"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s9-door-a.mp4",
+          "report": "test/reports/s9-door-a.json"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/s9-door-b.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "B"
+            },
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 1
+            },
+            {
+              "path": "localTouches",
+              "equals": 0
+            }
+          ],
+          "note": "door B; no file of the project touched on the user's machine"
+        },
+        {
+          "kind": "film",
+          "path": "docs/video/s9-door-b.mp4",
+          "report": "test/reports/s9-door-b.json"
+        }
+      ]
+    },
+    {
+      "id": "G10",
+      "section": "G",
+      "statement": "A user can move between the doors on one sandbox, in both directions, and the workspace does not care",
+      "evidence": "hand-over harness report",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/door-handover.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "workspace",
+              "equals": "sandbox"
+            },
+            {
+              "path": "threads",
+              "min": 2
+            },
+            {
+              "path": "sandboxes",
+              "equals": 1
+            }
+          ],
+          "checksNamed": [
+            "door A.*(to|then).*door B|A (to|→) B",
+            "door B.*(to|then).*door A|B (to|→) A",
+            "same sandbox|one sandbox",
+            "(nothing|no work) (is )?lost|picks up.*(where|what)"
+          ],
+          "note": "the hand-over harness does not exist yet"
+        },
+        {
+          "kind": "row-verified",
+          "rows": [
+            "A15",
+            "A16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "G11",
+      "section": "G",
+      "statement": "Door A: the provider credential is not present in any checkpoint, template, capture or fork",
+      "evidence": "a named unit test and a harness check per kind of copy",
+      "checks": [
+        {
+          "kind": "test-passes",
+          "name": "provider credential.*(never|not|no)",
+          "note": "a unit test in the files of npm test"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/door-a-credentials.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            }
+          ],
+          "checksNamed": [
+            "checkpoint",
+            "template",
+            "capture",
+            "fork"
+          ],
+          "note": "one passing check per kind of copy, each having looked inside the copy for the credential"
+        }
+      ]
+    },
+    {
+      "id": "G12",
+      "section": "G",
+      "statement": "Door A: a sandbox with an attached remote session is kept alive while idle",
+      "evidence": "harness report",
+      "checks": [
+        {
+          "kind": "report-green",
+          "path": "test/reports/door-a-keepalive.json",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "door",
+              "equals": "A"
+            }
+          ],
+          "checksNamed": [
+            "idle.*(kept alive|keep-alive|not reaped)|attached.*(kept alive|not reaped)",
+            "(reaped|stops).*(after|once).*(detach|session (ends|closes))"
+          ]
         }
       ]
     }

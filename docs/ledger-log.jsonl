@@ -67,3 +67,22 @@
 {"at":"2026-12-05T21:01:54Z","commit":"53d5708a29","dirty":15,"row":"E4","result":"failing","check":"E4.2","why":"/\\bJared\\b/ found at docs/proof/index.html:1064","definition":"88b89f83"}
 {"at":"2026-12-05T21:01:54Z","commit":"53d5708a29","dirty":15,"row":"E5","result":"verified","definition":"bcd7db00"}
 {"at":"2026-12-05T21:01:54Z","commit":"53d5708a29","dirty":15,"row":"E6","result":"verified","definition":"dbc9aa2c"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A5","result":"superseded by A15, A16","definition":"df0c374f"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A6","result":"failing","check":"A6.1","why":"test/reports/loop-iterate.json ran 2026-12-05T11:09:11.177Z, not after 2026-12-05T20:37:12Z","definition":"05f6dddc"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A8","result":"failing","check":"A8.1","why":"test/reports/parallel-t3.json ran 2026-12-05T12:20:08.405Z, not after 2026-12-05T20:37:12Z","definition":"18334827"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A13","result":"failing","check":"A13.1","why":"test/reports/loop-iterate.json ran 2026-12-05T11:09:11.177Z, not after 2026-12-05T20:37:12Z","definition":"fd9be9e4"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A14","result":"failing","check":"A14.1","why":"row A13 is failing","definition":"5654824f"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A15","result":"failing","check":"A15.1","why":"/name: \"railway_\\w*(read)\\w*\"/ in none of 1 file(s) under mcp/server.ts","definition":"87695f28"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"A16","result":"failing","check":"A16.1","why":"no report test/reports/door-a-attach.json","definition":"52454bae"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G1","result":"failing","check":"G1.1","why":"no report test/reports/s1-door-a.json","definition":"db64df62"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G2","result":"failing","check":"G2.1","why":"no report test/reports/s2-door-a.json","definition":"a889ec3a"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G3","result":"failing","check":"G3.1","why":"no report test/reports/s3-door-a.json","definition":"cd339f40"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G4","result":"failing","check":"G4.1","why":"no report test/reports/s4-door-a.json","definition":"b968bc18"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G5","result":"failing","check":"G5.1","why":"no report test/reports/s5-door-a.json","definition":"b440e649"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G6","result":"failing","check":"G6.1","why":"no report test/reports/s6-door-a.json","definition":"4f5fb3fe"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G7","result":"failing","check":"G7.1","why":"no report test/reports/s7-door-a.json","definition":"e13584f5"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G8","result":"failing","check":"G8.1","why":"no report test/reports/s8-door-a.json","definition":"f8bd0b03"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G9","result":"failing","check":"G9.1","why":"no report test/reports/s9-door-a.json","definition":"f46eb6d8"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G10","result":"failing","check":"G10.1","why":"no report test/reports/door-handover.json","definition":"527bc657"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G11","result":"failing","check":"G11.1","why":"no test named /provider credential.*(never|not|no)/ in the files of npm test","definition":"4513f085"}
+{"at":"2026-12-05T21:16:13Z","commit":"43a82605ca","dirty":16,"row":"G12","result":"failing","check":"G12.1","why":"no report test/reports/door-a-keepalive.json","definition":"ce439220"}

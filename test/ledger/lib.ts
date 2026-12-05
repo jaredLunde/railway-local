@@ -81,6 +81,7 @@ export const KINDS: Record<string, { required: string[]; optional: string[]; fas
   "coordinator-decision": { required: ["id"], optional: [], fast: true, what: `a dated line for the row in ${DECISIONS_FILE}, committed, stating the decision and its reason` },
   "review-verdict": { required: ["path", "subject"], optional: [], fast: true, what: "an independent review, committed, whose last dated verdict line says 0 open blocker and 0 open major objections, with the reviewed file unchanged since that verdict's commit" },
   "not-checkable": { required: ["why"], optional: [], fast: true, what: "nothing in the repository can show this; the row is shown as not checkable, never as verified" },
+  film: { required: ["path", "report"], optional: ["index"], fast: true, what: "a film file that is not empty, is newer than the run's report, and is named in the films index with the report and the run it was cut from" },
   "row-verified": { required: ["rows"], optional: [], fast: true, what: "other rows of this ledger are verified first" },
 };
 
@@ -633,6 +634,43 @@ function reviewVerdict(check: Check): CheckResult {
   return pass(`${check.path}:${index + 1} verdict in commit ${sha.slice(0, 10)}, ${check.subject} unchanged since: ${line.trim().slice(0, 120)}`);
 }
 
+/**
+ * A film is evidence of one run. The index (docs/video/films.json, committed) holds
+ * { "films": [{ "file": "docs/video/s1-door-a.mp4", "report": "test/reports/s1-door-a.json", "run": "<the run's id>" }] }.
+ */
+function film(check: Check): CheckResult {
+  const path = join(ROOT, check.path);
+  if (!existsSync(path) || !statSync(path).isFile()) return fail(`no film ${check.path}`);
+  const stat = statSync(path);
+  if (stat.size === 0) return fail(`${check.path} is empty`);
+  const reportPath = join(ROOT, check.report);
+  if (!existsSync(reportPath)) return fail(`no report ${check.report} for the film to be of`);
+  let report: any;
+  try {
+    report = JSON.parse(readFileSync(reportPath, "utf8"));
+  } catch {
+    return fail(`${check.report} is not JSON`);
+  }
+  const ran = Date.parse(report.startedAt ?? report.finishedAt ?? "");
+  if (!Number.isFinite(ran)) return fail(`${check.report} states no time`);
+  if (stat.mtimeMs <= ran) return fail(`${check.path} (${new Date(stat.mtimeMs).toISOString()}) is older than the run it should show (${report.startedAt ?? report.finishedAt})`);
+  const indexFile = check.index ?? "docs/video/films.json";
+  if (!existsSync(join(ROOT, indexFile))) return fail(`no films index ${indexFile}`);
+  if (!git(["ls-files", "--", indexFile]).stdout.trim() || git(["status", "--porcelain", "--", indexFile]).stdout.trim()) return fail(`${indexFile} is not committed as it stands`);
+  let films: any[];
+  try {
+    films = JSON.parse(readFileSync(join(ROOT, indexFile), "utf8")).films ?? [];
+  } catch {
+    return fail(`${indexFile} is not JSON`);
+  }
+  const entry = films.find(item => item?.file === check.path);
+  if (!entry) return fail(`${indexFile} has no entry for ${check.path}`);
+  if (entry.report !== check.report) return fail(`${indexFile} says ${check.path} was cut from ${entry.report ?? "nothing"}, not ${check.report}`);
+  if (typeof entry.run !== "string" || !entry.run.trim()) return fail(`${indexFile} does not name the run ${check.path} was cut from`);
+  if (typeof report.run !== "string" || report.run !== entry.run) return fail(`${indexFile} names run ${entry.run}; ${check.report} is run ${report.run ?? "(it states none)"}`);
+  return pass(`${check.path}: ${Math.round(stat.size / 1024)} KB, newer than its report, cut from run ${entry.run}`);
+}
+
 function command(check: Check, context: Context): CheckResult & { output?: string } {
   if (context.fast) return { result: "skipped", why: "not re-run in fast mode" };
   const problem = readOnlyProblem(check.run);
@@ -666,6 +704,8 @@ export function runCheck(check: Check, context: Context): CheckResult {
     }
     case "review-verdict":
       return reviewVerdict(check);
+    case "film":
+      return film(check);
     case "not-checkable":
       return { result: "uncheckable", why: oneLine(check.why) };
     case "row-verified": {
@@ -773,6 +813,9 @@ export function describe(check: Check): string {
       break;
     case "review-verdict":
       parts.push(`\`${check.path}\` is committed; its last dated verdict line says 0 open blocker and 0 open major; \`${check.subject}\` has not changed since that line's commit`);
+      break;
+    case "film":
+      parts.push(`\`${check.path}\` exists, is not empty and is newer than \`${check.report}\`; \`${check.index ?? "docs/video/films.json"}\` (committed) names that report and its run as what the film was cut from`);
       break;
     case "not-checkable":
       parts.push(check.why);
