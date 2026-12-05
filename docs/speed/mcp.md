@@ -354,3 +354,31 @@ the times are what it took, not a timing), 8 of 8 steps as expected:
 What the v5 shapes cannot say on forks made the old way, and do not: a branch per fork, generations per sweep
 row, what was exported, removing the base alone. Sandbox 4aa004c5 (inherited earlier) and everything this run
 created were destroyed by id and checked gone.
+
+### The six tools against a raildev sandbox over the held connection (functional run, 2026-12-05)
+
+For a sandbox the channel is `connectionTo` (`src/connection.ts`, pinned entry point; `mcp/remote.ts` `daemonOf`).
+One run in a functional slot (`scratchpad/mcp/sbx-live.ts`; one small sandbox, 1 vCPU, api on a forked db, brought
+up by `railway_up` in workspace mode), 17 of 17 steps as expected. A functional run: the times are what each call
+took once or three times, not medians of a timing run.
+
+| Call | Took | Result |
+|---|---|---|
+| `railway_status`, one call from `railway_up` to READY | 75 s | READY |
+| `railway_search` (pattern, glob, context), three times | 4.3 s (opens the stream), 0.44 s, 0.62 s | "In sandbox 8b85f791, branch launchpad-da73, generation 1 (live)." and the matches |
+| `railway_read`, two files, one a range, three times | 0.87, 0.55, 0.43 s | both files |
+| `railway_list` | 0.39 s | entries |
+| `railway_edit`, one replacement in the api's source | 1.9 s | "generation 2 (generation 1 is live; 2 is building) … Rebuilding api" |
+| `railway_run` in the api container, sent at once | 70 s | "exit 0, on generation 2", and it found the edit: the wait is the rebuild on 1 vCPU |
+| `railway_run` in the workspace, carrying an edit and `check`, one call | 36 s | "exit 0, on generation 3 (your edit made it; the build was waited for)", "Check: all n passed" |
+| `railway_edit`, two operations, the second not matching | 0.38 s | "NOTHING WAS CHANGED (all or none): operation 2 of 2"; a search then finds the first file unchanged |
+| `railway_check` | 11.9 s | "The check below ran on generation 3." then all probes passed |
+
+The file on this machine was not touched by any of it (checked on disk). Read, search, list and the refusal are one
+round trip each: 0.38–0.62 s here against the connection owner's 328 ms median for a bare round trip; the rest is
+the daemon's work and this process. The edit's 1.9 s is the daemon's flush before it answers; not broken down.
+
+What a result shows when the sandbox holds no repository (brought up the old way): the first line says "no branch
+(this sandbox holds no git repository: its work is not being exported)" instead of an empty branch name. The
+sandbox in this run had one (`branch launchpad-da73`). Still old wording in this mode, to go with the skill rewrite:
+`railway_status`'s "your working tree is synced in on every railway_up" line.

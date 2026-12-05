@@ -1310,6 +1310,7 @@ test("with no channel attached the workspace tools say so and change nothing; ou
 test("every result says where it acted, and status gives the one instruction about the agent's home", () => {
   assert.equal(whereLine({ sandbox: { id: "4aa004c5-b4df", name: "pinned-posts" }, fork: "try-2", branch: "rlocal/try-2", generation: 7, applied: 6 }), "In sandbox pinned-posts (4aa004c5), fork try-2, branch rlocal/try-2, generation 7 (generation 6 is live; 7 is building).");
   assert.equal(whereLine({ branch: "main", generation: 3, applied: 3 }), "In local (this machine's directory), branch main, generation 3 (live).");
+  assert.equal(whereLine({ sandbox: { id: "8b85f791-aa6c" }, branch: "", generation: 2, applied: 2 }), "In sandbox 8b85f791, no branch (this sandbox holds no git repository: its work is not being exported), generation 2 (live).");
   assert.match(homeLine({ kind: "sandbox-outside", name: "pinned-posts" }), /^Your workspace is sandbox pinned-posts: the code is in the sandbox\. Read and edit it there with the workspace tools/);
   assert.match(homeLine({ kind: "sandbox-inside", name: "pinned-posts" }), /edit it with your own file tools and shell\. Reach any other sandbox, and every fork, through the workspace tools/);
   assert.match(homeLine({ kind: "local", directory: "/code/app" }), /^Your workspace is \/code\/app on this machine: edit it with your own file tools\.$/);

@@ -131,7 +131,8 @@ export const hashOf = (content: string | Buffer): string => createHash("sha256")
 export function whereLine(where: Where): string {
   const place = where.sandbox ? `sandbox ${where.sandbox.name ? `${where.sandbox.name} (${where.sandbox.id.slice(0, 8)})` : where.sandbox.id.slice(0, 8)}${where.fork ? `, fork ${where.fork}` : ""}` : "local (this machine's directory)";
   const live = where.applied >= where.generation ? "live" : `generation ${where.applied} is live; ${where.generation} is building`;
-  return `In ${place}, branch ${where.branch}, generation ${where.generation} (${live}).`;
+  // A sandbox brought up the old way holds uploaded code and no repository: that is said, not shown as an empty branch.
+  return `In ${place}, ${where.branch ? `branch ${where.branch}` : "no branch (this sandbox holds no git repository: its work is not being exported)"}, generation ${where.generation} (${live}).`;
 }
 
 /** The one instruction about the agent's home, which every railway_status result begins with (design rule 9). Pure. */
