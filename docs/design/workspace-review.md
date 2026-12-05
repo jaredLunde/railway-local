@@ -856,3 +856,98 @@ Step 1 of section 14 is measurement with no product code and depends on none of 
 also produces the numbers B5's gate and several `[unverified]` marks wait on. The B1 probe belongs
 in it. Nothing after step 1 should start until the five majors (B1, B2, M8, N1, N2) are answered
 in the design and this section says 0 and 0.
+
+## Responses to the re-review
+
+Written 2026-12-05 by the author of `workspace.md` v3, not by the reviewer. One entry per open
+objection of the re-review. Section numbers are v3's. v3 is a design; nothing in it is built.
+Statements about git marked `[ran]` in v3 were run by the author in a scratch repository (git
+2.54.0, macOS); nothing was run on raildev.
+
+Three directions from the owner arrived after the re-review and change v3's shape; the reviewer is
+asked to judge v3 against them:
+
+- **7c, now firm: both patterns, seamlessly.** Door A (the agent's home is the sandbox) is designed
+  in full, not listed as unknowns: opening it, what the agent has there, moving between doors
+  (v3 section 6), and each of the nine stories through each door (section 8).
+- **The owner's decision on n-way stories:** an agent running inside the base sandbox is simply
+  outside every fork, and reaches forks through the same workspace tools. The doors are now "where
+  the agent's home is". S2 and S9 are one story through either door (rules 9 to 11, 6.3).
+- **7e: this is a user-experience design, not sandbox security.** Where the agent's model login
+  lives is not a design concern. v2's rule "no git credential enters a sandbox", its memory-backed
+  storage for secrets, its refusal to export a committed secret-named file, and invariants W10 and
+  W11 are withdrawn. Four product behaviours stay, one line each (section 2).
+- **7d:** every story is run and filmed through both doors (build steps 11 and 12; W19 to W21).
+
+### Majors
+
+- **B1 (probe, note, rule). Adopted: section 7.3, build step 2, W16.** A probe before anything is
+  switched: a thin prototype of the six tools in `test/`, real threads on S1 in both hosts, ten
+  edits, three runs each, the local-touch count recorded in the design. The meaningless baseline on
+  today's system is dropped. The local-change note is on every `run`, `check` and `status` result,
+  computed off the reply path. The rule: a story run with a non-zero count is not green; the
+  response is a change to tool design or wording, tracked on the scoreboard.
+- **B2 (prepare cannot refuse or hang; no needless captures). Adopted: sections 4.4, 5.4, 9.1; W4.**
+  The teardown prepare is separate from the seal: three bounded best-effort steps (snapshot,
+  force-remove containers, sync), run from a file in the sandbox with a 30 s limit; its outcome is
+  recorded on the capture and decides nothing; the capture is taken regardless. The remaining
+  no-capture cases (machine not running, capture failed or late, lock not free, evicted, expired)
+  each have a row in the loss table. A destroy by a client that has verified export complete, with
+  no file changed since the final snapshot, passes `discard` and takes no capture, so keep-one of
+  twelve forks evicts nothing. Cap 50 per environment, oldest replaced, with the stated reason it
+  is safe enough and where it is not. No command text is stored: the row holds a boolean and
+  Backboard runs a file by convention, which also answers the reviewer's point about the
+  controller's rule.
+- **M8 (submodules and LFS). Adopted: section 3.1, build step 6, W18.** Submodules are supported by
+  seeding each submodule's repository the same way; rebuilt that way with the URL unreachable it
+  worked `[ran]`. LFS objects travel with the seed as files; this is unverified (git-lfs is not on
+  the author's machine) and has a decision rule. The step lands before the step that deletes the
+  old upload; until then such a project is refused at create with the reason and stays on the old
+  path. No regression is an end state.
+- **N1 (heartbeat). Adopted: rule 6, section 4.6, build step 7, W17.** Heartbeat only with work in
+  hand: a request in flight, a build, run or export in progress, or an explicit bounded `hold`.
+  An idle host keeps nothing alive; forks idle out by themselves. What the user sees after an
+  idle-out and how resume covers it is stated. The reviewer's test is W17.
+- **N2 (the remote's URL). Adopted: section 3.2, W13.** No remote is configured; refs only;
+  `.git/config` untouched. Run by the author: with no remote of that name, `git branch -r` lists
+  the refs, and `fetch --all --prune`, `remote update --prune` and `gc --prune=now` leave them. The
+  author's v2 sentence was stated as fact without being run; v3 marks every such statement. Two
+  more things the runs showed, both now in the design: `git bundle verify` passes a truncated
+  bundle (the fetch is what fails), so a SHA-256 is carried with every bundle; and a bundle made
+  in a shallow clone is created without error and then fails to fetch, which is why a shallow
+  checkout is refused.
+
+### Minors
+
+- **N3 (door A and the lifecycle).** Superseded by directive 7c: door A is now supported and
+  designed (section 6). The three functions that need a client outside the VM are stated, and the
+  process that holds the door open is that client (6.1), which answers "who starts it". A
+  re-review of the door-A sections is asked for here. `RAILWAY_SANDBOX_ID` is used if an exec has
+  it; that is marked unverified (5.2).
+- **N4 (marks).** Adopted. A `[reported]` mark is added; the socket-reuse row now says the cause is
+  not known and which part is reported; the `git fetch` sentence is gone; the spike's numbers carry
+  their own mark.
+- **N5 (refused export).** Dissolved under 7e: nothing is refused at export any more. Only
+  untracked secret-named files are kept out of automatic snapshots, and `*.pem`/`*.key` only when
+  they contain a private-key marker (section 2).
+- **N6 (`once`).** Adopted: section 4.5, W9. A "started, outcome unknown" state that never reruns
+  unless the user names it; a command hash that refuses the same name for a different command.
+- **N7 (ready and barrier).** Adopted: sections 4.2, 4.3, 5.2; W2 (f), W6. A terminal `failed`
+  state; a HEAD that moved after the seal is reported, not a failure; the sentinel lives in
+  `/work/.rlocal/flush/`, raises no generation and is in no snapshot. That the watcher orders
+  events across the two directories is marked unverified and W2 (a) is its test.
+- **N8 (names).** Adopted the smaller design: Backboard exposes the existing `Sandbox.name`, unique
+  among live sandboxes; resolution is one query. Dead sandboxes sharing a name: resume lists every
+  capture and save with it and asks for the id (section 3.3).
+- **N9 (Backboard details).** Adopted: section 9.1. The controller's `CLAUDE.md` is updated in the
+  same change; the added teardown time is bounded at 210 s inside the unchanged 10 minute
+  activity; a held per-source lock means no capture after its 60 s, said in the wide event.
+
+### On the reviewer's secrecy points (directive 7e), briefly
+
+The reviewer's earlier points about credentials and secrets are answered in v3 section 12 in four
+lines: bundles need no git credential, as a convenience and not a policed rule; the agent logs in
+where it runs; production's variables on the sandbox disk (R7) are left where the architecture
+document puts them, with the owner; committed files are exported like any commit. The guard before
+any workload container (I4) stays, because "a sandbox's data is a fork and production is never
+written" is product behaviour (5.2, W12).
