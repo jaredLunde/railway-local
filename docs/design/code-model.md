@@ -1,3 +1,9 @@
+> **WITHDRAWN 2026-12-05.** This design is wrong. It reads "agent outside the sandbox" as "the agent
+> edits a local checkout and the code is synced in". The pattern means the opposite about the
+> workspace: the agent's loop runs outside, and the sandbox is its workspace, reached as a tool.
+> The agent reads, edits and runs code *in the sandbox*. Do not build from this file. A replacement
+> follows in `docs/design/workspace.md`.
+
 # Code model: where code lives and how it reaches a sandbox
 
 Status: decided 2026-12-05; being built. `docs/ARCHITECTURE.md` is the authority once this lands there.
