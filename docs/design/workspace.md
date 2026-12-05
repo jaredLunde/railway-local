@@ -947,6 +947,39 @@ mutation list in `test/architecture.test.ts` gains `sandboxHeartbeat` when step 
 research and the code, objections, and whether each was resolved. Building starts when this section
 shows no open objection.)
 
+**2026-12-05 verdict on v2 (re-review, commit `ccb2857`): do not start building past step 1 (measure); 0 open blocker, 5 open major, 9 open minor.**
+Full text: `docs/design/workspace-review.md`, "Re-review of v2".
+
+Of the 23 objections to v1: 20 resolved, 3 partly (B1, B2, M8, each now an open major). Two new
+majors. Checked first-hand: the `[code]` marks named in the re-review, the two tcp-proxy commits
+and the rate limit the Backboard agent reported, and git's handling of the export remote. Not
+checked: anything on raildev; that raildev's proxy is a stale build is reported only.
+
+Open major:
+- B1. The local-touch risk is first measured at step 7, after the switch; the baseline in step 1
+  measures a system where local edits are the instructed behaviour. Probe it before step 4; put
+  the local-change note on `run` and `check`; state what a non-zero count leads to.
+- B2. Capture on teardown is skipped when its prepare command (`rlocal seal`) fails or passes 60 s,
+  which is when the machine is in trouble; and it is taken on every healthy rlocal destroy, where
+  with a cap of 20 it evicts captures that resume needs.
+- M8. Submodules and LFS are refused with no build step that restores them and no recorded
+  acceptance by the owner.
+- N1. The client heartbeats for as long as it is attached, so an open host keeps a sandbox and its
+  forks alive past the plan's idle limit.
+- N2. The export remote's URL `rlocal:<id>` makes `git fetch --all` run ssh to a host named
+  `rlocal` from the user's repository (ran today); configure no remote, write refs only.
+
+Open minor: N3 door A needs a client for export, id and variables, re-review before step 10; N4
+three marks to correct; N5 a refused export has no way forward; N6 `once` claim states; N7 ready
+failure state and the barrier's sentinel; N8 labels by listing versus the existing `name` column;
+N9 Backboard details.
+
+Accepted departures: no capture on environment deletion; the ephemeral connector; export by
+generation; the 5 s window; direct writes detected, not prevented; clearing `once` claims on fresh
+data.
+
+Superseded, kept for the record (review of v1):
+
 **2026-12-05, independent review. Verdict: build after the listed changes; do not build as
 written. Open objections: 23 (5 blockers, 12 major, 6 minor). None resolved yet.** Full text,
 evidence and the required change for each: `docs/design/workspace-review.md`.

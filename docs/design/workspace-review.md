@@ -665,3 +665,194 @@ environment) is stated as what the core provides, what is unknown, and a decisio
 - **Production's decrypted variables on the sandbox disk (R7):** section 7.4, W11. Memory-backed
   storage plus sealed captures. Two platform behaviours this rests on are unverified and gated by
   W11's test.
+
+## Re-review of v2
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `ccb2857` and the
+author's Responses above. How each statement here is known: **read** means I read the file named
+today; **ran** means I ran it today; **reported** means someone told me and I did not check.
+Nothing was run on raildev.
+
+**2026-12-05 verdict on v2: do not start building past step 1 (measure); 0 open blocker, 5 open major, 9 open minor.**
+
+v2 is a different and much better document. The five blockers are structurally answered. What is
+left open is listed below; none is a matter of taste, each names a failure.
+
+### The owner's three changes of direction, judged on their merits
+
+1. **One core, two doors (7c).** Sound. The decisive property is rule 2: the core learns of a
+   change from its watcher, not from the door, so generation, barrier, snapshot and seal work for a
+   native write as for a tool call. That is what makes it one model and not two. Honest limit,
+   stated by v2: three core functions still need a client outside the VM (export, the ready
+   procedure's id, and handing over the environment's variables), so door A with no client attached
+   has a workspace that can never leave `preparing` on a copied disk and exports nothing. That is
+   "the same underneath" for the agent's edits, not for the lifecycle. See N3.
+2. **No blocking (rule 13), and the alternative in 8.4.** The owner owns this trade and I do not
+   reopen it. On its merits the alternative is the right shape: one tool set for every target
+   removes the "except when local" instruction, every result names where it acted, detection needs
+   no watcher, and the count is on the scoreboard. Two things keep it from being closed; see B1
+   below.
+3. **Grounded marks (6b).** Mostly honest, and the legend is good. I checked the `[code]` marks I
+   could: `teardownSandbox` is the one function behind idle reap, destroy and environment deletion
+   (read: `controllers/sandboxes/destroy.ts:31`, `:145`; `sandbox-lifecycle/activities.ts:60`);
+   `sandboxHeartbeat` signals the lifetime extension (read: `heartbeat.ts`); `SandboxCheckpoint`
+   cascades with its environment (read: `schema.prisma`); `includeVolumes` exists uncommitted
+   (read: `checkpoint.ts:256`, `schema/sandbox.ts:677`); `secretFile` (read: `src/sync.ts:52`);
+   `railway ^3.20.3` (read: `package.json:15`); SDK `stdin`, `ephemeral`, `Sandbox.connect` (read:
+   `sdk/src/sandbox/types.ts:179`, `:185`, `sandbox.ts:134`); `restart: "on-failure"` (read:
+   `src/compose.ts:179`). All hold. Three statements are written as fact and are not; see N2, N4.
+
+### The facts reported by the Backboard agent
+
+| Reported | What I could check |
+|---|---|
+| Socket reuse arrived in tcp-proxy with #4146 on 2026-11-27, `/http/exec` with #4060 on 2026-11-30 | Read: both commits exist with those dates (`git log`: `37a6c36857`, `b240e462fe`). |
+| raildev's deployed tcp-proxy is a build older than both | Not checkable without raildev. Reported only. |
+| The guest's vm-init comes from the stacker's runtime bundle, not the sandbox image | Read: the sandbox image's Dockerfile installs no vm-init (it only refers to it in comments), and `packages/stacker/init/init.go` exists. Consistent with the report; I did not trace the bundle. |
+| Per-principal limit: burst 50, 120 a minute, per socket upgrade | Read: `packages/tcp-proxy/config/defaults.go:145-146`; applied before the upgrade in `ssh_listener/ws.go:174-182`. |
+
+Consequence for v2: its table says several commands on one socket are "refused by the guest". In
+the code reuse needs both a proxy that has #4146 and a guest that releases streams
+(`ws_bridge_exec.go:82`). Which one raildev lacks is reported, not known. The row must say so (N4).
+The earlier raildev latencies are then numbers from an environment that may be two releases
+behind; v2 already refuses to claim anything about production from them, which is right.
+
+### The 23 objections
+
+| # | Status | Evidence |
+|---|---|---|
+| B1 | **Partly. Open, now major.** | Enforced block declined by the owner; fallback sentence removed; one tool set adopted (8.2, 8.4). Open: (a) the risk is measured last. Step 1's "baseline local-touch count on today's system" measures a system where editing locally is the instructed behaviour, so it says nothing; the first real number comes at step 7, after the whole switch is built and the old path deleted. (b) The local-change note appears only on `status`; the place the mismatch bites is a `run` or `check` that does not show the agent's change. (c) No rule says what a non-zero count leads to. Required: a probe before step 4, with the six tools stubbed over any transport against a seeded sandbox, real threads in both hosts, ten edits each, count recorded in the design; the note on every `run` and `check` result (computed from the baseline, off the reply path); a stated rule, for example "non-zero in more than one of three runs of any story after one round of wording changes goes to the owner as evidence for the door decision of 7c". |
+| B2 | **Partly. Open, major.** | Eager export, `closing`, capture inside `teardownSandbox`, retention and the loss table are all there (4, 6.6, 10, 11.1). Open: see "Departures" 2 and 3 below. The capture is skipped exactly when the sandbox is unhealthy, and is taken on every healthy destroy where it is not needed. |
+| B3 | Resolved. | Target chosen at create, bare repository under the rlocal home when there is no checkout, bundle through the Files API, `verify`, `fetch --atomic` (3, 4). The remote's URL is a new defect: N2. |
+| B4 | Resolved. | Rule 6, W5. Residue: N5. |
+| B5 | Resolved as a gate. | Session is the client's; one held stream; cost as round trips × T; three-way decision rule; door B not built if the stream cannot be held (8.1, 8.5). I read that a single exec with stdin open needs no reuse (`ws_bridge_exec.go:91-101`). T is unmeasured; step 2 is correctly barred until it is. |
+| M2 | Resolved. | 6.2, W2. Residue: N7. |
+| M3 | Resolved. | 6.4, 7.1, 7.2, W6, W7, W12. Sealing closes the I4 gap as a by-product. Residue: N7. |
+| M4 | Resolved. | 6.3, 8.3, W3, W8. |
+| M5 | Resolved. | Section 5, W13. Residue: N8. |
+| M6 | Resolved, except the remote's URL. | 4 (refs), S4's three statements. N2. |
+| M7 | Resolved. | Rule 8, W10. No credential, so no broker. |
+| M8 | **Partly. Open, major.** | Import and seed separated; snapshot commit built without touching the user's index (3, W1). Open: see "Departures" 7. |
+| M9 | Resolved. | 8.2, S8. |
+| M10 | Resolved. | S6 outcome stated; `changes.json` leaves the public feed (11.5, W14). I had flagged the public diff; v2 found it also carries failure text. The authenticated path is unverified and has a rule. |
+| M11 | Resolved. | 7.3 three cases; disk-only checkpoint a stated deliverable. |
+| M12 | Resolved. | 6.5, W9. Residue: N6. |
+| M13 | Resolved. | Section 1 corrected and marked as the reviewer's reading. |
+| m1 to m6 | Resolved. | Section 4 (snapshot), 8.1, 11, S2, W8, section 13. |
+
+### The departures the coordinator asked about
+
+1. **No capture on environment deletion.** Accepted. Read: checkpoints cascade with the
+   environment, so a capture would be deleted with it. Deleting an environment is a deliberate act
+   on everything in it, and the loss table says what remains.
+2. **`prepareCommand` on capture-on-teardown.** Generic enough: "run this before the capture" is a
+   pre-stop hook and Backboard learns nothing about rlocal. Two problems.
+   - *If prepare fails or hangs, no capture is taken* (11.1). rlocal passes `rlocal seal`, and a
+     seal fails when a container does not stop in time (6.4), or when the daemon is hung, or when
+     stopping n services one after another passes 60 s (the time is unmeasured, section 16.8). So
+     the one mechanism that protects work when no client is attached gives nothing in the cases
+     where the machine is in trouble. The seal's care exists for forks, where the data must be
+     clean; a teardown capture is disk-only and the machine is about to be deleted. Required: a
+     teardown-specific prepare that cannot refuse: snapshot, kill and remove the containers without
+     waiting, sync. And say what Backboard does on a prepare timeout: the author chose "no
+     capture" to keep secrets off a captured disk; with containers force-removed that reason is
+     gone. If any case of "no capture" remains, the loss table gets a row for it.
+   - Storing a command on the `Sandbox` row departs from the controller's own rule that the row
+     holds identity only and that command text is never recorded (read:
+     `controllers/sandboxes/CLAUDE.md`). Say so in that file in the same change, and bound the
+     Temporal activity's timeout to prepare plus capture (N9).
+3. **Capture on every destroy, with a cap of 20, oldest replaced.** A keep-one of 20 forks (S9)
+   seals and captures 19 losers whose exports are already complete, and evicts older captures,
+   which are exactly what case 2 of resume needs for yesterday's work. Required: rlocal's own
+   destroy passes `discard` when the export is verified complete and no file changed after the
+   final snapshot; a capture is taken only when something would otherwise be lost. This is part of
+   B2's open major.
+4. **The ephemeral connector and the idle reaper.** The reasoning is right: an ephemeral exec is
+   not in the guest's session list (read: `gateways/tcpProxy/exec.ts:79-81`), so it cannot keep an
+   abandoned sandbox alive, and the client heartbeats instead. But 6.6 heartbeats "while a client
+   is attached", and through door B the client is the MCP server's process, which lives as long as
+   the host has the thread open. A laptop left open over a weekend keeps the sandbox, and every
+   fork the session touched, alive and billed, and defeats the plan's idle ceiling (5 minutes on
+   Free, read: `limits.ts:428-430`). Today lifetime is extended only by real execs. **N1, major.**
+5. **Export by generation; door A needs `rlocal attach` on the user's machine.** Export on the
+   daemon's notification is right and is door-independent. For door A it means the benefit people
+   expect of a remote environment (close the laptop) does not include export, and nothing says who
+   starts `rlocal attach`. v2 says both plainly and builds nothing for door A before the spike.
+   Accepted for now; N3.
+6. **The 5 s unexported window.** Accepted. It is a budget, marked unmeasured, and the loss it
+   bounds needs the client to die and the capture to fail together.
+7. **Direct writes cannot be stopped by the lock.** Accepted: honest, and consistent with rule 13.
+   Detection by the watcher is the right remedy. One hole: a direct `git commit` between the
+   seal's git check and the checkpoint leaves a fork whose HEAD differs from the HEAD recorded at
+   seal, and the ready procedure's step 4 then fails with no stated outcome (N7).
+8. **Refusing submodules and LFS.** Correct to refuse at create instead of failing at build, and
+   correct to call it a regression. Not acceptable as the end state: the old upload served these
+   projects, step 7 deletes it, and section 14 has no step that restores them; section 16 says only
+   "tracked". Also, the stated reason for LFS is too strong: fetching objects in the sandbox would
+   need a credential, but the checkout already holds the objects for its checked-out files under
+   `.git/lfs/objects`, and they can be sent as files with the seed, with no credential (not run by
+   me; a rule, not a fact). Required: a numbered build step before step 7 for both, or the owner's
+   recorded acceptance of the regression. **M8 stays open, major.**
+9. **Restore onto fresh data clears `once` claims.** Correct: the claim is a fact about the data.
+   Two missing rules in N6.
+
+### New objections
+
+- **N1 (major). Heartbeat while attached keeps sandboxes alive for as long as the host is open.**
+  Evidence: 6.6; departure 4 above. Required: the client heartbeats only while it has work in
+  hand: a request in flight, an export owed, or a tool call within the last few minutes (state the
+  number, below the plan's idle default). After that the platform's idle timer runs, and the
+  capture is what protects the work. Test: an attached client with no tool calls for longer than
+  the idle timeout; the sandbox is reaped and a capture exists.
+- **N2 (major). The export remote's URL makes git dial a host called `rlocal`.** Section 4 adds a
+  git remote with URL `rlocal:<sandbox id>` to the user's repository and says "plain `git fetch` of
+  it fails with that note". Ran today (git 2.54): `git remote add r rlocal:0b0e…; git fetch r`
+  treats the URL as `host:path` and runs ssh to host `rlocal` (with `GIT_SSH_COMMAND` set to a
+  marker, git executed the marker). So `git fetch --all`, `git remote update` and an editor's
+  background fetch would try to open an SSH connection to whatever `rlocal` resolves to on the
+  user's network, from the user's repository, on every fetch. It also writes to the user's
+  `.git/config`, which sits badly with rule 13. Also ran: `git branch -r` lists
+  `refs/remotes/<name>/…` when no remote of that name is configured. Required: configure no
+  remote; write the refs only. This sentence was written as fact and had not been run (6b).
+- **N3 (minor). Door A is not yet "the same underneath" for the lifecycle.** Export, the ready
+  procedure's id and the variables each need a client outside the VM. Read:
+  Backboard puts `RAILWAY_SANDBOX_ID` in a session's environment
+  (`controllers/ssh/index.ts:550`, `:956`, `:1277`); if that reaches an exec's environment, the
+  daemon can learn its own id with no client, which settles section 16 item 7 (which session kinds
+  get it, I did not trace). Required: before step 10, a re-review of section 9 against the spike;
+  until then the design must not describe door A as supported.
+- **N4 (minor). Three marks to correct.** (a) "refused by the guest" in the platform table: cause
+  is reported, not known; and the stale-proxy report belongs in the table as `[reported]`. (b) The
+  `git fetch` sentence of N2. (c) Add a mark for statements reported by another agent and not
+  checked; `[measured-A]` covers measurements only.
+- **N5 (minor). A refused export has no way forward.** Export refuses a branch whose new commits
+  add a path the secret filter matches (4). The filter matches any `*.pem`, `*.key`, `*.p12`
+  (read: `src/sync.ts:55`), so adding a test certificate stops that branch's export, and with it
+  the work-in-progress commit that descends from it, until history is rewritten. Required: the
+  refusal is also returned on the `run` or `apply` that made the commit, and the user can allow a
+  named path for a named sandbox.
+- **N6 (minor). `once` claims.** A claim that exists with no running session and no recorded
+  result (the wrapper died after claiming) has no rule: it must report "started, outcome unknown"
+  and never run again without the user naming it. A claim should record a hash of its command and
+  refuse the same name with a different command.
+- **N7 (minor). Ready procedure and barrier details.** A ready step that fails (step 4, a guard
+  that cannot be verified) needs a terminal state that is listed, serves nothing, and can only be
+  destroyed. The flush barrier's sentinel file must not be a change itself: say where it lives
+  (outside the repository, same watcher), that it raises no generation and is in no snapshot.
+- **N8 (minor). Labels by listing.** Resolving a label costs one new stream per live sandbox, each
+  a socket upgrade against the 120-a-minute limit, and a sandbox still `preparing` cannot answer.
+  The `Sandbox` row already has `name` (read: `schema.prisma`); exposing it on create and on the
+  type is a few lines in Backboard and makes resolution one query. v2 declined it without a
+  reason beyond "not added". Give the reason or take the smaller design. Also say which capture a
+  label resolves to when several dead sandboxes shared it.
+- **N9 (minor). Backboard details for 11.1.** Update `controllers/sandboxes/CLAUDE.md` for the new
+  row field; bound the teardown activity's timeout; say what happens when a fork or checkpoint of
+  the same sandbox holds the per-source checkpoint lock at teardown (read: the lock waits up to
+  60 s, `CLAUDE.md`, Forking).
+
+### What may start
+
+Step 1 of section 14 is measurement with no product code and depends on none of the open items; it
+also produces the numbers B5's gate and several `[unverified]` marks wait on. The B1 probe belongs
+in it. Nothing after step 1 should start until the five majors (B1, B2, M8, N1, N2) are answered
+in the design and this section says 0 and 0.
