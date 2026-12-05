@@ -23,6 +23,14 @@ test("docs/ledger.json is well formed: known check kinds and keys, read-only com
   assert.deepEqual(validate(ledger), []);
 });
 
+test("no work row waits on the owner: an owner check outside section E is refused, and a row that cannot be checked is never green", () => {
+  const section = ledger.sections.find(item => item.id !== "E")!.id;
+  const withOwner = { ...ledger, rows: [{ id: "Z1", section, statement: "probe", checks: [{ kind: "manual-owner", id: "Z1" }] }] };
+  assert.ok(validate(withOwner).some(problem => /only section E may wait on the owner/.test(problem)));
+  for (const row of ledger.rows) if (row.section !== "E") assert.ok(!row.checks.some(check => check.kind === "manual-owner" || "unlessOwnerDecision" in check), `row ${row.id} depends on the owner`);
+  for (const row of ledger.rows) if (row.checks.some(check => check.kind === "not-checkable")) assert.notEqual(run?.rows[row.id]?.status, "verified", `row ${row.id} cannot be checked and is shown verified`);
+});
+
 test("a command check can only look: anything that writes, deletes, chains or substitutes is refused", () => {
   for (const command of ["rm -rf test/reports", "git commit -m x", "git status > out", "git status; rm x", "test -e x && rm x", "git log $(rm x)", "git status & rm x", "pgrep node | xargs kill", "git diff --output=x", 'git log "x"; rm y'])
     assert.ok(readOnlyProblem(command), `should be refused: ${command}`);
@@ -35,6 +43,7 @@ test("a row's status comes from its checks alone: one failure is failing, the ow
   assert.equal(statusFrom([pass, { result: "fail", why: "" }, { result: "waiting", why: "" }]), "failing");
   assert.equal(statusFrom([pass, { result: "waiting", why: "" }]), "waiting on owner");
   assert.equal(statusFrom([pass, { result: "skipped", why: "" }]), "not re-run");
+  assert.equal(statusFrom([{ result: "uncheckable", why: "" }]), "not checkable");
   assert.equal(statusFrom([]), "failing");
 });
 

@@ -8,6 +8,14 @@
     "Read with `docs/DIRECTIVES.md` (the instructions) and `docs/ARCHITECTURE.md` (the system).",
     "Status is computed by running the checks. Nobody types it."
   ],
+  "thresholds": [
+    "A1: \"with sources\" is read as at least **3 links** in the research.",
+    "A5: \"interactive speed\" is read as a median of at most **1000 ms** per file-tool call on the scoreboard.",
+    "B3: the exec floor counts as cut when it is at most **2099 ms** (below the 2.1 s it was).",
+    "B5, B8: a residual above zero passes only against a platform floor proven in `docs/speed/floors.json`, and only when the latest time is within **10% of that floor or 250 ms**, whichever is larger.",
+    "D4: a verifier's listing of stray sandboxes and templates counts for **12 hours**.",
+    "Scoreboard rows need **3 runs**, all green (directive 5a states three)."
+  ],
   "sections": [
     {
       "id": "A",
@@ -68,7 +76,7 @@
       "id": "A2",
       "section": "A",
       "statement": "A replacement design exists: code lives in the sandbox; the agent's tools read, edit, search and run there; a fork is code and data together; work leaves by git; per job, what the user and agent do and see",
-      "evidence": "`docs/design/workspace.md`, reviewed by the owner",
+      "evidence": "`docs/design/workspace.md`, passed by an independent design review (`docs/design/workspace-review.md`)",
       "checks": [
         {
           "kind": "file-exists",
@@ -89,8 +97,9 @@
           ]
         },
         {
-          "kind": "manual-owner",
-          "id": "A2"
+          "kind": "review-verdict",
+          "path": "docs/design/workspace-review.md",
+          "subject": "docs/design/workspace.md"
         }
       ]
     },
@@ -642,9 +651,47 @@
           "pattern": "superseded model|synced in|edits stay in your own checkout"
         },
         {
-          "kind": "manual-owner",
-          "id": "A14",
-          "note": "republished pages and films are outside the repository; the owner says he has seen them"
+          "kind": "file-exists",
+          "path": "docs/storyboards/index.html"
+        },
+        {
+          "kind": "file-exists",
+          "path": "docs/proof/index.html"
+        },
+        {
+          "kind": "report-green",
+          "path": "test/reports/published.json",
+          "counts": false,
+          "timeField": "publishedAt",
+          "newerThan": "2026-12-05T20:37:12Z",
+          "commit": {},
+          "fields": [
+            {
+              "path": "artifacts.storyboards.url",
+              "matches": "^https://\\S+$"
+            },
+            {
+              "path": "artifacts.storyboards.version",
+              "matches": "\\S"
+            },
+            {
+              "path": "artifacts.proof.url",
+              "matches": "^https://\\S+$"
+            },
+            {
+              "path": "artifacts.proof.version",
+              "matches": "\\S"
+            },
+            {
+              "path": "artifacts.films.url",
+              "matches": "^https://\\S+$"
+            },
+            {
+              "path": "artifacts.films.version",
+              "matches": "\\S"
+            }
+          ],
+          "note": "written by whoever republishes: each artifact's URL and version id, the time and the commit"
         }
       ]
     },
@@ -864,16 +911,22 @@
           "job": "S1",
           "measure": "s1.edit.api",
           "residualMsMax": 0,
-          "unlessOwnerDecision": "B5.api",
-          "newerThan": "2026-12-05T20:37:12Z"
+          "newerThan": "2026-12-05T20:37:12Z",
+          "unlessFloorProven": {
+            "tolerancePct": 10,
+            "toleranceMs": 250
+          }
         },
         {
           "kind": "scoreboard",
           "job": "S1",
           "measure": "s1.edit.web",
           "residualMsMax": 0,
-          "unlessOwnerDecision": "B5.web",
-          "newerThan": "2026-12-05T20:37:12Z"
+          "newerThan": "2026-12-05T20:37:12Z",
+          "unlessFloorProven": {
+            "tolerancePct": 10,
+            "toleranceMs": 250
+          }
         }
       ]
     },
@@ -970,7 +1023,7 @@
       "id": "B8",
       "section": "B",
       "statement": "Per job, residual that is ours is zero or is a listed decision for the owner",
-      "evidence": "scoreboard residual table",
+      "evidence": "scoreboard residual table; a residual that remains is a platform floor proven in `docs/speed/floors.json`",
       "checks": [
         {
           "kind": "scoreboard",
@@ -987,8 +1040,11 @@
           ],
           "minRuns": 3,
           "residualMsMax": 0,
-          "unlessOwnerDecision": "B8.{job}",
-          "newerThan": "2026-12-05T20:37:12Z"
+          "newerThan": "2026-12-05T20:37:12Z",
+          "unlessFloorProven": {
+            "tolerancePct": 10,
+            "toleranceMs": 250
+          }
         }
       ]
     },
@@ -1309,7 +1365,7 @@
           "flags": "mi",
           "rows": {
             "section": "^## \\d+\\. Out of place today",
-            "everyRowMatches": "closed (in )?`?[0-9a-f]{7,40}|owner decision"
+            "everyRowMatches": "closed (in )?`?[0-9a-f]{7,40}|listed decision"
           }
         }
       ]
@@ -1398,9 +1454,8 @@
       "evidence": "sent at each",
       "checks": [
         {
-          "kind": "manual-owner",
-          "id": "D3",
-          "note": "nothing in the repository records a notification; only the person who receives them can say they arrive"
+          "kind": "not-checkable",
+          "why": "A push notification leaves nothing in the repository: there is no record here of what was sent or received, so no check can show it."
         }
       ]
     },

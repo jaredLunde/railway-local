@@ -15,6 +15,9 @@ export const LEDGER_MD = join(ROOT, "docs", "LEDGER.md");
 export const LOCK = join(ROOT, "docs", "ledger.rows.lock");
 export const LOG = join(ROOT, "docs", "ledger-log.jsonl");
 export const OWNER_FILE = "docs/ledger-owner.md";
+/** The one section whose rows are the owner's to close: irreversible or outward-facing things. */
+export const OWNER_SECTION = "E";
+export const FLOORS_FILE = "docs/speed/floors.json";
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
 const MONOREPO = process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");
 
@@ -34,23 +37,28 @@ export interface Row {
   evidence?: string;
   checks: Check[];
   /** A row is never removed. One that turned out wrong names the row that replaces it. */
-  supersededBy?: string;
+  supersededBy?: string | string[];
 }
 export type Check = { kind: string; note?: string } & Record<string, any>;
 export interface Ledger {
   title: string;
   intro: string;
   rules: string[];
+  /** Every number the ledger's authors chose themselves, in plain words, for the header. */
+  thresholds: string[];
   sections: Section[];
   rows: Row[];
 }
 
-export type Result = "pass" | "fail" | "waiting" | "skipped";
+export type Result = "pass" | "fail" | "waiting" | "skipped" | "uncheckable";
 export interface CheckResult {
   result: Result;
   why: string;
 }
-export type Status = "verified" | "failing" | "waiting on owner" | "not re-run" | "superseded";
+export type Status = "verified" | "failing" | "waiting on owner" | "not checkable" | "not re-run" | "superseded";
+/** The rows that replace a superseded row. */
+export const supersededBy = (row: Row): string[] => (row.supersededBy === undefined ? [] : Array.isArray(row.supersededBy) ? row.supersededBy : [row.supersededBy]);
+export const isSuperseded = (row: Row): boolean => row.supersededBy !== undefined;
 export interface RowResult {
   status: Status;
   checks: CheckResult[];
@@ -69,10 +77,12 @@ export const KINDS: Record<string, { required: string[]; optional: string[]; fas
   "grep-absent": { required: ["paths", "pattern"], optional: ["flags"], fast: true, what: "a pattern occurs nowhere in a set of files" },
   "grep-present": { required: ["paths", "pattern"], optional: ["flags", "every"], fast: true, what: "a pattern occurs in a set of files" },
   "test-passes": { required: [], optional: ["file", "name"], fast: false, what: "named tests exist, ran and passed (a skipped test is not a pass)" },
-  "report-green": { required: ["path"], optional: ["newerThan", "maxAgeHours", "commit", "noChangesSince", "passField", "totalField", "timeField", "minTotal", "fields", "checksNamed"], fast: true, what: "a JSON report under test/reports/ whose pass count equals its total, recent enough, on a commit that is HEAD or an ancestor" },
-  scoreboard: { required: [], optional: ["file", "shape", "job", "jobs", "measure", "pole", "tool", "minRuns", "latestMsMax", "residualMsMax", "maxExecsPerCall", "unlessOwnerDecision", "newerThan", "minCounts"], fast: true, what: "a job, pole or tool on the speed scoreboard, measured in enough runs on a recorded commit, within a bound" },
+  "report-green": { required: ["path"], optional: ["newerThan", "maxAgeHours", "commit", "noChangesSince", "passField", "totalField", "timeField", "minTotal", "fields", "checksNamed", "counts"], fast: true, what: "a JSON report under test/reports/ whose pass count equals its total, recent enough, on a commit that is HEAD or an ancestor" },
+  scoreboard: { required: [], optional: ["file", "shape", "job", "jobs", "measure", "pole", "tool", "minRuns", "latestMsMax", "residualMsMax", "maxExecsPerCall", "unlessFloorProven", "newerThan", "minCounts"], fast: true, what: "a job, pole or tool on the speed scoreboard, measured in enough runs on a recorded commit, within a bound" },
   command: { required: ["run"], optional: ["expectExit", "expectStdoutEmpty"], fast: false, what: "a read-only shell command exits as expected" },
   "manual-owner": { required: ["id"], optional: [], fast: true, what: `a dated line by the owner in ${OWNER_FILE}, in a commit signed with the owner's key` },
+  "review-verdict": { required: ["path", "subject"], optional: [], fast: true, what: "an independent review, committed, whose last dated verdict line says 0 open blocker and 0 open major objections, with the reviewed file unchanged since that verdict's commit" },
+  "not-checkable": { required: ["why"], optional: [], fast: true, what: "nothing in the repository can show this; the row is shown as not checkable, never as verified" },
   "row-verified": { required: ["rows"], optional: [], fast: true, what: "other rows of this ledger are verified first" },
 };
 
@@ -118,6 +128,9 @@ export function validate(ledger: Ledger): string[] {
       if (!kind) return void problems.push(`${where}: unknown kind "${check.kind}"`);
       for (const key of kind.required) if (check[key] === undefined) problems.push(`${where}: ${check.kind} needs "${key}"`);
       for (const key of Object.keys(check)) if (!["kind", "note", ...kind.required, ...kind.optional].includes(key)) problems.push(`${where}: ${check.kind} has no "${key}"`);
+      if (check.kind === "manual-owner" && row.section !== OWNER_SECTION) problems.push(`${where}: only section ${OWNER_SECTION} may wait on the owner; a work row closes on evidence`);
+      if (check.kind === "not-checkable" && row.checks.length !== 1) problems.push(`${where}: a row that cannot be checked has that one check and no other`);
+      if (check.kind === "report-green" && check.counts === false && !check.fields) problems.push(`${where}: a report without counts needs fields`);
       if (check.kind === "command") {
         const problem = readOnlyProblem(String(check.run ?? ""));
         if (problem) problems.push(`${where}: command ${problem}`);
@@ -140,7 +153,7 @@ export function validate(ledger: Ledger): string[] {
     });
   }
   for (const row of ledger.rows) {
-    if (row.supersededBy !== undefined && (!ids.has(row.supersededBy) || row.supersededBy === row.id || ledger.rows.find(other => other.id === row.supersededBy)?.supersededBy)) problems.push(`row ${row.id}: supersededBy must name another row that is itself live`);
+    if (isSuperseded(row) && (supersededBy(row).length === 0 || supersededBy(row).some(id => !ids.has(id) || id === row.id || isSuperseded(ledger.rows.find(other => other.id === id)!)))) problems.push(`row ${row.id}: supersededBy must name one or more other rows that are themselves live`);
     for (const check of row.checks ?? []) if (check.kind === "row-verified") for (const id of check.rows ?? []) if (!ids.has(id)) problems.push(`row ${row.id}: depends on unknown row ${id}`);
   }
   return problems;
@@ -439,13 +452,16 @@ function reportGreen(check: Check, context: Context): CheckResult {
   } catch {
     return fail(`${check.path} is not JSON`);
   }
+  const counted = check.counts !== false;
   const passed = Number(at(report, check.passField ?? "passed"));
   const total = check.totalField ? Number(at(report, check.totalField)) : typeof report.total === "number" ? report.total : typeof report.failed === "number" ? passed + report.failed : Number.NaN;
-  if (!Number.isFinite(passed) || !Number.isFinite(total)) return fail(`${check.path} states no pass count and total`);
-  if (passed !== total) return fail(`${check.path}: ${passed} of ${total} passed`);
-  if (total < (check.minTotal ?? 1)) return fail(`${check.path}: ${total} check(s), needs at least ${check.minTotal ?? 1}`);
-  if (report.result !== undefined && report.result !== "PASS") return fail(`${check.path}: result ${report.result}`);
-  const time = check.timeField ? at(report, check.timeField) : (report.startedAt ?? report.generatedAt ?? report.finishedAt ?? report.writtenAt ?? report.updatedAt);
+  if (counted) {
+    if (!Number.isFinite(passed) || !Number.isFinite(total)) return fail(`${check.path} states no pass count and total`);
+    if (passed !== total) return fail(`${check.path}: ${passed} of ${total} passed`);
+    if (total < (check.minTotal ?? 1)) return fail(`${check.path}: ${total} check(s), needs at least ${check.minTotal ?? 1}`);
+    if (report.result !== undefined && report.result !== "PASS") return fail(`${check.path}: result ${report.result}`);
+  }
+  const time = check.timeField ? at(report, check.timeField) : (report.startedAt ?? report.generatedAt ?? report.finishedAt ?? report.writtenAt ?? report.updatedAt ?? report.publishedAt);
   const stale = newerProblem(time, check.newerThan, check.maxAgeHours, context.now);
   if (stale) return fail(`${check.path} ${stale}`);
   if (check.commit) {
@@ -463,7 +479,7 @@ function reportGreen(check: Check, context: Context): CheckResult {
   }
   const names: string[] = (Array.isArray(report.checks) ? report.checks : []).filter((item: any) => item?.ok === true || item?.result === "PASS").map((item: any) => `${item.suite ?? ""} ${item.name ?? ""}`);
   for (const pattern of list<string>(check.checksNamed)) if (!names.some(name => new RegExp(pattern, "i").test(name))) return fail(`${check.path}: no passing check named /${pattern}/`);
-  return pass(`${check.path}: ${passed} of ${total} passed${time ? `, ran ${time}` : ""}${check.commit ? ", on a commit that is HEAD or an ancestor" : ""}`);
+  return pass(`${check.path}: ${counted ? `${passed} of ${total} passed` : "fields as required"}${time ? `, ran ${time}` : ""}${check.commit ? ", on a commit that is HEAD or an ancestor" : ""}`);
 }
 
 function scoreboard(check: Check, context: Context): CheckResult {
@@ -482,14 +498,15 @@ function scoreboard(check: Check, context: Context): CheckResult {
   if (jobs.length === 0) return fail(`${fileName} holds no jobs`);
   const problems: string[] = [];
   const good: string[] = [];
-  const excused = (job: string, problem: string): void => {
-    if (check.unlessOwnerDecision) {
-      const id = String(check.unlessOwnerDecision).replace("{job}", job);
-      const line = ownerLine(id);
-      if (line.ok) return void good.push(`${job}: owner decision ${id} (${line.why})`);
-      return void problems.push(`${job}: ${problem}, and ${line.why}`);
-    }
-    problems.push(`${job}: ${problem}`);
+  // A residual above the bound passes only against a platform floor that an independent verifier measured and recorded.
+  const excused = (job: string, label: string, ms: number, problem: string): void => {
+    const rule = check.unlessFloorProven;
+    if (!rule) return void problems.push(`${job}: ${problem}`);
+    const proven = provenFloor(job, label);
+    if (typeof proven === "string") return void problems.push(`${job}: ${problem}, and ${proven}`);
+    const allowed = Math.max((proven.floorMs * rule.tolerancePct) / 100, rule.toleranceMs);
+    if (ms - proven.floorMs > allowed) return void problems.push(`${job}: ${label} latest ${Math.round(ms)} ms is ${Math.round(ms - proven.floorMs)} ms over the proven floor ${proven.floorMs} ms; allowed ${Math.round(allowed)} ms (${rule.tolerancePct}% or ${rule.toleranceMs} ms, whichever is larger)`);
+    good.push(`${job} ${label} ${Math.round(ms)} ms, within ${Math.round(allowed)} ms of the floor ${proven.floorMs} ms proven by ${proven.verifiedBy} on ${proven.verifiedOn}`);
   };
 
   if (check.shape === "threads") {
@@ -579,12 +596,59 @@ function scoreboard(check: Check, context: Context): CheckResult {
       residual = median(values.map(value => value.residualMs ?? value.ms - value.floorMs));
       label = key;
     }
-    if (check.latestMsMax !== undefined && ms > check.latestMsMax) excused(job, `${label} latest ${Math.round(ms)} ms, bound ${check.latestMsMax} ms`);
-    else if (check.residualMsMax !== undefined && residual > check.residualMsMax) excused(job, `${label} residual ${Math.round(residual)} ms still ours, bound ${check.residualMsMax} ms`);
+    if (check.latestMsMax !== undefined && ms > check.latestMsMax) excused(job, label, ms, `${label} latest ${Math.round(ms)} ms, bound ${check.latestMsMax} ms`);
+    else if (check.residualMsMax !== undefined && residual > check.residualMsMax) excused(job, label, ms, `${label} residual ${Math.round(residual)} ms still ours, bound ${check.residualMsMax} ms`);
     else good.push(`${job} ${label} ${Math.round(ms)} ms, residual ${Math.round(residual)} ms, ${runs.length} runs`);
   }
   if (check.tool && toolSteps === 0 && problems.length === 0) return fail(`${fileName}: no step by a tool /${check.tool}/ in any job's latest round`);
   return problems.length ? fail(`${fileName}: ${problems.join("; ")}`) : pass(`${fileName}: ${good.join("; ")}`);
+}
+
+/**
+ * A floor is proven by an entry in docs/speed/floors.json: { "floors": [{ "job": "S1", "measure": "s1.edit.api" (or
+ * "pole"), "floorMs": 9000, "evidence": { "report": "test/reports/….json", "commit": "abc1234" }, "verifiedBy": "…",
+ * "verifiedOn": "2026-12-06" }] }. The file must be committed, the report must exist, the commit must be HEAD or an ancestor.
+ */
+function provenFloor(job: string, label: string): string | { floorMs: number; verifiedBy: string; verifiedOn: string } {
+  const path = join(ROOT, FLOORS_FILE);
+  if (!existsSync(path)) return `no ${FLOORS_FILE} proves a floor for it`;
+  if (!git(["ls-files", "--", FLOORS_FILE]).stdout.trim() || git(["status", "--porcelain", "--", FLOORS_FILE]).stdout.trim()) return `${FLOORS_FILE} is not committed as it stands`;
+  let floors: any[];
+  try {
+    floors = JSON.parse(readFileSync(path, "utf8")).floors ?? [];
+  } catch {
+    return `${FLOORS_FILE} is not JSON`;
+  }
+  const entry = floors.find(item => item?.job === job && (item.measure === label || `pole ${item.pole}` === label));
+  if (!entry) return `${FLOORS_FILE} has no entry for ${job} ${label}`;
+  const where = `the ${FLOORS_FILE} entry for ${job} ${label}`;
+  if (typeof entry.floorMs !== "number" || !(entry.floorMs > 0)) return `${where} states no measured floorMs`;
+  if (typeof entry.verifiedBy !== "string" || !entry.verifiedBy.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(entry.verifiedOn ?? "")) return `${where} names no independent verifier and date`;
+  if (typeof entry.evidence?.report !== "string" || !existsSync(join(ROOT, entry.evidence.report))) return `${where} cites no evidence report that exists`;
+  const commit = commitProblem(entry.evidence?.commit, "railway-local");
+  if (commit) return `${where}: its evidence ${commit}`;
+  return { floorMs: entry.floorMs, verifiedBy: entry.verifiedBy.trim(), verifiedOn: entry.verifiedOn };
+}
+
+/** The last line of a review that carries a date and the word "verdict" is its standing verdict. */
+function reviewVerdict(check: Check): CheckResult {
+  const path = join(ROOT, check.path);
+  if (!existsSync(path)) return fail(`no review ${check.path}`);
+  if (!git(["ls-files", "--", check.path]).stdout.trim()) return fail(`${check.path} exists but is not committed (untracked)`);
+  if (git(["status", "--porcelain", "--", check.path]).stdout.trim()) return fail(`${check.path} has uncommitted changes; evidence is what is committed`);
+  if (!existsSync(join(ROOT, check.subject)) || !git(["ls-files", "--", check.subject]).stdout.trim()) return fail(`${check.subject}, the file under review, is not committed`);
+  const lines = readFileSync(path, "utf8").split("\n");
+  let index = -1;
+  lines.forEach((line, at) => {
+    if (/\b\d{4}-\d{2}-\d{2}\b/.test(line) && /\bverdict\b/i.test(line)) index = at;
+  });
+  if (index < 0) return fail(`${check.path} has no dated verdict line (a line with a date YYYY-MM-DD and the word "verdict")`);
+  const line = lines[index]!;
+  if (!/\b0 open blockers?\b/i.test(line) || !/\b0 open majors?\b/i.test(line)) return fail(`${check.path}:${index + 1} the last dated verdict does not say "0 open blocker" and "0 open major": ${line.trim().slice(0, 140)}`);
+  const sha = git(["blame", "--porcelain", "-L", `${index + 1},${index + 1}`, "--", check.path]).stdout.split(/\s/)[0] ?? "";
+  if (!/^[0-9a-f]{40}$/.test(sha) || /^0+$/.test(sha)) return fail(`${check.path}:${index + 1} the verdict line is not committed`);
+  if (git(["diff", "--quiet", sha, "--", check.subject]).status !== 0) return fail(`${check.subject} changed since the verdict's commit ${sha.slice(0, 10)}; the review has to be redone`);
+  return pass(`${check.path}:${index + 1} verdict in commit ${sha.slice(0, 10)}, ${check.subject} unchanged since: ${line.trim().slice(0, 120)}`);
 }
 
 function command(check: Check, context: Context): CheckResult & { output?: string } {
@@ -618,9 +682,13 @@ export function runCheck(check: Check, context: Context): CheckResult {
       const line = ownerLine(check.id);
       return line.ok ? pass(line.why) : { result: "waiting", why: oneLine(line.why) };
     }
+    case "review-verdict":
+      return reviewVerdict(check);
+    case "not-checkable":
+      return { result: "uncheckable", why: oneLine(check.why) };
     case "row-verified": {
       const states = list<string>(check.rows).map(id => ({ id, status: context.statusOf(id) }));
-      const red = states.find(state => state.status === "failing" || state.status === "waiting on owner" || state.status === "superseded");
+      const red = states.find(state => state.status === "failing" || state.status === "waiting on owner" || state.status === "not checkable" || state.status === "superseded");
       if (red) return fail(`row ${red.id} is ${red.status}`);
       if (states.some(state => state.status === "not re-run")) return { result: "skipped", why: "depends on rows not re-run in fast mode" };
       return pass(`${states.map(state => state.id).join(", ")} verified`);
@@ -634,6 +702,7 @@ export function runCheck(check: Check, context: Context): CheckResult {
 export function statusFrom(results: CheckResult[]): Status {
   if (results.some(result => result.result === "fail")) return "failing";
   if (results.some(result => result.result === "waiting")) return "waiting on owner";
+  if (results.some(result => result.result === "uncheckable")) return "not checkable";
   if (results.some(result => result.result === "skipped")) return "not re-run";
   return results.length ? "verified" : "failing";
 }
@@ -649,7 +718,7 @@ export async function evaluate(ledger: Ledger, options: { fast: boolean; only?: 
     for (const check of row.checks) if (check.kind === "row-verified") for (const other of check.rows) want(other);
   };
   for (const id of options.only ?? rows.keys()) want(id);
-  if (!options.fast) await runTestFiles([...wanted].filter(id => !rows.get(id)!.supersededBy).flatMap(id => rows.get(id)!.checks));
+  if (!options.fast) await runTestFiles([...wanted].filter(id => !isSuperseded(rows.get(id)!)).flatMap(id => rows.get(id)!.checks));
 
   const done: Record<string, RowResult> = {};
   const running = new Set<string>();
@@ -661,7 +730,7 @@ export async function evaluate(ledger: Ledger, options: { fast: boolean; only?: 
   function run(id: string): RowResult {
     if (done[id]) return done[id]!;
     const row = rows.get(id)!;
-    if (row.supersededBy) return (done[id] = { status: "superseded", checks: [] });
+    if (isSuperseded(row)) return (done[id] = { status: "superseded", checks: [] });
     running.add(id);
     const checks = row.checks.map(check => runCheck(check, context));
     running.delete(id);
@@ -693,7 +762,7 @@ export function describe(check: Check): string {
       parts.push(`${check.name ? `a test named /${check.name}/ exists and passes` : "every test passes"} in ${check.file ? list<string>(check.file).map(file => `\`${file}\``).join(", ") : "the files of `npm test`"}`);
       break;
     case "report-green":
-      parts.push(`\`${check.path}\`: ${check.passField ?? "passed"} = ${check.totalField ?? "total"}${check.minTotal ? `, at least ${check.minTotal} checks` : ""}`);
+      parts.push(check.counts === false ? `\`${check.path}\` exists` : `\`${check.path}\`: ${check.passField ?? "passed"} = ${check.totalField ?? "total"}${check.minTotal ? `, at least ${check.minTotal} checks` : ""}`);
       if (check.newerThan) parts.push(`ran after ${check.newerThan}`);
       if (check.maxAgeHours) parts.push(`no older than ${check.maxAgeHours} h`);
       if (check.commit) parts.push(`its recorded ${check.commit.repo === "monorepo" ? "monorepo " : ""}commit is HEAD or an ancestor`);
@@ -715,11 +784,17 @@ export function describe(check: Check): string {
       if (check.latestMsMax !== undefined) parts.push(`median ≤ ${check.latestMsMax} ms`);
       if (check.residualMsMax !== undefined) parts.push(`median residual ≤ ${check.residualMsMax} ms`);
       if (check.maxExecsPerCall !== undefined) parts.push(`≤ ${check.maxExecsPerCall} exec per call`);
-      if (check.unlessOwnerDecision) parts.push(`or the owner's signed decision ${check.unlessOwnerDecision} in \`${OWNER_FILE}\``);
+      if (check.unlessFloorProven) parts.push(`or within ${check.unlessFloorProven.tolerancePct}% or ${check.unlessFloorProven.toleranceMs} ms (whichever is larger) of a platform floor recorded in \`${FLOORS_FILE}\` with its evidence report, commit, and an independent verifier's name and date`);
       break;
     }
     case "command":
       parts.push(`\`${check.run}\` exits ${check.expectExit ?? 0}${check.expectStdoutEmpty ? " and prints nothing" : ""}`);
+      break;
+    case "review-verdict":
+      parts.push(`\`${check.path}\` is committed; its last dated verdict line says 0 open blocker and 0 open major; \`${check.subject}\` has not changed since that line's commit`);
+      break;
+    case "not-checkable":
+      parts.push(check.why);
       break;
     case "manual-owner":
       parts.push(`a dated line \`- YYYY-MM-DD ${check.id}: …\` in \`${OWNER_FILE}\`, in a commit with the owner's good signature`);
@@ -734,35 +809,36 @@ export function describe(check: Check): string {
 // ---- docs/LEDGER.md --------------------------------------------------------------------------------------------------------
 
 const cell = (text: string): string => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
-const MARK: Record<Result, string> = { pass: "PASS", fail: "FAIL", waiting: "WAITING ON OWNER", skipped: "NOT RE-RUN" };
+const MARK: Record<Result, string> = { pass: "PASS", fail: "FAIL", waiting: "WAITING ON OWNER", skipped: "NOT RE-RUN", uncheckable: "NOT CHECKABLE" };
 const RUN_OPEN = "<!-- ledger-run (written by the runner; test/ledger.test.ts renders this file again from it and from docs/ledger.json)";
 
 export function firstFailing(row: Row, result: RowResult): { index: number; check: Check; why: string } | undefined {
-  const index = result.checks.findIndex(check => check.result === (result.status === "waiting on owner" ? "waiting" : "fail"));
+  const index = result.checks.findIndex(check => check.result === (result.status === "waiting on owner" ? "waiting" : result.status === "not checkable" ? "uncheckable" : "fail"));
   return index < 0 ? undefined : { index, check: row.checks[index]!, why: result.checks[index]!.why };
 }
 
 export function statusCell(row: Row, result: RowResult | undefined, run: Run): string {
-  if (row.supersededBy) return `superseded by ${row.supersededBy}`;
+  if (isSuperseded(row)) return `superseded by ${supersededBy(row).join(", ")}`;
   if (!result) return "**failing**: not run";
   const first = firstFailing(row, result);
   if (result.status === "verified") return `**verified** at \`${run.commit}\`, ${run.at}`;
   if (result.status === "waiting on owner") return `**waiting on owner**: ${first?.why ?? ""}`;
+  if (result.status === "not checkable") return `**not checkable**: ${first?.why ?? ""}`;
   return `**${result.status}**: ${row.id}.${(first?.index ?? 0) + 1} ${first?.check.kind ?? ""}: ${first?.why ?? ""}`;
 }
 
-export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; waiting: number; superseded: number }[] {
+export function totals(ledger: Ledger, run: Run): { section: Section; rows: number; verified: number; failing: number; waiting: number; uncheckable: number; superseded: number }[] {
   return ledger.sections.map(section => {
     const rows = ledger.rows.filter(row => row.section === section.id);
-    const count = (status: Status) => rows.filter(row => (row.supersededBy ? "superseded" : (run.rows[row.id]?.status ?? "failing")) === status).length;
-    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), waiting: count("waiting on owner"), superseded: count("superseded") };
+    const count = (status: Status) => rows.filter(row => (isSuperseded(row) ? "superseded" : (run.rows[row.id]?.status ?? "failing")) === status).length;
+    return { section, rows: rows.length, verified: count("verified"), failing: count("failing") + count("not re-run"), waiting: count("waiting on owner"), uncheckable: count("not checkable"), superseded: count("superseded") };
   });
 }
 
 export function render(ledger: Ledger, run: Run): string {
   const out: string[] = [];
   const sum = totals(ledger, run);
-  const all = (key: "rows" | "verified" | "failing" | "waiting" | "superseded") => sum.reduce((total, item) => total + item[key], 0);
+  const all = (key: "rows" | "verified" | "failing" | "waiting" | "uncheckable" | "superseded") => sum.reduce((total, item) => total + item[key], 0);
   out.push("<!-- GENERATED by `npm run ledger` from docs/ledger.json and the results of its checks. DO NOT EDIT: `npm test` fails if this file is not what the generator writes. -->");
   out.push(`# ${ledger.title}`, "", ledger.intro, "");
   out.push("**This file is generated. Do not edit it.** The rows and their checks are in `docs/ledger.json`; the status of every row is");
@@ -771,18 +847,23 @@ export function render(ledger: Ledger, run: Run): string {
   out.push("- One row, with each check and its output: `npm run ledger -- --row A8`.");
   out.push(`- This file: commit \`${run.commit}\` on \`${run.branch}\`${run.dirty ? ` with ${run.dirty} uncommitted file(s) in the tree` : ", clean tree"}, run at ${run.at}.`);
   out.push("- History: `docs/ledger-log.jsonl` gets a line (time, commit, row, result) whenever a row's result or its checks change, so it shows when each row first went green and every time it went red again.");
-  out.push(`- Rows the owner closes: add a line \`- YYYY-MM-DD E1: <your answer>\` to \`${OWNER_FILE}\` and commit it yourself, signed as your commits normally are. A line in an unsigned commit does not count; agents here commit unsigned and cannot use the hardware key.`);
+  out.push(`- No work row waits on the owner. Only section ${OWNER_SECTION} does (things that are irreversible or outward-facing and his alone); \`npm test\` fails if an owner check appears anywhere else.`);
+  out.push("- A row can be split or replaced without losing its id: the old row stays, marked superseded by the row or rows that replace it, and its checks stop running.");
+  out.push(`- Section ${OWNER_SECTION} rows: add a line \`- YYYY-MM-DD E1: <your answer>\` to \`${OWNER_FILE}\` and commit it yourself, signed as your commits normally are. A line in an unsigned commit does not count; agents here commit unsigned and cannot use the hardware key.`);
   out.push("- A row cannot be removed: `docs/ledger.rows.lock` lists every id ever created, `npm test` fails if an id that was ever in it (in any commit) is missing from `docs/ledger.json`. A row that was wrong stays, marked superseded by the row that replaces it.");
   out.push("- A check cannot be weakened quietly: checks live only in `docs/ledger.json`, so weakening one is a diff to that file (`git log -p docs/ledger.json`), and the log records the change against the row.");
   out.push("- `npm test` (`test/ledger.test.ts`) fails if this file differs from what the generator writes, or if a row shown verified here has a check that fails now. Tests and commands are not re-run by `npm test`; `npm run ledger` runs them.", "");
-  out.push("| Section | Rows | Verified | Failing | Waiting on owner |", "|---|---|---|---|---|");
-  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.waiting} |`);
-  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("waiting")} |`, "");
+  out.push("| Section | Rows | Verified | Failing | Waiting on owner | Not checkable |", "|---|---|---|---|---|---|");
+  for (const item of sum) out.push(`| ${item.section.id}. ${cell(item.section.title)} | ${item.rows} | ${item.verified} | ${item.failing} | ${item.waiting} | ${item.uncheckable} |`);
+  out.push(`| **All** | ${all("rows")} | ${all("verified")} | ${all("failing")} | ${all("waiting")} | ${all("uncheckable")} |`, "");
+  out.push("Numbers in the checks that we chose ourselves, because nobody stated them. Each is a line in `docs/ledger.json`; changing one is a diff there.", "");
+  for (const threshold of ledger.thresholds ?? []) out.push(`- ${threshold}`);
+  out.push("");
   if (all("superseded")) out.push(`${all("superseded")} row(s) superseded and kept.`, "");
   out.push("## Rules", "");
   for (const rule of ledger.rules) out.push(`- ${rule}`);
   out.push("");
-  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `waiting on owner`.", "");
+  out.push("Status: `verified` (every check passed; with the commit and time of the run), `failing` (with the first check that failed and why), `waiting on owner` (section E only), `not checkable` (nothing in the repository can show it; never green, and not counted as failing).", "");
 
   for (const section of ledger.sections) {
     const rows = ledger.rows.filter(row => row.section === section.id);
@@ -792,10 +873,10 @@ export function render(ledger: Ledger, run: Run): string {
     for (const row of rows) out.push(`| ${row.id} | ${cell(row.statement)} |${evidence ? ` ${cell(row.evidence ?? "")} |` : ""} ${cell(statusCell(row, run.rows[row.id], run))} |`);
     out.push("", `### ${section.id}: the checks`, "");
     for (const row of rows) {
-      out.push(`- **${row.id}**${row.supersededBy ? ` (superseded by ${row.supersededBy}; its checks are no longer run)` : ""}`);
+      out.push(`- **${row.id}**${isSuperseded(row) ? ` (superseded by ${supersededBy(row).join(", ")}; its checks are no longer run)` : ""}`);
       row.checks.forEach((check, index) => {
         const result = run.rows[row.id]?.checks[index];
-        out.push(`  - \`${row.id}.${index + 1}\` ${row.supersededBy ? "" : `**${result ? MARK[result.result] : "NOT RUN"}** `}${describe(check)}${result && result.result !== "pass" ? `<br>→ ${result.why}` : ""}`);
+        out.push(`  - \`${row.id}.${index + 1}\` ${isSuperseded(row) ? "" : `**${result ? MARK[result.result] : "NOT RUN"}** `}${describe(check)}${result && result.result !== "pass" ? `<br>→ ${result.why}` : ""}`);
       });
     }
     out.push("");
