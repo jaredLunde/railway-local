@@ -213,9 +213,8 @@ Noted here only, not built (the workspace design is under review):
    health probe may be carried from the last passing check only under the conditions in "The check that still
    stands", and each carried row says `[verified <time> UTC, not re-run]`. `fresh=true` runs everything.
    Consequence today: `rlocal check` cannot run one group alone, so nothing can be carried without skipping
-   isolation, and **every `railway_check` runs every probe (19 s)**. The reuse path is built and switched on by
-   `src/check.ts` exporting `CHECK_GROUPS = true` and accepting `--groups Isolation` (asked of the check owner;
-   `mcp/remote.ts` `canCheckGroups`, marked `SEAM`). The 2.65 s measured earlier was the first version, which
+   isolation, and **every `railway_check` runs every probe (19 s)**. The reuse path is built and off: `mcp/remote.ts` `canCheckGroups` returns false (marked `SEAM`) until
+   `rlocal check` accepts `--groups Isolation` (asked of the check owner). The 2.65 s measured earlier was the first version, which
    skipped the isolation probes; it is withdrawn.
 2. **READY at "Ready in": yes**, because that line is printed only after every service passed `up`'s own readiness
    wait. `upVerified` also refuses a report that holds any failure, and a Ready line that did not come from

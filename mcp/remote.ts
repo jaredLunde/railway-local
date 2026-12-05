@@ -17,7 +17,6 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import type { FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { CheckResult } from "../src/check.ts";
-import * as checkModule from "../src/check.ts";
 import type { Container } from "../src/docker.ts";
 import { evaluate, findConfigFile } from "../src/evaluate.ts";
 import type { Evaluated } from "../src/evaluate.ts";
@@ -538,9 +537,10 @@ export const ALWAYS_FRESH = ["Isolation"];
 
 /**
  * SEAM(check owner, `rlocal check --groups`): a check can only reuse part of an earlier one when the rlocal inside can
- * run the rest alone. src/check.ts says so by exporting CHECK_GROUPS = true; until it does, every check runs every probe.
+ * run the rest alone. It cannot yet, so this is false and every check runs every probe. When `rlocal check` accepts
+ * `--groups`, this becomes true (and, if it is read from src/check.ts, that import is pinned in the architecture test).
  */
-export const canCheckGroups = (): boolean => (checkModule as { CHECK_GROUPS?: unknown }).CHECK_GROUPS === true;
+export const canCheckGroups = (): boolean => false;
 
 /** What of an earlier passing check may be carried into a new one (never an isolation probe), and what must be run now. Pure. */
 export function reuseOf(results: CheckResult[]): { carried: CheckResult[]; rerun: string[] } {
