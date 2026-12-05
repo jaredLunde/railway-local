@@ -2,7 +2,7 @@
 // workspace seeded, each of the six tools called, an edit proven live through the barrier. This
 // is the prototype's own check and its transport measurement; the real threads are test/probe/s1.ts.
 //
-//   mkdir /tmp/t3-harness.lock && node --experimental-strip-types --use-system-ca test/probe/smoke.ts; rmdir /tmp/t3-harness.lock
+//   test/probe/locked.sh slot "probe smoke" node --experimental-strip-types --use-system-ca test/probe/smoke.ts
 //
 // Destroys, by id, only the sandbox it created.
 import { join } from "node:path";
@@ -45,7 +45,7 @@ const expect = (what: string, ok: boolean, detail = ""): void => {
 };
 
 try {
-  await call("railway_up", { target: "sandbox", only: ["api", "web"], volumes: { db: "fork", cache: "fork" } });
+  await call("railway_up", { target: "sandbox", only: ["api", "web"], volumes: { db: "fork", cache: "fork" }, size: process.argv.includes("--large") ? "large" : "small" });
   const status = await call("railway_status", {}, 3000);
   expect("status reached READY and names the workspace", /: READY\./.test(status) && /^Your workspace is sandbox [0-9a-f-]{36}/.test(status), status.split("\n").slice(0, 2).join(" | "));
   const saved = recordOf(copy.project);
