@@ -1,0 +1,158 @@
+{
+ "suite": "backboard-unit",
+ "startedAt": "2026-12-05T22:51:35Z",
+ "result": "PASS",
+ "passed": 27,
+ "total": 27,
+ "commits": {
+  "monorepo": {
+   "head": "effb22b2d6af5bee7c6922f88e361d0b93ed6948",
+   "branch": "jared/road-to-glory"
+  }
+ },
+ "target": "Backboard unit tests for the sandboxes controllers, the lifecycle and volume-reaper workflows, the ssh access callback and the tcp-proxy gateway, run in the monorepo against raildev's database",
+ "command": "raildev run_cmd --service backboard pnpm --filter @railway/backboard test tests/controllers/sandboxes tests/temporal/workflows/sandbox-lifecycle tests/temporal/workflows/sandbox-volume-reaper tests/controllers/ssh/index.test.ts tests/gateways/tcpProxy tests/graphql/v2/schema/sandboxInvalidation.test.ts tests/handlers/http/routes/mcp/tools/forkSandbox.test.ts tests/handlers/http/routes/mcp/tools/createSandbox.test.ts tests/lib/sandboxRunningObserved.test.ts",
+ "numbers": {
+  "tests": 542,
+  "testsPassed": 542,
+  "testsFailed": 0,
+  "files": 27
+ },
+ "checks": [
+  {
+   "suite": "unit",
+   "name": "tests/lib/sandboxRunningObserved.test.ts (4 of 4 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/checkpoint.test.ts (18 of 18 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/createFactory.test.ts (38 of 38 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/exec-core.test.ts (19 of 19 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/execLifetime.test.ts (12 of 12 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/forkCapture.test.ts (8 of 8 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/lifecycle.test.ts (3 of 3 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/read.test.ts (26 of 26 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/sandboxes.test.ts (28 of 28 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/teardownCapture.test.ts (24 of 24 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/template.test.ts (7 of 7 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/templateMaterialize.test.ts (2 of 2 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/volumeHardening.test.ts (52 of 52 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/volumes.test.ts (54 of 54 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/ssh/index.test.ts (81 of 81 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/gateways/tcpProxy/exec.test.ts (14 of 14 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/gateways/tcpProxy/ws.test.ts (3 of 3 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/graphql/v2/schema/sandboxInvalidation.test.ts (4 of 4 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/temporal/workflows/sandbox-lifecycle/activities.test.ts (22 of 22 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/temporal/workflows/sandbox-volume-reaper/activities.test.ts (5 of 5 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/handlers/http/routes/mcp/tools/createSandbox.test.ts (15 of 15 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/handlers/http/routes/mcp/tools/forkSandbox.test.ts (43 of 43 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/observability.test.ts (2 of 2 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/resolveVariables.test.ts (2 of 2 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/resources.test.ts (26 of 26 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/controllers/sandboxes/templateHash.test.ts (7 of 7 tests)",
+   "result": "PASS"
+  },
+  {
+   "suite": "unit",
+   "name": "tests/temporal/workflows/sandbox-lifecycle/index.test.ts (23 of 23 tests)",
+   "result": "PASS"
+  }
+ ]
+}

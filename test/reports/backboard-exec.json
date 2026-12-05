@@ -1,0 +1,81 @@
+{
+ "suite": "backboard-exec",
+ "startedAt": "2026-12-05T22:57:52Z",
+ "result": "PASS",
+ "passed": 5,
+ "total": 5,
+ "commits": {
+  "monorepo": {
+   "head": "effb22b2d6af5bee7c6922f88e361d0b93ed6948",
+   "branch": "jared/road-to-glory",
+   "note": "validators ran between 14:37 and 14:57 PST on 2026-12-05 against Backboard source identical to this commit (the commits after 5155ec1b9a change tests and scripts only)"
+  }
+ },
+ "target": "raildev, one warm sandbox per run; client outside Backboard",
+ "numbers": {
+  "execFloorMs": 316,
+  "execFloorWhat": "median round trip of one request to a process in the sandbox over a held-open /ws/exec stream, n=200 (p90 320); 159 ms of it is the client-to-gateway round trip and 157 ms gateway-to-VM, both raildev's network",
+  "execBeforeMs": 2100,
+  "execBeforeWhat": "sandboxExec mutation per call, as measured before this work (1791 ms and 1891 ms in this work's own runs)",
+  "wsExecOneShotMs": 1076,
+  "streamOpenToFirstReplyMs": 1282,
+  "pipelinedPerRequestMs": 21.7,
+  "upstreamRequestMs": 318,
+  "sdkStdinStreamMs": 316,
+  "tokenMintMs": 571,
+  "tokenAuthMs": 192,
+  "wsPingMs": 159,
+  "filesStatMs": 314,
+  "filesRead1kMs": 640,
+  "filesWrite1kMs": 946,
+  "filesRead1mMs": 904,
+  "filesWrite1mMs": 1975,
+  "fork4BeforeMs": 9179,
+  "fork4AfterMs": 5027,
+  "fork12BeforeMs": 22909,
+  "fork12AfterMs": 4796,
+  "saveMs": 2380,
+  "platformCheckpointMs": 1527,
+  "destroyReturnMs": 872,
+  "reconnectToFirstReplyMs": 1514,
+  "idleReapNothingSec": 66,
+  "idleReapDurableSleep150Sec": 267,
+  "idleReapEphemeralStreamSec": 67,
+  "idleReapFilesSocketSec": 78
+ },
+ "notes": [
+  "No batch or session primitive was added to Backboard: sandboxExecBatch was written, measured against a held-open stream and reverted (40cb7433aa). The session primitive is the platform's own /ws/exec stream.",
+  "Not verified: the exec-through-Backboard floor before and after the lifetime-signal change in isolation (network conditions differed between runs)."
+ ],
+ "checks": [
+  {
+   "suite": "unit tests",
+   "name": "unit tests: 542 of 542 in 27 files (see backboard-unit.json)",
+   "result": "PASS"
+  },
+  {
+   "suite": "live validator",
+   "name": "validator sandbox: 19 passed, 0 failed",
+   "result": "PASS",
+   "detail": "exit=0 released 14:44:21"
+  },
+  {
+   "suite": "live validator",
+   "name": "validator sandbox-volumes: 55 passed, 0 failed",
+   "result": "PASS",
+   "detail": "exit=0 released 14:57:21"
+  },
+  {
+   "suite": "live validator",
+   "name": "validator sandbox-volumes-hardening (with the includeVolumes leg G4b): 89 passed, 0 failed",
+   "result": "PASS",
+   "detail": "exit=0 released 14:53:44"
+  },
+  {
+   "suite": "live validator",
+   "name": "validator sandbox-teardown-capture: 21 passed, 0 failed",
+   "result": "PASS",
+   "detail": "exit=0 released 14:40:25"
+  }
+ ]
+}
