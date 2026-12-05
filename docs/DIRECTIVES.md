@@ -27,11 +27,15 @@ quoted or closely paraphrased from the owner.
    commits recorded); break it down by pole and owning layer; state the floor; cut the largest
    pole that is ours, in the layer that owns it; re-measure; commit; update the scoreboard and
    residual list. Nothing counts as done without a row on the scoreboard. (2026-12-05)
-5b. **Optimise around the real loops. Loops = user stories.** The loops are the nine
-   storyboards themselves, each run end to end as the user experiences it: from the user's ask
-   to the outcome the story promises, by a real thread in T3 on the real app. That is the thing
-   measured and the thing made fast. Do not invent synthetic loops or mixes. Scripted replays
-   of a story's steps are only an instrument for locating poles inside it. (2026-12-05)
+5b. **Optimise around the real loops. Loops = user stories.** The loops worth optimising are
+   the ones inside the nine user stories, run the way a user really runs them, at realistic
+   length, by a real thread in T3 on the real app. Iterating means many edits in a row, each
+   verified (ten in a row is realistic, not an invention); building means edits across services
+   with failures on the way; debugging can take several attempts; after forking or resuming the
+   user keeps working. Measure time per turn and the whole story, from the ask to the outcome.
+   A one-edit demo is not the measure. Scripted replays are an instrument for locating poles.
+   (2026-12-05; I misread this twice the same day: first by weighting one-edit demos, then by
+   discarding realistic repetition as "synthetic". Neither.)
 
 ## Architecture
 
