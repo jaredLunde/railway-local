@@ -191,6 +191,23 @@ function read(request) {
   return { files };
 }
 
+/** The lines of the file that most resemble the start of a text that was not found, exactly as they are, with their numbers. */
+function nearestText(text, old) {
+  const lines = text.split("\n");
+  const wanted = old.split("\n").map(line => line.trim()).filter(Boolean);
+  if (!wanted.length) return undefined;
+  let at = -1;
+  for (const want of wanted.slice(0, 3)) {
+    at = lines.findIndex(line => line.trim() === want);
+    if (at === -1) at = lines.findIndex(line => want.length >= 12 && line.includes(want.slice(0, Math.min(40, want.length))));
+    if (at !== -1) break;
+  }
+  if (at === -1) return undefined;
+  const from = Math.max(0, at - 1);
+  const to = Math.min(lines.length, at + Math.min(12, old.split("\n").length + 2));
+  return { from: from + 1, lines: lines.slice(from, to) };
+}
+
 /** One edit request: operations across files, all or none. Compare, then write temporary files and rename. */
 function edit(request) {
   const operations = request.operations || [];
@@ -216,7 +233,7 @@ function edit(request) {
       const old = String(operation.old ?? "");
       if (!old) return refuse(index, operation, "old is empty");
       const count = text.split(old).length - 1;
-      if (count === 0) return refuse(index, operation, "old was not found in the file, exactly as given (check whitespace; read the lines again)", { currentHash: sha(now) });
+      if (count === 0) return refuse(index, operation, "old was not found in the file, exactly as given (check whitespace; read the lines again)", { currentHash: sha(now), ...(request.nearest ? { nearest: nearestText(text, old) } : {}) });
       if (count > 1 && !operation.all) return refuse(index, operation, `old occurs ${count} times; give more surrounding text so it occurs once, or set all`, { currentHash: sha(now) });
       next.set(full, Buffer.from(operation.all ? text.split(old).join(String(operation.new ?? "")) : text.replace(old, () => String(operation.new ?? "")), "utf8"));
     } else if (operation.op === "delete") {
@@ -306,7 +323,7 @@ function containerOf(service) {
 async function run(request) {
   let edited;
   if (request.operations && request.operations.length) {
-    edited = edit({ operations: request.operations });
+    edited = edit({ operations: request.operations, nearest: request.nearest });
     if (edited.refused) return { edited, notRun: "the edit was refused, so the command was not run" };
   }
   const place = String(request.where || "workspace");

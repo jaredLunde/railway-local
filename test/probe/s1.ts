@@ -262,7 +262,10 @@ async function main(): Promise<void> {
     const firstCall = calls.find(call => /^railway_(read|search|list|edit|write|run|up)$/.test(call.tool!));
     const wrongFirst = Boolean(firstCode?.native) || Boolean(firstCall?.isError);
     // Stale reads: (a) a status, check, logs or run result that answered while the latest generation was not applied (and did not say the build failed).
-    const staleResults = calls.filter(call => /^railway_(status|check|logs|run)$/.test(call.tool!) && typeof call.generation === "number" && (call.applied ?? 0) < call.generation && !call.isError);
+    // A run whose own command changed files ends with a newer generation than the one it ran on: that is not a stale read, so the
+    // comparison is with the generation current when the call was made. (The first Haiku run was counted 12 by the earlier rule,
+    // which compared with the generation after the call; test/probe/report.ts recounts every run from its trace by this rule.)
+    const staleResults = calls.filter(call => /^railway_(status|check|logs|run)$/.test(call.tool!) && typeof call.generationBefore === "number" && (call.applied ?? 0) < call.generationBefore && !call.isError && !call.refused);
     // (b) a request from the agent's own shell to the sandbox's addresses while a build was pending.
     const events = allTrace.filter(entry => entry.helper === "generation" || entry.helper === "applied" || entry.helper === "failed");
     const pendingAt = (at: number): number | undefined => {
@@ -286,7 +289,7 @@ async function main(): Promise<void> {
     counts.wrongFirstMoves += wrongFirst ? 1 : 0;
     counts.staleReads += staleResults.length + staleShell.length;
 
-    const edits = calls.filter(call => /^railway_(edit|write)$/.test(call.tool!) && !call.refused && !call.isError && (call.generation ?? 0) > (call.generationBefore ?? 0));
+    const edits = calls.filter(call => /^railway_(edit|write|run)$/.test(call.tool!) && !call.refused && !call.isError && (call.generation ?? 0) > (call.generationBefore ?? 0));
     const lastEdit = edits.at(-1);
     const verified = lastEdit ? calls.find(call => call.at > lastEdit.at && /^railway_(run|check|status)$/.test(call.tool!) && (call.applied ?? 0) >= (lastEdit.generation ?? 0)) : undefined;
     const builds = entries.filter(entry => entry.helper === "applied" || entry.helper === "failed").map(entry => ({ generation: entry.generation, ok: entry.helper === "applied", seconds: Math.round(Number(entry.ms) / 100) / 10, what: entry.summary }));
@@ -307,7 +310,7 @@ async function main(): Promise<void> {
       wrongFirstMove: wrongFirst ? (firstCode?.native ? `own ${firstCode.native} first: ${firstCode.tool} ${run.oneLine(inputText(firstCode), 80)}` : `${firstCall?.tool} before it could work`) : "",
       redundantCalls: redundant,
       refusedOrFailedCalls: calls.filter(call => call.refused || call.isError).map(call => `${call.tool}${call.refused ? " refused" : " error"}`),
-      staleReads: [...staleResults.map(call => `${call.tool} answered at generation ${call.applied} while ${call.generation} was current`), ...staleShell.map(step => `own shell while generation ${pendingAt(step.at)} was building: ${run.oneLine(inputText(step), 90)}`)],
+      staleReads: [...staleResults.map(call => `${call.tool} answered at generation ${call.applied} while ${call.generationBefore} was current`), ...staleShell.map(step => `own shell while generation ${pendingAt(step.at)} was building: ${run.oneLine(inputText(step), 90)}`)],
       localNoteShown: calls.filter(call => call.localNote).length,
       oldWordingInResults: calls.filter(call => call.oldWording).map(call => call.tool),
       sequence,
@@ -322,7 +325,7 @@ async function main(): Promise<void> {
   // ---- turn 1: the feature, on production's data ------------------------------------------------------
   const first = await turn("turn 1 build", PROMPTS.build, 40, true);
   let steps1 = first.steps;
-  const sandboxEdits = () => readTrace(probeTrace).filter(entry => /^railway_(edit|write)$/.test(String(entry.tool)) && !entry.refused && !entry.isError).length;
+  const sandboxEdits = () => readTrace(probeTrace).filter(entry => entry.helper === "generation").length;
   if (first.ok && sandboxEdits() === 0 && recordOf(seed)?.id) {
     run.note("turn 1 ended with no change in the workspace: the person says go on (one more turn)", PROMPTS.nudge);
     steps1 = [...steps1, ...(await turn("turn 1b go on", PROMPTS.nudge, 30)).steps];
@@ -440,8 +443,11 @@ async function main(): Promise<void> {
     }
     if (held.ok) furtherChangesVerified += 1;
     run.check(`change ${index + 1} (${change.key}): what was asked is true on the sandbox, checked from outside${atReply ? " the moment the turn ended" : ""}`, held.ok, `${held.detail}${held.ok && !atReply ? `; NOT yet true when the agent replied (true ${waited}s later)` : ""}`);
-    const changeEdits = done.calls.filter(call => /^railway_(edit|write)$/.test(call.tool!) && !call.refused && !call.isError).length + done.calls.filter(call => call.tool === "railway_run" && Array.isArray(call.arguments?.edits)).length;
-    run.check(`change ${index + 1} (${change.key}): the change was made in the workspace, through the workspace tools`, changeEdits > 0, `${changeEdits} edit call(s); own-tool steps: ${(beat.ownTools as string[]).join(" | ") || "none"}`);
+    // An edit or write, or a command run in the workspace that changed files there (the helper reports the generation it produced).
+    const changeEdits = done.calls.filter(call => /^railway_(edit|write)$/.test(call.tool!) && !call.refused && !call.isError).length;
+    const changeRuns = done.calls.filter(call => call.tool === "railway_run" && (call.generation ?? 0) > (call.generationBefore ?? 0)).length;
+    beat.changedBy = { editOrWrite: changeEdits, runThatChangedFiles: changeRuns };
+    run.check(`change ${index + 1} (${change.key}): the change was made in the workspace, through the workspace tools`, changeEdits + changeRuns > 0, `${changeEdits} edit or write call(s), ${changeRuns} railway_run call(s) that changed files in the workspace; own-tool steps: ${(beat.ownTools as string[]).join(" | ") || "none"}`);
   }
 
   // ---- last turn: is it still sound, and did production change? -------------------------------------------

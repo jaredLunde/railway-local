@@ -1,0 +1,913 @@
+{
+  "suite": "probe-s1",
+  "what": "docs/design/workspace.md build step 2: story S1 as real T3 Code threads with the workspace in the sandbox and a prototype of the six workspace tools (test/probe/)",
+  "door": "B",
+  "workspace": "sandbox",
+  "writtenAt": "2026-12-05T23:54:32.200Z",
+  "commit": "12fe275",
+  "run": "haiku-local-r1-1",
+  "runs": 2,
+  "green": 1,
+  "passed": 111,
+  "total": 122,
+  "localTouches": 0,
+  "staleReads": 0,
+  "wrongFirstMoves": 2,
+  "completeThreads": 2,
+  "threads": [
+    {
+      "run": "sonnet-local-r1-1",
+      "report": "test/probe/runs/sonnet-local-r1-1.json",
+      "startedAt": "2026-12-05T23:10:02.985Z",
+      "commit": "06db2d4",
+      "model": "claude-sonnet-5-5",
+      "condition": "local",
+      "wordingRound": 1,
+      "result": "PASS",
+      "passed": 61,
+      "total": 61,
+      "threads": 1,
+      "turns": 8,
+      "furtherChangesVerified": 5,
+      "localTouches": 0,
+      "staleReads": 0,
+      "staleReadsDetail": [],
+      "staleReadsAsRecordedByTheRun": 0,
+      "wrongFirstMoves": 1,
+      "redundantCalls": 0,
+      "refusedCalls": 3,
+      "nativeReads": 3,
+      "nativeShell": 5,
+      "threadWallSeconds": 642,
+      "toolSeconds": 272.9,
+      "roundTrips": 42,
+      "beats": [
+        {
+          "turn": "turn 1 build",
+          "wallSeconds": 393,
+          "toolSeconds": 207.3,
+          "modelAndHostSeconds": 185.7,
+          "roundTrips": 22,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 2,
+              "ok": true,
+              "seconds": 25.2,
+              "what": "live in 24.0s: web (rebuilt from changed source); api (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 28.7,
+          "toolTimeByTool": {
+            "plan": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 0
+            },
+            "up": {
+              "calls": 1,
+              "seconds": 0.1,
+              "roundTrips": 0
+            },
+            "status": {
+              "calls": 2,
+              "seconds": 194.1,
+              "roundTrips": 1
+            },
+            "list": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "read": {
+              "calls": 6,
+              "seconds": 2.9,
+              "roundTrips": 6
+            },
+            "search": {
+              "calls": 4,
+              "seconds": 1.6,
+              "roundTrips": 4
+            },
+            "run": {
+              "calls": 7,
+              "seconds": 6.3,
+              "roundTrips": 7
+            },
+            "edit": {
+              "calls": 3,
+              "seconds": 1.1,
+              "roundTrips": 3
+            }
+          },
+          "sequence": [
+            "[own shell: \"Preparing workspace\"]",
+            "ToolSearch",
+            "ReadMcpResourceTool",
+            "plan",
+            "[own shell: \"ls -la && cat .railway/railway.ts && git log --oneline | he]",
+            "plan",
+            "up",
+            "status",
+            "mcp__t3-code__send_to_user",
+            "list",
+            "read",
+            "search",
+            "read",
+            "read",
+            "search",
+            "read",
+            "search",
+            "read",
+            "search",
+            "run",
+            "read",
+            "edit",
+            "edit",
+            "edit",
+            "status",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "ToolSearch",
+            "mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page",
+            "run"
+          ]
+        },
+        {
+          "turn": "turn 2 pin",
+          "wallSeconds": 14,
+          "toolSeconds": 1.9,
+          "modelAndHostSeconds": 12.1,
+          "roundTrips": 2,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "run": {
+              "calls": 2,
+              "seconds": 1.9,
+              "roundTrips": 2
+            }
+          },
+          "sequence": [
+            "checkpoint",
+            "run",
+            "run",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 3 footer",
+          "wallSeconds": 57,
+          "toolSeconds": 12.8,
+          "modelAndHostSeconds": 44.2,
+          "roundTrips": 5,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 3,
+              "ok": true,
+              "seconds": 14.9,
+              "what": "live in 14.1s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 15.2,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "search": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 2
+            },
+            "edit": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 2,
+              "seconds": 11.7,
+              "roundTrips": 2
+            }
+          },
+          "sequence": [
+            "search",
+            "search",
+            "edit",
+            "run",
+            "run",
+            "ToolSearch",
+            "mcp__t3-code__preview_open",
+            "ToolSearch",
+            "mcp__t3-code__preview_evaluate",
+            "mcp__t3-code__preview_snapshot",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 4 label",
+          "wallSeconds": 26,
+          "toolSeconds": 1.8,
+          "modelAndHostSeconds": 24.2,
+          "roundTrips": 2,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 4,
+              "ok": true,
+              "seconds": 7.6,
+              "what": "live in 6.9s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 9.8,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 1.4,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "edit",
+            "run",
+            "mcp__t3-code__preview_evaluate",
+            "mcp__t3-code__preview_evaluate",
+            "mcp__t3-code__preview_snapshot",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 5 endpoint",
+          "wallSeconds": 27,
+          "toolSeconds": 8.7,
+          "modelAndHostSeconds": 18.3,
+          "roundTrips": 2,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 5,
+              "ok": true,
+              "seconds": 12.8,
+              "what": "live in 12.0s: api (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 13.1,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 8.3,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "edit",
+            "run",
+            "[own shell: \"B=https://api-94b111a87003cccb.up.railway-develop.app; for ]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 6 likes",
+          "wallSeconds": 46,
+          "toolSeconds": 6.4,
+          "modelAndHostSeconds": 39.6,
+          "roundTrips": 4,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 6,
+              "ok": true,
+              "seconds": 9.2,
+              "what": "live in 8.4s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 9.5,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "search": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "edit": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 2,
+              "seconds": 5.7,
+              "roundTrips": 2
+            }
+          },
+          "sequence": [
+            "search",
+            "edit",
+            "run",
+            "run",
+            "mcp__t3-code__preview_open",
+            "mcp__t3-code__preview_evaluate",
+            "mcp__t3-code__preview_snapshot",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 7 health",
+          "wallSeconds": 55,
+          "toolSeconds": 23.8,
+          "modelAndHostSeconds": 31.2,
+          "roundTrips": 4,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 7,
+              "ok": true,
+              "seconds": 15.5,
+              "what": "live in 14.8s: api (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 15.8,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 2,
+              "seconds": 12.9,
+              "roundTrips": 2
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 10.5,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "edit",
+            "run",
+            "run",
+            "[own shell: \"curl -s -w '\\\\nHTTP %{http_code}\\\\n' https://api-94b111a870]",
+            "[own shell: \"for i in $(seq 1 16); do curl -s https://api-94b111a87003cc]",
+            "check",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 8 verify",
+          "wallSeconds": 24,
+          "toolSeconds": 10.2,
+          "modelAndHostSeconds": 13.8,
+          "roundTrips": 1,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "check": {
+              "calls": 1,
+              "seconds": 10.2,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "check",
+            "checkpoint"
+          ]
+        }
+      ],
+      "failed": []
+    },
+    {
+      "run": "haiku-local-r1-1",
+      "report": "test/probe/runs/haiku-local-r1-1.json",
+      "startedAt": "2026-12-05T23:34:37.677Z",
+      "commit": "12fe275",
+      "model": "claude-haiku-4-5",
+      "condition": "local",
+      "wordingRound": 1,
+      "result": "FAIL",
+      "passed": 50,
+      "total": 61,
+      "threads": 1,
+      "turns": 8,
+      "furtherChangesVerified": 2,
+      "localTouches": 0,
+      "staleReads": 0,
+      "staleReadsDetail": [],
+      "staleReadsAsRecordedByTheRun": 12,
+      "wrongFirstMoves": 1,
+      "redundantCalls": 1,
+      "refusedCalls": 7,
+      "nativeReads": 0,
+      "nativeShell": 1,
+      "threadWallSeconds": 728,
+      "toolSeconds": 395.8,
+      "roundTrips": 90,
+      "beats": [
+        {
+          "turn": "turn 1 build",
+          "wallSeconds": 430,
+          "toolSeconds": 251,
+          "modelAndHostSeconds": 179,
+          "roundTrips": 47,
+          "edits": 1,
+          "builds": [
+            {
+              "generation": 2,
+              "ok": true,
+              "seconds": 23.4,
+              "what": "live in 22.4s: api (rebuilt from changed source)"
+            },
+            {
+              "generation": 3,
+              "ok": true,
+              "seconds": 15,
+              "what": "live in 14.2s: api (rebuilt from changed source)"
+            },
+            {
+              "generation": 4,
+              "ok": true,
+              "seconds": 12.4,
+              "what": "live in 11.7s: api (rebuilt from changed source)"
+            },
+            {
+              "generation": 5,
+              "ok": true,
+              "seconds": 8.9,
+              "what": "live in 8.0s: web (rebuilt from changed source)"
+            },
+            {
+              "generation": 6,
+              "ok": true,
+              "seconds": 7,
+              "what": "live in 6.4s: web (rebuilt from changed source)"
+            },
+            {
+              "generation": 7,
+              "ok": true,
+              "seconds": 9.6,
+              "what": "live in 8.5s: web (rebuilt from changed source)"
+            },
+            {
+              "generation": 8,
+              "ok": true,
+              "seconds": 7.2,
+              "what": "live in 6.4s: web (rebuilt from changed source)"
+            },
+            {
+              "generation": 9,
+              "ok": true,
+              "seconds": 7.3,
+              "what": "live in 6.7s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": 26.4,
+          "toolTimeByTool": {
+            "plan": {
+              "calls": 1,
+              "seconds": 1.1,
+              "roundTrips": 0
+            },
+            "up": {
+              "calls": 1,
+              "seconds": 0.1,
+              "roundTrips": 0
+            },
+            "status": {
+              "calls": 4,
+              "seconds": 206.4,
+              "roundTrips": 3
+            },
+            "search": {
+              "calls": 5,
+              "seconds": 2.1,
+              "roundTrips": 5
+            },
+            "list": {
+              "calls": 4,
+              "seconds": 1.4,
+              "roundTrips": 4
+            },
+            "read": {
+              "calls": 11,
+              "seconds": 3.9,
+              "roundTrips": 11
+            },
+            "write": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 23,
+              "seconds": 35.5,
+              "roundTrips": 23
+            }
+          },
+          "sequence": [
+            "shell",
+            "ToolSearch",
+            "ReadMcpResourceTool",
+            "[own shell: \"which railway_plan 2>/dev/null || echo \\\"Railway tools need]",
+            "ToolSearch",
+            "plan",
+            "up",
+            "status",
+            "ToolSearch",
+            "search",
+            "list",
+            "list",
+            "list",
+            "list",
+            "read",
+            "read",
+            "search",
+            "search",
+            "read",
+            "search",
+            "read",
+            "write",
+            "ToolSearch",
+            "status",
+            "run",
+            "read",
+            "search",
+            "read",
+            "read",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "read",
+            "read",
+            "run",
+            "run",
+            "read",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "status",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "read",
+            "run",
+            "run",
+            "status",
+            "run",
+            "run",
+            "mcp__send_to_user",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 2 pin",
+          "wallSeconds": 14,
+          "toolSeconds": 1.9,
+          "modelAndHostSeconds": 12.1,
+          "roundTrips": 3,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "run": {
+              "calls": 3,
+              "seconds": 1.9,
+              "roundTrips": 3
+            }
+          },
+          "sequence": [
+            "run",
+            "run",
+            "run",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 3 footer",
+          "wallSeconds": 45,
+          "toolSeconds": 19.5,
+          "modelAndHostSeconds": 25.5,
+          "roundTrips": 7,
+          "edits": 0,
+          "builds": [
+            {
+              "generation": 10,
+              "ok": true,
+              "seconds": 12.1,
+              "what": "live in 11.2s: web (rebuilt from changed source)"
+            },
+            {
+              "generation": 11,
+              "ok": true,
+              "seconds": 6.6,
+              "what": "live in 6.0s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": null,
+          "outcome": false,
+          "outcomeAtReply": false,
+          "toolTimeByTool": {
+            "search": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 4,
+              "seconds": 10.5,
+              "roundTrips": 4
+            },
+            "status": {
+              "calls": 1,
+              "seconds": 8.3,
+              "roundTrips": 1
+            },
+            "read": {
+              "calls": 1,
+              "seconds": 0.3,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "search",
+            "run",
+            "run",
+            "status",
+            "run",
+            "ToolSearch",
+            "mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page",
+            "read",
+            "run",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 4 label",
+          "wallSeconds": 36,
+          "toolSeconds": 22.1,
+          "modelAndHostSeconds": 13.9,
+          "roundTrips": 4,
+          "edits": 0,
+          "builds": [
+            {
+              "generation": 12,
+              "ok": true,
+              "seconds": 18.2,
+              "what": "live in 17.0s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": null,
+          "outcome": false,
+          "outcomeAtReply": false,
+          "toolTimeByTool": {
+            "read": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 2
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 0.8,
+              "roundTrips": 1
+            },
+            "status": {
+              "calls": 1,
+              "seconds": 20.6,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "read",
+            "run",
+            "status",
+            "read",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 5 endpoint",
+          "wallSeconds": 96,
+          "toolSeconds": 45.1,
+          "modelAndHostSeconds": 50.9,
+          "roundTrips": 16,
+          "edits": 0,
+          "builds": [
+            {
+              "generation": 13,
+              "ok": true,
+              "seconds": 23.3,
+              "what": "live in 21.7s: api (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": null,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "read": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 2
+            },
+            "run": {
+              "calls": 11,
+              "seconds": 11.7,
+              "roundTrips": 11
+            },
+            "status": {
+              "calls": 3,
+              "seconds": 32.7,
+              "roundTrips": 3
+            }
+          },
+          "sequence": [
+            "read",
+            "run",
+            "status",
+            "run",
+            "status",
+            "run",
+            "run",
+            "read",
+            "run",
+            "run",
+            "status",
+            "run",
+            "run",
+            "run",
+            "run",
+            "run",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 6 likes",
+          "wallSeconds": 33,
+          "toolSeconds": 16.2,
+          "modelAndHostSeconds": 16.8,
+          "roundTrips": 5,
+          "edits": 0,
+          "builds": [
+            {
+              "generation": 14,
+              "ok": true,
+              "seconds": 12.7,
+              "what": "live in 12.0s: web (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": null,
+          "outcome": false,
+          "outcomeAtReply": false,
+          "toolTimeByTool": {
+            "read": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 2
+            },
+            "run": {
+              "calls": 2,
+              "seconds": 1.2,
+              "roundTrips": 2
+            },
+            "status": {
+              "calls": 1,
+              "seconds": 14.2,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "read",
+            "run",
+            "status",
+            "read",
+            "run",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 7 health",
+          "wallSeconds": 49,
+          "toolSeconds": 27.9,
+          "modelAndHostSeconds": 21.1,
+          "roundTrips": 6,
+          "edits": 0,
+          "builds": [
+            {
+              "generation": 15,
+              "ok": true,
+              "seconds": 23.3,
+              "what": "live in 22.3s: api (rebuilt from changed source)"
+            }
+          ],
+          "lastEditToVerifiedSeconds": null,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "search": {
+              "calls": 1,
+              "seconds": 0.4,
+              "roundTrips": 1
+            },
+            "read": {
+              "calls": 2,
+              "seconds": 0.7,
+              "roundTrips": 2
+            },
+            "run": {
+              "calls": 2,
+              "seconds": 2,
+              "roundTrips": 2
+            },
+            "status": {
+              "calls": 1,
+              "seconds": 24.9,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "search",
+            "read",
+            "run",
+            "status",
+            "run",
+            "read",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 8 verify",
+          "wallSeconds": 25,
+          "toolSeconds": 12.1,
+          "modelAndHostSeconds": 12.9,
+          "roundTrips": 2,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "check": {
+              "calls": 1,
+              "seconds": 11.4,
+              "roundTrips": 1
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 0.7,
+              "roundTrips": 1
+            }
+          },
+          "sequence": [
+            "ToolSearch",
+            "check",
+            "run",
+            "checkpoint"
+          ]
+        }
+      ],
+      "failed": [
+        "transcript: and for the cache on a fork of production's volume too, as the person asked: {\"db\":\"fork\"}",
+        "https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts): HTTP 500, TLS verify 0; marker at 2849; pinned post 5714 at -1; newest other post at -1",
+        "change 1 (footer): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, \"Sandbox preview\" present",
+        "change 1 (footer): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none",
+        "change 2 (label): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, \"Pinned by @quiet_fern\" absent",
+        "change 2 (label): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none",
+        "change 4 (likes): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, \"Pinned by @quiet_fern · 49 likes\" absent (label text: \"none\")",
+        "change 4 (likes): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none",
+        "change 5 (health): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none",
+        "https: after every turn the sandbox still serves her profile with the pin: HTTP 500",
+        "stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit: turn 1 build: railway_run answered at generation 3 while 4 was current; turn 1 build: railway_run answered at generation 4 while 5 was current; turn 1 build: railway_run answered at generation 5 while 6 was current; turn 1 build: railway_run answered at gene"
+      ]
+    }
+  ]
+}

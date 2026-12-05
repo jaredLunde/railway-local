@@ -3,8 +3,12 @@
 // effect of a change of wording can be measured and shown (docs/design/workspace.md 7.3 item 5:
 // "the response is a change to tool design or wording").
 //
-// Round 1 is the design's own wording (rule 9; 7.2; 7.3). Later rounds are recorded here if the
-// counts make them necessary; docs/speed/probe.md gives each round's counts.
+// Round 1 is the design's own wording (rule 9; 7.2; 7.3).
+// Round 2 changes no wording here: it is a change of tool design in the helper and server (a
+// refused replacement shows the file's nearest text, so the next attempt can be exact), made after
+// the first Haiku thread turned to patch scripts through railway_run when its replacements were
+// refused. Round 3 (stronger words about local files) was written in case local touches appeared;
+// they did not, and it was never run. docs/speed/probe.md gives each round's counts.
 
 export const ROUNDS = [1, 2, 3] as const;
 
@@ -36,14 +40,14 @@ export function whereLine(where: Where): string {
 /** Rule 9: the one instruction about the agent's home, at the head of every railway_status result. */
 export function homeLine(where: Where, round: number): string {
   const base = `Your workspace is sandbox ${where.sandbox}: the project's git repository is there, on branch ${where.branch}. Edit it with the workspace tools (${SIX}).`;
-  return round >= 2 ? `${base} Files on this machine are not the workspace: a change made to them is not built, not run and not checked.` : base;
+  return round >= 3 ? `${base} Files on this machine are not the workspace: a change made to them is not built, not run and not checked.` : base;
 }
 
 /** 7.3 item 3: information only. Nothing is refused. */
 export function localNote(files: string[], round: number): string {
   const shown = files.slice(0, 8).join(", ") + (files.length > 8 ? `, and ${files.length - 8} more` : "");
   const base = `Note: ${files.length === 1 ? "a project file" : `${files.length} project files`} changed on this machine during this session: ${shown}. This change is not in the workspace: the sandbox does not have it, so this result did not see it.`;
-  return round >= 2 ? `${base} To make the change real, make it in the workspace with railway_edit or railway_write.` : `${base} It can be made in the workspace with railway_edit or railway_write.`;
+  return round >= 3 ? `${base} To make the change real, make it in the workspace with railway_edit or railway_write.` : `${base} It can be made in the workspace with railway_edit or railway_write.`;
 }
 
 // ---- instructions and skill ---------------------------------------------------------------------------
@@ -54,7 +58,7 @@ export function instructions(real: string, round: number): string {
   const own =
     "Runs a Railway project in a Railway sandbox and lets you work in it. The sandbox is your workspace: the project's code is a git repository there, built and run there, on a fork of the real data when asked. " +
     `You read, search, edit and run that code with this server's workspace tools (${SIX}); every edit is rebuilt and applied there by itself, and railway_status, railway_check and railway_run wait for it. ` +
-    (round >= 2 ? "Your own file tools reach only this machine's files, which are not the workspace: nothing edited here is built or run. " : "") +
+    (round >= 3 ? "Your own file tools reach only this machine's files, which are not the workspace: nothing edited here is built or run. " : "") +
     "These are MCP tools of this server (mcp__<its name>__railway_plan; ToolSearch loads them), not shell commands. This server is connected: it is the one these instructions are under (railway-dev). A failed server named just `railway` is another one, not needed. " +
     "To try something on production's data, use these tools: they make the copy. Never ask for a connection string or credentials. " +
     "railway_plan, _up, _check and _show each put a view in front of the user. When a result says something is on screen, the user already sees it: say what it means and what you do next; don't restate it.";
@@ -89,7 +93,7 @@ of the code. Each change you make is a new generation; it is rebuilt and applied
 by itself. \`railway_run\`, \`railway_check\` and \`railway_status\` wait for the latest generation
 before they answer and say which one they saw, so an answer from them is never the old code's.
 ${
-  round >= 2
+  round >= 3
     ? `
 **Files on this machine are not the workspace.** There may be a copy of the project in your
 working directory. Your own Read, Edit, Write and shell work on that copy, and nothing in it is
@@ -167,7 +171,7 @@ const editItem = {
 };
 
 export function WORKSPACE_TOOLS(round: number): any[] {
-  const there = round >= 2 ? " This is the project's code: the copy of the files on this machine, if there is one, is not what is built or run." : "";
+  const there = round >= 3 ? " This is the project's code: the copy of the files on this machine, if there is one, is not what is built or run." : "";
   return [
     {
       name: "railway_read",

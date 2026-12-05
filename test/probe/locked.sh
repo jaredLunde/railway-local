@@ -2,8 +2,9 @@
 # Runs one command under the raildev coordination rules (docs/DIRECTIVES.md, "Running on raildev")
 # and releases what it took when the command ends. Never removes a lock it does not hold.
 #
-#   locked.sh exclusive <why> <command…>   real T3 threads and timing runs: /tmp/t3-harness.lock,
-#                                          taken only once both functional slots are free
+#   locked.sh exclusive <why> <command…>   real T3 threads: /tmp/t3-harness.lock, with an owner
+#                                          file whose first line is `thread` (functional runs may
+#                                          then run beside it; commit 12fe275)
 #   locked.sh slot <why> <command…>        functional runs: /tmp/raildev-slot-1 or -2, taken only
 #                                          while the exclusive lock is free
 mode="$1"; why="$2"; shift 2
@@ -12,7 +13,7 @@ held=""
 waited=0
 while [ -z "$held" ]; do
   if [ "$mode" = "exclusive" ]; then
-    if [ ! -d /tmp/raildev-slot-1 ] && [ ! -d /tmp/raildev-slot-2 ] && mkdir "$EXCLUSIVE" 2>/dev/null; then held="$EXCLUSIVE"; fi
+    if mkdir "$EXCLUSIVE" 2>/dev/null; then held="$EXCLUSIVE"; fi
   elif [ ! -d "$EXCLUSIVE" ]; then
     for slot in /tmp/raildev-slot-1 /tmp/raildev-slot-2; do
       if mkdir "$slot" 2>/dev/null; then held="$slot"; break; fi
@@ -26,6 +27,7 @@ while [ -z "$held" ]; do
 done
 trap 'rm -f "$held/owner"; rmdir "$held" 2>/dev/null' EXIT
 trap 'exit 130' INT TERM
-printf 'probe agent (test/probe): %s\npid %s, since %s\n' "$why" "$$" "$(date -u +%H:%M:%SZ)" > "$held/owner"
+if [ "$mode" = "exclusive" ]; then echo thread > "$held/owner"; else : > "$held/owner"; fi
+printf 'probe agent (test/probe): %s\npid %s, since %s\n' "$why" "$$" "$(date -u +%H:%M:%SZ)" >> "$held/owner"
 echo "locked.sh: holding $held after ${waited}s" >&2
 "$@"

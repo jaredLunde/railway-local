@@ -228,7 +228,8 @@ async function ask(call: Call, request: Record<string, unknown>, timeoutMs?: num
 function describeEdit(reply: any): string {
   if (reply.refused) {
     const refused = reply.refused;
-    return `REFUSED, nothing was changed (all or none). Operation ${refused.index + 1} (${refused.op} ${refused.path}): ${refused.why}.${refused.currentHash ? ` The file's hash is now ${refused.currentHash}.` : ""}`;
+    const nearest = refused.nearest ? `\nThe file's nearest text, exactly as it is (lines ${refused.nearest.from} to ${refused.nearest.from + refused.nearest.lines.length - 1}); copy old from it:\n${numbered(refused.nearest.lines.join("\n"), refused.nearest.from)}` : "";
+    return `REFUSED, nothing was changed (all or none). Operation ${refused.index + 1} (${refused.op} ${refused.path}): ${refused.why}.${refused.currentHash ? ` The file's hash is now ${refused.currentHash}.` : ""}${nearest}`;
   }
   const files = (reply.files as Array<{ path: string; hash?: string; bytes?: number; deleted?: boolean }>).map(file => (file.deleted ? `  ${file.path}: deleted` : `  ${file.path}: ${file.bytes} bytes, hash ${file.hash}`));
   if (reply.unchanged) return ["Nothing changed: the files already had exactly this content.", ...files].join("\n");
@@ -244,12 +245,12 @@ const WORKSPACE: Record<string, (args: any, call: Call) => Promise<string>> = {
   },
   async railway_write(args, call) {
     const files = (Array.isArray(args.files) ? args.files : [{ path: args.path, content: args.content, hash: args.hash }]).filter((file: any) => file?.path);
-    const reply = await ask(call, { op: "edit", operations: files.map((file: any) => ({ op: "write", path: file.path, content: file.content, ...(file.hash ? { hash: file.hash } : {}) })) });
+    const reply = await ask(call, { op: "edit", nearest: ROUND >= 2, operations: files.map((file: any) => ({ op: "write", path: file.path, content: file.content, ...(file.hash ? { hash: file.hash } : {}) })) });
     return [head(), describeEdit(reply)].join("\n");
   },
   async railway_edit(args, call) {
     const operations = (Array.isArray(args.edits) ? args.edits : [args]).map((edit: any) => ({ op: edit.op ?? (edit.old !== undefined ? "replace" : edit.to ? "rename" : edit.content !== undefined ? "write" : "replace"), path: edit.path, old: edit.old, new: edit.new, all: edit.all, content: edit.content, to: edit.to, ...(edit.hash ? { hash: edit.hash } : {}) }));
-    const reply = await ask(call, { op: "edit", operations });
+    const reply = await ask(call, { op: "edit", nearest: ROUND >= 2, operations });
     return [head(), describeEdit(reply)].join("\n");
   },
   async railway_search(args, call) {
@@ -265,7 +266,7 @@ const WORKSPACE: Record<string, (args: any, call: Call) => Promise<string>> = {
     const place = String(args.service ?? args.where ?? "workspace");
     const operations = Array.isArray(args.edits) ? args.edits.map((edit: any) => ({ op: edit.op ?? (edit.old !== undefined ? "replace" : "write"), path: edit.path, old: edit.old, new: edit.new, all: edit.all, content: edit.content, to: edit.to, ...(edit.hash ? { hash: edit.hash } : {}) })) : undefined;
     const seconds = Math.max(1, Math.min(900, Number(args.timeout_seconds) || 120));
-    const reply = await ask(call, { op: "run", command: args.command, where: place, timeout_seconds: seconds, ...(operations ? { operations } : {}) }, (seconds + 960) * 1000);
+    const reply = await ask(call, { op: "run", command: args.command, where: place, timeout_seconds: seconds, nearest: ROUND >= 2, ...(operations ? { operations } : {}) }, (seconds + 960) * 1000);
     const lines = [head()];
     if (reply.edited) lines.push(describeEdit(reply.edited));
     if (reply.notRun) lines.push(`NOT RUN: ${reply.notRun}.`, reply.barrier?.failed ? `The build's last lines:\n${reply.barrier.failed.tail}` : "");

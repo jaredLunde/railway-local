@@ -81,6 +81,8 @@ test("an edit across files is all or none, and a refusal names the operation", a
   assert.match(refused.refused.why, /occurs 2 times/);
   assert.equal(readFileSync(join(root, "src", "a.txt"), "utf8"), "one\ntwo\nthree\n", "the first operation was not applied");
   assert.equal(refused.generation, 1, "a refused edit is not a generation");
+  const near = await call({ op: "edit", nearest: true, operations: [{ op: "replace", path: "src/a.txt", old: "  two  \nthree and more", new: "x" }] });
+  assert.deepEqual(near.refused.nearest, { from: 1, lines: ["one", "two", "three", ""] }, "a refusal can show the file's nearest text");
   const stale = await call({ op: "edit", operations: [{ op: "replace", path: "src/a.txt", old: "two", new: "TWO", hash: "000000000000" }] });
   assert.match(stale.refused.why, /stale hash/);
   assert.match(stale.refused.currentHash, /^[0-9a-f]{12}$/);

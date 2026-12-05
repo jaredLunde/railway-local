@@ -3,7 +3,7 @@
 //
 //   node --experimental-strip-types test/probe/report.ts [--markdown]
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const REPO = join(import.meta.dirname, "..", "..");
@@ -11,6 +11,24 @@ const RUNS = join(import.meta.dirname, "runs");
 const files = readdirSync(RUNS).filter(name => name.endsWith(".json")).sort();
 const runs = files.map(name => ({ file: `test/probe/runs/${name}`, ...(JSON.parse(readFileSync(join(RUNS, name), "utf8")) as any) }));
 runs.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+
+/**
+ * Stale reads, recounted from the run's own trace by one rule for every run: a status, check, logs or run result that answered
+ * while the generation current WHEN IT WAS ASKED was not applied; plus what the run recorded from outside the trace (a request
+ * from the agent's own shell while a build was pending; a reply that came before its change was live).
+ */
+function staleReads(run: any): { count: number; what: string[] } {
+  const what: string[] = [];
+  const file = join(RUNS, `${run.label}.trace.jsonl`);
+  if (existsSync(file)) {
+    for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+      const call = JSON.parse(line);
+      if (call.tool && !call.view && /^railway_(status|check|logs|run)$/.test(call.tool) && typeof call.generationBefore === "number" && (call.applied ?? 0) < call.generationBefore && !call.isError && !call.refused) what.push(`${call.tool} answered at generation ${call.applied} while ${call.generationBefore} was current`);
+    }
+  }
+  for (const beat of run.beats ?? []) for (const text of beat.staleReads ?? []) if (!/^railway_/.test(text)) what.push(`${beat.turn}: ${text}`);
+  return { count: what.length, what };
+}
 
 const threads = runs.map(run => ({
   run: run.label,
@@ -28,7 +46,9 @@ const threads = runs.map(run => ({
   turns: run.turns,
   furtherChangesVerified: run.furtherChangesVerified,
   localTouches: run.localTouches,
-  staleReads: run.staleReads,
+  staleReads: staleReads(run).count,
+  staleReadsDetail: staleReads(run).what,
+  staleReadsAsRecordedByTheRun: run.staleReads,
   wrongFirstMoves: run.wrongFirstMoves,
   redundantCalls: run.redundantCalls,
   refusedCalls: run.refusedCalls,
