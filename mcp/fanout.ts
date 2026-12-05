@@ -328,3 +328,100 @@ export function describeSweep(sweep: Sweep): string[] {
   );
   return lines;
 }
+
+// ---- one exec per call: the scripts a sandbox is sent ---------------------------------------------
+// An exec session into a sandbox costs about the same whatever it runs, so a tool call sends ONE script that finds
+// the container, reads what is mounted and does the work, and the answer is taken apart here. Pure: strings in,
+// strings out.
+
+const sq = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
+const labelFilter = (project: string, service: string): string => `--filter label=com.docker.compose.project=${project} --filter label=com.docker.compose.service=${service}`;
+
+export interface RunScript {
+  /** The Compose project the rlocal inside runs the slice as. */
+  project: string;
+  /** Compose service key of the container the command runs in. */
+  service: string;
+  command: string;
+  /** Forks that must really be what their service reads before anything is run: service key and where the fork is mounted. */
+  guard?: Array<{ service: string; mountPath: string }>;
+  /** A second command, run after the first exited 0, in its own service's container. */
+  measure?: { service: string; command: string };
+  /** Run the measurement before the command too, and run nothing when it fails: a measurement that cannot run must not use the fork up. */
+  before?: boolean;
+  /** Also list every container (the caller draws the sandbox from it). */
+  look?: boolean;
+}
+
+/**
+ * One script: what is mounted (MOUNTED_COMMAND), the container found by its labels (no earlier `docker ps` from
+ * outside), the guard decided in the sandbox, the command, its exit code, and the measurement after it.
+ */
+export function runScript(input: RunScript): string {
+  const find = (service: string) => `$(docker ps -q ${labelFilter(input.project, service)} --filter status=running | head -n 1)`;
+  const guard = (input.guard ?? [])
+    .map(entry => `g=${find(entry.service)}; if [ -n "$g" ]; then { docker inspect --format '{{range .Mounts}}{{.Type}}>{{.Source}}{{"\\n"}}{{end}}' "$g" | grep -Eq ${sq(`^bind>${entry.mountPath}(/|$)`)} && mountpoint -q ${sq(entry.mountPath)}; } || { echo "__guard_fail|${entry.service}"; exit 0; }; fi`)
+    .join("; ");
+  const measure = input.measure ? `; if [ "$rc" = 0 ]; then m=${find(input.measure.service)}; echo; echo __measure_begin; if [ -n "$m" ]; then docker exec "$m" sh -c ${sq(input.measure.command)} 2>&1; echo "__mexit:$?"; else echo "__mexit:125"; fi; fi` : "";
+  const before = input.measure && input.before ? `m=${find(input.measure.service)}; echo __pre_begin; if [ -n "$m" ]; then docker exec "$m" sh -c ${sq(input.measure.command)} 2>&1; prc=$?; else prc=125; fi; echo; echo "__pexit:$prc"; if [ "$prc" != 0 ]; then exit 0; fi` : "";
+  return [
+    ...(input.look ? [`docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done`] : []),
+    MOUNTED_COMMAND,
+    `c=${find(input.service)}`,
+    `if [ -z "$c" ]; then echo __norun; docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done; exit 0; fi`,
+    `echo "__ct_name|$(docker inspect --format '{{.Name}}' "$c" | sed 's#^/##')"`,
+    ...(guard ? [guard] : []),
+    ...(before ? [before] : []),
+    `echo __run_begin; docker exec "$c" sh -c ${sq(input.command)} 2>&1; rc=$?; echo; echo "__exit:$rc"${measure}`,
+  ].join("; ");
+}
+
+export interface RunAnswer {
+  /** The command's container, when one was running. */
+  container?: string;
+  /** False when the sandbox answered that the service has no running container. */
+  running: boolean;
+  /** The guard refused: these services are not on their forks. Nothing was run. */
+  guardFailed?: string[];
+  exitCode?: number;
+  output: string;
+  measure?: { exitCode?: number; output: string };
+  /** The measurement before the command, when it was asked for. A non-zero exit means the command was not run. */
+  before?: { exitCode?: number; output: string };
+}
+
+/** Takes runScript's output apart. `output` is the command's own, with nothing of ours in it. */
+export function parseRun(raw: string): RunAnswer {
+  const container = /^__ct_name\|(.+)$/m.exec(raw)?.[1]?.trim();
+  if (/^__norun$/m.test(raw)) return { running: false, output: "" };
+  const guardFailed = [...raw.matchAll(/^__guard_fail\|(.+)$/gm)].map(match => match[1]!.trim());
+  if (guardFailed.length) return { running: true, ...(container ? { container } : {}), guardFailed, output: "" };
+  let before: RunAnswer["before"];
+  const pre = raw.indexOf("__pre_begin\n");
+  if (pre !== -1) {
+    const exit = /\n?\n?__pexit:(\d+)[ \t]*\n/.exec(raw.slice(pre));
+    before = { ...(exit ? { exitCode: Number(exit[1]) } : {}), output: raw.slice(pre + "__pre_begin\n".length, exit ? pre + exit.index : undefined) };
+  }
+  const begin = raw.indexOf("__run_begin\n");
+  if (begin === -1) return { running: true, ...(container ? { container } : {}), output: "", ...(before ? { before } : {}) };
+  let own = raw.slice(begin + "__run_begin\n".length);
+  let measure: RunAnswer["measure"];
+  const split = own.lastIndexOf("\n__measure_begin\n");
+  if (split !== -1) {
+    const tail = own.slice(split + "\n__measure_begin\n".length);
+    own = own.slice(0, split);
+    const exit = /\n?__mexit:(\d+)\s*$/.exec(tail);
+    measure = { ...(exit ? { exitCode: Number(exit[1]) } : {}), output: tail.replace(/\n?__mexit:\d+\s*$/, "") };
+  }
+  const exit = /\n?\n?__exit:(\d+)\s*$/.exec(own);
+  return { running: true, ...(container ? { container } : {}), ...(exit ? { exitCode: Number(exit[1]) } : {}), output: own.replace(/\n?\n?__exit:\d+\s*$/, ""), ...(measure ? { measure } : {}), ...(before ? { before } : {}) };
+}
+
+/** One script for railway_logs: each container of a service (and its pre-deploy step) with its state and its last lines, or the build log when there is none. */
+export function logsScript(project: string, service: string, lines: number, buildLog: string): string {
+  return [
+    `ids="$(docker ps -aq ${labelFilter(project, service)}) $(docker ps -aq ${labelFilter(project, `${service}-predeploy`)})"`,
+    `if [ -z "$(echo $ids)" ]; then echo __nocontainer; tail -n ${lines} ${sq(buildLog)} 2>/dev/null; else for c in $ids; do echo "--- $(docker inspect --format '{{.Name}} ({{.State.Status}}{{if eq .State.Status "exited"}} {{.State.ExitCode}}{{end}})' "$c" | sed 's#^/##') ---"; docker logs --tail ${lines} "$c" 2>&1; done; fi`,
+    "echo __logs_done",
+  ].join("; ");
+}

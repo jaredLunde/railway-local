@@ -12,8 +12,9 @@
 // without touching this machine's Docker or the project's local state, and
 // without ever holding the sandbox's generated secrets.
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { CheckResult } from "../src/check.ts";
 import type { Container } from "../src/docker.ts";
@@ -28,6 +29,8 @@ import type { Box, ForkProgress, Saved, Target, TemplateRecord } from "../src/sa
 import { MOUNTED_COMMAND, dataTruth, parseMounted } from "./fanout.ts";
 import type { DataTruth, GuardTruth, Mounted, Sweep } from "./fanout.ts";
 import { StateDir } from "../src/state.ts";
+import { FEED_PATH } from "../src/state-feed.ts";
+import type { FeedDocument } from "../src/state-feed.ts";
 import { editInFlight, following, followingLines, stopFollowing } from "../src/watch.ts";
 
 /** Stops the follower of a sandbox (the base, or a fork): after this nothing is sent there until the next railway_up. */
@@ -202,7 +205,11 @@ export function readJob(site: Site, fork?: string): { job: JobView; file: JobFil
     exitCode = Number(readFileSync(file.exit, "utf8").trim());
     endedAt = statSync(file.exit).mtimeMs;
   }
-  const state: JobView["state"] = exitCode === undefined ? (alive(file.pid) ? "running" : "failed") : exitCode === 0 ? "succeeded" : "failed";
+  // The `rlocal up` inside has said "Ready in …": the slice is up. What the process on this machine still does after
+  // that (asking each address for its frame headers, the changes document, starting the follower) changes nothing
+  // that runs, so nobody is made to wait for it.
+  const ready = exitCode === undefined && sandbox.inside && progress.step === "ready";
+  const state: JobView["state"] = exitCode === undefined ? (ready ? "succeeded" : alive(file.pid) ? "running" : "failed") : exitCode === 0 ? "succeeded" : "failed";
   if (state === "failed") {
     progress.step = "failed";
     progress.error ??= exitCode === undefined ? "the start was interrupted before it finished" : sandbox.inside ? `rlocal up exited ${exitCode} in the sandbox` : `the sandbox could not be prepared (exit ${exitCode})`;
@@ -251,7 +258,7 @@ export function startUp(site: Site, options: Options, extra: { volumes?: Record<
 
 export function cancelUp(site: Site, fork?: string): boolean {
   const found = readJob(site, fork);
-  if (found?.job.state !== "running" || found.file.shared) return false;
+  if (!found || found.file.shared || existsSync(found.file.exit) || !alive(found.file.pid)) return false;
   try {
     process.kill(-found.file.pid, "SIGTERM");
   } catch {
@@ -373,29 +380,57 @@ function parsePs(stdout: string, project: string): Container[] {
  * the answer is kept briefly: a caller that can live with a moment-old answer
  * (the view refreshing itself) gets it at once while a new one is fetched.
  */
+/** One exec that answers both questions a result needs: what runs there, and what it has mounted (with the network guard). */
+export const LOOK_COMMAND = `docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done; ${MOUNTED_COMMAND}`;
+
+/** Takes what any exec's output says about the containers and mounts of a sandbox (the look may have shared the exec with another command). */
+export function noteLook(site: Site, box: Box, output: string): { rows?: Container[]; mounted?: Mounted } {
+  const cached = psCache.get(box.id) ?? { at: 0, rows: [] };
+  psCache.set(box.id, cached);
+  let rows: Container[] | undefined;
+  if (output.includes("__ps_done")) {
+    rows = cached.rows = parsePs(output.slice(0, output.lastIndexOf("__ps_done")), site.remoteProject);
+    cached.at = Date.now();
+    cached.error = undefined;
+  }
+  const mounted = noteMounted(box, output, site);
+  return { ...(rows ? { rows } : {}), ...(mounted ? { mounted } : {}) };
+}
+
+/** When a sandbox last answered a look, in ms since the epoch (0: never). */
+export const lookedAt = (box: Box): number => psCache.get(box.id)?.at ?? 0;
+
+/**
+ * The containers in a sandbox. One exec there costs a couple of seconds whatever it runs, so the same exec also reads
+ * the mounts (mountedIn then answers from it), and the answer is kept briefly: a caller that can live with a
+ * moment-old answer (the view refreshing itself) gets it at once while a new one is fetched.
+ */
 export async function containersIn(site: Site, box: Box, options: { fresh?: boolean; strict?: boolean } = {}): Promise<Container[]> {
   if (!connected) return psCache.get(box.id)?.rows ?? [];
   const cached = psCache.get(box.id) ?? { at: 0, rows: [] };
   psCache.set(box.id, cached);
   const fetch = (): Promise<Container[]> =>
-    (cached.pending ??= execIn(site.root, box, "docker ps -a --format '{{json .}}' 2>/dev/null; echo __ps_done", { timeoutMs: 20_000 })
+    (cached.pending ??= execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000 })
       .then(result => {
         // The marker says the command ran to its end in the sandbox; without it, nothing was learned.
-        if (result.output.includes("__ps_done")) {
-          cached.rows = parsePs(result.output, site.remoteProject);
-          cached.at = Date.now();
-          cached.error = undefined;
-        } else cached.error = lastLine(result.output) || `exit ${result.status}`;
+        if (result.output.includes("__ps_done")) noteLook(site, box, result.output);
+        else cached.error = lastLine(result.output) || `exit ${result.status}`;
         return cached.rows;
       })
       .finally(() => (cached.pending = undefined)));
   const age = Date.now() - cached.at;
   if (options.strict) {
-    // An answer that decides something (run a command, report "stopped"): asked now, once more after a pause, and never guessed.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (attempt) await new Promise(resolve => setTimeout(resolve, 2500 * attempt));
-      const rows = await fetch();
-      if (!cached.error) return rows;
+    // An answer that decides something (run a command, report "stopped"): asked now and never guessed. While the
+    // sandbox is being asked, the platform is asked whether it still exists when it has not answered lately: a
+    // sandbox that is gone is known in half a second, not after the exec gives up.
+    const gone = age > 30_000 ? liveIds(box.environment ?? record(site)?.environment, true).then(live => (live && !live.has(box.id) ? true : new Promise<boolean>(() => {}))) : new Promise<boolean>(() => {});
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const answer = await Promise.race([fetch().then(rows => ({ rows })), gone.then(() => ({ rows: undefined }))]);
+      if (!answer.rows) throw new Unreachable(box, "the platform no longer lists this sandbox");
+      if (!cached.error) return answer.rows;
+      // It did not answer: gone, or a dropped connection. The platform says which; only a live sandbox is asked again.
+      const live = await liveIds(box.environment ?? record(site)?.environment, true);
+      if (live && !live.has(box.id)) break;
     }
     throw new Unreachable(box, cached.error ?? "");
   }
@@ -420,14 +455,17 @@ export function noteMounted(box: Box, output: string, site: Site): Mounted | und
   return mounted;
 }
 
-/** What the running containers of a sandbox mount, asked there (kept for a few seconds). Undefined when it could not be asked. */
+/** What the running containers of a sandbox mount, asked there (kept for a few seconds; a look at the containers reads it in the same exec). Undefined when it could not be asked. */
 export async function mountedIn(site: Site, box: Box, maxAgeMs = 15_000): Promise<Mounted | undefined> {
   const cached = mountedCache.get(box.id);
   if (cached && Date.now() - cached.at < maxAgeMs) return cached.mounted;
   if (!connected) return undefined;
-  const ran = await execIn(site.root, box, MOUNTED_COMMAND, { timeoutMs: 20_000 }).catch(() => undefined);
-  return ran ? noteMounted(box, ran.output, site) : undefined;
+  const ran = await execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000 }).catch(() => undefined);
+  return ran ? noteLook(site, box, ran.output).mounted : undefined;
 }
+
+/** When the mounts and the guard of a sandbox were last read there (0: never). */
+export const mountedAt = (box: Box): number => mountedCache.get(box.id)?.at ?? 0;
 
 /** What each stateful service of the slice in a sandbox is really on. */
 export function truthOf(site: Site, plan: LocalPlan, saved: Saved | undefined, mounted: Mounted | undefined, fork?: string): DataTruth[] {
@@ -452,13 +490,79 @@ export async function shellIn(site: Site, box: Box, command: string, timeoutMs =
   return execIn(site.root, box, command, { timeoutMs });
 }
 
-/** rlocal's own wiring check, run inside the sandbox. */
-export async function checkIn(site: Site, box: Box): Promise<CheckResult[]> {
-  const ran = await rlocalIn(site, box, ["check", "--json"], 180_000);
-  const start = ran.output.indexOf("[");
-  if (start === -1) throw new Error(`rlocal check in the sandbox gave no result (exit ${ran.status}): ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
-  const results = JSON.parse(ran.output.slice(start, ran.output.lastIndexOf("]") + 1)) as CheckResult[];
-  return results.map(entry => ({ ...entry, detail: maskUrlPasswords(entry.detail), target: maskUrlPasswords(entry.target) }));
+/**
+ * rlocal's own wiring check, run inside the sandbox, and in the same exec what runs there and what it has mounted
+ * afterwards. `results` is undefined when nothing of the slice was running (the check was not run).
+ */
+export async function checkIn(site: Site, box: Box): Promise<{ results?: CheckResult[]; rows: Container[]; mounted?: Mounted }> {
+  await connect();
+  const running = `docker ps -q --filter label=com.docker.compose.project=${site.remoteProject} --filter status=running`;
+  const ran = await execIn(site.root, box, `if [ -n "$(${running})" ]; then { ${remoteRlocal(site.slug, ["check", "--json"])}; }; echo "__check_exit:$?"; else echo __check_nothing; fi; ${LOOK_COMMAND}`, { timeoutMs: 180_000 });
+  const look = noteLook(site, box, ran.output);
+  if (!look.rows) throw new Unreachable(box, lastLine(ran.output) || `exit ${ran.status}`);
+  if (ran.output.includes("__check_nothing")) return { rows: look.rows, ...(look.mounted ? { mounted: look.mounted } : {}) };
+  const own = ran.output.slice(0, ran.output.indexOf("__check_exit:"));
+  const start = own.indexOf("[");
+  if (start === -1) throw new Error(`rlocal check in the sandbox gave no result (exit ${/__check_exit:(\d+)/.exec(ran.output)?.[1] ?? ran.status}): ${maskUrlPasswords(own.trim()).slice(-400)}`);
+  const results = JSON.parse(own.slice(start, own.lastIndexOf("]") + 1)) as CheckResult[];
+  return { results: results.map(entry => ({ ...entry, detail: maskUrlPasswords(entry.detail), target: maskUrlPasswords(entry.target) })), rows: look.rows, ...(look.mounted ? { mounted: look.mounted } : {}) };
+}
+
+// ---- the last wiring check: what it proved, and what it read ------------------------------------------
+
+/** What railway_check last proved in a sandbox, kept so the same proof is not paid for twice while nothing it reads has changed. */
+export interface CheckRecord {
+  at: string;
+  sandbox: string;
+  /** A digest of everything a wiring check reads from the Railway file: variables, references, routes, healthchecks, volumes, the slice. */
+  wiring: string;
+  /** How many applies the follower had made when it ran. */
+  applies: number;
+  /** What each stateful service was on, and the guard, as read in that exec. */
+  data: string;
+  results: CheckResult[];
+}
+
+const checkPath = (site: Site, fork?: string): string => join(mcpDir(site), `check-${fork ?? "base"}.json`);
+
+export function readCheck(site: Site, fork?: string): CheckRecord | undefined {
+  try {
+    return JSON.parse(readFileSync(checkPath(site, fork), "utf8")) as CheckRecord;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeCheck(site: Site, fork: string | undefined, value: CheckRecord | undefined): void {
+  mkdirSync(mcpDir(site), { recursive: true });
+  if (!value) return rmSync(checkPath(site, fork), { force: true });
+  writeFileSync(checkPath(site, fork), `${JSON.stringify(value)}\n`, { mode: 0o600 });
+}
+
+/** The digest of what a wiring check reads from the plan. Pure. */
+export function wiringOf(plan: LocalPlan): string {
+  const services = plan.services.map(service => ({ key: service.key, image: service.prebuilt ? service.image : "", replicas: service.replicas, healthcheck: service.healthcheck ?? null, publicUrl: service.publicUrl ?? "", env: Object.entries(service.env).map(([name, entry]) => [name, entry.origin, entry.detail ?? "", entry.masked ?? entry.value]).sort(), volumes: service.volumes.map(volume => [volume.volume, volume.hostPath ?? "", volume.mountPath]) }));
+  return createHash("sha256").update(JSON.stringify({ services, off: plan.off, routes: plan.router.routes, buckets: plan.buckets.map(bucket => bucket.name) })).digest("hex").slice(0, 16);
+}
+
+/**
+ * Why the last check still stands, or undefined when it must be run again. It stands only when it passed, in this
+ * sandbox, less than an hour ago, and nothing it reads has changed: the Railway file evaluates to the same wiring, no
+ * railway_up has run since, and every edit applied since was applied cleanly (same wiring: so code only).
+ */
+export function checkStands(site: Site, fork: string | undefined, box: Box, plan: LocalPlan, now = Date.now()): { record: CheckRecord; edits: number; last?: string } | undefined {
+  const record = readCheck(site, fork);
+  if (!record || record.sandbox !== box.id || record.results.some(entry => !entry.ok) || record.results.length === 0) return undefined;
+  if (now - Date.parse(record.at) > 60 * 60_000 || record.wiring !== wiringOf(plan)) return undefined;
+  const job = readJob(site, fork)?.job;
+  if (job && (job.state !== "succeeded" || Date.parse(job.startedAt) + job.elapsedMs > Date.parse(record.at))) return undefined;
+  const { applying, status } = applyOf(site, fork);
+  if (applying || (status?.last && !status.last.ok)) return undefined;
+  const edits = Math.max(0, (status?.applies ?? record.applies) - record.applies);
+  const applied = status?.last?.applied;
+  // An apply that added, removed or restarted a service changed more than code, whatever the file says now.
+  if (edits && applied && (applied.added.length || applied.removed.length || applied.kind === "structure" || applied.kind === "variables" || applied.kind === "settings")) return undefined;
+  return { record, edits, ...(edits && applied?.rebuilt.length ? { last: `${applied.rebuilt.join(", ")} rebuilt` } : {}) };
 }
 
 /** A service's variables as the rlocal inside resolves them. It masks secrets before they leave the sandbox. */
@@ -469,6 +573,133 @@ export async function envIn(site: Site, box: Box, service: string): Promise<Arra
   const parsed = JSON.parse(ran.output.slice(start, ran.output.lastIndexOf("}") + 1)) as Record<string, { value: string; origin: string; detail?: string; masked?: string }>;
   // `--json` without --show-values has already replaced each secret's value by its masked form.
   return Object.entries(parsed).map(([name, entry]) => ({ name, value: entry.value, origin: entry.origin, ...(entry.detail ? { from: entry.detail } : {}), masked: entry.origin === "generated" || entry.origin === "override" || /•|\*{3,}|…/.test(entry.value) }));
+}
+
+// ---- the sandbox's own account of itself: its state feed, read over its public address ---------------
+
+/**
+ * The state document the rlocal inside a sandbox publishes through its router (src/state-feed.ts, rewritten every
+ * 2.5 s there). An HTTPS GET from this machine: no exec session. Undefined when it could not be read.
+ */
+export async function feedOf(box: Box | undefined, timeoutMs = 4000): Promise<FeedDocument | undefined> {
+  const domain = (box?.domains.canvas ?? Object.values(box?.domains ?? {})[0] ?? "").split("@")[0];
+  if (!domain) return undefined;
+  try {
+    const answer = await fetch(`https://${domain}${FEED_PATH}`, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json" } });
+    if (!answer.ok) return undefined;
+    const doc = (await answer.json()) as FeedDocument;
+    return doc?.kind === "rlocal.state" ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A service the feed says will not come up by waiting: its build failed, or its container crashed. */
+export interface FeedFailure {
+  service: string;
+  why: string;
+  lines: string[];
+}
+
+/** What a feed document says has failed in the `up` that began at or after `since`. Pure. */
+export function feedFailures(doc: FeedDocument | undefined, since: number): FeedFailure[] {
+  if (!doc || !doc.upStartedAt || Date.parse(doc.upStartedAt) < since - 5000) return [];
+  const failures: FeedFailure[] = [];
+  for (const service of doc.services) {
+    if (service.build?.state === "failed") failures.push({ service: service.name, why: `build failed${service.build.error ? `: ${service.build.error}` : ""}`, lines: (service.build.lastLines ?? []).slice(-14) });
+    else if (service.state === "crashed") failures.push({ service: service.name, why: `crashed${service.detail ? ` (${service.detail})` : ""}`, lines: (service.lastLines ?? []).slice(-14) });
+  }
+  return failures;
+}
+
+// ---- waiting: for the thing awaited, and no longer ---------------------------------------------------
+
+/** What a result would be premature without. */
+export interface Pending {
+  kind: "up" | "forks" | "apply" | "sweep";
+  what: string;
+}
+
+/** Sweeps running in this server, by state directory: status waits for one, and reads its rows as they land. */
+const sweeping = new Map<string, Promise<unknown>>();
+export function noteSweep<T>(site: Site, work: Promise<T>): Promise<T> {
+  sweeping.set(site.stateDir, work);
+  const clear = () => void (sweeping.get(site.stateDir) === work && sweeping.delete(site.stateDir));
+  work.then(clear, clear);
+  return work;
+}
+
+/**
+ * The follower of a sandbox, as src/watch.ts records it, and whether an edit is on its way in.
+ * SEAM(follower, per-edit acknowledgement): today "on its way" is the follower's own `state: "applying"`, which begins
+ * about 0.3 s after the save (its debounce). When the follower records the edit it has noticed and the edit that is
+ * live (docs/speed/loop.md), this is the one place that reads it.
+ */
+export function applyOf(site: Site, fork?: string): { applying: boolean; status: ReturnType<typeof following> } {
+  const status = sandboxBackend() === "raildev" ? following(site.stateDir, { target: "raildev", ...(fork && fork !== "base" ? { box: fork } : {}) }) : undefined;
+  const noticed = (status as { pendingSince?: string } | undefined)?.pendingSince;
+  return { applying: Boolean(status?.alive && (status.state === "applying" || noticed)), status };
+}
+
+/** What is still in flight for a sandbox (or one fork of it). Reads only this machine's records. */
+export function pendingOf(site: Site, fork?: string, options: { forks?: boolean } = {}): Pending[] {
+  const pending: Pending[] = [];
+  if (readJob(site, fork)?.job.state === "running") pending.push({ kind: "up", what: fork ? `the bring-up of fork ${fork}` : "the bring-up" });
+  if (options.forks !== false && !fork) {
+    const flying = forksInFlight(site);
+    if (flying.length) pending.push({ kind: "forks", what: `${flying.length} fork${flying.length === 1 ? "" : "s"} coming up` });
+    if (sweeping.has(site.stateDir)) pending.push({ kind: "sweep", what: "the sweep" });
+  }
+  if (applyOf(site, fork).applying) pending.push({ kind: "apply", what: "the edit being applied" });
+  return pending;
+}
+
+/** Resolves when a record under the project's state changes (a job ends, a fork moves on, the follower writes), or after `ms`. */
+export function nextChange(site: Site, ms: number): Promise<void> {
+  return new Promise(resolve => {
+    const watchers: FSWatcher[] = [];
+    const done = () => {
+      clearTimeout(timer);
+      for (const watcher of watchers) watcher.close();
+      resolve();
+    };
+    const timer = setTimeout(done, Math.max(0, ms));
+    for (const directory of [site.stateDir, mcpDir(site), forkLogDir(site)]) {
+      try {
+        watchers.push(watch(directory, done).on("error", () => {}));
+      } catch {
+        // Not there yet: the timer covers it.
+      }
+    }
+  });
+}
+
+/**
+ * Waits until nothing is in flight for a sandbox, or `deadline`. Returns the moment that happens: the records are
+ * watched, not polled on a timer. While a bring-up runs inside the sandbox its own feed is read (one GET a second):
+ * a build that failed or a container that crashed is reported at once, with its lines, instead of when `up` gives up.
+ * A crash is believed when the feed says it twice, in two of its own writes.
+ */
+export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; waitedMs: number }> {
+  const began = Date.now();
+  let seen: { at: string; names: string } | undefined;
+  for (;;) {
+    const pending = pendingOf(site, fork, options);
+    if (pending.length === 0 || Date.now() >= deadline) return { pending, waitedMs: Date.now() - began };
+    const up = pending.find(entry => entry.kind === "up");
+    const found = up && options.failFast !== false ? readJob(site, fork) : undefined;
+    const box = found?.job.sandbox?.inside ? boxOf(site, fork) : undefined;
+    if (box && found) {
+      const [doc] = await Promise.all([feedOf(box, 2500), nextChange(site, 1000)]);
+      const failures = feedFailures(doc, Date.parse(found.job.startedAt));
+      const names = failures.map(failure => failure.service).sort().join(",");
+      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") return { pending, failed: failures, waitedMs: Date.now() - began };
+      if (failures.length && doc && (!seen || seen.names !== names)) seen = { at: doc.updatedAt, names };
+      if (!failures.length) seen = undefined;
+      continue;
+    }
+    await nextChange(site, Math.min(2000, deadline - Date.now()));
+  }
 }
 
 // ---- templates: sandboxes saved by name ------------------------------------------------
@@ -572,15 +803,18 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
 }
 
 let liveCache: { at: number; ids: Set<string> } | undefined;
-async function liveIds(environment: string | undefined): Promise<Set<string> | undefined> {
+let liveAsking: Promise<Set<string> | undefined> | undefined;
+async function liveIds(environment: string | undefined, fresh = false): Promise<Set<string> | undefined> {
   if (!connected || !environment || sandboxBackend() !== "raildev") return undefined;
-  if (liveCache && Date.now() - liveCache.at < 8000) return liveCache.ids;
-  try {
-    liveCache = { at: Date.now(), ids: new Set((await liveSandboxes(environment)).map(sandbox => sandbox.id)) };
-    return liveCache.ids;
-  } catch {
-    return liveCache?.ids;
-  }
+  if (liveCache && Date.now() - liveCache.at < (fresh ? 1500 : 8000)) return liveCache.ids;
+  liveAsking ??= liveSandboxes(environment)
+    .then(list => {
+      liveCache = { at: Date.now(), ids: new Set(list.map(sandbox => sandbox.id)) };
+      return liveCache.ids;
+    })
+    .catch(() => liveCache?.ids)
+    .finally(() => (liveAsking = undefined));
+  return liveAsking;
 }
 
 /**

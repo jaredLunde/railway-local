@@ -943,3 +943,120 @@ test("a checkout has one sandbox: a start under another instance name is recogni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- speed: one exec per call, waiting on the event, the check that still stands ------------------------------------
+
+import { logsScript, parseRun, runScript } from "../mcp/fanout.ts";
+import { LOOK_COMMAND, checkStands, feedFailures, nextChange, noteLook, pendingOf, settle, wiringOf, writeCheck } from "../mcp/remote.ts";
+import type { Site } from "../mcp/remote.ts";
+
+test("a command goes to the sandbox as ONE script: mounts, the container by its labels, the guard, the command, the measurement", () => {
+  const script = runScript({ project: "launchpad", service: "api", command: "echo 'it''s'", guard: [{ service: "db", mountPath: "/data/db" }], measure: { service: "db", command: "psql -c 1" }, before: true, look: true });
+  assert.ok(script.includes(MOUNTED_COMMAND), "the mounts are read in the same exec");
+  assert.ok(script.startsWith("docker ps -a"), "and, when asked, every container");
+  assert.match(script, /--filter label=com\.docker\.compose\.service=api --filter status=running/);
+  assert.ok(script.indexOf("__guard_fail") < script.indexOf("__run_begin"), "the guard is decided before anything runs");
+  assert.ok(script.indexOf("__pre_begin") < script.indexOf("__run_begin"), "the measurement runs first, and a failure stops there");
+  assert.equal(run("sh", ["-n", "-c", script]).status, 0, "it is valid shell");
+  assert.equal(run("sh", ["-n", "-c", logsScript("launchpad", "api", 60, "/work/x/build/api.log")]).status, 0);
+});
+
+test("the one script's answer is taken apart: container, exit code, output whole, measurement before and after", () => {
+  const raw = ["__ct|launchpad|api|;", "__mounted_done", "__ct_name|launchpad-api-1", "__pre_begin", "users 5000", "", "__pexit:0", "__run_begin", "line one", '{"ok":true}', "", "__exit:0", "", "__measure_begin", "users 4999", "__mexit:0", ""].join("\n");
+  const answer = parseRun(raw);
+  assert.deepEqual({ running: answer.running, container: answer.container, exitCode: answer.exitCode }, { running: true, container: "launchpad-api-1", exitCode: 0 });
+  assert.equal(answer.output.trim(), 'line one\n{"ok":true}');
+  assert.deepEqual([answer.before?.exitCode, answer.before?.output.trim(), answer.measure?.exitCode, answer.measure?.output.trim()], [0, "users 5000", 0, "users 4999"]);
+  // No container, a refused guard, a measurement that cannot run, a command cut short: none of them is an exit code.
+  assert.equal(parseRun("__mounted_done\n__norun\n__ps_done\n").running, false);
+  assert.deepEqual(parseRun("__mounted_done\n__ct_name|x\n__guard_fail|db\n").guardFailed, ["db"]);
+  const refused = parseRun("__mounted_done\n__ct_name|x\n__pre_begin\npsql: error\n\n__pexit:2\n");
+  assert.deepEqual([refused.before?.exitCode, refused.exitCode], [2, undefined]);
+  assert.equal(parseRun("__mounted_done\n__ct_name|x\n__run_begin\nhalf").exitCode, undefined);
+  assert.equal(parseRun("__mounted_done\n__ct_name|x\n__run_begin\nnope\n\n__exit:3\n").exitCode, 3);
+});
+
+const speedSite = (): Site => {
+  const stateDir = mkdtempSync(join(tmpdir(), "mcp-speed-"));
+  mkdirSync(join(stateDir, "mcp"), { recursive: true });
+  return { evaluated: {} as never, root: stateDir, stateDir, slug: "launchpad", remoteProject: "launchpad" };
+};
+
+test("one look answers both what runs and what it has mounted", () => {
+  assert.ok(LOOK_COMMAND.includes("__ps_done") && LOOK_COMMAND.includes(MOUNTED_COMMAND));
+  const site = speedSite();
+  const row = JSON.stringify({ ID: "1", Names: "launchpad-api-1", State: "running", Status: "Up 3 minutes (healthy)", Labels: "com.docker.compose.project=launchpad,com.docker.compose.service=api" });
+  const look = noteLook(site, { id: "box-1", domains: {} } as never, `${row}\n__ps_done\n__ct|launchpad|api|bind>/data/db>/var/lib;\n__mp|/data/db\n__guard|1|2|\n__mounted_done\n`);
+  assert.deepEqual(look.rows?.map(entry => [entry.service, entry.state, entry.health]), [["api", "running", "healthy"]]);
+  assert.deepEqual([look.mounted?.mountpoints, look.mounted?.guard?.state], [["/data/db"], "on"]);
+  assert.deepEqual(noteLook(site, { id: "box-2", domains: {} } as never, "no markers"), {}, "an exec that did not run to its end teaches nothing");
+});
+
+test("waiting returns when the record changes, not on a timer; with nothing in flight it does not wait at all", async () => {
+  const site = speedSite();
+  assert.deepEqual(pendingOf(site), []);
+  const began = Date.now();
+  assert.deepEqual((await settle(site, undefined, Date.now() + 30_000)).pending, []);
+  assert.ok(Date.now() - began < 500);
+  // A bring-up in flight: this process stands in for it. Its exit file ends the wait at once.
+  const exit = join(site.stateDir, "mcp", "sandbox-up-base-1.exit");
+  writeFileSync(join(site.stateDir, "mcp", "sandbox-up-base.json"), JSON.stringify({ id: "1", pid: process.pid, startedAt: new Date().toISOString(), args: [], log: join(site.stateDir, "mcp", "none.log"), exit }));
+  assert.deepEqual(pendingOf(site).map(entry => entry.kind), ["up"]);
+  setTimeout(() => writeFileSync(exit, "0\n"), 150);
+  const waited = await settle(site, undefined, Date.now() + 30_000, { failFast: false });
+  assert.deepEqual(waited.pending, []);
+  assert.ok(waited.waitedMs >= 100 && waited.waitedMs < 1500, `returned ${waited.waitedMs} ms after it began`);
+  // And the deadline is kept when nothing ends.
+  rm(exit);
+  const capped = await settle(site, undefined, Date.now() + 300, { failFast: false });
+  assert.deepEqual(capped.pending.map(entry => entry.kind), ["up"]);
+  const t0 = Date.now();
+  await nextChange(site, 50);
+  assert.ok(Date.now() - t0 < 1000);
+});
+
+test("the feed says a bring-up will not come up by waiting: a failed build, a crashed container, of this up only", () => {
+  const doc = (services: unknown[], upStartedAt = "2026-12-05T12:00:10.000Z") => ({ kind: "rlocal.state", updatedAt: "2026-12-05T12:00:20.000Z", upStartedAt, services }) as never;
+  const since = Date.parse("2026-12-05T12:00:08.000Z");
+  assert.deepEqual(feedFailures(doc([{ name: "api", state: "starting" }, { name: "db", state: "healthy" }]), since), []);
+  assert.deepEqual(feedFailures(doc([{ name: "api", state: "crashed", detail: "exited 1", lastLines: ["boom"] }]), since), [{ service: "api", why: "crashed (exited 1)", lines: ["boom"] }]);
+  assert.deepEqual(feedFailures(doc([{ name: "web", state: "waiting", build: { state: "failed", error: "tsc exited 2", lastLines: ["x.ts(1,1): error"] } }]), since)[0]?.why, "build failed: tsc exited 2");
+  assert.deepEqual(feedFailures(doc([{ name: "api", state: "crashed" }], "2026-12-05T11:00:00.000Z"), since), [], "a crash the feed recorded for an earlier up is not this one's");
+  assert.deepEqual(feedFailures(undefined, since), []);
+});
+
+test("a check that passed still stands only while nothing it reads has changed, and never when it failed", () => {
+  const site = speedSite();
+  const plan = planInSandbox(demoPlan().evaluated.project, site.root, {});
+  const box = { id: "box-1", domains: {} } as never;
+  const passed = [{ group: "Reference", ok: true, subject: "api", what: "DATABASE_URL", target: "db", detail: "logged in" }] as never;
+  assert.equal(checkStands(site, undefined, box, plan), undefined, "never checked");
+  const record = { at: new Date().toISOString(), sandbox: "box-1", wiring: wiringOf(plan), applies: 0, data: "[]", results: passed };
+  writeCheck(site, undefined, record);
+  assert.equal(checkStands(site, undefined, box, plan)?.edits, 0);
+  assert.equal(wiringOf(plan), wiringOf(planInSandbox(demoPlan().evaluated.project, site.root, {})), "the same file gives the same digest");
+  assert.equal(checkStands(site, undefined, { id: "box-2", domains: {} } as never, plan), undefined, "another sandbox");
+  assert.equal(checkStands(site, undefined, box, plan, Date.now() + 61 * 60_000), undefined, "an hour on");
+  writeCheck(site, undefined, { ...record, wiring: "something else" });
+  assert.equal(checkStands(site, undefined, box, plan), undefined, "the Railway file evaluates to other wiring");
+  writeCheck(site, undefined, { ...record, results: [{ ...(passed as any)[0], ok: false }] as never });
+  assert.equal(checkStands(site, undefined, box, plan), undefined, "a failed check is always run again");
+  // A railway_up that ended after the check.
+  writeCheck(site, undefined, { ...record, at: new Date(Date.now() - 60_000).toISOString() });
+  const exit = join(site.stateDir, "mcp", "up.exit");
+  writeFileSync(exit, "0\n");
+  writeFileSync(join(site.stateDir, "mcp", "sandbox-up-base.json"), JSON.stringify({ id: "1", pid: 1, startedAt: new Date(Date.now() - 30_000).toISOString(), args: [], log: join(site.stateDir, "mcp", "none.log"), exit }));
+  assert.equal(checkStands(site, undefined, box, plan), undefined, "a railway_up since");
+});
+
+test("status waits by default for what is in flight, up to a limit the hosts allow; read-only sandbox calls do not queue", async () => {
+  const { createServer } = await import("../mcp/server.ts");
+  const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+  const listed: any[] = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools;
+  const status = listed.find(tool => tool.name === "railway_status")!;
+  assert.match(String((status.inputSchema.properties as any).wait_seconds.description), /Leave it out: the call returns the moment/);
+  assert.ok((listed.find(tool => tool.name === "railway_check")!.inputSchema.properties as any).fresh, "a check can be forced to run again");
+  const source = readFileSync(join(import.meta.dirname, "..", "mcp", "server.ts"), "utf8");
+  assert.doesNotMatch(source, /await sleep\(/, "no fixed sleep in the server");
+  assert.doesNotMatch(readFileSync(join(import.meta.dirname, "..", "mcp", "remote.ts"), "utf8"), /setTimeout\(resolve, 2500/, "no fixed pause between looks");
+});
