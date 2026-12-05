@@ -58,7 +58,37 @@ export interface CoreOptions {
   quietMs?: number;
   sandbox?: { id: string; name?: string };
   fork?: string;
+  /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
+  stopServices?: () => Promise<{ ok: boolean; container?: string }>;
+  /** Unseal, and the ready procedure's last step: starts the services. Defaults to `build`. */
+  startServices?: () => Promise<BuildOutcome>;
+  /** Ready, step 1: removes every workload container without starting it. */
+  removeContainers?: () => Promise<{ ok: boolean; detail?: string }>;
+  /** Ready, step 2: installs the isolation guard and verifies it. */
+  installGuard?: () => Promise<{ ok: boolean; detail?: string }>;
+  /** Ready, step 8: true once the environment's variables have been handed over by a client. */
+  haveVariables?: () => boolean;
 }
+
+/** What the daemon will do for a request (design 4.3). */
+export type LockState = "preparing" | "failed" | "open" | "sealing" | "sealed" | "closing";
+
+/** What the sandbox says of itself, written by the daemon only. */
+export interface Manifest {
+  sandboxId?: string;
+  branch?: string;
+  /** HEAD and the generation at the last seal. */
+  head?: string;
+  generation?: number;
+  sealedAt?: string;
+  /** Set while the ready procedure has begun and not finished: the daemon that replaces a killed one carries on. */
+  preparing?: boolean;
+  /** Set when a ready step could not be completed. Terminal. */
+  failed?: { n: number; what: string; reason: string };
+}
+
+/** How long an edit or a run waits for a seal to be lifted before it is told "sealed". */
+export const SEALED_WAIT_MS = 20_000;
 
 /** The longest the router holds a request for a pending generation. */
 export const HOLD_BOUND_MS = 60_000;
@@ -82,6 +112,8 @@ export class WorkspaceCore {
   private waiters: Array<() => void> = [];
   /** Builds started, for tests of coalescing. */
   builds = 0;
+  /** How long an edit or a run waits out a seal (tests shorten it). */
+  sealedWaitMs = SEALED_WAIT_MS;
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
   private readonly pendingPaths = new Set<string>();
 
@@ -99,6 +131,19 @@ export class WorkspaceCore {
       this.applied = Number(kept.applied) || 0;
       this.failure = kept.failure;
     } catch {}
+    // A disk whose ready procedure was begun and not finished, or failed: this process starts where that one was.
+    const manifest = this.manifest();
+    if (manifest.failed) {
+      this.lock = "failed";
+      this.step = manifest.failed;
+    } else if (manifest.preparing) {
+      this.lock = "preparing";
+      this.step = { n: 0, what: "the ready procedure was interrupted; the next /ready completes it" };
+    } else if (this.options.sandbox && manifest.sandboxId && manifest.sandboxId !== this.options.sandbox.id) {
+      // The manifest names another sandbox: this disk is a copy. Nothing is served until /ready has run.
+      this.lock = "preparing";
+      this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
+    }
     this.workspace.start();
     // What is on disk was applied by whoever brought the stack up, unless a change was made while nobody watched.
     if (this.applied === 0) this.settle(this.workspace.generation, { ok: true });
@@ -111,11 +156,18 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
+  /** Stops watching (the process is going). Not the lock's `closing`: see `closing()`. */
+  close(): void {
+    this.workspace.close();
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
   // ---- builds: one at a time, always of the latest generation ----
 
   private onGeneration(generation: number, changed: string[] = []): void {
     this.wanted = Math.max(this.wanted, generation);
     for (const path of changed) this.pendingPaths.add(path);
+    if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") for (const path of changed) this.sinceSeal.add(path);
     // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
     if (!this.snapshotDue) {
       this.snapshotDue = true;
@@ -129,6 +181,7 @@ export class WorkspaceCore {
   }
 
   private pump(): void {
+    if (this.lock !== "open" && this.lock !== "sealing") return;
     if (this.building || this.wanted <= Math.max(this.applied, this.failure?.generation ?? 0)) return;
     // The build is of the tree as it is when it starts: the generation current then, whatever asked for it.
     const generation = this.workspace.generation;
@@ -160,6 +213,205 @@ export class WorkspaceCore {
       renameSync(temp, this.stateFile);
     } catch {}
     for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  /** The lock (design 4.3). Reads are served in every state but `preparing` and `failed`. */
+  lock: LockState = "open";
+  /** While `preparing` or `failed`: the ready step in hand, and why it could not be completed. */
+  step: { n: number; what: string; reason?: string } | undefined;
+  /** Paths whose content changed while sealed or closing: nothing stops a process in the machine writing a file. */
+  private readonly sinceSeal = new Set<string>();
+  private inFlight = 0;
+  private headMoved: string | undefined;
+
+  private manifestFile(): string {
+    return join(this.options.stateDir, "manifest.json");
+  }
+
+  manifest(): Manifest {
+    try {
+      return JSON.parse(readFileSync(this.manifestFile(), "utf8")) as Manifest;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeManifest(next: Manifest): void {
+    mkdirSync(this.options.stateDir, { recursive: true });
+    const temp = `${this.manifestFile()}.tmp-${process.pid}`;
+    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
+    renameSync(temp, this.manifestFile());
+  }
+
+  private git(args: string[]): { ok: boolean; out: string; err: string } {
+    const ran = spawnSync("git", ["-C", this.options.root, ...args], { encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+    return { ok: ran.status === 0, out: (ran.stdout ?? "").trim(), err: (ran.stderr ?? "").trim() };
+  }
+
+  private gitLocks(): string[] {
+    const dir = join(this.options.root, ".git");
+    const found: string[] = [];
+    const walk = (directory: string, depth: number) => {
+      let names: string[] = [];
+      try {
+        names = readdirSync(directory);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const path = join(directory, name);
+        if (name.endsWith(".lock")) found.push(path);
+        else if (depth < 6 && (name === "refs" || directory !== dir) && statSync(path, { throwIfNoEntry: false })?.isDirectory()) walk(path, depth + 1);
+      }
+    };
+    walk(dir, 0);
+    return found;
+  }
+
+  private async until(done: () => boolean, ms: number): Promise<boolean> {
+    const deadline = Date.now() + ms;
+    while (!done()) {
+      if (Date.now() >= deadline) return false;
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 50);
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    return true;
+  }
+
+  /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
+  state(): Record<string, unknown> {
+    return { lock: this.lock, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+  }
+
+  /**
+   * Seal (design 4.4), for a fork or a save: requests in flight and the build are waited for, no git process is
+   * running, the work in progress is committed, the workload containers are stopped and removed, HEAD, branch and
+   * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
+   * names it.
+   */
+  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult }> {
+    if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
+    if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
+    this.lock = "sealing";
+    this.sinceSeal.clear();
+    const reopen = (reason: string, container?: string) => {
+      this.lock = "open";
+      for (const waiter of this.waiters.splice(0)) waiter();
+      return { ok: false, reason, ...(container ? { container } : {}) };
+    };
+    if (!(await this.until(() => this.inFlight === 0 && !this.building, options.waitMs ?? 10 * 60_000))) return reopen(this.building ? "a build did not finish in time" : "a request did not finish in time");
+    await this.workspace.flush();
+    if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
+    const taken = this.takeSnapshot();
+    // What the snapshot holds is not "changed while sealed": only what is written from here on.
+    this.sinceSeal.clear();
+    const stopped = this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true };
+    if (!stopped.ok) return reopen(`${(stopped as { container?: string }).container ?? "a container"} would not stop`, (stopped as { container?: string }).container);
+    const head = this.git(["rev-parse", "-q", "--verify", "HEAD"]);
+    const manifest: Manifest = { ...this.manifest(), ...(this.options.sandbox ? { sandboxId: this.options.sandbox.id } : {}), branch: taken.branch, ...(head.ok ? { head: head.out } : {}), generation: this.workspace.generation, sealedAt: new Date().toISOString() };
+    this.writeManifest(manifest);
+    spawnSync("sync", [], { stdio: "ignore" });
+    this.lock = "sealed";
+    return { ok: true, manifest, snapshot: taken };
+  }
+
+  /** Lifts a seal: the services are started again, and what changed while sealed is listed. */
+  async unseal(): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome }> {
+    if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
+    const started = await (this.options.startServices ?? this.options.build)().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    const changed = [...this.sinceSeal].sort();
+    this.sinceSeal.clear();
+    this.lock = "open";
+    for (const waiter of this.waiters.splice(0)) waiter();
+    if (this.options.autoBuild !== false) this.pump();
+    return { ok: true, started, ...(changed.length ? { changedWhileSealed: changed } : {}) };
+  }
+
+  /** Set by destroy, never left: edits and runs are refused, reads are served. */
+  closing(): { lock: LockState } {
+    this.lock = "closing";
+    this.sinceSeal.clear();
+    for (const waiter of this.waiters.splice(0)) waiter();
+    return { lock: this.lock };
+  }
+
+  /**
+   * The ready procedure (design 5.2), run when the sandbox id this daemon is given differs from the manifest's: this
+   * disk is a copy. Every step can be run again (a daemon killed after any step is finished by the next caller); a
+   * step that cannot be completed ends in `failed`, which is terminal. Nothing is served and nothing runs until it
+   * is through: `preparing` refuses every request.
+   */
+  async ready(options: { kind?: "fork" | "restore"; id?: string; branch?: string; freshData?: boolean } = {}): Promise<Record<string, unknown>> {
+    const kind = options.kind ?? "fork";
+    const id = options.id ?? this.options.sandbox?.id ?? "";
+    const was = this.manifest();
+    if (this.lock === "failed") return this.state();
+    if (id && was.sandboxId === id && !was.preparing && this.lock !== "preparing") return this.state();
+    this.lock = "preparing";
+    // On disk before anything is done: a daemon killed mid-way is replaced by one that knows it is not ready.
+    this.writeManifest({ ...was, preparing: true });
+    const fail = (n: number, what: string, reason: string) => {
+      this.lock = "failed";
+      this.step = { n, what, reason };
+      try {
+        this.writeManifest({ ...this.manifest(), failed: { n, what, reason } });
+      } catch {}
+      return this.state();
+    };
+    const at = (n: number, what: string) => (this.step = { n, what });
+    at(1, "remove workload containers without starting them");
+    const removed = this.options.removeContainers ? await this.options.removeContainers().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
+    if (!removed.ok) return fail(1, this.step!.what, (removed as { detail?: string }).detail ?? "a container could not be removed");
+    at(2, "install the isolation guard and verify it");
+    const guard = this.options.installGuard ? await this.options.installGuard().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
+    if (!guard.ok) return fail(2, this.step!.what, (guard as { detail?: string }).detail ?? "the guard could not be installed");
+    at(3, "remove stale git lock files");
+    try {
+      for (const lock of this.gitLocks()) rmSync(lock, { force: true });
+    } catch (error) {
+      return fail(3, this.step!.what, String(error));
+    }
+    at(4, "git status succeeds and HEAD resolves");
+    const status = this.git(["status", "--porcelain"]);
+    const head = this.git(["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
+    if (!status.ok || !head.ok) return fail(4, this.step!.what, (status.err || head.err || "the repository cannot be read").split("\n")[0]!.slice(0, 200));
+    at(5, "compare HEAD with the HEAD recorded at the seal");
+    this.headMoved = was.head && was.head !== head.out ? `HEAD moved after the seal: ${was.head.slice(0, 12)} → ${head.out.slice(0, 12)}` : undefined;
+    at(6, kind === "fork" ? "create this fork's own branch at HEAD and switch to it" : "keep the branch");
+    let branch = this.git(["symbolic-ref", "--short", "-q", "HEAD"]).out;
+    if (kind === "fork") {
+      const wanted = options.branch ?? `${was.branch || branch || "work"}-${(id || "fork").slice(0, 8)}`;
+      if (branch !== wanted) {
+        // `git switch -c` keeps modified and untracked files. Run again after a kill, the branch exists already: switch to it.
+        const made = this.git(["switch", "-c", wanted]);
+        const switched = made.ok ? made : this.git(["switch", wanted]);
+        if (!switched.ok) return fail(6, this.step!.what, switched.err.split("\n")[0]!.slice(0, 200));
+        branch = wanted;
+      }
+    }
+    at(7, "write the manifest with this sandbox's id");
+    try {
+      this.writeManifest({ ...was, ...(id ? { sandboxId: id } : {}), branch, head: head.out, preparing: true });
+      // Restored onto fresh data: what ran once there has not run here.
+      if (options.freshData) for (const name of readdirSync(this.replies).filter(entry => entry.startsWith("once-"))) rmSync(join(this.replies, name), { force: true });
+    } catch (error) {
+      return fail(7, this.step!.what, String(error));
+    }
+    at(8, "receive the environment's variables from a client");
+    if (this.options.haveVariables && !this.options.haveVariables()) return this.state();
+    at(9, "start services");
+    const started = await (this.options.startServices ?? this.options.build)().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    const { preparing: _done, ...settled } = this.manifest();
+    this.writeManifest(settled);
+    this.step = undefined;
+    this.lock = "open";
+    for (const waiter of this.waiters.splice(0)) waiter();
+    return { ...this.state(), started };
   }
 
   private snapshotDue = false;
@@ -281,14 +533,33 @@ export class WorkspaceCore {
 
   private async route(route: string, body: Record<string, unknown>): Promise<{ status: number; reply: unknown }> {
     const root = this.options.root;
+    if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state() } };
+    if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore" })) } };
+    // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
+    if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
+    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal()) } };
+    if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal()) } };
+    if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
+    if (route === "/edit" || route === "/run") {
+      // Sealed for a fork or a save: wait, bounded, for it to be lifted; closing: refused at once. Reads go on.
+      if (this.lock === "sealing" || this.lock === "sealed") await this.until(() => this.lock === "open" || this.lock === "closing", this.sealedWaitMs);
+      if (this.lock !== "open") return { status: 423, reply: { where: this.where(), ok: false, error: this.lock === "closing" ? "this sandbox is being destroyed: nothing can be edited or run in it any more" : "sealed for fork/save: nothing can be edited or run until it is lifted", lock: this.lock } };
+      this.inFlight += 1;
+      try {
+        if (route === "/edit") {
+          const result = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
+          return { status: 200, reply: { where: this.where(), ...result } };
+        }
+        return { status: 200, reply: await this.run(body as RunRequest) };
+      } finally {
+        this.inFlight -= 1;
+        for (const waiter of this.waiters.splice(0)) waiter();
+      }
+    }
     if (route === "/read") {
       const files = readFiles(root, Array.isArray(body.files) ? (body.files as Array<{ path: string; from?: number; to?: number }>) : []);
       await this.workspace.flush();
       return { status: 200, reply: { where: this.where(), files } };
-    }
-    if (route === "/edit") {
-      const result = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
-      return { status: 200, reply: { where: this.where(), ...result } };
     }
     if (route === "/list") {
       await this.workspace.flush();
@@ -298,7 +569,6 @@ export class WorkspaceCore {
       await this.workspace.flush();
       return { status: 200, reply: { where: this.where(), ...this.search(body) } };
     }
-    if (route === "/run") return { status: 200, reply: await this.run(body as RunRequest) };
     if (route === "/snapshot") {
       // For the exporter: the snapshot of the tree as it is after a flush, with every branch the repository has.
       await this.workspace.flush();

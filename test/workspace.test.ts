@@ -647,3 +647,183 @@ test("W3 (daemon's half): the daemon snapshots every generation by itself, and /
     daemon.close();
   }
 });
+
+// ---- the lock, seal, and the ready procedure ---------------------------------------------------------------------
+
+async function sealable(overrides: Record<string, unknown> = {}) {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const did: string[] = [];
+  const options = {
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "aaaaaaaa-1111-2222-3333-444444444444" },
+    build: async () => (did.push("build"), { ok: true }),
+    stopServices: async () => (did.push("stop"), { ok: true }),
+    startServices: async () => (did.push("start"), { ok: true }),
+    removeContainers: async () => (did.push("remove"), { ok: true }),
+    installGuard: async () => (did.push("guard"), { ok: true }),
+    ...overrides,
+  };
+  return { root, state, did, options, make: (more: Record<string, unknown> = {}) => new WorkspaceCore({ ...options, ...more } as never).start() };
+}
+
+test("the lock: sealed serves reads and makes an edit or a run wait, then says sealed; closing refuses them at once; what changed meanwhile is listed", async () => {
+  const { root, did, make } = await sealable();
+  const daemon = make();
+  try {
+    daemon.sealedWaitMs = 120;
+    writeFileSync(join(root, "src", "f0.ts"), "export const wip = 1;\n");
+    const sealed = await daemon.seal();
+    assert.equal(sealed.ok, true);
+    assert.deepEqual([daemon.lock, sealed.manifest?.branch, sealed.manifest?.head, sealed.manifest?.sandboxId], ["sealed", "main", git(root, "rev-parse", "HEAD").trim(), "aaaaaaaa-1111-2222-3333-444444444444"]);
+    assert.equal(git(root, "show", "refs/rlocal/wip/main:src/f0.ts"), "export const wip = 1;\n", "the work in progress was committed by the seal");
+    assert.ok(did.includes("stop"), "the workload containers were stopped and removed");
+    assert.equal((await daemon.handle("/read", { files: [{ path: "src/f0.ts" }] })).status, 200, "reads are served");
+    const began = Date.now();
+    const edit = await daemon.handle("/edit", { operations: [{ op: "write", path: "src/new.ts", content: "x" }] });
+    assert.deepEqual([edit.status, (edit.reply as { error: string }).error, Date.now() - began >= 100], [423, "sealed for fork/save: nothing can be edited or run until it is lifted", true]);
+    assert.equal(existsSync(join(root, "src", "new.ts")), false);
+    assert.equal((await daemon.handle("/run", { command: "touch src/ran.txt" })).status, 423);
+    // Nothing stops a process in the machine writing a file: the watcher keeps counting, and the result lists it.
+    writeFileSync(join(root, "src", "f1.ts"), "written while sealed\n");
+    await daemon.workspace.flush();
+    const lifted = await daemon.unseal();
+    assert.deepEqual([lifted.ok, lifted.changedWhileSealed, daemon.lock], [true, ["src/f1.ts"], "open"]);
+    assert.ok(did.includes("start"));
+    // An edit that was waiting when the seal is lifted goes through.
+    await daemon.seal();
+    daemon.sealedWaitMs = 5000;
+    const waiting = daemon.handle("/edit", { operations: [{ op: "write", path: "src/after.ts", content: "after\n" }] });
+    await sleep(60);
+    await daemon.unseal();
+    assert.equal((await waiting).status, 200);
+    assert.equal(readFileSync(join(root, "src", "after.ts"), "utf8"), "after\n");
+    // closing: set by destroy, never left.
+    assert.equal((await daemon.handle("/close", {})).status, 200);
+    const at = Date.now();
+    const refused = await daemon.handle("/edit", { operations: [{ op: "write", path: "src/late.ts", content: "x" }] });
+    assert.deepEqual([refused.status, Date.now() - at < 100, existsSync(join(root, "src", "late.ts"))], [423, true, false]);
+    assert.equal((await daemon.handle("/read", { files: [{ path: "src/f0.ts" }] })).status, 200);
+    assert.equal((await daemon.unseal()).ok, false);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("seal: a container that will not stop reopens the lock and is named; a request in flight is waited for", async () => {
+  const { root, make } = await sealable({ stopServices: async () => ({ ok: false, container: "launchpad-db-1" }) });
+  const daemon = make();
+  try {
+    const refusedSeal = await daemon.seal();
+    assert.deepEqual([refusedSeal.ok, refusedSeal.container, daemon.lock], [false, "launchpad-db-1", "open"]);
+    assert.match(refusedSeal.reason ?? "", /launchpad-db-1 would not stop/);
+    assert.equal((await daemon.handle("/edit", { operations: [{ op: "write", path: "src/x.ts", content: "x" }] })).status, 200, "open again");
+  } finally {
+    daemon.close();
+  }
+  const second = await sealable();
+  const other = second.make();
+  try {
+    const running = other.handle("/run", { command: "sleep 0.3; echo done > src/slow.txt" });
+    await sleep(80);
+    const sealed = await other.seal();
+    assert.equal(sealed.ok, true);
+    assert.equal(readFileSync(join(second.root, "src", "slow.txt"), "utf8"), "done\n", "the run in flight finished before the seal was taken");
+    assert.equal(git(second.root, "show", "refs/rlocal/wip/main:src/slow.txt"), "done\n", "and what it wrote is in the sealed snapshot");
+    await running;
+  } finally {
+    other.close();
+  }
+  void root;
+});
+
+test("W6: a copied disk serves nothing and runs nothing until it is on its own branch behind a verified guard; an impossible step ends in failed", async () => {
+  // The original is sealed; "the copy" is the same disk seen by a daemon with another sandbox id.
+  const original = await sealable();
+  const first = original.make();
+  writeFileSync(join(original.root, "src", "f0.ts"), "export const carried = 1;\n");
+  writeFileSync(join(original.root, "untracked.txt"), "kept\n");
+  await first.seal();
+  first.close();
+  const copyId = "bbbbbbbb-9999-8888-7777-666666666666";
+  const order: string[] = [];
+  let variables = false;
+  const hooks = {
+    sandbox: { id: copyId },
+    removeContainers: async () => (order.push("remove"), { ok: true }),
+    installGuard: async () => (order.push("guard"), { ok: true }),
+    startServices: async () => (order.push("start"), { ok: true }),
+    haveVariables: () => variables,
+  };
+
+  // Client withheld: the procedure stops at step 8, in `preparing`; no service is started and every request is refused.
+  let copy = original.make(hooks);
+  let state = await copy.ready({ kind: "fork" });
+  assert.deepEqual([state.lock, (state.step as { n: number }).n], ["preparing", 8]);
+  assert.deepEqual(order, ["remove", "guard"], "containers removed, then the guard, and nothing started");
+  for (const route of ["/read", "/edit", "/run", "/list", "/search", "/snapshot", "/seal"]) {
+    const refused = await copy.handle(route, { files: [{ path: "src/f0.ts" }], operations: [], command: "true", pattern: "x" });
+    assert.equal(refused.status, 503, `${route} is refused while preparing`);
+    assert.match((refused.reply as { error: string }).error, /^not ready: step 8 /);
+  }
+  // It is on its own branch already, with the modified and the untracked file kept.
+  assert.equal(git(original.root, "symbolic-ref", "--short", "HEAD").trim(), "main-bbbbbbbb");
+  assert.equal(readFileSync(join(original.root, "src", "f0.ts"), "utf8"), "export const carried = 1;\n");
+  assert.equal(readFileSync(join(original.root, "untracked.txt"), "utf8"), "kept\n");
+  copy.close();
+
+  // Killed after any step: the next caller (a new daemon on the same disk) completes it. A stale index.lock is no obstacle.
+  writeFileSync(join(original.root, ".git", "index.lock"), "");
+  variables = true;
+  copy = original.make(hooks);
+  state = await copy.ready({ kind: "fork" });
+  assert.deepEqual([state.lock, state.step, existsSync(join(original.root, ".git", "index.lock"))], ["open", undefined, false]);
+  assert.equal(order.at(-1), "start");
+  assert.ok(order.lastIndexOf("guard") < order.lastIndexOf("start") && order.lastIndexOf("remove") < order.lastIndexOf("guard"), "remove, then the guard, then start: every time");
+  assert.equal(copy.manifest().sandboxId, copyId);
+  assert.equal((await copy.handle("/read", { files: [{ path: "src/f0.ts" }] })).status, 200, "served once open");
+  // Asked again with the same id: it is the original of itself now; nothing is redone.
+  const count = order.length;
+  await copy.ready({ kind: "fork" });
+  assert.equal(order.length, count);
+  copy.close();
+
+  // HEAD moved after the seal: not a failure; reported.
+  const moved = await sealable();
+  const base = moved.make();
+  await base.seal();
+  base.close();
+  git(moved.root, "commit", "-q", "--allow-empty", "-m", "after the seal");
+  const movedCopy = moved.make({ sandbox: { id: copyId } });
+  const reported = await movedCopy.ready({ kind: "restore" });
+  assert.equal(reported.lock, "open");
+  assert.match(String(reported.headMoved), /^HEAD moved after the seal: [0-9a-f]{12} → [0-9a-f]{12}$/);
+  assert.equal(git(moved.root, "symbolic-ref", "--short", "HEAD").trim(), "main", "a restore keeps the branch");
+  movedCopy.close();
+
+  // The guard cannot be installed: failed, terminal, nothing started, everything refused with the step and the reason.
+  const unguarded = await sealable();
+  const started: string[] = [];
+  const noGuard = unguarded.make({ sandbox: { id: copyId }, installGuard: async () => ({ ok: false, detail: "nft: operation not permitted" }), startServices: async () => (started.push("start"), { ok: true }) });
+  const failed = await noGuard.ready({ kind: "fork" });
+  assert.deepEqual([failed.lock, (failed.step as { n: number; reason: string }).n, (failed.step as { reason: string }).reason], ["failed", 2, "nft: operation not permitted"]);
+  assert.deepEqual(started, []);
+  const refused = await noGuard.handle("/run", { command: "true" });
+  assert.equal(refused.status, 503);
+  assert.match((refused.reply as { error: string }).error, /failed to become ready at step 2 .*nft: operation not permitted\. It can only be destroyed\.$/);
+  assert.equal((await noGuard.ready({ kind: "fork" })).lock, "failed", "failed is terminal");
+  noGuard.close();
+
+  // A corrupt repository: failed at step 4.
+  const corrupt = await sealable();
+  writeFileSync(join(corrupt.root, ".git", "HEAD"), "this is not a ref\n");
+  const broken = corrupt.make({ sandbox: { id: copyId } });
+  const result = await broken.ready({ kind: "fork" });
+  assert.deepEqual([result.lock, (result.step as { n: number }).n], ["failed", 4]);
+  broken.close();
+});

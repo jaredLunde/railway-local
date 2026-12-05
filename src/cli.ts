@@ -712,6 +712,29 @@ async function serve(flags: Flags): Promise<void> {
           resolve({ exitCode: code ?? 137, output });
         });
       }),
+    // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
+    stopServices: async () => {
+      const keys = Object.keys(first.rendered.compose.services).filter(key => key !== ROUTER_KEY);
+      const ran = first.compose.run(["rm", "--stop", "--force", ...keys]);
+      const left = first.compose.ps().filter(row => row.service !== ROUTER_KEY);
+      return ran.status === 0 && left.length === 0 ? { ok: true } : { ok: false, container: left[0]?.name ?? ran.stderr.trim().split("\n").pop() ?? "a container" };
+    },
+    // Ready, step 1: whatever workload container the copied disk holds is removed, never started.
+    removeContainers: async () => {
+      const left = first.compose.ps().filter(row => row.service !== ROUTER_KEY);
+      if (left.length === 0) return { ok: true };
+      const ran = spawnSync("docker", ["rm", "--force", ...left.map(row => row.id)], { encoding: "utf8" });
+      return ran.status === 0 ? { ok: true } : { ok: false, detail: (ran.stderr ?? "").trim().split("\n").pop() ?? "docker rm failed" };
+    },
+    // Ready, step 2: the guard, installed and read back from the kernel (src/isolation.ts).
+    installGuard: async () => {
+      try {
+        const guard = ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
+        return guard.state === "open" ? { ok: false, detail: guard.detail } : { ok: true, detail: guard.detail };
+      } catch (error) {
+        return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+      }
+    },
     // Which services are built from a directory that holds one of these paths (what the build then leaves out, such
     // as a file `.dockerignore` names, is decided by the build itself: src/build.ts).
     rebuilds: paths => {
