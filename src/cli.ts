@@ -884,7 +884,8 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
 
   // Services that run what their environment already built: prove each image can be had here, or say why not (src/images.ts).
   // In a copy they are on the disk already: one look says so, and only if one is missing are they proven the long way.
-  const deployedHere = Boolean(copyOf) && imagesPresent(plan.services.filter(service => !service.build).map(service => service.image));
+  // So does a re-apply: the stack is up on them.
+  const deployedHere = Boolean(copyOf || flags.reapply) && imagesPresent(plan.services.filter(service => !service.build).map(service => service.image));
   if (!deployedHere && !(await reportDeployed(loaded, line, section))) return undefined;
   mark("up:deployed-images-checked", { copy: deployedHere });
 

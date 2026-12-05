@@ -1608,6 +1608,16 @@ function slugOf(name: string): string {
 // ---- the refresher: a small detached process per running stack ----------------
 
 const INTERVAL_MS = 2500;
+/**
+ * Whether a change to a file of this name (in the state directory, its `build/` or the full documents' directory) is
+ * something the refresher should publish for. Its own outputs are not: the documents, what it heard from the front
+ * pages, the machine's facts, and any writer's temporary file. Pure.
+ */
+export function wakes(name: string): boolean {
+  if (!name || /\.tmp-\d+$/.test(name)) return false;
+  return name === EVENTS_FILE || name === PRIVATE_FILE || name === "changes.json" || name.endsWith(".log");
+}
+
 /** How often the refresher asks the kernel whether the network guard is in place. */
 const GUARD_EVERY_MS = 5000;
 
@@ -1804,8 +1814,9 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     try {
       watchers.push(
         fsWatch(path, (_event, name) => {
-          // Not this process's own writes (what it heard from the front pages).
-          if (name && String(name).startsWith(PROBES_FILE)) return;
+          // Only what others write: `up`'s events, a build log, the private document a command just published, a changes
+          // document that just arrived. Never this process's own writes, or every document it wrote would ask for the next.
+          if (!wakes(String(name ?? ""))) return;
           dirty = true;
           wake?.();
         }),

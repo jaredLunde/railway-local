@@ -69,6 +69,7 @@ Per api-source edit, after (local Docker figures; the sandbox figures are in sec
 | 550–1000 | pre-deploy: `docker compose up` (CLI start ~200 ms, create, start), the command, exit seen from Docker's event | Compose + the real command | Runs on every deployment of the service, as on Railway. Decision 1. |
 | 700–1500 | replace: Compose creates the new containers, stops the old (SIGTERM, exits in ~130 ms), starts the new; the app boots; its healthcheck passes | Compose + the real start | Both replicas are replaced at once, as before. |
 | 0 | wait for healthy after start | — | The new container's own healthcheck is asked directly every 50 ms until it passes (Docker's own probe comes 500 ms after start). |
+| 1000 | only for a NEW container with NO healthcheck (launchpad: the worker) | ours | The one fixed wait left. Decision 6. |
 
 Tried and rejected, with the evidence: one `docker compose up` for pre-deploy and service together (saves one CLI
 start and a poll, ~0.5 s). Compose stops the old service containers before the pre-deploy command has run
@@ -171,53 +172,61 @@ The MCP server (`mcp/remote.ts` `feedOf`, `feedFailures`) still sees `crashed` a
 lines and the build error are in the full document: read the token in an exec it already makes and fetch
 `FULL_FEED_PATH`, or `cat` `router/full/state.json` there.
 
-## 6. Two correctness findings from the architecture document
+## 6. Two findings from the architecture document
 
 ### (a) The guard after a fork or a template boots
 
-The window: Docker restarts containers by their restart policy when its daemon starts; the guard is an nftables
-table in the kernel, gone after a boot, and `rlocal up` reinstalls it only when it runs. Until then only the
-resolver half holds (containers are given public resolvers, so private names do not resolve; a literal private
-address is reachable).
+The window was: Docker restarts containers by their restart policy when its daemon starts; the guard is an nftables
+table in the kernel, gone after a boot, and `rlocal up` reinstalls it only when it runs.
 
-Nothing in this agent's files can close it: every way to do it from Compose either removes the restart policy
-(then rlocal would have to supervise restarts itself, which is Docker's job) or cannot express "these ranges are
-refused" (a Docker network can be `internal` or not, nothing between). The guard has to be in the kernel before
-`dockerd` starts containers. Proposed split, for the sandbox-code owner (`src/isolation.ts`, `src/sandbox.ts`):
+Closed by the sandbox-code owner (`fce7023`, `docs/speed/sandbox.md` section 1): a machine is never copied while
+its disk says "restart these" (policies held before the copy, put back after; a boot check stops anything that runs
+with no guard). Nothing in Compose could have closed it: a Docker network is `internal` or not, with nothing
+between, and removing restart policies would make rlocal the supervisor.
 
-- `ensureGuard` also writes the rule set without its `attached` exceptions to a file on the disk and a boot unit
-  ordered before Docker (`Before=docker.service`) that loads it; a booted fork or template then has "reject every
-  private range" in place before any container can start, and `rlocal up` replaces it with the exact rules;
-- test for the window: in a booted fork, the guard table's presence is read before `rlocal up` runs and compared
-  with the earliest container `StartedAt` since boot.
+This agent's half:
+- `apply()` installs the guard before anything else, in every mode, copy-start included; `test/loop.test.ts`
+  ("copy-start skips checks, never the firewall") fails if `ensureGuard` moves behind a condition or behind the
+  router, the image checks, a build, the pre-deploy decision or the first `compose.start`;
+- the feed's `machine.guard` (`on`/`open`/`none`, with `readAt`) is read by the refresher, which restarts with the
+  containers, so a machine with containers and no guard says `open` to every reader within 5 s instead of nothing.
+  Not yet read on raildev.
 
-What this agent's code does for it: the feed's `machine.guard` says `open` with its `readAt` the moment the
-refresher (which also restarts with the containers) sees no guard, so the window is visible to every reader instead
-of silent; `rlocal check` reports the same in its Isolation group. Not verified on raildev.
+### (b) Secrets on the sandbox's disk
 
-### (b) Secrets on the sandbox's disk, which a template captures
+Directive 7e: not pursued (we are designing the experience, not the sandbox's security). Kept: the public feed
+serves no source and no logs (section 5). For the record, what this agent's files write in
+`/work/<slug>/.railway/local/`, all mode 0600: `compose.json` and `compose.early.json` (every service's resolved
+variables), `feed.json` (the list of values the feed blanks), `feed-token`, `router/full/*.json`.
 
-Written by this agent's files, in `/work/<slug>/.railway/local/`:
+## 6c. A fork's `up`: copy-start (asked in `docs/speed/sandbox.md` section 5)
 
-| File | Holds | Mode |
-|---|---|---|
-| `compose.json`, `compose.early.json` | every service's variables, resolved (`src/cli.ts`, `src/state-feed.ts` `serveEarly`) | 0600 |
-| `feed.json` | the list of secret values the feed blanks (`src/state-feed.ts` `publish`) | 0600 |
-| `feed-token` | the token for the full documents | 0600 |
-| `router/full/*.json` | full state and changes documents (diffs, log lines; secrets known to rlocal blanked) | 0600 |
-| `events.ndjson`, `build/*.log` | stage events and build logs; variable values are passed as BuildKit secrets and are not in the logs | 0600 / 0644 |
+With `RLOCAL_COPY_OF=<source sandbox id>` in its environment, `rlocal up`:
+- installs and verifies the guard first, as always;
+- does not check Docker's plugins (the disk is a copy of one that has them);
+- proves the images of services that are not built with one `docker image inspect`, and only if one is missing
+  goes the long way (`reportDeployed`);
+- still fingerprints each built service's tree: unchanged means "no change, not rebuilt"; changed means a build;
+- does not run a pre-deploy command again when the step and its service are the same image and the same command
+  as the ones last applied (`predeployHolds`, read from `state.json` on the copied disk). The line and the
+  `pre-deploy-end` event say `skipped` and why. A changed tree changes the image, so the command runs;
+- starts what exists: Compose starts the stopped containers whose definition is unchanged and replaces web and api
+  (their variables name the fork's own addresses); readiness is event-driven as everywhere.
 
-Written by others: `state.json` (generated secrets, `src/state.ts`), the environment snapshot (`src/sandbox.ts`,
-being moved to memory by its owner), and Docker's own record of each container (`/var/lib/docker/containers/*/config.v2.json`),
-which holds every container's environment for as long as the container exists.
+Not measured: no fork was brought up by this agent (the lock was held throughout). The 20 s before is the sandbox
+owner's number. Decision 5 below is the fidelity question in it.
 
-Smallest change so a template holds none of it: at `sandbox save`, before the checkpoint, remove the containers
-(`rlocal down`, which keeps images and volumes) and delete `compose.json`, `compose.early.json`, `feed.json`,
-`feed-token` and `router/full/`; `sandbox up --from-template` already hands the environment over again and `up`
-writes all of these anew (containers are created rather than started: about a second per service). Moving the
-files to memory alone is not enough, because Docker's container records carry the same values. This agent's half
-(a `rlocal down --scrub` that also deletes those files) is a few lines and is not built until the owner of
-`sandboxSave` wants it.
+## 6d. S8: with no Railway file, an edit never went live (fixed in `bc293a4`)
+
+Found by the scoreboard agent, reproduced first-hand on local Docker: after `rlocal link` + `rlocal up --tree api`
+in a checkout with no `.railway/railway.ts`, `follow.json` said `stopped: No .railway/railway.ts found here…` while
+`rlocal up` had printed "Following the project". Cause: the follower took its scope from `findConfigFile` +
+`evaluate`, which throw when there is no file; it exited at start. The apply lock was a no-op for such a project
+for the same reason. Fix: `projectRoot` (the file's directory, or the directory rlocal keeps state in), the scope
+from the plan (`load()`), and a re-scope before a change is called nobody's (a later `up --tree` changes which
+directories are a service's). After: the edit was live 6.7 s after the save (one run by hand).
+Checks added: `test/harness/no-iac.ts` scenario "Following: with no Railway file, an edit saved after up goes live
+by itself"; `test/loop.test.ts` "a project with no Railway file still has a root, a lock and a scope".
 
 ## 7. Decisions for the user (each trades fidelity or safety for speed; none is taken)
 
@@ -233,8 +242,32 @@ files to memory alone is not enough, because Docker's container records carry th
    a half-saved tree and building again.
 4. **Fail a first bring-up at the first crash** (as re-applies now do) rather than the second: faster FAILED on a cold
    start, but an app that exits once while its database is still starting would be called failed.
+5. **In a fork, the pre-deploy command is not run again** when image and command are the ones the source applied
+   (section 6c; built at the sandbox owner's request, on by construction in a fork). Railway would run it on a new
+   deployment. It is safe for a command that only brings data to a state (a migration); a pre-deploy that does
+   something per machine (warms a cache, registers the instance) would be skipped. Say if a fork should always run it.
+6. **A new container with no healthcheck waits 1 s** (since its last start) before it is called ready; it was 1.5 s
+   for every such container, changed or not. Zero was tried and was wrong: a crash loop was called ready between
+   two restarts (`test/run.ts --suite scenarios`, "a service keeps crashing"). A service with a healthcheck never
+   waits. Lower it only by accepting that.
 
-## 8. Not verified
+## 8. Storyboard beats on these code paths with no check
+
+Asked after S8's "edit → live" turned out never to have been exercised. Each of these has at most a unit test:
+
+| Beat | What exists | What is missing |
+|---|---|---|
+| S8: edit → live with no Railway file | new scenario in `test/harness/no-iac.ts` | it runs with the api only; web was not edited there |
+| S1: a web edit in the sandbox goes live | nothing (the bench edits the api only) | a `web` edit in `test/bench/speed.ts` (asked of the scoreboard) |
+| S1/S3: a file `.dockerignore` keeps out of the image does not rebuild | unit test of the matcher; by hand on local Docker | a harness check |
+| S3: a build failure / a crash on start reaches the feed and the follower at once, with lines | unit tests; `test/run.ts` scenarios check the text and exit code of a cold `up`; `test/loops/build.ts` checks the transcript | a timed check of the re-apply path (follower FAILED, feed crashed while Docker says starting) |
+| S5: a crash long after the apply shows as crashed with its last lines | unit test of `crashStages` | any live check |
+| S2/S9: a fork's `up` does not rerun the pre-deploy, and does when the tree changed | unit test of `predeployHolds` | any live check; the fork harnesses do not assert which |
+| S4: `rlocal check --groups` | unit test of the parser | a live run of a part check |
+| the apply server: stops on `down`, is replaced when rlocal's code changes, declines other arguments | unit test of the client; seen by hand | a harness check of its lifecycle |
+| the full feed documents answer 401 without the token on a sandbox's public domain | unit test; `curl` on local Docker's router | the same `curl` against a raildev public domain |
+
+## 9. Not verified
 
 - RAILDEV_UNVERIFIED
 - The panel in the dashboard was not opened against the redacted documents.

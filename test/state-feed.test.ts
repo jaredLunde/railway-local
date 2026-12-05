@@ -993,3 +993,9 @@ test("nothing but status is public: no log line, build output, check detail, var
   assert.ok(!without.includes("@fullAllowed") && without.includes("respond @fullRefused 401"), "with no token nothing serves the full documents at all");
   for (const text of served.map(path => readFileSync(path, "utf8"))) assert.ok(!text.includes(token), "the token is never in the site");
 });
+
+test("the refresher publishes for what others write, never for its own writes (or each document would ask for the next)", async () => {
+  const { wakes, EVENTS_FILE } = await import("../src/state-feed.ts");
+  for (const name of [EVENTS_FILE, "feed.json", "changes.json", "api.log"]) assert.equal(wakes(name), true, name);
+  for (const name of ["state.json", "machine.json", "probes.json", "feed.pid", "state.json.tmp-123", "feed.json.tmp-9", "changes.json.tmp-9", "follow.json", "", "api.inputs.json"]) assert.equal(wakes(name), false, name);
+});
