@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath } from "./apply-client.ts";
+import { WorkspaceCore } from "./workspace-server.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -508,6 +509,10 @@ async function up(flags: Flags): Promise<void> {
     // Exactly one watcher per project: the foreground one replaces a background follower.
     watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
     await watchFiles(flags, loaded);
+  } else if (process.env.RLOCAL_WORKSPACE === "1") {
+    // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
+    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace (RLOCAL_WORKSPACE=1)");
+    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."));
   } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
     watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
   } else {
@@ -542,6 +547,8 @@ function reapplyArgs(flags: Flags): string[] {
   return [...(flags.file ? ["--file", flags.file] : []), ...(flags.environment !== "local" ? ["--environment", flags.environment] : []), ...(flags.maxReplicas !== 2 ? ["--max-replicas", String(flags.maxReplicas)] : [])];
 }
 
+const serverMode = (): string => (process.env.RLOCAL_WORKSPACE === "1" ? "workspace" : "");
+
 const pidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -557,9 +564,9 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
   try {
     const args = reapplyArgs(flags);
     const record = readServer(loaded.state.dir);
-    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && existsSync(record.socket)) return;
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode() && existsSync(record.socket)) return;
     // One starting already (an `up` and the follower's first apply can both get here): it has not opened its socket yet.
-    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "")) return;
+    if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode()) return;
     if (record && pidAlive(record.pid) && record.pid !== process.pid) {
       try {
         process.kill(record.pid, "SIGTERM");
@@ -570,7 +577,7 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     child.unref();
     // Recorded at once, so `down` can stop it even before it has started listening; it rewrites this when it does.
     if (child.pid) {
-      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "" };
+      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
       writeFileSync(join(loaded.state.dir, SERVER_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
     }
   } catch {
@@ -639,7 +646,78 @@ async function serve(flags: Flags): Promise<void> {
     return status;
   };
 
+  // The workspace core (src/workspace-server.ts): the watcher and generation, edit, read, run, and the barrier, on this
+  // same socket. With RLOCAL_WORKSPACE=1 a new generation is built by this process itself; without it the old path's
+  // follower asks for applies as before and this only keeps count.
+  const core = new WorkspaceCore({
+    root: first.evaluated.root,
+    stateDir: join(stateDir, "workspace"),
+    autoBuild: process.env.RLOCAL_WORKSPACE === "1",
+    ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
+    build: () => {
+      busy += 1;
+      let said = "";
+      const done = queue.then(async () => {
+        const status = await applyOnce({}, text => (said += text)).finally(() => (busy -= 1));
+        const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
+        const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
+        return status === 0 ? { ok: true } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n") };
+      });
+      queue = done.then(() => undefined);
+      return done;
+    },
+    exec: (command, where, timeoutSec) =>
+      new Promise(resolve => {
+        const service = where.service ? first.plan.services.find(candidate => candidate.name === where.service || candidate.key === where.service) : undefined;
+        if (where.service && !service) return resolve({ exitCode: 127, output: `no service named ${where.service} in this slice` });
+        const child = service ? spawn("docker", ["exec", containerName(first.plan, service.key), "sh", "-c", command], { stdio: ["ignore", "pipe", "pipe"] }) : spawn("sh", ["-c", command], { cwd: first.evaluated.root, stdio: ["ignore", "pipe", "pipe"] });
+        let output = "";
+        const take = (chunk: Buffer) => {
+          if (output.length < 512 * 1024) output += chunk;
+        };
+        child.stdout!.on("data", take);
+        child.stderr!.on("data", take);
+        const timer = setTimeout(() => child.kill("SIGKILL"), timeoutSec * 1000);
+        child.on("error", error => {
+          clearTimeout(timer);
+          resolve({ exitCode: 127, output: error.message });
+        });
+        child.on("close", code => {
+          clearTimeout(timer);
+          resolve({ exitCode: code ?? 137, output });
+        });
+      }),
+    // Which services are built from a directory that holds one of these paths (what the build then leaves out, such
+    // as a file `.dockerignore` names, is decided by the build itself: src/build.ts).
+    rebuilds: paths => {
+      const contexts = watching.contextsOf(first.evaluated.root, first.plan.services);
+      return Object.entries(contexts).filter(([, directory]) => paths.some(path => directory === "" || path === directory || path.startsWith(`${directory}/`))).map(([name]) => name).sort();
+    },
+    check: async () => {
+      const results = await check(await load(flags));
+      const failures = results.filter(result => !result.ok).map(result => `${result.group}: ${result.subject} ${result.what} -> ${result.target}: ${result.detail}`);
+      return { passed: results.length - failures.length, failed: failures.length, ...(failures.length ? { failures } : {}) };
+    },
+  });
+
   const server = createServer((request, response) => {
+    if (request.method === "POST" && request.url && request.url !== "/apply") {
+      // A workspace route: JSON in, JSON out; a request id makes it safe to ask again.
+      let text = "";
+      request.on("data", chunk => (text += chunk));
+      request.on("end", () => {
+        let asked: unknown = {};
+        try {
+          asked = JSON.parse(text || "{}");
+        } catch {}
+        const id = String(request.headers["x-request-id"] ?? (asked as { id?: string }).id ?? "") || undefined;
+        void core.handle(request.url!, asked, id).then(answer => {
+          response.writeHead(answer.status, { "content-type": "application/json" });
+          response.end(JSON.stringify(answer.reply));
+        });
+      });
+      return;
+    }
     if (request.method !== "POST" || request.url !== "/apply") {
       response.writeHead(404).end();
       return;
@@ -671,12 +749,16 @@ async function serve(flags: Flags): Promise<void> {
       response.flushHeaders();
       busy += 1;
       queue = queue.then(async () => {
+        // What this apply is of: the generation current when it starts. How it ends is what `applied` goes by.
+        const generation = await core.beginExternal().catch(() => 0);
         const status = await applyOnce(env, text => void response.write(text)).finally(() => (busy -= 1));
+        if (generation) core.settle(generation, status === 0 ? { ok: true } : { ok: false });
         response.end(`\n${EXIT_MARK}${status}\n`);
         if (status === watching.NOT_RUNNING_EXIT) setImmediate(() => leave());
       });
     });
   });
+  core.start();
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -687,7 +769,7 @@ async function serve(flags: Flags): Promise<void> {
   const announced = readServer(stateDir);
   if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) leave();
   if (first.compose.ps().length === 0) leave();
-  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "" };
+  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
 

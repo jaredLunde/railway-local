@@ -41,6 +41,8 @@ export interface ServerRecord {
   /** The arguments and instance the server applies with: it declines an `up --reapply` asked with others. */
   args: string[];
   instance: string;
+  /** "workspace" when the daemon builds each generation itself (RLOCAL_WORKSPACE=1); absent on the old path. */
+  mode?: string;
 }
 
 /** The variables an apply reads anew on every run; a caller's values for them travel with the request. */
@@ -115,6 +117,74 @@ export function askServer(stateDir: string, options: { args?: string[]; instance
     req.on("error", () => finish(answered ? 1 : undefined));
     req.end(JSON.stringify({ args: options.args ?? [], instance: options.instance ?? "", env: options.env ?? {} }));
   });
+}
+
+/**
+ * One request to the project's daemon on one of its workspace routes (`/read`, `/edit`, `/search`, `/list`, `/run`,
+ * `/wait`). With an `id`, asking again gets the reply the daemon kept, and nothing is done twice. Resolves with the
+ * HTTP status and the reply, or `undefined` when no daemon answers. Never rejects.
+ */
+export function requestServer(stateDir: string, route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown } | undefined> {
+  return new Promise(resolve => {
+    const record = readServer(stateDir);
+    if (!record) return resolve(undefined);
+    const req = request({ socketPath: record.socket, path: route, method: "POST", headers: { "content-type": "application/json", ...(id ? { "x-request-id": id } : {}) } }, response => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (text += chunk));
+      response.on("end", () => {
+        try {
+          resolve({ status: response.statusCode ?? 0, reply: JSON.parse(text || "null") });
+        } catch {
+          resolve({ status: response.statusCode ?? 0, reply: { error: text.slice(0, 400) } });
+        }
+      });
+      response.on("error", () => resolve(undefined));
+    });
+    req.on("error", () => resolve(undefined));
+    req.end(JSON.stringify(body ?? {}));
+  });
+}
+
+/**
+ * The relay a held stream runs: one JSON line in (`{ id, route, body }`), one JSON line out (`{ id, status, reply }`),
+ * each passed to the daemon on its socket. It holds nothing: when its input ends (the caller's connection dropped) it
+ * exits, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.
+ */
+export async function relay(stateDir: string, input: NodeJS.ReadableStream = process.stdin, output: (line: string) => void = line => void process.stdout.write(line)): Promise<void> {
+  let buffer = "";
+  const pending = new Set<Promise<void>>();
+  const one = async (line: string) => {
+    let asked: { id?: string; route?: string; body?: unknown } = {};
+    try {
+      asked = JSON.parse(line) as typeof asked;
+    } catch {
+      return void output(`${JSON.stringify({ status: 400, reply: { error: "not a JSON line" } })}\n`);
+    }
+    const answer = await requestServer(stateDir, String(asked.route ?? ""), asked.body, asked.id);
+    output(`${JSON.stringify({ id: asked.id, ...(answer ?? { status: 503, reply: { error: "rlocal's daemon is not answering here" } }) })}\n`);
+  };
+  for await (const chunk of input) {
+    buffer += chunk;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const task = one(line).finally(() => pending.delete(task));
+      pending.add(task);
+    }
+  }
+  await Promise.all(pending);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === "--relay") {
+  const stateDir = serverStateDir(process.argv[3] ?? process.cwd());
+  if (!stateDir) {
+    process.stdout.write(`${JSON.stringify({ status: 503, reply: { error: "no rlocal daemon is recorded for this directory" } })}\n`);
+    process.exit(NO_SERVER);
+  }
+  await relay(stateDir);
+  process.exit(0);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

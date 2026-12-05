@@ -245,3 +245,156 @@ test("read gives the hash an edit is checked against (the whole file's, even for
   writeFileSync(join(root, "node_modules", "dep", "index.js"), "x");
   assert.ok(!workspaceFiles(root).some(path => path.startsWith("node_modules")) && workspaceFiles(root).includes("src/lines.txt"));
 });
+
+// ---- the request side: builds, applied, the barrier, the routes ----------------------------------------------------
+
+async function core(options: { buildMs?: number; fail?: () => boolean } = {}) {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const built: string[] = [];
+  const made = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    build: async () => {
+      // What a build is of: the tree as it was when the build started.
+      const of = readFileSync(join(root, "src", "f0.ts"), "utf8");
+      await sleep(options.buildMs ?? 60);
+      built.push(of);
+      return options.fail?.() ? { ok: false, service: "api", lines: ["npm error 404", "ERROR: failed to build"] } : { ok: true };
+    },
+    rebuilds: paths => (paths.some(path => path.startsWith("src/")) ? ["api"] : []),
+  }).start();
+  return { root, state, built, core: made };
+}
+
+test("W2 (a), with builds slowed: a run right after a change runs on a generation that is at least the change's, every time", async () => {
+  const { root, core: daemon } = await core({ buildMs: 15 });
+  try {
+    for (let round = 1; round <= 40; round += 1) {
+      writeFileSync(join(root, "src", "f0.ts"), `export const round = ${round};\n`);
+      const changed = daemon.workspace.generation;
+      const { reply } = await daemon.handle("/run", { command: "cat src/f0.ts", in: { workspace: true } });
+      const ran = reply as { ranOn: number; output: string; where: { generation: number; applied: number } };
+      assert.ok(ran.ranOn > changed - 0 && ran.ranOn >= ran.where.generation - 0, `round ${round}`);
+      assert.equal(ran.output, `export const round = ${round};\n`);
+      assert.ok(ran.where.applied >= ran.ranOn, "every result states its generation");
+    }
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W2 (b): ten changes in a row: the last build is of the tenth, and fewer than ten builds complete", async () => {
+  const { root, built, core: daemon } = await core({ buildMs: 120 });
+  try {
+    await daemon.barrier();
+    const before = daemon.builds;
+    for (let change = 1; change <= 10; change += 1) {
+      writeFileSync(join(root, "src", "f0.ts"), `export const change = ${change};\n`);
+      await sleep(35);
+    }
+    const passed = await daemon.barrier();
+    assert.equal(passed.applied, daemon.workspace.generation);
+    assert.equal(built.at(-1), "export const change = 10;\n", "the last build is of the tenth change");
+    assert.ok(daemon.builds - before < 10, `${daemon.builds - before} builds for ten changes`);
+    assert.ok(daemon.builds - before >= 1);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W2 (c): a run that writes a file reports a new generation; one that does not, does not", async () => {
+  const { core: daemon } = await core();
+  try {
+    const quiet = (await daemon.handle("/run", { command: "true" })).reply as { ranOn: number; changedTo?: number; exitCode: number };
+    assert.deepEqual([quiet.exitCode, quiet.changedTo], [0, undefined]);
+    const wrote = (await daemon.handle("/run", { command: "echo made > src/made-by-run.txt" })).reply as { ranOn: number; changedTo?: number };
+    assert.equal(wrote.changedTo, wrote.ranOn + 1);
+    const ignored = (await daemon.handle("/run", { command: "mkdir -p node_modules/x && echo x > node_modules/x/i.js" })).reply as { changedTo?: number };
+    assert.equal(ignored.changedTo, undefined, "a command that writes only ignored files changed nothing of the workspace");
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W2 (d): two callers at once both get an answer from a generation that holds both their changes' predecessors, and neither an older one", async () => {
+  const { root, core: daemon } = await core({ buildMs: 80 });
+  try {
+    writeFileSync(join(root, "src", "f0.ts"), "export const who = 'first';\n");
+    const first = daemon.handle("/run", { command: "cat src/f0.ts" });
+    await sleep(10);
+    writeFileSync(join(root, "src", "f0.ts"), "export const who = 'second';\n");
+    const second = daemon.handle("/run", { command: "cat src/f0.ts" });
+    const [a, b] = (await Promise.all([first, second])).map(answer => answer.reply as { ranOn: number; output: string; where: { applied: number } });
+    assert.ok(b!.ranOn >= a!.ranOn);
+    assert.equal(b!.output, "export const who = 'second';\n", "the caller who asked after the second change runs on it");
+    assert.ok(a!.ranOn >= 1 && a!.where.applied >= a!.ranOn);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W2 (e): a failed build returns the failure, never an older result; the next change is built and clears it", async () => {
+  let failing = false;
+  const { root, core: daemon } = await core({ fail: () => failing });
+  try {
+    await daemon.barrier();
+    const good = daemon.applied;
+    failing = true;
+    writeFileSync(join(root, "src", "f0.ts"), "this does not build\n");
+    const { reply } = await daemon.handle("/run", { command: "echo this must not run > src/ran.txt" });
+    const answer = reply as { buildFailed?: { generation: number; service?: string; lines: string[] }; exitCode?: number; where: { applied: number; generation: number; failed?: { generation: number; service?: string } } };
+    assert.equal(answer.exitCode, undefined, "the command did not run on the old build");
+    assert.equal(existsSync(join(root, "src", "ran.txt")), false);
+    assert.deepEqual([answer.buildFailed?.service, answer.buildFailed?.lines.at(-1)], ["api", "ERROR: failed to build"]);
+    assert.equal(answer.where.applied, good, "applied stays at the last generation that built");
+    assert.deepEqual(answer.where.failed, { generation: answer.where.generation, service: "api" });
+    // A read is not a core result about running code: it still answers, and says the generation failed.
+    const read = (await daemon.handle("/read", { files: [{ path: "src/f0.ts" }] })).reply as { where: { failed?: unknown }; files: Array<{ content: string }> };
+    assert.equal(read.files[0]!.content, "this does not build\n");
+    assert.ok(read.where.failed);
+    failing = false;
+    writeFileSync(join(root, "src", "f0.ts"), "export const fixed = true;\n");
+    const fixed = (await daemon.handle("/run", { command: "cat src/f0.ts" })).reply as { output: string; where: { failed?: unknown; applied: number; generation: number } };
+    assert.deepEqual([fixed.output, fixed.where.failed, fixed.where.applied], ["export const fixed = true;\n", undefined, fixed.where.generation]);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("the daemon's routes: an edit is one generation, returned in its reply; a refused edit runs nothing; a request asked twice by id is done once", async () => {
+  const { root, state, core: daemon } = await core();
+  try {
+    const read = (await daemon.handle("/read", { files: [{ path: "src/f1.ts" }] })).reply as { where: { generation: number }; files: Array<{ hash: string }> };
+    const edited = (await daemon.handle("/edit", { operations: [{ op: "replace", path: "src/f1.ts", old: "v1 = 0", new: "v1 = 1", hash: read.files[0]!.hash }, { op: "write", path: "src/new.ts", content: "export {};\n" }] }, "req-1")).reply as { ok: boolean; generation: number; rebuilds: string[]; hashes: Record<string, string> };
+    assert.deepEqual([edited.ok, edited.generation, edited.rebuilds], [true, read.where.generation + 1, ["api"]]);
+    // The same request id again (the connection dropped before the reply arrived): the stored reply, and nothing done twice.
+    const again = (await daemon.handle("/edit", { operations: [{ op: "replace", path: "src/f1.ts", old: "v1 = 0", new: "v1 = 1", hash: read.files[0]!.hash }] }, "req-1")).reply as { ok: boolean; generation: number };
+    assert.deepEqual([again.ok, again.generation], [true, edited.generation]);
+    assert.equal(daemon.workspace.generation, edited.generation);
+    // A stale edit carried by a run: refused, and the command does not run.
+    const refused = (await daemon.handle("/run", { command: "echo ran > src/ran.txt", edit: { operations: [{ op: "write", path: "src/f1.ts", content: "clobber\n", hash: read.files[0]!.hash }] } })).reply as { edit: { ok: boolean; refused: { reason: string } }; exitCode?: number };
+    assert.deepEqual([refused.edit.ok, refused.edit.refused.reason, refused.exitCode, existsSync(join(root, "src", "ran.txt"))], [false, "stale", undefined, false]);
+    // An edit and a command in one request: the command runs on the generation of the edit.
+    const both = (await daemon.handle("/run", { command: "cat src/f2.ts", edit: { operations: [{ op: "replace", path: "src/f2.ts", old: "v2 = 0", new: "v2 = 2" }] } })).reply as { output: string; ranOn: number; edit: { generation: number } };
+    assert.deepEqual([both.output, both.ranOn >= both.edit.generation], ["export const v2 = 2;\n", true]);
+    // once: recorded, and reported instead of run again.
+    const once = (await daemon.handle("/run", { command: "echo x >> counter.txt; cat counter.txt", once: "migrate-1" })).reply as { output: string; recorded?: boolean };
+    const twice = (await daemon.handle("/run", { command: "echo x >> counter.txt; cat counter.txt", once: "migrate-1" })).reply as { output: string; recorded?: boolean };
+    assert.deepEqual([once.output, once.recorded, twice.output, twice.recorded, readFileSync(join(root, "counter.txt"), "utf8")], ["x\n", undefined, "x\n", true, "x\n"]);
+    // list and search see the workspace, not what it ignores.
+    const listed = (await daemon.handle("/list", { path: "src" })).reply as { entries: Array<{ path: string; type: string }> };
+    assert.ok(listed.entries.some(entry => entry.path === "src/new.ts" && entry.type === "file"));
+    const globbed = (await daemon.handle("/list", { glob: "src/**/*.ts" })).reply as { entries: Array<{ path: string }> };
+    assert.ok(globbed.entries.length >= 20 && globbed.entries.every(entry => entry.path.endsWith(".ts")));
+    const found = (await daemon.handle("/search", { pattern: "v2 = 2", context: 1, max: 5 })).reply as { matches: Array<{ path: string; line: number; text: string }> };
+    assert.deepEqual(found.matches.map(match => [match.path, match.line]), [["src/f2.ts", 1]]);
+    assert.equal((await daemon.handle("/nope", {})).status, 404);
+  } finally {
+    daemon.close();
+  }
+  // applied is on disk: the process that replaces this one does not start from nothing.
+  const kept = JSON.parse(readFileSync(join(state, "applied.json"), "utf8")) as { applied: number };
+  assert.equal(kept.applied, daemon.applied);
+});

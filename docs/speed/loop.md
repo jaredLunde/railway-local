@@ -461,3 +461,43 @@ lock (`preparing / open / sealing / sealed / closing / failed`); snapshots to `r
 ready procedure's in-sandbox half; restart supervision under each service's policy (W12); the hold in the
 Caddyfile (gate 2's recipe) with `X-Rlocal-Pending` (W22); replies kept by request id for a reconnect that resends.
 W2 (b) to (e), W6, W7, W12 and W22 have no test yet.
+
+## 11. Decisions on section 7 (the coordinator's, 2026-12-05) and the daemon as it answers now
+
+Decisions: (1) the pre-deploy is not skipped on a guess about its inputs; not built. (2) No sync into a running dev
+server; not built. (3) The quiet period stays 100 ms. (4) A first bring-up reports a crash at the first one, worded
+as what was seen while the service still retries under its restart policy, and says so if it recovers: built, see
+below. (5) In a fork the pre-deploy is not rerun when image and command match: kept. (6) The 1 s settle for a new
+container with no healthcheck: kept. (7) The isolation probe waits 1 s, twice, instead of 3 s once: built, see below.
+
+### The daemon: where it is, how to reach it, what it answers (for the tools owner, the probe, the client owner)
+
+It is the apply server's process (`rlocal up --serve`, detached, started by any `rlocal up`; nothing it keeps
+depends on stdin). With `RLOCAL_WORKSPACE=1` in the environment of that `up`, the daemon itself watches the tree
+and builds each generation, and `up` starts no follower; without it the old path is unchanged and the daemon only
+counts generations and answers the routes.
+
+- **Record:** `<project>/.railway/local/apply-server.json`: `{ pid, socket, stamp, startedAt, args, instance, mode? }`
+  (`mode: "workspace"` when it builds by itself). In a sandbox the project is `/work/<slug>`.
+- **Socket:** the record's `socket` (a Unix socket in the OS temp directory; HTTP; `POST` only).
+- **Relay** (what a held stream runs; one JSON line in, one out; exits when its input ends):
+  `node --experimental-strip-types --disable-warning=ExperimentalWarning <rlocal>/src/apply-client.ts --relay [dir]`
+  (`<rlocal>` is `/opt/rlocal` in a sandbox; `dir` defaults to the working directory, anywhere inside the project).
+  In: `{ "id": "<request id>", "route": "/read", "body": { … } }`. Out: `{ "id", "status", "reply" }`. No daemon:
+  `status: 503`. From the same machine without the relay: `requestServer(stateDir, route, body, id)` in
+  `src/apply-client.ts`, or any HTTP client on the socket with header `X-Request-Id`.
+- **Request id:** a reply is kept under its id (400 replies, on disk in `.railway/local/workspace/replies/`, so they
+  outlive a replaced daemon). The same id again returns the kept reply and does nothing twice.
+- **Routes** (shapes as in `docs/speed/mcp.md` section 7, confirmed in section 10 here), each reply carrying
+  `where = { sandbox?, fork?, branch, generation, applied, failed? }`:
+  `/read`, `/edit` (answers after the daemon's own flush, with the edit's `generation` and `rebuilds`), `/list`,
+  `/search`, `/run` (`in: { workspace: true } | { service }`, `edit`, `check`, `once`, `rerun`, `needs`,
+  `timeoutSec`; passes the barrier first; replies `exitCode, output, ranOn, changedTo?, edit?, check?,
+  buildFailed?, recorded?`), and `/wait` (`{ needs?, timeoutSec? }`: the barrier alone).
+- **Measured on local Docker** (launchpad, one run): `/read` and `/edit` through the relay 0.16–0.22 s (a node start
+  each; the daemon's part is a few ms plus one flush); an `/edit` of the api's source followed by one `/run` in the
+  api container that fetches `/health`: the new body, `ranOn` = the edit's generation, 6.3 s from the edit.
+- **Not there yet:** a `/run` that outlives its limit is not kept running under a `name` (it is killed at
+  `timeoutSec`); `once` records "unknown" if the daemon dies mid-command but nothing reads that back specially;
+  older builds are not cancelled, only coalesced; no lock states, snapshots, seal/ready, restart supervision, or
+  router hold.

@@ -1,0 +1,383 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, workspaceFiles } from "./workspace.ts";
+import type { EditOperation, EditResult } from "./workspace.ts";
+
+// The workspace core's request side (docs/design/workspace.md, sections 4.2 and 7.2): what the daemon answers on
+// `POST /read`, `/edit`, `/search`, `/list` and `/run`, the generation each answer names, builds started by a new
+// generation and coalesced on the latest, `applied`, and the flush barrier's second half ("what runs is at least
+// what was written before you asked"). The process and its socket are the apply server's (src/cli.ts `serve`); this
+// file knows nothing of Docker or Compose: it is handed a `build` and a way to run a command, which is also how its
+// tests slow a build down or make one fail.
+
+export interface Where {
+  sandbox?: { id: string; name?: string };
+  fork?: string;
+  branch: string;
+  generation: number;
+  applied: number;
+  /** Set while the newest generation that was built failed to build. */
+  failed?: { generation: number; service?: string };
+}
+
+export interface BuildOutcome {
+  ok: boolean;
+  /** On failure: which service, and the end of what was printed. */
+  service?: string;
+  lines?: string[];
+}
+
+export interface RunRequest {
+  command?: string;
+  in?: { workspace?: boolean; service?: string };
+  edit?: { operations: EditOperation[] };
+  check?: boolean;
+  once?: string;
+  rerun?: boolean;
+  name?: string;
+  timeoutSec?: number;
+  /** The least generation that must be applied before the command runs (the barrier's `needs`). */
+  needs?: number;
+}
+
+export interface CoreOptions {
+  root: string;
+  /** Where the generation, the flush sentinels and the kept replies live: outside the repository's content. */
+  stateDir: string;
+  /** Builds and applies the workspace as it is now. Called one at a time. */
+  build: () => Promise<BuildOutcome>;
+  /** Runs a command: in the workspace's directory, or in a service's container. */
+  exec?: (command: string, where: { workspace?: boolean; service?: string }, timeoutSec: number) => Promise<{ exitCode: number; output: string }>;
+  /** Proves the wiring (`rlocal check`). */
+  check?: () => Promise<{ passed: number; failed: number; failures?: string[] }>;
+  /** Which services a set of changed paths rebuilds. */
+  rebuilds?: (paths: string[]) => string[];
+  /** False: a new generation starts no build by itself (the old path's follower asks for applies). */
+  autoBuild?: boolean;
+  quietMs?: number;
+  sandbox?: { id: string; name?: string };
+  fork?: string;
+}
+
+/** How many replies are kept for a caller that asks again with the same request id, and for how long. */
+export const KEPT_REPLIES = { count: 400, ms: 60 * 60_000 };
+
+const safeId = (id: string): string | undefined => (/^[A-Za-z0-9._:-]{1,120}$/.test(id) ? id.replace(/[:.]/g, "_") : undefined);
+
+export class WorkspaceCore {
+  readonly workspace: Workspace;
+  private readonly options: CoreOptions;
+  private readonly stateFile: string;
+  private readonly replies: string;
+  /** The newest generation whose build finished and whose containers run. */
+  applied = 0;
+  private failure: { generation: number; service?: string; lines: string[] } | undefined;
+  private building: Promise<void> | undefined;
+  private buildingGeneration = 0;
+  private wanted = 0;
+  private waiters: Array<() => void> = [];
+  /** Builds started, for tests of coalescing. */
+  builds = 0;
+
+  constructor(options: CoreOptions) {
+    this.options = options;
+    this.stateFile = join(options.stateDir, "applied.json");
+    this.replies = join(options.stateDir, "replies");
+    this.workspace = new Workspace({ root: options.root, stateDir: options.stateDir, ...(options.quietMs ? { quietMs: options.quietMs } : {}), onGeneration: generation => this.onGeneration(generation) });
+  }
+
+  start(): this {
+    mkdirSync(this.replies, { recursive: true });
+    try {
+      const kept = JSON.parse(readFileSync(this.stateFile, "utf8")) as { applied?: number; failure?: WorkspaceCore["failure"] };
+      this.applied = Number(kept.applied) || 0;
+      this.failure = kept.failure;
+    } catch {}
+    this.workspace.start();
+    // What is on disk was applied by whoever brought the stack up, unless a change was made while nobody watched.
+    if (this.applied === 0) this.settle(this.workspace.generation, { ok: true });
+    else if (this.workspace.generation > this.applied) this.onGeneration(this.workspace.generation);
+    return this;
+  }
+
+  close(): void {
+    this.workspace.close();
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  // ---- builds: one at a time, always of the latest generation ----
+
+  private onGeneration(generation: number): void {
+    this.wanted = Math.max(this.wanted, generation);
+    if (this.options.autoBuild !== false) this.pump();
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  private pump(): void {
+    if (this.building || this.wanted <= Math.max(this.applied, this.failure?.generation ?? 0)) return;
+    // The build is of the tree as it is when it starts: the generation current then, whatever asked for it.
+    const generation = this.workspace.generation;
+    this.buildingGeneration = generation;
+    this.builds += 1;
+    this.building = this.options
+      .build()
+      .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
+      .then(outcome => {
+        this.building = undefined;
+        this.settle(generation, outcome);
+        // Changes that arrived meanwhile are one more build, of the latest: never one per change.
+        this.pump();
+      });
+  }
+
+  /** Records how a build of `generation` ended. Also called by the apply route of the old path (`POST /apply`). */
+  settle(generation: number, outcome: BuildOutcome): void {
+    if (outcome.ok) {
+      this.applied = Math.max(this.applied, generation);
+      if (this.failure && this.failure.generation <= generation) this.failure = undefined;
+    } else if (generation >= (this.failure?.generation ?? 0)) this.failure = { generation, ...(outcome.service ? { service: outcome.service } : {}), lines: (outcome.lines ?? []).slice(-40) };
+    try {
+      mkdirSync(this.options.stateDir, { recursive: true });
+      const temp = `${this.stateFile}.tmp-${process.pid}`;
+      writeFileSync(temp, `${JSON.stringify({ applied: this.applied, ...(this.failure ? { failure: this.failure } : {}) })}\n`);
+      renameSync(temp, this.stateFile);
+    } catch {}
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  /** The generation an apply started outside this class is building (the old path's `POST /apply`): flushes first. */
+  async beginExternal(): Promise<number> {
+    return this.workspace.flush();
+  }
+
+  /**
+   * The flush barrier: resolves when what runs is at least the generation current after a flush (or `needs`), or
+   * when that generation's build failed, which is returned and never papered over with an older result.
+   */
+  async barrier(needs = 0, timeoutMs = 15 * 60_000): Promise<{ generation: number; applied: number; buildFailed?: { generation: number; service?: string; lines: string[] }; timedOut?: boolean }> {
+    const generation = Math.max(await this.workspace.flush(), needs);
+    this.wanted = Math.max(this.wanted, generation);
+    if (this.options.autoBuild !== false) this.pump();
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (this.applied >= generation) return { generation, applied: this.applied };
+      // A failure of this generation or a later one, with nothing newer being built: that is the answer.
+      if (this.failure && this.failure.generation >= generation && !this.building) return { generation, applied: this.applied, buildFailed: this.failure };
+      if (Date.now() >= deadline) return { generation, applied: this.applied, timedOut: true };
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, Math.min(1000, Math.max(1, deadline - Date.now())));
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+
+  where(): Where {
+    let branch = "";
+    const head = spawnSync("git", ["-C", this.options.root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
+    if (head.status === 0) branch = head.stdout.trim();
+    return {
+      ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}),
+      ...(this.options.fork ? { fork: this.options.fork } : {}),
+      branch,
+      generation: this.workspace.generation,
+      applied: this.applied,
+      ...(this.failure && this.failure.generation > this.applied ? { failed: { generation: this.failure.generation, ...(this.failure.service ? { service: this.failure.service } : {}) } } : {}),
+    };
+  }
+
+  // ---- the routes ----
+
+  /**
+   * Answers one request. With an `id`, the reply is kept: the same id asked again (a caller whose connection dropped
+   * before the answer arrived) gets the same reply, and nothing is done twice.
+   */
+  async handle(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
+    const key = id ? safeId(id) : undefined;
+    if (key) {
+      try {
+        return JSON.parse(readFileSync(join(this.replies, `${key}.json`), "utf8")) as { status: number; reply: unknown };
+      } catch {}
+    }
+    let answer: { status: number; reply: unknown };
+    try {
+      answer = await this.route(route, (body ?? {}) as Record<string, unknown>);
+    } catch (error) {
+      answer = { status: 500, reply: { where: this.where(), error: error instanceof Error ? error.message : String(error) } };
+    }
+    if (key && answer.status !== 404) {
+      try {
+        writeFileSync(join(this.replies, `${key}.json`), JSON.stringify(answer));
+        this.prune();
+      } catch {}
+    }
+    return answer;
+  }
+
+  private prune(): void {
+    const names = readdirSync(this.replies);
+    if (names.length <= KEPT_REPLIES.count) return;
+    const aged = names.map(name => ({ name, at: statSync(join(this.replies, name), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => a.at - b.at);
+    for (const entry of aged.slice(0, names.length - KEPT_REPLIES.count)) rmSync(join(this.replies, entry.name), { force: true });
+  }
+
+  private async route(route: string, body: Record<string, unknown>): Promise<{ status: number; reply: unknown }> {
+    const root = this.options.root;
+    if (route === "/read") {
+      const files = readFiles(root, Array.isArray(body.files) ? (body.files as Array<{ path: string; from?: number; to?: number }>) : []);
+      await this.workspace.flush();
+      return { status: 200, reply: { where: this.where(), files } };
+    }
+    if (route === "/edit") {
+      const result = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
+      return { status: 200, reply: { where: this.where(), ...result } };
+    }
+    if (route === "/list") {
+      await this.workspace.flush();
+      return { status: 200, reply: { where: this.where(), ...this.list(body) } };
+    }
+    if (route === "/search") {
+      await this.workspace.flush();
+      return { status: 200, reply: { where: this.where(), ...this.search(body) } };
+    }
+    if (route === "/run") return { status: 200, reply: await this.run(body as RunRequest) };
+    if (route === "/wait") {
+      const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);
+      return { status: 200, reply: { where: this.where(), ...passed } };
+    }
+    return { status: 404, reply: { error: `no route ${route}` } };
+  }
+
+  private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {
+    const result = applyEdit(this.options.root, operations);
+    if (!result.ok) return result;
+    // The generation the watcher raises for this edit: known once the daemon's own barrier has passed.
+    const generation = await this.workspace.flush();
+    return { ...result, generation, rebuilds: this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [] };
+  }
+
+  private list(body: Record<string, unknown>): { entries: Array<{ path: string; type: "file" | "directory"; size?: number }>; truncated?: boolean } {
+    const root = this.options.root;
+    const files = workspaceFiles(root);
+    const entries: Array<{ path: string; type: "file" | "directory"; size?: number }> = [];
+    if (typeof body.glob === "string") {
+      const match = globToRegExp(body.glob);
+      for (const path of files) if (match.test(path)) entries.push({ path, type: "file", size: statSync(join(root, path), { throwIfNoEntry: false })?.size ?? 0 });
+    } else {
+      const directory = body.path === undefined || body.path === "" || body.path === "." ? "" : insidePath(String(body.path));
+      if (directory === undefined) return { entries: [] };
+      const prefix = directory ? `${directory}/` : "";
+      const seen = new Set<string>();
+      for (const path of files) {
+        if (!path.startsWith(prefix)) continue;
+        const [first, ...rest] = path.slice(prefix.length).split("/");
+        if (seen.has(first!)) continue;
+        seen.add(first!);
+        entries.push(rest.length ? { path: `${prefix}${first}`, type: "directory" } : { path, type: "file", size: statSync(join(root, path), { throwIfNoEntry: false })?.size ?? 0 });
+      }
+    }
+    const max = 2000;
+    return { entries: entries.slice(0, max), ...(entries.length > max ? { truncated: true } : {}) };
+  }
+
+  private search(body: Record<string, unknown>): { matches: Array<{ path: string; line: number; text: string; before: string[]; after: string[] }>; truncated?: boolean; error?: string } {
+    const root = this.options.root;
+    let pattern: RegExp;
+    try {
+      pattern = new RegExp(String(body.pattern ?? ""));
+    } catch (error) {
+      return { matches: [], error: `not a pattern: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    const globs = Array.isArray(body.globs) && body.globs.length ? (body.globs as string[]).map(globToRegExp) : undefined;
+    const context = Math.max(0, Math.min(10, Number(body.context) || 0));
+    const max = Math.max(1, Math.min(500, Number(body.max) || 100));
+    const matches: Array<{ path: string; line: number; text: string; before: string[]; after: string[] }> = [];
+    for (const path of workspaceFiles(root)) {
+      if (globs && !globs.some(glob => glob.test(path))) continue;
+      let content: Buffer;
+      try {
+        if ((statSync(join(root, path)).size ?? 0) > READ_LIMIT * 16) continue;
+        content = readFileSync(join(root, path));
+      } catch {
+        continue;
+      }
+      if (content.subarray(0, 8000).includes(0)) continue;
+      const lines = content.toString("utf8").split("\n");
+      for (const [index, text] of lines.entries()) {
+        if (!pattern.test(text)) continue;
+        if (matches.length >= max) return { matches, truncated: true };
+        matches.push({ path, line: index + 1, text: text.slice(0, 400), before: lines.slice(Math.max(0, index - context), index), after: lines.slice(index + 1, index + 1 + context) });
+      }
+    }
+    return { matches };
+  }
+
+  private async run(request: RunRequest): Promise<Record<string, unknown>> {
+    // A command the caller marked `once` that already ran is reported, not run again (design 4.5).
+    const onceFile = request.once && safeId(request.once) ? join(this.replies, `once-${safeId(request.once)}.json`) : undefined;
+    if (onceFile && !request.rerun && existsSync(onceFile)) return { ...(JSON.parse(readFileSync(onceFile, "utf8")) as Record<string, unknown>), where: this.where(), recorded: true };
+    let edit: (EditResult & { generation?: number; rebuilds?: string[] }) | undefined;
+    if (request.edit) {
+      edit = await this.edit(request.edit.operations ?? []);
+      // A refused edit runs nothing: the command would run on code the caller did not mean.
+      if (!edit.ok) return { where: this.where(), edit, output: "" };
+    }
+    const passed = await this.barrier(Math.max(request.needs ?? 0, edit?.generation ?? 0));
+    if (passed.buildFailed) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: passed.buildFailed };
+    if (passed.timedOut) return { where: this.where(), ...(edit ? { edit } : {}), output: "", running: true };
+    const ranOn = this.applied;
+    let result: { exitCode: number; output: string } | undefined;
+    if (request.command) {
+      // Before anything runs, a `once` command is recorded as started: if this process dies mid-command, the next caller
+      // is told the outcome is unknown instead of the command silently running a second time.
+      if (onceFile) writeFileSync(onceFile, JSON.stringify({ unknown: true, output: "", ranOn }));
+      result = await (this.options.exec ?? execHere(this.options.root))(request.command, request.in ?? { workspace: true }, Math.max(1, Math.min(3600, request.timeoutSec ?? 120)));
+    }
+    // A command can write files: flush again, and say so.
+    const after = await this.workspace.flush();
+    const check = request.check && this.options.check ? await this.barrier(after).then(() => this.options.check!()) : undefined;
+    const reply = { ...(result ? { exitCode: result.exitCode, output: result.output } : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}) };
+    if (onceFile) writeFileSync(onceFile, JSON.stringify(reply));
+    return { where: this.where(), ...reply };
+  }
+}
+
+/** A glob (`**`, `*`, `?`) as a pattern over workspace-relative paths. Pure. */
+export function globToRegExp(glob: string): RegExp {
+  const source = glob
+    .replace(/^\.?\/+/, "")
+    .split("/")
+    .map(part => (part === "**" ? "\u0000" : part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")))
+    .join("/")
+    .replaceAll("\u0000/", "(?:.*/)?")
+    .replaceAll("/\u0000", "(?:/.*)?")
+    .replaceAll("\u0000", ".*");
+  return new RegExp(`^${source}$`);
+}
+
+/** Runs a command with `sh -c` in the workspace's directory. A service's container needs the caller's `exec`. */
+function execHere(root: string): NonNullable<CoreOptions["exec"]> {
+  return (command, where, timeoutSec) =>
+    new Promise(resolve => {
+      if (where.service) return resolve({ exitCode: 127, output: `no way to run in ${where.service} from here` });
+      const child = spawn("sh", ["-c", command], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      const take = (chunk: Buffer) => {
+        if (output.length < 512 * 1024) output += chunk;
+      };
+      child.stdout.on("data", take);
+      child.stderr.on("data", take);
+      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutSec * 1000);
+      child.on("error", error => {
+        clearTimeout(timer);
+        resolve({ exitCode: 127, output: error.message });
+      });
+      child.on("close", code => {
+        clearTimeout(timer);
+        resolve({ exitCode: code ?? 137, output });
+      });
+    });
+}
