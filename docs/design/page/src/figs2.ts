@@ -258,15 +258,15 @@ figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One:
     return out;
   };
   return [
-    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A detached durable session", "holds the reaper off? (read, not run)"], [["yes", ["Lifetime is owned", "from inside. A", "sleeping laptop", "takes nothing away."], "new"], ["no", ["The client sends", "heartbeats instead.", "Door A then needs", "the machine awake.", "Goes to the owner."], "new"]]),
-    tree(335, "2. FORKING N WAYS", ["A fork of a fork that has", "started nothing works? (not run)"], [["yes", ["The base is down", "for one fork,", "whatever n is."], "new"], ["no", ["n forks under the", "seal: the base is", "down for n."], "new"]]),
+    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A detached session holds off the reaper?", "(read in the code, not run)"], [["yes", ["Lifetime is owned", "from inside. A", "sleeping laptop", "takes nothing away."], "new"], ["no", ["The client sends", "heartbeats instead.", "Door A then needs", "the machine awake.", "Goes to the owner."], "new"]]),
+    tree(335, "2. FORKING N WAYS", ["A fork of a quiet fork works?", "one that has started nothing (not run)"], [["yes", ["The base is down", "for one fork,", "whatever n is."], "new"], ["no", ["n forks under the", "seal: the base is", "down for n."], "new"]]),
     tree(650, "3. ADDING THE SANDBOX TO THE HOST", ["The pairing link completes?", "the t3code://pair link (not run)"], [["yes", ["At most one click."], "new"], ["no", ["railway_open prints", "host, port and user", "for one dialog."], "new"]]),
     T(20, 292, "No branch carries a second transport, a shallow seed, or a blocked host tool.", "s"),
   ];
 });
 
 // ---- Review state ----------------------------------------------------------------------------
-figs.tally = F("f-tally", 960, 330, "Review state over four rounds. Round one, on version 1: 23 objections. Round two, on version 2: 12 named items left open. Round three, on version 3: six majors P1 to P6 and eight minors m1 to m8. All of those are resolved. Round four, on version 4: two majors, Q1 and Q2, and seven minors, n1 to n7, are open.", 860, () => {
+figs.tally = F("f-tally", 960, 330, "Review state over four rounds. Round one, on version 1: 23 objections. Round two, on version 2: 12 named items left open. Round three, on version 3: six majors P1 to P6 and eight minors m1 to m8. All of those are resolved. Round four, on version 4: two majors and seven minors, all resolved by version 5. Round five, on version 5: the design passes review with one minor objection, r1, open.", 860, () => {
   const sq = (x: number, y: number, id: string, cls: string) => rect(x, y, 36, 30, `bx ${cls}`, 3) + T(x + 18, y + 19, id, "mono", "middle");
   const v1 = ["B1", "B2", "B3", "B4", "B5", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "m1", "m2", "m3", "m4", "m5", "m6"];
   const v2 = ["B1", "B2", "M8", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9"];
@@ -276,13 +276,14 @@ figs.tally = F("f-tally", 960, 330, "Review state over four rounds. Round one, o
     T(20, 28, "ROUND 1, ON V1: 23 OBJECTIONS. ALL RESOLVED.", "zt"), v1.map((id, i) => sq(20 + i * 40, 40, id, "fixed")),
     T(20, 106, "ROUND 2, ON V2: 12 ITEMS LEFT OPEN. ALL RESOLVED.", "zt"), v2.map((id, i) => sq(20 + i * 40, 118, id, "fixed")),
     T(20, 184, "ROUND 3, ON V3: 6 MAJOR, 8 MINOR. ALL RESOLVED.", "zt"), v3.map((id, i) => sq(20 + i * 40, 196, id, "fixed")),
-    T(20, 262, "ROUND 4, ON V4: 2 MAJOR (FILLED) AND 7 MINOR OPEN", "zt tx-warn"), v4.map(([id, major], i) => sq(20 + i * 40, 274, id, major ? "warn" : "")),
-    T(400, 293, "build steps 1 and 2 may start; steps 3 onward wait for Q1 and Q2", "lb warn"),
+    T(20, 262, "ROUND 4, ON V4: 2 MAJOR, 7 MINOR. ALL RESOLVED BY V5.", "zt"), v4.map(([id], i) => sq(20 + i * 40, 274, id, "fixed")),
+    T(480, 262, "ROUND 5, ON V5: PASSES. 1 MINOR OPEN.", "zt tx-acc"), sq(480, 274, "r1", ""),
+    T(526, 293, "the one open objection", "s"),
   ];
 });
 
 // ---- Build plan ------------------------------------------------------------------------------
-figs.roadmap = F("f-roadmap", 960, 520, "The build plan as thirteen steps in order. 1 Measure. 2 The probe. 3 The connection, gated on the stream's remaining legs. 4 Backboard. 5 The daemon on the local target and sealed captures. 6 Lifetime from inside. 7 The workspace path for sandboxes, built beside the old one. 8 Submodules and LFS. 9 The remaining jobs. 10 Door A. 11 Both doors, every story. 12 The deletion of the old path, only after step 11 is green. 13 Films and proof.", 880, () => {
+figs.roadmap = F("f-roadmap", 960, 520, "The build plan as thirteen steps in order. 1 Measure, in progress. 2 The probe, in progress. 3 The connection, gated on the stream's remaining legs. 4 Backboard. 5 The daemon on the local target and sealed captures. 6 Lifetime from inside. 7 The workspace path for sandboxes, built beside the old one. 8 Submodules and LFS. 9 The remaining jobs. 10 Door A. 11 Both doors, every story. 12 The deletion of the old path, only after step 11 is green. 13 Films and proof.", 880, () => {
   const steps: [string, string[], string][] = [
     ["Measure", ["No product code. Stream legs,", "a durable session against the", "reaper, fork timings, door A's", "unrun items."], ""],
     ["The probe", ["Six tools and the router's wait", "in test/. Real threads. Local-", "touch and stale-read counts."], ""],
@@ -303,10 +304,11 @@ figs.roadmap = F("f-roadmap", 960, 520, "The build plan as thirteen steps in ord
   steps.forEach(([name, lines, cls], i) => {
     const r = Math.floor(i / 5), c = i % 5, x = 20 + c * (w + gx), y = 50 + r * 150;
     out.push(rect(x, y, w, h, `bx new ${cls}`, 4), N(x + 16, y + 18, i + 1, cls), T(x + 32, y + 22, name, "t"), TL(x + 10, y + 46, lines, "s"));
+    if (i < 2) out.push(rect(x + w - 82, y + 8, 74, 18, "bx acc", 9), T(x + w - 45, y + 21, "in progress", "mono tx-acc", "middle"));
     if (c < 4 && i < 12) out.push(A([[x + w, y + 54], [x + w + gx, y + 54]], "", { none: true }));
   });
   const gate = (x: number, y: number, s: string) => [Q(x, y, "gate"), T(x + 24, y + 4, s, "lb warn")];
-  out.push(gate(408, 30, "steps 3 onward wait for the review's two open majors"));
+  out.push(gate(408, 30, "each later step starts when the runs that gate it are recorded"));
   out.push(gate(408, 176, "step 3 starts only when the stream's remaining legs pass"));
   out.push(gate(222, 326, "nothing is deleted until every story passes on the new path through both doors"));
   out.push(gate(408, 476, "a story is done only when both films exist and both runs are green"));
@@ -315,14 +317,14 @@ figs.roadmap = F("f-roadmap", 960, 520, "The build plan as thirteen steps in ord
 });
 
 // ---- What keeps a sandbox alive ---------------------------------------------------------------
-figs.life = F("f-life", 960, 320, "What keeps a sandbox alive, on a timeline. While there is work in hand, the rlocal alive session runs inside the VM and the platform's reaper defers. The user's laptop sleeps in the middle and the sandbox stays, because nothing that keeps it alive is on the laptop. Ten minutes after the last work, rlocal alive exits; the platform's idle timer then runs; at its end Backboard prepares, captures the disk and destroys the sandbox.", 860, () => {
+figs.life = F("f-life", 960, 320, "What keeps a sandbox alive, on a timeline. While there is work in hand, the rlocal alive session runs inside the VM and the platform's reaper defers. The user's laptop sleeps in the middle and the sandbox stays, because nothing that keeps it alive is on the laptop. One linger after the last work (the smaller of ten minutes and half the idle timeout), rlocal alive exits; within two idle timeouts Backboard prepares, captures the disk and destroys the sandbox.", 860, () => {
   const lanes: [string, number][] = [["User's laptop", 64], ["Work in hand", 124], ["rlocal alive, in the VM", 184], ["Platform", 244]];
   const out: unknown[] = lanes.map(([n, y]) => [line(190, y, 940, y), T(12, y + 4, n, "t")]);
   out.push(rect(190, 56, 190, 16, "bar soft", 3), T(285, 50, "awake", "lb", "middle"), rect(380, 56, 180, 16, "fillwarn", 3), T(470, 50, "asleep: the interface disconnects", "lb warn", "middle"), rect(560, 56, 380, 16, "bar soft", 3), T(750, 50, "awake: the door reconnects to the same thread", "lb", "middle"));
-  out.push(rect(190, 116, 330, 16, "bar acc", 3), T(355, 110, "an agent turn, builds, runs, file changes", "lb acc", "middle"), rect(520, 116, 110, 16, "fillacc", 3), T(575, 150, "10 minute linger", "lb acc", "middle"));
+  out.push(rect(190, 116, 330, 16, "bar acc", 3), T(355, 110, "an agent turn, builds, runs, file changes", "lb acc", "middle"), rect(520, 116, 110, 16, "fillacc", 3), T(575, 150, "the linger", "lb acc", "middle"));
   out.push(rect(190, 176, 440, 16, "bar acc", 3), T(410, 170, "running: the reaper defers", "lb acc", "middle"), `<circle cx="630" cy="184" r="5" class="num"/>`, T(640, 170, "exits: no work in hand", "lb"), Q(276, 210, "read in the code, not run"));
-  out.push(rect(630, 236, 150, 16, "bar", 3), T(705, 230, "the idle timeout runs", "lb", "middle"), `<circle cx="780" cy="244" r="5" class="num stop"/>`, T(790, 230, "prepare, capture, destroy", "lb stop"));
+  out.push(rect(630, 236, 150, 16, "bar", 3), T(705, 230, "at most two idle timeouts", "lb", "middle"), `<circle cx="780" cy="244" r="5" class="num stop"/>`, T(790, 230, "prepare, capture, destroy", "lb stop"));
   out.push(line(380, 40, 380, 262, "ln dash mute"), line(560, 40, 560, 262, "ln dash mute"));
-  out.push(T(190, 290, "Home inside: the turn, the host's server and rlocal alive are all in the VM, so the turn carries on while the laptop sleeps.", "s"), T(190, 304, "Home outside: the thread is on the laptop and pauses with it; the sandbox lives 10 minutes past the last call, then its idle timeout.", "s"));
+  out.push(T(190, 290, "Home inside: the turn, the host's server and rlocal alive are all in the VM, so the turn carries on while the laptop sleeps.", "s"), T(190, 304, "Home outside: the thread is on the laptop and pauses with it. The linger is the smaller of 10 minutes and half the idle timeout.", "s"));
   return out;
 });

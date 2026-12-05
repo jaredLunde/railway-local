@@ -78,7 +78,7 @@ function home(inside: boolean): string {
     if (inside) {
       out.push(box(22, 62, 116, 64, ["Host window", "+ attached client", "holds the door"]));
       out.push(box(184, 62, 96, 64, ["Agent", "at home here"], "acc new"));
-      out.push(A([[138, 76], [184, 76]], "SSH", { ly: 56 }));
+      out.push(A([[138, 76], [184, 76]], "", {}), T(161, 71, "SSH", "lb", "middle"));
       out.push(A([[184, 110], [138, 110]], "", { c: "acc" }));
       out.push(A([[280, 94], [300, 94]], "", { c: "acc" }), T(290, 146, "its own file tools", "lb acc", "middle"));
       forkY.forEach(y => out.push(A([[80, 126], [80, y + 23], [250, y + 23]], "", { c: "acc" })));
@@ -102,7 +102,7 @@ const minis: Mini[] = [
   { id: "S1", name: "Iterate", ask: "Change this, show me.", kind: "one", data: "fork", end: ["commits and the", "WIP commit, in the", "user's repository"] },
   { id: "S2", name: "Verify a migration", ask: "Which of these is safe on real data?", kind: "forks", n: "3", data: "fork", end: ["a verdict per fork;", "the kept fork", "becomes home"] },
   { id: "S3", name: "Build", ask: "Build this feature.", kind: "one", data: "fork", end: ["as S1, after", "failures are read", "and fixed"] },
-  { id: "S4", name: "Ship", ask: "Ship it.", kind: "ship", data: "", end: ["one tool, from", "either home;", "says whether", "what merged is", "what was verified"] },
+  { id: "S4", name: "Ship", ask: "Ship it.", kind: "ship", data: "", end: ["one tool from", "either home;", "nothing merges", "unverified"] },
   { id: "S5", name: "Debug", ask: "Why is this broken?", kind: "one", data: "fork", end: ["a fix on an", "exported branch"] },
   { id: "S6", name: "Review", ask: "Let me look.", kind: "review", data: "fork", end: ["a review of a", "commit id; approval", "is the person's merge"] },
   { id: "S7", name: "Resume", ask: "Carry on from yesterday.", kind: "resume", data: "fork", end: ["the same", "workspace; then", "as S1 or S3"] },
@@ -118,7 +118,7 @@ function mini(m: Mini): string {
     } else if (m.kind === "review") {
       out.push(box(12, 78, 60, 50, ["Person"], "acc"), zone(98, 56, 106, 92, "vm", "Sandbox"), box(106, 82, 90, 26, ["preview"]), repo(106, 114, 90, 26, ["commit"], "new"), A([[72, 95], [106, 95]], "", { c: "acc" }), A([[72, 120], [106, 127]], "", { c: "acc" }), T(12, 164, "through the panel", "s"));
     } else if (m.kind === "ship") {
-      out.push(zone(12, 56, 122, 92, "user", "User's machine"), repo(22, 88, 96, 44, ["branch"]), zone(148, 56, 94, 92, "prod", "Production"), box(160, 88, 70, 44, ["deploy"]), A([[118, 110], [160, 110]], "", { c: "acc" }), T(139, 162, "railway_ship: push, merge", "lb acc", "middle"));
+      out.push(zone(12, 56, 112, 92, "user", "User's machine"), repo(20, 88, 94, 44, ["branch"]), zone(134, 56, 88, 92, "prod", "Production"), box(144, 88, 68, 44, ["deploy"]), A([[114, 110], [144, 110]], "", { c: "acc" }), T(118, 164, "railway_ship: push, merge", "lb acc", "middle"));
     } else {
       out.push(A1(80), A1(124));
       const sx = 60;
@@ -127,7 +127,7 @@ function mini(m: Mini): string {
       out.push(A([[34, 80], [sx, 96]], "", { c: "acc" }), A([[34, 124], [sx, 116]], "", { c: "acc" }));
       if (m.kind === "resume") out.push(T(sx, 170, "from: running · capture · exported refs", "s"));
     }
-    if (m.kind === "ship") out.push(TL(252, 84, m.end, "s")); else out.push(A([[206, 104], [222, 104]], "", {}), TL(228, 94, m.end, "s"));
+    if (m.kind === "ship") out.push(TL(232, 90, m.end, "s")); else out.push(A([[206, 104], [222, 104]], "", {}), TL(228, 94, m.end, "s"));
     return out;
   });
 }
@@ -154,7 +154,7 @@ export const stories: Story[] = [
     { t: "Fork it three ways", see: "The fork tree filling in. The preview says “sealed for a fork” for one fork's time.", wait: "One clean stop of the services, one fork, two more from that fork, three ready procedures side by side.", w: 3, at: "f", b: "railway_fork.", a: SAME },
     { t: "Prepare each candidate", see: "An edit in each fork, naming the fork.", wait: "R per edit from outside, pipelined across forks.", w: 1, at: "f", b: "edit, naming the fork.", a: "The same tool, relayed: about 2R (unmeasured)." },
     { t: "Sweep", see: "A table: one row per fork with command, exit, verdict and the generation it ran on.", wait: "Each migration's real time, side by side. Each runs once.", w: 2, at: "f", b: "railway_sweep.", a: SAME },
-    { t: "Keep the second, carry on", see: "“Kept <name>; home is now <name>; branches of all three are in your repository. Its data lasts as long as it runs.”", wait: "A verification that each loser's export is complete.", w: 1, at: "u", b: "The next tool call acts in the kept fork.", a: "Until run end to end: carries on in the kept fork through the tools, and is told so." },
+    { t: "Keep the second, carry on", see: "“Kept <name>; home is now <name>; its preview is <new address>; branches of all three are in your repository. Its data lasts as long as it runs.”", wait: "A verification that each loser's export is complete.", w: 1, at: "u", b: "The next tool call acts in the kept fork.", a: "Until run end to end: carries on in the kept fork through the tools, and is told so." },
   ] },
   { id: "S3", ask: "Build this feature.", beats: [
     { t: "Bring-up", see: "As S1.", wait: BRING, w: 3, at: "s", b: "As S1.", a: "As S1." },
@@ -167,7 +167,7 @@ export const stories: Story[] = [
     { t: "Ship it", see: "The agent calls railway_ship. The host asks approval, as for any tool.", wait: "The approval.", w: 0, at: "u", b: "Called directly.", a: "Relayed to the client on the user's machine: R more." },
     { t: "Verification", see: "“Verified: commit X on base Y, tree Z.”", wait: "The check, if the code moved since the last green one.", w: 2, at: "s", b: SAME, a: SAME },
     { t: "Push", see: "“Pushed X to <branch> on <remote>: this is the verified commit.”", wait: "An export if one is owed, then the user's own git push.", w: 1, at: "u", b: SAME, a: SAME },
-    { t: "Pull request, merge", see: "If asked: its URL, then “merged tree equals the verified tree”, “squashed: the same tree”, or “not what was verified: the base moved”.", wait: "The user's gh, and a fetch of the target branch.", w: 1, at: "u", b: SAME, a: SAME },
+    { t: "Pull request, merge", see: "If asked: “the merge would produce the verified tree”, a confirmation, then the merge. Or “refused: the base moved”, with the paths that differ.", wait: "A fetch of the target branch, and the user's confirmation.", w: 1, at: "u", b: "The host's approval of the call is the confirmation.", a: "The door's process on the user's machine asks." },
     { t: "Production", see: "Changed by the platform's own deploy. Status says when the copy is behind.", wait: "The platform.", w: 3, at: "p", b: SAME, a: SAME },
   ] },
   { id: "S5", ask: "Production does X. Why?", beats: [
