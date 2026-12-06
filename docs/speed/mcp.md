@@ -252,10 +252,12 @@ Noted here only, not built (the workspace design is under review):
 
 ## 7. The workspace tools (design v5): what is built, and the contract assumed (2026-12-05)
 
-Built beside the old tools, offered only when the server is started with `RAILWAY_MCP_WORKSPACE=1`. Not run against
-a real daemon: the daemon's routes and the held connection do not exist yet. Everything here was exercised only by
-unit tests against a stand-in daemon (`test/mcp/daemon.ts`), which is this file's reading of the design, not the
-daemon owner's code.
+Built beside the old tools, offered only when the server is started with `RAILWAY_MCP_WORKSPACE=1`. This section was
+first written before the daemon existed; that is no longer the state. What is true now: the tools have been run
+against the real daemon on local Docker (two subsections below, **live**), against a raildev sandbox over the held
+connection (17 of 17, **live**, below), and from inside a sandbox on the daemon's `POST /up` (section 8.11, **live**).
+The stand-in daemon (`test/mcp/daemon.ts`) is still what the unit tests run against; the "contract assumed" table
+below is the reading it was built from, and where the real daemon differs the later sections say so.
 
 Built (`mcp/workspace.ts`, `mcp/server.ts`):
 
@@ -274,10 +276,10 @@ Built (`mcp/workspace.ts`, `mcp/server.ts`):
   `save data=true`) and for ship (the merge prediction; no merge on an unverified tree; confirmation), as pure
   functions with tests. `railway_open` and `railway_ship` are listed and answer that the attached client is not built.
 
-Not built: the channel (the sandbox-client owner's); `railway_fork`/`railway_sweep`/`railway_down` wired to the
-workspace model (their result words exist; the calls still go the old way); the tools from inside a sandbox (the
-relay); the skill and instructions for the workspace model (waiting for `docs/speed/probe.md`: the wording is the
-probe's finding to make); the Changes view reading the sandbox's own git.
+Since built (each in the section named): the channel (`connectionTo`, this section, below); the tools from inside a
+sandbox (8.2, 8.10, 8.11); the skill for the workspace model and its inside rewrite (8.9, 8.11); what changed from the
+sandbox's own git (8.5, 8.10). Still not built: a sweep that edits each fork in its own call, and generations per
+sweep row (8.8, S2).
 
 ### Contract assumed with the daemon (for the daemon owner to confirm or correct)
 
@@ -294,8 +296,9 @@ characters of the SHA-256 of the content (`hashOf`). Questions the stand-in answ
 write over an existing file the caller never read is refused as stale (so a write cannot clobber unseen work);
 `rebuilds` names the services the generation rebuilds; a `run` that carries an edit that is refused runs nothing.
 
-Latency: not measured (nothing real to measure). By the design's model each call is one round trip R (316 ms on
-this raildev, measured by the Backboard owner) plus the daemon's work; the unit tests assert one request per call.
+Latency: measured in the subsections below (local Docker, and a raildev sandbox: read, search and list 0.38 to
+0.62 s once the stream is open, against the Backboard owner's 316 ms for a bare round trip). The unit tests assert
+one request per call.
 
 ### The local target against the real daemon (2026-12-05, after the daemon's commit 708c418)
 
@@ -398,8 +401,10 @@ the run named), **read** (read in the code), or **not run**.
 - The environment is: `RLOCAL_RAILWAY_ENVIRONMENT`, else the recorded sandbox's (the record outlives the sandbox),
   else the one a template here was saved in (`remote.environmentOf`). A directory with none of these cannot name a
   sandbox, and says how to fix that. **read**. The link record (`.railway/local/link.json`) is not consulted yet.
-- The workspace inside is taken to be `/work/<this project's slug>`: a sandbox of another project in the same
-  environment would not be reached (its relay exits; the result says the daemon does not answer). **read**.
+- The workspace inside a sandbox this checkout did not start is read from that sandbox's own seed record
+  (`attachByName`, `/work/.rlocal/seed.json`), so a sandbox of another project in the same environment is reached.
+  The lookup is kept per sandbox id and is given 8 s in a listing, after which `/work/<this project's slug>` is used
+  (8.11 has the times). **unit** (`test/mcp/sandboxes.test.ts`, "projectDirOf"), **live** (run 8).
 - `railway_status` with nothing running for this checkout (no sandbox recorded, or it is gone; on the local target,
   nothing running here or no Docker) ends with the environment's sandboxes: one line each with name and id, lineage
   (`sourceSandboxId`, the whole line for a fork of a fork, "gone" for a source that no longer runs), and what its
@@ -417,8 +422,11 @@ the run named), **read** (read in the code), or **not run**.
   when, how its last snapshot step ended, and that its data is gone (unless the disk was saved with data); then the
   call that carries on: `railway_up target="sandbox" resume="<name>"`. **unit** for the words. `resume=` is passed
   to the sandbox client's own resume (`RLOCAL_RESUME`); that path is **not run** here.
-- Not covered by `sandbox=`: `railway_logs`, `railway_env`, `railway_show`, `railway_save`, `railway_fork`,
-  `railway_sweep`, `railway_down`. Those still act on this checkout's sandbox and its labelled forks.
+- `sandbox=` on the other tools (`namedArguments`): `railway_logs`, `railway_env` and `railway_show` read any
+  sandbox of the environment; `railway_save`, `railway_fork`, `railway_sweep` and `railway_down` take the base or a
+  fork of this checkout by name, and for a sandbox this checkout did not start they refuse with the call that makes
+  it this checkout's (`railway_up target="sandbox" resume="<name>"`), because each of them changes the checkout's
+  record. **unit** (`test/mcp/sandboxes.test.ts`, "namedArguments"), **live** (8.11).
 
 ### 8.2 The tools from inside a sandbox (`mcp/inside.ts`, `mcp/uplink.ts`)
 
@@ -598,10 +606,10 @@ Sections 8.2, 8.4, 8.5 and 8.7 above were written before these landed; where the
   import are deleted. `railway_status` inside asks the daemon's `/state` for `clients` to know whether a client is
   attached. **unit** (`test/mcp/inside.test.ts`, against a function that answers as the daemon's `up` does; the
   daemon's and the connection's own halves are tested by their owners).
-- **Left for the client owner (M5):** a `Connection` reopens its stream only when it has something to send, and a
-  daemon with no stream attached answers "no client". So while this server serves, it asks `/state` every 15 s; a
-  dropped stream is back within that time. A connection that keeps itself open while a handler is set would remove
-  the timer.
+- **No timer (M5 is gone, client commit `ad386fc`):** a `Connection` keeps its stream open while a handler is set,
+  so `holdRelay` serves, asks `/state` once to be attached at once, and on detach clears the handler and calls
+  `disconnect(target)`. **unit** (`test/mcp/inside.test.ts`, "holdRelay"), **live** (8.11: the base daemon's
+  `clients` is 0 after the detach and a relayed call answers "No client is attached" in 103 ms).
 - **What changed** is the daemon's `POST /git` (outside the barrier, so it answers during a build and after a failed
   one). `changesOf` is that one request; the shell script and its parser are deleted.
 - **The verified record:** the daemon records it when it runs the check (`/run` with `check`: `railway_run

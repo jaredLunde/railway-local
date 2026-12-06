@@ -166,6 +166,51 @@ export function localChangeNote(before: Baseline | undefined, now: Baseline | un
   return `Note: ${what}. The sandbox is the workspace, so this result did not see ${changed.length ? "those changes" : "that"}: they are not in the sandbox. They can be brought in: import them into the sandbox, then merge there. Nothing was blocked.`;
 }
 
+// ---- the copy on this machine, when home is a sandbox (7.3): which of its files are now old ------------------------
+//
+// Seen in two real threads (docs/speed/probe.md, product-sonnet-local-1 and -2): with a copy of the project on this
+// machine, the agent reads code from it with its own shell, and edits in the sandbox. That is right until the first
+// sandbox edit of a file; from then on a local read of that file is a read of old code, and nothing said so. Nothing
+// is blocked and nothing is written to the person's files: the result of each edit, and each status, name the files.
+
+/** The paths an edit call changed, from its arguments (edit, write, or a run that carries edits). Pure. */
+export function pathsOf(input: { path?: unknown; files?: unknown; edits?: unknown }): string[] {
+  const paths: string[] = [];
+  if (text(input.path).trim()) paths.push(text(input.path).trim());
+  for (const entry of [...list<{ path?: unknown; rename_to?: unknown }>(input.files), ...list<{ path?: unknown; rename_to?: unknown }>(input.edits)]) {
+    if (text(entry?.path).trim()) paths.push(text(entry.path).trim());
+    if (text(entry?.rename_to).trim()) paths.push(text(entry.rename_to).trim());
+  }
+  return [...new Set(paths)];
+}
+
+/** The file names of a `git diff --stat` (the changes since the base), whole names only: a name git shortened is left out. Pure. */
+export function statPaths(stat: string): string[] {
+  return stat
+    .split("\n")
+    .map(line => /^ (.+?)\s+\|\s/.exec(line)?.[1]?.trim() ?? "")
+    .filter(name => name && !name.includes("...") && !name.includes(" => "));
+}
+
+const named = (paths: string[], most: number): string => `${paths.slice(0, most).join(", ")}${paths.length > most ? `, and ${paths.length - most} more` : ""}`;
+
+/**
+ * After an edit in the sandbox: the copies on this machine of the files it changed are now old. `changed` are this
+ * call's files that exist on this machine; `behind` every file known to be old here. Empty when this machine holds
+ * none of them. Information only. Pure.
+ */
+export function behindAfterEdit(changed: string[], behind: string[]): string {
+  if (changed.length === 0) return "";
+  const others = behind.filter(path => !changed.includes(path)).length;
+  return `On this machine ${named(changed, 6)} ${changed.length === 1 ? "is" : "are"} now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it. From here on read ${changed.length === 1 ? "it" : "them"} with railway_read or railway_search, not from disk${others ? ` (${others} other file${others === 1 ? "" : "s"} here ${others === 1 ? "is" : "are"} old too: railway_status lists them)` : ""}.`;
+}
+
+/** In a status result: what the copy on this machine is, and which of its files the sandbox has moved past. Empty when none has. Pure. */
+export function behindInStatus(behind: string[]): string {
+  if (behind.length === 0) return "";
+  return `The copy of the project on this machine is the code as it was when the sandbox was created. ${behind.length} file${behind.length === 1 ? " has" : "s have"} changed in the sandbox since, so on this machine ${behind.length === 1 ? "it is" : "they are"} OLD: ${named(behind, 12)}. Read ${behind.length === 1 ? "it" : "them"} with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written.`;
+}
+
 // ---- requests ----------------------------------------------------------------------------------------------------
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");

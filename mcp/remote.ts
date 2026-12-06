@@ -804,6 +804,11 @@ let templateCache: { at: number; key: string; list: TemplateView[] } | undefined
  * The environment a call is about when it names no sandbox of this checkout: the one the server is aimed at, else the
  * recorded sandbox's (the record outlives the sandbox), else the one a template here was saved in.
  */
+/** The Railway project that environment belongs to, known the same three ways. An exec in a sandbox this checkout did not start needs it. */
+export function projectOf(site: Site): string | undefined {
+  return process.env.RLOCAL_RAILWAY_PROJECT || record(site)?.project || Object.values(readTemplateRecords(site.stateDir, sandboxBackend()))[0]?.project;
+}
+
 export function environmentOf(site: Site): string | undefined {
   return process.env.RLOCAL_RAILWAY_ENVIRONMENT || record(site)?.environment || Object.values(readTemplateRecords(site.stateDir, sandboxBackend()))[0]?.environment;
 }

@@ -275,3 +275,48 @@ test("keep one: what is said of each deleted fork's work is what rlocal said whe
   assert.match(all, /Not everything in try-3 could be verified as exported/);
   assert.doesNotMatch(describeKeep({ fork: "try-2" }, { name: "base", idleMinutes: 60 }, said.slice(0, 1), false), /Not everything/);
 });
+
+test("local copy behind the sandbox: an edit's result names the files on this machine that are now old; status lists them; nothing is said of files this machine does not hold", async () => {
+  const { behindAfterEdit, behindInStatus, pathsOf, statPaths } = await import("../../mcp/workspace.ts");
+  assert.deepEqual(pathsOf({ path: "a.ts" }), ["a.ts"]);
+  assert.deepEqual(pathsOf({ edits: [{ path: "a.ts", old: "x", new: "y" }, { path: "a.ts", old: "p", new: "q" }, { path: "b.ts", rename_to: "c.ts" }], files: [{ path: "d.ts", content: "" }] }), ["d.ts", "a.ts", "b.ts", "c.ts"]);
+  assert.deepEqual(statPaths(" apps/api/src/index.ts | 12 ++++++------\n apps/web/views.js      |  3 ++-\n .../deep/shortened.ts  |  1 +\n old.ts => new.ts       |  0\n 3 files changed, 9 insertions(+), 7 deletions(-)"), ["apps/api/src/index.ts", "apps/web/views.js"]);
+  assert.equal(behindAfterEdit([], ["x.ts"]), "");
+  assert.equal(behindInStatus([]), "");
+  const one = behindAfterEdit(["apps/web/views.js"], ["apps/web/views.js"]);
+  assert.match(one, /^On this machine apps\/web\/views\.js is now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it\. From here on read it with railway_read or railway_search, not from disk\.$/);
+  assert.match(behindAfterEdit(["a.ts", "b.ts"], ["a.ts", "b.ts", "c.ts"]), /a\.ts, b\.ts are now OLD[\s\S]*read them with railway_read[\s\S]*\(1 other file here is old too: railway_status lists them\)/);
+  assert.match(behindInStatus(["a.ts", "b.ts"]), /2 files have changed in the sandbox since, so on this machine they are OLD: a\.ts, b\.ts\. Read them with railway_read or railway_search; a read from disk shows the old code\. Nothing was blocked and nothing here was written\./);
+
+  // Through the server: a checkout that holds one of the two edited files.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-behind-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  mkdirSync(join(root, "svc/behind"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  writeFileSync(join(root, "svc/behind/held.ts"), "export const title = 'Launchpad';\n");
+  const daemon = new StandInDaemon({ "svc/behind/held.ts": "export const title = 'Launchpad';\n", "svc/behind/absent.tsx": "export const title = 'Launchpad';\n" });
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => daemon);
+  try {
+    const said = async (tool: string, input: Record<string, unknown>): Promise<string> => (await server.callTool(tool, { cwd: root, ...input })).content[0]!.text;
+    const edited = await said("railway_edit", { target: "sandbox", edits: [{ path: "svc/behind/held.ts", old: "'Launchpad'", new: "'Pinned'" }, { path: "svc/behind/absent.tsx", old: "'Launchpad'", new: "'Pinned'" }] });
+    assert.match(edited, /Changed 2 files in the sandbox/);
+    assert.match(edited, /\nOn this machine svc\/behind\/held\.ts is now OLD/);
+    assert.doesNotMatch(edited, /absent\.tsx is now OLD|absent\.tsx are now OLD/);
+    // Nothing on this machine was written.
+    assert.equal(readFileSync(join(root, "svc/behind/held.ts"), "utf8"), "export const title = 'Launchpad';\n");
+    // A refused edit changes nothing, so nothing is called old; an edit with no target here (the local workspace) says nothing either.
+    const refused = await said("railway_edit", { target: "sandbox", path: "svc/behind/held.ts", old: "not there", new: "x" });
+    assert.doesNotMatch(refused, /now OLD/);
+    assert.doesNotMatch(await said("railway_edit", { path: "svc/behind/held.ts", old: "'Pinned'", new: "'Again'" }), /now OLD/);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -11,6 +11,7 @@
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning test/mcp/inside-live.ts
 //
 // The relay's carrier is the daemon's POST /up and the client's Connection.serve (docs/speed/mcp.md 8.10).
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -137,7 +138,9 @@ try {
   const fresh = (await call("shift: the file as it is now", "railway_read", { paths: ["apps/api/src/index.ts"] }, /--- apps\/api\/src\/index\.ts/)).split("\n");
   const at = fresh.findIndex((line, index) => index > 2 && /^\s{2,}\S/.test(line) && /^\s{2,}\S/.test(fresh[index + 1] ?? "") && fresh.filter((other, place) => other.trim() === line.trim() && (fresh[place + 1] ?? "").trim() === fresh[index + 1]!.trim()).length === 1 && line.trim().length > 14);
   const pair = [fresh[at]!, fresh[at + 1]!];
-  await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n") }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
+  const shifted = await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n") }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
+  run.check("local copy: the result of an edit made from the checkout that holds the file says the copy on this machine is now old", /\nOn this machine apps\/api\/src\/index\.ts is now OLD: the copy here is the code as it was when the sandbox was created/.test(shifted), shifted.split("\n").find(line => line.startsWith("On this machine")) ?? "(no such line)");
+  await call("local copy: railway_status from that checkout lists the files that are old on this machine", "railway_status", { wait_seconds: 0 }, /changed in the sandbox since, so on this machine (it is|they are) OLD: [^\n]*apps\/api\/src\/index\.ts/);
   await call("shift: the file holds the new line at the file's own indentation", "railway_run", { where: "workspace", command: `grep -n -- '${nonce}-shift' apps/api/src/index.ts | cut -c1-200` }, new RegExp(`exit 0, on generation \\d+\\.\\n\\d+:${pair[0]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} // ${nonce}-shift`));
 
   // railway_check on home with pages (8.9): the per-probe check, then the pages a person would open, requested from this machine.
@@ -151,6 +154,7 @@ try {
   run.check("open: registered with the agent CLI in the sandbox", /done {2}registered with Claude Code in the sandbox/.test(opened), opened.split("\n").find(line => line.includes("egistered")) ?? "");
   run.check("open: the hand-over note is written", /done {2}the hand-over note is at/.test(opened), "");
   await call("open: a second railway_open finds everything in place (idempotent)", "railway_open", { note: `The person asked to pin posts. An edit marked ${nonce} is in apps/api/src/index.ts.` }, /the guard line is already first in \/root\/\.profile[\s\S]*its dependency was already installed/);
+  await call("open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)", "railway_open", { ...there, sandbox: name }, new RegExp(`is prepared to be opened as a remote environment[\\s\\S]*its dependency was already installed[\\s\\S]*Open the folder /work/launchpad there`));
   // What the agent CLI in the sandbox itself says of the registration (the flags of `claude mcp add-json` are checked against the CLI that is there).
   const cli = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never), "base")!, `echo "__version $(claude --version 2>&1 | head -n 1)"; echo "__help"; claude mcp add-json --help 2>&1 | head -n 30; echo "__get"; claude mcp get railway-dev 2>&1 | head -n 30; echo "__config"; node -e 'const c=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers?.["railway-dev"];console.log(JSON.stringify(c?{command:c.command,args:c.args,env:Object.keys(c.env||{}).sort(),cwdEnv:c.env?.RAILWAY_MCP_CWD,inside:c.env?.RAILWAY_MCP_INSIDE}:null))' 2>&1; echo __cli_done`, 120_000);
   run.note("open: the claude CLI in the sandbox (version, add-json help, mcp get)", cli.output.slice(0, 3000));
@@ -223,6 +227,8 @@ try {
   expectInside(first, "other-fork-read", "tools from inside: the other fork does not have that edit (a fork is its own workspace)", /No match for/);
   expectInside(first, "home-after", "tools from inside: home does not have the fork's edit either", /No match for/);
   expectInside(first, "keep", "keep one from inside: railway_down keep=in-1 keeps that fork, deletes the other, and says the agent's home is still the base", /Kept in-1[\s\S]*Your agent's home is still/);
+  run.note("keep one from inside: the whole result", first.keep?.text ?? "");
+  run.check("keep one: the deleted fork's work is said to be in the repository as its branch, and it is (read with git in the checkout)", /Their work is in your repository as branches: rlocal-[0-9a-f]{8}\/\S+-in-2\./.test(first.keep?.text ?? "") && /refs\/remotes\/rlocal-[0-9a-f]{8}\/\S+-in-2/.test(spawnSync("git", ["for-each-ref", "refs/remotes"], { cwd: home.project, encoding: "utf8" }).stdout), spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/remotes"], { cwd: home.project, encoding: "utf8" }).stdout.trim().replaceAll("\n", " ").slice(0, 300));
   for (const step of ["fork-read-2", "fork-read-3", "fork-read-4"]) expectInside(first, step, `read in a fork from inside, again (${step}): the stream to the fork is open`, /^In sandbox [^\n]*fork in-1/);
   expectInside(first, "fork-search", "search in a fork from inside", /^In sandbox [^\n]*fork in-1[^\n]*\n\d+ match/);
   // The same calls as the client on this machine timed them (its trace): the difference is the relay's own cost, both ways.
