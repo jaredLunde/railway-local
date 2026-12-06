@@ -1,6 +1,41 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v17, proposed 2026-12-06. Replaces v16, which passed review (round 16, `97a7862`).
+Status: v18, proposed 2026-12-06. Replaces v17. The last version to pass review is v16 (round 16, `97a7862`).
+
+**What changed in v18.** v18 answers the review of v17 (`docs/design/workspace-review.md`,
+"Review of v17 (round 17)", `192634f`: 0 blocker, 3 major, 4 minor) and carries the three
+decisions made on its majors (`docs/decisions.md`, `be614ae`). All three majors are about
+what a copied disk is when the copy was not taken of a stopped, sealed, manifest-carrying
+disk. `[code-18]` is the reading of this repository at `be614ae`. **Each rule below is
+marked "decided, not built" where the code read does not yet do it**; the client's owner
+and the daemon's owner are building them.
+
+- **y1: what a save vouches for** (decision save-vouched; 5.3, 5.1). v17's rule named the
+  wrong instant and would have passed the template with 3,637 empty files. The rule is now
+  six points: stillness proven after the platform's acknowledgement; a manifest that names
+  what it vouches for; every tree vouched or not trusted, with no third class; a store
+  vouched by having no writer; a start that checks first; a capture this side does not take
+  gets detection only. `97e137e` is what is built, with its limits. A fork gets the same
+  sentence.
+- **y2: every copy comes up `preparing`** (decision copy-always-preparing; 5.2, 4.4, W6).
+  Every save, the automatic one included, writes the manifest with its sandbox's id; the
+  ready procedure is the one path to a running container; and the daemon starts no carried
+  container in a boot whose guard it has not verified. Decided, not built: at `be614ae` a
+  disk with no manifest comes up open, where the daemon's own start can start a carried
+  container with no guard.
+- **y3: the freeze's condition is runs, not a review** (decision seal-freeze-2; 4.4, W7).
+  A pass of this or any later version does not turn the switch. Three live runs do. W7 is
+  rewritten to recovery. A service with a volume that is not a known store makes the whole
+  workload fall back to the stop. "Restart policy `no`" is cited as the renderer's rule.
+- **z1**: a settle that fails at the daemon's start makes the copy `failed` (5.2 row (a),
+  not-claimed case 6, W24 leg 3a). v17 said `preparing`, of a daemon that no longer exists.
+- **z2**: the six leftover sentences corrected, and one more of the kind found (7.2).
+- **z3**: the marks changed exactly as the review asks: three raised, one lowered, one
+  kept, with the limit on "a disk with no manifest comes up open".
+- **z4**: stated as an open defect, with the daemon's owner (5.2): the last resort makes a
+  copy ready as if its data were not fresh, whatever the data is.
+- **Since v17, as found**: the same-slice fallback is on by default (`30eb591`; runs 19 and
+  22), so v17's "that condition is not met" is no longer true (5.3).
 
 **What changed in v17.** v16 passed (`docs/design/workspace-review.md`, "Review of v16 (round
 16)": 0 blocker, 0 major, 3 minor, x1 to x3). v17 is not an answer to a failed review: it
@@ -9,8 +44,8 @@ minors. Every claim is marked by how it is known; `[code-17]` is the reading of 
 repository at `b4772d6`.
 
 - **The seal can freeze the workload** (decision seal-freeze; 4.3, 4.4, 5.1). Behind
-  `RLOCAL_SEAL=freeze`, with the stop as today's default. The decision makes it the default
-  when this section passes review. Measured once on one small sandbox; what is not yet
+  `RLOCAL_SEAL=freeze`, with the stop as today's default. (v17 added "the decision makes it
+  the default when this section passes review"; seal-freeze-2 withdraws that, v18's y3.) Measured once on one small sandbox; what is not yet
   shown is listed.
 - **The order of copies for a sweep is OPEN** (decision sweep-chain-2, which withdraws
   sweep-chain; 5.1). 5.1 says what one clean run must show. Two things of sweep-chain stand:
@@ -26,10 +61,11 @@ repository at `b4772d6`.
   (`8823bb0`).
 - **A save is taken only of a disk whose writes are on it** (5.3): a new rule, after an
   automatic template saved mid-write gave every copy 3,637 empty files. The mechanism is
-  open with the client's owner.
+  open with the client's owner. (The rule as v17 wrote it named the wrong instant; v18's
+  y1 replaces it.)
 - **Templates** (decisions template-per-slice, fallback-default; 5.3): one automatic template
   per slice; the same-slice fallback behind `RLOCAL_NEAREST_TEMPLATE=1` until its live test
-  passes.
+  passes. (It has since passed and is on by default, `30eb591`.)
 - **What a disk carries is not trusted** (5.2): a daemon record, the session's pid file, a
   workload container that is down.
 - **Built since v16 where v16 said "not built"** (4.6, 5.2, 7.2, W17): the daemon's notice
@@ -224,7 +260,7 @@ how the settle is now understood, and 6.7 gains items 8 and 9.
   before the host's server starts, so no turn ever runs in a fork unasked. Not built: a stated
   hazard until it is (6.6, 6.7, W24). 16.7 lists the product capabilities this showed missing.
 
-**v17 has not been reviewed.** The last verdict is on v16 (round 16, `97a7862`): passes; 0 blocker, 0 major, 3 minor.
+**v18 has not been reviewed.** The last verdict is on v17 (round 17, `192634f`): does not pass; 0 blocker, 3 major, 4 minor. v16 passed (round 16, `97a7862`).
 
 **What changed in v11.** v11 carries one decision (`docs/decisions.md`, production-home-3), closes
 the nine minors of the review of v10 (`docs/design/workspace-review.md`, "Review of v10 (round
@@ -416,6 +452,12 @@ facts are not mistaken for the earlier writer's:
   `src/evaluate.ts`, `src/isolation.ts`, `mcp/open.ts`). The list of what to read was the
   daemon owner's (nineteen points, in no commit); each line was checked before it was cited,
   and a point that was not checked beyond its function's name is marked `[reported]`.
+- `[code-18]`: read first-hand on 2026-12-06 for v18, nothing run: this repository at
+  `be614ae`, by `git show` (`src/workspace-server.ts`, `src/cli.ts`, `src/docker.ts`,
+  `src/compose.ts`, `src/sandbox.ts`, `src/isolation.ts`), and the commits `97e137e` and
+  `30eb591` by their diffs and messages. Where the round-17 reviewer read a thing and the
+  writer read it after, the line is the writer's reading; where only the reviewer read it,
+  the mark is `[reviewer]`.
 - `[measured-L]`: measured by the daemon's owner on raildev on 2026-12-06 and recorded in
   `docs/speed/loop.md` section 13 and `test/reports/seal-freeze.json` (`bf95653`). One small
   sandbox, one sample unless said. Not re-run.
@@ -1116,16 +1158,49 @@ paused (`freezeWorkload`, `src/docker.ts:170`; the thaw is `thawWorkload`, `:199
 `[code-17]`. **If any store's durable command fails, the whole workload is stopped cleanly
 instead**, as above, and the seal's reply and `/state` `sealFellBack` say why
 (`src/workspace-server.ts:733`). **It is behind `RLOCAL_SEAL=freeze`** (`src/cli.ts:902`);
-the stop is what runs with no switch. By the decision it becomes the default when this
-section, as revised here, passes review; until then the switch stays.
+the stop is what runs with no switch.
+
+**What makes it the default: three live runs, reported. Not a review** (decided:
+seal-freeze-2, which amends seal-freeze on y3 of round 17). A pass of this version or a
+later one does not turn the switch. It turns when each of these has run live and is in a
+report:
+
+1. **a named save taken under the freeze and started**, with `git fsck` and the check of
+   5.3 (what the save vouches for);
+2. **a crash while frozen recovered**: the daemon killed and the machine's processes
+   restarted with the workload frozen, and the workspace comes back sealed, thaws, and
+   serves (unit-tested only today);
+3. **five forks of one frozen base, each valid**: every store answers, and rows and
+   checksums equal the base's at the seal.
+
+This is the same bar the same-slice fallback was held to (a live test before a default).
+None of the three has run. One fork of each kind has been read, and the second freeze
+fork's readiness is invalid by the report's own word.
+
+**Which services can be frozen** (seal-freeze-2). A store is a database service or the
+bucket store (`src/cli.ts:903` `[code-18]`), and each has a durable command the freeze knows
+(Postgres `CHECKPOINT`, Redis `SAVE`, the bucket store's files by `sync`; `DURABLE`,
+`src/docker.ts:156`). A store of any other kind is not frozen, and the whole workload is
+stopped instead: built. **A service that has a volume and is not a known store has no
+durable command, so its presence makes the whole workload fall back to the stop: decided,
+not built.** At `be614ae` such a service (an app that keeps uploads or an embedded database
+file) is paused wherever it stands; the stop would have given it its signal and let it
+finish. The decision's "the stop bought nothing the freeze does not hold" was measured on a
+fixture with no such service.
 
 - **What a copy of a frozen disk is.** It boots with every workload container `exited`
-  (255), restart policy `no`, no workload process. The ready procedure removes them before
+  (255) and no workload process. **Docker starts none of them at boot because their restart
+  policy is `no`, and that is a rule of the renderer, not something that happened to be
+  seen**: on the workspace path each service's real policy travels in a label and Docker's
+  own is set to `no` (`src/compose.ts:249-257` `[code-18]`). The freeze depends on that
+  rule: Docker would start an exit-255 container whose policy was `always`. The ready procedure removes them before
   it installs the guard and starts anything. Seen twice `[measured-L]`: the guard was on
   3.6 s and 4.5 s before the first container started, and nothing of the workload ran before
   it. So the rule of 5.2 ("a container found on a booted disk never runs before the guard")
   holds for a frozen disk by the same two means, not by the disk holding no container.
-- **What the data is.** A store was made durable and then paused; it was not shut down. In
+- **What the data is.** A store was made durable and then paused; it was not shut down.
+  **A copy of a frozen disk starts its database by recovery, not from a clean shutdown**
+  (seal-freeze-2; 5.1 and W7 say the same). In
   the one fork read `[measured-L]`: the row written just before the seal, 5,000 users and
   200,000 posts, the Redis key and the bucket's object were there, `rlocal check` passed 12
   of 12, and Postgres started by crash recovery with an empty redo, ready about 1.2 s after
@@ -1315,7 +1390,7 @@ message" (a chunk over a size it set) and every half linger while a connection w
 withdrawn rule, with a byte count standing for a person's message. **It was taken out again
 at `35f5ce3`.** A run made through the door of `d986a0a` does not test items 3 and 4.
 
-**Built for item 1** `[code-15]` (`f1ab050`, unit tests only; not run live): `railway_open`
+**Built for item 1** `[code-15]` (`f1ab050`, unit-tested; seen live in gate 6c's rerun, where `railway_open` on the fork reported "counted session: running", the client's bring-up having started it, `test/door-a/runs/s1/door-in-1.railway_open.txt` `[measured-D]`; the "started now" branch has not been seen live): `railway_open`
 asks the daemon's `/state` and, where no counted session runs, starts one from outside
 (`ensureSession` in `mcp/open.ts`, through `startSession` in `src/connection.ts`), and its
 result says "counted session: running", "started now" or "NOT DONE". **Of the other items**
@@ -1667,6 +1742,19 @@ it accepted connections, and the DATA line states the consistency.
 A door-A agent writing files while its own sandbox is forked is not stopped. The fork's result
 lists files that changed during the capture.
 
+**A fork is taken by the same capture as a save, and the same sentence applies to it**
+(decided: save-vouched; 5.3). The seal quiets the daemon and the workload. It does not
+quiet a host's server writing its own database, and a fork asked for from inside is taken
+mid-turn by construction. The platform's copy is reported not to be a point in time
+`[reported]` (the guest's root is frozen and thawed at once and the guest runs on while the
+blocks are claimed; `97e137e`'s message, read in Backboard and the stacker by the client's
+owner, not by the writer). So a file written during the capture can reach the copy **as a
+name without its contents**, not only as an older version; "lists files that changed" does
+not say that, and the settle of 5.2 then edits exactly that state. The rule: what a fork
+uses without rebuilding is vouched by the seal's manifest and checked after the
+acknowledgement as a save's is, or it is not trusted. Decided, not built for a fork: the
+check of `97e137e` runs on saves only.
+
 **A fork asked for from inside is always taken mid-turn, and that is the ordinary case** (decided:
 copy-settle, item 4). The turn that asks for the fork is in flight when the fork is taken, so
 every fork of S2 and S9 through door A carries that turn marked as running in the host's state
@@ -1688,17 +1776,49 @@ tells a copy from an original. The id comes from `RAILWAY_SANDBOX_ID` if the sta
 writes the manifest with the sealing sandbox's id (4.4). A daemon that starts on a disk
 whose manifest names another sandbox sets the lock to `preparing` at step 0, "this disk is
 a copy of ...: waiting for the ready procedure" (`src/workspace-server.ts:438`), and answers
-503 on every route but `/state` and `/ready` (`:1610`). A disk with no manifest, which is
-what an automatic template is (saved on the hold, without a seal), comes up open
-`[reported]` (the daemon owner's statement; the branch that sets `preparing` was read, the
-absence of a manifest on an automatic template was not). **Who asks:**
+503 on every route but `/state` and `/ready` (`:1610`).
+
+**Every copy comes up `preparing`, and the ready procedure is the one path to a running
+container** (decided: copy-always-preparing, on y2 of round 17). **Decided, not built.**
+Two halves:
+
+- **Every save, the automatic template included, writes the manifest with its sandbox's
+  id.** Then there is no disk rlocal saved that comes up open; "a disk with no manifest" is
+  only a disk rlocal never saved.
+- **The daemon starts no carried container in a boot whose guard it has not verified.**
+
+*As built at `be614ae`* `[code-18]`: a disk with no manifest comes up open (the branch at
+`src/workspace-server.ts:435`; only a seal and the ready procedure write the id, so an
+automatic template of a source that was never sealed has none). **The limit on that
+sentence** [z3]: the automatic save runs in the background after the bring-up, so a source
+that was sealed for a fork before the save's capture does carry a manifest, and a start
+from that template comes up `preparing` with only the last resort below to make it ready.
+v17's "which is what an automatic template is" was not always true.
+
+*Why it is a hazard, by code, not run* `[code-18]`: on the workspace path Docker's restart
+policy is `no` and each container's real policy is in a label (`src/compose.ts:249-257`).
+The daemon applies the label itself: at its start `reconcile` lists the project's exited
+containers and starts each whose label is `always`, or `on-failure` with an exit code other
+than 0, 137 and 143 (`src/docker.ts:557-573`; called at `src/cli.ts:1025`, gated only on the
+lock being open). A carried container is exited 255, which qualifies, and `on-failure` is
+the default policy `[reviewer]` (`src/plan.ts:570-574`). The guard is installed in two
+places only, ready step 2 (`src/cli.ts:937`) and the apply (`:1340`). **So on a copy that
+comes up open, a daemon that starts before an apply can start the source's containers,
+with the source's variables, before this sandbox has a guard.** On a `preparing` copy it
+cannot, which is why the two frozen forks showed nothing before the guard. Not
+established: whether, on a start from an automatic template, the daemon is always started
+before the apply's guard; and why run 20's carried database container was found never
+started `[unknown]`. This is the fourth of the family "what a copied disk carries is not
+trusted" (below), and W6 gets its leg.
+
+**Who asks:**
 
 | The copy is | Who sends `/ready` | With |
 |---|---|---|
 | a fork | the client (`src/sandbox.ts:2355`) | kind fork, its own branch |
 | a resume from a capture | the client (`:2018`) | kind restore; fresh data unless the capture came with data |
 | a start from a named save | the client (`:2020`, since `01f05ab`) | kind restore; the data the save holds |
-| any copy that nobody made ready | **`rlocal up` itself, before it applies** (`readyBeforeUp`, `src/cli.ts:554`, since `98764be`) | kind restore, `start: false` |
+| any copy that nobody made ready | **`rlocal up` itself, before it applies** (`readyBeforeUp`, `src/cli.ts:554`, since `98764be`) | kind restore, `start: false`, **and "the data is not fresh"** (`freshData: false`, `:572`), whatever the data is: an open defect, below |
 
 The last row is the last resort, and it exists because the case was met live: a start from
 a named save came up with a daemon that ran and answered, its lock `preparing`, nobody
@@ -1709,6 +1829,20 @@ apply. `preparing` at step 0: ask `/ready`, then apply. `preparing` at a later s
 120 s at most. `failed`, `sealed`, `sealing` or `closing`: refuse in one line and apply
 nothing. **Still nobody's**: a copy made by the platform with no rlocal client and on which
 no `rlocal up` is ever run stays `preparing` (not-claimed case 2, below).
+
+**An open defect: the last resort does not know what the data is** [z4] (owner: the
+daemon's). The only thing that clears the once-claims of 4.5 is `freshData` at ready step
+7 (`src/workspace-server.ts:924` `[code-18]`), and the last resort always says the data is
+not fresh. So a resume from a capture without data, whose client died before `/ready` and
+which an `rlocal up` then completes, keeps the claims of commands that ran on data it no
+longer has. That is against W9 ("fresh data clears claims"). **The same question stands
+for every start from an automatic template**, which today comes up open on fresh forks of
+the environment's data with no ready procedure at all: nothing the writer or the reviewer
+found clears the claims there, and the seed was not traced to its end `[unknown]`. What the
+rule must be: whoever makes a copy ready says what the data is, or the procedure finds out;
+a caller that cannot say must not be taken to mean "the same". With copy-always-preparing
+every template start goes through the procedure, which is where this is to be settled. Not
+decided, not built.
 
 | Step | If it cannot be completed |
 |---|---|
@@ -1754,8 +1888,9 @@ procedure to end without step 9:
 **The settle: what a copy carried is cleared at the earliest points the core has** (decided:
 `docs/decisions.md`, copy-settle, `ff92715`, and copy-settle-2, `95707af`, on the major of round
 13; amended by copy-identity, `838efc2`. **Built in the daemon at `a0b30df`, unit-tested by
-its commit, run live nowhere; the T3 mechanism seen to hold once, from outside, by a
-stand-in; what is not covered is listed below as not claimed**).
+its commit; seen live once with the daemon doing it, inside gate 6c's rerun (`/state`
+`carried` listed the identity and the turns as cleared, 4.6), which is a sighting and not
+a leg of W24; the T3 mechanism seen to hold once, from outside, by a stand-in; what is not covered is listed below as not claimed**).
 
 *Why not "in the ready procedure", as v13 had it.* v13 moved the settle out of the open because
 "nothing that must happen before a host's server starts can rest on a step that no tool of ours
@@ -1823,8 +1958,8 @@ as "a resume keeps the host's identity").
 
 | Point | Covers | State |
 |---|---|---|
-| (a) The daemon's own start, before it listens | every copy on which a daemon starts, with no client and no `/ready` | **Built** (`a0b30df`): `settleNow` in `start()`, before the workspace starts and before the daemon listens (`src/workspace-server.ts:345`) `[code-16]`. A failure there is swallowed and met again at (b). Not run live |
-| (b) First in the ready procedure (step 0) | a copy whose daemon was already up when the id changed under it; and it makes "nothing of ours is served before the settle" true by order | **Built first** (`a0b30df`): the first thing `ready` does, failing as step 0 (`src/workspace-server.ts:645`); where (a) already ran it finds the disk settled and reports what that settle cleared `[code-16]`. (At `9950aa0` it sat after the guard `[code-14]`.) Not run live |
+| (a) The daemon's own start, before it listens | every copy on which a daemon starts, with no client and no `/ready` | **Built** (`a0b30df`): `settleNow` in `start()`, before the workspace starts and before the daemon listens (`src/workspace-server.ts:345`) `[code-16]`. **A failure there makes the copy `failed`** [z1]: the catch sets the lock to `failed` at step 0 with the reason and writes it to the manifest (`src/workspace-server.ts:444-453` `[code-18]`, since `dea8f64`). Seen live once, without a failure, in gate 6c's rerun; no leg of W24 run |
+| (b) First in the ready procedure (step 0) | a copy whose daemon was already up when the id changed under it; and it makes "nothing of ours is served before the settle" true by order | **Built first** (`a0b30df`): the first thing `ready` does, failing as step 0 (`src/workspace-server.ts:645`); where (a) already ran it finds the disk settled and reports what that settle cleared `[code-16]`. (At `9950aa0` it sat after the guard `[code-14]`.) Not run live as a leg |
 | (c) The login profile: the prepare already writes a guard line into `/root/.profile` (6.1, step 1); the settle step goes with it | a host launched through a login shell on a copy, before its server starts, with no daemon running | **The lines are written by the prepare since `f1ab050`** (`mcp/open.ts`: a settle slot, `IS_SANDBOX=1`, `T3CODE_SERVER_BROWSER_SANDBOX=0` and the guard, into `/root/.profile` and into `.bash_profile` or `.bash_login` when one exists) `[code-15]`; **the settle command exists** (`src/settle.ts`, committed at `a0b30df`: `settleCopy` with no daemon, comparing the mark with `RAILWAY_SANDBOX_ID`, exit 0 whatever it finds, exit 1 with no id) `[code-16]`, **and since `5527531` the login files' block begins with the line that runs it** (`settleShellLine` of `src/settle.ts`, a pinned crossing; the command reads the sandbox's id from the seed record when the shell has none, `dea8f64`) `[code-17]`. (At `034f8e8` the slot was empty and the two halves were not joined; v16 said so.) Unit-tested with `dash -l` and `bash -l` on scratch homes `[measured-T]`; which login files the image has was not read. **Whether it covers T3 is `[unknown]`**: the spike found T3's launcher runs `sh -l` `[measured-S]`, which is why the guard line exists, and door A's owner has since read the launcher in 0.1.13's desktop bundle `[reported]` (read, not run; the writer did not read it): the app runs the system's `ssh` with a login shell (`$SHELL -l -c` for bash, zsh, ksh, fish and nu, else `sh -l`), the script on stdin; it reuses a server it finds through `~/.t3/userdata/server-runtime.json`, else starts one with `nohup env T3CODE_NO_BROWSER=1 <runner> serve --host 127.0.0.1 --port <p> --base-dir "$HOME/.t3"`. **So the profile's step stands before T3's launcher if `/root/.profile` is read by that shell on the image, which is being checked.** Whether the app can reach a raildev sandbox by its own `ssh` at all has not been run, so the launcher route stays not claimed (case 4 below) |
 
 *What it clears* [t1] [u2]:
@@ -1923,7 +2058,7 @@ things of the machine they were written on, and a copy is another machine.
   is dead has those containers removed before the first wave, and its wave creates them
   (`untrusted`, `src/compose.ts:618`; `src/cli.ts:1448`); the volumes stay. Found live: a
   start from an automatic template carried the database's container, exited 255, which was
-  never started and failed the apply (run 20 `[measured-C]`). When `docker compose up`
+  never started and failed the apply (run 20 `[reported]`: the daemon owner's paragraph in `docs/speed/loop.md` section 13, which says "Why Compose left it is not established"; run 20's own report was lost with its worktree). When `docker compose up`
   itself fails, its own reason is printed (`src/cli.ts:1751`).
 
 *Home, for the tools* [u4] (copy-settle-2, item 5): in a process the host's launcher started,
@@ -1964,14 +2099,14 @@ turn that restarts by itself (a terminal; Claude Code run by hand, `railway_open
    identity file is, and that it is there in such a shell, is `[unknown]` until read on a
    real sandbox ("Home", above, has the same unknown). Without an id the step can settle
    nothing, so point (c) is not claimed until that is read.
-6. **A copy on which the settle itself failed** [v3] [x2]: its guarantee is not claimed,
-   whether or not a daemon started there. **Where the failure is met decides what the copy
-   reads as.** Met in the ready procedure, the copy is `failed`, and `/state` says so under
-   `carried` (`failed`, `claimed: false`; `dea8f64`). Met at the daemon's own start, the
-   failure is caught there and the copy stays `preparing`; the next `/ready` meets it again
-   and fails the copy. **On a copy that nobody ever sends `/ready` to, it is neither settled
-   nor `failed`**: `preparing`, unsettled, with a daemon running. That copy serves nothing
-   of ours, and a host's launcher is not bound by that (W6's scope). W24 leg 3a.
+6. **A copy on which the settle itself failed** [v3] [x2] [z1]: **the copy is `failed`**, at
+   whichever point the failure is met, and its guarantee is not claimed. At the daemon's own
+   start the failure sets the lock to `failed` at step 0 and writes it to the manifest; in
+   the ready procedure the same (`dea8f64`; long-think-2, item 7). `/state` says so under
+   `carried` (`failed`, `claimed: false`). A `failed` copy serves nothing of ours; a host's
+   launcher is not bound by that (W6's scope), and what the disk carried may still act
+   there. v17 said such a copy "stays `preparing`, neither settled nor `failed`"; that
+   described the daemon before `dea8f64`. W24 leg 3a.
 7. **A restore forced after a fixed time** [v3]: where a host's recovery cannot be told, **or
    never reads as run because a row is never closed** (4.6, item 6), the settings are put
    back after the time in the host's entry. The claim then rests on that time being long
@@ -2117,8 +2252,10 @@ uncommitted file there.
    sweep, a resume by name of a sandbox that was gone was refused in a second with "Nothing
    named ... can be resumed", though the repository held its branch. The sweep's two forks
    had each exported their own copy of the base's branch, so three refs ended in the name
-   and the refs case wanted exactly one. **Fixed in `a43b2b3`** (after `b4772d6`; read by
-   its message, not in the code; not run live since) `[reported]`. No capture was listed in
+   and the refs case wanted exactly one. **Fixed in `a43b2b3`** `[reviewer]` (read in
+   `src/sandbox.ts` by the round-17 reviewer, the owner rule and `severalSaid`, and its unit
+   test run by them: it is as this item states). Unit-tested; not run live. The harness has
+   a leg for it since `2fe30f6`, with no result in a report the writer read. No capture was listed in
    that run because none is taken after a destroy whose export was verified (5.4), by the
    same commit's account.
 
@@ -2128,31 +2265,99 @@ its last commit. It is in the snapshot ref beside it, `refs/rlocal/<id8>/wip/<br
 `8823bb0` the result of a destroy names the snapshot ref beside the branch, and the edit
 was read there with git `[measured-T]`.
 
-**A save of any kind is taken only of a disk whose writes are on it.** This is a rule, and
-at v16 the design did not have it. Found live through door A `[measured-D]`
-(`test/door-a/runs/s3-run2/template-disk.empty-files.txt`): an automatic template was saved
-while a later step was still writing (an `npm install` started by `railway_open`), and
-every copy made from it had 3,637 files of zero bytes under `/opt/rlocal/node_modules`, all
-3,637 of them, 111 of 111 `package.json` among them: the names had reached the disk and the
-contents had not. **What allowed it**: an automatic template is saved on the hold, without a
-seal (5.2 says so, and v16 said "a named save is taken under the seal; automatic templates
-stay on the hold" as a fact with no rule behind it). The rule:
+**A save is believed only for what it vouches for** (decided: `docs/decisions.md`,
+save-vouched, on y1 of round 17).
 
-- the flush barrier is passed and a `sync` is acknowledged **before** the capture is asked
-  for, for a named save, an automatic template and a teardown capture alike;
-- a manifest is written last, after the sync, and **verified at the start** of any sandbox
-  made from the disk;
-- **a template that fails that check is not used**: the start goes on as if there were none,
-  and says so.
+*What was found* `[measured-D]` (`test/door-a/runs/s3-run2/template-disk.empty-files.txt`):
+an automatic template was saved while a later step was still writing (an `npm install`
+started by `railway_open`), and every copy made from it had 3,637 files of zero bytes under
+`/opt/rlocal/node_modules`, all 3,637 of them, 111 of 111 `package.json` among them: the
+names had reached the disk and the contents had not. The same file lists empty files
+outside that tree written in the same minutes, so **the exposure is the whole filesystem**,
+not rlocal's tree.
 
-**The mechanism is open, with the client's owner**, who is deciding and measuring it: what
-is flushed and by whom when the writer is not the daemon (an install run by a tool), what
-the manifest holds that a start can check, and what the barrier costs an automatic save.
-Nothing of it is built at `b4772d6`. Until it is, an automatic template can hold empty
-files and nothing detects it; the poisoned one was deleted by name (`d358286`). Beside it,
-in the tools and in progress `[reported]`: `railway_open` is to judge its own server by
-starting it once, not by finding its directory, which is what let it accept an install of
-empty files.
+*Why v17's rule was wrong.* v17 said: flush before the capture is asked for, a manifest
+written last and verified at the start, a failing template not used. On that night's order
+of events all three would have been satisfied: the save's own record says it was saved at
+06:43, and the empty files are stamped 06:44:13 to 06:44:21. The flush and the manifest
+came first; the damage came after, while the platform took the disk. **The rule named the
+wrong instant.** What matters is that nothing a start will trust changed between the flush
+and the platform's acknowledgement, and that the manifest says what it vouches for. Two
+more facts v17 did not state: the automatic save's flush was not a sync of the disk at all
+(`FLUSH`, `src/isolation.ts:76` `[code-18]`: `sync` with file arguments, the hold's own
+files and Docker's host configs, and a plain `sync` only if that fails); and the platform's
+copy is reported not to be a point in time (5.1) and may not be changed by this project.
+
+*The rule, six points.*
+
+1. **Stillness is proven after the platform's acknowledgement, on the source.** No file in
+   a vouched tree is newer than the manifest, by modification and by change time (the
+   second sees a rewrite in place that a count does not), and the count is the manifest's.
+   A save that fails this is deleted, and the result says so.
+2. **The manifest names the trees it vouches for.** It is written after a whole-disk
+   `sync` and is synced itself.
+3. **Every tree a start uses without rebuilding it is in one of two classes, and there is
+   no third.**
+
+   | Vouched | Not trusted: rebuilt, emptied or reinstalled by the start, and said |
+   |---|---|
+   | rlocal's own tree, with what is installed beside it | anything not in the left column |
+   | the workspace, for a named save | an automatic template's workspace (the checkout's seed replaces it, rule 1 above) |
+   | Docker's image store, by the ids of the images the save exists to carry | an automatic template's data stores (emptied; below) |
+   | a home's host state (the sign-in and thread history a named save exists to carry) | |
+
+4. **A data store is vouched by having no writer, not by hashes.** Under a seal the stores
+   are stopped or paused, so their files cannot be caught mid-write. The after-check
+   asserts that no store container ran between the seal and the acknowledgement and that
+   nothing under a store's volume is newer than the manifest. **A save with data taken
+   without a seal is refused.**
+5. **A start checks first, and acts on the kind of save.** An automatic template that
+   fails is deleted and the start goes on from nothing. A named save that fails is refused
+   with what failed; it is never thrown away.
+6. **A capture this side does not take gets detection only.** A teardown capture, or any
+   copy the platform makes with no rlocal client, has no after-check: the machine is gone.
+   The teardown prepare writes the same manifest as its last step, and a resume checks it.
+   **A capture with no manifest, a failed one, or one whose prepare was cut at 30 s is a
+   crash image**: the workspace is taken from the exported branch and its snapshot ref when
+   `git fsck` fails, rlocal's tree is reinstalled, stores recover by their own means or
+   start fresh, and the tools say which of these happened. v17's first bullet promised the
+   flush "for ... a teardown capture alike"; with the platform out of this project's hands
+   that cannot be promised, only detected.
+
+*What allowed the failure.* An automatic template was saved on the hold, without a seal and
+without a sync of the disk. v16's "a named save is taken under the seal; automatic
+templates stay on the hold" recorded that as a fact with no rule behind it.
+
+*What is built, and where it is short of the rule* `[code-18]` (`97e137e`, in
+`src/sandbox.ts`: `wholeWriteShell`, `wholeAfterShell`, `wholeCheckShell`, the manifest at
+`/work/.rlocal/template-whole`; unit-tested by its commit, not run live). Before the
+capture: wait until nothing is installing into the trees, `sync` every filesystem, write
+the manifest last (the file and empty-file counts, the 200 files written last with their
+hashes, a closing line), `sync` again. After the acknowledgement, on the source: the same
+test, and a save that fails is deleted. At a start: the check first; an automatic template
+that fails is deleted and the bring-up starts from nothing; a named save that fails is
+refused. That is the right shape and is sufficient for the failure that was seen
+`[reviewer]`. **Short of the rule, five places** (the round-17 reviewer's reading, each
+"decided, not built"):
+
+- the after-check compares counts and the 200 listed files, so a file rewritten in place
+  that is not among the 200 passes (point 1 asks for the newer-than test, which is cheaper
+  and complete);
+- the stillness wait is two equal counts a second apart, which one large file being
+  written passes;
+- it vouches two trees (rlocal's and the project's); Docker's image store and the home's
+  host state are synced and not vouched, so today they are in neither class of point 3;
+- nothing covers a store's directory on a named save with data (point 4), and a save with
+  data without a seal is not refused;
+- teardown captures are outside it (point 6): the prepare writes no such manifest and a
+  resume checks none.
+
+Beside it, in the tools `[reported]` (in progress): `railway_open` is to judge its own
+server by starting it once, not by finding its directory; at `mcp/open.ts:106` it tested
+only that the directory existed, which is how a home started from the poisoned template
+was told its dependencies were present. The poisoned template was deleted by name
+(`d358286`), and door B's stories start with the automatic template off until the fix is
+proven live (`9a26242`).
 
 **Automatic templates** (decided: `docs/decisions.md`, template-per-slice, fallback-default).
 Ordinary source is not in an automatic template's name; the name hashes the slug, the slice,
@@ -2163,18 +2368,22 @@ from one took 216.6 s against 426.5 s from nothing (run 14 `[measured-C]`).
   Before this, saving one deleted every other of the project, so two people on different
   slices evicted each other; a teammate's bring-up took 667 s from nothing for that reason
   `[reported]` (the stories' run, as the decision records it).
-- **The same-slice fallback is behind `RLOCAL_NEAREST_TEMPLATE=1`**: with no template of the
-  exact name, the latest of the same slice is started and the daemon rebuilds only what
-  differs. It becomes the default when its live test passes on the api and web slice, with
-  `RLOCAL_NEAREST_TEMPLATE=off` as the way out. **That condition is not met**: it passed on
-  the api slice only (run 19: 160.5 s against 418.5 s from nothing), and run 20 failed
-  before reaching the check, on the carried container of 5.2 `[reported]` (the decision's
-  record; the writer found no section for runs 19 and 20 in `docs/speed/sandbox.md`).
+- **The same-slice fallback is on by default since `30eb591`**, with
+  `RLOCAL_NEAREST_TEMPLATE=off` as the way out (`nearestWanted`, `src/sandbox.ts:1649`
+  `[code-18]`): with no template of the exact name, the latest of the same slice is started
+  and the daemon rebuilds only what differs. The decision's condition was a live test on
+  the api and web slice, and it is met `[measured-C]` (`docs/speed/sandbox.md`, runs 19 to
+  22; run 19's report is `test/reports/workspace-template.json` at `5ff702d`, 14 of 14):
+  on the api slice 160.5 s against 418.5 s from nothing (run 19), on api and web 168.3 s
+  against 723.4 s (run 22), with the service whose inputs were the template's not rebuilt.
+  None is a time on a quiet host. (v17 wrote this at `b4772d6`, where the switch was still
+  `=1` and the condition unmet.) Run 20 failed before reaching the check, on the carried
+  container of 5.2, and run 21 failed its first check `[reported]`.
 - **The any-slice tier is not built** and waits for the same proof with a service added and
   removed.
 - **Data never comes from a template.** Volumes are forked from the environment as now, and
   a start from an automatic template empties the stores its disk carries
-  (`templateDataShell`; unit-tested for shape, its live check not yet run `[measured-C]`).
+  (`templateDataShell`). Checked live in runs 19 and 22 `[measured-C]`: every Docker volume the disk carried was removed and made again, and the database was a fork of the environment as it then was.
 
 **Resume**, three cases, tried in order; the result says which applied.
 
@@ -2777,8 +2986,9 @@ of round 11; corrected by edit-hash-from-the-caller, 2026-12-06, on the second m
   a refusal for no hash and for a stale one alike. A refusal for no match still shows the
   nearest text. **The words of a refusal are the daemon's** [v4] (long-think-2, item 6): the
   daemon's reply carries the sentence, and each home prints it as given, adding only the names
-  of its own tools. Decided, not built: today each place has its own sentence (the table
-  below), so the homes agree in effect and not in text. Creating a file that does not exist needs no hash, and is refused if the
+  of its own tools. Built in the daemon (`refused.message`, `dea8f64`) and printed as given
+  by the prototype's server (`5527531`); not read in the hosted tools, whose own sentence
+  is what ran live there. Creating a file that does not exist needs no hash, and is refused if the
   file exists. Through v11 this section said "for a file the caller never read, an exact-string
   replace must match exactly once"; that sentence is withdrawn. The cost is one read before a
   first edit of a file.
@@ -2820,8 +3030,10 @@ of round 11; corrected by edit-hash-from-the-caller, 2026-12-06, on the second m
 - **So the two homes now agree on the same call** (the reviewer found the two contracts the
   same text almost word for word, round 13). The daemon gives no hash in a stale refusal since
   `65252e5`, the hosted tools print none since `97c39b5619`, and the stand-in none since
-  `f1ab050`. **Three places, three sentences**: W8 asserts one, the daemon's, printed by both homes, and
-  that is decided and not built. None of it has been run live.
+  `f1ab050`. **Three places, three sentences**: W8 asserts one, the daemon's, printed by both homes. That
+  is built in the daemon (`dea8f64`) and the prototype's server (`5527531`) and not read in
+  the hosted tools. Run live: the prototype's server from inside a sandbox `[measured-T]`,
+  and the hosted tools once with their own sentence (16.0).
 
 For the local target (S8) the same tools reach the daemon on the user's machine directly.
 
@@ -3239,6 +3451,8 @@ The panel stays read-only.
 | A ready step cannot be completed | `failed`: listed, serving nothing and running nothing **of the daemon's own routes and services**, destroyable only. The source is unaffected. That does not bind a host's launcher: the settle is step 0 so that a copy that fails later is already settled; one on which the settle itself could not run is not claimed (5.2). |
 | The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. A host's server started on it meanwhile meets a disk the daemon settled at its own start (5.2; built, `a0b30df`; not run live) [x1]. An `rlocal up` run there completes the procedure itself (5.2). |
 | A copy that nobody makes ready | It stays `preparing`: every route but `/state` and `/ready` answers 503 with the step. `rlocal up` there asks for the procedure before it applies (`98764be`). With no client and no `up`, it idles out, captured, still `preparing`. |
+| A disk rlocal saved comes up open (an automatic template of a source never sealed) | **A hazard as built** (5.2): the daemon's own start can start a carried container, exited 255 with policy `on-failure`, before any guard is installed. Decided (copy-always-preparing), not built: every save writes the manifest, so the copy comes up `preparing`; and the daemon starts no carried container in a boot whose guard it has not verified. |
+| A save or a fork is taken while something is writing | The copy can hold a file's name without its contents (5.3; seen, 3,637 empty files). Decided (save-vouched): the save is checked after the platform's acknowledgement and deleted if a vouched tree moved; a start checks first; an automatic template that fails is deleted, a named save that fails is refused. Built for two trees of a save (`97e137e`, not run live); not for a fork, a store, the image store, a home's state or a teardown capture. |
 | A daemon is replaced while the workspace is sealed | The successor reads the lock from disk before it listens and comes back sealed; frozen containers stay frozen (4.3). A seal caught half-way is not a seal: the workspace opens and says the seal was interrupted. |
 | A store cannot be made durable for a freezing seal | The whole workload is stopped cleanly instead; the reply and `/state` say so (4.4). |
 | A disk carries a daemon record, a session file or a dead container from another machine | Not believed: the record must answer as this daemon, the file must name this sandbox, the container is removed and created again (5.2). |
@@ -3277,10 +3491,10 @@ at once; the results must be the same.
 | W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. After an export: `wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed to `feat`; a branch deleted: each next export succeeds and the old tip is under `old/`. Two clients on one target: one exporter. |
 | W4 | A destroy without `discard` captures the disk first, whatever the prepare does. | Backboard | Unit: idle path; explicit destroy; `discard`; prepare ok, failing, hanging, absent (a capture in all four, outcome recorded); capture failure; lock held; expiry; cap and eviction; added time ≤ 210 s. Live: kill the client, let a short idle timer fire, boot the capture, find the uncommitted file. |
 | W5 | An untracked secret-named file is in no snapshot and no exported object, and is named. | daemon, client | An untracked `.env` in the checkout at seed and one created in the sandbox: no exported ref reaches either blob; both are named in the result. |
-| W6 | A copied disk serves nothing and runs nothing **of the daemon's own routes and services** until it is on its own branch behind a verified guard (it does not bind a host's launcher: 5.2); an impossible step ends in `failed`. **And it holds nothing carried once the settle has run** (5.2), which is before the daemon listens: no hold, no host registration, no carried run's pid, no dead session pid, no listed host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (built in ready at `9950aa0`, unit-tested, not run live). **The same with no `/ready` sent: the daemon started on the copy and nothing else (fails today). The same on a copy made to fail at step 1 and at step 2: already settled (fails today, the settle being after step 2).** A run in flight on the source reads "unknown" on the copy, not "running", with a live process of that pid present. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
-| W7 | A fork's data matches the code applied at the seal. | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file; the database starts without recovery. |
+| W6 | A copied disk serves nothing and runs nothing **of the daemon's own routes and services** until it is on its own branch behind a verified guard (it does not bind a host's launcher: 5.2); an impossible step ends in `failed`. **And it holds nothing carried once the settle has run** (5.2), which is before the daemon listens: no hold, no host registration, no carried run's pid, no dead session pid, no listed host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (built in ready at `9950aa0`, unit-tested, not run live). **The same with no `/ready` sent: the daemon started on the copy and nothing else. The same on a copy made to fail at step 1 and at step 2: already settled.** (Both built since `a0b30df`, the settle being first; neither run as a leg.) **And no carried container starts in a boot whose guard is not verified** (copy-always-preparing; decided, not built): a start from an automatic template whose source had an app with policy `on-failure`, the daemon started first: the copy reads `preparing`, no container is started before the guard is verified, and the supervisor's own start is asserted to have started none. As built this leg can fail (5.2). A run in flight on the source reads "unknown" on the copy, not "running", with a live process of that pid present. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
+| W7 | A fork's data matches the code applied at the seal. **Under the stopping seal the database starts from a clean shutdown; under the freezing seal it starts by recovery with nothing to replay** (seal-freeze-2). | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file. **By the stop**: the database starts without recovery. **By the freeze**: every row committed before the seal's reply is in the fork, the store's log says it recovered and that the redo was empty, and rows and checksums equal the base's at the seal; the same for five forks of one frozen base; a service with a volume that is not a known store: the seal's reply says it fell back to the stop. Seen for one fork of each kind (4.4); the legs are not run. |
 | W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. **Every caller, by decision (7.2), and the hash is the caller's:** a replace, a rename, a delete and an overwrite of an existing file with no hash: each refused, **with no hash in the refusal** and told to read the file [u1] (built in the daemon and both homes, 7.2); a create of a file that exists: refused. **A stale edit is refused with no hash too:** refused, the offered text carries none, and the third call cannot be made without a read. **The repeat:** one replace whose new text contains its old, sent twice with the hash the caller read: the second is refused as stale and the file is changed once. **In both homes alike:** the same two legs through the hosted `sandbox-edit` and through the prototype's `railway_edit`, each on a file its thread never read (refused, and no read is made inside the call) and each sent twice (changed once). **A sweep** [u7]: each candidate's edit carries the base's hash as the agent read it; against a new fork it applies, against a fork edited since it is stale. **Where it stands** (7.2): the rule is built in the daemon (`9950aa0`), in the prototype's server (`2850922`) and in the hosted tools (on the branch at `97c39b5619`); the refusal with no hash is built in all three (`65252e5`, `f1ab050`, `97c39b5619`); **the one sentence, the daemon's [v4], is built in the daemon (`refused.message`, `dea8f64`) and printed as given by the prototype's server (`5527531`) `[code-17]`; whether the hosted tools print it was not read: the test asserts the daemon's reply carries the sentence and each home's result contains it unchanged**. Run live through the prototype's server from inside a sandbox `[measured-T]` and through the hosted tools once (16.0). |
-| W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. |
+| W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. **Open defect [z4]: a copy made ready by the last resort is told its data is not fresh whatever it is, and a template start that comes up open clears nothing (5.2); the leg: a resume from a capture without data, the client killed before `/ready`, completed by `rlocal up`: the claims are cleared. Fails as built.** |
 | W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart; a service configured never, on-failure with a limit, and always is restarted (or not) by the daemon accordingly; a service killed while the daemon is down is reconciled when it starts. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. |
 | W13 | No sandbox fact is owned by a checkout; the user's git configuration is untouched. | client | Create from one directory; attach, edit, export, destroy from an empty one by name. The target's `.git/config` byte-identical across an export. |
 | W14 | The public feed serves no source or logs. | runtime | The test of `75706c2`, re-run after the changes document is computed in the sandbox. |
@@ -3293,7 +3507,7 @@ at once; the results must be the same.
 | W22 | A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. The same legs with `curl` at the public address from outside the VM, and with node's `fetch` and with a client that sends no `User-Agent`: each is held. A build longer than the bound answers the words every time it is asked, never the old version and never a 502 (run live once, 288 s). A request to the public address with a browser's `User-Agent` is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`; while a build stays failed it gets the running version and a client that is not a browser gets the 503. The feed's own probe is not held. A workload's request to a sibling by its internal name during a build is not held; by the sibling's public address it is held. A generation that rebuilds two services, one of which calls the other's public address while starting: the apply completes, because the hold on a service is released when that service's replicas are ready. A request to a service the pending generation does not rebuild is not held. Its label is the pending generation's at once: after an edit that rebuilds only the api, an answer from web carries the edit's generation. During the build of two services the first to be ready answers under the new label while `railway_status` still says the generation is pending. `X-Rlocal-Wait: 0` gets the 503 at once. With the daemon stopped: a request on either site is passed on with `X-Rlocal-Daemon: gone` and no generation label. `/state` reports `stale` 0 by the per-service definition of 4.2 (a correctly released request to the first of two rebuilt services is not stale), and the other counts; a pass with the daemon gone appears as `daemonGone` once the daemon is back. The stale-read count of every story run is recorded and zero. |
 | W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. A client that cannot ask: the pull request's address is printed and nothing merges. With no client attached, from A: "needs your machine". |
 | W25 | **Backboard holds no session; it may hold a stream.** No answer depends on which Backboard process or which stream carried a call or the one before it, and nothing is done twice by a resend. | Backboard, daemon | New in v12 [s8]; no test exists. Unit, against a stand-in socket: with two transports standing for two processes, a read by one and an edit with its hash by the other is applied; the same sequence with every stream closed between calls gives the same answers. Live: between two calls, kill the Backboard process (or close the stream from the gateway's side): the next call answers as it would have. Under a call: close the stream after the daemon has the request: the call is answered from the kept reply, and the daemon's log shows the request carried out once. Kill the Backboard process after the daemon applied an edit and before the reply, and repeat the call: the file is changed once (needs 7.2's rule built). **Known not to hold, and asserted as such until closed** (16.0): a repeat of a command that is not `once` runs it again. **Closed in code since v13** (`5c7c395`, unit-tested by its commit, not run live): a daemon restarted between carrying a request out and keeping its reply answers a resent id "interrupted, not known" and does not carry it out again. |
-| W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers (T3 0.1.x, once these legs pass) and for a host that keeps no turn that restarts by itself. **Every copy gets a new host identity, a resume included** (copy-identity). **Not claimed**: a host started through no login shell before any daemon started there; a host found already running when the settle first runs; a sandbox rlocal did not make; a host or version with no entry. | daemon, harness | **Seen once, from outside, by a stand-in** (5.2): the T3 mechanism held. **The legs, all live, none run with the daemon doing the settle:** (1) from inside the base, a turn forks the base; the host's server is started on the fork each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): an identity of its own, no run running or started, no step added to any thread until a person or the agent in the base asks. (2) **The server started while the copy is still `preparing`** (the client withheld): the same. (3) **On a copy made to fail at each ready step**: the same, the settle being first. (3a) [x2] **The settle made to fail at the daemon's start, and no `/ready` ever sent**: the copy reads `preparing`, not `failed`; the daemon serves nothing; asserted as not claimed and said so by `/state`. (4) **On a copy the platform made with no rlocal client**: with a daemon started there, the same; with none, asserted as not claimed and said so by `railway_status`. (5) **T3's own launcher, no `/host` from any tool**: the daemon finds the server among the processes, and the setting is back as it was, server-wide and in each per-project override, after the recovery; and the host's work is counted (4.6). (6) A project override set true before the fork. (7) A second plain restart of the server on the copy: nothing starts. (8) A start from a template, a resume from a save and a resume from a teardown capture, each taken mid-turn: nothing runs, and **each has an identity of its own, different from its source's**; after the resume the host application shows a new environment and the old entry dead, and whether the carried threads show in it is recorded. (8a) **A save resumed while its source still runs**: two live sandboxes, two identities. (8b) **One capture resumed twice**: two identities, neither the source's. (8c) **A fork of a resumed sandbox**: a new identity, whatever `continues` its carried record says. (8d) **The host started on a resumed disk before the client has written its record** (the daemon's start alone): a new identity. (8e) `continues` is in the record after a resume and absent after a fork, and nothing reads it to decide anything. (9) **One owner**: after the daemon settled a copy and T3's launcher opened it, `railway_open` with the server stopped leaves the copy's identity in place. (10) **Home**: in a server the host's launcher started on a fork, before and after ready, the tools say the fork is home, with the base's registration carried and with `RAILWAY_SANDBOX_ID` absent. (11) A version of the host with no entry: settled, and marked not claimed. (12) The login-profile point: whether T3's launcher reaches it before its server starts (`[unknown]`); the login files begin with the settle line since `5527531`; which login files the image has, and that the launcher's shell reads them, is not yet read. (13) **A host already running on a copy when the settle first runs**: nothing of it is changed, `/state` and the opener's result say it is not settled, and the claim is asserted as not made. Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
+| W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers (T3 0.1.x, once these legs pass) and for a host that keeps no turn that restarts by itself. **Every copy gets a new host identity, a resume included** (copy-identity). **Not claimed**: a host started through no login shell before any daemon started there; a host found already running when the settle first runs; a sandbox rlocal did not make; a host or version with no entry. | daemon, harness | **Seen once, from outside, by a stand-in** (5.2): the T3 mechanism held. **The legs, all live, none run as a leg.** The daemon doing the settle has been sighted once, inside gate 6c's rerun (5.2); a sighting is not a leg**:** (1) from inside the base, a turn forks the base; the host's server is started on the fork each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): an identity of its own, no run running or started, no step added to any thread until a person or the agent in the base asks. (2) **The server started while the copy is still `preparing`** (the client withheld): the same. (3) **On a copy made to fail at each ready step**: the same, the settle being first. (3a) [x2] [z1] **The settle made to fail at the daemon's start, and no `/ready` ever sent**: the copy reads `failed` at step 0 with the reason, in the lock and in the manifest; the daemon serves nothing; `/state` `carried` says `failed` and `claimed: false`. (4) **On a copy the platform made with no rlocal client**: with a daemon started there, the same; with none, asserted as not claimed and said so by `railway_status`. (5) **T3's own launcher, no `/host` from any tool**: the daemon finds the server among the processes, and the setting is back as it was, server-wide and in each per-project override, after the recovery; and the host's work is counted (4.6). (6) A project override set true before the fork. (7) A second plain restart of the server on the copy: nothing starts. (8) A start from a template, a resume from a save and a resume from a teardown capture, each taken mid-turn: nothing runs, and **each has an identity of its own, different from its source's**; after the resume the host application shows a new environment and the old entry dead, and whether the carried threads show in it is recorded. (8a) **A save resumed while its source still runs**: two live sandboxes, two identities. (8b) **One capture resumed twice**: two identities, neither the source's. (8c) **A fork of a resumed sandbox**: a new identity, whatever `continues` its carried record says. (8d) **The host started on a resumed disk before the client has written its record** (the daemon's start alone): a new identity. (8e) `continues` is in the record after a resume and absent after a fork, and nothing reads it to decide anything. (9) **One owner**: after the daemon settled a copy and T3's launcher opened it, `railway_open` with the server stopped leaves the copy's identity in place. (10) **Home**: in a server the host's launcher started on a fork, before and after ready, the tools say the fork is home, with the base's registration carried and with `RAILWAY_SANDBOX_ID` absent. (11) A version of the host with no entry: settled, and marked not claimed. (12) The login-profile point: whether T3's launcher reaches it before its server starts (`[unknown]`); the login files begin with the settle line since `5527531`; which login files the image has, and that the launcher's shell reads them, is not yet read. (13) **A host already running on a copy when the settle first runs**: nothing of it is changed, `/state` and the opener's result say it is not settled, and the claim is asserted as not made. Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep (each candidate's edit sent with the base's hash as read [u7]), keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
 
 W10 and W11 of v2 (no git credential in a sandbox; no production variable on a captured disk) are
@@ -3427,10 +3641,16 @@ harness and the reports, not of the product).
   run the new code, and the harness resets the copy and verifies the reset. The narrow ship
   (s4-ship-copy) is withdrawn: a ship that deploys nothing does not prove shipping.
 
+**Decided on round 17 and not built, each named in its section:** every save writes the
+manifest and the daemon starts no carried container before a verified guard (5.2, W6); the
+five places `97e137e` is short of the save rule, and the same rule for a fork (5.3, 5.1); a
+non-store service with a volume falls back to the stop, and the three runs that make the
+freeze the default (4.4, W7). **Open, not decided:** what the last resort and a template
+start say of the data, and what clears the once-claims there (5.2, W9; the daemon's owner).
+
 **Open since v16, each named in its section:** the order of copies for a sweep (5.1: one
 clean run, both ways); the freezing seal's three unshown cases (4.4); the same-slice
-fallback's live test on the api and web slice (5.3); **the mechanism by which a save is
-taken only of a flushed disk (5.3; the client's owner)**; a resume by name after a sweep,
+the save rule's unbuilt points (5.3; the client's owner); a resume by name after a sweep,
 live, on the fix (5.3); the named-save leg's result (5.3); a long think with the
 agent stopped before any shell (4.6); a daemon record on a copy, live, after `f96292f`
 (5.2); a fork's api-health time after the health change (4.1; it was 49 to 193 s before).
