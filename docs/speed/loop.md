@@ -1181,3 +1181,159 @@ within 15 s of any change to rlocal's own source, and on the local target nothin
 
 **Not done in this stretch:** the per-service public label's live proof with the sampler; `/ready`'s steps on a real
 fork from this side; the asynchronous apply.
+
+## 13. Fourth stretch (2026-12-06, 03:45 to 07:00 UTC): the freezing seal, the async apply, daemon records on a copy, what a sandbox costs at rest
+
+Commits `ed5a37d` to `f0e27a4`. "Measured" means run in a raildev sandbox (small, 1 vCPU, the launchpad fixture's
+`api` slice: api x2, db, cache, storage, router); "local" means this machine's Docker; "unit" means a test by name in
+`test/workspace.test.ts` or `test/loop.test.ts`; "read" means found by reading and not reproduced.
+
+### The freezing seal (`RLOCAL_SEAL=freeze`; decided as `seal-freeze` in `docs/decisions.md`)
+
+The run's evidence is `test/reports/seal-freeze.json` (commit `bf95653`): one base and one fork per kind, tree with
+`d5bf77e`, slot 3. Measured:
+
+| | stop (today) | freeze, run 1 | freeze, run 2 |
+|---|---|---|---|
+| seal answered | 13.9 s | 8.2 s | 6.8 s |
+| the workload step (stop and remove / freeze) | 10,614 ms | 4,918 ms | 3,615 ms |
+| base sealed, start to end | 24.2 s | 30.1 s | 17.4 s |
+| copy answered | 7.0 s | 17.9 s | 7.4 s |
+| copy `/ready` | 2.3 s | 7.6 s | 3.6 s |
+| fork ready | 197 s | 141 s | invalid (my bench had overwritten `apps/api/src/index.ts` in the base) |
+| base services back after unseal | 31 to 36 s | 4.9 s | 5.5 s |
+
+- In the copy, before `/ready`: every workload container was `exited` (255) with restart policy `no`; nothing ran
+  before the guard; Postgres did crash recovery in about 1.2 s (redo 0.00 s); the row, the Redis key and the bucket
+  object written just before the seal were there; `rlocal check` 12 of 12.
+- The health hold after a thaw (`ed5a37d`): unseal keeps the barrier until the checks pass again. At Docker's 2 s
+  interval it added 4.2 to 4.4 s (measured). Since `94e32f8` the hold runs each container's own check at once and does
+  not wait for Docker's tick (10 s since `f0b6cf8`): measured over three rounds (sealed 4 s, 45 s,
+  400 s) the freeze step took 2.4, 3.5, 6.2 s, the unseal answered in 0.9, 5.1, 3.2 s and the barrier passed 2.4, 3.7,
+  2.9 s after that. Docker called every container `unhealthy` at once after even a 4 s freeze and kept saying so
+  until its next check: `rlocal check` right after the barrier said "3 of 12 checks failed" in two of the three
+  rounds though the services answered. Since `f0e27a4` `rlocal check` and the apply's follower run a container's
+  own check before they believe Docker's `unhealthy` (not measured after).
+- The whole-workload fallback (a store whose durable command fails: everything is stopped cleanly instead), against
+  real Docker once: seal 14.0 s, unseal 36.4 s, check 12 of 12; `/state.sealFellBack` says why.
+- The freeze step is four Docker calls (`b376976`): one pause of the apps, the stores' durable commands in parallel,
+  one pause of the stores, and a list only if a pause failed. Local: 347 to 365 ms before, 206 to 208 ms after.
+- A booted copy reports the SOURCE machine's boot time (`uptime -s`, `/proc/uptime`) on this platform: boot time
+  cannot tell a copy from its source. The sandbox id can.
+
+### The apply no longer blocks the daemon's loop (`9cc26de`, `2473cb6`, `07928d4`)
+
+`docker info`, the feed's and the load's `docker ps`, and the evaluation of the definition (`evaluateAsync`) are
+awaited child processes, not `spawnSync`. Measured with `scratchpad/loop2/inside-edit.mjs` (N=20 edits of
+`apps/api/src/bench-note.ts` while a build is in hand, small sandbox, load 12 to 13) and a preload that times every
+synchronous child (`trace.cjs`):
+
+| | edit median | steady p95 | worst stall |
+|---|---|---|---|
+| before the async apply | 69 to 109 ms | 272 ms | 5.3 s (the first apply) |
+| after `9cc26de` + `2473cb6`, before `07928d4` | 105 ms | not taken | 2,060 ms (loop's worst 2,150 ms) |
+
+The 2,060 ms was `src/load.ts:215` (8 calls, 6,464 ms in all) and `src/evaluate.ts:88` (8 calls, 1,747 ms), both made
+asynchronous since. The run after `07928d4` on a fresh daemon (target: no stall over 500 ms) is NOT run yet. Still
+synchronous per apply and not this agent's: `src/isolation.ts:188` (`nft list table`), `src/bootstrap.ts:36`.
+
+### A daemon replaced while sealed (measured once)
+
+The daemon's code changed while the workspace was sealed: pid 274 was replaced by pid 11439, which read the lock from
+disk before it listened. The seal before it took 14,574 ms; the unseal by the new daemon 31.3 s; the workspace was
+open and served at the end.
+
+### A copied disk's records name processes of another machine (`f96292f`, `0ed584c`)
+
+Found live (run 18, fork a had no daemon): the copy carried the source's daemon record (pid 201) and its socket file;
+pid 201 was some other process in the fork, so the record was believed. Now a record is believed only if something
+answers on its socket AS this daemon (`/identity`: pid, sandbox, stamp); a record that names another sandbox is stale
+at once and its socket file is removed; `startDecision` never waits without a bound and says what it waits for.
+`alive.pid` carries the sandbox id on its second line, and a file that names another sandbox says nothing about this
+one. Unit: "a daemon record is believed only ...", "the session's pid file names its sandbox".
+
+### The warning before a build that may not fit (`b09e289`, `22f6797`)
+
+Under 4 GB with two or more services running, the apply says so before it builds (never a refusal); while a build is
+in hand `/state.machine` carries the machine's memory, swap, load and out-of-memory kills. In an agent's home (a host
+is registered) the warning is said at any number of services, and `/state.homeFit` says a home under 4 GB is under
+the floor: one run (door A, 1 vCPU / 2,259 MB: T3's server, an agent, api x2, db, cache, storage, router) reached
+memory pressure avg300 84 % and load 52, and then every process in it was killed.
+
+### What a sandbox costs at rest, and the health checks (`f0b6cf8`, `94e32f8`, `22f6797`)
+
+Sandbox f9da2192 (small, 1 vCPU, the stack above, nothing asked of it, slot 2). Instrument:
+`scratchpad/loop2/inside-rest.mjs` (one minute: `/proc/stat` CPU and `processes`, `/proc/pressure/cpu`, per-process
+CPU deltas, `docker events` exec counts).
+
+Before, taking one thing away at a time:
+
+| | idle | forks/s | dockerd |
+|---|---|---|---|
+| as it was (checks every 2 s) | 0 to 6.4 % (CPU pressure avg10 98 to 99 %) | 21.1 to 21.5 | 12.6 to 13.5 % |
+| every health check at 30 s | 24.6 %, then 55 % (steal 17 %, then 3.4 %) | 5.2 to 6.8 | 7.6 % |
+| and the state feed stopped | 78.4 % | 3.6 | 2.3 % |
+| and the daemon stopped | 82.6 % | | |
+
+So about half the vCPU was the health checks (each one a `command -v` chain and a `bun` start, about 29 processes;
+52 to 54 a minute seen here, 116 a minute counted by the client owner), about 23 % the state feed (`docker ps` every
+2.5 s, `nft` every 5 s), about 4 % the daemon (`ps` every 5 s, `docker ps -aq` every 15 s).
+
+After:
+
+| | idle | CPU pressure avg10 | forks/s | health execs a minute |
+|---|---|---|---|---|
+| `f0b6cf8`, two minutes | 46.9 %, 54.6 % | 36.8 %, 26.0 % | 8.7, 8.9 | 27 |
+| `94e32f8`, one minute | 59.6 % | 23.1 % | 9.6 | 29 |
+
+What changed:
+
+- A check of a service with a health path finds its tool once per container and keeps it in `/tmp/.rlocal-probe`
+  (`probeTest`, `src/compose.ts`): bash's `/dev/tcp` first (one process, no runtime start), then curl, wget, bun, node,
+  python3. It still means an HTTP 2xx on the health path. The bash probe does not follow a redirect: a health path
+  that answers 3xx is not healthy.
+- Docker asks every 10 s once healthy; while starting every 500 ms with four CPUs or more, 1 s with two or three, 2 s
+  with one. The follower of an `up` asks with the same probe, a tenth of a second apart ten times, then slower, and
+  never sooner than four times what the last asking took (`nextProbeDelay`).
+- Docker's health state is still what `settledKeys`, the follower's `healthy(row)`, `healthBack`, `rlocal check` and
+  compose's `depends_on: service_healthy` read; the router's hold does not.
+- The daemon reads the process table from `/proc` (no `ps`); a durable daemon asks Docker for its project once a
+  minute; its lag timer looks every 250 ms (at 50 ms the timer was the largest part of the daemon's 4.5 %, profiled).
+- The state feed asks Docker and the kernel every 30 s at rest, and its loop turns every 10 s at rest (profiled at
+  `f0b6cf8`: 9.6 % of the vCPU, turning every 2.5 s and writing the documents again each time; 5.0 % in the minute
+  after). An event of Docker's or a file of `up`'s still wakes it at once.
+
+What is left at rest (the `94e32f8` minute; 33 % of the vCPU used): the state feed 5.0 %, the platform's caddy 3.5 %
+(not explained), dockerd 2.9 %, the daemon 2.6 %, containerd 2.1 %, redis 1.8 %, each api 0.7 %; about 11 % in
+processes that did not live the minute, nearly all of them runc's for Docker's own checks (a census of 40 s: runc
+init 39, runc 19, for about 18 checks). `/proc/stat` counts threads: one `docker exec` is about 20 "forks", so the
+fork rate is now the price of 27 to 29 checks a minute and only fewer checks would lower it.
+
+One start: `rlocal sandbox up` on the running sandbox said "Ready in 1m1s" at `f0b6cf8` (every container recreated
+for its new check) and "Ready in 42.4s" at `94e32f8`. Not measured: a fork's api-health time after the fix (it was
+49 s to 130 s in this agent's forks, 193 s in the sweep's; the reading is that the probes starved the start).
+
+### Session and daemon in `ps` (`94e32f8`)
+
+The counted session and the daemon it starts are given the same arguments. Their titles now differ:
+`rlocal-session up --serve --durable` and `rlocal-daemon up --serve --durable` (seen in the sandbox). A counted
+session does not end because its daemon was replaced; it ends on no work for a linger, on a daemon that has not
+answered for a linger, when `alive.pid` names another session (looked at every tick, 15 s at most: unit), or on
+SIGTERM from a newer session.
+
+### After a restart of a machine's processes (read, not reproduced; `22f6797`)
+
+When something starts the counted session again, it starts the daemon, and the daemon's `RestartSupervisor.reconcile`
+(`src/docker.ts`) starts every exited container whose policy says it runs: same containers, same data, no apply and
+so no pre-deploy. A host's server is started by nobody, and its turn's row stays open: `/state.orphanedTurns` says
+so (`turnsWithoutServer`, `src/hosts.ts`).
+
+### A carried container that is down is not trusted (`f0e27a4`)
+
+Seen live (the client owner's run 20): a start from an automatic template carried the database's container, exited
+255 because it ran when the disk was saved; it was never started and the apply failed it as exited. Why Compose left
+it is not established. Before the first wave, a workload service whose every container exited non-zero or is dead now
+has those containers removed, and its wave creates them (`untrusted`, `src/compose.ts`; the volumes stay); a
+replica down beside one that runs is left to Compose; and when `docker compose up` itself failed, its own reason is
+printed with the exited container. Measured on f9da2192, not on a template start: daemon stopped, db and one api
+killed, `rlocal sandbox up`: db came back as a new container on the same data, Ready in 1m17s.
