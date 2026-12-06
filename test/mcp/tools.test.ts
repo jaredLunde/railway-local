@@ -1870,3 +1870,71 @@ test("a gone sandbox with a save of this checkout's own: status leads with it; a
   assert.match(said, /a fact about that sandbox, not about yours\.$/);
   assert.match(describeHome(home, "status"), /^NOTHING IS CARRYING OUT A TURN/, "its own sandbox still leads with it");
 });
+
+test("the building line's question never holds a written answer: a status with nothing running asks no daemon, and a daemon that does not answer costs at most its bound (live runs 4 and 5: 15 s after the answer was written)", async () => {
+  const server = await import("../../mcp/server.ts");
+  let asked = 0;
+  // A daemon that never answers, whatever bound it is given.
+  server.setWorkspaceChannels(() => ({ request: () => (asked++, new Promise(() => {})) }) as never);
+  try {
+    const nothing = { content: [{ type: "text" as const, text: "Nothing of this directory runs on this machine." }] };
+    let began = Date.now();
+    assert.equal(await server.sayBuilding("railway_status", { wait_seconds: 0 }, nothing), nothing);
+    assert.equal(await server.sayBuilding("railway_status", {}, { ...nothing, structuredContent: { summary: "x", phase: "stopped" } } as never).then(out => out.content[0]!.text), nothing.content[0].text);
+    assert.equal(asked, 0, "no daemon is asked where nothing runs");
+    assert.ok(Date.now() - began < 200, "and nothing is waited for");
+    began = Date.now();
+    const running = { content: [{ type: "text" as const, text: "launchpad: READY" }], structuredContent: { summary: "launchpad: READY", phase: "ready" } };
+    const out = await server.sayBuilding("railway_status", { wait_seconds: 0 }, running as never);
+    assert.equal(out.content[0]!.text, "launchpad: READY", "an unanswered question adds nothing");
+    assert.equal(asked, 1);
+    const took = Date.now() - began;
+    assert.ok(took >= server.BUILD_ASK_MS && took < server.BUILD_ASK_MS + 1500, `bounded: ${took} ms`);
+  } finally {
+    server.setWorkspaceChannels(undefined);
+  }
+  // The local channel's wait for a daemon's record is never longer than its caller's bound.
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /until = Date\.now\(\) \+ Math\.min\(15_000, asked\?\.timeoutMs \?\? 15_000\)/);
+});
+
+test("a save taken of this checkout's sandbox by another caller (the agent inside it) is this checkout's: by the platform's source sandbox when it gives one, else by the sandbox's own record of its last save; never by name or time alone", async () => {
+  const remote = await import("../../mcp/remote.ts");
+  const ours = new Set(["sbx-base", "sbx-fork"]);
+  const listed = { name: "from-inside", createdAt: "2026-12-06T09:30:20.000Z", volumeMountPaths: ["/data/db"] };
+  const other = remote.ownedView(listed, undefined, undefined);
+  assert.equal(other.whose, "other");
+  // The platform's source is this checkout's sandbox, or a fork of it: its own, whoever called save.
+  for (const source of ["sbx-base", "sbx-fork"]) {
+    const facts = { ...listed, sourceSandboxId: source, sourceSandboxName: "launchpad-a97d" };
+    const view = remote.ownedByLineage(remote.ownedView(facts, undefined, undefined), facts, ours, []);
+    assert.equal(view.whose, "this");
+    assert.match(remote.templateLines([view])[0]!, /^  "from-inside": saved from THIS checkout's sandbox launchpad-a97d at 2026-12-06 09:30 UTC \(taken of this checkout's sandbox by another caller \(the agent inside it, or another client\), as the platform's record of its source says; with its own copy of the data at \/data\/db\)$/);
+  }
+  // The platform names another sandbox: not ours, whatever the sandbox's file says.
+  const foreign = { ...listed, sourceSandboxId: "sbx-else", sourceSandboxName: "launchpad-41c9" };
+  assert.equal(remote.ownedByLineage(remote.ownedView(foreign, undefined, undefined), foreign, ours, [{ name: "from-inside", from: "sbx-base", savedAt: listed.createdAt }]).whose, "other");
+  // The field not filled yet: the sandbox's own record of its last save decides (same name, one of ours, the same take).
+  const left = { name: "from-inside", from: "sbx-base", fromName: "launchpad-a97d", savedAt: "2026-12-06T09:29:40.000Z" };
+  const byRecord = remote.ownedByLineage(other, listed, ours, [left]);
+  assert.equal(byRecord.whose, "this");
+  assert.equal(byRecord.fromName, "launchpad-a97d");
+  assert.match(byRecord.what, /as the sandbox's own record of its last save says/);
+  assert.equal(remote.ownedByLineage(other, listed, ours, [{ ...left, name: "from-inside-a" }]).whose, "other", "a near-identical name is not it");
+  assert.equal(remote.ownedByLineage(other, listed, ours, [{ ...left, from: "sbx-else" }]).whose, "other", "a record carried in from another sandbox's disk is not it");
+  assert.equal(remote.ownedByLineage(other, listed, ours, [{ ...left, savedAt: "2026-12-06T07:00:00.000Z" }]).whose, "other", "an earlier take under the same name is not the listed one");
+  assert.equal(remote.ownedByLineage(other, listed, ours, []).whose, "other", "nothing known: said as another's");
+  // Its own by its own record stays as it was; an automatic template is never anyone's.
+  const mine = { name: "from-inside", savedAt: "2026-12-06T09:30:00.000Z", from: "sbx-base", environment: "env", slug: "launchpad", upArgs: [] };
+  const own = remote.ownedView(listed, mine, undefined);
+  assert.equal(remote.ownedByLineage(own, listed, ours, []), own);
+  const auto = remote.ownedView(listed, { ...mine, automatic: true }, undefined);
+  assert.equal(remote.ownedByLineage(auto, { ...listed, sourceSandboxId: "sbx-base" }, ours, []).whose, "other");
+  // This checkout saved the name once, and the listed take is a later one of its own fork by the agent inside: still its own, with no "replaced".
+  const later = { ...listed, createdAt: "2026-12-06T11:00:00.000Z", sourceSandboxId: "sbx-fork" };
+  const again = remote.ownedByLineage(remote.ownedView(later, mine, undefined), later, ours, []);
+  assert.equal(again.whose, "this");
+  assert.equal(again.replaced, undefined);
+  assert.deepEqual(remote.insideSaveOf('noise\n{"name":"n","from":"sbx-base","savedAt":"2026-12-06T09:00:00.000Z","slug":"launchpad","upArgs":[],"sync":{}}'), { name: "n", from: "sbx-base", savedAt: "2026-12-06T09:00:00.000Z" });
+  assert.equal(remote.insideSaveOf(""), undefined);
+  assert.equal(remote.insideSaveOf('{"name":1}'), undefined);
+});

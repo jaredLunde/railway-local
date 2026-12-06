@@ -1968,12 +1968,14 @@ function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: st
     }
   }
   return {
-    async request(route, body) {
+    async request(route, body, asked) {
       const id = randomBytes(8).toString("hex");
       let answer = await requestServer(stateDir, route, body, id);
       // `up` returns a moment before the daemon it started is listening: its record appearing is waited for (the
-      // directory is watched), for at most 15 s, and the same request id is sent again.
-      for (const until = Date.now() + 15_000; !answer && Date.now() < until; ) {
+      // directory is watched), for at most 15 s and never longer than the caller's own bound, and the same request id
+      // is sent again. (Live runs 4 and 5: a status of a directory with nothing running waited these 15 s for a daemon
+      // that was never going to be there, after its answer was already written.)
+      for (const until = Date.now() + Math.min(15_000, asked?.timeoutMs ?? 15_000); !answer && Date.now() < until; ) {
         await new Promise<void>(resolve => {
           const timer = setTimeout(done, Math.min(1000, Math.max(0, until - Date.now())));
           let watcher: ReturnType<typeof watch> | undefined;
@@ -2700,10 +2702,16 @@ export function withBuildingLine(output: ToolResult, line: string): ToolResult {
  * Nothing can stop a curl; so every such result ends with the fact. An edit, a write and a run carry where the
  * workspace is; a start and a status ask its daemon (one request), and a status that waits waits for the build too.
  */
-async function sayBuilding(name: string, args: Record<string, unknown>, output: ToolResult): Promise<ToolResult> {
+/** The most the building line's own question may add to a result that is already written. */
+export const BUILD_ASK_MS = 3000;
+
+export async function sayBuilding(name: string, args: Record<string, unknown>, output: ToolResult): Promise<ToolResult> {
   let where = (output.structuredContent as { where?: Where } | undefined)?.where;
   const asksDaemon = name === "railway_up" || name === "railway_status";
   if (!where && !asksDaemon) return output;
+  // A status that found nothing running (no canvas, or a stopped one) has no generation building: no daemon is asked, and none is waited for.
+  const phase = (output.structuredContent as { phase?: unknown } | undefined)?.phase;
+  if (name === "railway_status" && !where && (phase === undefined || phase === "stopped")) return output;
   // An edit, a write and a run stay one request each: their own reply says where the workspace is, and just after an
   // edit every service is still on the generation before, which is what the general line says.
   if (where) return withBuildingLine(output, buildingLine(where));
@@ -2711,7 +2719,8 @@ async function sayBuilding(name: string, args: Record<string, unknown>, output: 
   if (!channel) return withBuildingLine(output, buildingLine(where));
   // One request: where the workspace is, and which generation each routed service's replicas run now (`services`, when the daemon says).
   type Said = { where?: Where; services?: Record<string, number> };
-  const ask = async (): Promise<Said> => ((await channel.request("/state", {}, { timeoutMs: 3000 }).catch(() => undefined)) as Said | undefined) ?? {};
+  // Bounded here too, whatever the channel does with its own bound: the answer is already written, and this only adds a line to it.
+  const ask = async (): Promise<Said> => ((await within(channel.request("/state", {}, { timeoutMs: BUILD_ASK_MS }).catch(() => undefined), BUILD_ASK_MS + 500, undefined)) as Said | undefined) ?? {};
   let state = await ask();
   // An edit's own reply is the newer fact about where; the daemon's answer is used when it is at least as new.
   if (!where || (state.where && state.where.generation >= where.generation)) where = state.where ?? where;

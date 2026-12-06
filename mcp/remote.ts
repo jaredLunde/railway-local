@@ -986,6 +986,55 @@ export function notOursLead(name: string): string {
   return `${name} was made from another checkout or machine, not by this one: what follows is that sandbox's own state, given for information. Its work is someone else's; nothing below is yours to act on unless the person asks.`;
 }
 
+const within = <T>(work: Promise<T>, ms: number, otherwise: T): Promise<T> => Promise.race([work, new Promise<T>(resolve => setTimeout(() => resolve(otherwise), ms).unref?.())]);
+
+/** The record a save leaves on the disk it was taken of (the client writes it just before the copy, whoever the client was): the sandbox's own word on its last save. */
+export interface InsideSave {
+  name: string;
+  from: string;
+  fromName?: string;
+  savedAt: string;
+}
+const INSIDE_SAVE_FILE = "/work/.rlocal-template.json";
+
+/** Pure: the record as the sandbox's file holds it, or undefined. */
+export function insideSaveOf(output: string): InsideSave | undefined {
+  const start = output.indexOf("{");
+  if (start === -1) return undefined;
+  try {
+    const parsed = JSON.parse(output.slice(start)) as Partial<InsideSave>;
+    return typeof parsed.name === "string" && typeof parsed.from === "string" && typeof parsed.savedAt === "string" ? { name: parsed.name, from: parsed.from, savedAt: parsed.savedAt, ...(typeof parsed.fromName === "string" ? { fromName: parsed.fromName } : {}) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks one live sandbox of this checkout for the record of its last save. A test hands in another. */
+let insideSaveReader = async (site: Site, box: Box): Promise<InsideSave | undefined> => {
+  const ran = await execIn(site.root, box, `cat ${INSIDE_SAVE_FILE} 2>/dev/null`, { timeoutMs: 6000, again: SAFE_TWICE }).catch(() => undefined);
+  return ran && ran.status === 0 ? insideSaveOf(ran.output) : undefined;
+};
+export const setInsideSaveReader = (reader: typeof insideSaveReader | undefined): void => void (insideSaveReader = reader ?? insideSaveReader);
+
+/**
+ * A save is this checkout's when it was taken of this checkout's sandbox or a fork of it, WHOEVER called save (the
+ * agent inside it, another client attached to it: one person using both doors). Known two ways: the platform's source
+ * sandbox when it gives one; until it does, the record the save left on the sandbox's own disk, read while the sandbox
+ * is alive (same name, taken of one of this checkout's sandboxes, at the listed save's time). Pure.
+ */
+export function ownedByLineage(view: TemplateView, listed: { name: string; createdAt: string; sourceSandboxId?: string | null; sourceSandboxName?: string | null }, ours: Set<string>, inside: InsideSave[]): TemplateView {
+  if (view.whose === "this" || view.record?.automatic) return view;
+  const what = view.what.replace(/^saved elsewhere, /, "");
+  const { replaced: _replaced, ...rest } = view;
+  if (listed.sourceSandboxId) {
+    if (!ours.has(listed.sourceSandboxId)) return view;
+    return { ...rest, whose: "this", from: listed.sourceSandboxId, ...(listed.sourceSandboxName ? { fromName: listed.sourceSandboxName } : {}), what: `taken of this checkout's sandbox by another caller (the agent inside it, or another client), as the platform's record of its source says; ${what}` };
+  }
+  const left = inside.find(each => each.name === listed.name && ours.has(each.from) && Math.abs(Date.parse(listed.createdAt) - Date.parse(each.savedAt)) <= SAME_SAVE_MS);
+  if (!left) return view;
+  return { ...rest, whose: "this", from: left.from, ...(left.fromName ? { fromName: left.fromName } : {}), what: `taken of this checkout's sandbox by another caller (the agent inside it, or another client), as the sandbox's own record of its last save says; ${what}` };
+}
+
 /** This checkout's own first, then the others; newest first within each. Pure. */
 export function ownFirst(list: TemplateView[]): TemplateView[] {
   const newest = (a: TemplateView, b: TemplateView) => b.savedAt.localeCompare(a.savedAt);
@@ -1027,13 +1076,20 @@ export async function templates(site: Site, waitMs = 25_000): Promise<TemplateVi
     await connect();
     // The list of saves, and beside it the platform's own word on which sandbox each came from (read when it has one; its absence costs nothing).
     const [listed, sources] = await Promise.all([listTemplates(environment), listCaptures(environment).catch(() => [])]);
-    const list = ownFirst(
-      listed.map(entry => {
-        const mine = known[entry.name]?.environment === environment ? known[entry.name] : undefined;
-        const source = sources.find(row => row.key === entry.name);
-        return ownedView({ ...entry, sourceSandboxId: source?.sourceSandboxId, sourceSandboxName: source?.sourceSandboxName }, mine, notes[entry.name]);
-      }),
-    );
+    const facts = listed.map(entry => {
+      const source = sources.find(row => row.key === entry.name);
+      return { ...entry, sourceSandboxId: source?.sourceSandboxId, sourceSandboxName: source?.sourceSandboxName };
+    });
+    const first = facts.map(entry => ownedView(entry, known[entry.name]?.environment === environment ? known[entry.name] : undefined, notes[entry.name]));
+    // A save taken of this checkout's sandbox by someone else (the agent inside it): the platform's source says so when it
+    // is filled; until then the sandbox's own record of its last save does, asked only when a listed save is still
+    // nobody's and a sandbox of this checkout may be alive to answer. Bounded: it adds to an answer, it is not the answer.
+    const ours = madeHere(site);
+    const unplaced = first.some((view, index) => view.whose !== "this" && !view.record?.automatic && !facts[index]!.sourceSandboxId);
+    const saved = record(site);
+    const alive = unplaced && saved?.id ? [saved as Box, ...(saved.forks ?? [])].slice(0, 4) : [];
+    const inside = alive.length ? (await within(Promise.all(alive.map(box => insideSaveReader(site, box).catch(() => undefined))), 4000, [])).filter((each): each is InsideSave => Boolean(each)) : [];
+    const list = ownFirst(first.map((view, index) => ownedByLineage(view, facts[index]!, ours, inside)));
     templateCache = { at: Date.now(), key: `${site.stateDir}|${environment}`, list };
     return list;
   })().catch(() => undefined);
