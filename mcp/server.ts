@@ -1304,6 +1304,8 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const homeSaid = homeChannel ? describeHome(homeStateOf(await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined)), "status") : "";
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
+    // The fork that may follow finds a recent count of the environment's sandboxes and starts without waiting for one.
+    if (!gone && !fork) warmRoom(remote.record(site)?.environment, remote.record(site)?.project);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
     const caller = calls.getStore()?.caller;
     const inside = described && caller === described.id;
@@ -1836,7 +1838,43 @@ async function deleteTemplate(input: SliceInput, options: Options): Promise<Tool
   return text(`${where(site)}: template "${name}" ${ran.timedOut ? "is being deleted" : "deleted"}, with the data forks it held. No new sandbox can be started from it.${from} Nothing else was stopped or deleted.`, { project: site.evaluated.project.name, template: name, deleted: true });
 }
 
+/** What the room check last answered for an environment: how many sandboxes were live and what the plan allows. */
+interface RoomSeen {
+  at: number;
+  live: number;
+  limit?: number;
+}
+const roomSeen = new Map<string, RoomSeen>();
+/** A count this old no longer lets a fork start before the count is read again. */
+export const ROOM_FRESH_MS = 5 * 60_000;
+/** How far under the plan's limit the last count must leave the fork, for others' sandboxes made since. */
+export const ROOM_MARGIN = 8;
+/**
+ * Whether the fork job may START before the room check answers. The check (two questions to the platform, bounded at
+ * 8 s) refuses in words a fork the plan has no room for; the platform enforces the limit either way, so the check is
+ * a courtesy, and it was the wait between the tool call and the job's start (door B, run 33-B2: 4.1 s). It goes
+ * first only when it could refuse: no recent count, or one that leaves the fork within `ROOM_MARGIN` of the limit.
+ * Otherwise the job starts at once and the check runs beside it. Pure.
+ */
+export function roomFirst(seen: RoomSeen | undefined, count: number, now: number): boolean {
+  if (!seen || now - seen.at > ROOM_FRESH_MS) return true;
+  if (seen.limit === undefined) return false;
+  return seen.live + count + ROOM_MARGIN > seen.limit;
+}
+const askRoom = (environment: string, project?: string): Promise<Awaited<ReturnType<typeof sandboxRoom>> | undefined> =>
+  Promise.race([sandboxRoom(environment, project).catch(() => undefined), sleep(8000).then(() => undefined)]).then(room => {
+    if (room) roomSeen.set(environment, { at: Date.now(), live: room.live.length, ...(room.limit === undefined ? {} : { limit: room.limit }) });
+    return room;
+  });
+/** Asked ahead (by a status of the sandbox), so the fork that follows finds a recent count and starts at once. Never waited for. */
+function warmRoom(environment: string | undefined, project?: string): void {
+  const seen = environment ? roomSeen.get(environment) : undefined;
+  if (!environment || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || (seen && Date.now() - seen.at < 60_000)) return;
+  void askRoom(environment, project);
+}
+
 async function toolFork(input: SliceInput & { count?: number; label?: string; labels?: string[]; size?: string }): Promise<ToolResult> {
+  const began = Date.now();
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
   // `sandbox=` still on the call: the by-name step did not turn it into this directory's own base. Never a fork of the home in silence.
   const askedSandbox = typeof (input as { sandbox?: unknown }).sandbox === "string" ? ((input as { sandbox?: string }).sandbox ?? "").trim() : "";
@@ -1859,18 +1897,36 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   // Many forks side by side are small unless asked otherwise: each is a whole machine on the host the base runs on.
   const size = given ?? (count > 4 && baseCpu > 1 ? "small" : undefined);
   const each = size ?? baseSize;
+  // The waits between the tool call and the job's start, each marked in the trace (`fork.beforeStart`).
+  const marks: Record<string, number | string> = { siteMs: Date.now() - began };
+  let at = Date.now();
   await Promise.race([remote.connect().catch(() => {}), sleep(20_000)]);
+  marks.connectMs = Date.now() - at;
+  at = Date.now();
   // What the plan allows is asked, not assumed; what the host can hold is not ours to see, and is reported per fork if it runs out.
-  const room = saved.environment && remote.isConnected() ? await Promise.race([sandboxRoom(saved.environment, saved.project).catch(() => undefined), sleep(8000).then(() => undefined)]) : undefined;
+  // The question goes FIRST only when its answer could refuse this fork (`roomFirst`); otherwise the job starts at once and it runs beside it.
+  const first = !saved.environment || roomFirst(roomSeen.get(saved.environment), count, Date.now());
+  const asking = saved.environment && remote.isConnected() ? askRoom(saved.environment, saved.project) : Promise.resolve(undefined);
+  marks.room = first ? "asked first" : "beside the job's start";
+  let room = first ? await asking : undefined;
+  marks.roomMs = Date.now() - at;
+  at = Date.now();
   if (room?.limit !== undefined && room.live.length + count > room.limit) throw new Error(`The plan lets ${room.limit} sandboxes run in this environment at once and ${room.live.length} are running (everyone's count), so at most ${Math.max(0, room.limit - room.live.length)} more can be made; ${count} were asked for. Ask for fewer, or delete forks that are done (railway_down fork=<label>, or keep=<label>).`);
   // One fork job at a time for a checkout: forks an earlier call (a sweep's, or a fork call's) is still making are
   // waited for first, so two jobs never copy the base and write this checkout's record side by side.
   const waitedFor = remote.forksInFlight(site).map(entry => entry.label);
   for (const deadline = Date.now() + MAX_WAIT_SECONDS * 1000; remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(site, undefined, deadline, { failFast: false });
   const already = remote.forksInFlight(site).length;
+  marks.earlierForksMs = Date.now() - at;
+  at = Date.now();
   remote.startFork(site, named.length ? { labels: named, ...(size ? { size } : {}) } : { count, ...(label ? { label } : {}), ...(size ? { size } : {}) });
+  marks.spawnMs = Date.now() - at;
+  trace({ fork: { beforeStart: { ...marks, totalMs: Date.now() - began } } });
   // The job writes each fork's progress as its first act; the view and the text start from it.
   for (const until = Date.now() + 4000; Date.now() < until && remote.forksInFlight(site).length < already + count; ) await remote.nextChange(site, until - Date.now());
+  // The count that ran beside the start: for the capacity line, and said if it shows the plan has no room after all.
+  if (!first) room = await asking;
+  const overAfter = !first && room?.limit !== undefined && room.live.length + count > room.limit ? `THE PLAN MAY REFUSE SOME OF THESE: it lets ${room.limit} sandboxes run in this environment at once and ${room.live.length} were running when this was counted, beside the job's start (the count before it, minutes old, had room). The platform makes the forks it has room for and refuses the rest: railway_status says which came up.` : "";
   const canvas = await remote.snapshot({ tool: "railway_fork", site, withForks: true });
   const data = Object.keys(saved.volumes ?? {});
   const memory = each ? SANDBOX_SIZES[each].memoryGB : undefined;
@@ -1878,6 +1934,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
     `Forking sandbox ${saved.id} ${count === 1 ? "once" : `${count} times at once`} in the background (${labels.length <= 6 ? labels.join(", ") : `${labels[0]} … ${labels.at(-1)}`})${each ? `, each ${each} (${SANDBOX_SIZES[each].cpu} vCPU / ${SANDBOX_SIZES[each].memoryGB} GB)${!given && size ? ", chosen because there are more than 4: pass size to choose" : ""}` : ""}: ${workspaceMode() ? `each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>` : `each fork gets a copy of the disk and its own fork of ${data.length ? `the data (${data.join(", ")})` : "any data volumes"}, then the slice is started in it`}.${already ? ` ${already} fork${already === 1 ? " was" : "s were"} already being made; these are added.` : ""}`,
     `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
     `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
+    overAfter,
     waitedFor.length ? `Before starting, this call waited for ${waitedFor.length} fork${waitedFor.length === 1 ? "" : "s"} an earlier call was still making (${waitedFor.join(", ")}): they exist too, and railway_status lists them.` : "",
     "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + (workspaceMode() ? " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork." : ""),
     // Asked from inside the base (relayed): what a fork is to the host the agent runs under, and where to verify in one.

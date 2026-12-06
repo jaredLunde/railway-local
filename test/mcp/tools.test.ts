@@ -2497,3 +2497,32 @@ test("a call that names no target follows the checkout's own sandbox record (a s
   assert.match(source, /const sandbox = remote\.sandboxOnRecord\(stateDir\);/);
   assert.match(source, /if \(error instanceof WhichTarget\) throw error;/);
 });
+
+test("railway_fork starts its job before the room check answers when a recent count says the plan has room; the check goes first only when it could refuse; each wait before the start is marked", async () => {
+  const { roomFirst, ROOM_FRESH_MS, ROOM_MARGIN } = await import("../../mcp/server.ts");
+  const now = 1_800_000_000_000;
+  // No count yet, or an old one: the check goes first, as before.
+  assert.equal(roomFirst(undefined, 4, now), true);
+  assert.equal(roomFirst({ at: now - ROOM_FRESH_MS - 1, live: 1, limit: 100 }, 4, now), true);
+  // Door B's run (33-B2): the plan allows 100, one was running, four asked: the job starts at once.
+  assert.equal(roomFirst({ at: now - 7000, live: 1, limit: 100 }, 4, now), false);
+  // Near the limit the check could refuse, so it goes first: others may have made sandboxes since the count.
+  assert.equal(roomFirst({ at: now - 7000, live: 100 - 4 - ROOM_MARGIN, limit: 100 }, 4, now), false);
+  assert.equal(roomFirst({ at: now - 7000, live: 100 - 4 - ROOM_MARGIN + 1, limit: 100 }, 4, now), true);
+  assert.equal(roomFirst({ at: now - 7000, live: 99, limit: 100 }, 4, now), true);
+  // A platform that names no limit cannot be the reason for a refusal here.
+  assert.equal(roomFirst({ at: now - 7000, live: 60 }, 4, now), false);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const fork = source.slice(source.indexOf("async function toolFork"), source.indexOf("async function toolSweep"));
+  // Asked first: awaited before the job is started, and it still refuses. Beside the start: awaited only after startFork.
+  assert.match(fork, /let room = first \? await asking : undefined;/);
+  assert.ok(fork.indexOf("let room = first ? await asking : undefined;") < fork.indexOf("remote.startFork(") && fork.indexOf("remote.startFork(") < fork.indexOf("if (!first) room = await asking;"));
+  assert.match(fork, /if \(room\?\.limit !== undefined && room\.live\.length \+ count > room\.limit\) throw new Error\(`The plan lets/);
+  assert.match(fork, /THE PLAN MAY REFUSE SOME OF THESE/);
+  // The marks: every wait between the tool call and the job's start, in the trace.
+  assert.match(fork, /trace\(\{ fork: \{ beforeStart: \{ \.\.\.marks, totalMs: Date\.now\(\) - began \} \} \}\);/);
+  for (const mark of ["siteMs", "connectMs", "roomMs", "earlierForksMs", "spawnMs"]) assert.ok(fork.includes(`marks.${mark}`) || fork.includes(`{ ${mark}:`), mark);
+  // A status of the sandbox asks ahead, at most once a minute, and is never waited for.
+  assert.match(source, /if \(!gone && !fork\) warmRoom\(remote\.record\(site\)\?\.environment, remote\.record\(site\)\?\.project\);/);
+  assert.match(source, /\(seen && Date\.now\(\) - seen\.at < 60_000\)\) return;\n  void askRoom\(environment, project\);/);
+});
