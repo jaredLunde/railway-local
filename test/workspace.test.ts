@@ -686,6 +686,54 @@ async function sealable(overrides: Record<string, unknown> = {}) {
   return { root, state, did, options, make: (more: Record<string, unknown> = {}) => new WorkspaceCore({ ...options, ...more } as never).start() };
 }
 
+test("a seal that has to wait says what it waits for, while it waits (/state.sealing) and in its step; it is bounded by its caller, and a wait that runs out reopens with the reason", async () => {
+  let release: (() => void) | undefined;
+  // The first build is held until the test lets it go; every later one ends at once.
+  let hold = true;
+  const { root, state, make } = await sealable({ build: () => (hold ? new Promise<{ ok: boolean }>(resolve => (release = () => resolve({ ok: true }))) : Promise.resolve({ ok: true })) });
+  const daemon = make();
+  try {
+    // A build in hand: an edit was just saved and its generation is being built.
+    writeFileSync(join(root, "src", "f0.ts"), "export const edited = 1;\n");
+    for (let tries = 0; !release && tries < 200; tries += 1) await sleep(20);
+    assert.ok(release, "the build began");
+    const sealing = daemon.seal();
+    await sleep(120);
+    const during = daemon.state() as { lock: string; sealing?: { waitingFor: string; forMs: number } };
+    assert.equal(during.lock, "sealing");
+    assert.match(during.sealing!.waitingFor, /^generation \d+ is being built and applied$/);
+    assert.ok(during.sealing!.forMs >= 100);
+    hold = false;
+    release!();
+    const sealed = await sealing;
+    assert.equal(sealed.ok, true);
+    assert.match(sealed.steps![0]!.step, /^requests in flight and the build in hand \(waited for: generation \d+ is being built and applied\)$/);
+    assert.equal((daemon.state() as { sealing?: unknown }).sealing, undefined, "nothing is waited for once it is sealed");
+    assert.equal((await daemon.unseal({ wait: false })).ok, true);
+    // (The unseal's own build is let through first.)
+    const builds = () => (daemon.state() as { alive?: { work?: string[] } }).alive?.work?.some(work => /being built/.test(work));
+    for (let tries = 0; tries < 15 || (builds() && tries < 200); tries += 1) await sleep(20);
+    assert.ok(!builds());
+    // A command running through /run: named as that, and the caller's bound ends the wait with the reason.
+    const gate = join(state, "release-run");
+    const running = daemon.handle("/run", { command: `while [ ! -f '${gate}' ]; do sleep 0.1; done`, timeoutSec: 30 });
+    await sleep(300);
+    const gaveUp = (await daemon.handle("/seal", { waitSec: 0.4 }).finally(() => writeFileSync(gate, ""))).reply as { ok: boolean; reason?: string };
+    assert.equal(gaveUp.ok, false);
+    assert.match(gaveUp.reason ?? "", /^1 command is running through \/run \(a call returns at its own time limit; the command goes on\) did not finish in 0 s: the seal was given up and the workspace is open$/);
+    assert.equal(daemon.lock, "open");
+    writeFileSync(gate, "");
+    await running;
+    // Nothing in hand: the step's line is as it always was.
+    const plain = await daemon.seal();
+    assert.equal(plain.ok, true);
+    assert.equal(plain.steps![0]!.step, "requests in flight and the build in hand");
+  } finally {
+    release?.();
+    daemon.close();
+  }
+});
+
 test("the lock: sealed serves reads and makes an edit or a run wait, then says sealed; closing refuses them at once; what changed meanwhile is listed", async () => {
   const { root, did, make } = await sealable();
   const daemon = make();

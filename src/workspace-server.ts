@@ -768,6 +768,20 @@ export class WorkspaceCore {
   /** Paths whose content changed while sealed or closing: nothing stops a process in the machine writing a file. */
   private readonly sinceSeal = new Set<string>();
   private inFlight = 0;
+  private runsInFlight = 0;
+  /** While a seal waits before it can begin: since when. What it waits for is read when asked (`inHand`). */
+  private sealWaitSince: number | undefined;
+
+  /** What a seal has to wait for before it can begin, in words; undefined when nothing is in hand. */
+  private inHand(): string | undefined {
+    const edits = this.inFlight - this.runsInFlight;
+    const parts = [
+      this.building ? `generation ${this.buildingGeneration} is being built and applied` : "",
+      this.runsInFlight > 0 ? `${this.runsInFlight} command${this.runsInFlight === 1 ? " is" : "s are"} running through /run (a call returns at its own time limit; the command goes on)` : "",
+      edits > 0 ? `${edits} edit${edits === 1 ? " is" : "s are"} being answered` : "",
+    ].filter(Boolean);
+    return parts.length ? parts.join("; ") : undefined;
+  }
   private headMoved: string | undefined;
 
   private manifestFile(): string {
@@ -850,7 +864,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -871,8 +885,16 @@ export class WorkspaceCore {
       for (const waiter of this.waiters.splice(0)) waiter();
       return { ok: false, reason, ...(container ? { container } : {}), steps };
     };
-    if (!(await this.until(() => this.inFlight === 0 && !this.building, options.waitMs ?? 10 * 60_000))) return reopen(this.building ? "a build did not finish in time" : "a request did not finish in time");
-    did("requests in flight and the build in hand");
+    // What is in hand is finished first, and said while it is waited for: /state answers during a seal, and a seal
+    // that a person asked for is not silent (`sealing.waitingFor`). The step's line keeps what it waited for.
+    const waitedFor = this.inHand();
+    const waitMs = options.waitMs ?? 10 * 60_000;
+    this.sealWaitSince = Date.now();
+    const free = await this.until(() => this.inFlight === 0 && !this.building, waitMs);
+    const stillInHand = this.inHand();
+    this.sealWaitSince = undefined;
+    if (!free) return reopen(`${stillInHand ?? "a request"} did not finish in ${Math.round(waitMs / 1000)} s: the seal was given up and the workspace is open`);
+    did(`requests in flight and the build in hand${waitedFor ? ` (waited for: ${waitedFor})` : ""}`);
     await this.workspace.flush();
     did("flush");
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
@@ -1741,7 +1763,8 @@ export class WorkspaceCore {
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
     if (route === "/saved") return { status: 200, reply: { where: this.where(), ...this.saved() } };
-    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal()) } };
+    // `waitSec`: how long the caller will have what is in hand waited for (a build, a command); ten minutes when it does not say.
+    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {})) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
@@ -1749,6 +1772,7 @@ export class WorkspaceCore {
       if (this.lock === "sealing" || this.lock === "sealed") await this.until(() => this.lock === "open" || this.lock === "closing", this.sealedWaitMs);
       if (this.lock !== "open") return { status: 423, reply: { where: this.where(), ok: false, error: this.lock === "closing" ? "this sandbox is being destroyed: nothing can be edited or run in it any more" : "sealed for fork/save: nothing can be edited or run until it is lifted", lock: this.lock } };
       this.inFlight += 1;
+      if (route === "/run") this.runsInFlight += 1;
       try {
         if (route === "/edit") {
           const result = await this.edit(Array.isArray(body.operations) ? (body.operations as EditOperation[]) : []);
@@ -1757,6 +1781,7 @@ export class WorkspaceCore {
         return { status: 200, reply: await this.run(body as RunRequest) };
       } finally {
         this.inFlight -= 1;
+        if (route === "/run") this.runsInFlight -= 1;
         for (const waiter of this.waiters.splice(0)) waiter();
       }
     }
