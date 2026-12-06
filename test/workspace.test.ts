@@ -3571,7 +3571,14 @@ test("a turn a host's state shows in flight while its server does not run here i
   }
   const { homeFitWarning, buildFitWarning } = await import("../src/build.ts");
   assert.equal(homeFitWarning(4096), undefined);
-  assert.match(homeFitWarning(2259, "sandbox")!, /^this sandbox has 2,259 MB and an agent lives in it; .* a home needs 4 GB or more/);
+  // By what the sizes report: a medium sandbox reads 4,051 MB and is not too small; a small reads 2,259 and is,
+  // and it is told the size it needs by name, never the one it has.
+  assert.equal(homeFitWarning(4051, "sandbox"), undefined);
+  assert.equal(homeFitWarning(3500, "sandbox"), undefined);
+  assert.match(homeFitWarning(2259, "sandbox")!, /^this small sandbox has 2,259 MB and an agent lives in it; .* a home needs a medium sandbox \(2 vCPU \/ 4 GB\) or larger$/);
+  assert.match(homeFitWarning(2259, "machine")!, /^this machine has 2,259 MB .* a home needs about 4 GB of memory or more$/);
+  assert.equal(buildFitWarning(4051, 3, "sandbox", true), undefined);
+  assert.match(buildFitWarning(2259, 3, "sandbox", true)!, /^this small sandbox has 2,259 MB .*a medium sandbox \(2 vCPU \/ 4 GB\) or larger avoids it$/);
   // Before a build in a home: said whatever the number of services running.
   assert.match(buildFitWarning(2259, 0, "sandbox", true)!, /carries an agent's host and 0 services/);
   assert.equal(buildFitWarning(8192, 5, "sandbox", true), undefined);
