@@ -1,0 +1,5 @@
+?? test/door-a/runs/attach/
+?? test/door-a/runs/s1/down.json
+?? test/door-a/runs/s4/
+?? test/door-a/runs/s6/down.json
+?? test/reports/s4-door-a.json

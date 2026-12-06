@@ -1,0 +1,55 @@
+{
+  "label": "attach",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-jvLuvp",
+  "startedAt": "2026-12-06T12:57:55.148Z",
+  "commit": "46e12cc",
+  "gitStatus": [
+    "?? test/door-a/runs/attach/",
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s4/",
+    "?? test/door-a/runs/s6/down.json",
+    "?? test/reports/s4-door-a.json"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "15e4086b-7818-4f4c-ae55-6b7e6a2d22bc"
+  ],
+  "doors": {
+    "base": {
+      "pid": 5080,
+      "localPort": 56287,
+      "remotePort": 3773,
+      "sandboxId": "15e4086b-7818-4f4c-ae55-6b7e6a2d22bc",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-jvLuvp/door-base.link",
+      "log": "test/door-a/runs/attach/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-XlkIKr",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-XlkIKr/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-XlkIKr/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-XlkIKr/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "15e4086b-7818-4f4c-ae55-6b7e6a2d22bc",
+    "name": "launchpad-3aa1",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-jvLuvp/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-jvLuvp/known_hosts",
+    "keyId": "b8336e7e-b361-4412-956e-ee229dc4981b"
+  },
+  "desktop": {
+    "pid": 22097,
+    "debugPort": 57353,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-attach-jvLuvp/desktop-home"
+  }
+}

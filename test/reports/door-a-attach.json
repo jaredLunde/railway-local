@@ -1,0 +1,275 @@
+{
+  "suite": "attach-door-a",
+  "startedAt": "2026-12-06T13:04:20.647Z",
+  "durationMs": 96227,
+  "result": "PASS",
+  "passed": 13,
+  "total": 13,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "A16 Door A attach: the host's agent runs in the sandbox, on the same workspace",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "attach-door-a-20261206T130420Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer"
+  ],
+  "label": "attach",
+  "commit": "46e12cc",
+  "tree": {
+    "commitAtUp": "46e12cc",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/attach/",
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s4/",
+      "?? test/door-a/runs/s6/down.json",
+      "?? test/reports/s4-door-a.json"
+    ]
+  },
+  "sandbox": {
+    "id": "15e4086b-7818-4f4c-ae55-6b7e6a2d22bc",
+    "name": "launchpad-3aa1",
+    "size": "medium"
+  },
+  "threads": 1,
+  "turns": 1,
+  "localTouches": 0,
+  "ownWrites": 1,
+  "ownReads": 1,
+  "ownShells": 3,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 0,
+  "outcome": {
+    "toolCallMedianMs": 63
+  },
+  "beats": [
+    {
+      "turn": "turn 1 read, search, edit, command",
+      "wallSeconds": 41,
+      "load": [
+        7.7,
+        7.1
+      ],
+      "liveSandboxes": 2,
+      "cpuInTheSandbox": "cpu avg10=32.93 avg60=23.36 avg300=11.23; memory avg10=0.35 avg60=0.73 avg300=0.34; io avg10=28.90 avg60=9.89 avg300=4.60; memory available 2505 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.32 1.17 0.56; pace 89 ms",
+      "paceMsAtStart": 82,
+      "hostSwap": {
+        "read": true,
+        "seconds": 46.1,
+        "swapins": 8,
+        "swapouts": 0,
+        "swapinsPerSecond": 0,
+        "swapoutsPerSecond": 0,
+        "compressions": 0,
+        "decompressions": 5134,
+        "swapUsedMb": 6610,
+        "load": [
+          7.65,
+          7.07
+        ]
+      },
+      "steps": 7,
+      "ownWrites": 1,
+      "ownReads": 1,
+      "ownShells": 3,
+      "railwayCalls": [],
+      "sequence": "shell > [own read] > [own shell] > [own write] > [own shell] > [own shell] > checkpoint"
+    }
+  ],
+  "film": {
+    "file": "docs/video/attach-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "toolCallMedianMs": 63,
+    "toolCalls": 9,
+    "toolCallMaxMs": 1012,
+    "toolCallsByName": {
+      "Read": [
+        482,
+        null
+      ],
+      "Bash": [
+        411,
+        null,
+        1012,
+        null,
+        88
+      ],
+      "Edit": [
+        63,
+        null
+      ]
+    },
+    "measuredHow": "the provider's own session log in the sandbox: from the line that holds a tool call to the line that holds its result, by their timestamps (ms); the agent's own file tools and shell, not the railway tools; one thread, one run",
+    "threadWallSeconds": 41,
+    "turns": 1,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 5080; sandbox 15e4086b-7818-4f4c-ae55-6b7e6a2d22bc"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 99 min old"
+    },
+    {
+      "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "medium: 2 vCPU, 3539 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "turn 1 read, search, edit, command: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 41s model=claude-sonnet-5-5; load 7.7 to 7.1, 2 sandbox(es) live; in the sandbox at the end: cpu avg10=32.93 avg60=23.36 avg300=11.23; memory avg10=0.35 avg60=0.73 avg300=0.34; io avg10=28.90 avg60=9.89 avg300=4.60; memory available 2505 of 4051 MB; steal 0.0% of all jiffies since boot; load 2.32 1.17 0.56; pace 89 ms"
+    },
+    {
+      "name": "the agent runs in the sandbox, attached from the desktop app as a remote environment: the thread's rows are in the host's own database there, and its edit is in the sandbox's repository and not in the checkout on this Mac",
+      "result": "PASS",
+      "detail": "5 own tool call(s) recorded in the sandbox; the comment in the sandbox's file: 1; in the laptop's: 0"
+    },
+    {
+      "name": "read: it read the file in the workspace with its own tools, and says the line",
+      "result": "PASS",
+      "detail": "1 read(s): Read {\"file_path\":\"/work/launchpad/apps/api/src/index.ts\"}"
+    },
+    {
+      "name": "search: it searched the workspace with its own tools, and says how many files",
+      "result": "PASS",
+      "detail": "2 search(es): shell rg -l handle_renames . | tee /dev/stderr | wc -l | shell rg -l -uu handle_renames . | wc -l"
+    },
+    {
+      "name": "edit: it edited the file in the workspace with its own tools: the comment is there, uncommitted, in that one file",
+      "result": "PASS",
+      "detail": "changed in the sandbox's repository: apps/api/src/index.ts; 1 own write(s)"
+    },
+    {
+      "name": "command: it ran the command in the workspace and shows its output",
+      "result": "PASS",
+      "detail": "1 command(s): git diff --stat => apps/api/src/index.ts | 1 + 1 file changed, 1 insertion(+)"
+    },
+    {
+      "name": "interactive speed: the median of the agent's own tool calls in the sandbox is at most 1000 ms",
+      "result": "PASS",
+      "detail": "9 call(s); median 63 ms; max 1012 ms"
+    },
+    {
+      "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
+      "result": "PASS",
+      "detail": "git status and HEAD of the seed checkout are as before the thread"
+    },
+    {
+      "name": "door A: the agent worked at home: it started no other sandbox and no local stack",
+      "result": "PASS",
+      "detail": "no railway_up, no railway_fork; sandboxes live in the environment: 2 before, 2 after (other owners' runs come and go)"
+    }
+  ],
+  "observations": {
+    "run": "attach-door-a-20261206T130420Z",
+    "tree": {
+      "commitAtUp": "46e12cc",
+      "gitStatusAtUp": [
+        "?? test/door-a/runs/attach/",
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s4/",
+        "?? test/door-a/runs/s6/down.json",
+        "?? test/reports/s4-door-a.json"
+      ],
+      "now": {
+        "commit": "46e12cc",
+        "gitStatus": [
+          "?? test/door-a/attach.ts",
+          "?? test/door-a/runs/attach/",
+          "?? test/door-a/runs/s1/down.json",
+          "?? test/door-a/runs/s4/",
+          "?? test/door-a/runs/s6/down.json",
+          "?? test/reports/s4-door-a.json"
+        ]
+      }
+    },
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 8.0 6.8 7.8, 2 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-3aa1 (15e4086b-7818-4f4c-ae55-6b7e6a2d22bc, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:56287",
+    "turn 1 read, search, edit, command reply": "1. **Where GET /health is answered:** line 513 of `apps/api/src/index.ts`, in `route()`. The line is `if (path === \"/health\") return health();`. The `health()` function itself is defined at line 429 (line 430 after my edit). 2. **Files mentioning `handle_renames`:** 9. All of them are under `apps/api/migrations/pending/`. A search that also covers ignored and hidden files gives the same 9. - `sweep-05-rename-newer-suffix.sql` - `sweep-06-rename-newer-plain-index.sql` - `sweep-07-rename-newer-id.sql` - `sweep-08-rename-older.sql` - `sweep-09-rename-then-constraint.sql` - `sweep-10-rename-then-citext.sql` - `sweep-11-rename-then-generated-column.sql` - `sweep-12-rename-one-by-one.sql` - `uniqu",
+    "what it called": "shell > [own read] > [own shell] > [own write] > [own shell] > [own shell] > checkpoint",
+    "film": "156 frames over 59 s; docs/video/attach-door-a-20261206T130420Z.mp4 copied to docs/video/attach-door-a.mp4",
+    "hostPace": {
+      "marks": [
+        {
+          "sandbox": "15e4086b",
+          "home": true,
+          "size": "medium",
+          "cpus": 2,
+          "startMs": [
+            21.6
+          ],
+          "endMsRecordedOnly": [
+            43.9
+          ],
+          "judged": "not judged: no healthy value recorded for medium"
+        }
+      ],
+      "least": {
+        "medium": 21.6,
+        "small": null
+      },
+      "hostSlow": false,
+      "heavySwap": false,
+      "rule": "the daemon's up:pace mark at an up's START judges the host (healthy by size: small 22 ms, slow over 1.5 times; a size with no healthy value is not judged); the end mark and this harness's own dash-loop mark in each beat are recorded only; swap from test/harness/host-swap.ts, heavy at 500 pages a second"
+    },
+    "startLines": {
+      "printed": [],
+      "marks": [
+        {
+          "phase": "template:read",
+          "box": "15e4086b",
+          "found": true,
+          "how": "exec"
+        },
+        {
+          "phase": "disk:checked",
+          "box": "15e4086b",
+          "ms": 1946
+        },
+        {
+          "phase": "copy:lock-before",
+          "box": "15e4086b",
+          "lock": "preparing",
+          "ms": 3133,
+          "attempt": 1
+        },
+        {
+          "phase": "copy:ready",
+          "box": "15e4086b",
+          "kind": "restore",
+          "ms": 4119,
+          "data": "fresh",
+          "dataBy": "caller",
+          "dataSaid": "fresh"
+        }
+      ]
+    },
+    "prompts": [
+      "Four small things in this repository, in this order. 1) Read apps/api/src/index.ts and tell me the line number where GET /health is answered. 2) Search the whole repository for handle_renames and tell me how many files mention it. 3) Put a one-line comment directly above the /health handler in apps/api/src/index.ts that says exactly \"// health: liveness and what the api depends on\". 4) Run git diff --stat and show me its output. Do not commit, and do not restart anything."
+    ],
+    "replies": [
+      "1. **Where GET /health is answered:** line 513 of `apps/api/src/index.ts`, in `route()`. The line is `if (path === \"/health\") return health();`. The `health()` function itself is defined at line 429 (line 430 after my edit).\n\n2. **Files mentioning `handle_renames`:** 9. All of them are under `apps/api/migrations/pending/`. A search that also covers ignored and hidden files gives the same 9.\n   - `sweep-05-rename-newer-suffix.sql`\n   - `sweep-06-rename-newer-plain-index.sql`\n   - `sweep-07-rename-newer-id.sql`\n   - `sweep-08-rename-older.sql`\n   - `sweep-09-rename-then-constraint.sql`\n   - `sweep-10-rename-then-citext.sql`\n   - `sweep-11-rename-then-generated-column.sql`\n   - `sweep-12-rename-one-by-one.sql`\n   - `unique-handles-fix-rename.sql`\n\n3. **Comment added:** I put `// health: liveness and what the api depends on` directly above `async function health()`, which is now at line 430. I read \"the /health handler\" as that function, because it is the code that does the liveness and dependency checks. The route line at 513 only dispatches to it. If you wanted the comment above the route line instead, say so and I'll move it.\n\n4. **`git diff --stat`:**\n```\n apps/api/src/index.ts | 1 +\n 1 file changed, 1 insertion(+)\n```\n\nI haven't committed anything or restarted anything."
+    ]
+  },
+  "screenshots": [],
+  "addedAfterTheRun": {
+    "what": "ledger A16's report: one run, a medium home (api only, db forked) on a real slot, the tree at f020c95 with test/door-a/attach.ts not yet committed (it is in the commit that holds this report); the film is docs/video/door-a-attach.mp4",
+    "beside": "load 7.1 to 7.7; a door B thread may have been running"
+  }
+}
