@@ -798,3 +798,28 @@ sweep-1 (rename), deleted the other two, and made both further changes in the ke
 Stale reads 0; unheld-while-pending 0; local touches 0.
 Pace: the base's start mark 23.7 ms on a small (healthy), end 38.5; swapping here 439 pages in,
 0 out over the run: not host slow.
+
+### S1 Iterate (story harness, product's tools): run 1, 58/59 in 838 s on bd35a1d; not green (two harness faults)
+
+Report `test/reports/s1-door-b.run1.json` (run `s1-door-b-20261206T122800Z`), film `test/probe/film/probe-s1-door-b-20261206T122819.mp4`.
+The first run of `test/probe/s1-door-b.ts`: S1's own prompts, five further changes and outside
+checks on the story harness and the product's server. No size in the prompt: the default gave
+4 vCPU / 7.9 GB; started from nothing, Ready in 2m9s; no other sandbox live at the start, load
+5.1 / 4.9 / 5.9 (16.5 at the end).
+Turns 362 / 11 / 19 / 75 / 70 / 41 / 45 / 50 / 23 s; edit to verified 20.9 to 27.4 s, median
+24.3 s (n=5, the five further changes). The feature was built in turn 1 on forks of production's
+db and cache (`railway_up {only:["web","api","unfurl"], target:"sandbox", volumes:{db:"fork",
+cache:"fork"}}`), her most-liked post pinned and shown first, all five further changes true from
+outside the moment each turn ended, wiring at the live generation, nothing committed, production
+unchanged, local touches 0, stale reads 0.
+- The one failed check is this harness's: "asked for the cache on a fork too" looked at the READY
+  status step (what `bringUpChecks` returns) instead of the first `railway_up`, whose input did
+  say `cache: "fork"`. Fixed; not re-scored.
+- A turn the person would not have said: "turn 1b go on" was sent because the harness read turn 1
+  as "no change in the workspace". `toCalls` matched the server's trace to the thread's steps
+  with one cursor over all tools; a check and a list made at once (traced in the other order)
+  dragged it past the turn's write and edits. Calls are now matched per tool (unit tested). The
+  same fault can have left edits out of a turn's measures (edit to verified, n) in earlier runs
+  where the agent made two calls at once; no earlier report is re-scored.
+Pace: not judged (no healthy value is recorded for a 4 vCPU sandbox); swapping here 2,300 pages
+in, 0 out over the run (3 a second): not heavy.

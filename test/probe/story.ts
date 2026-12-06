@@ -183,12 +183,18 @@ export interface Call {
  */
 export function toCalls(fresh: any[], railwaySteps: Step[], generations: Map<string, number>): Call[] {
   const calls: Call[] = [];
-  let cursor = 0;
+  // A call is matched to the thread's step of the same tool, in order PER TOOL: the n-th railway_edit in the trace is
+  // the n-th railway_edit step. One cursor over all tools lost every later call when two calls of different tools
+  // were made at once and the trace (ordered by answer) and the thread (ordered by ask) disagreed: the first to be
+  // matched far ahead dragged the cursor past the steps between (S1 run 1: a check and a list made together left
+  // the turn's write and edits unmatched, so the turn read as "no change").
+  const cursors = new Map<string, number>();
   for (const entry of fresh) {
     if (!entry.tool || entry.arguments?.view === true) continue;
-    const at = railwaySteps.findIndex((step, index) => index >= cursor && step.tool === entry.tool);
+    const from = cursors.get(entry.tool) ?? 0;
+    const at = railwaySteps.findIndex((step, index) => index >= from && step.tool === entry.tool);
     const output = at === -1 ? "" : railwaySteps[at]!.output;
-    if (at !== -1) cursor = at + 1;
+    if (at !== -1) cursors.set(entry.tool, at + 1);
     const where = readWhere(output);
     const place = where.place ?? "";
     const call: Call = { at: Date.parse(entry.at), tool: entry.tool, arguments: entry.arguments, ms: entry.ms ?? 0, isError: Boolean(entry.isError), workspaceTool: WORKSPACE_TOOL.test(entry.tool), place, generationBefore: place ? generations.get(place) : undefined, generation: where.generation, applied: where.applied, refused: where.refused || Boolean(where.failed), buildFailed: Boolean(where.failed), localNote: where.localNote, oldWording: where.oldWording, firstLine: where.firstLine, output };

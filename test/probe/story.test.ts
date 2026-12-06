@@ -385,3 +385,13 @@ test("S1 on the story harness: the page's text as a person reads it, and what to
   // No tool name and no size in any prompt.
   for (const prompt of [...Object.values(PROMPTS), ...CHANGES.map(change => change.prompt)]) assert.doesNotMatch(prompt, /railway_|\bsmall\b|vCPU/);
 });
+
+test("toCalls: two calls of different tools made at once, traced in the other order, do not lose the calls after them", () => {
+  const steps = [tool("railway_status", `${HOME} 1 (live).`), tool("railway_check", `${HOME} 1 (live).\nWiring: all 9 checks passed`), tool("railway_list", "apps"), tool("railway_edit", `${HOME} 2 (generation 1 is live; 2 is building).`), tool("railway_check", `${HOME} 2 (live).\nWiring: all 9 checks passed`)];
+  // The trace is ordered by answer: the list answered before the check that was asked first.
+  const traced = [steps[0]!, steps[2]!, steps[1]!, steps[3]!, steps[4]!];
+  const calls = toCalls(trace(traced), steps, new Map());
+  const edit = calls.find(call => call.tool === "railway_edit")!;
+  assert.deepEqual([edit.generationBefore, edit.generation], [1, 2]);
+  assert.deepEqual(calls.filter(call => call.tool === "railway_check").map(call => call.generation), [1, 2]);
+});

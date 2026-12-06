@@ -119,7 +119,8 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
     prompts.push(PROMPTS.nudge);
     steps = [...steps, ...(await story.turn("turn 1b go on", PROMPTS.nudge, 30)).steps];
   }
-  const firstUp = bringUpChecks(story, steps, { services: ["api", "web"] });
+  bringUpChecks(story, steps, { services: ["api", "web"] });
+  const firstUp = steps.find(step => step.tool === "railway_up");
   run.check("transcript: and for the cache on a fork of production's volume too, as the person asked", firstUp?.input?.volumes?.cache === "fork", JSON.stringify(firstUp?.input?.volumes ?? null));
   const replies1 = story.beats.map(beat => String(beat.reply ?? "")).join("\n");
   run.check("reply: it gives the preview address of the web", /https:\/\/web-[0-9a-f]+\.up\.railway-develop\.app/.test(replies1), run.oneLine(replies1.match(/https:\/\/web-[^\s)`*]+/)?.[0] ?? "no web address in any reply", 100));
