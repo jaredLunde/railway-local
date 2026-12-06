@@ -58,7 +58,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -735,16 +735,23 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
     // This machine could not answer for the project (seen: another copy of it runs here under the same name). What
     // there is to pick up in the environment is still worth the call; the local refusal is said with it.
     const listing = workspaceMode() && !input.view ? await environmentListing(options) : "";
+    const message = error instanceof Error ? error.message : String(error);
+    const said = otherCopyWords(message);
+    // Another directory's slice holds the name: that is an answer about this directory (nothing of it runs), not an error.
+    if (said !== message) return text([said, listing].filter(Boolean).join("\n"));
     if (!listing) throw error;
-    return text(`Nothing is known to run for this directory on this machine: ${error instanceof Error ? error.message : String(error)}\n${listing}`);
+    return text(`Nothing is known to run for this directory on this machine: ${message}\n${listing}`);
   }
 }
 
 async function localStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options, deadline: number): Promise<ToolResult> {
+  const began = Date.now();
+  let looks = 0;
   for (;;) {
     // The queue is taken for each look, not for the whole wait, so the
     // on-screen view can refresh itself while the agent's call is waiting.
     let flying: JobFile | undefined;
+    let again = false;
     const answer = await serial(async () => {
       const loaded = await loadFor(options);
       const found = readJob(loaded);
@@ -752,7 +759,15 @@ async function localStatus(input: SliceInput & { wait_seconds?: number; view?: b
         flying = found.file;
         return undefined;
       }
-      const answer = result(snapshot("railway_status", loaded, options), loaded, "", input.view === true);
+      const canvas = snapshot("railway_status", loaded, options);
+      // The start ended, a service is still inside its ready probe: looked at again until that changes or the wait is over.
+      if (input.view !== true && stillStarting(canvas) && deadline - Date.now() > 0) {
+        again = true;
+        return undefined;
+      }
+      const answer = result(canvas, loaded, "", input.view === true);
+      const notReady = input.view ? "" : notReadyWords(canvas.job?.state, canvas.nodes, { seconds: Math.round((Date.now() - began) / 1000), limit: looks > 0 && stillStarting(canvas) });
+      if (notReady && answer.content[0]) answer.content[0].text = `${answer.content[0].text}\n${notReady}`;
       // Workspace mode: the one instruction about the agent's home comes first. Here the workspace is this directory.
       if (workspaceMode() && !input.view && answer.content[0]) {
         const self = selfOf();
@@ -767,6 +782,11 @@ async function localStatus(input: SliceInput & { wait_seconds?: number; view?: b
       return answer;
     });
     if (answer) return answer;
+    if (again) {
+      looks += 1;
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(3000, deadline - Date.now()))));
+      continue;
+    }
     // Returns the moment the start ends: its exit file is watched for, not polled.
     await jobEnded(flying!, deadline);
   }
@@ -1108,6 +1128,8 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
 
 /** Starts (by job id) that a status call reported as failing while they were still retrying: the next status says how that ended. */
 const reportedFailing = new Map<string, string>();
+/** The services of that report, by job id: a later wait on the same start does not return for the same failure again. */
+const reportedNames = new Map<string, { names?: string }>();
 
 async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
@@ -1120,9 +1142,17 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   }
   const forksView = input.view === true && input.forks === true;
   // The wait: for the bring-up, the forks, the sweep or the edit that is in flight, and not a moment longer. A view never waits.
-  const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message) });
+  const began = Date.now();
+  const waitingOn = remote.readJob(site, fork)?.job.id ?? "";
+  if (waitingOn && !reportedNames.has(waitingOn)) reportedNames.set(waitingOn, {});
+  const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message), ...(waitingOn ? { reported: reportedNames.get(waitingOn)! } : {}) });
   // Then one look at the sandbox (one exec: containers, mounts, guard), which is what the answer states.
-  const canvas = await remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
+  const look = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
+  // The start has ended but a service has not passed its ready probe: that is still what the caller waits for, so it
+  // is looked at again until it changes or the wait asked for is over (S5: such a wait came back unchanged, early).
+  const looked = input.view ? { seen: await look(), limit: false, looks: 0 } : await lookUntil(await look(), look, stillStarting, deadline, 3000, seen => progress(`waiting for ${seen.nodes.filter(node => !node.off && node.state === "starting").map(node => node.name).join(", ") || "the services"} to pass the ready probe`));
+  const canvas = looked.seen;
+  const notReady = input.view ? "" : notReadyWords(canvas.job?.state, canvas.nodes, { seconds: Math.round((Date.now() - began) / 1000), limit: looked.limit && looked.looks > 0 });
   // Seen failing while `up` still retries: the first line stays STARTING (it has not ended), and what was seen leads the rest.
   // Workspace mode: what changed, from the sandbox's own git (never from this machine's checkout).
   const changed = workspaceMode() && canvas.sandbox?.id && (canvas.phase === "ready" || canvas.phase === "degraded") ? await sandboxChanges({ cwd: input.cwd, instance: input.instance, ...(fork ? { fork } : {}) }, input.view === true) : undefined;
@@ -1183,7 +1213,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const resumedHow = upLog ? resumeSaid(headOf(upLog)) : "";
   const verifiedNow = changed && canvas.sandbox?.id && !input.view && !fork && !selfOf() ? newestVerified(changed, canvas.sandbox.id, readVerified(site.root, canvas.sandbox.id)) : undefined;
   const production = verifiedNow ? describeProduction(productionOf(site.root, verifiedNow), verifiedNow) : "";
-  const more = [resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  // A failure this start was already told of, still what the feed shows at the end of the wait: said, not returned for.
+  const persists = !early && !input.view && jobId && canvas.job?.state === "running" && reportedNames.get(jobId)?.names && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) is still what the sandbox's feed shows, and the start is still retrying: this wait did not return for it again.` : "";
+  const more = [notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1899,6 +1931,43 @@ async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; e
  * The environment's running sandboxes, each asked what it is doing, in words: what a thread that has just arrived can
  * pick up (design 6.4). Empty when there is no environment to ask about, or this server is not aimed at one.
  */
+/** How long the listing of the environment's sandboxes may take inside another answer: each sandbox, and all of it. */
+const LISTING_EACH_MS = 5000;
+const LISTING_LIMIT_MS = 8000;
+
+/** `work`'s answer, or `otherwise` when it has not come within `ms`. The work is left to end by itself. */
+export function within<T>(work: Promise<T>, ms: number, otherwise: T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(otherwise), ms);
+    work.then(
+      value => (clearTimeout(timer), resolve(value)),
+      error => (clearTimeout(timer), reject(error)),
+    );
+  });
+}
+
+/**
+ * Looks again, every `pauseMs`, while `waiting(seen)` holds and `deadline` has not come: for a state only looking can
+ * see change (a container passing its health check has no file to watch). Returns the last look and whether the wait
+ * ran to its limit.
+ */
+export async function lookUntil<T>(first: T, look: () => Promise<T>, waiting: (seen: T) => boolean, deadline: number, pauseMs = 3000, onLook?: (seen: T) => void): Promise<{ seen: T; limit: boolean; looks: number }> {
+  let seen = first;
+  let looks = 0;
+  while (waiting(seen)) {
+    const left = deadline - Date.now();
+    if (left <= 0) return { seen, limit: true, looks };
+    await new Promise(resolve => setTimeout(resolve, Math.min(pauseMs, left)));
+    seen = await look();
+    looks += 1;
+    onLook?.(seen);
+  }
+  return { seen, limit: false, looks };
+}
+
+/** The start has ended and did not fail, yet a service is still inside its health check's start period. */
+const stillStarting = (canvas: Pick<Canvas, "phase" | "job">): boolean => canvas.phase === "starting" && canvas.job?.state !== "running";
+
 async function environmentListing(options: Options): Promise<string> {
   if (!workspaceMode() || remote.sandboxBackend() !== "raildev") return "";
   let site: remote.Site;
@@ -1910,11 +1979,16 @@ async function environmentListing(options: Options): Promise<string> {
   const environment = remote.environmentOf(site);
   if (!environment) return "";
   try {
-    await remote.connect();
-    const live = await liveIn(environment);
-    const saved = remote.record(site);
-    const labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
-    return describeRows(await survey(live, environment, `/work/${site.slug}`, { labels }), { inside: calls.getStore()?.caller !== undefined });
+    // An aside to the answer, never the answer: it is given a bounded time (S5: it made a first status take 33 s).
+    const listed = (async () => {
+      await remote.connect();
+      const live = await liveIn(environment);
+      const saved = remote.record(site);
+      const labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
+      return describeRows(await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS }), { inside: calls.getStore()?.caller !== undefined });
+    })();
+    listed.catch(() => {});
+    return await within(listed, LISTING_LIMIT_MS, `The environment's sandboxes were not listed: asking took more than ${Math.round(LISTING_LIMIT_MS / 1000)} s, so nothing is said here about them (that is not a statement that there are none).`);
   } catch (error) {
     return `The environment's sandboxes could not be listed: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240)}`;
   }
@@ -2405,7 +2479,8 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: false, framed: framed(name), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : undefined, states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length });
     return output;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    // Said for the directory that asked: another directory's slice of the same name is never this caller's to stop.
+    const message = otherCopyWords(error instanceof Error ? error.message : String(error));
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: true, error: message.slice(0, 300) });
     return { content: [{ type: "text", text: message }], isError: true };
   }

@@ -894,3 +894,93 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   assert.match(source, /calls\.getStore\(\)\?\.caller !== undefined\s*\?\s*`\$\{FORK_CARRIES\} /, "said when the fork was asked for from inside (a relayed call), and only then");
 });
 
+
+// ---- story S5: a wait returns on a change or at its limit; a status speaks only for its own directory ----------------
+
+test("S5: a failure this start was already told of does not end a later wait again; a different one, or the same after it went away, does", async () => {
+  const { failingStep } = await import("../../mcp/remote.ts");
+  const a1 = { at: "2026-12-06T03:36:01Z", names: "api" };
+  const a2 = { at: "2026-12-06T03:36:05Z", names: "api" };
+  // First time: believed on the feed's second write, not its first, and not on the same write read twice.
+  let step = failingStep(undefined, a1, undefined);
+  assert.deepEqual(step, { seen: a1, report: false });
+  assert.equal(failingStep(step.seen, a1, undefined).report, false);
+  assert.equal(failingStep(step.seen, a2, undefined).report, true);
+  // The next call of the same start (reported: "api"): the same failure, however many writes, is not news.
+  step = failingStep(undefined, a1, "api");
+  assert.deepEqual(step, { seen: undefined, report: false });
+  for (const at of ["03:36:09", "03:36:13", "03:36:17", "03:40:00"]) assert.equal(failingStep(step.seen, { at, names: "api" }, "api").report, false);
+  // Another service failing as well is a change: reported after two writes.
+  step = failingStep(undefined, { at: "t1", names: "api,worker" }, "api");
+  assert.equal(step.report, false);
+  assert.equal(failingStep(step.seen, { at: "t2", names: "api,worker" }, "api").report, true);
+  // Nothing failing clears what was seen.
+  assert.deepEqual(failingStep(a1, undefined, undefined), { seen: undefined, report: false });
+  assert.deepEqual(failingStep(a1, { at: "t3", names: "" }, "api"), { seen: undefined, report: false });
+});
+
+test("S5: with the start ended and a service still inside its ready probe, the wait looks again until that changes or its limit, never returning early unchanged", async () => {
+  const { lookUntil } = await import("../../mcp/server.ts");
+  const starting = { phase: "starting", job: "succeeded" };
+  const waiting = (seen: { phase: string; job: string }) => seen.phase === "starting" && seen.job !== "running";
+  // A change ends it: the third look is READY.
+  let looks = 0;
+  const changed = await lookUntil(starting, async () => (++looks >= 3 ? { phase: "ready", job: "succeeded" } : starting), waiting, Date.now() + 5000, 5);
+  assert.deepEqual(changed, { seen: { phase: "ready", job: "succeeded" }, limit: false, looks: 3 });
+  // No change: it runs to the limit (not before), and says it was the limit.
+  const began = Date.now();
+  const held = await lookUntil(starting, async () => starting, waiting, began + 120, 10);
+  assert.equal(held.limit, true);
+  assert.equal(held.seen, starting);
+  assert.ok(Date.now() - began >= 115, `returned after ${Date.now() - began} ms of a 120 ms wait`);
+  assert.ok(held.looks >= 3);
+  // Nothing to wait for: no look, no pause.
+  assert.deepEqual(await lookUntil({ phase: "ready", job: "succeeded" }, async () => assert.fail("looked"), waiting, Date.now() + 5000, 5), { seen: { phase: "ready", job: "succeeded" }, limit: false, looks: 0 });
+});
+
+test("S5: when the start has succeeded, the answer says per service what is not ready and why", async () => {
+  const { notReadyWords } = await import("../../mcp/workspace.ts");
+  const nodes = [
+    { name: "api", state: "starting", detail: "waiting for /health", off: false },
+    { name: "db", state: "healthy", detail: "1/1 healthy", off: false },
+    { name: "worker", state: "unhealthy", detail: "0/1 replicas up", off: false },
+    { name: "docs", state: "off", detail: "", off: true },
+  ];
+  const said = notReadyWords("succeeded", nodes, { seconds: 120, limit: true });
+  assert.match(said, /job succeeded/);
+  assert.match(said, /2 of 3 services are NOT READY: api is starting \(waiting for \/health\); worker is unhealthy \(0\/1 replicas up\)\./);
+  assert.match(said, /Waited 120 s, the whole of the wait asked for/);
+  assert.match(said, /health check's start period/);
+  assert.doesNotMatch(said, /db|docs/);
+  assert.doesNotMatch(notReadyWords("succeeded", nodes, { seconds: 3, limit: false }), /Waited/);
+  // Nothing to say while the start runs, when it failed (that has its own words), or when all that is wanted is up.
+  assert.equal(notReadyWords("running", nodes), "");
+  assert.equal(notReadyWords("failed", nodes), "");
+  assert.equal(notReadyWords("succeeded", nodes.filter(node => node.name === "db" || node.off)), "");
+});
+
+test("S5: another directory's slice of the same name is said as a fact about this directory, with no advice to stop it; other messages are untouched", async () => {
+  const { otherCopyWords } = await import("../../mcp/workspace.ts");
+  // The core's sentence, as src/load.ts throws it.
+  const core = readFileSync(new URL("../../src/load.ts", import.meta.url), "utf8");
+  assert.match(core, /A copy of "\$\{[^}]+\}" from \$\{[^}]+\} is already running as "\$\{[^}]+\}"\. Stop it with rlocal down there/);
+  const said = otherCopyWords('A copy of "launchpad" from /Users/someone/Code/other/demo is already running as "launchpad". Stop it with rlocal down there, or run this one beside it with --instance <name>.');
+  assert.match(said, /^Nothing of this directory runs on this machine\./);
+  assert.match(said, /started from another directory \(\/Users\/someone\/Code\/other\/demo, as "launchpad"\)/);
+  assert.match(said, /left alone \(do not stop it\)/);
+  assert.match(said, /instance="<a short name>"/);
+  assert.doesNotMatch(said, /Stop it|rlocal down|--instance/);
+  assert.equal(otherCopyWords("Docker is not running."), "Docker is not running.");
+});
+
+test("S5: the environment's listing inside another answer is bounded: late work is not waited for, and the answer says it was not listed", async () => {
+  const { within } = await import("../../mcp/server.ts");
+  const began = Date.now();
+  assert.equal(await within(new Promise<string>(resolve => setTimeout(() => resolve("rows"), 2000).unref()), 40, "not listed"), "not listed");
+  assert.ok(Date.now() - began < 1000);
+  assert.equal(await within(Promise.resolve("rows"), 40, "not listed"), "rows");
+  await assert.rejects(within(Promise.reject(new Error("no")), 40, "not listed"), /no/);
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /within\(listed, LISTING_LIMIT_MS/);
+  assert.match(server, /timeoutMs: LISTING_EACH_MS/);
+});

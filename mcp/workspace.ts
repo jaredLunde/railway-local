@@ -760,6 +760,40 @@ export function imageRunNote(paths: string[], runs: ImageRun[], at: { target: "l
  * are Docker's and outlive the daemon (seen in story S8: railway_status said READY, from Docker, between two of these),
  * and an agent told only "railway_up starts it" rightly would not restart a healthy slice to answer a question.
  */
+/**
+ * The core's refusal when a slice of the same name already runs on this machine from ANOTHER directory (src/load.ts),
+ * said for the directory that asked: nothing of it runs, the other slice is somebody's and is left alone, and how to
+ * run this one beside it. Never advice to stop the other (story S5: a first railway_status in an unrelated checkout
+ * told the agent to stop a slice that was real and not its own). Any other message is returned as it is. Pure.
+ */
+export function otherCopyWords(message: string): string {
+  const found = /A copy of "([^"]+)" from (.+?) is already running as "([^"]+)"/.exec(message);
+  if (!found) return message;
+  const [, name, root, slug] = found;
+  return [
+    `Nothing of this directory runs on this machine. A slice named "${name}" does run here, started from another directory (${root}, as "${slug}"): it is not this directory's, so nothing is said about its state here, and it is left alone (do not stop it).`,
+    `Because it holds the name, this directory cannot be started or looked at on this machine under that name: pass instance="<a short name>" to railway_up and to every later call (railway_status, railway_run, railway_down) to run this one beside it. A sandbox is separate and needs no instance (target="sandbox").`,
+  ].join("\n");
+}
+
+/**
+ * When the start itself has ended well but not every service is up: which are not, and why, one by one. Empty when
+ * the start is still running, did not succeed, or everything wanted is up. Pure.
+ */
+export function notReadyWords(job: string | undefined, nodes: Array<{ name: string; state: string; detail: string; off: boolean }>, waited?: { seconds: number; limit: boolean }): string {
+  if (job !== "succeeded") return "";
+  const up = ["healthy", "running", "scheduled", "completed"];
+  const wanted = nodes.filter(node => !node.off);
+  const not = wanted.filter(node => !up.includes(node.state));
+  if (!not.length) return "";
+  const starting = not.some(node => node.state === "starting" || node.state === "building");
+  return [
+    `The start itself finished (job succeeded), but ${not.length} of ${wanted.length} service${wanted.length === 1 ? "" : "s"} ${not.length === 1 ? "is" : "are"} NOT READY: ${not.map(node => `${node.name} is ${node.state}${node.detail ? ` (${node.detail})` : ""}`).join("; ")}.`,
+    waited?.limit ? `Waited ${waited.seconds} s, the whole of the wait asked for, and that did not change.` : "",
+    starting ? `A service that is "starting" after the start ended is a container inside its health check's start period (it was started or restarted and has not passed its ready probe yet). Call railway_status again: it waits until that changes or its limit; railway_logs service="<name>" shows what it is doing.` : `railway_logs service="<name>" shows why.`,
+  ].filter(Boolean).join(" ");
+}
+
 export const NO_LOCAL_DAEMON =
   "The workspace daemon for this directory is not answering (waited 15 s): it has stopped, or was replaced and the new one is not up. That is the daemon only: the SERVICES may all still be running (railway_status says; it reads Docker, not the daemon), but this tool works through the daemon and did nothing. To get it back, call railway_up with the same arguments as before: it starts the daemon and applies the slice as it is, and a service whose inputs have not changed is left running, not restarted. Then make this call again.";
 

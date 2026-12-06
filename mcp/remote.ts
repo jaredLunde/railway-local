@@ -746,12 +746,26 @@ export function nextChange(site: Site, ms: number): Promise<void> {
 }
 
 /**
+ * One reading of the feed while a bring-up runs: is what it says has failed NEWS for the caller? A failure is
+ * believed when the feed says it twice, in two of its own writes (`seen` carries the first). One that this start has
+ * already been told of (`reported`: the same services) is not news: a wait that returned for it once must not return
+ * for it again with nothing changed (story S5: three waits of 300, 600 and 120 s came back in 8 s each on one failure
+ * `up` was still retrying). A different set of services is news again. Pure.
+ */
+export function failingStep(seen: { at: string; names: string } | undefined, now: { at: string; names: string } | undefined, reported?: string): { seen: { at: string; names: string } | undefined; report: boolean } {
+  if (!now || !now.names) return { seen: undefined, report: false };
+  if (now.names === reported) return { seen: undefined, report: false };
+  if (seen && seen.names === now.names) return { seen, report: seen.at !== now.at };
+  return { seen: now, report: false };
+}
+
+/**
  * Waits until nothing is in flight for a sandbox, or `deadline`. Returns the moment that happens: the records are
  * watched, not polled on a timer. While a bring-up runs inside the sandbox its own feed is read (one GET a second):
  * a build that failed or a container that crashed is reported at once, with its lines, instead of when `up` gives up.
  * A crash is believed when the feed says it twice, in two of its own writes.
  */
-export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean; onProgress?: (message: string) => void } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; seenAt?: [string, string]; forkFailed?: string[]; waitedMs: number }> {
+export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean; onProgress?: (message: string) => void; reported?: { names?: string } } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; seenAt?: [string, string]; forkFailed?: string[]; waitedMs: number }> {
   const began = Date.now();
   let seen: { at: string; names: string } | undefined;
   const failedForks = () => (options.forks !== false && !fork ? forkProgress(site).filter(entry => entry.step === "failed").map(entry => entry.label) : []);
@@ -774,13 +788,16 @@ export async function settle(site: Site, fork: string | undefined, deadline: num
       const [doc] = await Promise.all([feedOf(box, 2500), nextChange(site, 1000)]);
       const failures = feedFailures(doc, Date.parse(found.job.startedAt));
       const names = failures.map(failure => failure.service).sort().join(",");
-      if (failures.length && doc && seen && seen.names === names && seen.at !== doc.updatedAt && readJob(site, fork)?.job.state === "running") {
+      // The feed shows nothing failing: what was told before has ended, so the same failure coming back is news again.
+      if (doc && !failures.length && options.reported) options.reported.names = undefined;
+      const step = failingStep(seen, doc && failures.length ? { at: doc.updatedAt, names } : undefined, options.reported?.names);
+      if (step.report && readJob(site, fork)?.job.state === "running") {
         // The public document says that it failed, not why: the lines are in the full one, read in the sandbox (one exec, only now).
         const whole = feedFailures(await fullFeedOf(site, box), Date.parse(found.job.startedAt));
-        return { pending, failed: withLines(failures, whole), seenAt: [seen.at, doc.updatedAt], waitedMs: Date.now() - began };
+        if (options.reported) options.reported.names = names;
+        return { pending, failed: withLines(failures, whole), seenAt: [step.seen!.at, doc!.updatedAt], waitedMs: Date.now() - began };
       }
-      if (failures.length && doc && (!seen || seen.names !== names)) seen = { at: doc.updatedAt, names };
-      if (!failures.length) seen = undefined;
+      seen = step.seen;
       continue;
     }
     await nextChange(site, Math.min(2000, deadline - Date.now()));
