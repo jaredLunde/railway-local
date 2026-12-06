@@ -2344,3 +2344,23 @@ test("railway_sweep, from door B's S9 rerun (e16e27e): the first sweep on a base
   assert.ok(fork.indexOf("remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(") > 0 && fork.indexOf("remote.forksInFlight(site).length && Date.now() < deadline; ) await remote.settle(") < fork.indexOf("remote.startFork("));
   assert.match(fork, /Before starting, this call waited for \$\{waitedFor\.length\} fork/);
 });
+
+test("fork-job-borrows-the-servers-stream, the job's half: the fork job is told of the stream lent for the BASE and of no other; with none lent it is told nothing; only the fork job is told", async () => {
+  const { forkJobEnv, lentFor, noteLent } = await import("../../mcp/remote.ts");
+  const BASE = "c1d35258-8a16-4a9c-9875-644b72a0ea53";
+  const FORK = "88fac559-91bf-4507-b478-1286f8956d1f";
+  assert.deepEqual(forkJobEnv(BASE), {});
+  noteLent(BASE, "/tmp/rl-123-c1d35258.sock");
+  noteLent(FORK, "/tmp/rl-123-88fac559.sock");
+  assert.deepEqual(forkJobEnv(BASE), { RLOCAL_VIA: "/tmp/rl-123-c1d35258.sock", RLOCAL_VIA_SANDBOX: BASE });
+  assert.deepEqual(forkJobEnv(undefined), {});
+  assert.deepEqual(forkJobEnv("another-sandbox"), {});
+  // The lending stopped: the job is told nothing again and opens its own stream.
+  noteLent(BASE, undefined);
+  noteLent(FORK, undefined);
+  assert.equal(lentFor(BASE), undefined);
+  assert.deepEqual(forkJobEnv(BASE), {});
+  const source = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(source, /return spawnJob\(site, "sandbox-fork", args, forkJobPath\(site\), forkJobEnv\(record\(site\)\?\.id\)\);/);
+  assert.equal(source.match(/forkJobEnv\(/g)?.length, 2, "its definition and the fork job: no other job is told");
+});

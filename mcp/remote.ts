@@ -286,9 +286,25 @@ export function cancelUp(site: Site, fork?: string): boolean {
 const forkJobPath = (site: Site): string => join(mcpDir(site), "sandbox-fork.json");
 const forkLogDir = (site: Site): string => join(mcpDir(site), "forks");
 
+/**
+ * Decision fork-job-borrows-the-servers-stream: the stream this server already holds to a sandbox (its relay's), lent
+ * on a unix socket, by sandbox id. The server notes the socket's path here when it lends and clears it when it stops;
+ * the fork job is told of the BASE's one and borrows it for that sandbox only. With none noted the job opens its own
+ * stream, as before, and so it does if the socket is gone or refuses (src/connection.ts): nothing here is a fallback.
+ */
+const lent = new Map<string, string>();
+export const noteLent = (sandboxId: string, path: string | undefined): void => void (path ? lent.set(sandboxId, path) : lent.delete(sandboxId));
+export const lentFor = (sandboxId: string | undefined): string | undefined => (sandboxId ? lent.get(sandboxId) : undefined);
+/** What the fork job is told, in its environment: the lent socket and the one sandbox it is for. Empty when nothing is lent for that sandbox. Pure but for the registry. */
+export function forkJobEnv(baseId: string | undefined): Record<string, string> {
+  const path = lentFor(baseId);
+  return path && baseId ? { RLOCAL_VIA: path, RLOCAL_VIA_SANDBOX: baseId } : {};
+}
+
 export function startFork(site: Site, ask: { count?: number; label?: string; labels?: string[]; size?: string }): JobFile {
   const args = ["sandbox", "fork", "--target", sandboxBackend(), ...(ask.labels?.length ? ["--labels", ask.labels.join(",")] : ["--count", String(ask.count ?? 1), ...(ask.label ? ["--label", ask.label] : [])]), ...(ask.size ? ["--size", ask.size] : []), "--idle-minutes", String(Number(process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES) || 120), "--log-dir", forkLogDir(site)];
-  return spawnJob(site, "sandbox-fork", args, forkJobPath(site));
+  // Only the fork job borrows (the sweep's forks are made by it too); a bring-up opens its own stream.
+  return spawnJob(site, "sandbox-fork", args, forkJobPath(site), forkJobEnv(record(site)?.id));
 }
 
 /** How one fork is coming along, as the `rlocal sandbox fork` making it last wrote. */
