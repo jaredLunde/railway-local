@@ -120,7 +120,7 @@ export function failureWords(tool: string, input: unknown, error: unknown): stri
   const given = input && typeof input === "object" ? Object.entries(input as Record<string, unknown>).filter(([key]) => ["sandbox", "fork", "target", "where", "service", "fresh", "path", "instance"].includes(key)).map(([key, value]) => `${key}=${JSON.stringify(value)}`.slice(0, 80)).join(" ") : "";
   return [
     `${tool}${given ? ` (${given})` : ""} FAILED INSIDE THE TOOL: this is a fault in the tool's own code, not in your project and not in how you called it.`,
-    `It happened while the tool was putting its answer together, so what it asked for may already have been done or run in the sandbox: this is NOT a verdict about your code or its wiring, in either direction. railway_status says what runs; calling ${tool} again is safe for a tool that only reads or checks.`,
+    `The tool stopped part way, so what it asked for may or may not have been done or run: this is NOT a verdict about your code or its wiring, in either direction. railway_status says what runs; calling ${tool} again is safe for a tool that only reads or checks.`,
     `Tell the person, with this line: ${error instanceof Error ? error.name : "Error"}: ${message.split("\n")[0]!.slice(0, 300)}`,
   ].join("\n");
 }

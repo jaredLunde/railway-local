@@ -185,6 +185,23 @@ export function aimOf(sandbox: Pick<Listed, "id">, saved: { id?: string; forks?:
 }
 
 /** Tools that read one sandbox and so reach any sandbox of the environment, and tools that act through this checkout's record of its base and forks. */
+/**
+ * The public addresses of a sandbox as the platform lists them, in the shape the page requests take: one per domain,
+ * named by the domain's prefix (the service's key in the project that made the sandbox). This is how a sandbox this
+ * directory has no record of can still have its pages requested: the platform's listing names its addresses. Pure.
+ */
+export function previewsOfDomains(domains: Listed["domains"]): Array<{ name: string; url: string }> {
+  return (domains ?? []).filter(domain => domain && typeof domain.domain === "string" && domain.domain).map(domain => ({ name: String(domain.prefix ?? ""), url: `https://${domain.domain}` }));
+}
+
+/** railway_fork given `sandbox=` that the by-name step did not resolve to this directory's own base: said, never a fork of the home in silence. Pure. */
+export function forkNamedRefusal(asked: string, inside: boolean): string {
+  return [
+    `Nothing was forked. You named sandbox "${asked}", but railway_fork does not take a sandbox by name: it forks ${inside ? "the sandbox you are in" : "the sandbox this directory records as its own (its home)"}, and forking that because another was named would be a fork of the wrong thing.`,
+    `To fork ${inside ? "the one you are in" : "this directory's own"}, call railway_fork without sandbox. To fork "${asked}": railway_up target="sandbox" resume="${asked}" in a directory that has no sandbox of its own points that directory at it without restarting it, and railway_fork there forks it; or an agent working inside "${asked}" calls railway_fork itself. There is no way to fork a named sandbox in one call from here.`,
+  ].join(" ");
+}
+
 export const READS_ANY = new Set(["railway_logs", "railway_env", "railway_show"]);
 export const ACTS_ON_OWN = new Set(["railway_save", "railway_fork", "railway_sweep", "railway_down"]);
 

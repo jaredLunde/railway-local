@@ -49,7 +49,7 @@ import { NO_CLIENT, atHome, clientAttached, holdRelay, selfOf, sendUp, travels }
 import type { AskDaemon, Serving } from "./inside.ts";
 import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
-import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, pick, projectDirOf, survey } from "./sandboxes.ts";
+import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
@@ -1638,6 +1638,9 @@ async function deleteTemplate(input: SliceInput, options: Options): Promise<Tool
 
 async function toolFork(input: SliceInput & { count?: number; label?: string; labels?: string[]; size?: string }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
+  // `sandbox=` still on the call: the by-name step did not turn it into this directory's own base. Never a fork of the home in silence.
+  const askedSandbox = typeof (input as { sandbox?: unknown }).sandbox === "string" ? ((input as { sandbox?: string }).sandbox ?? "").trim() : "";
+  if (askedSandbox) return { content: [{ type: "text", text: forkNamedRefusal(askedSandbox, Boolean(selfOf() || calls.getStore()?.caller)) }], isError: true };
   if (targetOf({}, options) !== "sandbox") throw new Error('Forking needs the project to be running in a sandbox. Start it there with railway_up target="sandbox", wait for READY, then fork.');
   const site = remote.siteFor(options);
   const saved = remote.record(site);
@@ -2121,6 +2124,18 @@ function noteBehind(root: string, paths: string[]): string[] {
 }
 const behindOf = (root: string): string[] => [...(behindHere.get(root) ?? [])].sort();
 
+/**
+ * railway_check of a sandbox reached by name, put together: a page that fails leads (as on the other paths) and makes
+ * the answer an error; pages asked for that could not be requested are said, never dropped; `fresh` is said to change
+ * nothing there. Pure.
+ */
+export function namedCheckResult(given: { lead: string; body: string; pages: { text: string; failed: boolean }; structured: Record<string, unknown>; failed: boolean; askedPages: boolean; askedFresh: boolean; hadAddresses: boolean }): ToolResult {
+  const noPages = !given.hadAddresses && given.askedPages ? (given.failed ? "The pages named were NOT requested: the check did not pass." : "The pages named were NOT requested: the platform lists no public address for this sandbox. Request them from inside it (railway_run where=\"workspace\" with curl) and read the answers.") : "";
+  const freshSaid = given.askedFresh ? "fresh has no effect on a sandbox reached by name: its own daemon runs every probe each time, so this was a full check either way." : "";
+  const body = [given.pages.failed ? given.pages.text : "", given.lead, given.body, given.pages.failed ? "" : given.pages.text, noPages, freshSaid].filter(Boolean).join("\n");
+  return { ...text(body, given.structured), ...(given.failed || given.pages.failed ? { isError: true } : {}) };
+}
+
 async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   const channel = channelFor(input);
@@ -2137,9 +2152,12 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       // The verdict in the same words as every other path of the check ("Wiring: all N checks passed."); when the daemon gave no verdict, what it did say.
       const summary = ran.structured.check as CheckSummary | undefined;
       const body = summary ? checkVerdict(summary) : ran.text;
-      // By name this server has no record of the sandbox's preview addresses, so the pages are not requested: said, not skipped silently.
-      const noPages = input.pages !== undefined ? "The pages named were NOT requested: for a sandbox reached by name this check is the wiring check its own daemon runs, and this server has no record of its preview addresses. Request them yourself (railway_run where=\"workspace\" with curl) and read the answers." : "";
-      return { ...text([lead, body, noPages].filter(Boolean).join("\n"), ran.structured), ...(ran.isError || summary?.failed ? { isError: true } : {}) };
+      // The pages a person would open, as on every other path of the check. This directory has no record of the sandbox,
+      // but the platform's listing names its public addresses (one per public service, by the service's key).
+      const failed = Boolean(ran.isError || summary?.failed);
+      const previews = handed || failed ? [] : previewsOfDomains((await reach(input).catch(() => undefined))?.facts.domains);
+      const pages = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages))) : { text: "", failed: false };
+      return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, askedFresh: input.fresh !== undefined, hadAddresses: previews.length > 0 });
     }
   }
   const remote_ = goesToSandbox(input);

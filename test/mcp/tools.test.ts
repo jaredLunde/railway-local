@@ -1189,3 +1189,69 @@ test("S6: a fault in the tool's own code is answered as that, with what was bein
   const body = server.slice(server.indexOf("export async function callTool"), server.indexOf("export function createServer"));
   assert.doesNotMatch(body, /text: error instanceof Error \? error\.message : String\(error\) \}\], isError: true/);
 });
+
+test("S6 follow-ups: railway_fork with sandbox= refuses in words; a check by name requests the pages at the addresses the platform lists; fresh by name is said to change nothing", async () => {
+  const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const { forkNamedRefusal, previewsOfDomains } = await import("../../mcp/sandboxes.ts");
+  const { describePages, pagesFor, requestPages } = await import("../../mcp/pages.ts");
+  // (1) the words, from outside and from inside.
+  const outside = forkNamedRefusal("launchpad-7e2d", false);
+  assert.match(outside, /^Nothing was forked\. You named sandbox "launchpad-7e2d"/);
+  assert.match(outside, /it forks the sandbox this directory records as its own/);
+  assert.match(outside, /railway_up target="sandbox" resume="launchpad-7e2d"/);
+  assert.match(outside, /There is no way to fork a named sandbox in one call from here\./);
+  assert.match(forkNamedRefusal("x", true), /it forks the sandbox you are in/);
+  // (2) the platform's listing, as the page requests take it; a domain with no address is left out.
+  const previews = previewsOfDomains([{ prefix: "web", port: 8080, domain: "web-abc.example.dev" }, { prefix: "api", port: 8081, domain: "api-abc.example.dev" }, { prefix: "x", port: 1, domain: "" }]);
+  assert.deepEqual(previews, [{ name: "web", url: "https://web-abc.example.dev" }, { name: "api", url: "https://api-abc.example.dev" }]);
+  assert.deepEqual(previewsOfDomains(undefined), []);
+  const pages = pagesFor(previews, ["web:/u/quiet_fern"]);
+  assert.deepEqual(pages.map(page => page.url), ["https://web-abc.example.dev/", "https://api-abc.example.dev/", "https://web-abc.example.dev/u/quiet_fern"]);
+  const asked: string[] = [];
+  const fetcher = (async (url: string) => (asked.push(String(url)), new Response("x", { status: String(url).endsWith("/u/quiet_fern") ? 500 : 200 }))) as unknown as typeof fetch;
+  const requested = describePages(await requestPages(pages, { fetcher }));
+  assert.equal(asked.length, 3);
+  assert.equal(requested.failed, true);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-s6-more-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const before = process.env.RLOCAL_SANDBOX_TARGET;
+  delete process.env.RLOCAL_SANDBOX_TARGET;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => new StandInDaemon({ "a.ts": "x\n" }));
+  try {
+    // A page that fails under a passing check leads the answer and makes it an error, as on the other paths.
+    const lead = "In sandbox x. The check below ran on generation 3.";
+    const bad = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: requested, structured: {}, failed: false, askedPages: true, askedFresh: false, hadAddresses: true });
+    assert.equal(bad.isError, true);
+    assert.ok(bad.content[0]!.text.startsWith(requested.text), "the failing page leads");
+    assert.match(bad.content[0]!.text, /Wiring: all 17 checks passed\./);
+    assert.doesNotMatch(bad.content[0]!.text, /NOT requested|fresh has no effect/);
+    const good = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: { text: "Pages: 3 answered.", failed: false }, structured: {}, failed: false, askedPages: false, askedFresh: true, hadAddresses: true });
+    assert.notEqual(good.isError, true);
+    assert.match(good.content[0]!.text, /Wiring: all 17 checks passed\.\nPages: 3 answered\.\nfresh has no effect on a sandbox reached by name/);
+    // No address listed, or the check failed: the pages asked for are said to be not requested, with which of the two.
+    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: false, askedPages: true, askedFresh: false, hadAddresses: false }).content[0]!.text, /NOT requested: the platform lists no public address/);
+    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: true, askedPages: true, askedFresh: false, hadAddresses: false }).content[0]!.text, /NOT requested: the check did not pass/);
+    // Through the tools: the fork refuses, and fresh is answered.
+    const forked = (await server.callTool("railway_fork", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }>; isError?: boolean };
+    assert.equal(forked.isError, true);
+    assert.match(forked.content[0]!.text, /^Nothing was forked\. You named sandbox "launchpad-7e2d"/);
+    const checked = (await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d", fresh: true })) as { content: Array<{ text: string }> };
+    assert.match(checked.content[0]!.text, /Wiring: all 17 checks passed\.\nfresh has no effect on a sandbox reached by name/);
+    assert.doesNotMatch(((await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }> }).content[0]!.text, /fresh has no effect/);
+    // The by-name check asks the platform's listing for the addresses and requests the pages there.
+    const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+    assert.match(source, /previewsOfDomains\(\(await reach\(input\)\.catch\(\(\) => undefined\)\)\?\.facts\.domains\)/);
+    assert.match(source, /describePages\(await requestPages\(pagesFor\(previews, input\.pages\)\)\)/);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    if (before !== undefined) process.env.RLOCAL_SANDBOX_TARGET = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

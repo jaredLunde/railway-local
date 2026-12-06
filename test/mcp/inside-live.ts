@@ -138,7 +138,7 @@ try {
   run.check("hand-over: a native write is made inside the sandbox, as through door A", /^1$/m.test(native.output), native.output.trim().slice(-200));
   await call("hand-over: door B's edit from what it read before the native write is refused, never merged over it", "railway_edit", { path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // overwritten`, hash: held }, /Nothing was changed[\s\S]*the file is not what the hash names[\s\S]*may ALREADY BE APPLIED[\s\S]*railway_read reads the file and gives its hash/);
   await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
-  await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
+  await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nWiring: (all \d+ checks passed|\d+ of \d+ checks FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
   }
   // sandbox= on the tools that are not the six (docs/speed/mcp.md 8.1): reads reach any sandbox; tools that act through a checkout's record refuse one it does not hold.
