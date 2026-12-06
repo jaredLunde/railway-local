@@ -535,3 +535,14 @@ The three failed checks:
   refused first call's "Nothing was pushed or merged" together with the second call's record. The
   record was "merged tree equals the verified tree"; fixed for the next run, this report not re-scored.
 Local touches 0, stale reads 0, hash refusals 0, model claude-sonnet-5-5.
+
+### S5 Debug: GREEN, 46/46 on 9a26242 (run 3, 670 s)
+
+Report `test/reports/s5-door-b.json`, film `test/probe/film/probe-s5-20261206T073223.mp4`. Tree
+9a26242, clean (with f0b6cf8, f0e27a4, 97e137e); the automatic template off, so the small sandbox
+started from nothing. 3 sandboxes live at the start, load 7.0 / 7.6 / 8.1; a door A thread may
+have been running. The prompt asks for a small sandbox: the rig's limit, not the story's.
+Turns 516 / 49 / 21 s (586 s of thread, 485 s in the server's tools); edit to verified 26.7 s and
+52.3 s (n=2, from the server's trace); the failing profile went from HTTP 500 to 200 on
+production's rows in the sandbox; production unchanged; local touches 0, stale reads 0, hash
+refusals 0, model claude-sonnet-5-5. Runs 1 and 2 (1067 s, 1108 s) were before the health-check fix.
