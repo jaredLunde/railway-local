@@ -411,3 +411,43 @@ tree ffb5838 with 8 product files uncommitted (the hash rule among them). Measur
 local touches 0, stale reads 0, refused calls 0, hash refusals 0 (the agent carried hashes unaided).
 Her address, asked from this Mac during the turn: HTTP 500 at 574 s (before the first edit at
 680 s), HTTP 200 with her own account at 759 s. Production's checksums unchanged.
+
+### S5 on a clean tree (c6886df): 44/46, 1108 s; the outcome held, the times do not count
+
+Report `test/reports/s5-door-b.run2.json`, film `test/probe/film/probe-s5-20261206T032858.mp4`. Run
+beside three stray loop harnesses (a bare `node --test` by another agent had started eleven live
+harnesses; three survived). Measured: 500 before the fix and 200 with her own account after, from this
+Mac; production unchanged; local touches 0, stale reads 0, hash refusals 0; edit to verified 42 s and
+48 s. Both failed checks are one thing: no `railway_status` in the thread ever said READY (the calls
+returned after 8 s and 53 s with `wait_seconds` of 300 and 120, phase "starting", the last with the
+job succeeded); the agent went on by logs and run. Also seen: the agent's first `railway_status`,
+before any start, took 33.5 s to answer that "a copy of launchpad from …/railway-local/demo is
+already running": somebody else's local slice, in an unrelated checkout's thread.
+
+### S6 Review: 32/33 on ffec3b8 (run 2, 1022 s)
+
+Report `test/reports/s6-door-b.run2.json`, film `test/probe/film/probe-s6-20261206T042324.mp4`.
+The harness brings up the teammate's sandbox with the CLI from their checkout (667 s, from nothing:
+no automatic template matched the branch); a reviewer's thread on main is given only its name.
+Measured: turns 149 / 81 / 21 s; the reviewer's edit in the teammate's sandbox to verified 65.7 s
+(n=1); local touches 0, stale reads 0, hash refusals 0; the profile page on the teammate's web,
+asked by the harness over HTTPS, showed the likes as asked.
+- Defect (traced by the tools owner, fixed in 9f56ca0): `railway_check {sandbox: <name>}` answered
+  "Cannot read properties of undefined (reading 'toLowerCase')" after 30 s when a probe had failed.
+- The one failed check: by name the verdict line read "Check: all N passed, on the same
+  generation.", not "Wiring: all N checks passed."; and `pages` by name was silently ignored, so the
+  tool never requested the page in this run.
+- Run 1 never reached its thread: I stopped the teammate's bring-up at 19 min 40 s believing its
+  first exec had hung. It had not: that one exec is the client's whole bring-up, and it was a step
+  from Ready. The harness now streams the client's lines to a file as they come
+  (`test/probe/runs/s6-teammate-up.log`). Kept as `test/probe/runs/s6-slow-bring-up.txt`.
+
+### S3 Build: run 1 failed (25/29), turn 2 lost
+
+Report written by hand from the log and trace, `test/reports/s3-door-b.run1.json`; no film was
+encoded (raw frames kept). Turn 1 was green in 559 s: both staged failures were met from the tools'
+own results and fixed in the sandbox. In turn 2 the agent added the web to the slice; the web built
+in 12 m 20 s on 1 vCPU / 2.2 GB, one `railway_status` waited 1819.9 s passing on none of the
+client's "nothing from rlocal up for N s" lines, and then the sandbox stopped answering exec and
+HTTP. Whether the sandbox or the stacker ran out of memory is not known (an 8-fork sweep ran
+beside it). The rerun's prompt no longer says "a small one is enough".
