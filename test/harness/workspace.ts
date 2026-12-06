@@ -47,6 +47,8 @@ const WITH = new Set(option("--with", "").split(",").filter(Boolean));
 const IDLE_MINUTES = 1;
 /** The slice the base is brought up with (`--only`). HARNESS_ONLY=api,web: the fallback's test with a second built service. */
 const ONLY = process.env.HARNESS_ONLY ?? "api";
+/** The slice as arguments. HARNESS_ONLY=all: the whole fixture, no `--only` (the evidence run: every store there is). */
+const SLICE = ONLY === "all" ? [] : ["--only", ONLY];
 
 // ---- the slot -----------------------------------------------------------------------------------------------
 
@@ -613,8 +615,8 @@ async function beforeSeal(name: string, target: SandboxTarget): Promise<{ tag: s
  * What review round 19 says a sweep under the default seal must show, per pass, read after the pass's times are
  * taken (so none of this is inside a time): which seal, by the daemon's own word and with RLOCAL_SEAL nowhere; the
  * base's after-check and no fork refused; every fork's stores against the base's, its Postgres's own account of its
- * start, `rlocal check`; git in the base and in each fork; the base's workload processes before and after; and any
- * sandbox the platform made that no record names.
+ * start, `rlocal check`; git in the base and in each fork; the base's workload processes before and after. (Sandboxes
+ * nobody received are counted by `strayCheck`, on every pass.)
  */
 async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: string; asked?: "stop" | "freeze"; clientSeal: string | undefined; timing: string; tag: string; before: StoreFacts | undefined; made: Array<{ id: string; label: string } | undefined> }): Promise<void> {
   const { name, tag } = pass;
@@ -659,7 +661,13 @@ async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: str
   const sealedSaid = `the base was sealed ${unsealed?.sealedMs !== undefined ? (unsealed.sealedMs / 1000).toFixed(1) : "?"} s for ${pass.made.length} forks`;
   if (took === "freeze") run.check(`${name}: after the unseal the base's workload is the same processes as before the seal (start times and pids unchanged)`, processes.same, `${processes.count} container(s) before; ${processes.changed.length ? `changed: ${processes.changed.join("; ")}` : "none changed"}; ${sealedSaid}`);
   else run.note(`${name}: the base's workload after a stop (new processes are what a stop is)`, `${processes.count} container(s) before; ${processes.changed.length} changed; ${sealedSaid}`);
-  // Sandboxes nobody received: made from this run's base or forks, and named by no record.
+}
+
+/**
+ * Sandboxes nobody received, counted after EVERY pass, ended well or not (a pass that failed is where one is most
+ * likely): any live sandbox copied from this run's base or one of its forks that the checkout's record does not name.
+ */
+async function strayCheck(staged: Stage, target: SandboxTarget, name: string): Promise<void> {
   const received = (recordOf(staged.copy.project)?.forks ?? []).map(fork => fork.id);
   const live = await sandboxRoom(target.environmentId).then(room => room.live, () => undefined);
   const strays = live ? leftBehind(live, target.sandboxId, received) : undefined;
@@ -728,6 +736,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   await evidence(target, name, made);
   passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
+  await strayCheck(staged, target, name);
   if (!made.every(fork => fork?.id)) return;
   const copiedAs = lineage(options.order, made);
   run.check(`${name}: the forks were copied in the order asked for (${options.order})`, copiedAs.ok, copiedAs.text);
@@ -887,6 +896,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await evidence(target, "sweep", made);
   passDone("sweep", forked.seconds, stolen, forked.status === 0, pacesOfPass("sweep", labels), forked.swap);
   run.check("sweep: the base was sealed, by one daemon, while its copies were taken", table.sealedThroughout, table.text);
+  await strayCheck(staged, target, "sweep");
   if (!made.every(fork => fork?.id)) return;
   run.note("sweep: which seal the base was under", sealOf(marksOf(timing)));
   await sealFacts(staged, target, { name: "sweep", clientSeal: process.env.RLOCAL_SEAL, timing, tag: sealing.tag, before: sealing.before, made });
@@ -992,7 +1002,7 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     }
     return { took: [] };
   })();
-  const name = autoTemplateName(loadForSandbox({ cwd: project }), ["--only", ONLY], ["db"]);
+  const name = autoTemplateName(loadForSandbox({ cwd: project }), SLICE, ["db"]);
   const began = Date.now();
   let from: string | undefined;
   for (let waited = 0; waited < 6 * 60_000 && !from; waited += 5000) {
@@ -1099,8 +1109,8 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
   const manifest = join(other, "apps", "api", "package.json");
   const marker = `nearest-${Date.now().toString(36)}`;
   writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/\}\s*$/, `, "x-harness": "${marker}" }\n`));
-  const wanted = autoTemplateName(loadForSandbox({ cwd: other }), ["--only", ONLY], ["db"]);
-  const base = autoTemplateName(loadForSandbox({ cwd: staged.copy.project }), ["--only", ONLY], ["db"]);
+  const wanted = autoTemplateName(loadForSandbox({ cwd: other }), SLICE, ["db"]);
+  const base = autoTemplateName(loadForSandbox({ cwd: staged.copy.project }), SLICE, ["db"]);
   const timing = join(LOGS, "nearest-timing.jsonl");
   rmSync(timing, { force: true });
   await keepAlive(target, 900);
@@ -1361,7 +1371,9 @@ try {
     const where = ["--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId];
     makeDirty(copy.project);
     if (WITH.has("sweep")) await room(staged, 3, "before the bring-up");
-    const upArgs = ["--no-auto-template", "--volume", "db=fork", "--only", ONLY, "--no-watch"];
+    const upArgs = ["--no-auto-template", "--volume", "db=fork", ...SLICE, "--no-watch"];
+    // Every time of this run is of this slice and size: a time from another slice is never set beside it.
+    run.note("the slice and size every time of this run is of", `${ONLY === "all" ? "the whole fixture (no --only)" : `--only ${ONLY}`}, size ${SIZE}`);
     // The template leg needs the base's bring-up to save its automatic template.
     const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up", 20 * 60_000, WITH.has("template") ? { RLOCAL_TIMING_FILE: join(LOGS, "base-timing.jsonl") } : {});
     const saved = recordOf(copy.project);

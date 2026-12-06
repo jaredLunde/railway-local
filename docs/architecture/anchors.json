@@ -142,57 +142,57 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  627
+  628
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  533
+  534
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1120
+  1125
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1839
+  1844
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  70
+  71
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  387
+  388
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  126
+  127
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  84
+  85
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1131
+  1136
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  2973
+  2993
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2991
+  3011
  ],
  [
   "mcp/server.ts",
@@ -202,17 +202,17 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2794
+  2814
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  409
+  410
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1656
+  1661
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
