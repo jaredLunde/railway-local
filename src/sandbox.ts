@@ -597,12 +597,16 @@ export const untilOpen = (slug: string, bounds: { totalSec?: number; silentSec?:
   const projectDir = bounds.projectDir ?? remoteProjectDir(slug);
   const relay = bounds.relay ?? `node --experimental-strip-types --disable-warning=ExperimentalWarning ${TOOL_DIR}/src/apply-client.ts --relay ${projectDir}`;
   const record = `${projectDir}/.railway/local/apply-server.json`;
+  const starting = `${projectDir}/.railway/local/daemon.starting.json`;
   // What is on the disk about the daemon, in words: the record it wrote, whether that process lives, whether its socket is there.
   const found = [
     `found() { if [ ! -f ${record} ]; then echo "no daemon has recorded itself"; return; fi`,
     `  p=$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${record} | head -1); k=$(sed -n 's/.*"socket": *"\\([^"]*\\)".*/\\1/p' ${record} | head -1)`,
     `  a="not running"; kill -0 "$p" 2>/dev/null && a="running"; x="does not exist"; [ -S "$k" ] && x="exists"`,
     `  echo "its record names process $p, which is $a, and the socket $k, which $x"; }`,
+    // A daemon that is starting says what it waits for (src/cli.ts, daemon.starting.json): its pid if that process lives, and its words.
+    `starter() { q=$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${starting} 2>/dev/null | head -1); [ -n "$q" ] && kill -0 "$q" 2>/dev/null && echo "$q"; }`,
+    `waits() { sed -n 's/.*"waits": *"\\([^"]*\\)".*/\\1/p' ${starting} 2>/dev/null | head -1 | cut -c1-200; }`,
   ];
   const total = bounds.totalSec ?? 600;
   const silent = bounds.silentSec ?? 20;
@@ -610,12 +614,13 @@ export const untilOpen = (slug: string, bounds: { totalSec?: number; silentSec?:
     ...found,
     // Bounded by the clock, not by a count of askings. While the daemon ANSWERS (it is preparing) the wait goes on to
     // the whole bound; each time it has not answered for `silent` seconds the caller is told what was found, and
-    // starts its session again (three times at most).
+    // starts its session again (three times at most). Not while a daemon is starting there: a second session beside
+    // one that is still deciding adds a process and settles nothing, so that is only said ("daemon: …").
     `t0=$(date +%s); quiet=$t0; asks=0; i=0; lock=""; while :; do`,
     `  s=$(printf '{"id":"open-%s-%s","route":"/state","body":{}}\n' "$$" "$i" | ${relay} 2>/dev/null)`,
     `  now=$(date +%s); i=$((i+1))`,
     `  case "$s" in *'"lock":"open"'*) break;; *'"lock":"failed"'*) ${signal("failed the copy could not be made ready (its daemon says which step)")}; exit 48;; *'"lock":"'*) quiet=$now; lock=$(printf %s "$s" | sed -n 's/.*"lock":"\\([a-z]*\\)".*/\\1/p');; esac`,
-    `  if [ $((now - quiet)) -ge ${silent} ] && [ "$asks" -lt 3 ]; then asks=$((asks+1)); quiet=$now; ${signal(`daemon? $(found)`)}; fi`,
+    `  if [ $((now - quiet)) -ge ${silent} ] && [ "$asks" -lt 3 ]; then asks=$((asks+1)); quiet=$now; q=$(starter); if [ -n "$q" ]; then ${signal(`daemon: process $q is starting and waits: $(waits)`)}; else ${signal(`daemon? $(found)`)}; fi; fi`,
     `  if [ $((now - t0)) -ge ${total} ]; then ${signal(`failed the workspace's daemon did not say open in $((now - t0)) s: ${"$"}{lock:+it last answered that its lock is $lock; }$(found)`)}; exit 48; fi`,
     `  sleep 1`,
     `done`,
@@ -1284,6 +1289,10 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         mark("daemon:unreachable", { box: box.id, found: line.slice(8) });
         say(c.dim(`  the daemon in the sandbox is not answering (${line.slice(8)}); starting its session again`));
         void startSession(targetOf(box, slug), { force: true }).catch(() => undefined);
+      } else if (line.startsWith("daemon: ") && workspace) {
+        // A daemon is starting there and says what it waits for: no second session is started beside it.
+        mark("daemon:starting", { box: box.id, said: line.slice(8) });
+        say(c.dim(`  the daemon in the sandbox is not answering yet: ${line.slice(8)}`));
       } else if (line.startsWith("held ")) held = line.split(" ")[2] ?? "";
       else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };

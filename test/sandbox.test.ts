@@ -642,6 +642,14 @@ test("the bring-up's wait for a copy's daemon is bounded by the clock, says what
   spawnSync("rm", [join(projectDir, ".railway", "local", "apply-server.json")]);
   writeFileSync(answer, "");
   assert.match(wait({ totalSec: 2, silentSec: 1 }).stdout, /daemon\? no daemon has recorded itself/);
+  // A daemon that is starting (its file names a live process and what it waits for): said, and NO second session is asked for.
+  writeFileSync(join(projectDir, ".railway", "local", "daemon.starting.json"), `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits: "asking the daemon recorded as process 201 who it is, for ten seconds at most" })}\n`);
+  const starting = wait({ totalSec: 3, silentSec: 1 }).stdout;
+  assert.doesNotMatch(starting, /daemon\? /);
+  assert.match(starting, new RegExp(`\u001edaemon: process ${process.pid} is starting and waits: asking the daemon recorded as process 201 who it is, for ten seconds at most`));
+  // The same file left by a process that is gone decides nothing.
+  writeFileSync(join(projectDir, ".railway", "local", "daemon.starting.json"), `${JSON.stringify({ pid: 2147483646, at: "x", waits: "y" })}\n`);
+  assert.match(wait({ totalSec: 2, silentSec: 1 }).stdout, /daemon\? no daemon has recorded itself/);
   writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"open"}}\n`);
   assert.equal(wait({ totalSec: 5, silentSec: 1 }).status, 0);
   writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"failed"}}\n`);
