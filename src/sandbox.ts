@@ -1273,6 +1273,11 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         const pct = stealOver(cpuBefore, now);
         if (pct !== undefined) mark("remote:cpu", { box: box.id, step, stealPct: pct, jiffies: now.all - cpuBefore!.all });
         cpuBefore = now;
+      } else if (line.startsWith("disk ")) {
+        // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image (save-vouched, 6).
+        const crash = line.startsWith("disk crash-image ") ? line.slice("disk crash-image ".length) : undefined;
+        mark("capture:disk", { box: box.id, whole: !crash, ...(crash ? { why: crash } : {}) });
+        say(crash ? `${sym.warn} ${c.dim(`this capture is a crash image, not a save (${crash}): rlocal's own tree is sent again and what was installed beside it is installed again, the workspace is kept only if git finds it whole, the data stores recover by themselves or start fresh`)}` : `${sym.ok} ${c.dim("the capture's disk is the one its teardown step vouched for")}`);
       } else if (line.startsWith("data ")) {
         const cleared = /^data cleared=(\d+)$/.exec(line);
         if (cleared) {
@@ -1648,70 +1653,160 @@ export function supersededTemplates(listed: Array<Pick<TemplateFacts, "name" | "
  */
 export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_NEAREST_TEMPLATE !== "off";
 
-/** Written LAST at a save, after the disk is synced: what the saved trees held, so a start can tell a disk whose writes were not on it. */
+/** Written LAST at a save, after the disk is synced: what the save vouches for (decision `save-vouched`). `<file>.at` beside it is the moment the disk was still: nothing vouched may be newer. */
 export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
-/** The trees a save vouches for: rlocal's own (with what was installed beside it) and the project's, less what a start rewrites anyway. */
-const wholeFind = (slug: string, more = ""): string => `find ${TOOL_DIR} ${remoteProjectDir(slug)} -xdev -type f ! -path '*/.git/*' ! -path '*/.railway/*' ! -path '*/.rlocal/*'${more ? ` ${more}` : ""} 2>/dev/null`;
-/** Line 1 of the manifest: how many files the trees hold and how many of them are empty. A capture that took names without contents has more empty ones. */
-const wholeCount = (slug: string): string => `echo "files $(${wholeFind(slug)} | wc -l | tr -d ' ') empty $(${wholeFind(slug, "-size 0")} | wc -l | tr -d ' ')"`;
+/** Where an agent's home keeps its host state (the profile, the agent CLI's configuration). */
+const HOME_DIR = "/root";
+
+/** What a save vouches for. Everything else a start uses is rebuilt, emptied or reinstalled (`notVouched`). */
+export interface Vouched {
+  /** Trees whose every file is the one that was saved. */
+  trees: string[];
+  /** Data stores, vouched by having had no writer (the save is under a seal): mount paths and Docker's volume directory. */
+  stores: string[];
+}
 
 /**
- * Shell for a save, run before the platform is asked for the capture. In order: wait until nothing is installing into
- * the trees (an installer running, or the file count still moving; the wait ends when two readings a second apart
- * agree, and after two minutes of movement it saves nothing: exit 47); `sync`, every filesystem, to the end; the
- * manifest (the counts, then the 200 files written last with their hashes, then a line that closes it); `sync` again.
- * Prints `whole_ms=<n>` (what the two syncs and the manifest cost) and `waited_s=<n>`.
- *
- * Why this and not a freeze held over the capture: the platform's capture freezes and thaws the guest's root itself
- * and fails when it finds it frozen already, and the guest runs on while the blocks are claimed. So this side makes
- * the disk whole BEFORE, keeps its own writers off it, and checks AFTER (wholeAfterShell) that the trees did not move.
+ * The vouched trees of a save, by kind. Pure: the rule, unit-tested. Always rlocal's own tree (with what is installed
+ * beside it) and the home directory's host state; Docker's images by id (in the manifest, not a tree). A named save
+ * and a teardown capture also vouch for the workspace, which is the work, and for the data they carry. An automatic
+ * template vouches for neither: its workspace is seeded again and its stores are emptied at the start.
  */
-export function wholeWriteShell(slug: string): string {
-  const moving = `{ pgrep -f '[n]pm (install|ci|i)\\b|[b]un (install|i)\\b|[p]npm (install|i)\\b|[y]arn install' >/dev/null 2>&1 && echo installing; ${wholeCount(slug)}; }`;
+export function vouchedFor(slug: string, kind: "automatic" | "named" | "capture", stores: string[] = []): Vouched {
+  const own = kind !== "automatic";
+  return { trees: [TOOL_DIR, HOME_DIR, ...(own ? [remoteProjectDir(slug)] : [])], stores: own ? stores : [] };
+}
+
+/** Where Docker keeps the volumes of stores that are on the disk itself (a cache, the bucket store). */
+export const DOCKER_VOLUMES = "/var/lib/docker/volumes";
+
+/**
+ * Whether a named save may be taken, and of which stores. Pure: the rule, unit-tested. A save that carries data is
+ * taken only under the daemon's seal (its stores stopped or paused); without one it is refused, never taken on trust.
+ */
+export function savedStores(input: { automatic: boolean; sealed: boolean; mounts: string[] }): { refuse?: string; stores: string[] } {
+  if (input.automatic) return { stores: [] };
+  if (input.mounts.length && !input.sealed) return { refuse: `this sandbox's data (${input.mounts.join(", ")}) can be saved only while nothing writes to it, which needs the workspace daemon's seal; this sandbox has none`, stores: [] };
+  return { stores: input.sealed ? [...input.mounts, DOCKER_VOLUMES] : [] };
+}
+
+/** What a start from a save of this kind does NOT take from the disk, said in one line. */
+export const notVouched = (kind: "automatic" | "named" | "capture"): string =>
+  kind === "automatic" ? "the workspace is seeded again from this repository, the data stores are emptied and forked anew, the containers are made again" : "the containers are made again; rlocal's own state is settled by the ready procedure";
+
+/** Shell functions both the save and the check use. `wf <tree> [find tests]`: the files of a vouched tree, less what is nobody's work (rlocal's own state, caches, a shell's history). */
+const WHOLE_LIB = [
+  `M=${WHOLE_FILE}`,
+  `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' ! -path '${HOME_DIR}/.cache/*' ! -path '${HOME_DIR}/.npm/*' ! -name .bash_history "$@" 2>/dev/null; }`,
+  `wnew() { { wf "$1" -newer "$M.at"; wf "$1" -cnewer "$M.at"; } | head -1; }`,
+  `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
+].join("\n");
+
+const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(" ");
+
+/**
+ * Shell for a save, run last before the platform is asked for the capture (under the seal, when there is one). In
+ * order: wait until the vouched trees and stores are still (a mark file is touched, a second passes, nothing is newer
+ * than the mark by content or by inode: a single large file being written is seen, not only a count that moves; after
+ * two minutes of movement nothing is saved, exit 47); that mark becomes `<manifest>.at`; `sync`, every filesystem, to
+ * the end; the manifest (the sandbox and the kind, each tree with its file count, Docker's image ids, each store,
+ * the 200 files written last with their hashes, a line that closes it); `sync` again. Prints `waited_s=` and
+ * `whole_ms=` (what the syncs and the manifest cost).
+ *
+ * Why not a freeze held over the capture: the platform's capture freezes and thaws the guest's root itself, fails if
+ * it finds it frozen, and the guest runs on while the blocks are claimed. So the disk is made whole BEFORE and proven
+ * unmoved AFTER (wholeAfterShell); a save that moved is deleted.
+ */
+export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture", vouched: Vouched, waitS = 120): string {
+  const all = quoted([...vouched.trees, ...vouched.stores]);
   return [
-    `M=${WHOLE_FILE}; mkdir -p "$(dirname "$M")"; W0=$(date +%s); was=`,
-    `while :; do now=$(${moving} | tr '\\n' ' '); case "$now" in installing*) ;; *) [ "$now" = "$was" ] && break;; esac; [ $(( $(date +%s) - W0 )) -ge 120 ] && { echo "whole=moving $now"; exit 47; }; was=$now; sleep 1; done`,
-    `echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
+    WHOLE_LIB,
+    `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
+    `while :; do touch "$M.mark"; sleep 1; moved=$(for t in ${all}; do { wf "$t" -newer "$M.mark"; wf "$t" -cnewer "$M.mark"; } | head -1; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
+    `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
     `sync`,
-    `{ ${wholeCount(slug)}; ${wholeFind(slug, "-size -2048k -printf '%T@ %p\\n'")} | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do [ -f "$p" ] && echo "$(sha256sum < "$p" | cut -d' ' -f1) $p"; done; } > "$M.tmp"`,
+    `{ echo "save ${sandboxId} ${kind}"`,
+    `  for t in ${quoted(vouched.trees)}; do echo "tree $(wf "$t" | wc -l | tr -d ' ') $t"; done`,
+    `  if docker info >/dev/null 2>&1; then echo "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)"; fi`,
+    ...(vouched.stores.length ? [`  for s in ${quoted(vouched.stores)}; do echo "store $s"; done`] : []),
+    `  for t in ${quoted(vouched.trees)}; do wf "$t" -size -2048k -printf '%T@ %p\\n'; done | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do echo "hash $(sha256sum < "$p" | cut -d' ' -f1) $p"; done`,
+    `} > "$M.tmp"`,
     `echo "end $(sha256sum < "$M.tmp" | cut -d' ' -f1)" >> "$M.tmp" && mv "$M.tmp" "$M" || exit 1`,
     `sync`,
     `echo "whole_ms=$(( ($(date +%s%N) - T0) / 1000000 ))"`,
   ].join("\n");
 }
 
-/** The check both sides share: prints why the trees are not what the manifest says, and fails; prints nothing when they are. */
-const wholeTest = (slug: string): string =>
-  [
-    `whole() { M=${WHOLE_FILE}`,
-    `  [ -s "$M" ] || { echo "it holds no manifest of the save"; return 1; }`,
-    `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
-    `  now=$(${wholeCount(slug)}); [ "$(head -n 1 "$M")" = "$now" ] || { echo "the save recorded $(head -n 1 "$M") and the disk holds $now"; return 1; }`,
-    `  bad=$(sed '1d;$d' "$M" | while IFS=' ' read -r h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || echo "$p"; done | head -3 | tr '\\n' ' ')`,
-    `  [ -z "$bad" ] || { echo "contents are not what was saved: $bad"; return 1; }`,
-    `}`,
-  ].join("\n");
+/**
+ * The check both sides share. `whole`: the manifest is there and closed; every vouched tree holds the count it held
+ * and no file newer than the moment the disk was still (content or inode: an in-place rewrite and a name without its
+ * contents are both seen); no store holds anything newer; the 200 hashed files are what they were. `whole_images`:
+ * Docker holds the image ids that were saved (asked once Docker answers). Each prints why not, and fails.
+ */
+const WHOLE_TEST = [
+  WHOLE_LIB,
+  `whole() {`,
+  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
+  `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
+  `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
+  `  grep '^store ' "$M" | while read -r _ s; do new=$({ find "$s" -newer "$M.at" 2>/dev/null; find "$s" -cnewer "$M.at" 2>/dev/null; } | head -1); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
+  `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
+  `}`,
+  `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
+].join("\n");
 
-/** Shell run in the SOURCE once the platform has acknowledged the capture: the trees did not move between the sync and the acknowledgement (`whole=ok`), or what moved (`whole=<why>`, exit 48). */
-export const wholeAfterShell = (slug: string): string => `${wholeTest(slug)}\nwhy=$(whole) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+/**
+ * Shell run in the SOURCE once the platform has acknowledged the capture: nothing vouched moved between the sync and
+ * the acknowledgement, and no container of a store ran (`whole=ok`); or what did (`whole=<why>`, exit 48).
+ */
+export function wholeAfterShell(slug: string, vouched: Vouched): string {
+  // The router is rlocal's own and holds requests through a seal; every other container of the project is workload.
+  const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || { echo "whole=the container $ran was running while a disk with data was taken"; exit 48; }\n` : "";
+  return `${WHOLE_TEST}\n${ran}why=$(whole) && why=$(whole_images) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+}
 
 /**
  * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
- * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a save made before there was a
- * manifest is let through (a save a person named is never thrown away on that ground).
+ * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a disk with no manifest at all
+ * is let through (a save a person named before there was one is never thrown away on that ground).
  */
-export const wholeCheckShell = (slug: string, lenient = false): string => `${wholeTest(slug)}\n${lenient ? `[ -e ${WHOLE_FILE} ] || whole() { :; }\n` : ""}why=$(whole) || { ${signal("stale disk $why")}; exit 45; }`;
+export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole() { :; }\n` : ""}why=$(whole) || { ${signal("stale disk $why")}; exit 45; }`;
+/** The same for Docker's images, once Docker answers (after the wait for it). */
+export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
+
+/**
+ * The first thing a resume from a teardown capture does. The capture is the platform's: this side only detects. A
+ * good manifest (the teardown step wrote it last): `disk whole`. None, or one the disk does not match: `disk
+ * crash-image <why>`; rlocal's sync record and what was installed beside rlocal are removed (both are put back by the
+ * bring-up), and a workspace that `git fsck` does not pass refuses with `stale workspace` (exit 46): the caller
+ * rebuilds it from the exported branch and snapshot ref, or says there is none.
+ */
+export const captureCheckShell = (slug: string): string =>
+  `${WHOLE_TEST}\nif why=$(whole); then ${signal("disk whole")}; else ${signal("disk crash-image $why")}; rm -rf ${TOOL_DIR}/${MARKER} ${TOOL_DIR}/node_modules; git -C ${remoteProjectDir(slug)} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }; fi`;
+
+/** Shell for the platform's pre-teardown step to run LAST (src/teardown.ts): the same manifest a save writes, so a resume can tell a capture that was prepared from a crash image. The step has 30 s: the wait for stillness is 10 s at most. */
+export const teardownWholeShell = (slug: string, sandboxId: string, stores: string[] = []): string => wholeWriteShell(sandboxId, "capture", vouchedFor(slug, "capture", stores), 10);
 
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
+/**
+ * Shell for an automatic save on the workspace path (decision `copy-always-preparing`): the daemon's manifest names
+ * this sandbox, so a sandbox started from the template comes up `preparing` and the ready procedure is the one path
+ * to a running container there. A named save has it from its seal.
+ */
+export const manifestIdShell = (slug: string, sandboxId: string): string =>
+  `F=${remoteProjectDir(slug)}/.railway/local/manifest.json; if [ -d "$(dirname "$F")" ]; then node -e 'const fs=require("fs");const [f,id]=process.argv.slice(1);let m={};try{m=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};m.sandboxId=id;fs.writeFileSync(f+".tmp-save",JSON.stringify(m));fs.renameSync(f+".tmp-save",f)' "$F" ${quote(sandboxId)} || exit 1; fi`;
+
 /** The first things the exec does in a sandbox started from a template. */
-function templateChecks(restored: TemplateInside | undefined): string[] {
+function templateChecks(restored: TemplateInside | undefined, whole = false): string[] {
   return [
     // The disk must be the template this side believes it is, before anything is sent on that belief.
     ...(restored ? [`{ grep -q ${quote(`"savedAt":"${restored.savedAt}"`)} ${TEMPLATE_FILE} 2>/dev/null || { ${signal("stale template")}; exit 43; }; }`] : []),
     // The machine was started from a disk image: its Docker engine takes a moment to answer.
     `for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`,
+    // With the disk check's functions defined before it (`before.first`): Docker holds the images that were saved.
+    ...(whole ? [wholeImagesShell()] : []),
     BOOT_STATE,
   ];
 }
@@ -1891,7 +1986,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         automatic ? listTemplates(environment).catch(() => [] as TemplateFacts[]) : Promise.resolve([] as TemplateFacts[]),
       ]);
       mark("volumes:resolved", { count: volumes.length });
-      // The same-slice fallback is behind a switch until its live test has passed (decision template-per-slice, step 2).
+      // The same-slice fallback is on unless switched off (decision fallback-default).
       const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: nearestWanted() });
       if (named) began = { path: "template", template: named };
       else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
@@ -2007,7 +2102,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
           writeFileSync(syncFile(loaded), JSON.stringify(sync));
         }
         // An automatic template's disk is taken for its images, never for its data: the stores it carries are emptied before anything starts.
-        before = { ...(fromCapture ? {} : { first: wholeCheckShell(loaded.plan.slug, template === named) }), scripts: [...templateChecks(restored), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
+        // The disk is checked first (save-vouched): an automatic template strictly; a named save that has a manifest; a capture is the platform's and is read as it is.
+        before = { first: fromCapture ? captureCheckShell(loaded.plan.slug) : wholeCheckShell(template === named), scripts: [...templateChecks(restored, !fromCapture), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
@@ -2065,6 +2161,13 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
 
   const record = saved;
   const probes = previewProbes(record, record);
+  /**
+   * A start from an AUTOMATIC template on the workspace path: the disk names the sandbox it was saved from, so the
+   * daemon comes up `preparing` and this side asks for the ready procedure (copy-always-preparing). `freshData`: its
+   * stores were emptied and its volumes are new forks of the environment, so what ran once on the source's data
+   * (a pre-deploy's claim) has not run on this data and must run again. The workspace is seeded, not inherited.
+   */
+  const templateReady = began.path === "automatic-template" && workspacePath() ? { ready: { kind: "restore" as const, freshData: began.data !== "template" } } : {};
   let up = await bringUp(loaded, record, args, undefined, record, {
     environment: environmentFacts,
     // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.
@@ -2083,12 +2186,23 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
     // Started just now from a template a person named: the same, on the template's own data. Its workspace is the work that was saved (workspaceOnStart).
     ...(!fromCapture && named && began.path === "template" && workspacePath() ? { copy: true, ready: { kind: "restore" as const, freshData: false } } : {}),
+    ...templateReady,
   });
   if (named && began.path === "template" && seedIfNone(up.refused)) {
     // The named template's disk holds no workspace (saved before this path, or not by rlocal): the one case the checkout's code goes in.
     out(c.dim("  the template's disk holds no workspace; sending this repository as a git bundle"));
     mark("template:no-workspace", { box: record.id });
     up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, ...(before ? { before: { scripts: before.scripts, ...(before.parts ? { parts: before.parts } : {}) } } : {}), onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd)), idleMinutes: flags.idleMinutes });
+  }
+  if (fromCapture && up.refused === "stale workspace") {
+    // A crash image whose repository git does not find whole: the work is what was exported into this repository, if anything was.
+    const exported = gitIn(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/", "refs/rlocal/"], { allowFailure: true }).out.split("\n").filter(Boolean).map(line => ({ commit: line.slice(0, line.indexOf(" ")), ref: line.slice(line.indexOf(" ") + 1) }));
+    const back = chooseResume(fromCapture.from || fromCapture.name, [], [], exported);
+    const byName = back.how === "refs" ? back : chooseResume(fromCapture.name, [], [], exported);
+    mark("capture:workspace", { box: record.id, fsck: false, rebuilt: byName.how === "refs" });
+    if (byName.how !== "refs") throw new Error(`The capture of ${fromCapture.name} is a crash image and git does not find its repository whole; this repository holds no export of that sandbox to rebuild the workspace from. Nothing was started in sandbox ${record.id}.`);
+    out(`${sym.warn} ${c.dim(`the capture's repository is not whole (git fsck); the workspace is rebuilt from what the sandbox exported here (refs/remotes/rlocal-${byName.id8}/${byName.branch} at ${byName.commit.slice(0, 8)}${byName.wip ? ", with its work in progress put back as uncommitted changes" : ""}); work that was never exported is lost`)}`);
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd, { commit: byName.commit, branch: byName.branch, ...(byName.wip ? { wip: byName.wip } : {}) })), idleMinutes: flags.idleMinutes, ready: { kind: "restore" as const, freshData: !fromCapture.withData } });
   }
   const notWhole = diskNotWhole(up.refused);
   if (notWhole && record.template) {
@@ -2114,7 +2228,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     if (restored?.sync) sync[record.id] = restored.sync;
     else delete sync[record.id];
     writeFileSync(syncFile(loaded), JSON.stringify(sync));
-    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, before: { scripts: [...templateChecks(restored), ...(before?.scripts ?? []).filter(script => script.startsWith("cp "))], ...(before?.parts ? { parts: before.parts } : {}) }, onSize: size => void (record.size = size), onOutput: probes.watch });
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, before: { scripts: [...templateChecks(restored), ...(before?.scripts ?? []).filter(script => script.startsWith("cp "))], ...(before?.parts ? { parts: before.parts } : {}) }, onSize: size => void (record.size = size), onOutput: probes.watch, ...templateReady });
   }
   if (up.refused) throw new Error(`Sandbox ${record.id} is not what this checkout's record of template ${record.template ?? "?"} says (${up.refused}); nothing was started in it. Destroy it (rlocal sandbox destroy) and start again.`);
   // The names of the credentials taken over are part of the record (never a value).
@@ -2667,20 +2781,12 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   // A named save on the workspace path is taken under the daemon's seal instead (below): the repository on it is the work.
   // An automatic template stays on the hold: nothing of its repository is kept by the seed that goes onto it (src/seed.ts).
   const sealedSave = workspacePath() && !automatic;
-  // Then the disk is made whole: nothing installing, every filesystem synced to the end, the manifest written last (wholeWriteShell).
-  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "" : `${HOLD_SHELL}\n`}${wholeWriteShell(loaded.plan.slug)}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 300_000 });
-  const wholeMs = Number(/^whole_ms=(\d+)$/m.exec(wrote.output)?.[1] ?? -1);
+  const kept = savedStores({ automatic, sealed: sealedSave, mounts: Object.values(mounts ?? {}).map(mount => mount.mountPath) });
+  if (kept.refuse) throw new Error(`Nothing was saved: ${kept.refuse}.`);
+  const vouched = vouchedFor(loaded.plan.slug, automatic ? "automatic" : "named", kept.stores);
+  // An automatic save on the workspace path names this sandbox in the daemon's manifest: a start from it comes up `preparing` (copy-always-preparing).
+  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}${automatic && workspacePath() ? `\n${manifestIdShell(loaded.plan.slug, box.id)}` : ""}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
   mark("save:record-written", { box: box.id });
-  mark("save:whole", { box: box.id, ok: wrote.status === 0, ms: wholeMs, waitedS: Number(/^waited_s=(\d+)$/m.exec(wrote.output)?.[1] ?? -1) });
-  if (wrote.status === 47) {
-    // Files were still being written after two minutes: a capture now could hold names without their contents.
-    const moving = /^whole=moving (.*)$/m.exec(wrote.output)?.[1]?.trim() ?? "";
-    if (!sealedSave) await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 }).catch(() => undefined);
-    if (!automatic) throw new Error(`Nothing was saved: files in sandbox ${box.id} were still being written after two minutes (${moving}). Save again when what is installing there has finished.`);
-    out(`${sym.warn} ${c.dim(`no automatic template was saved: files in the sandbox were still being written after two minutes (${moving})`)}`);
-    return 0;
-  }
-  if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   const started = performance.now();
   let facts: TemplateFacts | undefined;
   let released = false;
@@ -2694,13 +2800,24 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   // One checkpoint of a sandbox at a time: a fork or another save in flight makes the platform say so.
   /** Asks the platform for the checkpoint. True when an automatic save was refused and there is nothing more to do. */
   const takeCopy = async (): Promise<boolean> => {
+    // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
+    const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched), { timeoutMs: 300_000 });
+    mark("save:whole", { box: box.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), trees: vouched.trees.length, stores: vouched.stores.length });
+    if (whole.status !== 0) {
+      // Something was still being written after two minutes (or the manifest could not be written): a capture now could hold names without their contents.
+      const moving = /^whole=moving (.*)$/m.exec(whole.output)?.[1]?.trim() ?? `exit ${whole.status}`;
+      await letGo();
+      if (!automatic) throw new Error(`Nothing was saved: sandbox ${box.id} was still being written to after two minutes (${moving}). Save again when what is writing there has finished.`);
+      out(`${sym.warn} ${c.dim(`no automatic template was saved: the sandbox was still being written to after two minutes (${moving})`)}`);
+      return true;
+    }
     for (let attempt = 1; !facts; attempt += 1) {
     try {
       mark("save:request", { box: box.id, attempt, automatic });
       facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: facts.volumeMountPaths.length });
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
-      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug), { timeoutMs: 120_000 });
+      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched), { timeoutMs: 120_000 });
       const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
       mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
       if (moved) {

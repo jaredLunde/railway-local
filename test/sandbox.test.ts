@@ -852,32 +852,89 @@ test("resume from the repository: a name is the sandbox's that owned it, not a f
   assert.deepEqual(exportedNames(refs), ["launchpad-2c94", "launchpad-2c94-sweep-1", "launchpad-2c94-sweep-2"]);
 });
 
-test("a save is taken only of a disk whose writes are on it: quiet, synced to the end, the manifest written last and synced; the start checks it first; the source checks it after the capture", async () => {
-  const { wholeWriteShell, wholeCheckShell, wholeAfterShell, diskNotWhole, WHOLE_FILE } = await import("../src/sandbox.ts");
-  const write = wholeWriteShell("app").split("\n");
-  const at = (pattern: RegExp) => write.findIndex(line => pattern.test(line));
-  // Order: wait for quiet, sync everything, the manifest, its closing line and the rename, sync again.
-  assert.ok(at(/^while :; do/) < at(/^sync$/), "the wait for quiet comes before the sync");
-  assert.equal(write.filter(line => line === "sync").length, 2, "a whole-disk sync before the manifest and one after it");
-  assert.ok(at(/^sync$/) < at(/> "\$M\.tmp"$/) && at(/> "\$M\.tmp"$/) < at(/^echo "end /) && at(/^echo "end /) < write.lastIndexOf("sync"));
-  assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "the manifest appears under its name only once it is closed");
-  assert.match(write.join("\n"), /exit 47/, "a disk that keeps moving is not saved");
-  assert.doesNotMatch(write.join("\n"), /pgrep -f 'npm/, "the pattern cannot match the shell that carries it");
-  // The trees: rlocal's own and the project's; never git's objects or rlocal's state, which a start rewrites.
-  assert.match(write.join("\n"), /find \/opt\/rlocal \/work\/app -xdev -type f ! -path '\*\/\.git\/\*' ! -path '\*\/\.railway\/\*' ! -path '\*\/\.rlocal\/\*'/);
+test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; it is written after a whole-disk sync, closed, and synced itself", async () => {
+  const { wholeWriteShell, vouchedFor, notVouched, WHOLE_FILE, DOCKER_VOLUMES } = await import("../src/sandbox.ts");
   assert.equal(WHOLE_FILE, "/work/.rlocal/template-whole");
-  // The start: refuses with a line the bring-up reads; a save a person named, made before there was a manifest, is let through.
-  const strict = wholeCheckShell("app");
-  assert.match(strict, /it holds no manifest of the save/);
+  // rlocal's tree and the home's host state always; the workspace and the data only where the save IS that work.
+  assert.deepEqual(vouchedFor("app", "automatic", ["/data/db"]), { trees: ["/opt/rlocal", "/root"], stores: [] });
+  assert.deepEqual(vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]), { trees: ["/opt/rlocal", "/root", "/work/app"], stores: ["/data/db", "/var/lib/docker/volumes"] });
+  assert.deepEqual(vouchedFor("app", "capture").trees, ["/opt/rlocal", "/root", "/work/app"]);
+  assert.match(notVouched("automatic"), /workspace is seeded again.*stores are emptied/);
+  const write = wholeWriteShell("11111111-2222", "named", vouchedFor("app", "named", ["/data/db"])).split("\n");
+  const at = (pattern: RegExp) => write.findIndex(line => pattern.test(line));
+  assert.equal(write.filter(line => line === "sync").length, 2);
+  assert.ok(at(/^while :; do touch "\$M\.mark"/) < at(/^sync$/), "stillness first");
+  assert.ok(at(/^sync$/) < at(/^\{ echo "save 11111111-2222 named"$/), "the manifest after the sync, naming the sandbox and the kind");
+  assert.ok(at(/^echo "end /) < write.lastIndexOf("sync"), "and synced itself");
+  assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "under its name only once closed");
+  const body = write.join("\n");
+  assert.match(body, /for t in \/opt\/rlocal \/root \/work\/app; do echo "tree /, "each vouched tree is named with its count");
+  assert.match(body, /echo "images \$\(wimg \| wc -l/, "Docker's images by id");
+  assert.match(body, /for s in \/data\/db; do echo "store \$s"/);
+  assert.match(body, /! -path '\*\/\.railway\/local\/\*'/, "rlocal's own state is nobody's work");
+});
+
+test("save-vouched 1, 2: stillness is a newer-than test against a mark (one large file being written is seen), and the after-check is by time, on the source", async () => {
+  const { wholeWriteShell, wholeAfterShell, vouchedFor } = await import("../src/sandbox.ts");
+  const write = wholeWriteShell("id", "automatic", vouchedFor("app", "automatic"));
+  // The wait: touch a mark, a second, nothing newer by content (-newer) or by inode (-cnewer) in any vouched tree.
+  assert.match(write, /touch "\$M\.mark"; sleep 1; moved=\$\(for t in \/opt\/rlocal \/root; do \{ wf "\$t" -newer "\$M\.mark"; wf "\$t" -cnewer "\$M\.mark"; \}/);
+  assert.doesNotMatch(write, /pgrep|wc -l\); \[ "\$now" = "\$was" \]/, "not a count that stands still, not a process name");
+  assert.match(write, /-ge 120 \] && \{ rm -f "\$M\.mark"; echo "whole=moving \$moved"; exit 47; \}/);
+  assert.match(write, /mv "\$M\.mark" "\$M\.at"/, "the last mark is the moment the disk was still");
+  assert.ok(write.indexOf('mv "$M.mark" "$M.at"') < write.indexOf("\nsync\n"), "taken before the sync: everything after it is after the save");
+  const after = wholeAfterShell("app", vouchedFor("app", "automatic"));
+  assert.match(after, /wnew\(\) \{ \{ wf "\$1" -newer "\$M\.at"; wf "\$1" -cnewer "\$M\.at"; \} \| head -1; \}/);
+  assert.match(after, /\[ "\$now" = "\$n" \] \|\| \{ echo "\$t held \$n files at the save and holds \$now"; exit 1; \}/, "and the count equal");
+  assert.match(after, /was written after the disk was synced for the save/);
+  assert.match(after, /whole=ok/);
+  assert.match(after, /exit 48/);
+  assert.doesNotMatch(after, /docker ps/, "no store, no container rule");
+});
+
+test("save-vouched 4: a save with data is taken only under a seal; the after-check asserts no workload container ran and nothing under a store is newer", async () => {
+  const { savedStores, wholeAfterShell, vouchedFor, DOCKER_VOLUMES } = await import("../src/sandbox.ts");
+  assert.deepEqual(savedStores({ automatic: true, sealed: false, mounts: ["/data/db"] }), { stores: [] }, "an automatic template carries no data");
+  assert.match(savedStores({ automatic: false, sealed: false, mounts: ["/data/db"] }).refuse ?? "", /needs the workspace daemon's seal/);
+  assert.deepEqual(savedStores({ automatic: false, sealed: true, mounts: ["/data/db"] }), { stores: ["/data/db", DOCKER_VOLUMES] });
+  assert.deepEqual(savedStores({ automatic: false, sealed: false, mounts: [] }), { stores: [] });
+  const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]));
+  assert.match(after, /docker ps --filter status=running --filter label=com\.docker\.compose\.project=app .*grep -v -- '-railway-router-'/);
+  assert.match(after, /was running while a disk with data was taken"; exit 48/);
+  assert.match(after, /find "\$s" -newer "\$M\.at".*find "\$s" -cnewer "\$M\.at"/);
+  assert.ok(after.indexOf("docker ps") < after.indexOf("why=$(whole)"));
+});
+
+test("save-vouched 5, 6: a start checks first; an automatic template or a named save that fails refuses; a capture without a good manifest is a crash image, said, with the workspace kept only if git finds it whole", async () => {
+  const { wholeCheckShell, wholeImagesShell, captureCheckShell, teardownWholeShell, diskNotWhole } = await import("../src/sandbox.ts");
+  const strict = wholeCheckShell();
+  assert.match(strict, /it holds no manifest of a save/);
   assert.match(strict, /stale disk \$why/);
   assert.match(strict, /exit 45/);
   assert.doesNotMatch(strict, /whole\(\) \{ :; \}/);
-  assert.match(wholeCheckShell("app", true), /\[ -e \/work\/\.rlocal\/template-whole \] \|\| whole\(\) \{ :; \}/);
-  assert.match(wholeAfterShell("app"), /whole=ok/);
-  assert.match(wholeAfterShell("app"), /exit 48/);
-  assert.equal(diskNotWhole("stale disk the save recorded files 10 empty 0 and the disk holds files 10 empty 9"), "the save recorded files 10 empty 0 and the disk holds files 10 empty 9");
+  assert.match(wholeCheckShell(true), /\[ -e "\$M" \] \|\| whole\(\) \{ :; \}/, "a named save from before there was a manifest is let through");
+  assert.match(wholeImagesShell(), /whole_images\) \|\| \{.*stale disk \$why.*exit 45/);
+  assert.equal(diskNotWhole("stale disk /opt/rlocal held 3700 files at the save and holds 3699"), "/opt/rlocal held 3700 files at the save and holds 3699");
   assert.equal(diskNotWhole("stale template"), undefined);
   assert.equal(diskNotWhole(undefined), undefined);
+  const capture = captureCheckShell("app");
+  assert.match(capture, /if why=\$\(whole\); then .*disk whole/);
+  assert.match(capture, /disk crash-image \$why.*rm -rf \/opt\/rlocal\/\.rlocal-sync \/opt\/rlocal\/node_modules; git -C \/work\/app fsck --connectivity-only .*stale workspace.*exit 46/);
+  assert.doesNotMatch(capture, /stale disk/, "a capture is never refused for its manifest");
+  // The teardown step's own: the same manifest, of kind capture, within the step's 30 s.
+  const prepare = teardownWholeShell("app", "abc", ["/data/db"]);
+  assert.match(prepare, /echo "save abc capture"/);
+  assert.match(prepare, /-ge 10 \]/);
+  assert.match(prepare, /\/work\/app/);
+});
+
+test("copy-always-preparing: an automatic save names its sandbox in the daemon's manifest", async () => {
+  const { manifestIdShell } = await import("../src/sandbox.ts");
+  const shell = manifestIdShell("app", "11111111-2222-3333-4444-555555555555");
+  assert.match(shell, /F=\/work\/app\/\.railway\/local\/manifest\.json/);
+  assert.match(shell, /m\.sandboxId=id/);
+  assert.match(shell, /renameSync/, "replaced in one step: the daemon reads it at any moment");
+  assert.match(shell, /"\$F" 11111111-2222-3333-4444-555555555555/);
 });
 
 test("the same-slice template fallback is on by default; RLOCAL_NEAREST_TEMPLATE=off is the way out", async () => {
