@@ -20,7 +20,8 @@ if [ "$kind" = "local" ]; then slots=""; elif [ "$kind" = "forks" ]; then slots=
 # while another holds the thread lock or /tmp/raildev-hold exists.
 slot=""; waited=0
 while [ -z "$slot" ]; do
-  if [ ! -e /tmp/raildev-hold ] && [ ! -e "$LOCK" ]; then
+  # STORY_STAGE_BEHIND_LOCK=1 (S6): the story's own staging may start while another holds the thread lock; its thread waits for it.
+  if [ ! -e /tmp/raildev-hold ] && { [ ! -e "$LOCK" ] || [ -n "$STORY_STAGE_BEHIND_LOCK" ]; }; then
     if [ "$kind" = "local" ]; then slot="none"; fi
     for candidate in $slots; do
       if mkdir "$candidate" 2>/dev/null; then slot="$candidate"; break; fi

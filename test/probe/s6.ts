@@ -92,6 +92,7 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
   // branch's build inputs, save one otherwise), as a teammate's own bring-up would. Which it was is recorded.
   const fromTemplate = /started from the automatic template (\S+)/.exec(up.output.replace(/\u001b\[[0-9;]*m/g, ""))?.[1];
   run.note("the teammate's bring-up", fromTemplate ? `started from the automatic template ${fromTemplate}` : "from nothing (no automatic template matched this branch's build inputs)");
+  run.note("the reviewer's page checks", "the harness asks the teammate's web for the profile page itself, over HTTPS from this Mac; it does not rely on railway_check pages= (by name that argument was silently ignored before 9f56ca0, so in run 2 the tool never requested the page)");
   run.numbers.teammateBringUp = { from: fromTemplate ? "automatic template" : "nothing", template: fromTemplate ?? null };
   run.timings.teammateBringUpSeconds = Math.round((Date.now() - began) / 1000);
   const ok = run.check("setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout", up.status === 0 && Boolean(authorBox?.id && authorBox.name) && /Ready in/.test(up.output), `exit ${up.status} in ${run.timings.teammateBringUpSeconds}s; sandbox ${authorBox?.name ?? "?"} (${authorBox?.id?.slice(0, 8) ?? "none"}); ${run.oneLine(up.output.split("\n").filter(line => /Ready in|could not|rror/i.test(line)).join(" | "), 200)}`);
