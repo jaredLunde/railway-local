@@ -107,9 +107,9 @@ export interface Where {
 export function readWhere(output: string): Where {
   const firstLine = output.split("\n").find(line => line.trim() !== "") ?? "";
   const out: Where = { refused: /NOTHING WAS CHANGED|NOT RUN/.test(output), localNote: /not in the (workspace|sandbox)/.test(output), oldWording: /working tree is synced|your working tree/i.test(output), firstLine: firstLine.slice(0, 300) };
-  const placed = /^In sandbox (?:[^\s(,]+ \(([0-9a-f]{8})\)|([0-9a-f]{8}))(?:, fork ([^,\s]+))?,/m.exec(output);
+  const placed = /(?:^|["\n])In sandbox (?:[^\s(,]+ \(([0-9a-f]{8})\)|([0-9a-f]{8}))(?:, fork ([^,\s]+))?,/m.exec(output);
   if (placed) out.place = `${placed[1] ?? placed[2]}${placed[3] ? `/${placed[3]}` : ""}`;
-  else if (/^In local \(this machine's directory\)/m.test(output)) out.place = "local";
+  else if (/(?:^|["\n])In local \(this machine's directory\)/.test(output)) out.place = "local";
   const where = /generation (\d+) \((live|generation (\d+) is live)/.exec(output);
   const live = /generation (\d+), live/.exec(output);
   const building = /generation (\d+) is building; (\d+) is live/.exec(output);
@@ -368,6 +368,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
     return undefined;
   }
 
+  const turnSteps: Step[][] = [];
   const generations = new Map<string, number>();
   let rawSeen = 0;
   let stepsSeen = 0;
@@ -419,6 +420,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       story.calls.push(...calls);
       story.steps.push(...steps);
       const reply = session.replies().at(-1) ?? "";
+      turnSteps.push(steps);
       story.counts.nativeWrites += measures.nativeWrites;
       story.counts.nativeReads += measures.nativeReads;
       story.counts.nativeShell += measures.nativeShell;
@@ -475,6 +477,13 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
         measuredFrom: "wall: from sending a prompt to the turn settling (polled every 0.9 s). tool time: the server's own clock around each call (its trace). edit to verified: from an accepted edit's reply to the first status, check or run result in the same sandbox that ran on that generation or a later one. Times are under load: other agents' runs share this Mac and raildev.",
       };
       mkdirSync(join(REPO, "test", "probe", "runs"), { recursive: true });
+      // The price of the hash rule (decision edit-hash-from-the-caller): edits refused for a missing or stale hash, and where.
+      const HASH_REFUSAL = /needs hash: the file's hash as you last saw it|is not what the hash you passed names/;
+      const refusedForHash = story.beats.map((beat, index) => ({ turn: String(beat.turn), refused: turnSteps[index]?.filter(step => /^railway_(edit|write|run)$/.test(step.tool) && HASH_REFUSAL.test(step.output)).length ?? 0, callsInTurn: turnSteps[index]?.length ?? 0 })).filter(entry => entry.refused > 0);
+      const dirtyProduct = spawnSync("git", ["-C", REPO, "status", "--porcelain", "--", "src", "mcp", "bin"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).map(line => line.slice(3));
+      const tree = { commit, productFilesNotCommitted: dirtyProduct, hashContract: existsSync(join(REPO, "mcp", "workspace.ts")) && /needs hash: the file's hash as you last saw it/.test(readFileSync(join(REPO, "mcp", "workspace.ts"), "utf8")) ? "the tree's tools require a hash from the caller for an edit of an existing file" : "old contract: the tools attach the hash themselves" };
+      const label = process.env.STORY_LABEL || (dirtyProduct.length ? "BASELINE, not for the ledger: product files in the tree were not committed when this ran" : "");
+      extra = { ...extra, tree, hashRefusals: { edits: refusedForHash.reduce((sum, entry) => sum + entry.refused, 0), byTurn: refusedForHash}, ...(label ? { label } : {}) };
       return run.finish({ loop: options.loop, door: "B", workspace: options.local ? "local" : "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
     },
   };

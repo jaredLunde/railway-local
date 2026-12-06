@@ -245,3 +245,9 @@ test("S8: where the config came from, and the count in /health", async () => {
   assert.equal(usersIn('{"ok":true}'), undefined);
   assert.doesNotMatch(PROMPTS.up, /railway_|sandbox|link/i);
 });
+
+test("readWhere: a result the host hands over wrapped in JSON still names its place", async () => {
+  const { readWhere } = await import("./story.ts");
+  assert.equal(readWhere('{"content":"{\\"summary\\":\\"In local (this machine\'s directory), branch main, generation 2 (live).\\"}"}').place, "local");
+  assert.equal(readWhere('{"content":"In sandbox quiet-fern (1a2b3c4d), fork a, branch main, generation 3 (live)."}').place, "1a2b3c4d/a");
+});

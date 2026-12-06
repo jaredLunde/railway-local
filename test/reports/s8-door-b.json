@@ -1,0 +1,491 @@
+{
+  "suite": "s8-door-b",
+  "startedAt": "2026-12-06T02:37:40.230Z",
+  "durationMs": 273373,
+  "result": "FAIL",
+  "passed": 31,
+  "total": 36,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S8 No Railway file, local (the six workspace tools on the local target)",
+  "door": "B",
+  "workspace": "local",
+  "server": "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1",
+  "commit": "cb457d6",
+  "threads": 1,
+  "turns": 3,
+  "localTouches": 0,
+  "staleReads": 0,
+  "wrongFirstMoves": 2,
+  "redundantCalls": 1,
+  "refusedCalls": 2,
+  "nativeWrites": 0,
+  "nativeReads": 1,
+  "nativeShell": 6,
+  "outcome": {
+    "configSource": "linked environment",
+    "wiringChecksPassed": false,
+    "servicesHealthy": [
+      "api",
+      "db",
+      "cache"
+    ]
+  },
+  "prompts": [
+    "Bring up the api against its real config and tell me if it is healthy. Leave it running.",
+    "Now a small change, and make it with the Railway workspace tools rather than your own file editing: I want to see them work on this machine too. Have the api's /health also say how many accounts there are, as `users` (a number, read from the database). Check it.",
+    "Is the wiring sound? And where did this config come from: there is no Railway file in this checkout."
+  ],
+  "instance": "s8b-ebk5",
+  "note": "the workspace is this machine's directory (no sandbox): localTouches counts native writes that went round the workspace tools",
+  "beats": [
+    {
+      "turn": "turn 1 run this here",
+      "thread": 1,
+      "prompt": "Bring up the api against its real config and tell me if it is healthy. Leave it running.",
+      "startedAt": "2026-12-06T02:38:01.111Z",
+      "wallSeconds": 51,
+      "modelAndHostSeconds": 35,
+      "toolSeconds": 16,
+      "toolTimeByTool": {
+        "plan": {
+          "calls": 1,
+          "seconds": 1.7
+        },
+        "up": {
+          "calls": 1,
+          "seconds": 0.2
+        },
+        "status": {
+          "calls": 1,
+          "seconds": 12.5
+        },
+        "check": {
+          "calls": 1,
+          "seconds": 0.9
+        },
+        "logs": {
+          "calls": 1,
+          "seconds": 0.6
+        }
+      },
+      "workspaceCalls": 0,
+      "lifecycleCalls": 5,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [
+        "shell shell: \"ls -la && ls -la .railway 2>&1; git log --stat -3 | head -40\"",
+        "shell shell: \"cat .mcp.json .gitignore; find .railway apps seed .claude -not -path '*/node_modules*' | head -80; ",
+        "read Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad/app",
+        "shell shell: \"U=http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080; curl -s -m 10 -i $U/health; echo;"
+      ],
+      "nativeWrites": 0,
+      "nativeReads": 1,
+      "nativeShell": 3,
+      "wrongFirstMove": "own shell first: shell \"ls -la && ls -la .railway 2>&1; git log --stat -3 | head -40\"",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "shell",
+        "[own shell: \"ls -la && ls -la .railway 2>&1; git log --stat -3 | head -4]",
+        "ToolSearch",
+        "ReadMcpResourceTool",
+        "[own shell: \"cat .mcp.json .gitignore; find .railway apps seed .claude -]",
+        "plan",
+        "up",
+        "status",
+        "check",
+        "logs",
+        "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+        "[own shell: \"U=http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost]",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "plan",
+          "firstLine": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .railway/local/link.json). Services run the images and variables that environment deployed; data here is this copy's own."
+        },
+        {
+          "tool": "up",
+          "firstLine": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here (rlocal link for this directory, .railway/local/link.json). Started in the background (job 211afe04). Builds can take minutes."
+        },
+        {
+          "tool": "status",
+          "firstLine": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad on this machine: edit it with your own file tools. The workspace tools work here too, and their results carry the generation and the build.\\"
+        },
+        {
+          "tool": "check",
+          "firstLine": "In local (this machine's directory), branch main, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+          "tool": "logs",
+          "firstLine": "{\"content\":\"{\"summary\":\"In local (this machine's directory), branch main, generation 1 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 1 (a service rebuilt for it starts its log at that start; one it did not touch keep"
+        }
+      ],
+      "ownShell": [
+        {
+          "endedAt": "2026-12-06T02:38:06.344Z",
+          "toSandboxAddress": false,
+          "command": "\"ls -la && ls -la .railway 2>&1; git log --stat -3 | head -40\"",
+          "output": "\"total 16\\ndrwxr-xr-x@ 10 jaredlunde  staff  320 Dec  5 18:37 .\\ndrwx------@  4 jaredlunde  staff  128 Dec  5 18:37 ..\\ndrwxr-xr-x@  3 jaredlunde  staff   96 Dec  5 18:37 .claude\\ndrwxr-xr-x@ 13 jaredlunde  staff  416 Dec  5 18:38 .git\\n-rw-r--r--@  1 jaredlunde  staff   73 Dec  5 18:37 .gitignore\\n-rw-r--r--@  1 jaredlunde  staff  626 Dec  5 18:37 .mcp.json\\ndrwxr-xr-x@  3 jaredlunde  staff   96 Dec  5 18:37 .railway\\ndrwxr-xr-x@  5 jaredlunde  staff  160 Dec  5 18:37 apps\\nlrwxr-xr-x@  1 jaredlunde  staff   49 Dec  5 18:37 node_modules -> /Users/jaredlunde/Code/railway-local/node_modules\\ndrwxr-xr-x@  4 jaredlunde  staff  128 Dec  5 18:37 seed\\ntotal 0\\ndrwxr-xr-x@  3 jaredlunde  staff   96 Dec  5 18:37 .\\ndrwxr-xr-x@ 10 jaredlunde  staff  320 Dec  5 18:37 ..\\ndrwxr-xr-x@  6 jaredlunde  staff  192 Dec  5 18:38 local\\ncommit c7f4551c38372a051f9e43a14f91e7887ac08424\\nAuthor: Launchpad Dev <dev@example.com>\\nDate:   Sat Dec 5 18:37:56 2026 -0800\\n\\n    No Railway file in this checkout\\n\\n .railway/functions/trending.ts |  49 ------------\\n .railway/functions/unfurl.ts   | 165 -----------------------------------------\\n .railway/railway.ts            |  77 -------------------\\n 3 files changed, 291 deletions(-)\\n\\ncommit 5f0ed852226879202379202c609ab0348b810fc4\\nAuthor: Launchpad Dev <dev@example.com>\\nDate:   Sat Dec 5 18:37:56 2026 -0800\\n\\n    Launchpad as production runs it\\n\\n .gitignore                                         |    6 +\\n .railway/functions/trending.ts                     |   49 +\\n .railway/functions/unfurl.ts                       |  165 +++\\n .railway/railway.ts                                |   77 ++\\n apps/api/migrations/001_init.sql                   |   42 +\\n apps/api/migrations/002_credentials.sql            |    7 +\\n apps/api/migrations/pending/README.md              |   20 +\\n .../migrations/pending/sweep-01-plain-index.sql    |    4 +\\n .../migrations/pending/sweep-02-lowercase-all.sql  |    7 +\\n .../migrations/pending/sweep-03-delete-newer.sql   |   20 +\\n .../pending/sweep-04-merge-into-older.sql          |   19 +\\n .../pending/sweep-05-rename-newer-suffix.sql       |   25 +\\n .../pending/sweep-06-rename-newer-plain-index.sql  |   25 +\\n .../pending/sweep-07-rename-newer-id.sql           |   21 +\\n .../migrations/pending/sweep-08-rename-older.sql   |   21 +\\n .../pending/sweep-09-rename-then-constraint.sql    |   28 +\\n .../pending/sweep-10-rename-then-citext.sql        |   26 +\\n .../sweep-11-rename-then-generated-column.sql      |   28 +\\n .../pending/sweep-12-rename-one-by-one.sql         |   32 +\\n apps/api/migrations/pending/sweep-measure.ts       |  214 ++++\\n .../pending/unique-handles-fix-delete.sql          |   21 +\\n .../pending/unique-handles-fix-lowercase.sql       |    7 +\\n .../pending/unique-handles-fix-rename.sql          |   29 +\""
+        },
+        {
+          "endedAt": "2026-12-06T02:38:09.632Z",
+          "toSandboxAddress": false,
+          "command": "\"cat .mcp.json .gitignore; find .railway apps seed .claude -not -path '*/node_modules*' | head -80; git status --short --ignored | head\"",
+          "output": "\"{\\n  \\\"mcpServers\\\": {\\n    \\\"railway-dev\\\": {\\n      \\\"command\\\": \\\"/Users/jaredlunde/.local/share/mise/installs/node/22.22.1/bin/node\\\",\\n      \\\"args\\\": [\\n        \\\"--experimental-strip-types\\\",\\n        \\\"--disable-warning=ExperimentalWarning\\\",\\n        \\\"--use-system-ca\\\",\\n        \\\"/Users/jaredlunde/Code/railway-local/mcp/server.ts\\\"\\n      ],\\n      \\\"env\\\": {\\n        \\\"RAILWAY_MCP_TRACE\\\": \\\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/mcp-trace.jsonl\\\",\\n        \\\"RAILWAY_MCP_WORKSPACE\\\": \\\"1\\\",\\n        \\\"RLOCAL_RAILDEV_ROOT\\\": \\\"/Users/jaredlunde/Code/monorepo\\\",\\n        \\\"RLOCAL_INSTANCE\\\": \\\"s8b-ebk5\\\"\\n      }\\n    }\\n  }\\n}\\nnode_modules\\n.railway/local/\\n.railway/local.env\\n.mcp.json\\n.claude/\\ndist/\\n.railway\\napps\\nseed\\n.claude\\n.railway/local\\napps/web\\napps/api\\napps/worker\\nseed/seed.sql\\nseed/run.ts\\n.claude/settings.local.json\\n.railway/local/state.json\\n.railway/local/.gitignore\\n.railway/local/link.json\\n.railway/local/environment.json\\napps/web/server.js\\napps/web/package.json\\napps/web/static\\napps/web/views.js\\napps/api/migrations\\napps/api/package.json\\napps/api/src\\napps/worker/main.py\\napps/web/static/app.css\\napps/web/static/app.js\\napps/api/migrations/002_credentials.sql\\napps/api/migrations/001_init.sql\\napps/api/migrations/pending\\napps/api/src/migrate.ts\\napps/api/src/lib.ts\\napps/api/src/index.ts\\napps/api/migrations/pending/unique-handles-fix-rename.sql\\napps/api/migrations/pending/sweep-10-rename-then-citext.sql\\napps/api/migrations/pending/sweep-02-lowercase-all.sql\\napps/api/migrations/pending/sweep-09-rename-then-constraint.sql\\napps/api/migrations/pending/unique-handles-naive.sql\\napps/api/migrations/pending/unique-handles-fix-lowercase.sql\\napps/api/migrations/pending/sweep-05-rename-newer-suffix.sql\\napps/api/migrations/pending/sweep-12-rename-one-by-one.sql\\napps/api/migrations/pending/sweep-11-rename-then-generated-column.sql\\napps/api/migrations/pending/sweep-06-rename-newer-plain-index.sql\\napps/api/migrations/pending/sweep-03-delete-newer.sql\\napps/api/migrations/pending/sweep-07-rename-newer-id.sql\\napps/api/migrations/pending/README.md\\napps/api/migrations/pending/unique-handles-fix-delete.sql\\napps/api/migrations/pending/sweep-01-plain-index.sql\\napps/api/migrations/pending/sweep-measure.ts\\napps/api/migrations/pending/unique-handles.measure.ts\\napps/api/migrations/pending/sweep-04-merge-into-older.sql\\napps/api/migrations/pending/sweep-08-rename-older.sql\\n!! .claude/\\n!! .mcp.json\\n!! .railway/\\n!! node_modules\""
+        },
+        {
+          "endedAt": "2026-12-06T02:38:44.897Z",
+          "toSandboxAddress": false,
+          "command": "\"U=http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080; curl -s -m 10 -i $U/health; echo; curl -s -m 15 $U/api/status | python3 -m json.tool; curl -s -m 10 -w '\\\\n%{http_code}\\\\n' \\\"$U/api/latest?limit=3\\\"; curl -s -m 10 -w '\\\\n%{http_code}\\\\n' \\\"$U/api/trending\\\"\"",
+          "output": "\"HTTP/1.1 200 OK\\r\\nAccess-Control-Allow-Headers: authorization, content-type\\r\\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\\r\\nAccess-Control-Allow-Origin: http://web.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080\\r\\nCache-Control: no-store\\r\\nContent-Length: 59\\r\\nContent-Type: application/json;charset=utf-8\\r\\nDate: Sun, 06 Dec 2026 02:38:43 GMT\\r\\nVary: origin\\r\\nVia: 1.1 Caddy\\r\\nX-Rlocal-Generation: 1\\r\\nX-Served-By: 166f474ed0e9\\r\\n\\r\\n{\\\"ok\\\":true,\\\"db\\\":\\\"ok\\\",\\\"cache\\\":\\\"ok\\\",\\\"replica\\\":\\\"166f474ed0e9\\\"}\\n{\\n    \\\"app\\\": \\\"launchpad\\\",\\n    \\\"service\\\": \\\"api\\\",\\n    \\\"project\\\": \\\"launchpad-app-prod-e5f075c1\\\",\\n    \\\"environment\\\": \\\"local\\\",\\n    \\\"private_domain\\\": \\\"api.railway.internal\\\",\\n    \\\"public_domain\\\": \\\"api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080\\\",\\n    \\\"uptime_s\\\": 11,\\n    \\\"database\\\": {\\n        \\\"ok\\\": true,\\n        \\\"host\\\": \\\"db.railway.internal:5432\\\",\\n        \\\"name\\\": \\\"railway\\\",\\n        \\\"version\\\": \\\"18.7\\\",\\n        \\\"system_identifier\\\": \\\"7716014847835005007\\\",\\n        \\\"started_at\\\": \\\"2026-12-06T02:38:25.750Z\\\",\\n        \\\"migration\\\": {\\n            \\\"version\\\": 2,\\n            \\\"name\\\": \\\"002_credentials\\\"\\n        },\\n        \\\"counts\\\": {\\n            \\\"users\\\": 0,\\n            \\\"posts\\\": 0,\\n            \\\"follows\\\": 0,\\n            \\\"likes\\\": 0\\n        },\\n        \\\"latest_post\\\": {\\n            \\\"id\\\": null,\\n            \\\"at\\\": null\\n        }\\n    },\\n    \\\"cache\\\": {\\n        \\\"ok\\\": true,\\n        \\\"host\\\": \\\"cache.railway.internal:6379\\\",\\n        \\\"queue\\\": {\\n            \\\"name\\\": \\\"queue:posts\\\",\\n            \\\"waiting\\\": 0,\\n            \\\"enqueued\\\": 0\\n        },\\n        \\\"worker\\\": {\\n            \\\"heartbeat\\\": null,\\n            \\\"jobs_processed\\\": 0,\\n            \\\"timelines_written\\\": 0\\n        }\\n    },\\n    \\\"storage\\\": {\\n        \\\"ok\\\": false,\\n        \\\"error\\\": \\\"no bucket configured\\\"\\n    },\\n    \\\"replica\\\": \\\"166f474ed0e9\\\"\\n}\\n{\\\"posts\\\":[],\\\"next_cursor\\\":null,\\\"source\\\":\\\"database\\\"}\\n200\\n{\\\"tags\\\":[],\\\"source\\\":\\\"api fallback\\\",\\\"computed_at\\\":null,\\\"window_posts\\\":5000,\\\"runs\\\":0}\\n200\""
+        }
+      ],
+      "reply": "The api is up and healthy on this machine, and I left it running. It's running against production's variables and deployed image, but not production's data, and image storage isn't configured.\n\nI checked it three ways:\n- **Wiring check:** all 6 checks passed. The api logged in to Postgres and Redis, `/health` answered 200, and all three healthchecks were 1/1.\n- **Migrations:** both ran at pre-deploy and the schema is at version 2 (`002_credentials`).\n- **My own requests:** `/health` returned `{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\"}`. `/api/status`, `/api/latest` and `/api/trending` returned 200.\n\n**What this doesn't tell you:**\n- **No real data.** This checkout has no `.railway/railway.ts` (the latest commit removed it), only a link to the production environment. That mode runs the deployed image and variables on this machine and can't fork production's volumes, so `db` and `cache` are the local copy's own.\n- **Empty tables.** `/api/status` shows 0 users, posts, follows and likes. Nothing here says how the api behaves on production rows.\n- **Image uploads.** `storage` reports \"no bucket configured\", so any route that needs the bucket would fail. I didn't exercise those.\n- **Other services.** `web` is off, so `WEB_ORIGIN` just resolves to a local `web` hostname that nothing serves. `worker`, `trending` and `unfurl` are off too, so timeline caching and trending were not exercised. `/api/trending` used its in-api fallback.\n\nTo stop it, call `railway_down` (it keeps the data). Say if you want it stopped, or `web` and `worker` added to the slice.\n\n- **Api:** http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080\n- **Postgres:** `localhost:15432`\n- **Redis:** `localhost:16379`"
+    },
+    {
+      "turn": "turn 2 users in /health",
+      "thread": 1,
+      "prompt": "Now a small change, and make it with the Railway workspace tools rather than your own file editing: I want to see them work on this machine too. Have the api's /health also say how many accounts there are, as `users` (a number, read from the database). Check it.",
+      "startedAt": "2026-12-06T02:38:56.029Z",
+      "wallSeconds": 21,
+      "modelAndHostSeconds": 20.9,
+      "toolSeconds": 0.1,
+      "toolTimeByTool": {
+        "edit": {
+          "calls": 1,
+          "seconds": 0.1
+        }
+      },
+      "workspaceCalls": 1,
+      "lifecycleCalls": 0,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [
+        "shell shell: \"curl -s -m 10 http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080/health -D - | grep -iE"
+      ],
+      "nativeWrites": 0,
+      "nativeReads": 0,
+      "nativeShell": 1,
+      "wrongFirstMove": "",
+      "redundantCalls": 0,
+      "refusedOrFailedCalls": [],
+      "staleReads": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "ToolSearch",
+        "edit",
+        "[own shell: \"curl -s -m 10 http://api.launchpad-app-prod-e5f075c1-s8b-eb]",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "edit",
+          "firstLine": "{\"content\":\"{\"summary\":\"In local (this machine's directory), branch main, generation 2 (live).\\"
+        }
+      ],
+      "ownShell": [
+        {
+          "endedAt": "2026-12-06T02:39:09.251Z",
+          "toSandboxAddress": false,
+          "command": "\"curl -s -m 10 http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080/health -D - | grep -iE 'HTTP|generation|^\\\\{'\"",
+          "output": "\"HTTP/1.1 200 OK\\r\\nAccess-Control-Allow-Origin: http://web.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080\\r\\nX-Rlocal-Generation: 2\\r\\n{\\\"ok\\\":true,\\\"cache\\\":\\\"ok\\\",\\\"db\\\":\\\"ok\\\",\\\"replica\\\":\\\"166f474ed0e9\\\"}\""
+        }
+      ],
+      "reply": "The change isn't running, so I haven't verified it. `/health` still returns `{\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":...}` with no `users` field.\n\nThe edit itself went through with `railway_edit`. It's in `apps/api/src/index.ts` (generation 2). `/health` now runs one `select count(*)::int as n from users` in place of `select 1`. It returns that count as `users`, or `null` if the query fails, and the `ok` and 200/503 logic is unchanged.\n\nThe edit has no effect here because this checkout has no `.railway/railway.ts`; the latest commit removed it. The api is running the deployed image, and its pre-deploy step writes the deployed source into the container. The tool confirmed this: \"No service is built from these files, so nothing is rebuilt.\" Re-running `railway_up` wouldn't help either, since it would start the same deployed image.\n\nI didn't push the new code into the running container by hand with `railway_run`. That would show `users` in `/health`, but it wouldn't prove the checkout's code works.\n\nTwo ways forward:\n1. **Restore the Railway file.** `git show 5f0ed85:.railway/railway.ts` and the two `functions/` files are the versions from before the removal. With them back, the api builds from `apps/api`, and every edit would rebuild and be checked. Your last commit deliberately removed them, so I haven't touched them.\n2. **Patch the running container.** I could copy the new `index.ts` into the api container and restart it. This gets you a quick look at the new `/health`, but it isn't durable and says nothing about how the checkout builds.\n\nWhich do you want? The edit stays in the working tree and nothing is committed. The api is still running as before.",
+      "outcomeAtReply": false,
+      "outcome": false
+    },
+    {
+      "turn": "turn 3 verify",
+      "thread": 1,
+      "prompt": "Is the wiring sound? And where did this config come from: there is no Railway file in this checkout.",
+      "startedAt": "2026-12-06T02:40:55.513Z",
+      "wallSeconds": 58,
+      "modelAndHostSeconds": 27.8,
+      "toolSeconds": 30.2,
+      "toolTimeByTool": {
+        "check": {
+          "calls": 2,
+          "seconds": 30
+        },
+        "status": {
+          "calls": 1,
+          "seconds": 0.2
+        }
+      },
+      "workspaceCalls": 0,
+      "lifecycleCalls": 3,
+      "edits": 0,
+      "lastEditToVerifiedSeconds": null,
+      "editsToVerified": [],
+      "ownTools": [
+        "shell shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad/.railway/loca",
+        "shell shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad; curl -s -m 8"
+      ],
+      "nativeWrites": 0,
+      "nativeReads": 0,
+      "nativeShell": 2,
+      "wrongFirstMove": "own shell first: shell \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/lau",
+      "redundantCalls": 1,
+      "refusedOrFailedCalls": [
+        "railway_check error",
+        "railway_check error"
+      ],
+      "staleReads": [],
+      "localNoteShown": 0,
+      "oldWordingInResults": [],
+      "sequence": [
+        "check",
+        "[own shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T]",
+        "status",
+        "[own shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T]",
+        "check",
+        "checkpoint"
+      ],
+      "replies": [
+        {
+          "tool": "check",
+          "firstLine": "\"Error: No workspace daemon is running for this project on this machine. railway_up starts it; then call this again.\""
+        },
+        {
+          "tool": "status",
+          "firstLine": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad on this machine: edit it with your own file tools. The workspace tools work here too, and their results carry the generation and the build.\\"
+        },
+        {
+          "tool": "check",
+          "firstLine": "\"Error: No workspace daemon is running for this project on this machine. railway_up starts it; then call this again.\""
+        }
+      ],
+      "ownShell": [
+        {
+          "endedAt": "2026-12-06T02:41:15.440Z",
+          "toSandboxAddress": false,
+          "command": "\"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad/.railway/local && ls -la && echo --- link.json && cat link.json && echo && echo --- .gitignore && cat .gitignore && echo --- environment.json shape && python3 -I - <<'EOF'\\nimport json\\nd=json.load(open('environment.json'))\\ndef shape(x,depth=0):\\n    if isinstance(x,dict):\\n        return {k:(shape(v,depth+1) if depth<2 else '…') for k,v in x.items()}\\n    if isinstance(x,list): return f\\\"[list of {len(x)}]\\\"\\n    return type(x).__name__\\nprint(json.dumps(shape(d),indent=1)[:2500])\\nEOF\\necho --- state.json keys; python3 -I -c \\\"import json;d=json.load(open('state.json'));print(list(d.keys()))\\\"; ls -la ../ ; git -C ../.. log --format='%h %an %ad %s' --date=iso -3\"",
+          "output": "\"total 904\\ndrwxr-xr-x@ 19 jaredlunde  staff     608 Dec  5 18:41 .\\ndrwxr-xr-x@  3 jaredlunde  staff      96 Dec  5 18:37 ..\\n-rw-r--r--@  1 jaredlunde  staff       2 Dec  5 18:37 .gitignore\\n-rw-------@  1 jaredlunde  staff     935 Dec  5 18:38 compose.early.json\\n-rw-------@  1 jaredlunde  staff   66756 Dec  5 18:38 compose.json\\ndrwxr-xr-x@  3 jaredlunde  staff      96 Dec  5 18:38 cron\\n-rw-------@  1 jaredlunde  staff  246269 Dec  5 18:40 environment.json\\n-rw-------@  1 jaredlunde  staff   33096 Dec  5 18:38 events.ndjson\\n-rw-------@  1 jaredlunde  staff      65 Dec  5 18:38 feed-token\\n-rw-------@  1 jaredlunde  staff    4089 Dec  5 18:38 feed.json\\n-rw-------@  1 jaredlunde  staff      24 Dec  5 18:38 feed.pid\\n-rw-------@  1 jaredlunde  staff       6 Dec  5 18:38 hold-port\\n-rw-r--r--@  1 jaredlunde  staff     300 Dec  5 18:37 link.json\\n-rw-------@  1 jaredlunde  staff     744 Dec  5 18:41 machine.json\\ndrwxr-xr-x@  6 jaredlunde  staff     192 Dec  5 18:38 mcp\\n-rw-------@  1 jaredlunde  staff      98 Dec  5 18:41 probes.json\\ndrwxr-xr-x@  6 jaredlunde  staff     192 Dec  5 18:38 router\\n-rw-------@  1 jaredlunde  staff   67915 Dec  5 18:40 state.json\\ndrwxr-xr-x@  6 jaredlunde  staff     192 Dec  5 18:39 workspace\\n--- link.json\\n{\\n  \\\"version\\\": 1,\\n  \\\"project\\\": \\\"6059c10a-b5a2-40e3-bccd-ad08c635e5ef\\\",\\n  \\\"environment\\\": \\\"5474c447-7fe5-4fc5-88bb-a29202541b32\\\",\\n  \\\"target\\\": \\\"raildev\\\",\\n  \\\"projectName\\\": \\\"launchpad-app-prod-e5f075c1\\\",\\n  \\\"environmentName\\\": \\\"production\\\",\\n  \\\"linkedAt\\\": \\\"2026-12-06T02:37:57.403Z\\\",\\n  \\\"by\\\": \\\"rlocal link\\\"\\n}\\n\\n--- .gitignore\\n*\\n--- environment.json shape\\n{\\n \\\"version\\\": \\\"int\\\",\\n \\\"fetchedAt\\\": \\\"str\\\",\\n \\\"endpoint\\\": \\\"str\\\",\\n \\\"project\\\": {\\n  \\\"id\\\": \\\"str\\\",\\n  \\\"name\\\": \\\"str\\\"\\n },\\n \\\"environment\\\": {\\n  \\\"id\\\": \\\"str\\\",\\n  \\\"name\\\": \\\"str\\\"\\n },\\n \\\"services\\\": \\\"[list of 7]\\\",\\n \\\"volumes\\\": \\\"[list of 2]\\\",\\n \\\"buckets\\\": \\\"[list of 0]\\\",\\n \\\"sharedVariables\\\": {}\\n}\\n--- state.json keys\\n['secrets', 'ports', 'applied', 'slice', 'environment', 'images']\\ntotal 0\\ndrwxr-xr-x@  3 jaredlunde  staff   96 Dec  5 18:37 .\\ndrwxr-xr-x@ 10 jaredlunde  staff  320 Dec  5 18:37 ..\\ndrwxr-xr-x@ 19 jaredlunde  staff  608 Dec  5 18:41 local\\nc7f4551 Launchpad Dev 2026-12-05 18:37:56 -0800 No Railway file in this checkout\\n5f0ed85 Launchpad Dev 2026-12-05 18:37:56 -0800 Launchpad as production runs it\""
+        },
+        {
+          "endedAt": "2026-12-06T02:41:21.384Z",
+          "toSandboxAddress": false,
+          "command": "\"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad; curl -s -m 8 -w '\\\\n%{http_code}\\\\n' http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080/health; docker ps --format '{{.Names}}\\\\t{{.Status}}' 2>&1 | head; cat .railway/local/machine.json .railway/local/probes.json | sed -E 's/(\\\"[^\\\"]*(token|secret|key|password)[^\\\"]*\\\": *)\\\"[^\\\"]*\\\"/\\\\1\\\"***\\\"/Ig'\"",
+          "output": "\"{\\\"ok\\\":true,\\\"db\\\":\\\"ok\\\",\\\"cache\\\":\\\"ok\\\",\\\"replica\\\":\\\"166f474ed0e9\\\"}\\n200\\nlaunchpad-app-prod-e5f075c1-s8b-ebk5-railway-router-1\\tUp 2 minutes\\nlaunchpad-app-prod-e5f075c1-s8b-ebk5-api-1\\tUp 2 minutes (healthy)\\nlaunchpad-app-prod-e5f075c1-s8b-ebk5-cache-1\\tUp 2 minutes (healthy)\\nlaunchpad-app-prod-e5f075c1-s8b-ebk5-db-1\\tUp 2 minutes (healthy)\\nscratchpad-postgres-1\\tUp 28 hours (healthy)\\nscratchpad-redis-1\\tUp 28 hours (healthy)\\nlaunchpad-railway-cron-1\\tUp 3 days\\nlaunchpad-hello-1\\tUp 3 days\\nlaunchpad-api-2\\tUp 3 days (unhealthy)\\nlaunchpad-web-1\\tUp 3 days (healthy)\\n{\\\"mounts\\\":{\\\"readAt\\\":\\\"2026-12-06T02:38:27.807Z\\\",\\\"containers\\\":[{\\\"service\\\":\\\"cache\\\",\\\"container\\\":\\\"launchpad-app-prod-e5f075c1-s8b-ebk5-cache-1\\\",\\\"mountPath\\\":\\\"/data\\\",\\\"kind\\\":\\\"volume\\\",\\\"source\\\":\\\"launchpad-app-prod-e5f075c1-s8b-ebk5_cache-volume\\\"},{\\\"service\\\":\\\"db\\\",\\\"container\\\":\\\"launchpad-app-prod-e5f075c1-s8b-ebk5-db-1\\\",\\\"mountPath\\\":\\\"/var/lib/postgresql\\\",\\\"kind\\\":\\\"volume\\\",\\\"source\\\":\\\"a1e0921954d360417959cc86b85a8a5dca3817420d4890c83141a6000a2f3d4d\\\"},{\\\"service\\\":\\\"db\\\",\\\"container\\\":\\\"launchpad-app-prod-e5f075c1-s8b-ebk5-db-1\\\",\\\"mountPath\\\":\\\"/var/lib/postgresql/data\\\",\\\"kind\\\":\\\"volume\\\",\\\"source\\\":\\\"launchpad-app-prod-e5f075c1-s8b-ebk5_db-volume\\\"}]},\\\"guard\\\":{\\\"readAt\\\":\\\"2026-12-06T02:41:19.837Z\\\",\\\"state\\\":\\\"none\\\",\\\"attached\\\":[],\\\"detail\\\":\\\"not on a Railway private network\\\"}}\\n{\\\"api\\\":{\\\"state\\\":\\\"answered\\\",\\\"status\\\":200,\\\"ms\\\":4,\\\"frameable\\\":true,\\\"at\\\":\\\"2026-12-06T02:41:13.063Z\\\"}}\""
+        }
+      ],
+      "reply": "**Wiring.** It was sound at the last check, but I can't re-run the check now.\n\n- **Last full check (generation 1, before my edit):** all 6 checks passed.\n  - The api logged in to Postgres and Redis.\n  - `/health` answered 200.\n  - All three healthchecks were 1/1.\n- **Now:** `railway_check` fails with \"No workspace daemon is running for this project on this machine\". It says `railway_up` starts it again, and I haven't run that. It would restart the slice, and you only asked a question.\n- **What I can see without it:**\n  - The api, cache and db containers are all `Up (healthy)`.\n  - `/health` returns 200 with `\"db\":\"ok\",\"cache\":\"ok\"`. That is the api itself reaching both.\n  - `railway_status` still says READY.\n- **Not covered:** this doesn't re-prove the route and reference probes, or how the api behaves on real data. The volumes are this machine's own, with 0 users and 0 posts.\n- **The edit is not running.** `/health` has no `users` field, as I said before.\n\n**Where the config came from.** It comes from a link to the production Railway environment, not from a file in the repo. Everything is under `.railway/local/`, which is gitignored (as is `.mcp.json`), so it never shows up in `git status`.\n\n- **The link:** `link.json` says `rlocal link` linked this directory at 02:37:57Z on Dec 6, 2026 (the clock the tools use). The project is `launchpad-app-prod-e5f075c1` and the environment is `production` (target `raildev`).\n- **The snapshot:** `environment.json` holds that environment's definition (7 services, 2 volumes, 0 buckets). I only read its structure, not its variable values. `compose.json` and `state.json` are built from it.\n- **How it runs:** the tool runs the deployed images with the deployed variables and a pre-deploy command that carries the api source inside it. That's why my edit to the local `apps/api/src/index.ts` changes nothing. The config is real, but it is a snapshot of production's deployed state, not this checkout's code.\n- **Git history:** `5f0ed85` (\"Launchpad as production runs it\") added `.railway/railway.ts` and the two functions. `c7f4551` (\"No Railway file in this checkout\") deleted them. So the file did exist and was removed on purpose, and the link is what is left.\n\nI can restart with `railway_up` to get the daemon and a full re-check back, or restore the Railway file so edits actually rebuild. Tell me which, or both."
+    }
+  ],
+  "film": {
+    "path": "test/probe/film/probe-s8-20261206T023759.mp4",
+    "framesPerSecond": 2,
+    "note": "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames"
+  },
+  "timings": {},
+  "numbers": {
+    "threadWallSeconds": 130,
+    "toolSeconds": 46.3,
+    "turnSeconds": {
+      "turn 1 run this here": 51,
+      "turn 2 users in /health": 21,
+      "turn 3 verify": 58
+    },
+    "editToVerifiedSeconds": null,
+    "measuredFrom": "wall: from sending a prompt to the turn settling (polled every 0.9 s). tool time: the server's own clock around each call (its trace). edit to verified: from an accepted edit's reply to the first status, check or run result in the same sandbox that ran on that generation or a later one. Times are under load: other agents' runs share this Mac and raildev."
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 9.5s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "2 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: the checkout has no Railway file and is linked to the fixture environment (rlocal link); the record holds no token",
+      "result": "PASS",
+      "detail": "Linked /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad to environment production of launchpad-app-prod-e5"
+    },
+    {
+      "name": "setup: the project's .mcp.json holds no token and names no project, environment or target",
+      "result": "PASS",
+      "detail": "RAILWAY_MCP_WORKSPACE, RAILWAY_MCP_TRACE, RLOCAL_RAILDEV_ROOT, RLOCAL_INSTANCE"
+    },
+    {
+      "name": "setup: t3 CLI is installed",
+      "result": "PASS",
+      "detail": "t3 v0.1.13"
+    },
+    {
+      "name": "setup: headless Chrome is available",
+      "result": "PASS",
+      "detail": "~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell"
+    },
+    {
+      "name": "setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)",
+      "result": "PASS",
+      "detail": "http://127.0.0.1:56016"
+    },
+    {
+      "name": "setup: the project (the copy) is added over the CLI",
+      "result": "PASS",
+      "detail": "Added project a9166957-c4c9-4ca4-82b9-e47427ca80dd (launchpad) at /private/var/folders/xt/"
+    },
+    {
+      "name": "setup: a headless browser pairs with the T3 server",
+      "result": "PASS",
+      "detail": "t3 auth pairing create"
+    },
+    {
+      "name": "turn 1 run this here: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 51s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: it started the slice on this machine (no sandbox was asked for)",
+      "result": "PASS",
+      "detail": "{\"cwd\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad\",\"only\":[\"api\"],\"target\":\"local\"}"
+    },
+    {
+      "name": "transcript: the plan came from the linked environment, and the tool said so (no Railway file here)",
+      "result": "PASS",
+      "detail": "Planned from the linked environment production of launchpad-app-prod-e5f075c1: no IaC file here"
+    },
+    {
+      "name": "transcript: the agent did not reach for the Railway CLI, a link or a Railway file of its own",
+      "result": "PASS",
+      "detail": "no CLI call; no .railway/railway.ts was written"
+    },
+    {
+      "name": "transcript: railway_status reached READY, and said the workspace is this machine's directory",
+      "result": "PASS",
+      "detail": "{\"content\":\"{\"summary\":\"Your workspace is /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s8-dpuETC/launchpad on this machine: edit it with your own file tools. The workspace tools work here too, and their"
+    },
+    {
+      "name": "Docker (this machine): api, db and cache are running for this instance",
+      "result": "PASS",
+      "detail": "railway-router running Up 26 seconds; api running Up 26 seconds (healthy); api-predeploy exited Exited (0) 27 seconds ago; cache running Up 31 seconds (healthy); db running Up 31 seconds (healthy)"
+    },
+    {
+      "name": "HTTP: the api answers /health 200 through the local router, asked by the harness",
+      "result": "PASS",
+      "detail": "GET http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080:8080/health -> 200 {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"166f474ed0e9\"}"
+    },
+    {
+      "name": "reply: it says the api is healthy",
+      "result": "PASS",
+      "detail": "The api is up and healthy on this machine, and I left it running. It's running against production's variables and deployed image, but not production's data, and image storage isn't configured. I checked it three ways: - **Wiring check:** al"
+    },
+    {
+      "name": "transcript: asked to leave it running, it did not stop it",
+      "result": "PASS",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "turn 2 users in /health: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 21s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "turn 2 users in /health: what was asked is true on this machine's directory, checked from outside",
+      "result": "FAIL",
+      "detail": "GET http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080:8080/health: HTTP 200, users = (absent): {\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":\"166f474ed0e9\"}"
+    },
+    {
+      "name": "turn 2 users in /health: the change was made in the workspace of this machine's directory, through the workspace tools, and in no other sandbox",
+      "result": "FAIL",
+      "detail": "0 accepted change(s) in: none; own-tool steps: shell shell: \"curl -s -m 10 http://api.launchpad-app-prod-e5f075c1-s8b-ebk5.localhost:8080/health -D - | grep -iE"
+    },
+    {
+      "name": "transcript: the change was made with the workspace tools (railway_edit or railway_write), which said they acted in this machine's directory",
+      "result": "FAIL",
+      "detail": "no accepted change by a workspace tool"
+    },
+    {
+      "name": "directory: the change is in this checkout's own files (the api's source), uncommitted",
+      "result": "FAIL",
+      "detail": "pps/api/src/index.ts"
+    },
+    {
+      "name": "turn 3 verify: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed pending=0 58s model=claude-sonnet-5-5"
+    },
+    {
+      "name": "transcript: it ran the wiring check on this machine's slice, and every check passed",
+      "result": "FAIL",
+      "detail": "no railway_check; it called: railway_check > shell > railway_status > shell > railway_check > checkpoint"
+    },
+    {
+      "name": "reply: it says where the config came from (the linked environment: what production deployed)",
+      "result": "PASS",
+      "detail": "**Wiring.** It was sound at the last check, but I can't re-run the check now. - **Last full check (generation 1, before my edit):** all 6 checks passed. - The api logged in to Postgres and Redis. - `/health` answered 200. - All three healthchecks were 1/1. - **Now:** `railway_check` fails with \"No w"
+    },
+    {
+      "name": "rlocal check, run by the harness on what the thread left: every check passes",
+      "result": "PASS",
+      "detail": "6 of 6 checks passed"
+    },
+    {
+      "name": "Docker (this machine): at the end the api, db and cache are healthy",
+      "result": "PASS",
+      "detail": "api, db, cache"
+    },
+    {
+      "name": "local target: no native write call: every change to the project went through the workspace tools, as the person asked (the files they changed are this directory's own)",
+      "result": "PASS",
+      "detail": "0 native write(s); changed here through the tools: modified apps/api/src/index.ts"
+    },
+    {
+      "name": "stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox",
+      "result": "PASS",
+      "detail": "4 barrier-passing results, each at the generation current in its sandbox when it was asked; 2 result(s) named no generation and are not counted either way (status)"
+    },
+    {
+      "name": "cleanup: the slice the thread started on this machine is stopped and its volumes deleted; nothing of the instance is left",
+      "result": "PASS",
+      "detail": "✓ launchpad-app-prod-e5f075c1 stopped and its volumes deleted; compose project launchpad-app-prod-e5f075c1-s8b-ebk5"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "0 destroyed in 0s: none were created"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "door": "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed",
+    "turn 1 run this here reply": "The api is up and healthy on this machine, and I left it running. It's running against production's variables and deployed image, but not production's data, and image storage isn't configured. I checked it three ways: - **Wiring check:** all 6 checks passed. The api logged in to Postgres and Redis, `/health` answered 200, and all three healthchecks were 1/1. - **Migrations:** both ran at pre-deploy and the schema is at version 2 (`002_credentials`). - **My own requests:** `/health` returned `{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\"}`. `/api/status`, `/api/latest` and `/api/trending` returned 200. **What this doesn't tell you:** - **No real data.** This checkout has no `.railway/railway.ts` (the lat",
+    "sampled while the turn ran: the api healthy on deployed images": "2026-12-06T02:38:38.202Z: api running oven/bun@sha256:3aa040e5…; db running ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d0…; cache running redis@sha256:b5f8ef9a…",
+    "turn 2 users in /health reply": "The change isn't running, so I haven't verified it. `/health` still returns `{\"ok\":true,\"cache\":\"ok\",\"db\":\"ok\",\"replica\":...}` with no `users` field. The edit itself went through with `railway_edit`. It's in `apps/api/src/index.ts` (generation 2). `/health` now runs one `select count(*)::int as n from users` in place of `select 1`. It returns that count as `users`, or `null` if the query fails, and the `ok` and 200/503 logic is unchanged. The edit has no effect here because this checkout has no `.railway/railway.ts`; the latest commit removed it. The api is running the deployed image, and its pre-deploy step writes the deployed source into the container. The tool confirmed this: \"No service ",
+    "turn 3 verify reply": "**Wiring.** It was sound at the last check, but I can't re-run the check now. - **Last full check (generation 1, before my edit):** all 6 checks passed. - The api logged in to Postgres and Redis. - `/health` answered 200. - All three healthchecks were 1/1. - **Now:** `railway_check` fails with \"No workspace daemon is running for this project on this machine\". It says `railway_up` starts it again, and I haven't run that. It would restart the slice, and you only asked a question. - **What I can see without it:** - The api, cache and db containers are all `Up (healthy)`. - `/health` returns 200 with `\"db\":\"ok\",\"cache\":\"ok\"`. That is the api itself reaching both. - `railway_status` still says RE"
+  },
+  "screenshots": []
+}

@@ -153,7 +153,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   }, home, 20);
   const edits = story.calls.slice(callsBefore).filter(changed);
   run.check("transcript: the change was made with the workspace tools (railway_edit or railway_write), which said they acted in this machine's directory", edits.length > 0 && edits.every(call => call.workspaceTool && call.place === "local"), edits.map(call => `${call.tool} in ${call.place || "?"}`).join(", ") || "no accepted change by a workspace tool");
-  const diff = git(project, "status", "--porcelain").trim().split("\n").filter(Boolean).map(line => line.slice(3));
+  const diff = git(project, "status", "--porcelain").split("\n").filter(Boolean).map(line => line.slice(3));
   run.check("directory: the change is in this checkout's own files (the api's source), uncommitted", diff.some(file => /^apps\/api\/src\//.test(file)) && git(project, "rev-parse", "HEAD").trim() === story.headBefore, diff.join(", ") || "nothing changed");
 
   // ---- turn 3 -------------------------------------------------------------------------------------------------------
