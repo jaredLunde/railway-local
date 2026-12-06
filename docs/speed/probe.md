@@ -451,3 +451,15 @@ in 12 m 20 s on 1 vCPU / 2.2 GB, one `railway_status` waited 1819.9 s passing on
 client's "nothing from rlocal up for N s" lines, and then the sandbox stopped answering exec and
 HTTP. Whether the sandbox or the stacker ran out of memory is not known (an 8-fork sweep ran
 beside it). The rerun's prompt no longer says "a small one is enough".
+
+### S6 Review: run 3 never reached its thread (7/9, 2178 s)
+
+Report `test/reports/s6-door-b.run3.json`, the client's lines `test/probe/runs/s6-run3-teammate-up.log`,
+the harness log `test/probe/runs/s6-run3.log`; no film (no thread started). Tree fd4a056, clean; 3
+sandboxes live at the start, load 5.1 / 6.1 / 6.1. The teammate's bring-up from nothing did not reach
+Ready inside the harness's 35 minutes: web built in 13 m 23 s, api in 15 m 2 s, db accepting in
+4 m 11 s, the migration 4 m 46 s, the router up, and then no line from `rlocal up` for more than
+541 s before the limit. The harness destroyed the sandbox by id (79b2b7e9, verified) and released its
+slot. No agent turn ran, so this says nothing about the story; it is evidence of the crawl on a small
+sandbox that the daemon owner is fixing (health checks' process churn on one vCPU). S6 waits for
+that fix.

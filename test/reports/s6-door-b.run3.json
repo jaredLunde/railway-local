@@ -1,0 +1,98 @@
+{
+  "suite": "s6-door-b",
+  "startedAt": "2026-12-06T05:18:00.657Z",
+  "durationMs": 2178159,
+  "result": "FAIL",
+  "passed": 7,
+  "total": 9,
+  "crashed": "the story's staging did not finish",
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S6 Review",
+  "door": "B",
+  "workspace": "sandbox",
+  "threads": 0,
+  "localTouches": null,
+  "timings": {
+    "teammateBringUpSeconds": 2100
+  },
+  "numbers": {
+    "loadAtStart": {
+      "runningSandboxesInTheEnvironment": 3,
+      "loadAverage": [
+        5.08,
+        6.05,
+        6.06
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T05:18:20.322Z"
+    },
+    "teammateBringUp": {
+      "from": "nothing",
+      "template": null
+    }
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.0s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout",
+      "result": "FAIL",
+      "detail": "exit 1 in 2100s; sandbox launchpad-feda (79b2b7e9); "
+    },
+    {
+      "name": "setup: the story's own staging finished",
+      "result": "FAIL",
+      "detail": "Error: the teammate's sandbox did not come up: here; its own steps are bounded inside) nothing from rlocal up in the sandbox for 481 s (it is still running there; its own steps are bounded inside) nothing from rlocal up in the sandbox for 541 s (it is still running there; its own steps are bounded inside) nothing from rlocal up in the sandbox for 601 s (it is still running there; its own steps are"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 52s: 79b2b7e9"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "door": "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed",
+    "load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)": {
+      "runningSandboxesInTheEnvironment": 3,
+      "loadAverage": [
+        5.08,
+        6.05,
+        6.06
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T05:18:20.322Z"
+    },
+    "the teammate's bring-up": "from nothing (no automatic template matched this branch's build inputs)",
+    "the reviewer's page checks": "the harness asks the teammate's web for the profile page itself, over HTTPS from this Mac; it does not rely on railway_check pages= (by name that argument was silently ignored before 9f56ca0, so in run 2 the tool never requested the page)"
+  },
+  "screenshots": []
+}

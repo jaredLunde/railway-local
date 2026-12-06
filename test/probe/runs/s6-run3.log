@@ -1,0 +1,15 @@
+PASS  setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)                  ~/Code/monorepo
+PASS  setup: a raildev token is minted and the CLI aims at raildev                            in 12.0s, held in memory only
+PASS  setup: the real app's production fixture is recorded, with db on a forkable volume      launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)
+PASS  setup: production holds exactly the recorded rows before anything (the fixture's own check)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean  1 commit(s) on main; .mcp.json holds no token: true
+INFO  door                                                                                    B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed
+INFO  load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)  {"runningSandboxesInTheEnvironment":3,"loadAverage":[5.08,6.05,6.06],"cpus":12,"at":"2026-12-06T05:18:20.322Z"}
+INFO  the teammate's bring-up                                                                 from nothing (no automatic template matched this branch's build inputs)
+INFO  the reviewer's page checks                                                              the harness asks the teammate's web for the profile page itself, over HTTPS from this Mac; it does not rely on railway_check pages= (by name that argument was silently ignored before 9f56ca0, so in run 2 the tool never requested the page)
+FAIL  setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout  exit 1 in 2100s; sandbox launchpad-feda (79b2b7e9);
+FAIL  setup: the story's own staging finished                                                 Error: the teammate's sandbox did not come up: here; its own steps are bounded inside) nothing from rlocal up in the sandbox for 481 s (it is still running there; its own steps are bounded inside) nothing from rlocal up in the sandbox for 541 s (it is still ru
+PASS  cleanup: every sandbox the thread created is destroyed, by id                           1 destroyed in 52s: 79b2b7e9
+PASS  cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+
+FAIL  7/9 checks passed in 2178s  (report: test/reports/s6-door-b.json)
