@@ -1853,30 +1853,27 @@ test("W17 (design 4.6's other rows): a failed lock does not hold a sandbox for e
     assert.deepEqual(((await daemon.handle("/keep", {})).reply as { kept?: unknown }).kept, kept.kept);
     await daemon.handle("/keep", { minutes: 0 });
     assert.deepEqual((await alive()).work, []);
-    // The host's server, registered by whoever starts it: a shell whose children are the agent's commands.
+    // The host's server, registered by whoever starts it. What merely exists under it is not work (the rule itself
+    // is tested on process tables below): a helper of the server that sleeps holds nothing.
     const server = spawn("sh", ["-c", "sleep 300 & wait"], { stdio: "ignore" });
     children.push(server);
     await sleep(400);
     const registered = (await daemon.handle("/host", { pid: server.pid, providers: ["agent-provider-stand-in"] })).reply as { host?: { pid: number } };
     assert.equal(registered.host?.pid, server.pid);
-    assert.match((await alive()).work.join(), /a command is running under the host's server \(sleep 300\)/);
+    assert.deepEqual((await alive()).work, []);
     // The server gone (or never registered): nothing is guessed.
     spawnSync("pkill", ["-P", String(server.pid)]);
     server.kill();
     await sleep(400);
     assert.deepEqual((await alive()).work, []);
-    // An agent process under the server: work while its CPU time advances, not while it only exists.
-    const busy = spawn("sh", ["-c", `"${process.execPath}" -e 'process.title; const until = Date.now() + 2500; while (Date.now() < until) {} setTimeout(() => {}, 60000)' agent-provider-stand-in & wait`], { stdio: "ignore" });
+    // An agent process under the server: work once it has used two seconds of CPU between lookings, not while it only exists.
+    const busy = spawn("sh", ["-c", `"${process.execPath}" -e 'process.title; const until = Date.now() + 4500; while (Date.now() < until) {} setTimeout(() => {}, 60000)' agent-provider-stand-in & wait`], { stdio: "ignore" });
     children.push(busy);
     await sleep(500);
     await daemon.handle("/host", { pid: busy.pid, providers: ["agent-provider-stand-in"] });
-    await alive();
-    await sleep(1200);
+    assert.deepEqual((await alive()).work, [], "seen once: nothing to compare with yet");
+    await sleep(3000);
     assert.match((await alive()).work.join(), /an agent process under the host's server is working/);
-    await sleep(2500);
-    await alive();
-    await sleep(1200);
-    assert.deepEqual((await alive()).work, [], "alive but burning nothing: no sign of a turn");
     spawnSync("pkill", ["-P", String(busy.pid)]);
     busy.kill();
     // A request to a service from the machine's own shell is a request from inside; a public one holds nothing alive.
@@ -2155,4 +2152,55 @@ test("W6 (/ready { start: false }): the procedure ends open without starting a s
   } finally {
     again.close();
   }
+});
+
+test("W17 (door A's host, the rule on process tables): an idle host with its helpers, the provider's MCP server and watchdog shows no work; a command the agent started counts for at most two hours of its life; a provider's idle tick does not count and sustained CPU does", async () => {
+  const { hostWorkOf, HOST_COMMAND_MAX_SEC, HOST_WORKING_WINDOW_MS } = await import("../src/workspace-server.ts");
+  type Row = { pid: number; parent: number; ageSec: number; cpuSec: number; command: string };
+  const host = { pid: 100, providers: ["claude"] };
+  // As door A found it: the server, its launcher and monitor, a kept provider process with its watchdog and MCP server.
+  const idle = (age: number, cpu: Record<number, number> = {}): Row[] => [
+    { pid: 1, parent: 0, ageSec: age + 500, cpuSec: 3, command: "/sbin/init" },
+    { pid: 100, parent: 1, ageSec: age + 60, cpuSec: 20, command: "node /opt/t3/bin/t3 serve" },
+    { pid: 110, parent: 100, ageSec: age + 59, cpuSec: cpu[110] ?? 0, command: "/opt/t3/bin/t3 __process-launcher" },
+    { pid: 111, parent: 110, ageSec: age + 58, cpuSec: cpu[111] ?? 1, command: "/opt/t3/bin/t3-resource-monitor" },
+    { pid: 200, parent: 100, ageSec: age, cpuSec: cpu[200] ?? 30, command: "claude --output-format stream-json" },
+    { pid: 210, parent: 200, ageSec: age - 1, cpuSec: 0, command: "/bin/sh -c read -r _ <&4; kill 200" },
+    { pid: 220, parent: 200, ageSec: age - 2, cpuSec: cpu[220] ?? 2, command: "node /opt/rlocal/mcp/server.ts" },
+    { pid: 900, parent: 1, ageSec: 5, cpuSec: 9, command: "npm test (not under the host)" },
+  ];
+  // Idle for an hour, looked at every 15 s: no work at any looking, though every one of them is alive throughout.
+  let seen = new Map<number, Array<{ cpu: number; at: number }>>();
+  for (let tick = 0; tick < 240; tick += 1) {
+    // The provider and the monitor tick one CPU second every two minutes: idle processes do.
+    const drift = Math.floor(tick / 8);
+    const judged = hostWorkOf(idle(120 + tick * 15, { 200: 30 + drift, 111: 1 + drift, 220: 2 + Math.floor(tick / 40) }), host, seen, tick * 15_000);
+    assert.deepEqual(judged.work, [], `idle at ${tick * 15} s`);
+    seen = judged.seen;
+  }
+  // The agent starts a command (a shell and its child, long after the provider began): work, by existing.
+  const withCommand = (age: number, commandAge: number): Row[] => [...idle(age), { pid: 300, parent: 200, ageSec: commandAge, cpuSec: 0, command: "/bin/zsh -c npm run dev" }, { pid: 301, parent: 300, ageSec: commandAge, cpuSec: 0, command: "node server.js" }];
+  const started = hostWorkOf(withCommand(4000, 3), host, new Map(), 0);
+  assert.deepEqual(started.work, ["2 commands are running under the host's server (/bin/zsh -c npm run dev; node server.js)"]);
+  // Still there with no CPU used (a dev server waiting): still work; past two hours of its life: no longer.
+  assert.equal(hostWorkOf(withCommand(4000 + 3600, 3603), host, started.seen, 3_600_000).work.length, 1);
+  assert.deepEqual(hostWorkOf(withCommand(4000 + HOST_COMMAND_MAX_SEC + 10, HOST_COMMAND_MAX_SEC + 13), host, new Map(), 0).work, []);
+  // A turn: the provider uses CPU for a while. Not at the first looking (nothing to compare), then yes, then no more.
+  let turn = hostWorkOf(idle(600, { 200: 30 }), host, new Map(), 0);
+  assert.deepEqual(turn.work, []);
+  turn = hostWorkOf(idle(615, { 200: 31 }), host, turn.seen, 15_000);
+  assert.deepEqual(turn.work, [], "one second in fifteen: a tick");
+  turn = hostWorkOf(idle(630, { 200: 34 }), host, turn.seen, 30_000);
+  assert.deepEqual(turn.work, ["an agent process under the host's server is working (claude --output-format stream-json)"]);
+  turn = hostWorkOf(idle(630 + 75, { 200: 34 }), host, turn.seen, 30_000 + HOST_WORKING_WINDOW_MS + 15_000);
+  assert.deepEqual(turn.work, [], "quiet for a window: not working");
+  // A helper that does something (the MCP server serving a tool call) is work while it does, named as a process.
+  let helper = hostWorkOf(idle(600), host, new Map(), 0);
+  helper = hostWorkOf(idle(610, { 220: 5 }), host, helper.seen, 10_000);
+  assert.deepEqual(helper.work, ["a process under the host's server is working (node /opt/rlocal/mcp/server.ts)"]);
+  // A short-lived provider probe the server starts: seen once or twice, never two seconds of CPU; not work.
+  const probe = hostWorkOf([...idle(700), { pid: 400, parent: 100, ageSec: 1, cpuSec: 0, command: "claude --version" }], host, helper.seen, 100_000 + HOST_WORKING_WINDOW_MS);
+  assert.deepEqual(probe.work, []);
+  // No provider named at all: nothing under the server is a command; only sustained CPU says work.
+  assert.deepEqual(hostWorkOf(withCommand(4000, 3), { pid: 100, providers: [] }, new Map(), 0).work, []);
 });

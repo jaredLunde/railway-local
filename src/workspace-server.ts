@@ -43,7 +43,7 @@ export const KEEP_MAX_MINUTES = 240;
 /** A command under the host's server holds the sandbox for at most this much of its life (design 4.6: a forgotten `sleep` does not hold one for ever). */
 export const HOST_COMMAND_MAX_SEC = 2 * 3600;
 
-interface ProcessRow {
+export interface ProcessRow {
   pid: number;
   parent: number;
   ageSec: number;
@@ -81,6 +81,68 @@ export function descendants<Row extends { pid: number; parent: number }>(table: 
     }
   }
   return found;
+}
+
+/** What was seen of each process under the host's server at the last lookings: its CPU time then. */
+export type HostSeen = Map<number, Array<{ cpu: number; at: number }>>;
+/** A process is working when it has used at least this much CPU within the window: a twentieth of a core, sustained. */
+export const HOST_WORKING_CPU_SEC = 2;
+export const HOST_WORKING_WINDOW_MS = 60_000;
+/** A process started within this long of the provider process it descends from is that provider's own equipment. */
+export const HOST_EQUIPMENT_SEC = 10;
+
+/**
+ * Work under the host's server (door A, design 4.6), judged from a process table and from nothing a registrant has
+ * to know about the host's helpers. Pure. The registrant names the server's pid and how a provider's process is
+ * recognised (`providers`: a word of its command line, such as "claude").
+ *
+ *  - A COMMAND is a process that is not a provider's, descends from a provider process, and was started more than
+ *    HOST_EQUIPMENT_SEC after it. That is what a tool call does: the agent has to be asked, think and answer before
+ *    it can start anything. A command counts while it runs, for at most HOST_COMMAND_MAX_SEC of its life (a build,
+ *    a test run, a dev server; a forgotten `sleep` does not hold a sandbox for ever).
+ *  - Everything else under the server is standing equipment: the server's own helpers (they descend from no
+ *    provider), a provider process, and what a provider starts as it starts (its MCP servers, its watchdog). Existing
+ *    is not work for any of them, however long they live. Each counts only while it is WORKING: at least
+ *    HOST_WORKING_CPU_SEC of CPU within the last HOST_WORKING_WINDOW_MS. An idle process's occasional tick (a timer,
+ *    a collection: `ps` counts whole seconds on Linux, so one tick reads as a second) is under that; an agent turn
+ *    that streams, or a helper that does something, is over it within a looking or two.
+ *
+ * What this cannot see, and says so in docs/speed/loop.md: a provider that waits on the network using no CPU (a long
+ * think), and equipment a provider starts again later in its life (it is then taken for a command, for at most its
+ * two hours).
+ */
+export function hostWorkOf(table: ProcessRow[], host: { pid: number; providers: string[] }, before: HostSeen, now: number): { work: string[]; seen: HostSeen } {
+  const under = descendants(table, host.pid);
+  const byPid = new Map(table.map(row => [row.pid, row]));
+  const isProvider = (row: ProcessRow) => host.providers.some(name => row.command.includes(name));
+  /** The nearest provider process above `row`, below the server. */
+  const providerAbove = (row: ProcessRow): ProcessRow | undefined => {
+    for (let at = byPid.get(row.parent), hops = 0; at && at.pid !== host.pid && hops < 64; at = byPid.get(at.parent), hops += 1) if (isProvider(at)) return at;
+    return undefined;
+  };
+  const commands: ProcessRow[] = [];
+  const equipment: ProcessRow[] = [];
+  for (const row of under) {
+    const above = isProvider(row) ? undefined : providerAbove(row);
+    if (above && above.ageSec - row.ageSec > HOST_EQUIPMENT_SEC) {
+      if (row.ageSec < HOST_COMMAND_MAX_SEC) commands.push(row);
+    } else equipment.push(row);
+  }
+  const work: string[] = [];
+  if (commands.length) work.push(`${commands.length === 1 ? "a command is" : `${commands.length} commands are`} running under the host's server (${commands.slice(0, 2).map(row => row.command.slice(0, 40)).join("; ")})`);
+  const seen: HostSeen = new Map();
+  const working: ProcessRow[] = [];
+  for (const row of equipment) {
+    const kept = (before.get(row.pid) ?? []).filter(sample => now - sample.at <= HOST_WORKING_WINDOW_MS && sample.cpu <= row.cpuSec);
+    if (kept.length > 0 && row.cpuSec - kept[0]!.cpu >= HOST_WORKING_CPU_SEC) working.push(row);
+    seen.set(row.pid, [...kept, { cpu: row.cpuSec, at: now }].slice(-32));
+  }
+  if (working.length) {
+    const agents = working.filter(isProvider).length;
+    const said = agents === working.length ? (agents === 1 ? "an agent process" : `${agents} agent processes`) : working.length === 1 ? "a process" : `${working.length} processes`;
+    work.push(`${said} under the host's server ${working.length === 1 ? "is" : "are"} working (${working.slice(0, 2).map(row => row.command.slice(0, 40)).join("; ")})`);
+  }
+  return { work, seen };
 }
 
 /** One step of a seal, an unseal or the ready procedure, and how long it took. */
@@ -420,7 +482,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, loop: this.loopLag(), ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -579,14 +641,18 @@ export class WorkspaceCore {
   }
 
   private snapshotDue = false;
+  /** What the last snapshot took, in this process's own time (it is synchronous: nothing else is answered meanwhile). */
+  private snapshotMs = 0;
   /** The last snapshot taken, and the generation it is of. */
   lastSnapshot: (SnapshotResult & { generation: number }) | undefined;
 
   /** Takes the snapshot of the workspace as it is now (src/workspace.ts `snapshot`). Never throws. */
   takeSnapshot(): SnapshotResult & { generation: number } {
     const generation = this.workspace.generation;
+    const began = Date.now();
     try {
       this.lastSnapshot = { ...snapshot(this.options.root, { stateDir: this.options.stateDir, generation }), generation };
+      this.snapshotMs = Date.now() - began;
     } catch (error) {
       this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation, error: error instanceof Error ? error.message : String(error) };
     }
@@ -1004,7 +1070,7 @@ export class WorkspaceCore {
 
   // Door A (design 4.6): what runs under the host's server, as far as a process table can say. Whoever starts that
   // server tells the daemon its pid (`/host { pid, providers? }`); nothing is guessed from names of the daemon's own.
-  private hostSeen = new Map<number, { cpu: number; at: number }>();
+  private hostSeen: HostSeen = new Map();
 
   /** The host's server as registered, if its process is alive. */
   host(): { pid: number; providers: string[] } | undefined {
@@ -1030,30 +1096,13 @@ export class WorkspaceCore {
     return host ? { host } : {};
   }
 
-  /**
-   * Work under the host's server: a process descended from it that is not one of the providers' own is a command in
-   * the agent's shell, and counts while it runs, for at most two hours of its life; a provider's process counts
-   * when its CPU time has advanced since it was last looked at (an agent turn doing something). A provider process
-   * that is alive and burning nothing (a long think on the network) leaves no sign here: see docs/speed/loop.md.
-   */
+  /** Work under the host's server (`hostWorkOf`), from this machine's process table. */
   private hostWork(now: number): string[] {
     const host = this.host();
     if (!host) return [];
-    const table = processTable();
-    const under = descendants(table, host.pid);
-    const work: string[] = [];
-    const commands = under.filter(row => !host.providers.some(name => row.command.includes(name)) && row.ageSec < HOST_COMMAND_MAX_SEC);
-    if (commands.length) work.push(`${commands.length === 1 ? "a command is" : `${commands.length} commands are`} running under the host's server (${commands.slice(0, 2).map(row => row.command.slice(0, 40)).join("; ")})`);
-    let advanced = 0;
-    const seen = new Map<number, { cpu: number; at: number }>();
-    for (const row of under.filter(row => host.providers.some(name => row.command.includes(name)))) {
-      const before = this.hostSeen.get(row.pid);
-      if (before && row.cpuSec > before.cpu) advanced += 1;
-      seen.set(row.pid, { cpu: row.cpuSec, at: now });
-    }
-    this.hostSeen = seen;
-    if (advanced) work.push(`${advanced === 1 ? "an agent process" : `${advanced} agent processes`} under the host's server ${advanced === 1 ? "is" : "are"} working`);
-    return work;
+    const judged = hostWorkOf(processTable(), host, this.hostSeen, now);
+    this.hostSeen = judged.seen;
+    return judged.work;
   }
 
   /** Names of the runs that have no result yet and whose process is alive. */
@@ -1241,11 +1290,17 @@ export class WorkspaceCore {
   }
 
   private async edit(operations: EditOperation[]): Promise<EditResult & { generation?: number; rebuilds?: string[] }> {
+    const steps: StepTime[] = [];
+    const did = stepTimer("edit", steps);
     const result = applyEdit(this.options.root, operations);
-    if (!result.ok) return result;
+    did("check and write the files");
+    if (!result.ok) return { ...result, steps } as EditResult;
     // The generation the watcher raises for this edit: known once the daemon's own barrier has passed.
     const generation = await this.workspace.flush();
-    return { ...result, generation, rebuilds: this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [] };
+    did("count the change (flush)");
+    const rebuilds = this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [];
+    did("which services it rebuilds");
+    return { ...result, generation, rebuilds, steps } as EditResult & { generation: number; rebuilds: string[] };
   }
 
   private list(body: Record<string, unknown>): { entries: Array<{ path: string; type: "file" | "directory"; size?: number }>; truncated?: boolean } {
@@ -1405,7 +1460,7 @@ export class WorkspaceCore {
   private runCounter = 0;
 }
 
-const LAG_EVERY_MS = 250;
+const LAG_EVERY_MS = 50;
 const LAG_WINDOW_MS = 5 * 60_000;
 const NO_CLIENT = () => ({ status: 503, reply: { noClient: true, error: "no client attached" } });
 
