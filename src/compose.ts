@@ -316,6 +316,8 @@ export const ROUTER_MARK = { logger: "rlocal_mark", path: "/_rlocal/mark/" };
  * of the route (src/state-feed.ts sends exactly this User-Agent).
  */
 export const PUBLIC_UNHELD = { browser: "^Mozilla/", feed: "rlocal-feed" };
+/** The same rule, for a User-Agent as the router logged it: is a request with it held on a public site? */
+export const publicHeld = (agent: string | undefined): boolean => !new RegExp(PUBLIC_UNHELD.browser).test(agent ?? "") && agent !== PUBLIC_UNHELD.feed;
 
 const routerLog = (name: string): string[] => [`\tlog ${name} {`, "\t\toutput stderr", "\t\tformat json", "\t}"];
 
@@ -333,6 +335,12 @@ export interface RouterLogEntry {
   generation?: number;
   /** True when the answer is the hold's own refusal, not the service's. */
   refused?: boolean;
+  /** On a public site: true when the request was one the router holds (not a browser's, not rlocal's feed's). */
+  held?: boolean;
+  /** `X-Rlocal-Pending` of the response: a newer generation was on its way when this was answered. */
+  pending?: number;
+  /** True when the hold could not be reached and the request was passed on unheld (`X-Rlocal-Daemon: gone`). */
+  daemonGone?: boolean;
 }
 
 /** One line of the router's output, if it is an access line of one of rlocal's loggers. Pure. */
@@ -340,7 +348,7 @@ export function parseRouterLog(line: string): RouterLogEntry | undefined {
   const from = line.indexOf('{"');
   if (from < 0 || !line.includes('"http.log.access.rlocal_')) return undefined;
   try {
-    const row = JSON.parse(line.slice(from)) as { logger?: string; ts?: number; duration?: number; status?: number; request?: { method?: string; uri?: string }; resp_headers?: Record<string, string[]> };
+    const row = JSON.parse(line.slice(from)) as { logger?: string; ts?: number; duration?: number; status?: number; request?: { method?: string; uri?: string; headers?: Record<string, string[]> }; resp_headers?: Record<string, string[]> };
     const logger = String(row.logger ?? "").replace(/^http\.log\.access\./, "");
     if (!logger.startsWith("rlocal_") || typeof row.ts !== "number") return undefined;
     const header = (name: string): string | undefined => Object.entries(row.resp_headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1]?.[0];
@@ -354,10 +362,27 @@ export function parseRouterLog(line: string): RouterLogEntry | undefined {
       status: Number(row.status) || 0,
       ...(Number.isInteger(generation) && header("x-rlocal-generation") !== undefined ? { generation } : {}),
       ...(header("x-rlocal-hold") === "refused" ? { refused: true } : {}),
+      ...(logger.startsWith("rlocal_public_") ? { held: publicHeld(Object.entries(row.request?.headers ?? {}).find(([key]) => key.toLowerCase() === "user-agent")?.[1]?.[0]) } : {}),
+      ...(header("x-rlocal-pending") !== undefined && Number.isInteger(Number(header("x-rlocal-pending"))) ? { pending: Number(header("x-rlocal-pending")) } : {}),
+      ...(header("x-rlocal-daemon") === "gone" ? { daemonGone: true } : {}),
     };
   } catch {
     return undefined;
   }
+}
+
+/** In the generation directory: the file that holds the generation a service is at (the daemon writes one per routed service). */
+export const serviceGenerationFile = (key: string): string => `s-${key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+
+/**
+ * When the daemon's hold cannot be reached (it is starting, being replaced by newer code, or gone), the router fails
+ * OPEN: the request goes to the service unheld, answered with `X-Rlocal-Daemon: gone` and no generation header (it
+ * never invents one). Told apart from "the service could not be reached" by a variable set just before the hold is
+ * asked and changed just after it answers; an error while it still says `hold` is the hold's.
+ */
+const HOLD_STAGE = { before: "\t\tvars rlocal_stage hold", after: "\t\tvars rlocal_stage service" };
+function failOpen(proxy: string[]): string[] {
+  return ["\thandle_errors {", "\t\t@rlocalHoldGone vars rlocal_stage hold", "\t\thandle @rlocalHoldGone {", "\t\t\theader X-Rlocal-Daemon gone", "\t\t\treverse_proxy {", ...proxy.map(text => `\t\t${text}`), "\t\t\t}", "\t\t}", "\t}"];
 }
 
 function heldSite(address: string, upstream: string, proxy: string[], hold: number): string[] {
@@ -366,15 +391,18 @@ function heldSite(address: string, upstream: string, proxy: string[], hold: numb
     ...routerLog(routerLogName("local", upstream)),
     "\troute {",
     "\t\trequest_header -X-Rlocal-Generation",
+    HOLD_STAGE.before,
     `\t\tforward_auth host.docker.internal:${hold} {`,
     `\t\t\turi /hold?service=${encodeURIComponent(upstream)}`,
     "\t\t\tcopy_headers X-Rlocal-Generation",
     "\t\t}",
+    HOLD_STAGE.after,
     "\t\treverse_proxy {",
     ...proxy.map(text => `\t${text}`),
     "\t\t\theader_down X-Rlocal-Generation {http.request.header.X-Rlocal-Generation}",
     "\t\t}",
     "\t}",
+    ...failOpen(proxy),
     "}",
     "",
   ];
@@ -415,14 +443,18 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
         "\t}",
         "\troute {",
         "\t\trequest_header -X-Rlocal-Generation",
+        "\t\tvars @rlocalHeld rlocal_stage hold",
         `\t\tforward_auth @rlocalHeld host.docker.internal:${hold} {`,
         `\t\t\turi /hold?service=${encodeURIComponent(route.upstream)}&public=1`,
         "\t\t}",
-        // Read after the hold has passed: a held request is labelled with the generation it waited for.
-        `\t\theader X-Rlocal-Generation {file.${gen}/applied}`,
+        HOLD_STAGE.after,
+        // Read after the hold has passed: a held request is labelled with the generation it waited for. The label is
+        // this SERVICE's generation (the daemon moves it when this service's new replicas are ready), not the apply's.
+        `\t\theader X-Rlocal-Generation {file.${gen}/${serviceGenerationFile(route.upstream)}}`,
         `\t\theader @rlocalPending X-Rlocal-Pending {file.${gen}/pending}`,
         ...framedOrPlain(framed).map(text => `\t${text}`),
         "\t}",
+        ...failOpen(proxy),
         "}",
         "",
       );

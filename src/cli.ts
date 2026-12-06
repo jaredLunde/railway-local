@@ -14,7 +14,7 @@ import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./b
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, dockerAvailable, execOk, followLogs, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -687,7 +687,7 @@ async function alive(flags: Flags): Promise<void> {
   process.on("SIGINT", () => done("told to go"));
   const { FORCE_COLOR: _colour, ...env } = process.env;
   const why = await aliveSession({
-    fallbackLingerMs: lingerMs(seedIdleMinutes(root)),
+    fallbackLingerMs: lingerMs(Number(process.env.RLOCAL_IDLE_MINUTES) || seedIdleMinutes(root)),
     stopped: () => !mine(),
     ask: async () => {
       const answer = await requestServer(stateDir, "/alive", {});
@@ -764,12 +764,15 @@ async function serve(flags: Flags): Promise<void> {
     stateDir: join(stateDir, "workspace"),
     autoBuild: process.env.RLOCAL_WORKSPACE === "1",
     ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
-    publish: (applied, pending) => {
-      // For the router's public sites: two small files beside its own, read on every response.
+    publish: (applied, pending, services) => {
+      // For the router's public sites: small files beside its own, read on every response. What is applied, what is
+      // on its way, and for each routed service the generation THAT service is at (ahead of `applied` while the rest
+      // of a generation is still starting).
       try {
         const dir = join(stateDir, GENERATION_DIR);
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "applied"), String(applied));
+        for (const route of first.plan.router.routes) writeFileSync(join(dir, serviceGenerationFile(route.upstream)), String(Math.max(applied, services[route.upstream] ?? 0)));
         if (pending) writeFileSync(join(dir, "pending"), String(pending));
         else rmSync(join(dir, "pending"), { force: true });
       } catch {}
@@ -831,7 +834,8 @@ async function serve(flags: Flags): Promise<void> {
     },
     // Lifetime (design 4.6): the linger comes from the idle timeout the sandbox was created with; whether the counted
     // session is running is said in /state, so a client that finds it ended starts it again with its next call.
-    idleTimeoutMinutes: () => seedIdleMinutes(first.evaluated.root),
+    idleTimeoutMinutes: () => Number(process.env.RLOCAL_IDLE_MINUTES) || seedIdleMinutes(first.evaluated.root),
+    services: () => first.plan.router.routes.map(route => route.upstream),
     ...(process.env.RAILWAY_SANDBOX_ID ? { session: () => (aliveRunning(stateDir) ? { running: true } : { running: false, ...(aliveEnded(stateDir) ? { ended: aliveEnded(stateDir)! } : {}) }) } : {}),
     // Ready, step 8: a project planned with an environment has that environment's facts (its variables) at hand. As
     // built, a client hands them over with the `rlocal up` that precedes this daemon (src/sandbox.ts) and they are kept
@@ -914,6 +918,7 @@ async function serve(flags: Flags): Promise<void> {
     supervisor.reconcile();
     process.once("exit", () => supervisor.close());
   }
+  onServiceReady = key => core.serviceReady(key);
   // The router's access log, read as it is written: which service answered what (src/compose.ts `parseRouterLog`).
   if (serverMode()) {
     const routes = new Map<string, { service: string; local: boolean }>();
@@ -923,7 +928,7 @@ async function serve(flags: Flags): Promise<void> {
       if (!entry) return;
       if (entry.logger === ROUTER_MARK.logger) return void (entry.path.startsWith(ROUTER_MARK.path) && core.observe({ mark: entry.path.slice(ROUTER_MARK.path.length) }));
       const route = routes.get(entry.logger);
-      if (route) core.observe({ ...route, arrived: entry.arrived, answered: entry.answered, method: entry.method, path: entry.path, status: entry.status, ...(entry.generation !== undefined ? { generation: entry.generation } : {}), ...(entry.refused ? { refused: true } : {}) });
+      if (route) core.observe({ ...route, arrived: entry.arrived, answered: entry.answered, method: entry.method, path: entry.path, status: entry.status, ...(entry.generation !== undefined ? { generation: entry.generation } : {}), ...(entry.refused ? { refused: true } : {}), ...(entry.held !== undefined ? { held: entry.held } : {}), ...(entry.pending !== undefined ? { pending: entry.pending } : {}), ...(entry.daemonGone ? { daemonGone: true } : {}) });
     });
     process.once("exit", stop);
   }
@@ -935,7 +940,7 @@ async function serve(flags: Flags): Promise<void> {
     const holder = createServer((request, response) => {
       const url = new URL(request.url ?? "/", "http://rlocal");
       if (request.method !== "GET" || url.pathname !== "/hold") return void response.writeHead(404).end();
-      void core.hold(url.searchParams.get("service") ?? "", { wait: request.headers["x-rlocal-wait"] !== "0" }).then(answer => {
+      void core.hold(url.searchParams.get("service") ?? "", { wait: request.headers["x-rlocal-wait"] !== "0", public: url.searchParams.get("public") === "1" }).then(answer => {
         response.writeHead(answer.status, answer.headers);
         response.end(answer.body);
       });
@@ -1386,6 +1391,9 @@ const UNPROBED_SETTLE_MS = 1000;
 // with a healthcheck is also asked its own healthcheck directly, quickly at
 // first and then less often, so a service that is ready in 100 ms is seen
 // ready in 100 ms without Docker probing every container that often for good.
+/** In the daemon: told each time an apply in hand has one service ready (the hold for that service lets go then). */
+let onServiceReady: ((key: string) => void) | undefined;
+
 async function follow(
   loaded: Loaded,
   upRun: Promise<{ status: number; output: string }>,
@@ -1565,6 +1573,7 @@ async function follow(
       const [name, detail] = label(key);
       const kept = !oneShot && mine.every(row => before.has(row.id));
       track.ready(key, { ms: performance.now() - startedAt, unchanged: kept });
+      if (!oneShot) onServiceReady?.(key);
       const recovered = said.has(key) ? ` (recovered: it exited ${crashes.get(key)} time${crashes.get(key) === 1 ? "" : "s"} on start, then came up)` : "";
       line(sym.ok, name!, `${detail!}${recovered ? c.dim(recovered) : ""}`, c.dim(kept ? "unchanged" : duration(performance.now() - startedAt)));
     }

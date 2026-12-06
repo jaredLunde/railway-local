@@ -38,6 +38,51 @@ export interface BuildOutcome {
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
 
+/** The longest explicit hold (`/keep`). The design bounds it "by the plan's maximum", which nothing in the sandbox knows: four hours until something does. */
+export const KEEP_MAX_MINUTES = 240;
+/** A command under the host's server holds the sandbox for at most this much of its life (design 4.6: a forgotten `sleep` does not hold one for ever). */
+export const HOST_COMMAND_MAX_SEC = 2 * 3600;
+
+interface ProcessRow {
+  pid: number;
+  parent: number;
+  ageSec: number;
+  cpuSec: number;
+  command: string;
+}
+
+/** `[[dd-]hh:]mm:ss[.cc]`, as ps prints elapsed and CPU time, in seconds. */
+export function psSeconds(text: string): number {
+  const [days, rest] = text.includes("-") ? [Number(text.split("-")[0]), text.split("-")[1]!] : [0, text];
+  return rest.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) + days * 86_400;
+}
+
+/** Every process, as `ps` lists them here (the same columns on Linux and macOS). */
+function processTable(): ProcessRow[] {
+  const listed = spawnSync("ps", ["-axo", "pid=,ppid=,etime=,time=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  return (listed.stdout ?? "").split("\n").flatMap(line => {
+    const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
+    return found ? [{ pid: Number(found[1]), parent: Number(found[2]), ageSec: psSeconds(found[3]!), cpuSec: psSeconds(found[4]!), command: found[5]! }] : [];
+  });
+}
+
+/** The processes descended from `pid`, itself not included. Pure. */
+export function descendants<Row extends { pid: number; parent: number }>(table: Row[], pid: number): Row[] {
+  const found: Row[] = [];
+  const wanted = new Set([pid]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of table) {
+      if (wanted.has(row.parent) && !wanted.has(row.pid)) {
+        wanted.add(row.pid);
+        found.push(row);
+        grew = true;
+      }
+    }
+  }
+  return found;
+}
+
 /** One step of a seal, an unseal or the ready procedure, and how long it took. */
 export interface StepTime {
   step: string;
@@ -79,7 +124,7 @@ export interface CoreOptions {
    */
   build: (context: { signal: AbortSignal }) => Promise<BuildOutcome>;
   /** Told the generation that is live and the one pending (if any): for what the router says on public responses. */
-  publish?: (applied: number, pending: number | undefined) => void;
+  publish?: (applied: number, pending: number | undefined, services: Record<string, number>) => void;
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
   runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
   /** Proves the wiring (`rlocal check`). */
@@ -108,6 +153,8 @@ export interface CoreOptions {
   mark?: (token: string) => void;
   /** The record of the last teardown prepare run on this disk, if one was (src/teardown.ts). */
   teardown?: () => unknown;
+  /** The services the router has a route to: those whose generation is published for it. */
+  services?: () => string[];
   /** The sandbox's idle timeout in minutes, as the platform was given it (the seed's record): what the linger is derived from. */
   idleTimeoutMinutes?: () => number | undefined;
   /** Whether the sandbox's counted session (`rlocal alive`, src/alive.ts) is running, and if not when and why it ended. Absent outside a sandbox. */
@@ -168,7 +215,7 @@ export class WorkspaceCore {
   superseded = 0;
   private abort: AbortController | undefined;
   /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
-  readonly holds = { passed: 0, held: 0, refused: 0, stale: 0 };
+  readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0 };
   /** How long an edit or a run waits out a seal (tests shorten it). */
   sealedWaitMs = SEALED_WAIT_MS;
   /** Paths changed since the generation that is applied: what says which services a pending generation rebuilds. */
@@ -224,7 +271,8 @@ export class WorkspaceCore {
     if (this.raised.length > 500) this.raised.shift();
     // A build of an older generation is asked to stop where it safely can.
     if (this.building && generation > this.buildingGeneration) this.abort?.abort();
-    this.options.publish?.(this.applied, generation > this.applied ? generation : undefined);
+    this.relabel();
+    this.options.publish?.(this.applied, generation > this.applied ? generation : undefined, Object.fromEntries(this.readyAt));
     for (const path of changed) this.pendingPaths.add(path);
     if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") for (const path of changed) this.sinceSeal.add(path);
     // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
@@ -279,7 +327,7 @@ export class WorkspaceCore {
       writeFileSync(temp, `${JSON.stringify({ applied: this.applied, ...(this.failure ? { failure: this.failure } : {}) })}\n`);
       renameSync(temp, this.stateFile);
     } catch {}
-    this.options.publish?.(this.applied, this.workspace.generation > this.applied ? this.workspace.generation : undefined);
+    this.publishNow();
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
@@ -353,7 +401,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, public: this.router.public, stale: this.router.stale, ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -556,11 +604,16 @@ export class WorkspaceCore {
    * generation that is live; or refused in words when the build failed, the bound passed, or the caller will not wait.
    * A service the pending generation does not rebuild is never held.
    */
-  async hold(service: string, options: { wait?: boolean; boundMs?: number } = {}): Promise<{ status: 200 | 503; headers: Record<string, string>; body: string }> {
+  async hold(service: string, options: { wait?: boolean; boundMs?: number; public?: boolean } = {}): Promise<{ status: 200 | 503; headers: Record<string, string>; body: string }> {
+    // Never work in hand, from wherever: a third party's monitor of a service must not keep a sandbox alive.
+    if (options.public) this.holds.public += 1;
     const generation = await this.workspace.flush();
-    const touched = generation > this.applied && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
-    const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(this.applied), ...(this.workspace.generation > this.applied ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
-    const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Hold": "refused", "X-Rlocal-Generation": String(this.applied), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
+    // The generation this service is at: the applied one, or a later one whose apply has brought THIS service's new
+    // replicas up already (the rest of that generation may still be starting).
+    const live = () => this.liveOf(service);
+    const touched = generation > live() && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
+    const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(live()), ...(this.workspace.generation > live() ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
+    const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Hold": "refused", "X-Rlocal-Generation": String(live()), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
     if (!touched) {
       this.holds.passed += 1;
       return pass();
@@ -573,12 +626,69 @@ export class WorkspaceCore {
       this.wanted = Math.max(this.wanted, generation);
       this.pump();
     }
-    const passed = await this.barrier(generation, options.boundMs ?? HOLD_BOUND_MS);
-    if (!passed.buildFailed && !passed.timedOut && this.applied < generation) this.holds.stale += 1;
-    if (passed.buildFailed || passed.timedOut) this.holds.refused += 1;
-    if (passed.buildFailed) return failed() ?? refuse(`rlocal: generation ${passed.buildFailed.generation} failed to build; this is not your service answering`);
-    if (passed.timedOut) return refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round((options.boundMs ?? HOLD_BOUND_MS) / 1000)} s; this is not your service answering`);
-    return pass();
+    // Released as soon as this service is at the generation, not when every service of the generation is: a service
+    // that asks a sibling while it starts must not wait for its own readiness (docs/decisions.md "public-hold-3").
+    const boundMs = options.boundMs ?? HOLD_BOUND_MS;
+    const deadline = Date.now() + boundMs;
+    while (live() < generation && !failed() && Date.now() < deadline) {
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, Math.min(1000, Math.max(1, deadline - Date.now())));
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    if (live() >= generation) return pass();
+    this.holds.refused += 1;
+    return failed() ?? refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round(boundMs / 1000)} s; this is not your service answering`);
+  }
+
+  /** Service -> the newest generation whose apply has that service's own replicas up and ready. */
+  private readonly readyAt = new Map<string, number>();
+
+  /** The generation `service` is at: what is applied, or a later generation that has already brought this service up. */
+  liveOf(service: string): number {
+    return Math.max(this.applied, this.readyAt.get(service) ?? 0);
+  }
+
+  /**
+   * Said by the apply in hand each time one service of its generation is ready (every replica new, running and
+   * healthy; or left as it was because the generation does not change it). Requests held for that service go.
+   */
+  serviceReady(service: string): void {
+    if (!this.building || (this.readyAt.get(service) ?? 0) >= this.buildingGeneration) return;
+    this.readyAt.set(service, this.buildingGeneration);
+    this.publishNow();
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+
+  /**
+   * A generation that does not rebuild a service makes that service ready at that generation at once: whoever asks
+   * an untouched service after an edit sees the edit's generation on the answer. Walks the generations raised since
+   * each service's own, in order, and stops at the first that rebuilds it. Returns whether any label moved.
+   */
+  private relabel(): boolean {
+    let moved = false;
+    for (const service of new Set([...(this.options.services?.() ?? []), ...this.readyAt.keys()])) {
+      let live = this.liveOf(service);
+      for (const raise of this.raised) {
+        if (raise.generation <= live) continue;
+        // Unknown what it rebuilds, a gap in what was raised, or it rebuilds this service: the label stays.
+        if (!raise.services || raise.generation !== live + 1 || raise.services.includes(service)) break;
+        live = raise.generation;
+      }
+      if (live > this.liveOf(service)) {
+        this.readyAt.set(service, live);
+        moved = true;
+      }
+    }
+    return moved;
+  }
+
+  private publishNow(): void {
+    this.relabel();
+    this.options.publish?.(this.applied, this.workspace.generation > this.applied ? this.workspace.generation : undefined, Object.fromEntries(this.readyAt));
   }
 
   // ---- what the router saw (its access log): errors since the live generation went live, and stale reads ----
@@ -589,7 +699,7 @@ export class WorkspaceCore {
   private readonly marks = new Map<string, () => void>();
   private markCounter = 0;
   /** Requests to services the router logged, and those among the machine's own that were answered by a version older than a generation raised before they arrived. */
-  readonly router = { local: 0, public: 0, stale: 0, staleSamples: [] as string[] };
+  readonly router = { local: 0, publicHeld: 0, publicUnheld: 0, stale: 0, unheldWhilePending: 0, daemonGone: 0, staleSamples: [] as string[] };
 
   /**
    * One line of the router's access log: a request to `service`, through the held site (`local`: the machine's own
@@ -598,7 +708,7 @@ export class WorkspaceCore {
    * reached the service with a generation older than one raised, for that service, before the request arrived is a
    * stale read, which the hold makes zero and this count proves from the router's side.
    */
-  observe(entry: { mark: string } | { service: string; local: boolean; arrived: number; answered: number; method: string; path: string; status: number; generation?: number; refused?: boolean }): void {
+  observe(entry: { mark: string } | { service: string; local: boolean; arrived: number; answered: number; method: string; path: string; status: number; generation?: number; refused?: boolean; held?: boolean; pending?: number; daemonGone?: boolean }): void {
     if ("mark" in entry) {
       const waiting = this.marks.get(entry.mark);
       this.marks.delete(entry.mark);
@@ -606,7 +716,12 @@ export class WorkspaceCore {
     }
     // The hold's own refusal is not the service answering, and says so itself.
     if (entry.refused) return;
-    this.router[entry.local ? "local" : "public"] += 1;
+    // A request the router held (every local one; a public one that is not a browser's) or did not.
+    const held = entry.local || entry.held === true;
+    this.router[entry.local ? "local" : held ? "publicHeld" : "publicUnheld"] += 1;
+    if (entry.daemonGone) this.router.daemonGone += 1;
+    // By design, not a fault: a browser was served the running version while a newer one was on its way.
+    if (!held && entry.pending !== undefined) this.router.unheldWhilePending += 1;
     if (entry.status >= 500 && entry.answered >= this.appliedAt) {
       const key = `${entry.service} ${entry.method} ${entry.path} ${entry.status}`;
       const row = this.seenErrors.get(key) ?? { service: entry.service, method: entry.method, path: entry.path, status: entry.status, count: 0 };
@@ -615,7 +730,10 @@ export class WorkspaceCore {
       // Bounded: the routes with the most errors are the ones worth saying.
       if (this.seenErrors.size > 200) this.seenErrors.delete([...this.seenErrors.entries()].sort((a, b) => a[1].count - b[1].count)[0]![0]);
     }
-    if (entry.local && entry.generation !== undefined) {
+    // A stale read: a held request answered under a generation older than one raised, for its service, before it
+    // arrived. On a public site the label is the daemon's own file, not the replica's word, so there this proves that
+    // the hold let nothing through early; it cannot prove which replica answered.
+    if (held && !entry.daemonGone && entry.generation !== undefined) {
       let needed = 0;
       for (const raise of this.raised) if (raise.at <= entry.arrived && (!raise.services || raise.services.includes(entry.service))) needed = Math.max(needed, raise.generation);
       if (entry.generation < needed) {
@@ -802,26 +920,116 @@ export class WorkspaceCore {
 
   /** When there was last work in hand: a request arriving or being answered, a file changing, a build or a run going. */
   private lastWork = Date.now();
+  private lockSeen: LockState = "open";
   /** Requests being answered now, whatever the route (but the lifetime's own question). */
   private answeringNow = 0;
 
   /**
    * Is there work in hand, and if not, for how long there has been none. Work, each as this process sees it: a
    * request being answered; a build running or a generation waiting to be built; a run (named or `once`) whose
-   * process is alive; a lock state other than open (preparing, sealing, sealed, closing: someone is in the middle of
-   * something with this workspace). A request or a file change counts for one linger after it: `idleMs` is counted
-   * from the last of them. Asking this is not work.
+   * process is alive; a seal or a close in progress; an explicit keep; what runs under the host's server. A request,
+   * a file change and entering a lock state count for one linger after: `idleMs` is counted from the last of them.
+   * Only this question itself (`rlocal alive`'s) is not work; nor is a request the router held, whoever sent it.
    */
   workInHand(now = Date.now()): { work: string[]; idleMs: number; lingerMs: number } {
     const work: string[] = [];
     if (this.answeringNow > 0 || this.inFlight > 0) work.push("a request is being answered");
     if (this.building) work.push(`generation ${this.buildingGeneration} is being built`);
     else if (this.options.autoBuild !== false && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0)) work.push(`generation ${this.wanted} is waiting to be built`);
-    if (this.lock !== "open") work.push(`the workspace is ${this.lock}`);
+    // A seal or a close in progress ends by itself and is work until it does. The states that do not end by
+    // themselves (`failed`; `preparing`, waiting for a client; `sealed`) are work at the moment they are entered and
+    // for one linger after, like a request: an unvisited fork, or a base left sealed, idles out
+    // (docs/decisions.md "lifetime-and-labels").
+    if (this.lock !== this.lockSeen) {
+      this.lockSeen = this.lock;
+      this.lastWork = now;
+    }
+    if (this.lock === "sealing" || this.lock === "closing") work.push(`the workspace is ${this.lock}`);
     const running = this.runningRuns();
     if (running.length) work.push(`${running.length === 1 ? "a run is" : `${running.length} runs are`} going (${running.slice(0, 3).join(", ")})`);
+    const kept = this.keep(now);
+    if (kept) work.push(`kept until ${kept.until} (asked for ${kept.minutes} min)`);
+    work.push(...this.hostWork(now));
     if (work.length) this.lastWork = now;
     return { work, idleMs: work.length ? 0 : Math.max(0, now - this.lastWork), lingerMs: lingerMs(this.options.idleTimeoutMinutes?.()) };
+  }
+
+  /** An explicit hold (`/keep { minutes }`): until when, if one is in force. On disk, so a daemon started again knows it. */
+  keep(now = Date.now()): { until: string; minutes: number } | undefined {
+    try {
+      const kept = JSON.parse(readFileSync(join(this.options.stateDir, "keep.json"), "utf8")) as { until: string; minutes: number };
+      return Date.parse(kept.until) > now ? kept : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Sets, replaces or (minutes 0) ends the explicit hold. Bounded by `KEEP_MAX_MINUTES`. */
+  setKeep(minutes: number, now = Date.now()): { kept?: { until: string; minutes: number }; limit: number } {
+    const file = join(this.options.stateDir, "keep.json");
+    const asked = Math.min(KEEP_MAX_MINUTES, Math.max(0, Math.floor(Number(minutes) || 0)));
+    if (asked === 0) {
+      rmSync(file, { force: true });
+      return { limit: KEEP_MAX_MINUTES };
+    }
+    const kept = { until: new Date(now + asked * 60_000).toISOString(), minutes: asked };
+    mkdirSync(this.options.stateDir, { recursive: true });
+    writeFileSync(file, `${JSON.stringify(kept)}\n`);
+    return { kept, limit: KEEP_MAX_MINUTES };
+  }
+
+  // Door A (design 4.6): what runs under the host's server, as far as a process table can say. Whoever starts that
+  // server tells the daemon its pid (`/host { pid, providers? }`); nothing is guessed from names of the daemon's own.
+  private hostSeen = new Map<number, { cpu: number; at: number }>();
+
+  /** The host's server as registered, if its process is alive. */
+  host(): { pid: number; providers: string[] } | undefined {
+    try {
+      const host = JSON.parse(readFileSync(join(this.options.stateDir, "host.json"), "utf8")) as { pid: number; providers?: string[] };
+      process.kill(host.pid, 0);
+      return { pid: host.pid, providers: host.providers ?? [] };
+    } catch {
+      return undefined;
+    }
+  }
+
+  setHost(pid: number, providers: string[] = []): { host?: { pid: number; providers: string[] } } {
+    const file = join(this.options.stateDir, "host.json");
+    if (!(pid > 0)) {
+      rmSync(file, { force: true });
+      return {};
+    }
+    mkdirSync(this.options.stateDir, { recursive: true });
+    writeFileSync(file, `${JSON.stringify({ pid, providers: providers.map(String).filter(Boolean).slice(0, 20) })}\n`);
+    this.hostSeen.clear();
+    const host = this.host();
+    return host ? { host } : {};
+  }
+
+  /**
+   * Work under the host's server: a process descended from it that is not one of the providers' own is a command in
+   * the agent's shell, and counts while it runs, for at most two hours of its life; a provider's process counts
+   * when its CPU time has advanced since it was last looked at (an agent turn doing something). A provider process
+   * that is alive and burning nothing (a long think on the network) leaves no sign here: see docs/speed/loop.md.
+   */
+  private hostWork(now: number): string[] {
+    const host = this.host();
+    if (!host) return [];
+    const table = processTable();
+    const under = descendants(table, host.pid);
+    const work: string[] = [];
+    const commands = under.filter(row => !host.providers.some(name => row.command.includes(name)) && row.ageSec < HOST_COMMAND_MAX_SEC);
+    if (commands.length) work.push(`${commands.length === 1 ? "a command is" : `${commands.length} commands are`} running under the host's server (${commands.slice(0, 2).map(row => row.command.slice(0, 40)).join("; ")})`);
+    let advanced = 0;
+    const seen = new Map<number, { cpu: number; at: number }>();
+    for (const row of under.filter(row => host.providers.some(name => row.command.includes(name)))) {
+      const before = this.hostSeen.get(row.pid);
+      if (before && row.cpuSec > before.cpu) advanced += 1;
+      seen.set(row.pid, { cpu: row.cpuSec, at: now });
+    }
+    this.hostSeen = seen;
+    if (advanced) work.push(`${advanced === 1 ? "an agent process" : `${advanced} agent processes`} under the host's server ${advanced === 1 ? "is" : "are"} working`);
+    return work;
   }
 
   /** Names of the runs that have no result yet and whose process is alive. */
@@ -844,6 +1052,14 @@ export class WorkspaceCore {
 
   private async answer(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
     if (route === "/alive") return { status: 200, reply: this.workInHand() };
+    if (route === "/keep") {
+      const asked = (body ?? {}) as { minutes?: number };
+      return { status: 200, reply: { where: this.where(), ...(asked.minutes === undefined ? { ...(this.keep() ? { kept: this.keep() } : {}), limit: KEEP_MAX_MINUTES } : this.setKeep(asked.minutes)) } };
+    }
+    if (route === "/host") {
+      const asked = (body ?? {}) as { pid?: number; providers?: string[] };
+      return { status: 200, reply: { where: this.where(), ...(asked.pid === undefined ? (this.host() ? { host: this.host() } : {}) : this.setHost(Number(asked.pid), Array.isArray(asked.providers) ? asked.providers : [])) } };
+    }
     // A request is work when it arrives and when it is answered; the upward path's replies are another request's tail.
     const counts = route !== "/up/reply";
     if (counts) {

@@ -475,8 +475,8 @@ test("W22: the router asks the daemon before a local route's service, in a route
     const body = site.slice(0, site.indexOf("\n}\n"));
     // Held for every client but a browser and rlocal's own feed (docs/decisions.md "public-hold"; behaviour: the "public-hold (real Caddy)" test).
     assert.ok(body.includes(`forward_auth @rlocalHeld host.docker.internal:41234 {`) && body.includes("not header_regexp User-Agent ^Mozilla/") && body.includes("not header User-Agent rlocal-feed"), `${route.host}: the public site holds only clients that are not browsers`);
-    // It says the generation from two files beside the Caddyfile, never by asking the daemon.
-    assert.ok(site.slice(0, site.indexOf("\n}\n")).includes("header X-Rlocal-Generation {file./etc/caddy/gen/applied}") && site.slice(0, site.indexOf("\n}\n")).includes("header @rlocalPending X-Rlocal-Pending {file./etc/caddy/gen/pending}"), `${route.host}: generation headers on the public site`);
+    // It says the generation from files beside the Caddyfile (the service's own, and what is pending), for a browser without asking the daemon.
+    assert.ok(site.slice(0, site.indexOf("\n}\n")).includes(`header X-Rlocal-Generation {file./etc/caddy/gen/s-${route.upstream}}`) && site.slice(0, site.indexOf("\n}\n")).includes("header @rlocalPending X-Rlocal-Pending {file./etc/caddy/gen/pending}"), `${route.host}: generation headers on the public site`);
     // ...and the same service has a held site on the router's loopback port, for the machine's own shell.
     const local = external.slice(external.indexOf(`http://${route.upstream}.localhost:${plan.router.port} {`));
     assert.ok(external.includes(`http://${route.upstream}.localhost:${plan.router.port} {`) && local.slice(0, local.indexOf("\n}\n")).includes(`uri /hold?service=${route.upstream}`), `${route.upstream}: held at its local name`);
@@ -1534,7 +1534,7 @@ test("seen: /wait and /run say what the router saw answered 5xx since the live g
     late.push(() => daemon.observe(request(500, "/late", { service: "web" })));
     const ran = (await daemon.handle("/run", { command: "true" })).reply as Seen;
     assert.deepEqual(ran.seen, { generation: clean.applied, errors: [{ service: "api", method: "GET", path: "/posts", status: 500, count: 2 }, { service: "api", method: "POST", path: "/posts", status: 502, count: 1 }, { service: "web", method: "GET", path: "/late", status: 500, count: 1 }] });
-    assert.deepEqual((daemon.state() as { router: object }).router, { local: 1, public: 5, stale: 0, errors: 4 });
+    assert.deepEqual((daemon.state() as { router: object }).router, { local: 1, publicHeld: 0, publicUnheld: 5, stale: 0, unheldWhilePending: 0, errors: 4 });
     // A new generation goes live: what the version before answered is not held against it; a line of the old version that arrives late is not either.
     const before = Date.now() - 1;
     writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 'fixed';\n");
@@ -1579,8 +1579,8 @@ test("W22 (counted from the router's log): a request from the machine's own shel
     assert.equal(daemon.router.stale, 0);
     // The one the hold exists to prevent: arrived after the change, answered by the version before.
     local(first, after);
-    const said = (daemon.state() as { router: { stale: number; staleSamples: string[]; local: number; public: number } }).router;
-    assert.deepEqual([said.stale, said.local, said.public], [1, 4, 1]);
+    const said = (daemon.state() as { router: { stale: number; staleSamples: string[]; local: number; publicUnheld: number } }).router;
+    assert.deepEqual([said.stale, said.local, said.publicUnheld], [1, 4, 1]);
     assert.match(said.staleSamples[0]!, new RegExp(`GET api/health answered by generation ${first}; generation ${raised} was raised before it arrived`));
     // And the daemon's own hold agrees with itself: a request it holds passes with the new generation.
     const passed = await daemon.hold("api");
@@ -1631,7 +1631,7 @@ test("W12 (an apply's own wait, local Docker): a container of the wave that exit
 });
 
 test("public-hold (real Caddy): a public address asks the daemon's hold for every client that is not a browser, and for no browser and not rlocal's own feed; a held request is labelled with the generation it waited for; a refusal is the hold's words; X-Rlocal-Wait reaches the hold", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
-  const { caddyfile, GENERATION_DIR, PUBLIC_UNHELD } = await import("../src/compose.ts");
+  const { caddyfile, GENERATION_DIR, PUBLIC_UNHELD, serviceGenerationFile } = await import("../src/compose.ts");
   const { evaluate } = await import("../src/evaluate.ts");
   const { planLocal } = await import("../src/plan.ts");
   const { createServer, request: ask } = await import("node:http");
@@ -1647,8 +1647,8 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
   const holder = await listen((request, response) => {
     asked.push({ url: request.url ?? "", ...(request.headers["x-rlocal-wait"] ? { wait: String(request.headers["x-rlocal-wait"]) } : {}), agent: String(request.headers["user-agent"] ?? "") });
     setTimeout(() => {
-      // As the daemon does it: the generation is published for the router before the held request is let go.
-      writeFileSync(join(dir, "gen", "applied"), hold.generationAfter);
+      // As the daemon does it: the service's generation is published for the router before the held request is let go.
+      writeFileSync(join(dir, "gen", labelFile), hold.generationAfter);
       if (hold.status === 200) return void response.writeHead(200, { "X-Rlocal-Generation": hold.generationAfter }).end();
       response.writeHead(503, { "Retry-After": "2", "X-Rlocal-Hold": "refused", "Content-Type": "text/plain; charset=utf-8" }).end("rlocal: generation 8 failed to build: boom; this is not your service answering\n");
     }, hold.waitMs);
@@ -1656,12 +1656,15 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
   const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
   const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
   const route = { ...plan.router.routes[0]!, external: true, port: upstream.port };
+  const labelFile = serviceGenerationFile(route.upstream);
   const text = caddyfile({ ...plan, router: { ...plan.router, routes: [route] } }, "token", holder.port);
   assert.ok(text.includes(`not header_regexp User-Agent ${PUBLIC_UNHELD.browser}`) && text.includes(`not header User-Agent ${PUBLIC_UNHELD.feed}`));
   mkdirSync(join(dir, "gen"), { recursive: true });
   mkdirSync(join(dir, "site"), { recursive: true });
   assert.equal(GENERATION_DIR, "router/gen");
-  writeFileSync(join(dir, "gen", "applied"), "6");
+  // `applied` says 5: the label a public answer carries is the SERVICE's own generation, not the apply's.
+  writeFileSync(join(dir, "gen", "applied"), "5");
+  writeFileSync(join(dir, "gen", labelFile), "6");
   writeFileSync(join(dir, "gen", "pending"), "7");
   writeFileSync(join(dir, "Caddyfile"), text);
   const name = `rlocal-hold-${process.pid}`;
@@ -1669,12 +1672,12 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
   try {
     docker("run", "-d", "--name", name, "--add-host", "host.docker.internal:host-gateway", "--add-host", `${route.upstream}:host-gateway`, "-p", `127.0.0.1::${route.listen}`, "-v", `${dir}:/etc/caddy`, "caddy:2-alpine", "caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile");
     const port = Number(docker("port", name, `${route.listen}/tcp`).split("\n")[0]!.split(":").pop());
-    const get = (headers: Record<string, string>) => new Promise<{ status: number; generation?: string; pending?: string; hold?: string; body: string; ms: number }>((resolve, reject) => {
+    const get = (headers: Record<string, string>) => new Promise<{ status: number; generation?: string; pending?: string; hold?: string; daemon?: string; body: string; ms: number }>((resolve, reject) => {
       const began = Date.now();
       const sent = ask({ host: "127.0.0.1", port, path: "/x", headers: { host: `${route.host}:${route.listen}`, ...headers } }, response => {
         let body = "";
         response.on("data", chunk => (body += chunk));
-        response.on("end", () => resolve({ status: response.statusCode ?? 0, generation: response.headers["x-rlocal-generation"] as string | undefined, pending: response.headers["x-rlocal-pending"] as string | undefined, hold: response.headers["x-rlocal-hold"] as string | undefined, body, ms: Date.now() - began }));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, generation: response.headers["x-rlocal-generation"] as string | undefined, pending: response.headers["x-rlocal-pending"] as string | undefined, hold: response.headers["x-rlocal-hold"] as string | undefined, daemon: response.headers["x-rlocal-daemon"] as string | undefined, body, ms: Date.now() - began }));
       });
       sent.on("error", reject);
       sent.end();
@@ -1710,6 +1713,19 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
     hold = { status: 200, waitMs: 0, generationAfter: "7" };
     const spoofed = await get({ "user-agent": "Mozilla/5.0", "x-rlocal-generation": "99" });
     assert.equal(spoofed.generation, "7");
+    // The daemon gone (starting, being replaced, crashed): the router fails open. The service answers, the answer
+    // says the daemon is gone, and no generation is invented. A browser never asked and is as before.
+    holder.close();
+    await sleep(200);
+    const open = await get({ "user-agent": "curl/8.7.1" });
+    assert.deepEqual([open.status, open.daemon, open.generation, open.body], [200, "gone", undefined, "the service answered\n"]);
+    const person = await get({ "user-agent": "Mozilla/5.0" });
+    assert.deepEqual([person.status, person.daemon, person.generation], [200, undefined, "7"]);
+    // The SERVICE gone is still the service's own failure, with or without the daemon: never dressed up as "daemon gone" alone.
+    upstream.close();
+    await sleep(200);
+    const down = await get({ "user-agent": "Mozilla/5.0" });
+    assert.deepEqual([down.status, down.daemon], [502, undefined]);
   } finally {
     spawnSync("docker", ["rm", "--force", name], { stdio: "ignore" });
     upstream.close();
@@ -1717,7 +1733,7 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
   }
 });
 
-test("W17 (the rule, daemon's half): work in hand is a request being answered, a build running or waiting, a run whose process is alive, a lock state other than open; a request and a file change count for a linger after them; asking is not work; the linger is the smaller of ten minutes and half the idle timeout", async () => {
+test("W17 (the rule, daemon's half): work in hand is a request being answered, a build running or waiting, a run whose process is alive, a seal or a close in progress; a request, a file change and entering a lock state count for a linger after them; asking is not work; the linger is the smaller of ten minutes and half the idle timeout", async () => {
   const { lingerMs, LINGER_MAX_MS } = await import("../src/workspace-server.ts");
   assert.deepEqual([lingerMs(1), lingerMs(5), lingerMs(20), lingerMs(60), lingerMs(), lingerMs(0)], [30_000, 150_000, LINGER_MAX_MS, LINGER_MAX_MS, LINGER_MAX_MS, LINGER_MAX_MS]);
   const { root, state, core: daemon } = await core({ buildMs: 300 });
@@ -1758,7 +1774,8 @@ test("W17 (the rule, daemon's half): work in hand is a request being answered, a
     assert.deepEqual((await alive()).work, []);
     // A lock state other than open: someone is in the middle of something with this workspace.
     assert.equal((await daemon.seal()).ok, true);
-    assert.deepEqual((await alive()).work, ["the workspace is sealed"]);
+    const sealedNow = await alive();
+    assert.ok(sealedNow.work.length === 0 && sealedNow.idleMs < 200, "sealed: counted from when it was entered, not for ever");
     assert.equal((await daemon.unseal()).ok, true);
     await daemon.barrier(daemon.workspace.generation, 5000);
     assert.deepEqual((await alive()).work, []);
@@ -1814,4 +1831,181 @@ test("W17 (the session): `rlocal alive` stays while the daemon reports work or l
   mkdirSync(join(root, "..", ".rlocal"), { recursive: true });
   writeFileSync(join(root, "..", ".rlocal", "seed.json"), JSON.stringify({ kind: "rlocal.seed", idleTimeoutMinutes: 5 }));
   assert.equal(seedIdleMinutes(root), 5);
+});
+
+test("W17 (design 4.6's other rows): a failed lock does not hold a sandbox for ever; an explicit keep holds it until its end and no longer than the limit; a command under the registered host's server is work while it runs, an agent process there only while its CPU time advances; a request to a service from the machine's own shell is work, one from a public address is not", async () => {
+  const { WorkspaceCore, KEEP_MAX_MINUTES, descendants, psSeconds } = await import("../src/workspace-server.ts");
+  assert.deepEqual([psSeconds("00:07"), psSeconds("01:02:03"), psSeconds("2-01:00:00"), psSeconds("0:00.52")], [7, 3723, 176_400, 0.52]);
+  assert.deepEqual(descendants([{ pid: 2, parent: 1 }, { pid: 3, parent: 2 }, { pid: 4, parent: 9 }, { pid: 5, parent: 3 }], 2).map(row => row.pid), [3, 5]);
+  const { root, state } = scratch();
+  const daemon = new WorkspaceCore({ root, stateDir: state, autoBuild: false, build: async () => ({ ok: true }), rebuilds: () => ["api"], idleTimeoutMinutes: () => 1 }).start();
+  const alive = async () => (await daemon.handle("/alive", {})).reply as { work: string[]; idleMs: number };
+  const { spawn } = await import("node:child_process");
+  const children: Array<{ kill: () => void }> = [];
+  try {
+    await sleep(100);
+    assert.deepEqual((await alive()).work, []);
+    // An explicit keep: work until it ends; bounded; ended by asking for 0; kept on disk.
+    const kept = (await daemon.handle("/keep", { minutes: 100_000 })).reply as { kept: { minutes: number; until: string }; limit: number };
+    assert.deepEqual([kept.kept.minutes, kept.limit], [KEEP_MAX_MINUTES, KEEP_MAX_MINUTES]);
+    assert.match((await alive()).work.join(), /kept until .* \(asked for 240 min\)/);
+    assert.equal(daemon.workInHand(Date.parse(kept.kept.until) + 1).work.length, 0, "it ends by itself");
+    assert.deepEqual(((await daemon.handle("/keep", {})).reply as { kept?: unknown }).kept, kept.kept);
+    await daemon.handle("/keep", { minutes: 0 });
+    assert.deepEqual((await alive()).work, []);
+    // The host's server, registered by whoever starts it: a shell whose children are the agent's commands.
+    const server = spawn("sh", ["-c", "sleep 300 & wait"], { stdio: "ignore" });
+    children.push(server);
+    await sleep(400);
+    const registered = (await daemon.handle("/host", { pid: server.pid, providers: ["agent-provider-stand-in"] })).reply as { host?: { pid: number } };
+    assert.equal(registered.host?.pid, server.pid);
+    assert.match((await alive()).work.join(), /a command is running under the host's server \(sleep 300\)/);
+    // The server gone (or never registered): nothing is guessed.
+    spawnSync("pkill", ["-P", String(server.pid)]);
+    server.kill();
+    await sleep(400);
+    assert.deepEqual((await alive()).work, []);
+    // An agent process under the server: work while its CPU time advances, not while it only exists.
+    const busy = spawn("sh", ["-c", `"${process.execPath}" -e 'process.title; const until = Date.now() + 2500; while (Date.now() < until) {} setTimeout(() => {}, 60000)' agent-provider-stand-in & wait`], { stdio: "ignore" });
+    children.push(busy);
+    await sleep(500);
+    await daemon.handle("/host", { pid: busy.pid, providers: ["agent-provider-stand-in"] });
+    await alive();
+    await sleep(1200);
+    assert.match((await alive()).work.join(), /an agent process under the host's server is working/);
+    await sleep(2500);
+    await alive();
+    await sleep(1200);
+    assert.deepEqual((await alive()).work, [], "alive but burning nothing: no sign of a turn");
+    spawnSync("pkill", ["-P", String(busy.pid)]);
+    busy.kill();
+    // A request to a service from the machine's own shell is a request from inside; a public one holds nothing alive.
+    await sleep(300);
+    const before = (await alive()).idleMs;
+    await daemon.hold("api", { public: true });
+    assert.ok((await alive()).idleMs >= before, "a public request is not work");
+    assert.equal(daemon.holds.public, 1);
+    await daemon.hold("api");
+    assert.ok((await alive()).idleMs >= before, "nor is one the router held for the machine's own shell: a monitor must not keep a sandbox alive");
+    // Lock states that do not end by themselves (failed; preparing, waiting for a client; sealed) are work for one
+    // linger from when they were entered, and then no longer: an unvisited fork idles out. Sealing and closing end.
+    const at = Date.now();
+    for (const lock of ["failed", "preparing", "sealed"] as const) {
+      daemon.lock = lock;
+      const entered = daemon.workInHand(at);
+      assert.deepEqual([entered.work, entered.idleMs], [[], 0], `${lock}: entering it is the last work`);
+      assert.equal(daemon.workInHand(at + 29_000).idleMs, 29_000, `${lock}: idle is counted from then`);
+      daemon.lock = "open";
+      daemon.workInHand(at);
+    }
+    daemon.lock = "sealing";
+    assert.deepEqual(daemon.workInHand(at + 60_000).work, ["the workspace is sealing"]);
+    daemon.lock = "open";
+  } finally {
+    for (const child of children) child.kill();
+    daemon.close();
+  }
+});
+
+test("public-hold-3 (per service): one generation rebuilds api and web, and web's start asks api's public address: that request is let go when api is ready, labelled with the generation, while a request for web is still held; the apply succeeds; the router's files say each service's own generation", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const published: Array<{ applied: number; pending?: number; services: Record<string, number> }> = [];
+  const order: string[] = [];
+  let daemon: InstanceType<typeof WorkspaceCore>;
+  let first = true;
+  daemon = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    rebuilds: paths => (paths.some(path => path.startsWith("src/")) ? ["api", "web"] : []),
+    services: () => ["api", "web"],
+    publish: (applied, pending, services) => void published.push({ applied, ...(pending ? { pending } : {}), services: { ...services } }),
+    build: async () => {
+      if (first) return void (first = false), { ok: true };
+      // The apply, as `follow` reports it: api's replicas come up; web starts and, starting, asks api by its public address.
+      await sleep(150);
+      daemon.serviceReady("api");
+      order.push("api ready");
+      const answer = await daemon.hold("api", { public: true });
+      order.push(`web's call to api answered ${answer.status} under ${answer.headers["X-Rlocal-Generation"]}`);
+      if (answer.status !== 200) return { ok: false, service: "web", lines: ["web could not reach api"] };
+      await sleep(300);
+      daemon.serviceReady("web");
+      order.push("web ready");
+      await sleep(150);
+      return { ok: true };
+    },
+  }).start();
+  try {
+    await daemon.barrier(daemon.workspace.generation, 5000);
+    const before = daemon.applied;
+    writeFileSync(join(root, "src", "f0.ts"), "export const v0 = 2;\n");
+    await sleep(80);
+    const forWeb = daemon.hold("web", { public: true }).then(answer => (order.push(`a request for web answered ${answer.status} under ${answer.headers["X-Rlocal-Generation"]}`), answer));
+    const forApi = daemon.hold("api").then(answer => (order.push(`a local request for api answered ${answer.status} under ${answer.headers["X-Rlocal-Generation"]}`), answer));
+    const waited = await daemon.barrier(daemon.workspace.generation, 10_000);
+    await Promise.all([forWeb, forApi]);
+    const generation = daemon.workspace.generation;
+    assert.equal(waited.applied, generation, "the apply succeeded: nothing waited on its own end");
+    assert.ok(generation > before);
+    assert.deepEqual(order.filter(line => /ready$/.test(line) || line.startsWith("web's call")), ["api ready", `web's call to api answered 200 under ${generation}`, "web ready"]);
+    assert.ok(order.indexOf(`a local request for api answered 200 under ${generation}`) < order.indexOf("web ready"), `api's hold lets go before web is ready: ${order.join(" | ")}`);
+    assert.ok(order.indexOf(`a request for web answered 200 under ${generation}`) > order.indexOf("web ready"), `web's does not: ${order.join(" | ")}`);
+    // What the router is given: api at the new generation while applied is still the old one, then both.
+    assert.ok(published.some(row => row.applied === before && row.services.api === generation && row.services.web === undefined), JSON.stringify(published));
+    assert.ok(published.some(row => row.applied === before && row.services.web === generation));
+    assert.equal(published.at(-1)!.applied, generation);
+    assert.equal(daemon.liveOf("api"), generation);
+    // Nothing pending: a service is said ready only by an apply in hand.
+    daemon.serviceReady("api");
+    assert.equal(daemon.liveOf("api"), generation);
+    // A generation that rebuilds neither: both are at it at once, before anything is applied, and the answer says so.
+    writeFileSync(join(root, "README.md"), "notes\n");
+    const noted = await daemon.workspace.flush();
+    assert.equal(noted, generation + 1);
+    assert.deepEqual([daemon.liveOf("api"), daemon.liveOf("web")], [noted, noted]);
+    assert.equal((await daemon.hold("api", { public: true })).headers["X-Rlocal-Generation"], String(noted));
+    assert.deepEqual(published.at(-1)!.services, { api: noted, web: noted });
+    // One that rebuilds them again: their labels stay where they are until each is ready.
+    await daemon.barrier(noted, 5000);
+    first = true;
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 9;\n");
+    const again = await daemon.workspace.flush();
+    assert.deepEqual([daemon.liveOf("api"), daemon.liveOf("web")], [noted, noted]);
+    await daemon.barrier(again, 5000);
+    assert.deepEqual([daemon.liveOf("api"), daemon.liveOf("web")], [again, again]);
+  } finally {
+    daemon.close();
+  }
+});
+
+test("public-hold-3 (the counts): the router's log says which public requests were held (not a browser's) and which were not; a stale read is counted among the held, local and public; a browser served the running version while a newer one was pending is counted apart and is no fault; a request passed on with the daemon gone is counted and never judged", async () => {
+  const { parseRouterLog, publicHeld } = await import("../src/compose.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  assert.deepEqual([publicHeld("curl/8.7.1"), publicHeld("node"), publicHeld(undefined), publicHeld("Mozilla/5.0 (X11)"), publicHeld("rlocal-feed")], [true, true, true, false, false]);
+  const line = (agent: string | undefined, headers: Record<string, string[]>, status = 200) => JSON.stringify({ level: "info", ts: 1000.5, logger: "http.log.access.rlocal_public_api", request: { method: "GET", uri: "/x?y=1", headers: agent ? { "User-Agent": [agent] } : {} }, duration: 0.25, status, resp_headers: headers });
+  assert.deepEqual(parseRouterLog(line("curl/8.7.1", { "X-Rlocal-Generation": ["4"] })), { logger: "rlocal_public_api", arrived: 1_000_250, answered: 1_000_500, method: "GET", path: "/x", status: 200, generation: 4, held: true });
+  assert.deepEqual(parseRouterLog(line("Mozilla/5.0", { "X-Rlocal-Generation": ["4"], "X-Rlocal-Pending": ["5"] })), { logger: "rlocal_public_api", arrived: 1_000_250, answered: 1_000_500, method: "GET", path: "/x", status: 200, generation: 4, held: false, pending: 5 });
+  assert.deepEqual(parseRouterLog(line(undefined, { "X-Rlocal-Daemon": ["gone"] })), { logger: "rlocal_public_api", arrived: 1_000_250, answered: 1_000_500, method: "GET", path: "/x", status: 200, held: true, daemonGone: true });
+  const { root, state } = scratch();
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, autoBuild: false, build: async () => ({ ok: true }), rebuilds: () => ["api"], mark: () => {} }).start();
+  try {
+    await sleep(50);
+    writeFileSync(join(root, "src", "f0.ts"), "export const v0 = 3;\n");
+    const raised = await daemon.workspace.flush();
+    const later = Date.now() + 1000;
+    const base = { service: "api", method: "GET", path: "/x", status: 200, arrived: later, answered: later + 5 };
+    daemon.observe({ ...base, local: true, generation: raised });
+    daemon.observe({ ...base, local: false, held: true, generation: raised });
+    daemon.observe({ ...base, local: false, held: true, generation: raised - 1 });
+    daemon.observe({ ...base, local: false, held: false, generation: raised - 1, pending: raised });
+    daemon.observe({ ...base, local: false, held: false, generation: raised });
+    daemon.observe({ ...base, local: false, held: true, daemonGone: true });
+    const router = (daemon.state() as { router: Record<string, unknown> }).router;
+    assert.deepEqual({ local: router.local, publicHeld: router.publicHeld, publicUnheld: router.publicUnheld, stale: router.stale, unheldWhilePending: router.unheldWhilePending, daemonGone: router.daemonGone }, { local: 1, publicHeld: 3, publicUnheld: 2, stale: 1, unheldWhilePending: 1, daemonGone: 1 });
+    assert.match((router.staleSamples as string[])[0]!, /answered by generation \d+; generation \d+ was raised before it arrived/);
+  } finally {
+    daemon.close();
+  }
 });
