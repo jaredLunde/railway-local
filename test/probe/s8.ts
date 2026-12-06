@@ -163,7 +163,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const passed = checked.some(step => /Wiring: all \d+ checks passed/.test(step.output));
   run.check("transcript: it ran the wiring check on this machine's slice, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   outcome.wiringChecksPassed = passed;
-  if (story.steps.some(step => /No workspace daemon is running/.test(step.output))) {
+  if (story.steps.some(step => /No workspace daemon is running|workspace daemon for this directory is not answering/.test(step.output))) {
     // For the daemon's owner: what the record said against the newest source file, and whether a daemon process lives.
     const record = join(project, ".railway", "local", "apply-server.json");
     const newest = spawnSync("sh", ["-c", `find ${JSON.stringify(join(REPO, "src"))} -name '*.ts' -exec stat -f '%m %N' {} + | sort -n | tail -1`], { encoding: "utf8" }).stdout.trim();

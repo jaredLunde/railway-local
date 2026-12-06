@@ -21,6 +21,7 @@
 // The pure parts (readWhere, nativeKind, toCalls, measure, treeDiff) are tested with no raildev in
 // test/probe/story.test.ts.
 import { spawnSync } from "node:child_process";
+import { cpus, loadavg } from "node:os";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -347,6 +348,11 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
   run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
+  // What this run shares the machine and raildev with, read before the thread starts: every time in the report is beside these.
+  const liveAtStart = await liveSandboxes(facts.environmentId).catch(() => []);
+  const load = { runningSandboxesInTheEnvironment: liveAtStart.length, loadAverage: loadavg().map(value => Math.round(value * 100) / 100), cpus: cpus().length, at: new Date().toISOString() };
+  run.note("load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)", load);
+  run.numbers.loadAtStart = load;
   const treeBefore = treeOf(project);
   const headBefore = git(project, "rev-parse", "HEAD").trim();
   const extraSandboxes: string[] = [];
@@ -470,6 +476,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
       run.numbers = {
         ...run.numbers,
+        loadAtEnd: { loadAverage: loadavg().map(value => Math.round(value * 100) / 100), at: new Date().toISOString() },
         threadWallSeconds: story.beats.reduce((sum, beat) => sum + Number(beat.wallSeconds), 0),
         toolSeconds: Math.round(story.beats.reduce((sum, beat) => sum + Number(beat.toolSeconds), 0) * 10) / 10,
         turnSeconds: Object.fromEntries(story.beats.map(beat => [beat.turn, beat.wallSeconds])),
