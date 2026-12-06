@@ -1896,7 +1896,9 @@ const wholeLib = (file: string = WHOLE_FILE): string => [
   // has no line. sha256sum marks a name that holds a backslash by a leading one and doubles it: undone, so the line is the name.
   `whash() { tr '\\n' '\\0' | xargs -0 -r sha256sum 2>/dev/null | sed -e '/^\\\\/{s/^\\\\//;s/\\\\\\\\/\\\\/g;}' -e 's/^\\([0-9a-f]*\\)  /hash \\1 /'; }`,
   // The hashed files of the manifest that are not now what it says, one path a line: one hashing of them all, compared with the manifest's own lines.
-  `wdiff() { grep '^hash ' "$M" | cut -d' ' -f3- | whash | awk 'NR==FNR { now[substr($0, 71)] = substr($0, 6, 64); next } /^hash / { p = substr($0, 71); if (now[p] != substr($0, 6, 64)) print p }' - "$M"; }`,
+  // A file with no line from the hashing (it cannot be read) differs: also when NONE could be read, which is why the
+  // hashing's lines are read to their end first and the manifest second, by name, and not by which input comes first.
+  `wdiff() { grep '^hash ' "$M" | cut -d' ' -f3- | whash | awk -v m="$M" 'BEGIN { while ((getline l) > 0) now[substr(l, 71)] = substr(l, 6, 64); while ((getline l < m) > 0) if (l ~ /^hash /) { p = substr(l, 71); if (now[p] != substr(l, 6, 64)) print p } }'; }`,
   // Nanoseconds now (seconds where date knows no %N), and the milliseconds since: what each step cost, printed as \`<name>_ms=\`.
   `wt() { date +%s%N | tr -d N; }`,
   `wms() { n=$(wt); if [ "\${#n}" -gt 12 ]; then echo $(( (n - $1) / 1000000 )); else echo $(( (n - $1) * 1000 )); fi; }`,

@@ -1345,6 +1345,21 @@ test("capture-one-take: an after-check removes the manifest from the live source
   assert.equal(movedAfter.status, 48);
   assert.match(movedAfter.stdout, /^whole=.*cli\.ts was written after the disk was synced for the save/);
   assert.ok(!existsSync(manifest) && !existsSync(`${manifest}.at`));
+  // A listed file that cannot be read when the check hashes them all has no line from the one hashing: refused, by
+  // name (not passed for want of a line). Its mode was changed before the mark, so nothing is "newer": only the hash can tell (the mark is set again after the change).
+  git("checkout", "-q", "--", ".");
+  writeFileSync(join(tool, "cli.ts"), "rlocal\n");
+  write("save box-1 named");
+  spawnSync("chmod", ["000", join(tool, "cli.ts")]);
+  spawnSync("sleep", ["1.1"]);
+  writeFileSync(`${manifest}.at`, "");
+  spawnSync("sleep", ["1.1"]);
+  const unread = run(after);
+  spawnSync("chmod", ["644", join(tool, "cli.ts")]);
+  assert.equal(unread.status, 48, unread.stderr);
+  assert.match(unread.stdout, /^whole=.*cli\.ts is not what was saved$/m);
+  assert.match(unread.stderr, /hashes_ms=/, "it was the hashing step that refused");
+  assert.doesNotMatch(unread.stderr, /stores_ms=/);
   // The chain's check on the first fork, a booted copy: a store written by its boot is not asked, a tree is; the manifest stays.
   write("save box-1 fork", [store]);
   writeFileSync(join(store, "metadata.db"), "rewritten at boot");
