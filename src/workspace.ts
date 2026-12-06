@@ -80,13 +80,99 @@ export interface EditResult {
   ok: boolean;
   /** path -> its new hash, or null when the edit removed it. */
   hashes?: Record<string, string | null>;
-  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; matches?: number };
+  /**
+   * Why nothing was changed. For a replace whose old text is not in the file (`no-match`): `near`, the stretch of the
+   * file nearest to it, exactly as the file has it, so the next try can copy it with no read in between; absent when
+   * nothing in the file resembles it. For one whose old text is there more than once (`many-matches`): `matches`,
+   * how many, and `matchLines`, the line each begins on (the first `MATCH_LINES` of them).
+   */
+  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; matches?: number; matchLines?: number[]; near?: Near };
   /**
    * For each write and replace, in the order asked: the edited region as it now stands in the file, with a few lines
    * around it (`from` and `to` are 1-based line numbers, inclusive), so the caller sees the result of its edit with
    * no second request. At most `AFTER_LINES` lines each; `cut` says how many lines of the region were left out.
    */
   after?: Array<{ path: string; from: number; to: number; text: string; cut?: number }>;
+}
+
+/** Where in a file the text a replace looked for most nearly is. */
+export interface Near {
+  /** 1-based line of the first line shown. */
+  from: number;
+  /** The file's own lines from there: as many as old has, at most `AFTER_LINES`. */
+  lines: string[];
+  /** Lines of the stretch left out when old is longer than is shown. */
+  cut?: number;
+  /** Every line of old is there, in order, differing only in whitespace at the lines' ends or beginnings. */
+  whitespaceOnly: boolean;
+  /** The first line that differs: its number in the file, what the file has, and what old has there. */
+  firstDifferentLine?: { line: number; has: string; wanted: string };
+}
+
+/** How many of a refused replace's occurrences are named by line. */
+export const MATCH_LINES = 50;
+
+/** The lines (1-based) on which each occurrence of `old` in `content` begins. Pure. */
+export function occurrenceLines(content: string, old: string): number[] {
+  const lines: number[] = [];
+  let line = 1;
+  let counted = 0;
+  for (let at = content.indexOf(old); at >= 0 && old; at = content.indexOf(old, at + old.length)) {
+    for (; counted < at; counted += 1) if (content.charCodeAt(counted) === 10) line += 1;
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * The stretch of a file nearest to a text that was not found in it: the window with the most lines equal to old's
+ * once whitespace at their ends is ignored; failing any, the line sharing the most words with old's first line that
+ * has words (at least half of them). Undefined when nothing in the file resembles it. Pure. (The same rule as the
+ * tools' own `nearest`, mcp/workspace.ts, which this replaces a second request for.)
+ */
+export function nearestTo(content: string, old: string): Near | undefined {
+  const file = content.split("\n");
+  const wanted = old.replace(/\n$/, "").split("\n");
+  const trimmed = wanted.map(line => line.trim());
+  let best = { at: -1, score: 0 };
+  // Only a line of the file that equals one of old's can begin or belong to a window that scores: the others are skipped.
+  const known = new Set(trimmed.filter(Boolean));
+  const fileTrimmed = file.map(line => line.trim());
+  const starts = new Set<number>();
+  fileTrimmed.forEach((line, at) => {
+    if (!known.has(line)) return;
+    for (let offset = 0; offset < trimmed.length && offset <= at; offset += 1) if (trimmed[offset] === line) starts.add(at - offset);
+  });
+  for (const at of [...starts].sort((one, two) => one - two)) {
+    let score = 0;
+    for (let offset = 0; offset < trimmed.length && at + offset < file.length; offset += 1) if (trimmed[offset] && fileTrimmed[at + offset] === trimmed[offset]) score += 1;
+    if (score > best.score) best = { at, score };
+  }
+  if (best.score === 0) {
+    const words = (line: string): string[] => line.split(/[^A-Za-z0-9_$]+/).filter(word => word.length > 1);
+    const first = wanted.find(line => words(line).length) ?? "";
+    const want = new Set(words(first));
+    if (want.size === 0) return undefined;
+    let shared = { at: -1, count: 0 };
+    file.forEach((line, at) => {
+      const count = new Set(words(line).filter(word => want.has(word))).size;
+      if (count > shared.count) shared = { at, count };
+    });
+    if (shared.count < Math.max(1, Math.ceil(want.size / 2))) return undefined;
+    best = { at: Math.max(0, shared.at - wanted.indexOf(first)), score: 0 };
+  }
+  const stretch = file.slice(best.at, best.at + wanted.length);
+  const lines = stretch.slice(0, AFTER_LINES);
+  const offset = stretch.findIndex((line, index) => line !== (wanted[index] ?? ""));
+  const differs = offset >= 0 ? offset : stretch.length < wanted.length ? stretch.length : -1;
+  const whitespaceOnly = stretch.length === wanted.length && stretch.every((line, index) => line.trim() === trimmed[index]);
+  return {
+    from: best.at + 1,
+    lines,
+    ...(stretch.length > lines.length ? { cut: stretch.length - lines.length } : {}),
+    whitespaceOnly,
+    ...(differs >= 0 ? { firstDifferentLine: { line: best.at + 1 + differs, has: (stretch[differs] ?? "").slice(0, 400), wanted: (wanted[differs] ?? "").slice(0, 400) } } : {}),
+  };
 }
 
 /** How much of an edited region an edit's answer shows: lines per edit, lines of context each side, and edits per answer. */
@@ -133,7 +219,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
   };
   // What to show of each write and replace once everything is applied: where in its file the new text went.
   const shown: Array<{ path: string; start: number; text: string }> = [];
-  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; matches?: number } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
+  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; matches?: number; matchLines?: number[]; near?: Near } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
 
   for (const [index, operation] of operations.entries()) {
     const path = insidePath(operation.path);
@@ -164,8 +250,11 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       }
       const text = have.toString("utf8");
       const matches = text.split(operation.old).length - 1;
-      if (matches === 0) return refuse(index, path, "no-match", { currentHash: hashOf(have) });
-      if (matches > 1 && !operation.all) return refuse(index, path, "many-matches", { matches, currentHash: hashOf(have) });
+      if (matches === 0) {
+        const near = nearestTo(text, operation.old);
+        return refuse(index, path, "no-match", { currentHash: hashOf(have), ...(near ? { near } : {}) });
+      }
+      if (matches > 1 && !operation.all) return refuse(index, path, "many-matches", { matches, matchLines: occurrenceLines(text, operation.old).slice(0, MATCH_LINES), currentHash: hashOf(have) });
       next.set(path, Buffer.from(operation.all ? text.split(operation.old).join(operation.new) : text.replace(operation.old, () => operation.new!)));
       shown.push({ path, start: text.indexOf(operation.old), text: operation.new });
     } else if (operation.op === "delete") {

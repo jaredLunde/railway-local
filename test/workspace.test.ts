@@ -2205,3 +2205,41 @@ test("W17 (door A's host, the rule on process tables): an idle host with its hel
   // No provider named at all: nothing under the server is a command; only sustained CPU says work.
   assert.deepEqual(hostWorkOf(withCommand(4000, 3), { pid: 100, providers: [] }, new Map(), 0).work, []);
 });
+
+test("/edit says what would have matched: a replace whose old text is not there comes back with the nearest stretch of the file as it is, whether it differs only in whitespace, and the first line that differs; one that matches several times comes back with the line of each; nothing is written", async () => {
+  const { applyEdit, nearestTo, occurrenceLines, AFTER_LINES, MATCH_LINES } = await import("../src/workspace.ts");
+  const { root } = scratch();
+  const body = ["export function total(items: number[]): number {", "  let sum = 0;", "  for (const item of items) {", "    sum += item;", "  }", "  return sum;", "}", "", "export const zero = 0;", "export const one = 1;", "export const two = 0;"];
+  const path = join(root, "src", "sum.ts");
+  writeFileSync(path, `${body.join("\n")}\n`);
+  const before = readFileSync(path, "utf8");
+  // Indented two spaces deeper than the file: whitespace only, and the lines to copy are the file's own.
+  const deeper = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "    for (const item of items) {\n      sum += item;\n    }\n", new: "x" }]);
+  assert.deepEqual([deeper.ok, deeper.refused?.reason], [false, "no-match"]);
+  assert.deepEqual(deeper.refused?.near, { from: 3, lines: ["  for (const item of items) {", "    sum += item;", "  }"], whitespaceOnly: true, firstDifferentLine: { line: 3, has: "  for (const item of items) {", wanted: "    for (const item of items) {" } });
+  // One line really different: not whitespace only; the first different line is named with both texts.
+  const wrong = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "  let sum = 0;\n  for (const item of list) {\n    sum += item;\n", new: "x" }]);
+  assert.deepEqual(wrong.refused?.near, { from: 2, lines: ["  let sum = 0;", "  for (const item of items) {", "    sum += item;"], whitespaceOnly: false, firstDifferentLine: { line: 3, has: "  for (const item of items) {", wanted: "  for (const item of list) {" } });
+  // No whole line agrees: the line that shares most of old's words. Nothing resembling it: no `near` at all.
+  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "export function total(values: number[]) {", new: "x" }]).refused?.near?.from, 1);
+  const none = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "completely unrelated words here", new: "x" }]);
+  assert.deepEqual([none.refused?.reason, none.refused?.near], ["no-match", undefined]);
+  // Old runs past the end of the file: the stretch is shorter, and the first difference is where the file stops.
+  const past = nearestTo("a\nb\n", "a\nb\n\nc\nd");
+  assert.deepEqual([past?.from, past?.whitespaceOnly, past?.firstDifferentLine?.wanted], [1, false, "c"]);
+  // A long old text: at most AFTER_LINES lines shown, the rest counted, as an edit's `after` does.
+  const long = Array.from({ length: 100 }, (_, index) => `row ${index}`);
+  const cut = nearestTo(`${long.join("\n")}\n`, long.map((line, index) => (index === 70 ? "row seventy" : ` ${line}`)).join("\n"));
+  assert.deepEqual([cut?.from, cut?.lines.length, cut?.cut, cut?.whitespaceOnly, cut?.firstDifferentLine?.line], [1, AFTER_LINES, 60, false, 1]);
+  // Several matches: how many, and the line each is on.
+  const many = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: " = 0;", new: " = 1;" }]);
+  assert.deepEqual([many.refused?.reason, many.refused?.matches, many.refused?.matchLines], ["many-matches", 3, [2, 9, 11]]);
+  assert.deepEqual(occurrenceLines("aa\naaaa\n", "aa"), [1, 2, 2]);
+  writeFileSync(join(root, "src", "rep.ts"), "x\n".repeat(200));
+  const lots = applyEdit(root, [{ op: "replace", path: "src/rep.ts", old: "x", new: "y" }]);
+  assert.deepEqual([lots.refused?.matches, lots.refused?.matchLines?.length, lots.refused?.matchLines?.at(-1)], [200, MATCH_LINES, MATCH_LINES]);
+  // All or none: a refusal in the second operation leaves the first unwritten.
+  const both = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "export const one = 1;", new: "export const one = 11;" }, { op: "replace", path: "src/sum.ts", old: "nope nope", new: "x" }]);
+  assert.equal(both.ok, false);
+  assert.equal(readFileSync(path, "utf8"), before);
+});
