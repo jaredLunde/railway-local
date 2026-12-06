@@ -101,17 +101,23 @@
     {
       "file": "docs/video/s2-door-a.mp4",
       "report": "test/reports/s2-door-a.json",
-      "run": "s2-door-a-20261206T113020Z"
+      "run": "s2-door-a-20261206T113020Z",
+      "sha256": "d9aaf5fe8b0dde963767963948e487e4f3c87aa653c658f45f8273ea353211cb",
+      "size": 21422471
     },
     {
       "file": "docs/video/s9-door-a.mp4",
       "report": "test/reports/s9-door-a.json",
-      "run": "s9-door-a-20261206T115634Z"
+      "run": "s9-door-a-20261206T115634Z",
+      "sha256": "4a8d66ebf416233ef6c4b412c428c56fb6b9ba747119afd0ff650b19bd81c3d3",
+      "size": 12349520
     },
     {
       "file": "docs/video/s4-door-a.mp4",
       "report": "test/reports/s4-door-a.json",
-      "run": "s4-door-a-20261206T131449Z"
+      "run": "s4-door-a-20261206T131449Z",
+      "sha256": "49c57ce4b36c8db21a8b2b33a65449bb9618650a57abf0b7c1490012112f4a74",
+      "size": 12818842
     }
   ]
 }

@@ -7,6 +7,7 @@
 // Each turn records this Mac's load and how many sandboxes were live in the fixture's environment. From S5 on a
 // door A thread holds its own lock (/tmp/t3-door-a.lock), so a door B thread may have been running beside it.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
@@ -264,8 +265,10 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
             copyFileSync(made.out, join(REPO, filmFile));
             run.note("film", `${made.frames} frames over ${made.seconds} s; ${made.out.replace(`${REPO}/`, "")} copied to ${filmFile}`);
             const listFile = join(REPO, "docs", "video", "films.json");
-            const list: { films: Array<{ file: string; report: string; run: string }> } = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : { films: [] };
-            list.films = [...list.films.filter(film => film.file !== filmFile), { file: filmFile, report: `test/reports/${id}-door-a.json`, run: runId }];
+            // The ledger's film check reads the film's hash and size from this record (films are not in git).
+            const bytes = readFileSync(join(REPO, filmFile));
+            const list: { films: Array<{ file: string; report: string; run: string; sha256?: string; size?: number }> } = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : { films: [] };
+            list.films = [...list.films.filter(film => film.file !== filmFile), { file: filmFile, report: `test/reports/${id}-door-a.json`, run: runId, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }];
             writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`);
           }
         } catch (error) {
