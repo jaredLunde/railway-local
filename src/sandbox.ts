@@ -4175,12 +4175,25 @@ export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags
   }
 }
 
+/**
+ * `--box` on a destroy names ONE fork. Naming the base there (the word, or the base's own id) used to fall through to
+ * the branch that destroys the base and every fork and removes the record: asked for one thing, it took everything.
+ * It is refused before anything is touched, with what would do that if it is what is wanted. Pure.
+ */
+export function destroyBoxRefusal(box: string | undefined, baseId: string | undefined): string | undefined {
+  const asked = (box ?? "").trim();
+  if (!asked || (asked !== "base" && asked !== baseId)) return undefined;
+  return "Nothing was destroyed: the base is not a fork. --box names one fork to destroy; `rlocal sandbox destroy` with no --box destroys the base and its forks.";
+}
+
 async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<void> {
   const saved = readSaved(loaded);
   if (!saved) {
     out(c.dim("No sandbox recorded for this project."));
     return;
   }
+  const refused = flags.keep ? undefined : destroyBoxRefusal(flags.box, saved.id);
+  if (refused) throw new Error(refused);
   if (flags.keep) {
     // Keep one fork, destroy the others. Each destroy is asked for and acknowledged; none is waited for, because the
     // platform can take minutes to act on one (docs/ubersandbox-scope.md, O1) and the person has their answer already.
@@ -4198,13 +4211,13 @@ async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> =
     }));
     const gone = others.filter(fork => !failed.some(line => line.startsWith(`${fork.label}:`)));
     updateSaved(loaded, now => ({ ...now, ...(workspacePath() ? { home: kept.id } : {}), forks: (now.forks ?? []).filter(fork => !gone.some(other => other.id === fork.id)).map(fork => (fork.id === kept.id ? { ...fork, kept: true } : fork)) }));
-    if (workspacePath()) out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out, and rlocal sandbox destroy --fork base removes it now.`)}`);
+    if (workspacePath()) out(`${sym.ok} home is now ${c.bold(kept.name ?? kept.label)}: a call that names no sandbox acts there. ${c.dim(`Its work is on branch ${workBranch(kept)}; the base (${saved.name ?? saved.id.slice(0, 8)}) stays until it idles out.`)}`);
     forgetSync(loaded, gone.map(fork => fork.id));
     out(`${sym.ok} kept fork ${c.bold(kept.label)} ${c.dim(kept.id)}; ${gone.length} other fork(s) destroyed with their volume forks${gone.length ? c.dim(` (${gone.map(fork => fork.label).join(", ")})`) : ""}`);
     if (failed.length) throw new Error(`Could not destroy ${failed.length} fork(s), which are still recorded:\n${failed.join("\n")}`);
     return;
   }
-  if (flags.box && flags.box !== "base" && flags.box !== saved.id) {
+  if (flags.box) {
     const fork = pickBox(saved, flags.box) as ForkRecord;
     mark("destroy:request", { box: fork.id });
     if (backend.target === "raildev" && saved.environment) await destroyBox(loaded, { ...fork, environment: saved.environment });

@@ -157,7 +157,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1949
+  1962
  ],
  [
   "mcp/server.ts",
@@ -187,12 +187,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  3207
+  3220
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3225
+  3238
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  3028
+  3041
  ],
  [
   "mcp/server.ts",
@@ -212,7 +212,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1706
+  1719
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -487,7 +487,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  4257
+  4270
  ],
  [
   "src/sandbox.ts",
@@ -582,7 +582,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  4213
+  4226
  ],
  [
   "src/sandbox.ts",
@@ -607,7 +607,7 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  4245
+  4258
  ],
  [
   "src/sandbox.ts",

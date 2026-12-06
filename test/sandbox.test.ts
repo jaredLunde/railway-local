@@ -2151,3 +2151,22 @@ test("sweep facts: a copy's harm mark is damaged on an error count, a word from 
   const script = (await import("node:fs")).readFileSync(new URL("./harness/fsmark.sh", import.meta.url), "utf8");
   for (const field of ["errors_count", "warning_count", "walked", "walkErrors", "ext4Words", "bootLines", "docker"]) assert.ok(script.includes(`"${field}"`), field);
 });
+
+test("destroy: --box names one fork; naming the base (the word or its id) is refused before anything is touched", async () => {
+  const { destroyBoxRefusal } = await import("../src/sandbox.ts");
+  const said = "Nothing was destroyed: the base is not a fork. --box names one fork to destroy; `rlocal sandbox destroy` with no --box destroys the base and its forks.";
+  assert.equal(destroyBoxRefusal("base", "b194b85b-32c0"), said);
+  assert.equal(destroyBoxRefusal("b194b85b-32c0", "b194b85b-32c0"), said);
+  assert.equal(destroyBoxRefusal(" base ", "x"), said);
+  assert.equal(destroyBoxRefusal("a", "b194b85b-32c0"), undefined);
+  assert.equal(destroyBoxRefusal(undefined, "b194b85b-32c0"), undefined);
+  assert.equal(destroyBoxRefusal("", ""), undefined);
+  const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  // Refused first: before the keep branch's work, the fork branch, and the branch that takes everything.
+  const refusal = source.indexOf("const refused = flags.keep ? undefined : destroyBoxRefusal(flags.box, saved.id);\n  if (refused) throw new Error(refused);");
+  assert.ok(refusal > 0 && refusal < source.indexOf("const ids = [saved.id, ...(saved.forks ?? []).map(fork => fork.id)].filter(Boolean);"));
+  assert.ok(refusal < source.indexOf('mark("destroy:request", { box: fork.id });'));
+  // The fall-through is gone, and nothing tells a person to name the base on a destroy.
+  assert.ok(!source.includes('flags.box !== "base" && flags.box !== saved.id'));
+  assert.ok(!source.includes("destroy --fork base"));
+});
