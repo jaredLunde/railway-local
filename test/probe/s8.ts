@@ -162,6 +162,12 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const passed = checked.some(step => /Wiring: all \d+ checks passed/.test(step.output));
   run.check("transcript: it ran the wiring check on this machine's slice, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   outcome.wiringChecksPassed = passed;
+  if (story.steps.some(step => /No workspace daemon is running/.test(step.output))) {
+    // For the daemon's owner: what the record said against the newest source file, and whether a daemon process lives.
+    const record = join(project, ".railway", "local", "apply-server.json");
+    const newest = spawnSync("sh", ["-c", `find ${JSON.stringify(join(REPO, "src"))} -name '*.ts' -exec stat -f '%m %N' {} + | sort -n | tail -1`], { encoding: "utf8" }).stdout.trim();
+    run.note("a result said no workspace daemon is running: the record, the newest file under src/, the processes", { applyServer: existsSync(record) ? run.oneLine(readFileSync(record, "utf8"), 600) : "no apply-server.json", newestSource: newest.replace(REPO, "."), now: Date.now(), stateDir: spawnSync("ls", ["-la", join(project, ".railway", "local")], { encoding: "utf8" }).stdout.split("\n").slice(0, 30), processes: spawnSync("sh", ["-c", `pgrep -fl '${project}' | cut -c1-220`], { encoding: "utf8" }).stdout.trim() || "none" });
+  }
   run.check("reply: it says where the config came from (the linked environment: what production deployed)", /link|environment|production|deployed/i.test(last.reply), run.oneLine(last.reply, 300));
   const cli = rlocal(project, ["check"]);
   run.check("rlocal check, run by the harness on what the thread left: every check passes", cli.status === 0 && /(\d+) of \1 checks passed/.test(cli.out), cli.out.match(/\d+ of \d+ checks passed/)?.[0] ?? run.oneLine(cli.out.slice(-200)));

@@ -35,7 +35,9 @@ try {
   daemons();
   await call("railway_check", {}, 300);
   daemons();
-  await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "  return json({ ok, ...checks, replica }, ok ? 200 : 503);", new: "  return json({ ok, ...checks, users: 0, replica }, ok ? 200 : 503);" }] }, 1700);
+  // The hash contract (2850922): an edit of a file that exists carries the hash railway_read printed for it.
+  const hash = /hash ([0-9a-f]{16})/.exec(await call("railway_read", { path: "apps/api/src/index.ts", from: 433, to: 437 }, 200))?.[1];
+  await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", hash, old: "  return json({ ok, ...checks, replica }, ok ? 200 : 503);", new: "  return json({ ok, ...checks, users: 0, replica }, ok ? 200 : 503);" }] }, 1700);
   daemons();
   await call("railway_check", {}, 300);
   if (process.argv.includes("--plan-from-another-shell")) {
