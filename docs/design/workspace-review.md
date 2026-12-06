@@ -3333,3 +3333,242 @@ true of every caller. Neither major is a reason to stop building either thing; e
 sentence that promises more than what is being built can keep.
 
 **2026-12-05 verdict on v12 (`docs/design/workspace.md` at commit `5b73e65`): does not pass; 0 open blocker, 2 open major, 9 open minor.**
+
+## Review of v13 (round 13)
+
+Reviewed: `docs/design/workspace.md` v13 at commit `f6979a7` (`e6cd52a`, amended by `f6979a7`;
+read as `git diff 5b73e65 f6979a7`), with `docs/ARCHITECTURE.md` at `e283736` and
+`docs/decisions.md` at `ff92715` (edit-hash-from-the-caller, copy-settle). Code is cited by
+commit: this repository at `978607b` (HEAD when this was written; it is one commit after the
+design and commits door A's evidence), the hosted tools at the worktree tip `04c57fe1c2` (on no
+branch, unchanged since round 12). **Where something exists only in a working tree it is said
+so**: at the time of writing `src/workspace.ts`, `src/workspace-server.ts`, `src/cli.ts`,
+`mcp/workspace.ts`, `mcp/server.ts` and `test/workspace.test.ts` are modified and `src/hosts.ts`
+is untracked. I ran one thing: `node --experimental-strip-types --test
+--test-name-pattern="copy-settle|hash" test/workspace.test.ts` on that working tree (3 of 3
+pass). Nothing live.
+
+**Verdict: does not pass. 0 blocker, 1 major, 8 minor.** Round 12's second major (whose hash)
+is closed: the design now says what is true, and the uncommitted builds in both homes agree with
+each other almost word for word. Round 12's first major is answered in the part it named
+(`railway_open` does not start the server; the override; inside is always mid-turn; the scope;
+the registration) and reopened by the remedy: the ready procedure is a gate on the daemon's own
+routes, driven by a client, and the host's launcher passes through neither.
+
+### 1. The round-12 findings
+
+| Round 12 | v13 | Closed? |
+|---|---|---|
+| Major 1 (the fork-open rule does not deliver W24) | copy-settle: the settle in every copy's ready; W24 per host; inside is the ordinary case; home at run time | The five parts as named: yes. The remedy: no, Major 1 below |
+| Major 2 (the stand-in's hash is the server's) | edit-hash-from-the-caller; `7d0a000` withdrawn; 6.4, 7.2, 16.0, W8, W15, W20, section 10 corrected; a per-home table | Yes. u1 and u7 are what is left |
+| t1 (what a copy carries) | 5.2's table | Yes, with two rows wrong or missing: u2 |
+| t2 (mark by id; 16.7; the restore) | 5.2 "carried or own"; 16.7 | Yes as written; what is being built does it another way: u3 |
+| t3 (section 10 row, W20) | both rewritten | Yes |
+| t4 (gate 6a over-read) | 6.7 item 8 | Yes |
+| t5 (one sequence; cite `ae2957e`) | 6.7 item 9 | Yes |
+| t6 (gates login and 1; 99 s; the link) | 6.1, 6.4, 6.6 step 3, 6.7 item 10, 15 item 11 | Yes |
+| t7 (gate 3's failed check; second home line) | 6.7 item 2 | Yes |
+| t8 (the run named on give-up) | 16.0; the words are at `04c57fe1c2`, `sandboxWorkspace.ts:1282` | Yes |
+| t9 (marks; W24's cells) | `[code-13]`, `[measured-D]`; W24 has four cells | Yes |
+
+### 2. Decided against built, as the commits and trees stand
+
+| Thing | The design says | At a commit | In a working tree only |
+|---|---|---|---|
+| Daemon refuses an edit of an existing file with no hash | not built at any commit; an uncommitted change begins it | `978607b:src/workspace.ts`: replace and rename still check only when a hash came | `seen()` now runs for replace and rename; a missing hash is `stale` with `hashRequired: true` and `currentHash`. Its unit test passes |
+| Stand-in takes the hash from the caller | decided; not changed at `cb457d6` | `978607b:mcp/workspace.ts`: still `Seen`, `hashed`, `attachHashes` | `attachHashes` gone; `hash` is an argument of edit, write, run's edits and a sweep's candidate edits (`EDIT_ITEM`, required); `settleEdit` resends with the caller's hash, not the one it just read |
+| Hosted tools | built in a worktree | `04c57fe1c2`, no branch | none |
+| The settle in ready | decided, not built | `978607b:src/workspace-server.ts`: `ready` clears git locks and, on fresh data, `runs` | A settle after the guard step: `keep.json`, `host.json`, the pid of each run with no status; then `settle` from `src/cli.ts` (the alive pid file when its pid is dead; `settleHosts`). `src/hosts.ts`, untracked, holds T3. `/host` starts a restore timer. Unit test passes |
+| Home read at run time | decided, not built | `978607b:mcp/inside.ts:41`: `RAILWAY_MCP_INSIDE` still first | none (`mcp/inside.ts`, `mcp/open.ts` unmodified) |
+| Door A's mid-turn evidence | "none committed when the writer read them" | committed since, at `978607b`, with two files the design has not seen (`fork-alive.readings.txt`, `idle-pair.trace.txt`) | none |
+
+The design's own account of each row is accurate at `f6979a7`. The two homes' uncommitted
+contracts match: the refusal sentence ("The edit of <path> needs hash ... Nothing was changed"),
+`HASH_RULE`, and the stale sentence are the same text in `mcp/workspace.ts` (working tree) and
+`sandboxWorkspace.ts` at `04c57fe1c2` (lines 215, 396, 598, 1064).
+
+### 3. The questions pressed
+
+**Does a repeat still apply twice anywhere, or do the homes differ, once the three rows are
+built?** Read against the working tree and `04c57fe1c2`; I found no path where the same call
+sent twice changes a file twice.
+
+| Path | A second sending of the same call | Note |
+|---|---|---|
+| replace, rename, delete | stale (replace), `missing` (the others) | the hash is the caller's in both homes |
+| write over an existing file | stale | a create sent twice: the second is refused, `hashRequired` |
+| run with edits | the edit is stale, "The command was NOT run" | so a repeat of run-with-edits runs nothing |
+| the refusal path's second read (`settleEdit`) | resent with the caller's hash (working tree); at `978607b` with the hash just read | stale is checked before the match, so a repeat is refused either way |
+| a relayed call (`mcp/inside.ts`) | the hash rides in the arguments through the relay | at `978607b` the relayed call lands on another process's `Seen`; with the hash an argument that no longer matters |
+| a sweep's per-fork edits | "a fork that has run a candidate is not reused" (`978607b:mcp/server.ts:206`), so a repeat makes new forks, each edited once | the repeat doubles forks, not lines; the design does not say whose hash a candidate's edit carries: u7 |
+| door A's native Edit | passes through none of this | honest in 6.4 ("the reverse is the host's own behaviour"); W8 is claimed of the daemon only. Its one repeat is the unasked continuation, which is Major 1 |
+
+What is left is not the same call: it is the third call, u1.
+
+**Is T3 knowledge confined?** In the working tree, yes by name: `grep` for `.t3`,
+`environment-id`, `T3CODE` over `src/` finds `src/hosts.ts` alone, and `WorkspaceCore` knows
+only `settle` and `hostRegistered`. Outside the daemon, `mcp/open.ts` at `978607b` (lines 36 to
+77) still removes the same file by a mark of its own: u3. Timing that only T3 explains sits in
+`src/cli.ts`: u8.
+
+### Findings
+
+#### Major 1. The ready procedure does not stand between a copy and a host's server; a copy that never finishes ready, or was never rlocal's, is not settled, and what the settle changed is not put back when the host starts itself
+
+Sections: 5.2 ("Every copy passes it ... and nothing of the copy is served before it"), 6.6 step
+2 ("so when a host's server starts there, by `railway_open`, by a door or by the host's own
+launcher, it finds an identity to mint and no turn to continue"), section 10's rows (a copy made
+mid-turn; "A ready step cannot be completed: `failed`: ... running nothing"), W6, W24, 15 item
+14b. v13 moved the settle because "nothing that must happen before a host's server starts can
+rest on a step that no tool of ours performs" (6.1). The same sentence applies to where it was
+moved.
+
+(a) **Ready is a request a client sends; it gates the daemon's routes and nothing else.** The
+only sender of `/ready` is `makeReady` in the rlocal client (`978607b:src/sandbox.ts:498`); the
+hosted tools at `04c57fe1c2` send none. A daemon that finds another sandbox's id in its
+manifest sets `preparing` and refuses its own routes (`978607b:src/workspace-server.ts`,
+`start()` and `handle`); it clears nothing until asked. The host's server is started over SSH
+by the host's launcher and asks the daemon nothing. So a host's server meets an unsettled disk
+on: (i) a copy still `preparing`: the mid-turn fork of the evidence was READY 199 s after it
+was asked for (`idle.json`, `fork.readySeconds`), and section 10's own row "the client dies
+between the platform fork and ready: the fork stays `preparing`" is this state held for as
+long as the copy lives; (ii) a copy that ended `failed` before the settle. As being built the
+settle is the third thing ready does, so a failure removing containers or installing the guard
+leaves the carried turn and identity in place; as the design proposes it ("after step 7") any
+failure in steps 1 to 7 does. W6 and section 10 say such a copy runs nothing and can only be
+destroyed; a host launched on it runs the carried turn, and in the guard case it does so on the
+one copy whose isolation could not be verified; (iii) a copy rlocal did not make (the
+platform's own fork of the sandbox, from the dashboard, the CLI or a hosted tool): no client
+sends `/ready`, and there may be no daemon. None of the three is named in 5.2's "Not proven"
+list or in W24's proof, which starts the server "each way it can be" only after ready has ended
+open.
+
+(b) **The restore waits for a registration that the host's own launcher never makes.** 5.2:
+"The daemon puts each value back when that host's server registers with it (`/host`) ... so the
+copy does not lose T3's own continuation after a real server update." `/host` is posted by
+`railway_open` when it finds a server already running (`978607b:mcp/open.ts:122`,
+`registerHost`: nothing is sent without `prepared.serving`) and by the harness
+(`test/door-a/door.ts:100`, `lib.ts:329`). In the one live run the registration came from the
+stand-in's script and from `railway_open` called a second time with the server up
+(`fork-alive.readings.txt`, registrations A and B). With the product's order (`railway_open`
+first, then T3's launcher, 6.1 step 2) nothing registers, so on every copy the setting stays
+false in the server's settings and in every project's override for good, which is the loss the
+sentence says does not happen; and the same missing registration means work under that host is
+not counted (4.6). As being built the restore is also a timer in the daemon's memory
+(`src/cli.ts`, working tree), lost with the process.
+
+(c) **"Claimed for T3 0.1.x" has nothing that knows the version, and "says so" has no
+speaker.** The settle runs at ready; which server version then starts is the launcher's choice
+at open (it installs the server, 6.1). Nothing in the design, and nothing in `src/hosts.ts`,
+reads a version at either moment, so a copy started under a T3 that reads the setting
+differently is treated as settled. And "for any other host it is not claimed, and opening a
+copy in one says so in the result" (5.2, W24) is a sentence spoken by a tool; a host opened by
+its own launcher gets no result from us. That is 6.1's argument turned on the scope.
+
+Evidence in one line each: `git grep '"/ready"' 978607b -- src mcp` (one sender);
+`grep -rn /ready` over the hosted tools at `04c57fe1c2` (none); `978607b:mcp/open.ts:122-125`;
+the working tree's `ready` (settle placed after the guard, both numbered step 2).
+
+What would close it: (1) say what actually precedes a host's server on a copy and bind the
+settle to that, or say plainly that it cannot be bound: the earliest point the core has is the
+daemon's own start when it sees the manifest name another sandbox (no client needed), and that
+still leaves a copy with no daemon running, which must then be listed as not claimed; (2) say
+what a `failed` and a `preparing` copy hold of a host and make W6's "runs nothing" either true
+of a host's server or scoped to the workload, with the settle first in ready, before any step
+that can fail; (3) name who registers a host that started itself, or restore on something the
+daemon can see by itself, and add to W24's proof "T3's own launcher, no `/host` from any tool:
+the setting is back"; (4) say how the version that starts is known, or scope the claim to "a T3
+whose startup honours this setting" and list a newer server as not claimed; (5) add to W24 and
+15 item 14b the legs: server started while the copy is `preparing`; on a copy failed at each
+step before the settle; on a copy made by the platform with no rlocal client.
+
+#### Minors
+
+**u1. The refusal hands out the hash, so "read it first" is not what is enforced, and a repeat
+lands twice on the third call.** W8 and section 10: refused "with the current hash". As being
+built in both homes a stale or hash-less refusal prints "The file's hash is now <hash>"
+(`mcp/workspace.ts` working tree, `describeEdit`; `sandboxWorkspace.ts:396` at `04c57fe1c2`).
+A model that never read the file sends an edit, is given the hash, and sends it again: applied
+to a file it never saw, in two calls where `7d0a000` took one, which is what 7.2 withdrew that
+commit for. A model whose repeat was refused as stale and that passes the offered hash back
+gets the line twice; only the words "it may already be applied: read the file" stand in the
+way. Also 7.2 and W8 give the refusal as "read it first" / "read the file first"; neither build
+says that. Close: no hash in a refusal of a hash-less edit, or state that the rule is "holds a
+current hash", not "has read"; make W8's quoted words the built ones.
+
+**u2. 5.2's table of what a copy carries: one row is wrong as written and one pid is missing.**
+(a) "`alive.pid`: removed". On a copy the client starts `rlocal alive` before any `/ready`, and
+`alive` overwrites that file with its own pid (`978607b:src/cli.ts`, `alive`); removed
+unconditionally at ready it would be the copy's own. The working tree removes it only when its
+pid is dead, which keeps exactly the case the row gives as the reason (a carried pid that names
+a live process). (b) Each run in flight on the source carries `runs/<name>/pid` with no
+`status`, and the daemon answers "running" for any live process with that number
+(`978607b:src/workspace-server.ts:1142`, `1411`); 5.2 lists such runs under "carried and left
+alone ... answered unknown". The working tree clears them; the design does not know. (c) "After
+step 7 and before step 9" is not where it is being built (after step 2), and for Major 1 (a) it
+should be first.
+
+**u3. Two owners of the carried identity, deciding by different marks.** 5.2: carried or own is
+"a mark beside the host's state holding the sandbox's id". The daemon's build keeps no such
+mark: a copy is known by the manifest, and the stash under its state directory is deleted at
+restore. `railway_open` at `978607b` still decides by `/root/.t3/rlocal-opened-for`
+(`mcp/open.ts:73`): on a copy the daemon settled and T3's launcher then opened, a later
+`railway_open` with the server stopped finds no mark and removes the copy's own identity. The
+design says both stand-ins sit where the decision moves the settle from; it should say they
+must go in the same change, and W24 should have the leg.
+
+**u4. "Home is read at run time from the sandbox's own identity" does not name the source.**
+`RAILWAY_MCP_INSIDE` exists because some processes lack `RAILWAY_SANDBOX_ID`
+(`978607b:mcp/inside.ts:36-41`, its own comment), and a server started by the host's launcher
+over SSH is the likely case. The seed record and the manifest are on the copied disk and name
+the copy only after rlocal has rewritten them. The daemon's build reads the variable in
+`hostRegistered` and ready's argument in `settle`. Name one source that is right in a process
+the host's launcher started, before ready, and test that.
+
+**u5. Two interim results are written as fact and are in no code.** 5.1: "Until that is built
+the fork's result says, from inside always, that the copy carries the asking turn"; 5.2: opening
+a copy in an unknown host "says so". `git grep -i "asking turn\|may run it again" 978607b --
+mcp` finds nothing. Mark both not built.
+
+**u6. Door A's mid-turn run: two places where the files show less than the sentence, and two
+they now settle.** (a) "The door's script wrote `continueThreadsAfterServerUpdate: false`": no
+file records the write or the value when T3 read it; the files hold the end state (key absent,
+`fork-open.settled.txt`) and the outcome. That the setting is the cause rests on the harness's
+source in an uncommitted tree and on one run against one (gate 5, which also differed: its fork
+was made from inside). "Proven live, once" should read "the outcome was seen once; the write is
+the harness's code". (b) "An idle host is not work": the longest stretch with no reset was
+137 s, under the 180 s linger, and the harness reset the clock itself between readings
+(`fork-alive.readings.txt`); no copy with a registered host has been seen to idle out. (c) Now
+settled by files committed at `978607b`, after the design: the pairing did happen on the first
+click (`idle-pair.trace.txt`), the FAIL in `idle.json` being a text check; and the relayed
+readings "64.6 s and 137.1 s with no reset" were in the wrong order with a reset between them,
+so the writer's `[reported]` was right and the sentence should now be replaced by the file's.
+Cite `978607b`.
+
+**u7. The design does not say whose hash a sweep's per-fork edit carries.** The working tree's
+tool description says the base's hash "is the fork's too". That holds for a new fork of a base
+unchanged since the read, and not for a candidate run against an existing fork. 7.2 and W8
+should state it and W21's sweep leg should send one.
+
+**u8. What the restore waits for is T3's and lives outside the list.** `docs/ARCHITECTURE.md`
+at `e283736`, 3.3: `src/hosts.ts` is "the only place in `src/` that names a host". True by
+name. The working tree's `src/cli.ts` holds 5 s ("the server ... reads [its settings] once,
+first thing") and a forced restore at 60 s whatever the host's recovery says; 5.2 says the
+restore follows the recovery. Put the times in the host's entry and say in 5.2 that there is a
+bound and what happens at it.
+
+### What stands
+
+- The hash rule as now written is right, and the design is honest that it holds in no home
+  that raildev or the prototype runs. The two uncommitted builds are one contract; the daemon's
+  refusal is unit-tested in the working tree.
+- The correction of v12 and of my round-11 sentence is complete in every place I looked (6.4,
+  7.2, 16.0, W8, W15, W20, section 10, 16.2).
+- The per-host wording of W24 does not claim the invariant for any host today, and 15 item 14b
+  says so. Major 1 is about the mechanism that is meant to earn the claim, not about a claim
+  already made.
+- The writer's refusal to take two relayed facts without a file was correct on both.
+- The T3 knowledge in the daemon is confined by name to one file in what is being built.
+- t1 to t9 are closed, t1 with u2.
+
+**2026-12-05 verdict on v13 (`docs/design/workspace.md` at commit `f6979a7`): does not pass; 0 open blocker, 1 open major, 8 open minor.**
