@@ -1,0 +1,23 @@
+{
+  "id": "ae1897a7",
+  "pid": 73532,
+  "startedAt": "2026-12-06T06:55:58.105Z",
+  "args": [
+    "sandbox",
+    "up",
+    "--target",
+    "raildev",
+    "--idle-minutes",
+    "90",
+    "--railway-project",
+    "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+    "--railway-environment",
+    "5474c447-7fe5-4fc5-88bb-a29202541b32",
+    "--from-template",
+    "unique-handles-rename-applied",
+    "--only",
+    "web,api"
+  ],
+  "log": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s7-1FMuSk/launchpad/.railway/local/mcp/sandbox-up-base-ae1897a7.log",
+  "exit": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s7-1FMuSk/launchpad/.railway/local/mcp/sandbox-up-base-ae1897a7.exit"
+}

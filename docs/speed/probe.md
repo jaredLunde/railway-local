@@ -479,3 +479,24 @@ The reviewer's thread, given only the sandbox's name: turns 124 / 101 / 36 s (26
 the reviewer's edit in the teammate's sandbox to verified 80.2 s (n=1); local touches 0, stale
 reads 0, hash refusals 0, model claude-sonnet-5-5. The sandbox was destroyed by id (7bcddfc1) and
 production's rows are what was recorded.
+
+### S7 Resume: run 1 FAILED (47/53, 1956 s) on 07c997e: the saved template did not come back usable
+
+Report `test/reports/s7-door-b.run1.json`, film `test/probe/film/probe-s7-20261206T062840.mp4`, the
+harness log `test/probe/runs/s7-run1.log`, the client's four bring-up logs
+`test/probe/runs/s7-run1-sandbox-up-base-*.log`. A door A thread may have been running.
+Day 1 was as asked: a small sandbox from nothing Ready in 797 s (web built 8 m 41 s; up to 44% of its
+CPU taken by the host), the migration applied, the route added and verified from outside,
+`railway_save` under a name in 25 s. The harness then destroyed that sandbox by id (the night).
+Day 2, a new thread, `railway_up template=<the save>`:
+- Defect (daemon): the new sandbox started from the template's disk, web and api healthy in 28 s,
+  then "the project's services are up, but rlocal's daemon did not answer within 90 s"; the same on
+  two more `railway_up` calls on that sandbox. No workspace tool and no `railway_check` could run.
+  The agent said so plainly ("I couldn't get it running … nothing verified yet").
+- Finding (client): the start printed "workspace /work/launchpad is a clone of this repository:
+  1 commit at fb70eadd"; the uncommitted route left the day before was not there (left ` M
+  apps/api/src/index.ts`, back nothing uncommitted), though the save's result had said the template
+  holds it. The data did come back: the migration's result and every account's checksum equal.
+- Rig: the resume prompt named no size and the agent passed none, so the second sandbox was
+  4 vCPU / 8 GB. The rerun's prompt says small.
+The sandbox was destroyed by the run's cleanup before the daemon's own state could be copied out.

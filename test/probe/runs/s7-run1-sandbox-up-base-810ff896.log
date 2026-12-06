@@ -1,0 +1,81 @@
+(node:72953) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ sandbox cc450afb-8d40-42b3-b113-e414c986bdaf running in us-west1 after 10.8s, 1 vCPU / 2 GB, 4 domains published
+✓ starting from nothing (nothing built for this slice and these build inputs is saved yet); what is built here is saved as an automatic template once it is ready
+✓ volume db forked from the environment, mounted at /data/db; writes stay in the sandbox
+✓ workspace /work/launchpad is a clone of this repository: 1 commit at fb70eadd (main), on branch launchpad-4257; 71 KB as a git bundle
+✓ synced rlocal (whole tree, 720 KB) in 7.2s
+✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)
+✓ preview framing allowed for the Railway dashboard (https://railway-develop.com) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers
+  running rlocal up inside the sandbox
+
+Installed Docker plugins this machine was missing: compose v5.8.1, buildx v0.39.1
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 299ms as "local"
+
+Plan
+  web    service   railpack ./apps/web · health /health                                                                  https://web-4ac11a09ce70cec4.up.railway-develop.app
+  api    service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                                        https://api-4ac11a09ce70cec4.up.railway-develop.app
+  db     postgres  deployed ghcr.io/railwayapp-templates/postgres-ssl:18@fb2df8d01a80 · volume /var/lib/postgresql/data  localhost:5432
+  cache  redis     deployed redis:8.2@b5f8ef9acac8 · volume /data                                                        localhost:6379
+  media  bucket    S3-compatible, bucket media-local                                                                     http://storage.launchpad.localhost
+  ✓  isolation  the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections
+
+Images the environment deployed
+  ✓  db         ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa  1m5s
+  ✓  cache      redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3  45.5s
+
+Build
+  nothing from rlocal up in the sandbox for 61 s; the sandbox answers beside it: memory 1388 MB available of 2259 MB; swap 253 MB free of 255 MB; load 2.67 0.83 0.29; 1% of the CPU taken by the host (steal), tasks waiting for a CPU 78% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 61 s; the sandbox answers beside it: memory 1457 MB available of 2259 MB; swap 255 MB free of 255 MB; load 5.54 2.06 0.75; 6% of the CPU taken by the host (steal), tasks waiting for a CPU 82% of the time; no out-of-memory kill in the kernel's log; Docker did not answer in 5 s
+  nothing from rlocal up in the sandbox for 121 s; the sandbox answers beside it: memory 1367 MB available of 2259 MB; swap 255 MB free of 255 MB; load 6.22 2.88 1.12; 6% of the CPU taken by the host (steal), tasks waiting for a CPU 99% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 181 s; the sandbox answers beside it: memory 1355 MB available of 2259 MB; swap 255 MB free of 255 MB; load 5.97 3.45 1.43; 22% of the CPU taken by the host (steal), tasks waiting for a CPU 99% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 241 s; the sandbox answers beside it: memory 1240 MB available of 2259 MB; swap 249 MB free of 255 MB; load 8.10 4.46 1.91; 41% of the CPU taken by the host (steal), tasks waiting for a CPU 99% of the time; no out-of-memory kill in the kernel's log; Docker did not answer in 5 s
+  nothing from rlocal up in the sandbox for 301 s; the sandbox answers beside it: memory 1455 MB available of 2259 MB; swap 249 MB free of 255 MB; load 6.35 4.59 2.10; 19% of the CPU taken by the host (steal), tasks waiting for a CPU 85% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 361 s; the sandbox answers beside it: memory 1463 MB available of 2259 MB; swap 249 MB free of 255 MB; load 5.94 4.79 2.35; 44% of the CPU taken by the host (steal), tasks waiting for a CPU 94% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 421 s; the sandbox answers beside it: memory 1369 MB available of 2259 MB; swap 218 MB free of 255 MB; load 4.37 4.58 2.43; 29% of the CPU taken by the host (steal), tasks waiting for a CPU 71% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 481 s; the sandbox answers beside it: memory 1386 MB available of 2259 MB; swap 153 MB free of 255 MB; load 4.68 4.65 2.58; 4% of the CPU taken by the host (steal), tasks waiting for a CPU 43% of the time; no out-of-memory kill in the kernel's log; containers: 1 running
+  ✓  web        railpack · node 26.13                           built in 8m41s
+  ✓  api        railpack · bun 1.4, node 26.13                  built in 9m1s
+
+Start
+  ✓  cache      accepting connections                           34.3s
+  ✓  media      bucket storage ready                            34.7s
+  ✓  db         accepting connections                           52.9s
+  ✓  api        pre-deploy: bun run src/migrate.ts              1m17s
+  ✓  router     3 routes on port 80                             unchanged
+  ✓  web        healthy at /health                              1m52s
+  ✓  api        healthy at /health (2 replicas)                 2m10s
+
+Ready in 12m33s
+  web     https://web-4ac11a09ce70cec4.up.railway-develop.app
+  api     https://api-4ac11a09ce70cec4.up.railway-develop.app
+  db      postgresql://postgres:•••@localhost:5432/railway
+  cache   redis://default:•••@localhost:6379
+  media   http://storage.launchpad.localhost
+  canvas  https://canvas-4ac11a09ce70cec4.up.railway-develop.app
+
+Needs attention
+  !  web  web references unfurl (UNFURL_URL), which is off in this slice: add unfurl to the slice
+          or it will not resolve. It never reaches the environment's real unfurl.
+
+Different from Railway
+  ·  api    3 replicas across us-west2, europe-west4: running 2 here, behind the same load-balanced
+            route
+  ·  cache  the file mounts its volume at /bitnami; mounted at /data, where the environment's
+            deployment has it
+  ·  cache  the file says railwayapp/redis:8.2; running redis:8.2, which is what the environment
+            deployed
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop
+  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1).
+
+Reachable from this machine, through raildev
+  web     https://web-4ac11a09ce70cec4.up.railway-develop.app
+  api     https://api-4ac11a09ce70cec4.up.railway-develop.app
+  unfurl  https://unfurl-4ac11a09ce70cec4.up.railway-develop.app
+  canvas  https://canvas-4ac11a09ce70cec4.up.railway-develop.app
+
+  rlocal sandbox exec <rlocal args>   run rlocal inside it      rlocal sandbox destroy   delete it
+  The sandbox is destroyed after 90 idle minutes.
+  Saving what was built here as the automatic template auto-launchpad-4e1956c4-173cc421, in the background: the next first bring-up with the same build inputs starts from it.
+  Following the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it).

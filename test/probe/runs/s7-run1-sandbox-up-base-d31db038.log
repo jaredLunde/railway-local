@@ -1,0 +1,40 @@
+(node:59170) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Sandbox cc450afb-8d40-42b3-b113-e414c986bdaf is gone; creating a new one.
+✓ sandbox 3d299405-f29b-43ce-91c2-bdec167c75ee running in us-west1 after 8.5s, 4 vCPU / 8 GB, 4 domains published
+✓ started from template unique-handles-rename-applied (saved 2026-12-06 06:47 UTC from sandbox cc450afb): its disk, with the images already built there
+✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it
+✓ workspace /work/launchpad is a clone of this repository: 1 commit at fb70eadd (main), on branch launchpad-15a2; 71 KB as a git bundle
+✓ synced rlocal (no changes) in 6.3s
+✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)
+✓ preview framing allowed for the Railway dashboard (https://railway-develop.com) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers
+  running rlocal up inside the sandbox
+
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 232ms as "local"
+
+Plan
+  web    service   railpack ./apps/web · health /health                                                                  https://web-1ac597a9be0caf93.up.railway-develop.app
+  api    service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                                        https://api-1ac597a9be0caf93.up.railway-develop.app
+  db     postgres  deployed ghcr.io/railwayapp-templates/postgres-ssl:18@fb2df8d01a80 · volume /var/lib/postgresql/data  localhost:5432
+  cache  redis     deployed redis:8.2@b5f8ef9acac8 · volume /data                                                        localhost:6379
+  media  bucket    S3-compatible, bucket media-local                                                                     http://storage.launchpad.localhost
+  ✓  isolation  the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections
+
+Images the environment deployed
+  ✓  db         ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa  354ms
+  ✓  cache      redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3  91ms
+
+Build
+  ✓  web        railpack                                        no change, not rebuilt, 210ms
+  ✓  api        railpack · bun 1.4, node 26.13                  built in 10.8s
+
+Start
+  ✓  media      bucket storage ready                            4.7s
+  ✓  cache      accepting connections                           7.4s
+  ✓  db         accepting connections                           11.3s
+  ✓  api        pre-deploy: bun run src/migrate.ts              22.8s
+  ✓  router     3 routes on port 80                             unchanged
+  ✓  web        healthy at /health                              27.9s
+  ✓  api        healthy at /health (2 replicas)                 28.9s
+  nothing from rlocal up in the sandbox for 61 s; the sandbox answers beside it: memory 6478 MB available of 7891 MB; swap 239 MB free of 255 MB; load 3.52 1.41 0.52; 1% of the CPU taken by the host (steal), tasks waiting for a CPU 14% of the time; no out-of-memory kill in the kernel's log; containers: 7 running, 1 exited (launchpad-api-predeploy-1)
+error the project's services are up, but rlocal's daemon did not answer within 90 s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.
