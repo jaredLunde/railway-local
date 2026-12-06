@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "seconds": 546,
+  "staged": "f134854 profiles: show how many likes a person's posts have received",
+  "branch": "likes-received",
+  "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-author-sQICmb/launchpad",
+  "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-author-sQICmb",
+  "sandbox": "9618b77c-3ea0-4570-bff8-158bee9a443f",
+  "name": "launchpad-94e8",
+  "fromTemplate": null,
+  "readyIn": "8m35s",
+  "loadAtEnd": [
+    4.8,
+    6.1,
+    6.9
+  ]
+}

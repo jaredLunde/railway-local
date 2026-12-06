@@ -1,0 +1,20 @@
+TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 4,051 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the default). Tell the person before more work is started in this one.
+Sandbox launchpad-1942 (6e873cdd) is prepared to be opened as a remote environment (8.8 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.
+Prepared in the sandbox:
+  done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex
+  done  the railway tools for the agent inside: this server starts there and answered initialize and tools/list (19 tools, 1.3 s for the asking) (its dependency was already installed)
+  done  registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home
+  done  the hand-over note is at /work/.rlocal/handover.md; the agent inside is shown it by its first railway_status
+  done  counted session: running. It is what keeps the platform from reaping this sandbox while there is work in hand inside (a turn in flight, a held door); it ends by itself when there has been none for a while.
+  done  the host's server (pid 8210) is registered with this sandbox's daemon: commands in the agent's shell and claude processes at work under it count as work in hand, so the sandbox does not idle out under a working agent.
+The host's server is already on this sandbox's disk: the open is a warm one (9 to 14 s measured). It is started by the host's own launcher when the environment is added; this tool does not start it.
+What is left is in the host, by hand (T3 Code has no command to add an environment):
+  1. Once per Railway account: a public SSH key registered with it (the sandbox accepts only those).
+  2. In T3 Code, add an SSH environment with exactly: host ssh.railway-develop.com, port 2222, user sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:6e873cdd-b238-4e71-8848-5b9992185031. If the dialog will not take a user name with colons, put this in ~/.ssh/config and add the alias "sandbox-launchpad-1942" instead:
+       Host sandbox-launchpad-1942
+         HostName ssh.railway-develop.com
+         Port 2222
+         User sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:6e873cdd-b238-4e71-8848-5b9992185031
+  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.
+While this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.
+Not built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list.

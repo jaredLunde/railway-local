@@ -1,0 +1,53 @@
+{
+  "label": "s6",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-skkgde",
+  "startedAt": "2026-12-06T07:45:23.932Z",
+  "commit": "43dd947",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s6/"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "9618b77c-3ea0-4570-bff8-158bee9a443f",
+    "6e873cdd-b238-4e71-8848-5b9992185031"
+  ],
+  "doors": {
+    "base": {
+      "pid": 95869,
+      "localPort": 58465,
+      "remotePort": 3773,
+      "sandboxId": "6e873cdd-b238-4e71-8848-5b9992185031",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-skkgde/door-base.link",
+      "log": "/private/tmp/claude-501/-Users-<user>-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s6/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-SwwLaB",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-SwwLaB/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-SwwLaB/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-SwwLaB/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "6e873cdd-b238-4e71-8848-5b9992185031",
+    "name": "launchpad-1942",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-skkgde/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-skkgde/known_hosts",
+    "keyId": "9289bee2-0fdf-4d18-a0ba-3bad66acf474"
+  },
+  "desktop": {
+    "pid": 5262,
+    "debugPort": 58773,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s6-skkgde/desktop-home"
+  }
+}

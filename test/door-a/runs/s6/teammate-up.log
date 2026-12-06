@@ -1,0 +1,75 @@
+# 2026-12-06T07:45:56.779Z load 7.5 7.0 7.5; rlocal sandbox up --target raildev --railway-project 6059c10a-b5a2-40e3-bccd-ad08c635e5ef --railway-environment 5474c447-7fe5-4fc5-88bb-a29202541b32 --size small --idle-minutes 90 --volume db=fork --only api,web --no-watch (RLOCAL_AUTO_TEMPLATE=off)
+✓ sandbox 9618b77c-3ea0-4570-bff8-158bee9a443f running in us-west1 after 8.3s, 1 vCPU / 2 GB, 4 domains published
+✓ volume db forked from the environment, mounted at /data/db; writes stay in the sandbox
+✓ workspace /work/launchpad is a clone of this repository: 2 commits at f1348548 (likes-received), on branch launchpad-94e8; 71 KB as a git bundle
+✓ synced rlocal (whole tree, 740 KB) in 6.8s
+✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)
+✓ preview framing allowed for the Railway dashboard (https://railway-develop.com) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers
+  running rlocal up inside the sandbox
+
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 151ms as "local"
+
+Plan
+  web    service   railpack ./apps/web · health /health                                                                  https://web-fb7cf08b8e5f7b0b.up.railway-develop.app
+  api    service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                                        https://api-fb7cf08b8e5f7b0b.up.railway-develop.app
+  db     postgres  deployed ghcr.io/railwayapp-templates/postgres-ssl:18@fb2df8d01a80 · volume /var/lib/postgresql/data  localhost:5432
+  cache  redis     deployed redis:8.2@b5f8ef9acac8 · volume /data                                                        localhost:6379
+  media  bucket    S3-compatible, bucket media-local                                                                     http://storage.launchpad.localhost
+  ✓  isolation  the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections
+
+Images the environment deployed
+  ✓  db         ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa  30.6s
+  ✓  cache      redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3  27.6s
+
+Build
+  nothing from rlocal up in the sandbox for 61 s; the sandbox answers beside it: memory 1071 MB available of 2259 MB; swap 215 MB free of 255 MB; load 4.67 1.44 0.50; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 121 s; the sandbox answers beside it: memory 1436 MB available of 2259 MB; swap 239 MB free of 255 MB; load 4.60 2.04 0.78; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 181 s; the sandbox answers beside it: memory 1345 MB available of 2259 MB; swap 219 MB free of 255 MB; load 4.36 2.51 1.02; no out-of-memory kill in the kernel's log; containers: 1 running
+  nothing from rlocal up in the sandbox for 241 s; the sandbox answers beside it: memory 1345 MB available of 2259 MB; swap 177 MB free of 255 MB; load 3.46 2.60 1.15; no out-of-memory kill in the kernel's log; Docker did not answer in 3 s
+  nothing from rlocal up in the sandbox for 301 s; the sandbox answers beside it: memory 1345 MB available of 2259 MB; swap 173 MB free of 255 MB; load 3.54 2.77 1.30; no out-of-memory kill in the kernel's log; Docker did not answer in 3 s
+  nothing from rlocal up in the sandbox for 361 s; the sandbox answers beside it: memory 1396 MB available of 2259 MB; swap 167 MB free of 255 MB; load 3.31 2.86 1.42; no out-of-memory kill in the kernel's log; containers: 1 running
+  ✓  web        railpack · node 26.13                           built in 6m23s
+  ✓  api        railpack · bun 1.4, node 26.13                  built in 6m44s
+
+Start
+  ✓  cache      accepting connections                           20.6s
+  ✓  media      bucket storage ready                            20.6s
+  ✓  db         accepting connections                           31.1s
+  ✓  api        pre-deploy: bun run src/migrate.ts              41.7s
+  ✓  router     3 routes on port 80                             unchanged
+  ✓  web        healthy at /health                              59.8s
+  ✓  api        healthy at /health (2 replicas)                 1m13s
+
+Ready in 8m35s
+  web     https://web-fb7cf08b8e5f7b0b.up.railway-develop.app
+  api     https://api-fb7cf08b8e5f7b0b.up.railway-develop.app
+  db      postgresql://postgres:•••@localhost:5432/railway
+  cache   redis://default:•••@localhost:6379
+  media   http://storage.launchpad.localhost
+  canvas  https://canvas-fb7cf08b8e5f7b0b.up.railway-develop.app
+
+Needs attention
+  !  api  DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in
+          .railway/local.env (empty for now)
+  !  web  web references unfurl (UNFURL_URL), which is off in this slice: add unfurl to the slice
+          or it will not resolve. It never reaches the environment's real unfurl.
+
+Different from Railway
+  ·  api    3 replicas across us-west2, europe-west4: running 2 here, behind the same load-balanced
+            route
+  ·  cache  the file mounts its volume at /bitnami; mounted at /data, where the environment's
+            deployment has it
+  ·  cache  the file says railwayapp/redis:8.2; running redis:8.2, which is what the environment
+            deployed
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop
+  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1).
+
+Reachable from this machine, through raildev
+  web     https://web-fb7cf08b8e5f7b0b.up.railway-develop.app
+  api     https://api-fb7cf08b8e5f7b0b.up.railway-develop.app
+  unfurl  https://unfurl-fb7cf08b8e5f7b0b.up.railway-develop.app
+  canvas  https://canvas-fb7cf08b8e5f7b0b.up.railway-develop.app
+
+  rlocal sandbox exec <rlocal args>   run rlocal inside it      rlocal sandbox destroy   delete it
+  The sandbox is destroyed after 90 idle minutes.
