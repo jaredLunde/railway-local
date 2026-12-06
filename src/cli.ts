@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { restoreHosts, settleHosts, settledHosts } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
@@ -596,6 +597,10 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
+/** A settled host is restored no sooner than this after its server registers, and no later than this whatever it says. */
+const HOST_RESTORE_MIN_MS = 5000;
+const HOST_RESTORE_MAX_MS = 60_000;
+
 /** Whether `pid` is an rlocal daemon by its command line (a pid from a record may be anything after a reboot). */
 const isDaemon = (pid: number): boolean => {
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
@@ -665,7 +670,8 @@ async function alive(flags: Flags): Promise<void> {
   // One session per project: an older one (a client that attached before, or older code) is told to go.
   try {
     const older = Number(readFileSync(file, "utf8")) || 0;
-    if (older && older !== process.pid && pidAlive(older)) process.kill(older, "SIGTERM");
+    // (Only if it is one: on a copied disk the file is the source's, and its pid may be any process of this machine.)
+    if (older && older !== process.pid && pidAlive(older) && isDaemon(older)) process.kill(older, "SIGTERM");
   } catch {}
   writeFileSync(file, `${process.pid}\n`);
   rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
@@ -767,6 +773,21 @@ async function serve(flags: Flags): Promise<void> {
   // The workspace core (src/workspace-server.ts): the watcher and generation, edit, read, run, and the barrier, on this
   // same socket. With RLOCAL_WORKSPACE=1 a new generation is built by this process itself; without it the old path's
   // follower asks for applies as before and this only keeps count.
+  const building = ({ signal }: { signal: AbortSignal }, env: Record<string, string> = {}): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; printed?: string[] }> => {
+      busy += 1;
+      let said = "";
+      const done = queue.then(async () => {
+        const status = await applyOnce(env, text => (said += text), signal).finally(() => (busy -= 1));
+        if (status === SUPERSEDED_EXIT) return { ok: false, superseded: true };
+        const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
+        const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
+        // What each step and service took, in the apply's own words (names and durations; never a value).
+        const printed = said.split("\n").filter(text => /^\s+[✓✗!~]\s|^(Build|Start|Ready in|Pre-deploy)/.test(text)).map(text => text.replace(/\s+/g, " ").trim()).slice(0, 60);
+        return status === 0 ? { ok: true, printed } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n"), printed };
+      });
+      queue = done.then(() => undefined);
+      return done;
+  };
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
@@ -785,21 +806,10 @@ async function serve(flags: Flags): Promise<void> {
         else rmSync(join(dir, "pending"), { force: true });
       } catch {}
     },
-    build: ({ signal }) => {
-      busy += 1;
-      let said = "";
-      const done = queue.then(async () => {
-        const status = await applyOnce({}, text => (said += text), signal).finally(() => (busy -= 1));
-        if (status === SUPERSEDED_EXIT) return { ok: false, superseded: true };
-        const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
-        const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
-        // What each step and service took, in the apply's own words (names and durations; never a value).
-        const printed = said.split("\n").filter(text => /^\s+[✓✗!~]\s|^(Build|Start|Ready in|Pre-deploy)/.test(text)).map(text => text.replace(/\s+/g, " ").trim()).slice(0, 60);
-        return status === 0 ? { ok: true, printed } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n"), printed };
-      });
-      queue = done.then(() => undefined);
-      return done;
-    },
+    // Unseal: the same apply, told that the data is what it was at the seal (a pre-deploy step that ran on it from
+    // the same image is not run again).
+    restartServices: () => building({ signal: new AbortController().signal }, { RLOCAL_SAME_DATA: "sealed and unsealed" }),
+    build: options => building(options),
     // Where a run's command line starts: `sh -c` here, or in a service's container.
     runner: where => {
       if (!where.service) return { argv: ["sh", "-c"] };
@@ -858,6 +868,30 @@ async function serve(flags: Flags): Promise<void> {
       } catch (error) {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) };
       }
+    },
+    // Ready, the settle: the counted session's pid file is the source's, and each host the daemon knows is settled
+    // (src/hosts.ts). Restored when that host's server registers here and its own recovery has run; where that
+    // cannot be told (no sqlite to ask), after a fixed minute.
+    settle: sandboxId => {
+      const cleared: string[] = [];
+      if (existsSync(join(stateDir, ALIVE_FILE)) && !aliveRunning(stateDir)) {
+        rmSync(join(stateDir, ALIVE_FILE), { force: true });
+        cleared.push("the counted session's pid file");
+      }
+      rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
+      return [...cleared, ...settleHosts(join(stateDir, "workspace"), sandboxId)];
+    },
+    hostRegistered: () => {
+      const sandboxId = process.env.RAILWAY_SANDBOX_ID;
+      if (!sandboxId || settledHosts(join(stateDir, "workspace"), sandboxId).length === 0) return;
+      const began = Date.now();
+      const timer = setInterval(() => {
+        // Not before the server has had a moment to read its settings (it reads them once, first thing).
+        if (Date.now() - began < HOST_RESTORE_MIN_MS) return;
+        const { waiting } = restoreHosts(join(stateDir, "workspace"), sandboxId, { force: Date.now() - began >= HOST_RESTORE_MAX_MS });
+        if (waiting.length === 0) clearInterval(timer);
+      }, 2000);
+      timer.unref();
     },
     // Whether a change can change what runs: the follower's own rule (src/sync.ts), a service's source or anything
     // beside the project's definition. A definition at the root of the tree has everything beside it: always yes.
@@ -1001,12 +1035,26 @@ async function serve(flags: Flags): Promise<void> {
 
   // The server goes when what it serves is gone, or when another has taken its place.
   let gone = 0;
+  let replacedAt = 0;
   let seenRunning = false;
   const bornAt = Date.now();
   setInterval(() => {
     // Never in the middle of an apply: whoever asked is owed its answer.
     if (busy) return;
-    if (!existsSync(stateDir) || !mine() || sourceStamp() !== stamp) leave();
+    if (!existsSync(stateDir) || !mine()) leave();
+    // rlocal's own code changed: a daemon from the new code takes this one's place, started HERE, because on this
+    // machine nothing else would start one until the next `rlocal up` (in a sandbox `rlocal alive` would, half a
+    // minute later). The new one tells this one to go and waits for it before it listens; until it does, this one
+    // serves. (Found in a real thread: two quiet minutes, a file of rlocal's saved, and no daemon for the next tool.)
+    if (sourceStamp() !== stamp) {
+      if (Date.now() - replacedAt > 60_000) {
+        replacedAt = Date.now();
+        try {
+          spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), ...process.argv.slice(2)], { cwd: flags.cwd, detached: true, stdio: "ignore", env: process.env }).unref();
+        } catch {}
+      }
+      return;
+    }
     // Its socket's path is gone (something removed it): nobody can reach this daemon, so it makes room for one they can.
     if (!existsSync(socket)) leave(1);
     const rows = spawnSync("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
@@ -1288,11 +1336,14 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   const settled = settledKeys(flags.reapply ? changes : [], existing, rendered.compose.services, key => plan.services.find(service => service.key === key)?.replicas ?? 1);
   // In a copy, the data is a copy of data this very pre-deploy command already ran on, from this very image: it is not
   // run again. Anything else (the tree changed, so the image did; another command; no record of an apply) and it runs.
-  const held = new Set(copyOf ? rendered.oneShot.filter(key => predeployHolds(state.state.applied, rendered.compose.services, key)) : []);
+  // The same holds for the services of a workspace started again after a seal (RLOCAL_SAME_DATA, set by the daemon's
+  // unseal): the data is the very data the step ran on, and nothing ran while it was sealed.
+  const sameData = process.env.RLOCAL_SAME_DATA || undefined;
+  const held = new Set(copyOf || sameData ? rendered.oneShot.filter(key => predeployHolds(state.state.applied, rendered.compose.services, key)) : []);
   for (const key of held) {
     const service = plan.services.find(candidate => candidate.key === owner(key));
-    stages.emit({ stage: "pre-deploy-end", service: service?.name ?? owner(key), key, exitCode: 0, skipped: true, reason: `already run on the data this machine's is a copy of (${copyOf})` });
-    line(sym.ok, service?.name ?? owner(key), c.dim(`pre-deploy: ${service?.preDeploy.join(" && ")}`), c.dim("not run again: the data is a copy it already ran on, same image"));
+    stages.emit({ stage: "pre-deploy-end", service: service?.name ?? owner(key), key, exitCode: 0, skipped: true, reason: copyOf ? `already run on the data this machine's is a copy of (${copyOf})` : `already run on this data, from the same image (${sameData})` });
+    line(sym.ok, service?.name ?? owner(key), c.dim(`pre-deploy: ${service?.preDeploy.join(" && ")}`), c.dim(copyOf ? "not run again: the data is a copy it already ran on, same image" : "not run again: it already ran on this data, same image"));
   }
   mark("up:copy-start", { copy: Boolean(copyOf), preDeployHeld: held.size });
   const waves = [

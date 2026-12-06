@@ -206,6 +206,15 @@ export interface CoreOptions {
   fork?: string;
   /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
   stopServices?: () => Promise<{ ok: boolean; container?: string; detail?: string }>;
+  /**
+   * The ready procedure's settle, beyond the daemon's own files: clears what else a copied disk carries that can act
+   * or hold by itself (src/hosts.ts), for the sandbox named. Returns what it cleared, in words. Throws when it cannot.
+   */
+  settle?: (sandboxId: string) => string[];
+  /** A host's server was registered (`/host`): the moment its settled state may be restored. */
+  hostRegistered?: (pid: number) => void;
+  /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
+  restartServices?: () => Promise<BuildOutcome>;
   /** Unseal, and the ready procedure's last step: starts the services. Defaults to `build`. */
   startServices?: () => Promise<BuildOutcome>;
   /** Ready, step 1: removes every workload container without starting it. */
@@ -374,14 +383,24 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
+  /** The workload was stopped and removed by a seal and has not been started again since. */
+  private down = false;
+  /** While down: the services the start in hand has brought up already. */
+  private readonly upAgain = new Set<string>();
+  /** How the last start after a seal ended. */
+  private restarted: BuildOutcome | undefined;
+
   private pump(): void {
     if (this.lock !== "open" && this.lock !== "sealing") return;
-    if (this.building || this.wanted <= Math.max(this.applied, this.failure?.generation ?? 0)) return;
+    // Down (sealed, then unsealed): the services are started again though no generation is new, once; a start that
+    // failed is not tried again until something changes.
+    const restart = this.down && !this.failure;
+    if (this.building || (this.wanted <= Math.max(this.applied, this.failure?.generation ?? 0) && !restart)) return;
     // The build is of the tree as it is when it starts: the generation current then, whatever asked for it.
     const generation = this.workspace.generation;
     // Everything changed since what is applied is known, and none of it is anything a service is made from: what
     // runs is already this generation. (A generation whose changes are not known, such as one found at start, is built.)
-    if (this.options.affects && !this.failure && this.pendingPaths.size > 0 && !this.options.affects([...this.pendingPaths])) {
+    if (this.options.affects && !this.down && !this.failure && this.pendingPaths.size > 0 && !this.options.affects([...this.pendingPaths])) {
       this.unbuilt += 1;
       this.settle(generation, { ok: true });
       return;
@@ -389,12 +408,14 @@ export class WorkspaceCore {
     this.buildingGeneration = generation;
     this.builds += 1;
     this.abort = new AbortController();
-    this.building = this.options
-      .build({ signal: this.abort.signal })
+    const start = this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
+    this.building = (start ? start() : this.options.build({ signal: this.abort.signal }))
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
         this.abort = undefined;
+        if (this.down && !outcome.superseded) this.restarted = outcome;
+        if (outcome.ok) this.down = false;
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
         // Changes that arrived meanwhile are one more build, of the latest: never one per change.
@@ -540,21 +561,37 @@ export class WorkspaceCore {
     spawnSync("sync", [], { stdio: "ignore" });
     did("sync");
     this.lock = "sealed";
+    this.down = true;
+    this.upAgain.clear();
+    this.restarted = undefined;
     return { ok: true, manifest, snapshot: taken, steps };
   }
 
-  /** Lifts a seal: the services are started again, and what changed while sealed is listed. */
-  async unseal(): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome; steps?: StepTime[] }> {
+  /**
+   * Lifts a seal: the workspace is open for edits at once, and what changed while sealed is listed. The services are
+   * started again BEHIND the answer, as a build is: until they are up, whatever needs them waits exactly as it waits
+   * for a pending generation (a run and a check at the barrier, a request at the router's hold, each service let go
+   * as it comes up), and a start that fails is reported as a failed build is. `wait: true` answers only when the
+   * start has ended, with how it ended.
+   */
+  async unseal(options: { wait?: boolean } = {}): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome & { pending?: boolean }; steps?: StepTime[] }> {
     if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
     const steps: StepTime[] = [];
     const did = stepTimer("unseal", steps);
-    const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
-    did("start services");
     const changed = [...this.sinceSeal].sort();
     this.sinceSeal.clear();
     this.lock = "open";
+    this.lastWork = Date.now();
+    this.wanted = Math.max(this.wanted, this.workspace.generation);
+    this.pump();
     for (const waiter of this.waiters.splice(0)) waiter();
-    if (this.options.autoBuild !== false) this.pump();
+    did("open");
+    let started: BuildOutcome & { pending?: boolean } = { ok: false, pending: true };
+    if (options.wait) {
+      await this.until(() => !this.building && (!this.down || Boolean(this.failure)), 30 * 60_000);
+      started = this.restarted ?? { ok: !this.down };
+      did("start services");
+    }
     return { ok: true, started, ...(changed.length ? { changedWhileSealed: changed } : {}), steps };
   }
 
@@ -603,6 +640,35 @@ export class WorkspaceCore {
     at(2, "install the isolation guard and verify it");
     const guard = this.options.installGuard ? await this.options.installGuard().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
     if (!guard.ok) return fail(2, this.step!.what, (guard as { detail?: string }).detail ?? "the guard could not be installed");
+    // Settle (docs/decisions.md "copy-settle"): everything this disk carried that can act or hold by itself is cleared
+    // before the workspace opens. The daemon's own: an explicit keep (a copy would inherit a hold of hours), the
+    // registered host (its pid is the source's), and the pid of each run that was in flight on the source (a pid of
+    // this machine by chance would read as that run still running; without it the run is "unknown", which is true
+    // here). What else the machine carries (the counted session's pid file, each host's identity and turns in
+    // flight) is the caller's `settle`.
+    did(`${this.step!.n}. ${this.step!.what}`);
+    this.step = { n: 2, what: "settle what the copy carried" };
+    const cleared: string[] = [];
+    try {
+      for (const [file, what] of [["keep.json", "an explicit keep"], ["host.json", "the registered host"]] as const) {
+        if (!existsSync(join(this.options.stateDir, file))) continue;
+        rmSync(join(this.options.stateDir, file), { force: true });
+        cleared.push(what);
+      }
+      this.hostSeen.clear();
+      let runs: string[] = [];
+      try {
+        runs = readdirSync(join(this.options.stateDir, "runs"));
+      } catch {}
+      const lost = runs.filter(name => !existsSync(join(this.runDir(name), "status")) && existsSync(join(this.runDir(name), "pid")));
+      for (const name of lost) rmSync(join(this.runDir(name), "pid"), { force: true });
+      if (lost.length) cleared.push(`${lost.length} run${lost.length === 1 ? "" : "s"} in flight on the source (how ${lost.length === 1 ? "it" : "they"} ended is not known here)`);
+      cleared.push(...(this.options.settle?.(id) ?? []));
+    } catch (error) {
+      return fail(2, this.step.what, error instanceof Error ? error.message : String(error));
+    }
+    did(`settle what the copy carried: ${cleared.join("; ") || "nothing"}`);
+    this.step = undefined;
     at(3, "remove stale git lock files");
     try {
       for (const lock of this.gitLocks()) rmSync(lock, { force: true });
@@ -698,7 +764,8 @@ export class WorkspaceCore {
     if (this.options.autoBuild !== false) this.pump();
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      if (this.applied >= generation) return { generation, applied: this.applied };
+      // Applied, and running: after a seal the services are down until their start has ended.
+      if (this.applied >= generation && !this.down) return { generation, applied: this.applied };
       // A failure of this generation or a later one, with nothing newer being built: that is the answer.
       if (this.failure && this.failure.generation >= generation && !this.building) return { generation, applied: this.applied, buildFailed: this.failure };
       if (Date.now() >= deadline) return { generation, applied: this.applied, timedOut: true };
@@ -725,7 +792,9 @@ export class WorkspaceCore {
     // The generation this service is at: the applied one, or a later one whose apply has brought THIS service's new
     // replicas up already (the rest of that generation may still be starting).
     const live = () => this.liveOf(service);
-    const touched = generation > live() && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
+    // Down after a seal: every service is on its way up, whatever changed; each is let go as it comes up.
+    const up = () => (this.down ? this.upAgain.has(service) : live() >= generation);
+    const touched = this.down ? !up() : generation > live() && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
     const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(live()), ...(this.workspace.generation > live() ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
     const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Hold": "refused", "X-Rlocal-Generation": String(live()), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
     if (!touched) {
@@ -744,7 +813,7 @@ export class WorkspaceCore {
     // that asks a sibling while it starts must not wait for its own readiness (docs/decisions.md "public-hold-3").
     const boundMs = options.boundMs ?? HOLD_BOUND_MS;
     const deadline = Date.now() + boundMs;
-    while (live() < generation && !failed() && Date.now() < deadline) {
+    while (!up() && !failed() && Date.now() < deadline) {
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, Math.min(1000, Math.max(1, deadline - Date.now())));
         this.waiters.push(() => {
@@ -753,7 +822,7 @@ export class WorkspaceCore {
         });
       });
     }
-    if (live() >= generation) return pass();
+    if (up()) return pass();
     this.holds.refused += 1;
     return failed() ?? refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round(boundMs / 1000)} s; this is not your service answering`);
   }
@@ -771,6 +840,10 @@ export class WorkspaceCore {
    * healthy; or left as it was because the generation does not change it). Requests held for that service go.
    */
   serviceReady(service: string): void {
+    if (this.building && this.down && !this.upAgain.has(service)) {
+      this.upAgain.add(service);
+      for (const waiter of this.waiters.splice(0)) waiter();
+    }
     if (!this.building || (this.readyAt.get(service) ?? 0) >= this.buildingGeneration) return;
     this.readyAt.set(service, this.buildingGeneration);
     this.publishNow();
@@ -1117,6 +1190,7 @@ export class WorkspaceCore {
     writeFileSync(file, `${JSON.stringify({ pid, providers: providers.map(String).filter(Boolean).slice(0, 20) })}\n`);
     this.hostSeen.clear();
     const host = this.host();
+    if (host) this.options.hostRegistered?.(host.pid);
     return host ? { host } : {};
   }
 
@@ -1198,7 +1272,7 @@ export class WorkspaceCore {
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal()) } };
-    if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal()) } };
+    if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
       // Sealed for a fork or a save: wait, bounded, for it to be lifted; closing: refused at once. Reads go on.

@@ -81,12 +81,15 @@ export interface EditResult {
   /** path -> its new hash, or null when the edit removed it. */
   hashes?: Record<string, string | null>;
   /**
-   * Why nothing was changed. For a replace whose old text is not in the file (`no-match`): `near`, the stretch of the
+   * Why nothing was changed. Every operation on a file that exists (write over it, replace, rename, delete) must
+   * carry the hash of the file as the caller last read it: one that carries none is refused as `stale` with
+   * `hashRequired: true` and the file's `currentHash` (read it, then send the edit with that hash). Several
+   * operations on one file in one request all carry the hash the file had BEFORE the request. For a replace whose old text is not in the file (`no-match`): `near`, the stretch of the
    * file nearest to it, exactly as the file has it, so the next try can copy it with no read in between; absent when
    * nothing in the file resembles it. For one whose old text is there more than once (`many-matches`): `matches`,
    * how many, and `matchLines`, the line each begins on (the first `MATCH_LINES` of them).
    */
-  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; matches?: number; matchLines?: number[]; near?: Near };
+  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near };
   /**
    * For each write and replace, in the order asked: the edited region as it now stands in the file, with a few lines
    * around it (`from` and `to` are 1-based line numbers, inclusive), so the caller sees the result of its edit with
@@ -219,7 +222,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
   };
   // What to show of each write and replace once everything is applied: where in its file the new text went.
   const shown: Array<{ path: string; start: number; text: string }> = [];
-  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; matches?: number; matchLines?: number[]; near?: Near } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
+  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
 
   for (const [index, operation] of operations.entries()) {
     const path = insidePath(operation.path);
@@ -229,7 +232,10 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
     const seen = (): EditResult | undefined => {
       // The caller must have seen this exact content, unless an earlier operation of this same request made it.
       if (have === null || original.get(path) !== have) return undefined;
-      return operation.hash === hashOf(have) ? undefined : refuse(index, path, "stale", { currentHash: hashOf(have) });
+      if (operation.hash === hashOf(have)) return undefined;
+      // No hash at all: the caller has not said what it saw. Refused like a stale one, and named, so that the same
+      // request sent twice (a retry after a lost answer) cannot apply twice (docs/decisions.md "edit-hash-required").
+      return refuse(index, path, "stale", { currentHash: hashOf(have), ...(operation.hash === undefined ? { hashRequired: true } : {}) });
     };
     if (operation.op === "write") {
       if (typeof operation.content !== "string") return refuse(index, path, "invalid");
@@ -244,10 +250,8 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       if (typeof operation.old !== "string" || typeof operation.new !== "string" || !operation.old) return refuse(index, path, "invalid");
       if (have.length > READ_LIMIT * 16) return refuse(index, path, "too-large");
       if (isBinary(have)) return refuse(index, path, "binary");
-      if (operation.hash !== undefined) {
-        const stale = seen();
-        if (stale) return stale;
-      }
+      const stale = seen();
+      if (stale) return stale;
       const text = have.toString("utf8");
       const matches = text.split(operation.old).length - 1;
       if (matches === 0) {
@@ -266,10 +270,8 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       const to = insidePath(operation.to ?? "");
       if (!to || !staysInside(root, to)) return refuse(index, String(operation.to ?? ""), "outside");
       if (have === null) return refuse(index, path, "missing");
-      if (operation.hash !== undefined) {
-        const stale = seen();
-        if (stale) return stale;
-      }
+      const stale = seen();
+      if (stale) return stale;
       // A rename that only changes the case is the same file on a case-insensitive disk: not "exists".
       const sameFile = to.toLowerCase() === path.toLowerCase();
       if (!sameFile && current(to) !== null) return refuse(index, to, "exists", { currentHash: hashOf(current(to)!) });

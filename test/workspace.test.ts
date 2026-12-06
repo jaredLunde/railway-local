@@ -10,6 +10,14 @@ import { READ_LIMIT, Workspace, applyEdit, hashOf, insidePath, readFiles, worksp
 import { scratchDir } from "./temp.ts";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** The hash of a file as it is now: what a caller that has just read it sends with an edit. Undefined when it is not there. */
+const sha = (root: string, path: string): string | undefined => {
+  try {
+    return hashOf(readFileSync(join(root, path)));
+  } catch {
+    return undefined;
+  }
+};
 function scratch(): { root: string; state: string } {
   const base = realpathSync(scratchDir("rlocal-workspace-"));
   const root = join(base, "repo");
@@ -136,19 +144,19 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
   // A whole-file write over a file the caller never read: refused, the file is as it was.
   assert.equal(applyEdit(root, [{ op: "write", path: "src/f2.ts", content: "clobber\n" }]).refused?.reason, "stale");
   assert.equal(file("src/f2.ts"), "export const v2 = 0;\n");
-  // A file the caller never read: an exact-string replace must match exactly once.
-  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/f2.ts", old: "nowhere", new: "x" }]).refused, { index: 0, path: "src/f2.ts", reason: "no-match", currentHash: hashOf(file("src/f2.ts")) });
+  // An exact-string replace must match exactly once.
+  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/f2.ts", hash: sha(root, "src/f2.ts"), old: "nowhere", new: "x" }]).refused, { index: 0, path: "src/f2.ts", reason: "no-match", currentHash: hashOf(file("src/f2.ts")) });
   writeFileSync(join(root, "src", "twice.ts"), "a\na\n");
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", old: "a", new: "b" }]).refused?.matches, 2);
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", old: "a", new: "b", all: true }]).ok, true);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", hash: sha(root, "src/twice.ts"), old: "a", new: "b" }]).refused?.matches, 2);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", hash: sha(root, "src/twice.ts"), old: "a", new: "b", all: true }]).ok, true);
   assert.equal(file("src/twice.ts"), "b\nb\n");
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/f2.ts", old: "v2 = 0", new: "v2 = $& $1 7" }]).ok, true);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/f2.ts", hash: sha(root, "src/f2.ts"), old: "v2 = 0", new: "v2 = $& $1 7" }]).ok, true);
   assert.equal(file("src/f2.ts"), "export const v2 = $& $1 7;\n", "the replacement is text, not a pattern");
 
   // All or none: the third operation fails, so the first two are not applied either.
   const before = [file("src/f3.ts"), file("src/f4.ts")];
   const mixed = applyEdit(root, [
-    { op: "replace", path: "src/f3.ts", old: "v3 = 0", new: "v3 = 1" },
+    { op: "replace", path: "src/f3.ts", hash: sha(root, "src/f3.ts"), old: "v3 = 0", new: "v3 = 1" },
     { op: "write", path: "src/brand-new.ts", content: "export {};\n" },
     { op: "delete", path: "src/f4.ts", hash: "0000000000000000" },
   ]);
@@ -170,19 +178,19 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
 
   // Named cases. CRLF line endings are bytes like any other and survive an edit elsewhere in the file.
   writeFileSync(join(root, "src", "crlf.txt"), "one\r\ntwo\r\nthree\r\n");
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/crlf.txt", old: "two", new: "2" }]).ok, true);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/crlf.txt", hash: sha(root, "src/crlf.txt"), old: "two", new: "2" }]).ok, true);
   assert.equal(file("src/crlf.txt"), "one\r\n2\r\nthree\r\n");
   // Modes: an executable stays executable through an edit and through a rename.
   writeFileSync(join(root, "src", "run.sh"), "#!/bin/sh\necho one\n");
   chmodSync(join(root, "src", "run.sh"), 0o755);
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/run.sh", old: "one", new: "two" }, { op: "rename", path: "src/run.sh", to: "src/go.sh" }]).ok, true);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/run.sh", hash: sha(root, "src/run.sh"), old: "one", new: "two" }, { op: "rename", path: "src/run.sh", hash: sha(root, "src/run.sh"), to: "src/go.sh" }]).ok, true);
   assert.equal(statSync(join(root, "src", "go.sh")).mode & 0o777, 0o755);
   // A deleted file: an edit of it is "missing", with or without the hash the caller last saw.
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/f6.ts", old: "a", new: "b" }]).refused?.reason, "missing");
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/f6.ts", hash: sha(root, "src/f6.ts"), old: "a", new: "b" }]).refused?.reason, "missing");
   assert.equal(applyEdit(root, [{ op: "write", path: "src/f6.ts", content: "back\n", hash: "1111111111111111" }]).refused?.reason, "missing");
   // A rename onto a file that exists is refused; one that only changes the case is a rename.
-  assert.equal(applyEdit(root, [{ op: "rename", path: "src/f7.ts", to: "src/f8.ts" }]).refused?.reason, "exists");
-  assert.equal(applyEdit(root, [{ op: "rename", path: "src/f7.ts", to: "src/F7.ts" }]).ok, true);
+  assert.equal(applyEdit(root, [{ op: "rename", path: "src/f7.ts", hash: sha(root, "src/f7.ts"), to: "src/f8.ts" }]).refused?.reason, "exists");
+  assert.equal(applyEdit(root, [{ op: "rename", path: "src/f7.ts", hash: sha(root, "src/f7.ts"), to: "src/F7.ts" }]).ok, true);
   assert.ok(readdirSync(join(root, "src")).includes("F7.ts") && !readdirSync(join(root, "src")).includes("f7.ts"));
   // Outside the workspace, by any spelling, and through a symbolic link that leaves it; and never into .git.
   const outside = join(root, "..", "outside.txt");
@@ -196,9 +204,9 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
   assert.equal(readFileSync(outside, "utf8"), "not yours\n");
   // A binary file is not opened for an exact-string edit; a file over the cap is not either.
   writeFileSync(join(root, "src", "blob.bin"), Buffer.from([1, 2, 0, 3]));
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/blob.bin", old: "\u0001", new: "x" }]).refused?.reason, "binary");
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/blob.bin", hash: sha(root, "src/blob.bin"), old: "\u0001", new: "x" }]).refused?.reason, "binary");
   writeFileSync(join(root, "src", "huge.txt"), "a".repeat(READ_LIMIT * 16 + 1));
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/huge.txt", old: "a", new: "b" }]).refused?.reason, "too-large");
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/huge.txt", hash: sha(root, "src/huge.txt"), old: "a", new: "b" }]).refused?.reason, "too-large");
 });
 
 test("W8: a reader in a loop never sees half a file while edits land", async () => {
@@ -378,7 +386,7 @@ test("the daemon's routes: an edit is one generation, returned in its reply; a r
     const refused = (await daemon.handle("/run", { command: "echo ran > src/ran.txt", edit: { operations: [{ op: "write", path: "src/f1.ts", content: "clobber\n", hash: read.files[0]!.hash }] } })).reply as { edit: { ok: boolean; refused: { reason: string } }; exitCode?: number };
     assert.deepEqual([refused.edit.ok, refused.edit.refused.reason, refused.exitCode, existsSync(join(root, "src", "ran.txt"))], [false, "stale", undefined, false]);
     // An edit and a command in one request: the command runs on the generation of the edit.
-    const both = (await daemon.handle("/run", { command: "cat src/f2.ts", edit: { operations: [{ op: "replace", path: "src/f2.ts", old: "v2 = 0", new: "v2 = 2" }] } })).reply as { output: string; ranOn: number; edit: { generation: number } };
+    const both = (await daemon.handle("/run", { command: "cat src/f2.ts", edit: { operations: [{ op: "replace", path: "src/f2.ts", hash: sha(root, "src/f2.ts"), old: "v2 = 0", new: "v2 = 2" }] } })).reply as { output: string; ranOn: number; edit: { generation: number } };
     assert.deepEqual([both.output, both.ranOn >= both.edit.generation], ["export const v2 = 2;\n", true]);
     // once: recorded, and reported instead of run again.
     const once = (await daemon.handle("/run", { command: "echo x >> counter.txt; cat counter.txt", once: "migrate-1" })).reply as { output: string; recorded?: boolean };
@@ -2020,24 +2028,24 @@ test("/edit shows what it did: each write and replace comes back as the edited r
   const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
   writeFileSync(join(root, "src", "long.ts"), `${lines.join("\n")}\n`);
   // One line replaced in the middle: three lines each side, numbered as in the file.
-  const one = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 15\n", new: "line fifteen\nand a new one\n" }]);
+  const one = applyEdit(root, [{ op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "line 15\n", new: "line fifteen\nand a new one\n" }]);
   assert.deepEqual(one.after, [{ path: "src/long.ts", from: 12, to: 19, text: "line 12\nline 13\nline 14\nline fifteen\nand a new one\nline 16\nline 17\nline 18" }]);
   assert.equal(readFileSync(join(root, "src", "long.ts"), "utf8").split("\n").slice(11, 19).join("\n"), one.after![0]!.text, "it is the file, not the request");
   // At the top and at the end of a file: no context that does not exist.
-  const edges = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 1\n", new: "first\n" }, { op: "replace", path: "src/long.ts", old: "line 30", new: "last" }]);
+  const edges = applyEdit(root, [{ op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "line 1\n", new: "first\n" }, { op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "line 30", new: "last" }]);
   assert.deepEqual(edges.after!.map(region => [region.from, region.to]), [[1, 4], [28, 31]]);
   assert.ok(edges.after![1]!.text.endsWith("line 29\nlast"));
   // A whole file written: its first 40 lines, and how many more there are.
   const big = applyEdit(root, [{ op: "write", path: "src/new.ts", content: `${Array.from({ length: 100 }, (_, index) => `n${index + 1}`).join("\n")}\n` }]);
   assert.deepEqual([big.after![0]!.from, big.after![0]!.to, big.after![0]!.cut, big.after![0]!.text.split("\n").length], [1, AFTER_LINES, 60, AFTER_LINES]);
   // Two operations on one file: the first is shown where it is now, after the second moved it down.
-  const two = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 20", new: "twenty" }, { op: "replace", path: "src/long.ts", old: "first\n", new: "first\ninserted a\ninserted b\n" }]);
+  const two = applyEdit(root, [{ op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "line 20", new: "twenty" }, { op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "first\n", new: "first\ninserted a\ninserted b\n" }]);
   assert.deepEqual(two.after!.map(region => [region.from, region.to]), [[20, 26], [1, 6]]);
   assert.ok(two.after![0]!.text.includes("twenty"));
   // Replaced then deleted in one request: nothing to show for it; an edit that is refused shows nothing.
   const gone = applyEdit(root, [{ op: "write", path: "src/tmp.ts", content: "x\n" }, { op: "delete", path: "src/tmp.ts" }]);
   assert.deepEqual([gone.ok, gone.after], [true, undefined]);
-  assert.equal(applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "not there", new: "y" }]).after, undefined);
+  assert.equal(applyEdit(root, [{ op: "replace", path: "src/long.ts", hash: sha(root, "src/long.ts"), old: "not there", new: "y" }]).after, undefined);
   // An empty replacement (a deletion of text): the lines around where it was.
   const cut = applyEdit(root, [{ op: "replace", path: "src/long.ts", old: "line 10\n", new: "", hash: hashOf(readFileSync(join(root, "src", "long.ts"))) }]);
   assert.equal(cut.ok, true);
@@ -2214,15 +2222,15 @@ test("/edit says what would have matched: a replace whose old text is not there 
   writeFileSync(path, `${body.join("\n")}\n`);
   const before = readFileSync(path, "utf8");
   // Indented two spaces deeper than the file: whitespace only, and the lines to copy are the file's own.
-  const deeper = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "    for (const item of items) {\n      sum += item;\n    }\n", new: "x" }]);
+  const deeper = applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "    for (const item of items) {\n      sum += item;\n    }\n", new: "x" }]);
   assert.deepEqual([deeper.ok, deeper.refused?.reason], [false, "no-match"]);
   assert.deepEqual(deeper.refused?.near, { from: 3, lines: ["  for (const item of items) {", "    sum += item;", "  }"], whitespaceOnly: true, firstDifferentLine: { line: 3, has: "  for (const item of items) {", wanted: "    for (const item of items) {" } });
   // One line really different: not whitespace only; the first different line is named with both texts.
-  const wrong = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "  let sum = 0;\n  for (const item of list) {\n    sum += item;\n", new: "x" }]);
+  const wrong = applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "  let sum = 0;\n  for (const item of list) {\n    sum += item;\n", new: "x" }]);
   assert.deepEqual(wrong.refused?.near, { from: 2, lines: ["  let sum = 0;", "  for (const item of items) {", "    sum += item;"], whitespaceOnly: false, firstDifferentLine: { line: 3, has: "  for (const item of items) {", wanted: "  for (const item of list) {" } });
   // No whole line agrees: the line that shares most of old's words. Nothing resembling it: no `near` at all.
-  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "export function total(values: number[]) {", new: "x" }]).refused?.near?.from, 1);
-  const none = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "completely unrelated words here", new: "x" }]);
+  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "export function total(values: number[]) {", new: "x" }]).refused?.near?.from, 1);
+  const none = applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "completely unrelated words here", new: "x" }]);
   assert.deepEqual([none.refused?.reason, none.refused?.near], ["no-match", undefined]);
   // Old runs past the end of the file: the stretch is shorter, and the first difference is where the file stops.
   const past = nearestTo("a\nb\n", "a\nb\n\nc\nd");
@@ -2232,14 +2240,14 @@ test("/edit says what would have matched: a replace whose old text is not there 
   const cut = nearestTo(`${long.join("\n")}\n`, long.map((line, index) => (index === 70 ? "row seventy" : ` ${line}`)).join("\n"));
   assert.deepEqual([cut?.from, cut?.lines.length, cut?.cut, cut?.whitespaceOnly, cut?.firstDifferentLine?.line], [1, AFTER_LINES, 60, false, 1]);
   // Several matches: how many, and the line each is on.
-  const many = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: " = 0;", new: " = 1;" }]);
+  const many = applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: " = 0;", new: " = 1;" }]);
   assert.deepEqual([many.refused?.reason, many.refused?.matches, many.refused?.matchLines], ["many-matches", 3, [2, 9, 11]]);
   assert.deepEqual(occurrenceLines("aa\naaaa\n", "aa"), [1, 2, 2]);
   writeFileSync(join(root, "src", "rep.ts"), "x\n".repeat(200));
-  const lots = applyEdit(root, [{ op: "replace", path: "src/rep.ts", old: "x", new: "y" }]);
+  const lots = applyEdit(root, [{ op: "replace", path: "src/rep.ts", hash: sha(root, "src/rep.ts"), old: "x", new: "y" }]);
   assert.deepEqual([lots.refused?.matches, lots.refused?.matchLines?.length, lots.refused?.matchLines?.at(-1)], [200, MATCH_LINES, MATCH_LINES]);
   // All or none: a refusal in the second operation leaves the first unwritten.
-  const both = applyEdit(root, [{ op: "replace", path: "src/sum.ts", old: "export const one = 1;", new: "export const one = 11;" }, { op: "replace", path: "src/sum.ts", old: "nope nope", new: "x" }]);
+  const both = applyEdit(root, [{ op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "export const one = 1;", new: "export const one = 11;" }, { op: "replace", path: "src/sum.ts", hash: sha(root, "src/sum.ts"), old: "nope nope", new: "x" }]);
   assert.equal(both.ok, false);
   assert.equal(readFileSync(path, "utf8"), before);
 });
@@ -2293,4 +2301,204 @@ test("an edit of a file no service is made from is counted at once and applied w
   } finally {
     again.close();
   }
+});
+
+test("unseal answers when the workspace is open and starts the services behind the answer: an edit is taken at once, a run and a request to a service wait for the start as for a pending generation, each service is let go as it comes up, and a failed start is reported as a failed build; wait: true answers with how the start ended", async () => {
+  let finish: (outcome: { ok: boolean; lines?: string[] }) => void = () => {};
+  const starts: string[] = [];
+  const { root, make } = await sealable({
+    restartServices: () => (starts.push("restart"), new Promise<{ ok: boolean; lines?: string[] }>(resolve => (finish = resolve))),
+    startServices: async () => (starts.push("start"), { ok: true }),
+    services: () => ["api", "web"],
+    rebuilds: (paths: string[]) => (paths.some(path => path.startsWith("src/")) ? ["api"] : []),
+  });
+  const daemon = make();
+  try {
+    await daemon.barrier();
+    assert.equal((await daemon.seal()).ok, true);
+    const began = Date.now();
+    const lifted = await daemon.unseal();
+    assert.deepEqual([lifted.ok, lifted.started, lifted.steps!.map(row => row.step)], [true, { ok: false, pending: true }, ["open"]]);
+    assert.ok(Date.now() - began < 500, "the answer does not wait for the services");
+    assert.deepEqual([daemon.state().lock, starts], ["open", ["restart"]], "the start is the restart on the same data, begun at once");
+    assert.match(daemon.workInHand().work.join(), /is being built/, "a start in hand is work");
+    // Open for edits now.
+    const edited = (await daemon.handle("/edit", { operations: [{ op: "write", path: "notes.txt", content: "while starting\n" }] })).reply as { ok: boolean };
+    assert.equal(edited.ok, true);
+    // A request to a service is held, not passed to a container that is not there; and refused in words to one that will not wait.
+    const refused = await daemon.hold("api", { wait: false });
+    assert.equal(refused.status, 503);
+    let apiPassed = false;
+    let webPassed = false;
+    const api = daemon.hold("api", { boundMs: 5000 }).then(answer => ((apiPassed = true), answer));
+    const web = daemon.hold("web", { boundMs: 5000 }).then(answer => ((webPassed = true), answer));
+    let waited = false;
+    const barrier = daemon.barrier().then(passed => ((waited = true), passed));
+    await sleep(150);
+    assert.deepEqual([apiPassed, webPassed, waited], [false, false, false]);
+    // api is up: its requests go; web's and the barrier still wait.
+    daemon.serviceReady("api");
+    assert.equal((await api).status, 200);
+    await sleep(50);
+    assert.deepEqual([webPassed, waited], [false, false]);
+    finish({ ok: true });
+    assert.equal((await web).status, 200);
+    assert.equal((await barrier).buildFailed, undefined);
+    assert.equal((await daemon.hold("api", { wait: false })).status, 200);
+
+    // A start that fails: said as a failed build, to the barrier and to the hold; not tried again by itself.
+    assert.equal((await daemon.seal()).ok, true);
+    await daemon.unseal();
+    finish({ ok: false, lines: ["db would not start"] });
+    const failed = await daemon.barrier();
+    assert.deepEqual(failed.buildFailed?.lines, ["db would not start"]);
+    assert.match((await daemon.hold("api", { boundMs: 200 })).body, /failed to build: db would not start/);
+    assert.equal(starts.filter(name => name === "restart").length, 2);
+    // The next change is built, and what it brings up is up.
+    writeFileSync(join(root, "src", "f0.ts"), "export const again = 1;\n");
+    const next = daemon.barrier();
+    for (let tries = 0; tries < 100 && starts.filter(name => name === "restart").length < 3; tries += 1) await sleep(20);
+    finish({ ok: true });
+    assert.equal((await next).buildFailed, undefined);
+    assert.equal((await daemon.hold("api", { wait: false })).status, 200);
+
+    // wait: true: the old shape, for a caller that wants the services before the answer.
+    assert.equal((await daemon.seal()).ok, true);
+    const slow = daemon.handle("/unseal", { wait: true });
+    await sleep(100);
+    finish({ ok: true, lines: ["up"] });
+    const reply = (await slow).reply as { ok: boolean; started: { ok: boolean; lines?: string[] }; steps: Array<{ step: string }> };
+    assert.deepEqual([reply.ok, reply.started, reply.steps.map(row => row.step)], [true, { ok: true, lines: ["up"] }, ["open", "start services"]]);
+  } finally {
+    finish({ ok: true });
+    daemon.close();
+  }
+});
+
+test("edit-hash-required: every operation on a file that exists must carry the hash the caller read; a replace or rename with none is refused with the current hash, so the same request sent twice cannot apply twice; a new file needs none; operations of one request carry the hash from before it", async () => {
+  const { applyEdit, hashOf } = await import("../src/workspace.ts");
+  const { root } = scratch();
+  const path = join(root, "src", "imports.ts");
+  writeFileSync(path, "import a\nexport const x = 1;\n");
+  const hash = hashOf(readFileSync(path));
+  // The reviewer's case: new contains old. Without a hash it is refused; nothing is written.
+  const blind = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b" }]);
+  assert.deepEqual([blind.ok, blind.refused?.reason, blind.refused?.hashRequired, blind.refused?.currentHash], [false, "stale", true, hash]);
+  assert.equal(readFileSync(path, "utf8"), "import a\nexport const x = 1;\n");
+  // With the hash: applied once; the same request again is stale (the file is no longer what was read), not applied twice.
+  const once = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
+  assert.equal(once.ok, true);
+  const twice = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
+  assert.deepEqual([twice.ok, twice.refused?.reason, twice.refused?.hashRequired], [false, "stale", undefined]);
+  assert.equal(readFileSync(path, "utf8"), "import a\nimport b\nexport const x = 1;\n");
+  // The reply's hash is the next edit's: a chain needs no read in between.
+  const chained = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import b", new: "import c", hash: once.hashes!["src/imports.ts"]! }]);
+  assert.equal(chained.ok, true);
+  const now = chained.hashes!["src/imports.ts"]!;
+  assert.equal(now, hashOf(readFileSync(path)));
+  // Rename, delete and write over a file that exists: the same rule.
+  for (const operation of [{ op: "rename" as const, path: "src/imports.ts", to: "src/moved.ts" }, { op: "delete" as const, path: "src/imports.ts" }, { op: "write" as const, path: "src/imports.ts", content: "gone\n" }]) {
+    const refused = applyEdit(root, [operation]);
+    assert.deepEqual([refused.ok, refused.refused?.reason, refused.refused?.hashRequired, refused.refused?.currentHash], [false, "stale", true, now], operation.op);
+  }
+  // Several operations on one file in one request: each carries the hash from before the request.
+  const several = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import A", hash: now }, { op: "replace", path: "src/imports.ts", old: "import c", new: "import C", hash: now }, { op: "rename", path: "src/imports.ts", to: "src/moved.ts", hash: now }]);
+  assert.equal(several.ok, true);
+  assert.equal(readFileSync(join(root, "src", "moved.ts"), "utf8"), "import A\nimport C\nexport const x = 1;\n");
+  // A file that does not exist: created with no hash; a second create is refused, the file being there now.
+  assert.equal(applyEdit(root, [{ op: "write", path: "src/fresh.ts", content: "one\n" }]).ok, true);
+  const there = applyEdit(root, [{ op: "write", path: "src/fresh.ts", content: "two\n" }]);
+  assert.deepEqual([there.ok, there.refused?.hashRequired], [false, true]);
+  assert.equal(readFileSync(join(root, "src", "fresh.ts"), "utf8"), "one\n");
+  // Created and edited in one request: the later operation needs no hash (the request made the content).
+  assert.equal(applyEdit(root, [{ op: "write", path: "src/both.ts", content: "a b\n" }, { op: "replace", path: "src/both.ts", old: "b", new: "c" }]).ok, true);
+});
+
+test("copy-settle: the ready procedure clears what a copied disk carries that can act or hold by itself (a keep, the registered host, runs in flight, a carried T3's identity and its leave to continue turns) before it opens, says what it cleared in its steps, and a copy that carries nothing pays nothing; the host's settings are put back as they were once its recovery has run", async () => {
+  const { settleHosts, restoreHosts, settledHosts, T3 } = await import("../src/hosts.ts");
+  const original = await sealable();
+  const first = original.make();
+  // On the source: an explicit keep, a registered host, a run in flight, a finished run.
+  await first.handle("/keep", { minutes: 200 });
+  await first.handle("/host", { pid: process.pid, providers: ["claude"] });
+  const runs = join(original.state, "runs");
+  mkdirSync(join(runs, "run-flying"), { recursive: true });
+  writeFileSync(join(runs, "run-flying", "pid"), String(process.pid));
+  mkdirSync(join(runs, "run-done"), { recursive: true });
+  writeFileSync(join(runs, "run-done", "pid"), "1");
+  writeFileSync(join(runs, "run-done", "status"), "0\n");
+  assert.match(first.workInHand().work.join(), /kept until/);
+  await first.seal();
+  first.close();
+
+  // A home shaped like a carried T3: an identity, a run "running", the setting absent server-wide, one project
+  // override true and one that says nothing of it, and a setting of the user's that is none of ours.
+  const home = scratchDir("rlocal-home-");
+  const userdata = join(home, ".t3", "userdata");
+  mkdirSync(userdata, { recursive: true });
+  writeFileSync(join(userdata, "environment-id"), "env-of-the-source\n");
+  writeFileSync(join(userdata, "settings.json"), JSON.stringify({ theme: "dark", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } }));
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], recovered: () => recovered };
+  let recovered: boolean | undefined = false;
+  const copyId = "eeeeeeee-9999-8888-7777-666666666666";
+  const copy = original.make({ sandbox: { id: copyId }, idleTimeoutMinutes: () => 10, session: () => ({ running: true }), settle: (id: string) => settleHosts(original.state, id, { hosts: [t3] }) });
+  try {
+    const reply = (await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string; steps: Array<{ step: string; ms: number }> };
+    assert.equal(reply.lock, "open");
+    const settle = reply.steps.find(row => row.step.startsWith("settle what the copy carried"))!;
+    assert.match(settle.step, /an explicit keep; the registered host; 1 run in flight on the source .*; t3: its identity \(environment-id\); t3: turns in flight will not continue by themselves \(continueThreadsAfterServerUpdate off server-wide and in 2 project overrides; 3 of them allowed it\)/);
+    assert.deepEqual(reply.steps.map(row => row.step.slice(0, 2)), ["1.", "2.", "se", "3.", "4.", "5.", "6.", "7.", "8.", "9."], "one row, in its place, and every numbered step as before");
+    // Nothing carried holds or acts: no keep, no host, and the run in flight on the source is unknown here, the finished one finished.
+    assert.deepEqual([existsSync(join(original.state, "keep.json")), existsSync(join(original.state, "host.json")), copy.workInHand().work], [false, false, []]);
+    const state = copy.state() as { alive: { work: string[] } };
+    assert.deepEqual(state.alive.work, []);
+    assert.equal(existsSync(join(runs, "run-flying", "pid")), false);
+    assert.equal(readFileSync(join(runs, "run-done", "status"), "utf8"), "0\n");
+    // T3: no identity; every place the leave to continue could come from says no; the user's own settings untouched.
+    assert.equal(existsSync(join(userdata, "environment-id")), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "dark", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: false, model: "x" }, p2: { model: "y", continueThreadsAfterServerUpdate: false } }, continueThreadsAfterServerUpdate: false });
+    assert.deepEqual(settledHosts(original.state, copyId), [{ host: "t3", base: join(home, ".t3") }]);
+    // The mark is the sandbox's id: another sandbox finds nothing of its own to restore here.
+    assert.deepEqual(restoreHosts(original.state, "ffffffff-0000-0000-0000-000000000000", { hosts: [t3], force: true }), { restored: [], waiting: [] });
+    // Settled again for the same sandbox (the procedure was killed and completed by the next caller): the first record of how things were is kept.
+    assert.deepEqual(settleHosts(original.state, copyId, { hosts: [t3] }), []);
+    // Not restored while the host's own recovery has not run; nor when it cannot be told, until the caller's wait is over.
+    assert.deepEqual(restoreHosts(original.state, copyId, { hosts: [t3] }).restored, []);
+    recovered = undefined;
+    assert.match(restoreHosts(original.state, copyId, { hosts: [t3] }).waiting.join(), /cannot be told/);
+    // The user changes a setting meanwhile; recovery ends; the keys go back to what they were and nothing else moves.
+    writeFileSync(join(userdata, "settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), theme: "light" }));
+    recovered = true;
+    const restored = restoreHosts(original.state, copyId, { hosts: [t3] });
+    assert.deepEqual([restored.restored.length, restored.waiting], [1, []]);
+    assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "light", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } });
+    assert.deepEqual(settledHosts(original.state, copyId), []);
+  } finally {
+    copy.close();
+  }
+
+  // A settings file that did not exist: one is written to say no, and removed again at the restore. An explicit false stays false.
+  const bare = scratchDir("rlocal-home-");
+  mkdirSync(join(bare, ".t3", "userdata"), { recursive: true });
+  const bareT3: typeof T3 = { ...T3, bases: () => [join(bare, ".t3")], recovered: () => true };
+  const stateDir = scratchDir("rlocal-settle-");
+  assert.equal(settleHosts(stateDir, "s1", { hosts: [bareT3] }).length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: false });
+  restoreHosts(stateDir, "s1", { hosts: [bareT3] });
+  assert.equal(existsSync(join(bare, ".t3", "userdata", "settings.json")), false);
+  writeFileSync(join(bare, ".t3", "userdata", "settings.json"), JSON.stringify({ continueThreadsAfterServerUpdate: false }));
+  settleHosts(stateDir, "s2", { hosts: [bareT3] });
+  restoreHosts(stateDir, "s2", { hosts: [bareT3] });
+  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: false });
+  // A copy taken of a disk that was settled and not yet restored: what it puts back is how things were before the first settle.
+  writeFileSync(join(bare, ".t3", "userdata", "settings.json"), JSON.stringify({ continueThreadsAfterServerUpdate: true }));
+  settleHosts(stateDir, "s3", { hosts: [bareT3] });
+  settleHosts(stateDir, "s4", { hosts: [bareT3] });
+  restoreHosts(stateDir, "s4", { hosts: [bareT3] });
+  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: true });
+  // No host installed: nothing is looked at beyond whether its place exists, and nothing is written.
+  const empty = scratchDir("rlocal-home-");
+  const none = scratchDir("rlocal-settle-");
+  assert.deepEqual(settleHosts(none, "s5", { home: empty, hosts: [{ ...T3, bases: (at: string) => [join(at, ".t3")].filter(base => existsSync(join(base, "userdata"))) }] }), []);
+  assert.deepEqual(readdirSync(none), []);
 });
