@@ -1344,6 +1344,14 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   ];
   const events = new ContainerEvents(plan.slug);
   let outcome: WatchResult = { ok: true };
+  // The services' containers are CREATED (not started) while the data wave waits for its health: creating is most
+  // of what the services' own `up` then has left to do before it starts them. Only for a service that has no
+  // container at all (a first up, a fork, the start after a seal), so that no running container is ever replaced
+  // before its data is ready; and nothing is started before the data is healthy and the
+  // pre-deploy has run, as before. A create that fails costs nothing: the services' `up` creates what is missing.
+  let created: Promise<unknown> | undefined;
+  const servicesWave = waves[2]!.filter(key => !existing.some(row => row.service === key));
+  const createEarly = process.env.RLOCAL_NO_EARLY_CREATE !== "1" && waves[0]!.length > 0 && servicesWave.length > 0;
   try {
     for (const [index, all] of waves.entries()) {
       const wave = index === 1 || settled.structural ? all : all.filter(key => !settled.keys.has(key));
@@ -1360,12 +1368,24 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       });
       const args = ["up", "-d", "--no-deps", "--quiet-pull", ...(index === waves.length - 1 && wave.length === all.length ? ["--remove-orphans"] : []), ...scale, ...wave];
       mark("up:wave-start", { wave: index, name, count: wave.length, skipped: all.length - wave.length });
-      outcome = await follow(loaded, compose.start(args), startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2);
+      // One Compose command at a time on the project: a later wave's `up` waits for the early create to end.
+      if (index > 0 && created) await created;
+      const up = compose.start(args);
+      if (index === 0 && createEarly) {
+        const scaleOf = servicesWave.flatMap(key => {
+          const service = plan.services.find(candidate => candidate.key === key);
+          return service && !service.cron ? ["--scale", `${key}=${service.replicas}`] : [];
+        });
+        // After the data wave's own `up` has returned (its containers exist and the network with them), while its health is waited for.
+        created = up.then(() => (mark("up:create-early-start", { count: servicesWave.length }), compose.start(["create", "--quiet-pull", ...scaleOf, ...servicesWave]))).then(result => mark("up:create-early-end", { ok: result.status === 0 }), () => undefined);
+      }
+      outcome = await follow(loaded, up, startedAt, line, before, wave, index === 1, events, flags.reapply ? 1 : 2);
       mark("up:wave-end", { wave: index, name, ok: outcome.ok });
       if (!outcome.ok) break;
     }
   } finally {
     events.close();
+    await created;
   }
   if (!outcome.ok) return undefined;
   if (rendered.cron.length && !(flags.reapply && rendered.cron.every(key => existing.some(row => row.service === key) && changes.find(change => change.service === key)?.kind === "same"))) {
