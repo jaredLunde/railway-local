@@ -560,3 +560,39 @@ test("a named save is a copy taken under the seal: sealed first, unsealed after 
   const stuck = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: false } } });
   assert.equal((await underSeal(stuck, async () => 1)).unsealed, false);
 });
+
+test("the bring-up's wait for a copy's daemon is bounded by the clock, says what it found on the disk, and asks for the session to be started again when the daemon is silent", async () => {
+  const { untilOpen } = await import("../src/sandbox.ts");
+  const dir = temp("rlocal-until");
+  const projectDir = join(dir, "work");
+  mkdirSync(join(projectDir, ".railway", "local"), { recursive: true });
+  const answer = join(dir, "answer");
+  const relay = join(dir, "relay");
+  writeFileSync(relay, `#!/bin/sh\ncat >/dev/null\ncat ${answer} 2>/dev/null\n`);
+  chmodSync(relay, 0o755);
+  const wait = (bounds: { totalSec: number; silentSec: number }) => spawnSync("sh", ["-c", untilOpen("app", { ...bounds, projectDir, relay })], { encoding: "utf8" });
+  // The state found live: the record names a socket path that does not exist, and the daemon's process is running.
+  writeFileSync(join(projectDir, ".railway", "local", "apply-server.json"), JSON.stringify({ pid: process.pid, socket: join(dir, "gone.sock"), stamp: "x" }, null, 2));
+  const began = Date.now();
+  const silent = wait({ totalSec: 5, silentSec: 1 });
+  assert.equal(silent.status, 48);
+  assert.ok(Date.now() - began < 9000, "the wait went on past its bound");
+  const asked = silent.stdout.split("\n").filter(line => line.startsWith("\u001edaemon? "));
+  assert.equal(asked.length, 3, "it asks for the session three times at most");
+  assert.match(asked[0]!, new RegExp(`its record names process ${process.pid}, which is running, and the socket .*gone\\.sock, which does not exist`));
+  assert.match(silent.stdout, /\u001efailed the workspace's daemon did not say open in \d+ s: its record names process \d+, which is running, and the socket .*, which does not exist/);
+  // A daemon that answers but never opens (preparing): no restart is asked for, and the end says the lock it last gave.
+  writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"preparing"}}\n`);
+  const preparing = wait({ totalSec: 3, silentSec: 1 });
+  assert.equal(preparing.status, 48);
+  assert.doesNotMatch(preparing.stdout, /daemon\? /);
+  assert.match(preparing.stdout, /did not say open in \d+ s: it last answered that its lock is preparing; /);
+  // No record at all; then open ends the wait at once; failed ends it with the daemon's word.
+  spawnSync("rm", [join(projectDir, ".railway", "local", "apply-server.json")]);
+  writeFileSync(answer, "");
+  assert.match(wait({ totalSec: 2, silentSec: 1 }).stdout, /daemon\? no daemon has recorded itself/);
+  writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"open"}}\n`);
+  assert.equal(wait({ totalSec: 5, silentSec: 1 }).status, 0);
+  writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"failed"}}\n`);
+  assert.equal(wait({ totalSec: 5, silentSec: 1 }).status, 48);
+});

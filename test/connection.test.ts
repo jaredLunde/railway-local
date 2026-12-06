@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Connection, relayCommand, sessionCommand, sessionEnded } from "../src/connection.ts";
+import { Connection, disconnect, relayCommand, sessionCommand, sessionEnded, startSession } from "../src/connection.ts";
 import type { Stream } from "../src/connection.ts";
 
 // Offline. The held connection against a stand-in for the daemon's relay: lines in, replies out, and streams that end.
@@ -248,4 +248,44 @@ test("a session start that fails is tried again by a later reply, and never fail
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(asked, 2);
   connection.close();
+});
+
+test("one start of a sandbox's session at a time in a process: a bring-up's start and the connection's 'start it on the reply' do not make two daemons", async () => {
+  const target = { sandboxId: "gate-1", environmentId: "e", projectDir: "/work/app" };
+  const commands: string[] = [];
+  let finish!: () => void;
+  const start = (_: unknown, command: string) => new Promise<{ session: string; ms: number }>(resolve => (commands.push(command), (finish = () => resolve({ session: `sdk-${commands.length}`, ms: 1 }))));
+  // The bring-up starts the session; while that is in flight, replies that say "no session" ask for another: none is started.
+  const bringUp = startSession(target, { force: true, start });
+  const fromReplies = [startSession(target, { start }), startSession(target, { start })];
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0], sessionCommand("/work/app"));
+  finish();
+  assert.deepEqual(await bringUp, { session: "sdk-1", ms: 1 });
+  assert.deepEqual(await Promise.all(fromReplies), [undefined, undefined]);
+  // Just after it: the daemon is still coming up and replies still say so. Nothing is started within the quiet time.
+  assert.equal(await startSession(target, { start }), undefined);
+  assert.equal(commands.length, 1);
+  // After the quiet time a reply that says "ended" starts one (the returning user).
+  const later = startSession(target, { start, quietMs: 0 });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(commands.length, 2);
+  // A caller that has seen the daemon unreachable for itself (force) joins a start in flight instead of adding one,
+  finish();
+  await later;
+  // and starts one even within the quiet time when none is in flight.
+  const forced = startSession(target, { force: true, start });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(commands.length, 3);
+  finish();
+  await forced;
+  // Another sandbox is not held back by this one's.
+  const other = startSession({ ...target, sandboxId: "gate-2" }, { start });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(commands.length, 4);
+  finish();
+  await other;
+  disconnect(target);
+  disconnect({ ...target, sandboxId: "gate-2" });
 });

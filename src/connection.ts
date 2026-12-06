@@ -392,6 +392,33 @@ export async function startDurable(target: Pick<SandboxTarget, "sandboxId" | "en
 }
 
 /**
+ * Starts a sandbox's counted session (`sessionCommand`), at most one start per sandbox at a time in this process and
+ * none within `quietMs` of the last: a bring-up starts it, and the replies it gets while the daemon is still coming
+ * up say "no session" too; those must not start a second one beside it (two daemons starting at the same moment
+ * displaced each other: found live). `force` is for a caller that has seen for itself that the daemon cannot be
+ * reached. Resolves with undefined when it did not start one. Two PROCESSES can still start one each at the same
+ * moment; that is the daemon's to make harmless (the later session replaces the earlier, and a daemon that is
+ * displaced leaves the survivor's socket alone: src/cli.ts).
+ */
+const sessionStarts = new Map<string, { at: number; flight?: Promise<{ session: string; ms: number }> }>();
+export const SESSION_QUIET_MS = 45_000;
+export async function startSession(target: SandboxTarget, options: { force?: boolean; quietMs?: number; start?: typeof startDurable } = {}): Promise<{ session: string; ms: number } | undefined> {
+  const key = `${target.environmentId}/${target.sandboxId}`;
+  const last = sessionStarts.get(key);
+  if (last?.flight) return options.force ? last.flight : void (await last.flight.catch(() => undefined));
+  if (last && !options.force && performance.now() - last.at < (options.quietMs ?? SESSION_QUIET_MS)) return undefined;
+  const flight = (options.start ?? startDurable)(target, sessionCommand(target.projectDir));
+  const entry = { at: performance.now(), flight };
+  sessionStarts.set(key, entry);
+  try {
+    return await flight;
+  } finally {
+    entry.flight = undefined;
+    entry.at = performance.now();
+  }
+}
+
+/**
  * Bulk goes through the Files API, never the stream (the stream's stdin is flow controlled: 1 MB took 7.8 s there
  * against 2.0 s here, docs/speed/backboard.md). The file appears under its name only when it is whole: it is written
  * beside it and renamed.
@@ -446,7 +473,7 @@ export function connectionTo(target: SandboxTarget): Connection {
   const key = `${target.environmentId}/${target.sandboxId}`;
   let connection = connections.get(key);
   // Every caller gets the lifetime rule with the connection: a reply that says the counted session ended starts it.
-  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startDurable(target, sessionCommand(target.projectDir)) })));
+  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startSession(target) })));
   return connection;
 }
 
@@ -456,6 +483,7 @@ export function disconnect(target: Pick<SandboxTarget, "sandboxId" | "environmen
   connections.get(key)?.close();
   connections.delete(key);
   handles.delete(key);
+  sessionStarts.delete(key);
 }
 
 /**

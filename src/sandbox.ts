@@ -9,7 +9,7 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
-import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startDurable, uploadFile } from "./connection.ts";
+import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startSession, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
 import type { Exported, Far } from "./export.ts";
@@ -454,14 +454,34 @@ export const sandboxName = (slug: string): string => `${slug.replace(/[^A-Za-z0-
  * is through), asking through the relay with a new request id each time. A daemon that says `failed` ends it at once
  * (exit 48): a copy that could not be made ready runs nothing.
  */
-export const untilOpen = (slug: string): string =>
-  [
-    `i=0; while :; do`,
-    `  s=$(printf '{"id":"open-%s-%s","route":"/state","body":{}}\n' "$$" "$i" | node --experimental-strip-types --disable-warning=ExperimentalWarning ${TOOL_DIR}/src/apply-client.ts --relay ${remoteProjectDir(slug)} 2>/dev/null)`,
-    `  case "$s" in *'"lock":"open"'*) break;; *'"lock":"failed"'*) ${signal("failed the copy could not be made ready (its daemon says which step)")}; exit 48;; esac`,
-    `  i=$((i+1)); [ "$i" -gt 600 ] && { ${signal("failed the copy's daemon did not say ready in 10 minutes")}; exit 48; }; sleep 1`,
+export const untilOpen = (slug: string, bounds: { totalSec?: number; silentSec?: number; projectDir?: string; relay?: string } = {}): string => {
+  const projectDir = bounds.projectDir ?? remoteProjectDir(slug);
+  const relay = bounds.relay ?? `node --experimental-strip-types --disable-warning=ExperimentalWarning ${TOOL_DIR}/src/apply-client.ts --relay ${projectDir}`;
+  const record = `${projectDir}/.railway/local/apply-server.json`;
+  // What is on the disk about the daemon, in words: the record it wrote, whether that process lives, whether its socket is there.
+  const found = [
+    `found() { if [ ! -f ${record} ]; then echo "no daemon has recorded itself"; return; fi`,
+    `  p=$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${record} | head -1); k=$(sed -n 's/.*"socket": *"\\([^"]*\\)".*/\\1/p' ${record} | head -1)`,
+    `  a="not running"; kill -0 "$p" 2>/dev/null && a="running"; x="does not exist"; [ -S "$k" ] && x="exists"`,
+    `  echo "its record names process $p, which is $a, and the socket $k, which $x"; }`,
+  ];
+  const total = bounds.totalSec ?? 600;
+  const silent = bounds.silentSec ?? 20;
+  return [
+    ...found,
+    // Bounded by the clock, not by a count of askings. While the daemon ANSWERS (it is preparing) the wait goes on to
+    // the whole bound; each time it has not answered for `silent` seconds the caller is told what was found, and
+    // starts its session again (three times at most).
+    `t0=$(date +%s); quiet=$t0; asks=0; i=0; lock=""; while :; do`,
+    `  s=$(printf '{"id":"open-%s-%s","route":"/state","body":{}}\n' "$$" "$i" | ${relay} 2>/dev/null)`,
+    `  now=$(date +%s); i=$((i+1))`,
+    `  case "$s" in *'"lock":"open"'*) break;; *'"lock":"failed"'*) ${signal("failed the copy could not be made ready (its daemon says which step)")}; exit 48;; *'"lock":"'*) quiet=$now; lock=$(printf %s "$s" | sed -n 's/.*"lock":"\\([a-z]*\\)".*/\\1/p');; esac`,
+    `  if [ $((now - quiet)) -ge ${silent} ] && [ "$asks" -lt 3 ]; then asks=$((asks+1)); quiet=$now; ${signal(`daemon? $(found)`)}; fi`,
+    `  if [ $((now - t0)) -ge ${total} ]; then ${signal(`failed the workspace's daemon did not say open in $((now - t0)) s: ${"$"}{lock:+it last answered that its lock is $lock; }$(found)`)}; exit 48; fi`,
+    `  sleep 1`,
     `done`,
   ].join("\n");
+};
 
 /**
  * Asks a copy's daemon to run the ready procedure, as soon as it listens. Resolves when the workspace is open;
@@ -1068,12 +1088,20 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           if (seed.submodules.length) say(`${sym.warn} ${c.dim(`submodules are not carried into a sandbox yet: ${seed.submodules.join(", ")}`)}`);
         } else say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is this sandbox's own repository, at ${head.slice(0, 8)} on ${workBranch(box)}; nothing from this machine overwrites it`)}`);
       } else if (line === "deps" && workspace) {
-        daemon = startDurable({ sandboxId: box.id, environmentId: box.environment! }, daemonCommand(slug))
+        // Through the one gate of this process (startSession): the replies this bring-up gets while the daemon comes
+        // up say "no session", and the connection must not start a second one beside this.
+        daemon = startSession(targetOf(box, slug), { force: true })
           .then(() => (options.ready ? makeReady(targetOf(box, slug), box.id, options.ready) : undefined))
           .then(
             () => undefined,
             error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
           );
+      } else if (line.startsWith("daemon? ") && workspace) {
+        // The script inside has had no answer from the daemon for a while and says what it found: start the session
+        // again (a starting daemon replaces a record that names a socket nobody listens on).
+        mark("daemon:unreachable", { box: box.id, found: line.slice(8) });
+        say(c.dim(`  the daemon in the sandbox is not answering (${line.slice(8)}); starting its session again`));
+        void startSession(targetOf(box, slug), { force: true }).catch(() => undefined);
       } else if (line.startsWith("held ")) held = line.split(" ")[2] ?? "";
       else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };
