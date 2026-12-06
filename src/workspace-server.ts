@@ -497,7 +497,7 @@ export class WorkspaceCore {
    * step that cannot be completed ends in `failed`, which is terminal. Nothing is served and nothing runs until it
    * is through: `preparing` refuses every request.
    */
-  async ready(options: { kind?: "fork" | "restore"; id?: string; branch?: string; freshData?: boolean } = {}): Promise<Record<string, unknown>> {
+  async ready(options: { kind?: "fork" | "restore"; id?: string; branch?: string; freshData?: boolean; start?: boolean } = {}): Promise<Record<string, unknown>> {
     const kind = options.kind ?? "fork";
     const id = options.id ?? this.options.sandbox?.id ?? "";
     const was = this.manifest();
@@ -562,9 +562,14 @@ export class WorkspaceCore {
     }
     at(8, "receive the environment's variables from a client");
     if (this.options.haveVariables && !this.options.haveVariables()) return this.state();
-    at(9, "start services");
-    const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
-    did("9. start services");
+    // `start: false`: the caller's own `rlocal up` follows at once, with this sandbox's own public addresses. Started
+    // here, from the copied disk, the services would come up under the source's addresses and be started a second
+    // time. The procedure then ends open with nothing running, which holds the sandbox for one linger and no longer
+    // (the request was work; an open workspace with no build, run or service start in hand is not).
+    const skip = options.start === false;
+    at(9, skip ? "leave the services to the caller's own up" : "start services");
+    const started: BuildOutcome & { skipped?: boolean } = skip ? { ok: false, skipped: true } : await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    did(`9. ${this.step!.what}`);
     const { preparing: _done, ...settled } = this.manifest();
     this.writeManifest(settled);
     this.step = undefined;
@@ -1116,7 +1121,7 @@ export class WorkspaceCore {
     if (route === "/up") return this.up(String(body.route ?? ""), body.body, { ...(id ? { id } : {}), ...(Number(body.timeoutSec) > 0 ? { timeoutMs: Number(body.timeoutSec) * 1000 } : {}) });
     if (route === "/up/reply") return { status: 200, reply: { taken: this.upReply(String(body.up ?? ""), Number(body.status) || 0, body.reply) } };
     if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state() } };
-    if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore" })) } };
+    if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore"; start?: boolean })) } };
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal()) } };

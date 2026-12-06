@@ -2113,3 +2113,46 @@ test("W17 (the returning user): in a sandbox the relay's reply line carries sess
     close();
   }
 });
+
+test("W6 (/ready { start: false }): the procedure ends open without starting a service, says so as skipped and not as a failure, and leaves nothing that holds the sandbox beyond one linger; absent or true starts them as before", async () => {
+  const original = await sealable();
+  const first = original.make();
+  await first.seal();
+  first.close();
+  const order: string[] = [];
+  const hooks = {
+    sandbox: { id: "cccccccc-9999-8888-7777-666666666666" },
+    idleTimeoutMinutes: () => 10,
+    session: () => ({ running: true }),
+    removeContainers: async () => (order.push("remove"), { ok: true }),
+    installGuard: async () => (order.push("guard"), { ok: true }),
+    startServices: async () => (order.push("start"), { ok: true }),
+    build: async () => (order.push("build"), { ok: true }),
+  };
+  const copy = original.make(hooks);
+  try {
+    const answered = await copy.handle("/ready", { kind: "fork", start: false });
+    const reply = answered.reply as { lock: string; step?: unknown; started: { ok: boolean; skipped?: boolean }; steps: Array<{ step: string }> };
+    assert.deepEqual([answered.status, reply.lock, reply.step, reply.started], [200, "open", undefined, { ok: false, skipped: true }]);
+    assert.deepEqual(order, ["remove", "guard"], "every step before the start ran; nothing was started or built");
+    assert.ok(reply.steps.some(row => row.step.startsWith("9. leave the services")), JSON.stringify(reply.steps));
+    assert.deepEqual([copy.manifest().sandboxId, copy.manifest().preparing, git(original.root, "symbolic-ref", "--short", "HEAD").trim()], ["cccccccc-9999-8888-7777-666666666666", undefined, "main-cccccccc"]);
+    assert.equal((await copy.handle("/read", { files: [{ path: "src/f0.ts" }] })).status, 200, "served once open");
+    // Open with nothing in hand: no work now, and after one linger (five minutes here) the session may end.
+    const now = Date.now();
+    assert.deepEqual(copy.workInHand(now).work, []);
+    const later = copy.workInHand(now + 5 * 60_000 + 1000);
+    assert.ok(later.work.length === 0 && later.idleMs >= later.lingerMs, JSON.stringify(later));
+    assert.equal(order.includes("start") || order.includes("build"), false);
+  } finally {
+    copy.close();
+  }
+  // The default: asked without the field on another copy of the same disk, the services are started.
+  const again = original.make({ ...hooks, sandbox: { id: "dddddddd-9999-8888-7777-666666666666" } });
+  try {
+    const reply = (await again.handle("/ready", { kind: "fork" })).reply as { lock: string; started: { ok: boolean; skipped?: boolean } };
+    assert.deepEqual([reply.lock, reply.started, order.at(-1)], ["open", { ok: true }, "start"]);
+  } finally {
+    again.close();
+  }
+});
