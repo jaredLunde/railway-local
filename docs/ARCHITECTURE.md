@@ -282,7 +282,35 @@ never do. "Runs" says where its processes execute.
     (`seen`) and to count stale reads from the router's side. With `RLOCAL_WORKSPACE=1` the daemon builds
     each generation itself and `up` starts no follower. On that path the router holds a request to a local route on the daemon's answer
     (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
-    `GET /hold` only).
+    `GET /hold` only). **The daemon at HEAD, in its own words** (numbers and runs: `docs/speed/loop.md`
+    section 13). *A carried container that is down is never trusted:* before an apply's first wave, a workload
+    service whose every container exited non-zero or is dead has those containers removed and its wave creates them
+    (`untrusted`, `src/compose.ts`); a replica down beside one that runs is left to Compose. *A container's own check
+    comes before Docker's word:* Docker's health state is as old as its last check (ten seconds once healthy), so
+    the health hold after a thaw (`healthBack`, `src/docker.ts`), the apply's follower and `rlocal check` run the
+    container's own check (`ownCheckPasses`) before they believe `unhealthy`. *The health probe:* one process per
+    check, its tool found once per container (`probeTest`, `src/compose.ts`: bash's `/dev/tcp`, then curl, wget,
+    bun, node, python3), still an HTTP 2xx on the health path; Docker asks every 10 s once healthy and every
+    500 ms, 1 s or 2 s while starting, by the machine's CPUs (`healthStartIntervalMs`); the follower paces its own
+    asking by what an asking cost (`nextProbeDelay`). *A seal survives the daemon's replacement:* the lock is on
+    disk (`lock.json`), a daemon from newer code reads it before it listens, and a daemon is never replaced while it
+    is `sealing`. *The freezing seal* is behind `RLOCAL_SEAL=freeze` (decided, `docs/decisions.md` "seal-freeze";
+    the default is still stop-and-remove): apps paused, each store's durable command, stores paused
+    (`freezeWorkload`); if a store's command fails the whole workload is stopped cleanly instead and `/state` says so
+    (`sealFellBack`). *A copy is made ready before anything is applied to it:* a seal writes the manifest with the
+    sandbox's id, so a disk started elsewhere (a fork, a restore, a start from a named save) comes up `preparing`
+    and serves nothing until `/ready` has run; the client asks for it on each of those starts, and an `rlocal up`
+    that finds `preparing` at step 0 asks for it itself (`upOnLock`, `src/apply-client.ts`; `readyBeforeUp`,
+    `src/cli.ts`), waits on a procedure in hand, and refuses a `failed`, `sealed` or `closing` workspace in one
+    line. An automatic template is not sealed, has no manifest, and comes up open. *A record on a copied disk names
+    another machine's process:* a daemon record is believed only when something answers on its socket as this
+    daemon (`/identity`), and `alive.pid` names its sandbox. *In `ps`* the counted session is `rlocal-session …` and
+    the daemon `rlocal-daemon …` (`serveTitle`, `src/alive.ts`). *`/state` also says:* `orphanedTurns` (a host's
+    turn in flight with no server of that host running: nothing carries it out), `homeFit` (a machine under 4 GB
+    with a host registered), `machine` while a build is in hand, and `loop.blocks` (each synchronous child process
+    that held the daemon 100 ms or more). *At rest nothing of the daemon's starts a process on a short period:* the
+    process table is read from `/proc`, Docker is asked for the project once a minute, and the state feed asks
+    Docker and the kernel every 30 s and turns every 10 s.
 - **Never:** sends a mutation to an environment's API (`src/environment.ts` holds queries only);
   writes the Railway CLI's config (`src/link.ts` reads it); prints a secret value without
   `--show-values`; starts a container on a Railway private network without the guard.
@@ -367,7 +395,8 @@ never do. "Runs" says where its processes execute.
   - **The isolation guard:** nftables table `inet rlocal_guard`, rejecting new connections from
     the machine and every container to the private network's ranges (`src/isolation.ts`). It is
     installed by `rlocal up` before anything else starts (`src/cli.ts:1217`) and exists only in
-    the guest's kernel. With it, the resolvers given to every container so private names do not
+    the guest's kernel. The install and the read-back from the kernel are awaited processes (`ensureGuard`
+    is async): the apply waits for both before it builds or starts anything, and the daemon answers meanwhile. With it, the resolvers given to every container so private names do not
     resolve (`src/compose.ts:118`).
   - **The router:** a Caddy container that maps each published domain's port to a service,
     serves the canvas site, and rewrites frame headers so only the dashboard may frame the
