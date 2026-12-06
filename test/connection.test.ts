@@ -148,3 +148,30 @@ test("W: a request the daemon sends up the stream is answered on the same stream
   assert.equal((await connection.request<{ echo: string }>("/read", { text: "beside" })).reply.echo, "beside");
   connection.close();
 });
+
+test("W: a connection that serves keeps its stream open: opened when the handler is set and reopened after a drop with nothing to send, until the handler is removed", async () => {
+  const relay = daemon();
+  const connection = new Connection(relay.open, { serveRetryMs: 20 });
+  const until = async (done: () => boolean, what: string) => {
+    for (let waited = 0; !done() && waited < 3000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(done(), what);
+  };
+  assert.equal(relay.streams.length, 0, "no stream before there is anything to send or serve");
+  connection.serve(async () => ({ ok: true }));
+  await until(() => relay.streams.length === 1, "opened as soon as it serves");
+  // The stream drops with nothing in flight: reopened by itself, and the daemon can ask on the new one.
+  relay.streams[0]!.end();
+  await until(() => relay.streams.length === 2, "reopened without a send");
+  relay.streams[1]!.deliver(`${JSON.stringify({ up: "after-drop", route: "/tool", body: {} })}\n`);
+  await until(() => relay.streams[1]!.lines.some(line => line.includes('"after-drop"')), "served on the reopened stream");
+  // The sandbox cannot be reached for a while (more failed opens than the reconnect limit): it keeps trying, unhurried.
+  relay.refuseNext(6);
+  relay.streams[1]!.end();
+  await until(() => relay.streams.length === 3, "reachable again once the sandbox is");
+  // No handler any more: a drop is left alone until there is something to send.
+  connection.serve(undefined);
+  relay.streams[2]!.end();
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(relay.streams.length, 3);
+  connection.close();
+});

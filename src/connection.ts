@@ -56,6 +56,8 @@ export interface ConnectionOptions {
   maxReconnects?: number;
   /** Default time a request waits for its reply, across reconnects. */
   timeoutMs?: number;
+  /** While serving (`serve`), how long to wait before trying again after the reconnects ran out. */
+  serveRetryMs?: number;
 }
 
 export class Connection {
@@ -142,8 +144,14 @@ export class Connection {
             mark("stream:ended", { unanswered: this.pending.size });
             // A stream that answered something was a working one: its end is not a failure to connect.
             this.failures = this.answered > answeredBefore ? 0 : this.failures + 1;
-            if (this.closed || this.pending.size === 0) return;
-            if (this.failures > (this.options.maxReconnects ?? 3)) return this.fail(new Error(`The stream to the sandbox ended, and a new one could not be kept open${stream.why?.() ? `: ${stream.why()}` : "."}`));
+            // Nothing to send and nobody to serve: the stream is opened again when there is.
+            if (this.closed || (this.pending.size === 0 && !this.handler)) return;
+            if (this.failures > (this.options.maxReconnects ?? 3)) {
+              this.fail(new Error(`The stream to the sandbox ended, and a new one could not be kept open${stream.why?.() ? `: ${stream.why()}` : "."}`));
+              // Serving: the daemon can only reach this side over a stream, so it is tried again, unhurried, for as long as a handler is set.
+              if (this.handler) setTimeout(() => void (this.handler && !this.closed && this.ensure()), this.options.serveRetryMs ?? 5000).unref?.();
+              return;
+            }
             // Reconnect: the same requests, the same ids.
             void this.ensure();
           });
@@ -152,7 +160,10 @@ export class Connection {
           this.failures += 1;
           if (this.failures > (this.options.maxReconnects ?? 3)) {
             this.fail(error instanceof Error ? error : new Error(String(error)));
-            return;
+            if (!this.handler) return;
+            // Serving: keep trying to be reachable, unhurried.
+            await new Promise(resolve => setTimeout(resolve, this.options.serveRetryMs ?? 5000));
+            continue;
           }
           await new Promise(resolve => setTimeout(resolve, Math.min(2000, 100 * 2 ** this.failures)));
         }
@@ -201,7 +212,9 @@ export class Connection {
   // is answered with ONE line down the same stream, `{ "up": "<id>", "status": <n>, "reply": … }`. The id is the
   // daemon's. A reply is kept under its id (the last 1,024): when the stream drops before the answer arrives, the
   // daemon asks again under the same id on the next relay and gets the kept reply; the handler does not run twice.
-  // With no handler set the answer is 501, so a daemon never waits on a client that cannot serve it.
+  // With no handler set the answer is 501, so a daemon never waits on a client that cannot serve it. While a handler
+  // IS set the stream is held open and reopened on every drop (see `serve`), so the daemon's "no client attached"
+  // is true only while this side is really gone.
 
   private handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined;
   private readonly upReplies = new Map<string, Promise<string>>();
@@ -209,6 +222,9 @@ export class Connection {
   /** Serves the requests the daemon sends up this connection. One handler; setting it again replaces it. */
   serve(handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined): void {
     this.handler = handler;
+    // A connection that serves keeps its stream open: the daemon cannot ask over a stream that is not there. It is
+    // opened now and reopened whenever it drops, without waiting for this side to have something to send.
+    if (handler && !this.closed) void this.ensure();
   }
 
   private async answerUp(id: string, route: string, body: unknown): Promise<void> {
