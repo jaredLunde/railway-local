@@ -357,6 +357,11 @@ export class ContainerEvents {
     }
   }
 
+  /** Whether Docker's events are being had: without them a follower has only its own looking. */
+  get live(): boolean {
+    return this.child !== undefined;
+  }
+
   private wake(): void {
     this.pending = true;
     for (const waiter of this.waiters.splice(0)) waiter();

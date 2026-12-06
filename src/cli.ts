@@ -16,7 +16,7 @@ import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensure
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -1739,9 +1739,13 @@ async function follow(
     return { ok: false };
   };
 
+  // The last listing of the containers, and what it was taken with (src/compose.ts `listAgain`).
+  let rows: Container[] = [];
+  let listed: { at: number; compose: typeof upResult } | undefined;
   while (true) {
     const now = Date.now();
-    for (const event of events.drain()) {
+    const drained = events.drain();
+    for (const event of drained) {
       // A new container of this wave exiting non-zero is a crash, known the moment it happens.
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
         crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
@@ -1751,9 +1755,15 @@ async function follow(
       // When a container (last) started, by this machine's clock: what "has stayed up since" is counted from.
       if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
-    for (const id of await retrying.run(now)) lastStart.set(id, now);
-    // Asked without holding this process: the daemon answers reads and edits while a wave is followed.
-    const rows = await compose.psAsync();
+    const restarted = await retrying.run(now);
+    for (const id of restarted) lastStart.set(id, now);
+    // Asked without holding this process: the daemon answers reads and edits while a wave is followed. And not on
+    // every turn: a turn that only a probe of ours caused has nothing new to list.
+    if (listAgain({ listed: listed !== undefined, sinceMs: now - (listed?.at ?? 0), events: drained.length, started: restarted.length, composeEnded: listed?.compose !== upResult, live: events.live })) {
+      const compose_ = upResult;
+      rows = await compose.psAsync();
+      listed = { at: Date.now(), compose: compose_ };
+    }
     // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.
     const healthy = (row: Container) => row.health === "healthy" || probes.get(row.id)?.passed === true;
     track.observe(expected, rows.map(row => (row.health === "starting" && healthy(row) ? { ...row, health: "healthy" } : row)), Boolean(upResult));
@@ -1809,7 +1819,7 @@ async function follow(
         }
         if (crashed >= crashLimit) return fail(key, mine.find(row => !before.has(row.id)) ?? mine[0], crashLimit === 1 ? "crashed on start" : `keeps crashing (exited ${crashed} times)`);
         // Without Docker's events (they could not be had), its restart count says the same, a little later.
-        if (now - lastInspect > 1000) {
+        if (!events.live && now - lastInspect > 1000) {
           for (const row of mine) if ((await restartCountAsync(row.name)) >= 3) return fail(key, row, "keeps crashing (restarted 3 times)");
         }
         // Ask a new container's healthcheck ourselves while Docker still calls it starting.

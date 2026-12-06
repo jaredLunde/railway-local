@@ -564,3 +564,24 @@ test("the guard is installed and then read back from the kernel, by awaited proc
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
   assert.equal((cli.match(/ensureGuard\(/g) ?? []).length, (cli.match(/await ensureGuard\(/g) ?? []).length);
 });
+
+test("a follower lists the containers when something changed or a second has passed, not on every turn; a restart count is asked only without Docker's events", async () => {
+  const { listAgain } = await import("../src/compose.ts");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const quiet = { listed: true, sinceMs: 100, events: 0, started: 0, composeEnded: false, live: true };
+  // A turn that only a probe of ours caused (every 100 ms while a container starts): nothing new to list.
+  assert.equal(listAgain(quiet), false);
+  assert.equal(listAgain({ ...quiet, sinceMs: 999 }), false);
+  // The first turn; an event of Docker's; a container this wait started itself; compose up ended; a second passed.
+  assert.equal(listAgain({ ...quiet, listed: false }), true);
+  assert.equal(listAgain({ ...quiet, events: 1 }), true);
+  assert.equal(listAgain({ ...quiet, started: 1 }), true);
+  assert.equal(listAgain({ ...quiet, composeEnded: true }), true);
+  assert.equal(listAgain({ ...quiet, sinceMs: 1000 }), true);
+  // Without Docker's events the follower has only its own looking: every turn, as before.
+  assert.equal(listAgain({ ...quiet, live: false }), true);
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  assert.ok(cli.includes("if (!events.live && now - lastInspect > 1000) {"), "docker inspect per container per second only when events could not be had");
+  assert.ok(cli.includes("live: events.live })) {"));
+});

@@ -345,6 +345,17 @@ export function nextProbeDelay(asked: number, delay: number, tookMs: number): nu
   return Math.max(paced, Math.min(5000, Math.round(tookMs * 4)));
 }
 
+/**
+ * Whether a follower lists the project's containers again this turn. Each listing is a `docker` process, and on a
+ * one-CPU machine that is starting containers a turn comes every hundred milliseconds (a probe of ours is due):
+ * listing each time is several processes a second taken from the start it is waiting for. A listing changes only
+ * when Docker says so (an event), when this wait started a container itself, or when `compose up` ended; without
+ * any of those, once a second, as the wait's own comment promises. Without Docker's events: every turn, as before. Pure.
+ */
+export function listAgain(input: { listed: boolean; sinceMs: number; events: number; started: number; composeEnded: boolean; live: boolean }): boolean {
+  return !input.listed || !input.live || input.events > 0 || input.started > 0 || input.composeEnded || input.sinceMs >= 1000;
+}
+
 function healthcheck(service: LocalService): Record<string, unknown> {
   const check = service.healthcheck!;
   return {
