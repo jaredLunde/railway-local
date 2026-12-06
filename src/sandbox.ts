@@ -2064,13 +2064,44 @@ export function captureCheckShell(slug: string, capturedFrom: string): string {
     // A save's, a fork's or another capture's manifest that lay on the disk when the platform took it: another take's, ignored and removed.
     OTHERS_REMOVED,
     `fsck=0; crash=0`,
+    // The teardown step's own record, when it is of this sandbox: it wins over whatever manifest is on the disk.
+    ...(capturedFrom ? [prepareRecordShell(capturedFrom)] : []),
     capturedFrom
-      ? `if why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
+      ? `if { [ -z "$prep" ] || { why="$prep"; false; }; } && why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
       : `if why="the platform does not say which sandbox this capture is of, so no manifest can be this capture's"; false; then`,
     ...vouchedFor(slug, "capture").trees.map(path => tree(path, path === TOOL_DIR ? reinstall : path === workspace ? "fsck=1" : ":")),
     `  [ "$crash" != 0 ] || ${signal(`disk whole trees=$(grep -c '^tree ' "$M") hashes=$(grep -c '^hash ' "$M")`)}`,
     `else ${signal("disk crash-image $why")}; ${reinstall}; fsck=1; fi`,
     `[ "$fsck" = 0 ] || git -C ${workspace} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }`,
+  ].join("\n");
+}
+
+/**
+ * Shell: reads the teardown step's own record beside the manifest (`teardown.json`, src/teardown.ts) and sets
+ * `prep` to why the capture is NOT vouched for by it, or to nothing. The rule (docs/speed/loop.md, the third slot):
+ * the record wins. A record of this sandbox with a step that did not end well, or that was cut short (no
+ * `finishedAt`, or fewer than its four steps): not vouched, and which step is said, whatever manifest is on the
+ * disk. Four steps that ended well: nothing is set, the manifest is checked as ever, and nothing is said of a
+ * failure. No record, or one that names another sandbox (a sandbox resumed from a capture carries its earlier
+ * life's, and one written before the step knew its sandbox names none): nothing is set, and the manifest decides.
+ * Each step is recorded as `{"step":…,"ok":…` in that order (src/teardown.ts).
+ */
+export function prepareRecordShell(capturedFrom: string): string {
+  const order = ["snapshot", "containers", "sync", "whole"];
+  return [
+    `prep=; R="$(dirname "$M")/teardown.json"`,
+    `if [ -f "$R" ]; then`,
+    `  flat=$(tr -d ' \n\t' < "$R")`,
+    `  if printf '%s' "$flat" | grep -qF -- ${quote(`"sandboxId":"${capturedFrom}"`)}; then`,
+    `    bad=$(printf '%s' "$flat" | grep -o '"step":"[a-z]*","ok":false' | command head -n 1 | cut -d'"' -f4)`,
+    `    good=$(printf '%s' "$flat" | grep -o '"step":"[a-z]*","ok":true' | wc -l | tr -d ' ')`,
+    `    if [ -n "$bad" ]; then prep="its teardown step's own record says the $bad step did not end well, so nothing is vouched for whatever manifest is on the disk"`,
+    `    elif [ "$good" -lt ${order.length} ] || ! printf '%s' "$flat" | grep -qF '"finishedAt":"'; then`,
+    `      next=$(echo ${order.join(" ")} done | cut -d' ' -f$((good + 1)))`,
+    `      prep="its teardown step's own record says it was cut short $([ "$next" = done ] && echo "after its last step, before it was closed" || echo "before its $next step ended"), so nothing is vouched for whatever manifest is on the disk"`,
+    `    fi`,
+    `  fi`,
+    `fi`,
   ].join("\n");
 }
 
@@ -2345,7 +2376,11 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       writeSaved(loaded, saved);
       out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`${facts.id}: it is still running. The same workspace, data and services.`)}`);
     } else if (resumed.how === "capture") {
-      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`from its ${resumed.kind === "teardown" ? "capture" : "save"} of ${resumed.capturedAt.slice(0, 16).replace("T", " ")} UTC (${resumed.key}): code, uncommitted changes and build cache as they were on its disk.`)} ${resumed.withData ? c.dim("Its data is the data saved with it.") : c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}${resumed.prepare && resumed.prepare !== "ok" ? c.dim(` The sandbox's own teardown step did not finish (${resumed.prepare}): files are as they lay on the disk.`) : ""}`);
+      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`from its ${resumed.kind === "teardown" ? "capture" : "save"} of ${resumed.capturedAt.slice(0, 16).replace("T", " ")} UTC (${resumed.key}): code, uncommitted changes and build cache as they were on its disk.`)} ${resumed.withData ? c.dim("Its data is the data saved with it.") : c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}`);
+      // Whether its teardown step ended well is said once, below, from that step's own record on the disk and the
+      // manifest it wrote (`captureCheckShell`): the record wins. What the platform's listing calls the step is kept
+      // as a mark only; it is not said, because it can disagree with the record (it did, live: "failed" over a sound one).
+      if (resumed.prepare) mark("resume:platform-prepare", { said: resumed.prepare });
     } else {
       out(`${sym.ok} resuming ${c.bold(resumed.branch)} ${c.dim(`from what it exported into this repository (refs/remotes/rlocal-${resumed.id8}/${resumed.branch} at ${resumed.commit.slice(0, 8)}${resumed.wip ? ", with its work in progress put back as uncommitted changes" : ""}): a new sandbox, everything rebuilt. Ignored files are not restored.`)} ${c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}`);
     }
@@ -2373,6 +2408,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   let environmentFacts: Promise<EnvironmentFacts> | undefined;
   /** What the template says about itself (from this checkout's record, or read from its disk). */
   let restored: TemplateInside | undefined;
+  /** A resume: what the sandbox's own state says was last applied there (read on the copy), which decides its slice. */
+  let appliedThere: AppliedThere | undefined;
   /** Workspace path: the seed of a sandbox created here. */
   let seedMaking: Promise<Seed> | undefined;
   // Refused before anything is created: a checkout a sandbox cannot be seeded from.
@@ -2491,8 +2528,12 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         // This checkout's own record of the template says what its disk holds; a template saved elsewhere is asked (one exec).
         const known = readTemplates(loaded)[template];
         const knownSync = known ? readSync(loaded)[templateSyncKey(template, known.savedAt)] : undefined;
+        // A resume also asks the disk what was last applied there (beside the record's read, not after it).
+        const there = fromCapture && rlocalArgs.every(arg => arg === "--no-watch") ? readAppliedThere(cwd, box, loaded.plan.slug) : undefined;
         restored = known && knownSync ? { ...known, sync: knownSync } : await readTemplateInside(cwd, box);
         mark("template:read", { box: facts.id, found: Boolean(restored), how: known && knownSync ? "record" : "exec" });
+        appliedThere = await there;
+        if (fromCapture) mark("resume:applied", { box: facts.id, found: Boolean(appliedThere), ...(appliedThere ? { slice: sliceArgs(appliedThere.slice).join(" ") || "the whole project" } : {}) });
         if (restored && restored.slug !== loaded.plan.slug) {
           await destroySandbox(facts.id, environment).catch(() => {});
           throw new Error(`Template ${template} holds the project "${restored.slug}", not this one ("${loaded.plan.slug}"). The sandbox made from it was destroyed again.`);
@@ -2559,8 +2600,11 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
 
   // Each stateful service on a fork reads the fork's directory in place of a new volume.
   const mounts = Object.entries(saved.volumes ?? {}).flatMap(([name, fork]) => ["--mount", `${name}=${fork.mountPath}`]);
-  // Started from a template with no slice named: the slice the template was running.
-  const inner = restored && rlocalArgs.every(arg => arg === "--no-watch") ? [...restored.upArgs, ...rlocalArgs] : rlocalArgs;
+  // Started from a template with no slice named: the slice the template was running. A resume: what was last applied
+  // in that sandbox, by its own state (`resumeUpArgs`); the save's record only when the disk says nothing was applied.
+  const carried = fromCapture ? resumeUpArgs(restored?.upArgs, appliedThere) : restored?.upArgs;
+  if (fromCapture && appliedThere && rlocalArgs.every(arg => arg === "--no-watch")) out(c.dim(`  it comes back as it was last applied there: ${sliceArgs(appliedThere.slice).join(" ") || "the whole project"}`));
+  const inner = carried && rlocalArgs.every(arg => arg === "--no-watch") ? [...carried, ...rlocalArgs] : rlocalArgs;
   const args = [...mounts, ...inner];
   saved.upArgs = args;
   if (flags.previewHeaders === "app") saved.previewHeaders = "app";
@@ -3197,6 +3241,75 @@ export function readTemplateRecords(stateDir: string, target: Target = backend.t
 function writeTemplates(loaded: Loaded, records: Record<string, TemplateRecord>): void {
   if (Object.keys(records).length) writeFileSync(templatesFile(loaded), `${JSON.stringify(records, null, 2)}\n`);
   else rmSync(templatesFile(loaded), { force: true });
+}
+
+/** What a sandbox's own state says was last applied there: whether anything was, and the slice it was given (none: the whole project). */
+export interface AppliedThere {
+  applied: boolean;
+  slice?: Slice;
+}
+
+/**
+ * Shell: one line, what the project's own state on this disk says was last applied (`.railway/local/state.json`,
+ * src/state.ts: `applied` is set by an `up`, `slice` is the slice given to the last one and is absent for the whole
+ * project). Only those two are printed: the file also holds generated secrets, which never leave the sandbox.
+ * `applied none` when there is no state, or it cannot be read.
+ */
+export const appliedThereShell = (slug: string): string =>
+  `node -e ${quote(`try { const s = JSON.parse(require("fs").readFileSync(${JSON.stringify(`${remoteProjectDir(slug)}/.railway/local/state.json`)}, "utf8")); console.log("applied " + JSON.stringify({ applied: Boolean(s.applied && Object.keys(s.applied).length), ...(s.slice ? { slice: { only: s.slice.only, without: s.slice.without, images: s.slice.images, tree: s.slice.tree, attach: s.slice.attach } } : {}) })); } catch { console.log("applied none"); }`)} 2>/dev/null || echo "applied none"`;
+
+/** Reads `appliedThereShell`'s line. Pure. Undefined when the sandbox said nothing was applied, or nothing readable. */
+export function appliedThereOf(output: string): AppliedThere | undefined {
+  const line = /^applied (\{.*\})$/m.exec(output)?.[1];
+  if (!line) return undefined;
+  try {
+    const parsed = JSON.parse(line) as AppliedThere;
+    return parsed.applied === true ? { applied: true, ...(parsed.slice && typeof parsed.slice === "object" ? { slice: parsed.slice } : {}) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A slice as the arguments of `rlocal up` that give it (the mounts are the sandbox's own forks and are given apart). Pure. */
+export function sliceArgs(slice: Slice | undefined): string[] {
+  const list = (flag: string, names: string[] | undefined): string[] => (names?.length ? [flag, names.join(",")] : []);
+  return [...list("--only", slice?.only), ...list("--without", slice?.without), ...list("--attach-private-network", slice?.attach), ...Object.entries(slice?.images ?? {}).flatMap(([name, image]) => ["--image", `${name}=${image}`]), ...list("--tree", slice?.tree)];
+}
+
+/** Arguments of `rlocal up` with everything that names a slice taken out (`--only`, `--without`, `--attach-private-network`, `--image`, `--tree`, `--all`; the mounts as `withoutMounts`). Pure. */
+export function withoutSlice(args: string[]): string[] {
+  const flags = ["--only", "--without", "--attach-private-network", "--image", "--tree", "--mount"];
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (flags.includes(arg)) index += 1;
+    else if (arg !== "--all" && !flags.some(flag => arg.startsWith(`${flag}=`))) kept.push(arg);
+  }
+  return kept;
+}
+
+/**
+ * The arguments a resume with no slice named brings a sandbox back with (decided: a resume brings back what was
+ * last applied). The sandbox's own state says what that was: its slice replaces the one in the save's record,
+ * which is written at a save only and is older than any apply since; the record's other arguments are kept. A
+ * directory given with `--tree name=dir` is kept from the record for a name still in the slice. With no state on
+ * the disk (nothing was applied there), the record as it is; with neither, nothing. Pure.
+ */
+export function resumeUpArgs(recordArgs: string[] | undefined, there: AppliedThere | undefined): string[] | undefined {
+  if (!there) return recordArgs;
+  const dirs = new Map<string, string>();
+  const args = recordArgs ?? [];
+  for (let index = 0; index < args.length; index += 1) {
+    const value = args[index] === "--tree" ? args[index + 1] : args[index]!.startsWith("--tree=") ? args[index]!.slice(7) : undefined;
+    for (const item of (value ?? "").split(",").filter(Boolean)) if (item.includes("=")) dirs.set(item.slice(0, item.indexOf("=")), item);
+  }
+  const slice = there.slice ? { ...there.slice, ...(there.slice.tree ? { tree: there.slice.tree.map(name => dirs.get(name) ?? name) } : {}) } : undefined;
+  return [...withoutSlice(args), ...sliceArgs(slice)];
+}
+
+async function readAppliedThere(cwd: string, box: Box, slug: string): Promise<AppliedThere | undefined> {
+  const got = await execIn(cwd, box, appliedThereShell(slug), { timeoutMs: 120_000 }).catch(() => ({ status: 1, output: "" }));
+  return appliedThereOf(got.output);
 }
 
 async function readTemplateInside(cwd: string, box: Box): Promise<TemplateInside | undefined> {
