@@ -68,6 +68,34 @@ export interface DataTruth {
   /** The environment volume instance the fork was made from, and when the sandbox that holds it was created. */
   source?: string;
   forkedAt?: string;
+  /** The data came from a save (template): its name, and when that save was taken if it is known here. */
+  save?: string;
+  savedAt?: string;
+  /** A fork of another sandbox's data (a fork of the base), not of the environment's volume or of a save. */
+  ofBase?: boolean;
+}
+
+const minute = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+
+/**
+ * As of when the rows of a forked volume are: the one thing "real rows" alone does not say. Data from a save is as
+ * old as the save (or older: the save's own sandbox forked the environment before that), never the environment's rows
+ * now; data forked from the environment is as of the moment this sandbox forked it. Pure.
+ */
+export function rowsAsOf(entry: Pick<DataTruth, "forkedAt" | "save" | "savedAt" | "ofBase">): string {
+  if (entry.save) return `rows as of the save "${entry.save}", ${entry.savedAt ? `taken ${minute(entry.savedAt)}` : "whose time is not known here (railway_status lists the saves with their times)"}: the environment's rows as they were when that save's sandbox forked them, at that time or before it, plus what was written there before the save. NOT the environment's rows now`;
+  if (entry.ofBase) return `the base sandbox's rows as of ${entry.forkedAt ? minute(entry.forkedAt) : "the moment this fork was made"}, when this fork was made`;
+  if (entry.forkedAt) return `the environment's real rows as of ${minute(entry.forkedAt)}, when this sandbox forked them; rows written to the environment since are not here`;
+  return "the environment's real rows as of when this sandbox forked them (the time is not recorded here); rows written to the environment since are not here";
+}
+
+/**
+ * For railway_ship: on what rows the check that is being shipped ran. A migration it exercised was proved on rows as
+ * of that time, and the person is told so. Empty when the sandbox has no forked data. Pure.
+ */
+export function provedOnSaid(entries: Array<Pick<DataTruth, "service" | "forkedAt" | "save" | "savedAt" | "ofBase">>): string {
+  if (entries.length === 0) return "";
+  return `What the verified check ran on: ${entries.map(entry => `${entry.service} = ${rowsAsOf(entry)}`).join("; ")}. A migration or a query proved there is proved on rows AS OF THAT TIME, not on rows written to the environment since: say that time with the result, never "real rows" alone.`;
 }
 
 /**
@@ -119,7 +147,7 @@ export function dataTruthLine(truth: DataTruth[]): string {
   const parts = truth.map(entry => {
     switch (entry.on) {
       case "fork":
-        return `${entry.service} = fork of ${entry.of} (real rows; checked in the sandbox: its container reads ${entry.mountPath}, a mounted volume)`;
+        return `${entry.service} = fork of ${entry.of} (${rowsAsOf(entry)}; checked in the sandbox: its container reads ${entry.mountPath}, a mounted volume)`;
       case "unverified":
         return `${entry.service} = planned on a fork of ${entry.of}, NOT VERIFIED just now (the sandbox could not be asked what is mounted)`;
       case "unmounted":

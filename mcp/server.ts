@@ -37,7 +37,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
+import { assign, dataTruthLine, provedOnSaid, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, HOME_NEEDS, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -372,7 +372,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_ship",
     title: "Ship the verified commit",
     description:
-      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it (with an address, how to ask it yourself; with none and a deploy that reported success, say yes by the deploy\'s own output first and the limit after), in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. The person\'s approval of this tool call in their agent host is the confirmation to merge, whether it is called on their machine or from inside the sandbox (then the client on their machine pushes and merges): nothing asks a second time. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it (with an address, how to ask it yourself; with none and a deploy that reported success, say yes by the deploy\'s own output first and the limit after), in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
     inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -1020,7 +1020,7 @@ function dataLine(canvas: Canvas): string {
   const stateful = canvas.nodes.filter(node => !node.off && node.volumes.length);
   if (stateful.length === 0) return "";
   const forked = stateful.filter(node => node.volumes.some(volume => volume.source === "fork"));
-  return `DATA: ${stateful.map(node => (node.volumes.some(volume => volume.source === "fork") ? `${node.name} = fork of ${node.volumes.find(volume => volume.source === "fork")!.forkOf ?? "a real volume"} (real rows)` : node.volumes.some(volume => volume.source === "directory") ? `${node.name} = existing data in a mounted directory` : `${node.name} = NEW EMPTY volume (not the environment's data)`)).join("; ")}. A result on an empty volume says nothing about real data: say which it was.${forked.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.name} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : ""}`;
+  return `DATA: ${stateful.map(node => (node.volumes.some(volume => volume.source === "fork") ? `${node.name} = fork of ${node.volumes.find(volume => volume.source === "fork")!.forkOf ?? "a real volume"} (its real rows as of the moment the sandbox forks them; the sandbox's own DATA line says that time)` : node.volumes.some(volume => volume.source === "directory") ? `${node.name} = existing data in a mounted directory` : `${node.name} = NEW EMPTY volume (not the environment's data)`)).join("; ")}. A result on an empty volume says nothing about real data: say which it was.${forked.length ? ` A question about those rows themselves (which is the most, how many, does any row break this) is answered by a query over every row, in the database: railway_run with service=${forked[0]!.name} and its own client. The app's pages and API return one page at a time; the top of a page is not the top of the table.` : ""}`;
 }
 
 /** In a sandbox the DATA line is what the sandbox itself said is mounted, when it could be asked; the plan's word otherwise. */
@@ -1084,7 +1084,7 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
   const lines = [describeCanvas(canvas)];
   const lost = Boolean(saved?.id) && (await remote.isGone(site, 25_000));
   lines.push(lost ? `Sandbox ${saved!.id}, where this checkout last ran, no longer exists: railway_up target="sandbox" would make a new one${Object.keys(volumes).length ? "" : " (name its data again with volumes, or start from a saved template)"}.` : saved?.id ? (workspaceMode() ? `railway_up would start this slice in the existing sandbox ${saved.id}, on the code that is in it.` : `railway_up would sync your working tree into the existing sandbox ${saved.id} and rebuild what changed.`) : `Nothing has been started yet: railway_up target="sandbox" would create a sandbox (${remote.sandboxBackend() === "raildev" ? "on Railway's development environment, " : ""}about 10 s), ${workspaceMode() ? "put the code in it once and build there; after that the code is edited in the sandbox" : "sync your working tree in and build there"}.`);
-  for (const [name, how] of Object.entries(volumes)) lines.push(how === "fork" ? `${name} would start on a copy-on-write fork of the environment's ${name} volume: its real rows, with the credentials that data was created with. Writes stay in the sandbox.` : `${name} would start on a new empty volume.`);
+  for (const [name, how] of Object.entries(volumes)) lines.push(how === "fork" ? `${name} would start on a copy-on-write fork of the environment's ${name} volume: its real rows as of the moment the sandbox is created, with the credentials that data was created with. Writes stay in the sandbox, and rows written to the environment after that moment are not in it: a migration proved there is proved on rows as of that time.` : `${name} would start on a new empty volume.`);
   // A new conversation's first call: the platform's token is not minted yet, and a sandbox that could not be asked about
   // would be described as existing. Wait for the answer.
   if (!saved?.id || (await remote.isGone(site, 25_000))) {
@@ -2545,6 +2545,17 @@ export function productionAddresses(site: Pick<remote.Site, "evaluated" | "state
   return found;
 }
 
+/**
+ * Who confirms a merge, and what the result says of who did what. One rule for both doors: the person's approval of
+ * the railway_ship call in their agent host is the confirmation, so the answer is always yes and nothing asks again.
+ * `caller` is the sandbox the call was relayed from, when it was asked from inside one. Pure.
+ */
+export function shipConfirmation(caller: string | undefined): { confirm: () => Promise<boolean>; said: string; from?: string } {
+  const confirm = async () => true;
+  if (!caller) return { confirm, said: "" };
+  return { confirm, from: caller, said: `Asked from inside sandbox ${caller.slice(0, 8)}: the verified commit came out of that sandbox by export, and every git step below (the push, and the merge when one was made) was done on the person's machine by the client attached there, with the person's own git. The person's approval of this railway_ship call in their agent host is the confirmation; nothing asked a second time.` };
+}
+
 async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   const reached = !handed && named(input) ? await reach(input) : undefined;
@@ -2569,7 +2580,15 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   } catch (error) {
     owed = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300);
   }
-  const relayed = calls.getStore()?.caller !== undefined;
+  // One rule for both doors (decisions: ship-confirmation-one-rule): the person's approval of this tool call in their
+  // agent host is the confirmation to merge. Asked from inside a sandbox, the call is relayed here and merges exactly
+  // as one asked here does; the result says who did what.
+  const confirmation = shipConfirmation(calls.getStore()?.caller);
+  // On what rows the verified check ran, from this checkout's record of the sandbox (decisions: data-line-says-when).
+  const saved = remote.record(site);
+  const forkLabel = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
+  const ownSandbox = saved?.id === channel.sandboxId || (saved?.forks ?? []).some(each => each.id === channel.sandboxId);
+  const provedOn = ownSandbox ? provedOnSaid(remote.forkedDataOf(site, saved, saved?.id === channel.sandboxId ? undefined : (forkLabel ?? (saved?.forks ?? []).find(each => each.id === channel.sandboxId)?.label))) : "";
   const shipped = await ship({
     repo: site.root,
     verified: { commit: record.commit, tree: record.tree, base: record.base },
@@ -2578,15 +2597,14 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
     ...(typeof input.into === "string" && input.into.trim() ? { into: input.into.trim() } : {}),
     pr: input.pr === true,
     merge: input.merge === true,
-    // Door B: the host's own approval of this tool call is the person's confirmation (design 6.5). Relayed from inside a
-    // sandbox the door's process would ask; nothing can ask yet, so nothing merges and the pull request's address is given.
-    ...(relayed ? {} : { confirm: async () => true }),
+    confirm: confirmation.confirm,
     gh: userGh,
     addresses: productionAddresses(site),
   });
   const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
   // What a remote printed is its own text: an address with a password in it is masked like any other this server returns.
-  return { ...text(`${copySaid ? `${copySaid}\n` : ""}${maskUrlPasswords(shipped.text)}${exportNote}`, { ...shipped.structured, ...(record.fromFile ? { verifiedFrom: "this machine's copy" } : {}), verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
+  const before = [copySaid, shipped.isError ? "" : confirmation.said, shipped.isError ? "" : provedOn].filter(Boolean).join("\n");
+  return { ...text(`${before ? `${before}\n` : ""}${maskUrlPasswords(shipped.text)}${exportNote}`, { ...shipped.structured, ...(confirmation.from ? { askedFrom: confirmation.from, pushedBy: "the client on the person's machine" } : {}), ...(record.fromFile ? { verifiedFrom: "this machine's copy" } : {}), verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
 }
 
 // ---- open (design 6.1; what the tool does itself is mcp/open.ts) -----------------------------------------------------------

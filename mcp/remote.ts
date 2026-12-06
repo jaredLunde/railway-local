@@ -488,12 +488,35 @@ export async function mountedIn(site: Site, box: Box, maxAgeMs = 15_000): Promis
 /** When the mounts and the guard of a sandbox were last read there (0: never). */
 export const mountedAt = (box: Box): number => mountedCache.get(box.id)?.at ?? 0;
 
+/**
+ * As of when a sandbox's forked data is, as far as this checkout's record says: from a save (its name, and when it was
+ * taken if this checkout saved it or the platform's listing was read), from the base (a fork), or from the environment
+ * at the sandbox's creation. Every volume of one sandbox has the same origin.
+ */
+export function dataOrigin(site: Site, saved: Saved | undefined, fork?: string): { forkedAt?: string; save?: string; savedAt?: string; ofBase?: boolean } {
+  if (fork) {
+    const made = (saved?.forks ?? []).find(each => each.label === fork || each.id === fork || each.name === fork)?.createdAt;
+    return { ofBase: true, ...(made ? { forkedAt: made } : {}) };
+  }
+  if (saved?.template) {
+    const at = readTemplateRecords(site.stateDir, sandboxBackend())[saved.template]?.savedAt ?? templateCache?.list.find(each => each.name === saved.template)?.savedAt;
+    return { save: saved.template, ...(at ? { savedAt: at } : {}) };
+  }
+  return saved?.createdAt ? { forkedAt: saved.createdAt } : {};
+}
+
+/** The services of a sandbox that are on forked data, with as of when, from the record alone (no sandbox is asked): for railway_ship's proof line. */
+export function forkedDataOf(site: Site, saved: Saved | undefined, fork?: string): Array<{ service: string; forkedAt?: string; save?: string; savedAt?: string; ofBase?: boolean }> {
+  const origin = dataOrigin(site, saved, fork);
+  return Object.keys(saved?.volumes ?? {}).map(service => ({ service, ...origin }));
+}
+
 /** What each stateful service of the slice in a sandbox is really on. */
 export function truthOf(site: Site, plan: LocalPlan, saved: Saved | undefined, mounted: Mounted | undefined, fork?: string): DataTruth[] {
   const stateful = plan.services.filter(service => service.volumes.length).map(service => ({ name: service.name, key: service.key }));
   const of = (name: string) => (fork ? `base's ${name} data` : saved?.template ? `the ${name} data saved in template ${saved.template}` : `the environment's ${name} volume`);
   // For the PRODUCTION line: which volume instance each fork was made from, and when. A fork of a sandbox holds a fork of the base's fork.
-  const origin = Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { ...(fork || saved?.template ? {} : { source: volume.source }), ...(!fork && saved?.createdAt ? { forkedAt: saved.createdAt } : {}) }]));
+  const origin = Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { ...(fork || saved?.template ? {} : { source: volume.source }), ...dataOrigin(site, saved, fork) }]));
   return dataTruth(stateful, Object.fromEntries(Object.entries(saved?.volumes ?? {}).map(([name, volume]) => [name, { mountPath: volume.mountPath }])), of, mounted).map(entry => (entry.on === "fork" ? { ...entry, ...origin[entry.service] } : entry));
 }
 

@@ -774,3 +774,44 @@ test("ship: the stand-in's line read alone: the service is the line's first word
     assert.deepEqual(addressesIn([line.replace(/^remote: /, "")], "origin").map(each => [each.service, each.url]), [["api", "https://api-production-1f2e.up.railway-dev.app/health"]], line);
   }
 });
+
+// ship-confirmation-one-rule (docs/decisions.md): the person's approval of the railway_ship call in their agent host is
+// the confirmation, through either door. A ship relayed from inside a sandbox merges exactly as one asked outside does.
+const closingOf = (text: string): string => text.slice(text.indexOf("Tell the person")).replace(/[0-9a-f]{7,40}/g, "H");
+let outsideClosing = "";
+scene("one rule, outside: a ship asked on the person's machine, with a verified record, merges and closes with the three lines", async w => {
+  const { shipConfirmation } = await import("../../mcp/server.ts");
+  const outside = shipConfirmation(undefined);
+  assert.deepEqual([outside.said, outside.from], ["", undefined]);
+  const result = await ship({ ...base(w), merge: true, confirm: outside.confirm });
+  assert.equal(result.merged, "merged");
+  outsideClosing = closingOf(result.text);
+  assert.match(outsideClosing, /^Tell the person these three things, in this order:\n  1\. .*\n  2\. .*\n  3\. /);
+});
+scene("one rule, inside: the same ship relayed from inside a sandbox merges on the same approval, with the same three closing lines, and says who did what; without a record it is refused as before", async w => {
+  const server = await import("../../mcp/server.ts");
+  const inside = server.shipConfirmation("40c6e2e8-8652-4b6a-9f98-268a226afd67");
+  const result = await ship({ ...base(w), merge: true, confirm: inside.confirm });
+  assert.equal(result.isError, undefined);
+  assert.equal(result.merged, "merged");
+  assert.equal(result.structured.confirmed, true);
+  assert.equal(w.remoteHead("main"), w.verified.commit);
+  assert.doesNotMatch(result.text, /NOT MERGED|could not be asked/);
+  assert.ok(outsideClosing);
+  assert.equal(closingOf(result.text), outsideClosing, "the same three closing lines as from outside");
+  // Honest about who did what: asked from inside, every git step by the client on the person's machine.
+  assert.equal(inside.from, "40c6e2e8-8652-4b6a-9f98-268a226afd67");
+  assert.equal(inside.said, "Asked from inside sandbox 40c6e2e8: the verified commit came out of that sandbox by export, and every git step below (the push, and the merge when one was made) was done on the person's machine by the client attached there, with the person's own git. The person's approval of this railway_ship call in their agent host is the confirmation; nothing asked a second time.");
+  // Every other refusal stands, whoever asks: no record, the code moved, uncommitted work.
+  assert.equal(server.notShippable(undefined, { head: w.verified.commit, uncommitted: [] }, "sandbox 40c6e2e8"), "No passing railway_check is on record for sandbox 40c6e2e8, so there is no verified commit to ship. Run railway_check; when it passes, ship.");
+  const record = { sandbox: "40c6e2e8-8652-4b6a-9f98-268a226afd67", branch: "feature", commit: w.verified.commit, tree: w.verified.tree, base: w.verified.base, generation: 2, at: "2026-12-06T12:52:19.129Z", uncommitted: [] as string[] };
+  assert.equal(server.notShippable(record, { head: w.verified.commit, uncommitted: [] }, "sandbox 40c6e2e8"), "");
+  assert.notEqual(server.notShippable(record, { head: "1".repeat(40), uncommitted: [] }, "sandbox 40c6e2e8"), "");
+  assert.notEqual(server.notShippable(record, { head: w.verified.commit, uncommitted: ["a.ts"] }, "sandbox 40c6e2e8"), "");
+  assert.notEqual(server.notShippable({ ...record, uncommitted: ["a.ts"] }, { head: w.verified.commit, uncommitted: [] }, "sandbox 40c6e2e8"), "");
+  // toolShip uses that one confirmation for every caller: the stop for a relayed call is gone.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const confirmation = shipConfirmation\(calls\.getStore\(\)\?\.caller\);/);
+  assert.match(source, /\n    confirm: confirmation\.confirm,\n/);
+  assert.doesNotMatch(source, /relayed \? \{\} : \{ confirm/);
+});

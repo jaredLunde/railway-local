@@ -691,7 +691,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { MAX_FORKS, forkLabels, forkUpArgs, toSandboxSize } from "../src/sandbox.ts";
 import { FORK_BUSY } from "../src/raildev.ts";
-import { MOUNTED_COMMAND, assign, dataTruth, dataTruthLine, dataTruthShort, describeSweep, measured, outputTail, parseMounted, productionLine, reportLine, verdictOf as sweepVerdict } from "../mcp/fanout.ts";
+import { MOUNTED_COMMAND, assign, dataTruth, dataTruthLine, dataTruthShort, describeSweep, measured, provedOnSaid, outputTail, parseMounted, productionLine, reportLine, verdictOf as sweepVerdict } from "../mcp/fanout.ts";
 import { Unreachable, cancelUp, forksInFlight, readJob as readSandboxJob } from "../mcp/remote.ts";
 import { sweepTreeFixture } from "./mcp/fixtures.ts";
 
@@ -759,7 +759,18 @@ test("the DATA line is what the sandbox says is mounted, not what the record hop
   // On the fork: a bind mount from the fork's directory, and that directory is a mounted volume.
   const good = dataTruth(stateful, wanted, of, parseMounted(inspect("bind>/data/db>/var/lib/postgresql/data;"), "launchpad"));
   assert.deepEqual(good, [{ service: "db", on: "fork", mountPath: "/data/db", of: "the environment's db volume" }]);
-  assert.match(dataTruthLine(good), /^DATA: db = fork of the environment's db volume \(real rows; checked in the sandbox/);
+  // data-line-says-when: never "real rows" alone. With no time on record it says so; with one, "as of" it; from a save, the save and its time.
+  assert.match(dataTruthLine(good), /^DATA: db = fork of the environment's db volume \(the environment's real rows as of when this sandbox forked them \(the time is not recorded here\); rows written to the environment since are not here; checked in the sandbox/);
+  assert.match(dataTruthLine([{ ...good[0]!, forkedAt: "2026-12-06T12:40:11.000Z" }]), /\(the environment's real rows as of 2026-12-06 12:40 UTC, when this sandbox forked them; rows written to the environment since are not here; checked/);
+  const fromSave = dataTruthLine([{ ...good[0]!, of: "the db data saved in template before-migration", save: "before-migration", savedAt: "2026-12-01T09:00:00.000Z" }]);
+  assert.match(fromSave, /^DATA: db = fork of the db data saved in template before-migration \(rows as of the save "before-migration", taken 2026-12-01 09:00 UTC: .* NOT the environment's rows now; checked/);
+  assert.doesNotMatch(fromSave, /real rows/);
+  assert.match(dataTruthLine([{ ...good[0]!, save: "s" }]), /rows as of the save "s", whose time is not known here/);
+  assert.match(dataTruthLine([{ ...good[0]!, of: "base's db data", ofBase: true }]), /\(the base sandbox's rows as of the moment this fork was made, when this fork was made; checked/);
+  // railway_ship's proof line: the migration was proved on rows as of that time.
+  assert.equal(provedOnSaid([]), "");
+  assert.equal(provedOnSaid([{ service: "db", forkedAt: "2026-12-06T12:40:11.000Z" }]), "What the verified check ran on: db = the environment's real rows as of 2026-12-06 12:40 UTC, when this sandbox forked them; rows written to the environment since are not here. A migration or a query proved there is proved on rows AS OF THAT TIME, not on rows written to the environment since: say that time with the result, never \"real rows\" alone.");
+  assert.match(provedOnSaid([{ service: "db", save: "before-migration", savedAt: "2026-12-01T09:00:00.000Z" }]), /^What the verified check ran on: db = rows as of the save "before-migration", taken 2026-12-01 09:00 UTC: /);
   assert.match(dataTruthShort(good), /db is a fork of the environment's db volume \(checked: mounted from \/data\/db\)/);
   // The bug: the fork is mounted in the sandbox, but the service runs on a Docker volume of its own.
   const wrong = dataTruth(stateful, wanted, of, parseMounted(inspect("volume>/var/lib/docker/volumes/launchpad_db-data/_data>/var/lib/postgresql/data;"), "launchpad"));

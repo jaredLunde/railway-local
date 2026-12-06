@@ -2198,7 +2198,7 @@ test("inside a home the DATA line says a store on a volume the platform mounted 
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   // Only inside a sandbox; a person's machine keeps "existing data in a mounted directory".
   assert.match(source, /const forks = selfOf\(\) \? mountedForks\(loaded\.plan\.services, isMountPoint\) : \{\};/);
-  assert.match(source, /`\$\{node\.name\} = fork of \$\{node\.volumes\.find\(volume => volume\.source === "fork"\)!\.forkOf \?\? "a real volume"\} \(real rows\)`/);
+  assert.match(source, /`\$\{node\.name\} = fork of \$\{node\.volumes\.find\(volume => volume\.source === "fork"\)!\.forkOf \?\? "a real volume"\} \(its real rows as of the moment the sandbox forks them; the sandbox's own DATA line says that time\)`/);
 });
 
 test("the per-probe view of a check is drawn from what the sandbox's daemon returns: its own rows when it sends them (4a68b34), else its failures and its count", async () => {
