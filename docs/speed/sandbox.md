@@ -978,8 +978,16 @@ the fork while it held it for the save. Not reproduced a second time. Since then
 (`template-whole.save.<hash of the name>`), a fork's by a token of its command (`template-whole.fork.<token>`), a
 teardown capture's the one file as before; an after-check reads and removes its own only; a copy removes every
 other take's and makes its own the disk's; a fork refused for a missing manifest says that and not "was written
-to". Unit tested with the shells run on two files in run 30-D's order; an automatic template saved before this is
-refused once as stale and built again. The daemon's side (holds counted, a seal joining a hold) is its owner's.
+to". Unit tested with the shells run on two files in run 30-D's order. An automatic template saved before this
+holds no manifest of its own: the first start that picks it is told so ("cannot be vouched for: its disk holds no
+manifest of its own save (it was saved by an rlocal from before each save had its own manifest, or the manifest is
+gone)"), deletes it, starts cold and saves a new one. The save's hold is not a seal (decision
+`holds-and-seals-apart`): its guarantee is its own after-check against its own manifest. A take that seals (a
+fork, a named save) holds the seal by its own token; a fork's copies are vouched only after its `/unseal` has
+answered, and a named save takes its name only then: a holder told `lapsed` is never vouched (the copies are
+destroyed, the save is deleted under its unchecked name and an earlier save of the name stands). No `forSec` is
+sent and nothing renews: the daemon's 15 minutes against seals of 42 to 81 s for forks and 45.7 s for the
+whole-fixture named save today.
 
 **The round 19 checks, per pass** (A, A2, C2: all pass in every pass). Which seal by the daemon's answer; the
 base's after-check and no fork refused; in every fork the marker row, key and object written just before the seal,

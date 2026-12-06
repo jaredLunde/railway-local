@@ -1796,6 +1796,23 @@ export function sealEnded(answer: { status: number; reply: { ok?: boolean; reaso
   return { ok: answer?.status === 200 && reply?.ok === true, stillSealed: reply?.stillSealed === true };
 }
 
+/**
+ * What becomes of a save taken under the seal once its hold of the seal has ended (decisions `holds-and-seals-apart`,
+ * `named-save-never-neither`). Pure. It passed its after-check and is still under its unchecked name: not lapsed, it
+ * is given its name now (an earlier save of that name moved aside first, deleted last); lapsed, it is removed by its
+ * unchecked name and nothing under the name is touched, so the earlier save stands. Nothing checked: nothing to do.
+ */
+export function nameAfterSeal(input: { checkedAs?: string | undefined; lapsed?: string }): { name?: string; remove?: string } {
+  if (!input.checkedAs) return {};
+  return input.lapsed ? { remove: input.checkedAs } : { name: input.checkedAs };
+}
+
+/** What a person is told when an automatic template's disk is refused at a start. Pure. A template with no manifest of its own is said as that, with the likely cause. */
+export const autoNotWholeSaid = (template: string, notWhole: string): string =>
+  notWhole.startsWith("the manifest of this take is not on the disk")
+    ? `the automatic template ${template} cannot be vouched for: its disk holds no manifest of its own save (it was saved by an rlocal from before each save had its own manifest, or the manifest is gone); it is deleted, this bring-up starts from nothing, and a new one is saved after it`
+    : `the automatic template ${template} is not whole (${notWhole}); it is deleted, and this bring-up starts from nothing`;
+
 /** A fork command's token: its own, new each time. */
 export const forkToken = (): string => randomBytes(6).toString("hex");
 /** Where an agent's home keeps its host state. */
@@ -2589,7 +2606,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     mark("template:not-whole", { box: record.id, template: record.template, why: notWhole, automatic: began.path === "automatic-template" });
     // Either way the sandbox is not left behind: a copy that was refused is one every later bring-up would refuse too.
     const automatic = began.path === "automatic-template";
-    if (automatic) out(`${sym.warn} ${c.dim(`the automatic template ${record.template} is not whole (${notWhole}); it is deleted, and this bring-up starts from nothing`)}`);
+    if (automatic) out(`${sym.warn} ${c.dim(autoNotWholeSaid(record.template, notWhole))}`);
     disconnect(targetOf(record, loaded.plan.slug));
     const destroyed = await destroySandbox(record.id, record.environment!, { discard: true }).then(() => true, () => false);
     if (automatic) {
@@ -3352,6 +3369,16 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       disconnect(target);
     }
   };
+  /** A sealed save that passed its after-check, still under its unchecked name. */
+  let checkedAs: string | undefined;
+  // Now it takes its name. An earlier save under it is moved aside first and deleted last (nameChecked).
+  const giveName = async (from: string): Promise<void> => {
+    const naming = performance.now();
+    const named = await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (was, to) => renameTemplate(saved.environment!, was, to), remove: gone => deleteTemplate(saved.environment!, gone) }, from, name);
+    facts = named.facts;
+    if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
+    mark("save:named", { box: box.id, from, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });
+  };
   const takeHeld = async (round: number): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
     const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched, 120, manifestFile("save", saveToken(name))), { timeoutMs: 300_000 });
@@ -3393,12 +3420,13 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
         out(`${sym.warn} ${c.dim(`no automatic template was kept: files in the sandbox changed while the platform took the disk (${moved})`)}`);
         return true;
       }
-      // Checked: now it takes its name. An earlier save under it is moved aside first and deleted last (nameChecked).
-      const naming = performance.now();
-      const named = await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to), remove: gone => deleteTemplate(saved.environment!, gone) }, taken.name, name);
-      facts = named.facts;
-      if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
-      mark("save:named", { box: box.id, from: taken.name, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });
+      // Checked. A save under the seal takes its name only once its own hold of the seal has ended and not lapsed
+      // (`nameAfterSeal`): until then it stays unchecked, and an earlier save of the name is not touched.
+      if (sealedSave) {
+        checkedAs = taken.name;
+        break;
+      }
+      await giveName(taken.name);
     } catch (error) {
       if (automatic && NO_DATALESS_SAVE.test(String(error))) {
         // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.
@@ -3432,12 +3460,14 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were held (frozen, or stopped) for that time and are running again; nothing else changed.`);
     });
     mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed, ...(sealed.lapsed ? { lapsed: true } : {}), ...(sealed.stillSealed ? { stillSealed: true } : {}) });
-    if (sealed.lapsed) {
-      // Never vouched (holds-and-seals-apart): the save taken under a seal that ran out is not kept under the name.
-      const gone = await deleteTemplate(saved.environment!, name).catch(() => false);
-      throw new Error(`Nothing was kept under ${name}: ${sealed.lapsed}. ${gone ? `The save was deleted.` : `The save could not be deleted: delete it by name (rlocal sandbox templates --delete ${name}), it is not vouched for.`} If an earlier save had this name it was replaced before this was known, and is gone too.`);
+    const naming = nameAfterSeal({ checkedAs, ...(sealed.lapsed ? { lapsed: sealed.lapsed } : {}) });
+    if (naming.remove) {
+      // Never vouched (holds-and-seals-apart): it goes by its unchecked name; an earlier save of the name was never touched.
+      const gone = await deleteTemplate(saved.environment!, naming.remove).catch(() => false);
+      mark("save:unchecked-deleted", { box: box.id, name: naming.remove, deleted: gone, then: "lapsed" });
+      throw new Error(`Nothing was saved under ${name}: ${sealed.lapsed}. The copy that was taken ${gone ? "was deleted" : `could not be deleted and is left as ${naming.remove}, which nothing starts from`}; an earlier save named ${name}, if there was one, is as it was.`);
     }
-    out(`${sym.ok} ${c.dim(`saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed ${duration(sealed.sealedMs)}, of which the seal itself ${duration(sealed.sealMs)})`)}`);
+    if (naming.name) await giveName(naming.name);
     if (sealed.stillSealed) out(c.dim("  the sandbox stays sealed: another take of it is still being made, and its services come back when that one ends"));
     else if (!sealed.unsealed) out(`${sym.warn} ${c.dim("the seal could not be lifted; the next rlocal sandbox up there starts the services again")}`);
     if (sealed.changedWhileSealed.length) out(`${sym.warn} ${c.dim(`files changed in the sandbox while it was sealed (written straight to its disk) and may not be in the save: ${sealed.changedWhileSealed.join(", ")}`)}`);

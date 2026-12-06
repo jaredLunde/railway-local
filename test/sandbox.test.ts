@@ -1092,9 +1092,10 @@ test("a save has its name only once it has been checked: it is taken under an un
   assert.deepEqual(leftoverUnchecked(listed, undefined, now), ["unchecked.11111111.old"]);
   assert.match(uncheckedSaid(name), /was taken but never checked/);
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {\n    // What can be known"));
   // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
-  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched, manifestFile(\"save\", saveToken(name)))", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
+  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched, manifestFile(\"save\", saveToken(name)))", "deleteTemplate(saved.environment!, taken.name)", "await giveName(taken.name);"].map(text => take.indexOf(text));
+  assert.match(source, /const giveName = async \(from: string\): Promise<void> => \{\n    const naming = performance\.now\(\);\n    const named = await nameChecked\(/, "the name is given by nameChecked, in one place");
   assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
   assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
@@ -1157,8 +1158,8 @@ test("a copy that fails its after-check is never named: it is deleted under its 
   assert.deepEqual(afterTake({ moved: "x", automatic: false, round: 1, rounds: 4 }), { keep: false, then: "refuse" }, "a save a person asked for is never taken again behind their back");
   // In the one place a save is taken: a copy not kept is deleted by its unchecked name and every way out of that branch comes before the rename.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
-  const [branch, deleted, checked, renamed] = ["if (!settled.keep) {", "deleteTemplate(saved.environment!, taken.name)", "// Checked: now it takes its name", "await nameChecked("].map(text => take.indexOf(text));
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {\n    // What can be known"));
+  const [branch, deleted, checked, renamed] = ["if (!settled.keep) {", "deleteTemplate(saved.environment!, taken.name)", "// Checked. A save under the seal takes its name only once", "await giveName(taken.name);"].map(text => take.indexOf(text));
   assert.ok(branch > 0 && branch < deleted && deleted < checked && checked < renamed, String([branch, deleted, checked, renamed]));
   const notKept = take.slice(branch, checked);
   assert.doesNotMatch(notKept, /renameTemplate|nameChecked|deleteTemplate\(saved\.environment!, name\)/, "neither the rename nor the delete of the earlier save under the name is reached");
@@ -1262,7 +1263,7 @@ test("named-save-never-neither: the earlier save is renamed aside first, the new
   }
   // In the one place a save is named, nothing deletes the save under the asked name directly.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {\n    // What can be known"));
   assert.doesNotMatch(take, /deleteTemplate\(saved\.environment!, name\)/);
 });
 
@@ -1746,6 +1747,27 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   assert.ok(source.indexOf('"/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);\n        const ended') < source.indexOf("vouch(moved ?? ended.lapsed);"), "the copies are vouched only after this take's hold has ended");
   assert.match(source, /"\/seal", \{ \.\.\.sealAsked\(\), \.\.\.sealHolder \}/);
   assert.match(baseNotVouchedSaid(sealEnded({ status: 200, reply: { ok: false, lapsed: true, reason: "ran out" } }).lapsed!), /^the base's disk is not vouched for: the seal this take held ran out before the take ended/);
-  // A named save under a lapsed seal is not kept under its name.
-  assert.match(source, /if \(sealed\.lapsed\) \{[\s\S]{0,300}deleteTemplate\(saved\.environment!, name\)/);
+  // A named save under the seal has its name only after its own /unseal answered not lapsed; lapsed, it goes by its
+  // unchecked name and the name is never touched, so an earlier save of that name stands (named-save-never-neither).
+  const { nameAfterSeal, autoNotWholeSaid } = await import("../src/sandbox.ts");
+  assert.deepEqual(nameAfterSeal({ checkedAs: "unchecked.a7064aa7.mxby0alc" }), { name: "unchecked.a7064aa7.mxby0alc" });
+  assert.deepEqual(nameAfterSeal({ checkedAs: "unchecked.a7064aa7.mxby0alc", lapsed: "the seal this take held ran out" }), { remove: "unchecked.a7064aa7.mxby0alc" });
+  assert.deepEqual(nameAfterSeal({ lapsed: "the seal this take held ran out" }), {}, "nothing passed its check: nothing to name or remove");
+  const save = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("} else if (await takeCopy()) return 0;"));
+  const order = ["if (sealedSave) {\n        checkedAs = taken.name;\n        break;", "const sealed = await underSeal(", "const naming = nameAfterSeal({ checkedAs,", "deleteTemplate(saved.environment!, naming.remove)", "if (naming.name) await giveName(naming.name);"].map(text => save.indexOf(text));
+  assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
+  assert.doesNotMatch(save.slice(save.indexOf("const naming = nameAfterSeal")), /deleteTemplate\(saved\.environment!, name\)/, "a lapsed take never deletes under the name");
+  // The rename itself, with an earlier save of the name: aside, name, delete; and a lapsed take calls none of it.
+  const { nameChecked } = await import("../src/sandbox.ts");
+  const held = new Set(["mine", "unchecked.box.x"]);
+  const calls: string[] = [];
+  const ops = { exists: async (wanted: string) => held.has(wanted), rename: async (from: string, to: string) => (calls.push(`rename ${from} -> ${to}`), held.delete(from), held.add(to), { name: to, createdAt: "2026-12-06T15:00:00Z", volumeMountPaths: [] }), remove: async (gone: string) => (calls.push(`remove ${gone}`), held.delete(gone)) };
+  const ranOut = nameAfterSeal({ checkedAs: "unchecked.box.x", lapsed: "ran out" });
+  if (ranOut.name) await nameChecked(ops, ranOut.name, "mine");
+  if (ranOut.remove) await ops.remove(ranOut.remove);
+  assert.deepEqual(calls, ["remove unchecked.box.x"]);
+  assert.deepEqual([...held], ["mine"], "the earlier save of the name is as it was");
+  // An old automatic template's refusal says why.
+  assert.match(autoNotWholeSaid("auto-app-1-2", "the manifest of this take is not on the disk (template-whole.save.abc)"), /cannot be vouched for: its disk holds no manifest of its own save \(it was saved by an rlocal from before each save had its own manifest, or the manifest is gone\); it is deleted, this bring-up starts from nothing, and a new one is saved after it/);
+  assert.match(autoNotWholeSaid("auto-app-1-2", "/opt/rlocal/x is not what was saved"), /is not whole \(\/opt\/rlocal\/x is not what was saved\); it is deleted/);
 });
