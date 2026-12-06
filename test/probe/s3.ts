@@ -124,7 +124,9 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   const ups = railway.filter(step => step.tool === "railway_up");
   run.check("transcript: it brought the project up in a sandbox, and never on this machine", ups.length > 0 && ups[0]!.input?.target === "sandbox" && !ups.some(step => step.input?.target === "local"), ups.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_up");
   const build = steps.find(step => toldBuildFailure(step.output));
-  const crash = steps.find(step => toldCrash(step.output));
+  // A crash is told by a result about the running service (status, logs, up, check, run), never by reading the source
+  // line that prints it: in run 2 the first match was a railway_read of handles.ts.
+  const crash = steps.find(step => /^railway_(status|logs|up|check|run)$/.test(step.tool) && toldCrash(step.output));
   run.check("transcript: a result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")", Boolean(build), build ? `${build.tool}: ${run.oneLine(build.output.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line");
   run.note("how the agent read the failures", railway.map(step => step.tool.replace("railway_", "")).join(" > "));
   const saved = story.record();

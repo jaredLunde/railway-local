@@ -591,3 +591,22 @@ Run 2 (`test/reports/s8-door-b.run2.json`, 34/37 on 48a8027, 215 s) is kept as r
 did the same there; two failures were this harness reading the accepted edit as refused (the words
 "DOES NOT RUN" matched its refusal pattern) and one was the old rule that the check be called again
 in the last turn. Both were fixed in the harness before run 3; run 2 is not re-scored.
+
+### S3 Build: run 2, 35/36 in 695 s on 615e47f; not green (one stale read; one pass on the wrong witness)
+
+Report `test/reports/s3-door-b.run2.json`, film `test/probe/film/probe-s3-20261206T083240.mp4`. The
+prompt names no size; the agent passed none and the tools' default gave 4 vCPU / 7.9 GB ("nothing
+about size" in its reply). Automatic template off. 2 other sandboxes live at the start, load 7.9 /
+6.6 / 7.3; a door A thread may have been running.
+Turns 312 / 270 / 15 s (run 1 on a small sandbox: 559 s, then lost); edit to verified 25.6 to
+182.4 s, median 60.6 s (n=5); both staged failures fixed in the sandbox, uncommitted; api and web
+healthy; wiring: an earlier check at the generation still live when it answered; local touches 0,
+hash refusals 0.
+- Failed, earned: one stale read. In turn 2 the agent asked the api through its own shell (curl)
+  while generation 4 was still building.
+- A pass this run did not earn as written: "a result told the agent the api crashed on start,
+  with the service's own line". The harness matched a `railway_read` of the source line that
+  prints it. The crash itself was real and was told: `railway_status` answered "api crashed …
+  (exited 1) … up job FAILED after 105s. api: exited 1" with a tail of the start's output; whether
+  that tail carried "HANDLE_SALT is not set" is not in the 1,500 characters the report keeps. The
+  harness now takes only status, logs, up, check and run results as witnesses. Not re-scored.
