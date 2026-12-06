@@ -1,0 +1,184 @@
+{
+  "suite": "workspace-forks",
+  "startedAt": "2026-12-06T01:26:10.608Z",
+  "durationMs": 603460,
+  "result": "PASS",
+  "passed": 30,
+  "total": 30,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 286.7,
+    "streamOpenToFirstReplyMs": 3422,
+    "roundTripMedianMs": 334,
+    "roundTripP90Ms": 397,
+    "pipelinedPerRequestMs": 32.5,
+    "reconnectToReplyMs": 5738,
+    "exportFirstMs": 5454,
+    "exportSecondMs": 4300,
+    "exportNothingNewMs": 1909,
+    "forkS": 166.9,
+    "sealMs": 72485,
+    "baseSealedForMs": 105125
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 13.8s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 286.7 s; Ready in 4m18s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "seed: the repository is cloned into the sandbox at a known commit: the checkout's HEAD with its history, on a branch named for the sandbox, with no remote",
+      "result": "PASS",
+      "detail": "checkout HEAD 1a9bbc6e; in the sandbox: host/main 1a9bbc6e, HEAD^ 1a9bbc6e, 2 commits, branch launchpad-57b7 (sandbox name launchpad-57b7), 0 remotes"
+    },
+    {
+      "name": "seed: the uncommitted work of a dirty tree is carried in once, as one labelled commit on top; an untracked secret-named file is not sent and is named",
+      "result": "PASS",
+      "detail": "HEAD is \"rlocal: uncommitted at seed\"; the untracked file arrived: true; apps/api/.env.harness in the sandbox: absent; named in the output: true; tree clean there: true; rlocal's own .railway/local.env handed over: present"
+    },
+    {
+      "name": "seed: the checkout keeps what the sandbox started from as a ref of its own, and nothing else changed in it",
+      "result": "PASS",
+      "detail": "refs/rlocal/87d18f47/seed = e5f8c431 (the sandbox's HEAD); checkout HEAD still 1a9bbc6e"
+    },
+    {
+      "name": "connection: the daemon is the command of a durable session of the sandbox, running after the bring-up's own exec has ended",
+      "result": "PASS",
+      "detail": "sessions listed by the platform: tidy-spencer… exited 0, sdk-1fa79097… running, lucky-daisy-… exited 0"
+    },
+    {
+      "name": "connection: a /read goes from this machine to the daemon in the sandbox over the held stream, through the relay",
+      "result": "PASS",
+      "detail": "status 200 in 3422 ms (includes opening the stream); where: sandbox 87d18f47, branch launchpad-57b7, generation 1; 2807 bytes of .railway/railway.ts, hash cc23cd59f14f6c4a"
+    },
+    {
+      "name": "connection: an /edit goes over the same stream and the daemon answers with the generation it made",
+      "result": "PASS",
+      "detail": "status 200 in 1660 ms; ok true, generation 2, rebuilds [api]; streams opened so far: 1"
+    },
+    {
+      "name": "connection: the next /read on the stream returns what the /edit wrote, at the edit's generation or later",
+      "result": "PASS",
+      "detail": "content \"written over the held stream\\n\", generation 2, in 436 ms"
+    },
+    {
+      "name": "connection: one request on the held stream costs one round trip, and requests in flight together are pipelined",
+      "result": "PASS",
+      "detail": "30 /read one at a time: median 334 ms, p90 397 ms, min 320 ms; 50 sent together: 1625 ms in all, 32.5 ms each; still 1 stream"
+    },
+    {
+      "name": "connection: after the socket is cut, a new stream reaches the same daemon and a resent request id gets the kept reply, not a second run",
+      "result": "PASS",
+      "detail": "1 socket(s) to the gateway destroyed; streams 1 -> 2; id harness-mxb61gjl: first answer generation 3, resent after the drop: generation 3 in 5738 ms (a write with no hash over a file that exists is refused as stale when it really runs: a NEW id got ok=false, reason stale); daemon pid 146 before, 146 after"
+    },
+    {
+      "name": "connection: requests in flight when the socket is cut are sent again under their ids and answered",
+      "result": "PASS",
+      "detail": "5 of 5 answered; streams now 3"
+    },
+    {
+      "name": "export: the work in progress in the sandbox arrives in the checkout's repository as a snapshot ref, checked by its SHA-256",
+      "result": "PASS",
+      "detail": "complete true at generation 3: refs/rlocal/87d18f47/wip/launchpad-57b7, refs/remotes/rlocal-87d18f47/launchpad-57b7; 881 bytes in 5454 ms; the snapshot holds the file the /edit wrote: true"
+    },
+    {
+      "name": "export: work leaves the sandbox as a branch the user can fetch from their own repository, review and merge: its commits are refs there, with no remote configured",
+      "result": "PASS",
+      "detail": "complete true: refs/remotes/rlocal-87d18f47/launchpad-57b7 = 43fa953f, the sandbox's commit 43fa953f; shown by git branch -r; 854 bytes in 4300 ms; `git diff HEAD...<ref>` shows the change"
+    },
+    {
+      "name": "export: the checkout's own HEAD, status and git configuration are byte-identical before and after (W13)",
+      "result": "PASS",
+      "detail": "HEAD 1a9bbc6e, 3 uncommitted path(s) as before, .git/config unchanged: true"
+    },
+    {
+      "name": "export: with nothing new, an export moves nothing and no bundle travels",
+      "result": "PASS",
+      "detail": "complete true, 0 bytes, 0 refs, 1909 ms"
+    },
+    {
+      "name": "identity: from an empty directory, by the sandbox's name alone: attached, edited, and its work exported into a repository there, whose configuration is untouched (W13)",
+      "result": "PASS",
+      "detail": "name launchpad-57b7 -> sandbox 87d18f47, workspace /work/launchpad (from the sandbox's own record), branch launchpad-57b7; edit ok true; export complete true: 73922 bytes (a whole bundle: this repository held nothing) in 5097 ms; config byte-identical: true"
+    },
+    {
+      "name": "forks: two forks asked for together both end ready",
+      "result": "PASS",
+      "detail": "exit 0 in 166.9 s; ✓ asking for 2 forks at once of 87d18f47-cabe-4140-88a4-4d30e9e68942, each 1 vCPU / 2 GB | ✓ fork one 26d2653a-134f-4e85-b096-61227263b53b running in us-west1 1m30s after the request, 1 volume fork(s) carried | ✓ fork two bf778c70-b5a8-48b6-a970-7dfda4dd9c11 running in us-west1 1m34s after the request, 1 volume fork(s) carried | ✓ fork two ready 2m38s after the request https://web-837555c883f2eb10"
+    },
+    {
+      "name": "forks: the base is sealed for ONE copy however many are asked for: the first fork is a copy of the base, the second a copy of the first; the base is open again",
+      "result": "PASS",
+      "detail": "seal 72485 ms; the base was sealed for 105125 ms in all; lineage: one <- 87d18f47 (base 87d18f47), two <- 26d2653a (one 26d2653a)"
+    },
+    {
+      "name": "forks: a fork boots with no workload container running (rlocal's router, which a seal leaves up, is the only thing that may), and nothing was stopped by the first exec",
+      "result": "PASS",
+      "detail": "first exec in each fork saw: guard=off workload running=0 stopped=0 router=1; guard=off workload running=0 stopped=0 router=1"
+    },
+    {
+      "name": "forks: each fork is on its own branch, named for it, at the base's commit, with the base's uncommitted work as it was at the seal (W7, the code half)",
+      "result": "PASS",
+      "detail": "one: lock open, branch launchpad-57b7-one (name launchpad-57b7-one), HEAD 43fa953f (base 43fa953f), the file written before the seal: true, guard tables 1, 6 containers running; two: lock open, branch launchpad-57b7-two (name launchpad-57b7-two), HEAD 43fa953f (base 43fa953f), the file written before the seal: true, guard tables 1, 6 containers running"
+    },
+    {
+      "name": "forks: an edit in one fork is in no other sandbox",
+      "result": "PASS",
+      "detail": "base: missing, two: missing"
+    },
+    {
+      "name": "forks: each fork's work is exported to the checkout on that fork's own branch",
+      "result": "PASS",
+      "detail": "one: complete true, refs/remotes/rlocal-26d2653a/launchpad-57b7, refs/remotes/rlocal-26d2653a/launchpad-57b7-one, refs/rlocal/26d2653a/wip/launchpad-57b7, refs/rlocal/26d2653a/wip/launchpad-57b7-one; two: complete true, refs/remotes/rlocal-bf778c70/launchpad-57b7, refs/remotes/rlocal-bf778c70/launchpad-57b7-two, refs/rlocal/bf778c70/wip/launchpad-57b7, refs/rlocal/bf778c70/wip/launchpad-57b7-two"
+    },
+    {
+      "name": "keep one: the others are destroyed only after their unpushed work is verified in the checkout, with discard (no capture is taken); home is now the kept fork",
+      "result": "PASS",
+      "detail": "exit 0 in 7.2 s; two is DESTROYED; teardown.bf778c70… captured: false; record's home: 26d2653a (one 26d2653a); two's branch still in the checkout: true; ✓ home is now launchpad-57b7-one: a call that names no sandbox acts there. Its work is on branch launchpad-57b7-one; the base (launchpad-57b7) stays until it idles out, and rlocal sandbox destroy --fork base removes it now. | ✓ kept fork one 26d2653a-134f-4e85-b096-61227263b53b; 1 other fork(s) dest"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "2 destroyed in 20s: 87d18f47, 26d2653a"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "seed: what the bring-up said": "✓ workspace /work/launchpad is a clone of this repository: 2 commits at 1a9bbc6e (main), with your uncommitted changes as one commit on top (e5f8c431, \"rlocal: uncommitted at seed\"), on branch launchpad-57b7; 71 KB as a git bundle"
+  },
+  "screenshots": []
+}

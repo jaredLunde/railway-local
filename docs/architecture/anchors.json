@@ -127,7 +127,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1538
+  1541
  ],
  [
   "mcp/server.ts",
@@ -157,12 +157,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2243
+  2272
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2261
+  2290
  ],
  [
   "mcp/server.ts",
@@ -172,7 +172,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2121
+  2150
  ],
  [
   "mcp/server.ts",
@@ -182,7 +182,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1434
+  1437
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -222,47 +222,47 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  291
+  293
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  317
+  319
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1167
+  1246
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1033
+  1112
  ],
  [
   "src/cli.ts",
   "async function sandbox(argv",
-  227
+  229
  ],
  [
   "src/cli.ts",
   "async function serve(flags",
-  626
+  700
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1069
+  1148
  ],
  [
   "src/cli.ts",
   "function parse(argv",
-  151
+  153
  ],
  [
   "src/cli.ts",
   "watching.startFollowing({ root: loaded.evaluated.root, ...(instance",
-  305
+  307
  ],
  [
   "src/compose.ts",
@@ -272,7 +272,7 @@
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  447
+  448
  ],
  [
   "src/environment.ts",

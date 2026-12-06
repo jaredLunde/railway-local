@@ -520,7 +520,15 @@ largest shares are the daemon's: `/seal` 79 s, `/unseal` 50 s, `/ready` 130 to 1
 The one failed check was this side's: the first exec in each fork saw `guard=off running=1` and stopped that
 container. The seal stops every container but rlocal's own router (`src/cli.ts`, `stopServices`), so a copy taken
 under a seal boots with the router; the count did not say which container it was. Since f299fc6 the copy's first
-exec counts workload apart from the router and leaves the router running (unit tested); not yet seen live.
+exec counts workload apart from the router and leaves the router running (unit tested).
+
+Run 9 (base 87d18f47, forks 26d2653a and bf778c70, 30 of 30, `test/reports/workspace-forks.json`; tree: HEAD
+45601f6 with the daemon owner's uncommitted `src/` files; one other agent's run beside it) saw it: the first exec
+in each fork read `guard=off running=0 stopped=0 router=1`. Its `sandbox fork`, same steps: `/seal` 72.5 s; fork
+one asked 72.7, RUNNING 85.1; fork two asked 85.1, RUNNING 94.3; `/unseal` answered 105.3 (base sealed 105.1 s);
+`/ready` answered 145.6 and 149.3 (40.2 s and 48.0 s after it was asked, against 130 and 148 s in run 7, where the
+router had been stopped in each fork and two more runs shared the machine; which of the two made the difference
+was not separated); exit at 166.7 s. Keep-one 7.2 s. Bring-up before it 286.7 s.
 
 Before the daemon's fix (runs 3 and 4): `/seal` answered `ok: false`, "launchpad-api-2 would not stop", after 44.4 s
 and 54.0 s; no fork was asked for and the base stayed open, which is what this side does on a refused seal.
@@ -533,6 +541,49 @@ Found by run 4, in the daemon's uncommitted snapshot change, not in this area: w
 added pathspec `:(exclude,literal).railway/local` makes `git add` exit 1 and no snapshot ref is written, so an
 export is "complete" without the work in progress. Reported to the coordinator with a three-line reproduction. Fixed by the
 daemon owner in 33f297b; run 7's exports held the work in progress.
+
+### Where a first attach's time goes, and the stream as a carrier by size (measured during run 9)
+
+One process, against the unsealed base 87d18f47 while its forks were being readied, from this machine
+(`carrier.ts`, a throwaway script; one pass, 5 samples per size):
+
+| step of a first attach (`attachById` then the first request) | ms |
+|---|---|
+| SDK import and `Sandbox.connect` (which reads the sandbox) | 636 |
+| first Files API read (`seed.json`) | 2359 |
+| the same read again | 634 |
+| stream open, relay start, first `/read` reply | 2441 |
+| `/read` on the held stream after that (median of 8, 131-byte reply) | 328 |
+
+So about 5.4 s of a first attach is three things: the first Files API read (1.7 s more than any later one: its
+connection setup), the stream's open with the relay's start (about 2.1 s over a held request), and the SDK's
+connect. A token mint in a process that holds none was 10.8 s more. `attachByName` adds the platform query
+(1.5 s as the tools owner measured it); `attachById` does not make it.
+
+The exec stream as a carrier, one line each way through a `node` at the far end (not the relay, not the daemon):
+
+| line | INTO the sandbox (stdin), then a 10-byte ack | OUT of it, after a 10-byte ask |
+|---|---|---|
+| 100 B | 315 ms | 315 ms |
+| 1 KB | 317 | 317 |
+| 4 KB | 319 | 315 |
+| 8 KB | 326 | 317 |
+| 16 KB | 496 | 502 |
+| 25.6 KB | 578 | 513 |
+| 51 KB | 686 | 618 |
+| 102 KB | 1300 (576 to 1882) | 532 |
+
+Read from it: every hop costs about 315 ms whatever its size (the held `/read` is that floor plus 13 ms); a
+25 KB line costs about 200 to 260 ms more than a small one in either direction; only from about 100 KB is the
+inbound direction clearly the slower. So a 25 KB reply going down the stream's stdin accounts for about 0.26 s,
+not 1 to 2.6 s. A request relayed up from inside is at least three hops on this carrier when its handler reads
+from the sandbox (the ask up, the handler's own request and reply, the reply down): about 0.95 s of floor plus
+about 0.45 s for two 25 KB lines, against one hop at the door. Which direction holds the 315 ms, and whether it
+is a fixed delay or a batching timer in the SDK or the platform's exec path, is not measured (the sandbox was
+destroyed under the second probe). `write()` on the SDK's stdin resolves at 0 ms: it does not wait for the bytes
+to leave. What would cut it, none built: (a) the handler answering from what this side already holds, or the
+tool reading the sandbox's own daemon directly when the bytes are in the sandbox (no hop at all for a read of the
+workspace); (b) finding the 315 ms in the exec path, which every request on the held stream pays.
 
 ### Resume by name (design 5.3): from a capture, live in run 8
 
