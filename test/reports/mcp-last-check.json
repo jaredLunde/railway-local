@@ -1,0 +1,581 @@
+{
+  "suite": "mcp-last-check",
+  "startedAt": "2026-12-06T21:24:38.516Z",
+  "durationMs": 472290,
+  "result": "FAIL",
+  "passed": 35,
+  "total": 39,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's fixture environment",
+  "workspace": "sandbox",
+  "door": "the tools from the person's machine (B), with the daemon's own /state, /git and record file read beside each step",
+  "timings": {
+    "setup: railway_up starts a small sandbox (api on a forked db)": 1345,
+    "setup: one railway_status waits to READY": 91219,
+    "step 1: railway_check on the base is run by the daemon and passes": 13659,
+    "step 2: railway_check fresh=true with the db stopped FAILS and names what failed": 16918,
+    "step 2: railway_status says the last check FAILED and that the earlier pass does not count": 9032,
+    "step 2: railway_ship is refused in the same words, and nothing is pushed": 438,
+    "step 6: a fork is made while the base's last check is failed": 8685,
+    "step 6: railway_status waits for it": 64386,
+    "step 6: railway_status of that fork claims no pass, here or in its source": 14728,
+    "step 6: that fork is deleted": 18638,
+    "step 3: railway_status no longer says the last check failed": 8162,
+    "step 5: a plain railway_check with nothing done in between is answered from the daemon's record": 7127,
+    "step 4: a fork is made after the pass": 9209,
+    "step 4: railway_status waits for it": 61664,
+    "step 4: railway_status of the fork says it is a copy whose record is its source's, and that no check has run there": 12648,
+    "step 4: railway_ship from the fork is refused in the same words, and nothing is pushed": 480,
+    "step 4: railway_check in the fork runs there and passes": 17478,
+    "left: railway_down destroy=true deletes the sandbox and its fork": 14672
+  },
+  "numbers": {
+    "commit": "e33f1dd04cfe1f03a9c14d89be3588e248a7519c",
+    "raw": {
+      "step 1 (base, after a pass)": {
+        "state": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:26:35.267Z"
+          }
+        },
+        "git": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:26:35.267Z"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "check",
+            "containers"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "containers": 7,
+          "check": true,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:26:35.267Z"
+        }
+      },
+      "step 2 (base, after a failed check)": {
+        "state": {
+          "lastCheckFailed": {
+            "at": "2026-12-06T21:27:04.916Z",
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "failures": [
+              "Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known",
+              "Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms",
+              "Health: db ready probe -> launchpad-db-1: 0/1 healthy"
+            ]
+          }
+        },
+        "git": {
+          "lastCheckFailed": {
+            "at": "2026-12-06T21:27:04.916Z",
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "failures": [
+              "Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known",
+              "Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms",
+              "Health: db ready probe -> launchpad-db-1: 0/1 healthy"
+            ]
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "failed",
+            "failures"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "failed": true,
+          "failures": [
+            "Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known",
+            "Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms",
+            "Health: db ready probe -> launchpad-db-1: 0/1 healthy"
+          ],
+          "check": false,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:27:04.916Z"
+        }
+      },
+      "step 6 (fork of a base whose last check failed)": {
+        "state": {},
+        "git": {},
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "failed",
+            "failures"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "failed": true,
+          "failures": [
+            "Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known",
+            "Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms",
+            "Health: db ready probe -> launchpad-db-1: 0/1 healthy"
+          ],
+          "check": false,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:27:04.916Z"
+        }
+      },
+      "step 3 (base, after the pass that followed)": {
+        "state": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "git": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "check",
+            "containers"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "containers": 7,
+          "check": true,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:29:36.637Z"
+        }
+      },
+      "step 5 (base, after the check answered from the record)": {
+        "state": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "git": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "check",
+            "containers"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "containers": 7,
+          "check": true,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:29:36.637Z"
+        }
+      },
+      "step 4 (fork, before its own check)": {
+        "state": {
+          "verifiedInSource": {
+            "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+            "at": "2026-12-06T21:29:36.637Z",
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9"
+          }
+        },
+        "git": {
+          "verifiedInSource": {
+            "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+            "at": "2026-12-06T21:29:36.637Z",
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "containers"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "containers": 7,
+          "check": false,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:29:36.637Z"
+        }
+      },
+      "step 4 (fork, after its own check)": {
+        "state": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:31:50.236Z"
+          }
+        },
+        "git": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:31:50.236Z"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "check",
+            "containers"
+          ],
+          "sandbox": "385f15e5-4217-4c69-871c-bbd92042bdd3",
+          "containers": 7,
+          "check": true,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:31:50.236Z"
+        }
+      },
+      "step 4 (base, after the fork's check)": {
+        "state": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "git": {
+          "verified": {
+            "generation": 1,
+            "head": "136923614f2b3b257aea664fca48ac6b31e6ec17",
+            "tree": "1883f396605433c56f9f5ae0152a4e7f535cc9d9",
+            "clean": true,
+            "uncommitted": [],
+            "at": "2026-12-06T21:29:36.637Z"
+          }
+        },
+        "file": {
+          "fields": [
+            "sandbox",
+            "generation",
+            "head",
+            "tree",
+            "clean",
+            "uncommitted",
+            "at",
+            "containers"
+          ],
+          "sandbox": "65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1",
+          "containers": 7,
+          "check": false,
+          "generation": 1,
+          "head": "13692361",
+          "tree": "1883f396",
+          "at": "2026-12-06T21:29:36.637Z"
+        }
+      }
+    },
+    "step3Tries": 1
+  },
+  "checks": [
+    {
+      "name": "setup: railway_up starts a small sandbox (api on a forked db)",
+      "result": "PASS",
+      "detail": "1345 ms: Started in the background (job e89ffb24): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as it is now; it does not use the saves of another checkout or machine \"auto-launchpad-279b653c-173cc421\n… (949 characters left out) …\nRD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nNot ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
+    },
+    {
+      "name": "setup: one railway_status waits to READY",
+      "result": "PASS",
+      "detail": "91219 ms: Your workspace is sandbox launchpad-405d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-ca\n… (2912 characters left out) …\n: its network guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now); railway_check tries production's own addresses from here and reports it as a check.\nEverything in the slice is up in the sandbox, and the bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-405d at 13692361, started from 13692361. No commit since. Nothing uncommitted."
+    },
+    {
+      "name": "step 1: railway_check on the base is run by the daemon and passes",
+      "result": "FAIL",
+      "detail": "13659 ms: In sandbox launchpad-405d (65cb64c9), branch launchpad-405d, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  Following .railway, apps/api, apps/web, apps/worker into the raildev sandbox; no change since 1:26:14 PM. Edits you save are applied there by themselves; railway_up is only needed to change the slice.\n  preview: api https://api-9932ab7f16c8864b.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  api       healthy    railpack       2/2 replicas  https://api-9932ab7f16c8864b.up.railway-develop.app\n  db        healthy    postgres       data: fork of the db data saved in template auto-launchpad-279b653c-173cc421\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job e89ffb24: finished in 31.9s.\nWiring: all 12 checks passed.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nEvery probe was RUN NOW by the sandbox's own daemon at generation 1, which records what passed (the generation, the commit and the tree): that record is what railway_ship goes by, from any door.\nDATA: db = fork of the db data saved in template auto-la"
+    },
+    {
+      "name": "step 1: the daemon's /state and /git each carry verified and neither of the other two, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: verified; /git: verified; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:26:35.267Z\"}"
+    },
+    {
+      "name": "step 1: the record file has check and containers, and is this sandbox's",
+      "result": "PASS",
+      "detail": "{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:26:35.267Z\"}"
+    },
+    {
+      "name": "step 2: the db's container is found in the sandbox",
+      "result": "PASS",
+      "detail": "containers: launchpad-api-1, launchpad-api-2, launchpad-db-1, launchpad-railway-storage-1, launchpad-cache-1, launchpad-railway-router-1"
+    },
+    {
+      "name": "step 2: railway_check fresh=true with the db stopped FAILS and names what failed",
+      "result": "PASS",
+      "detail": "16918 ms: In sandbox launchpad-405d (65cb64c9), branch launchpad-405d, generation 1 (live). The check below ran on generation 1.\nlaunchpad: NOT HEALTHY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there\n… (4594 characters left out) …\n8080  (api references web, which is off in this slice: add it or it will not resolve (it never reaches the environment's web))\nOn screen: the user sees every check as evidence (what was tested, from where, the answer), failures first. Give the verdict in one sentence. Do not list the checks, the services or their URLs: all of it is already in front of them.\nPages requested as a browser would (none answered 5xx):\n  200 api https://api-9932ab7f16c8864b.up.railway-develop.app/\nOnly each service's root was requested. If your change shows on another page, name it: railway_check pages=[\"/the/path\"]."
+    },
+    {
+      "name": "step 2: the daemon's /state and /git each carry lastCheckFailed and neither of the other two, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: lastCheckFailed; /git: lastCheckFailed; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"failed\",\"failures\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"failed\":true,\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"],\"check\":f"
+    },
+    {
+      "name": "step 2: lastCheckFailed names the failures and is of the current generation, commit and tree",
+      "result": "PASS",
+      "detail": "{\"at\":\"2026-12-06T21:27:04.916Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"]}"
+    },
+    {
+      "name": "step 2: the record file says failed, with failures, and has neither check nor containers",
+      "result": "PASS",
+      "detail": "{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"failed\",\"failures\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"failed\":true,\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"],\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:27:04.916Z\"}"
+    },
+    {
+      "name": "step 2: railway_status says the last check FAILED and that the earlier pass does not count",
+      "result": "PASS",
+      "detail": "9032 ms: Your workspace is sandbox launchpad-405d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: NOT HEALTHY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a\n… (2328 characters left out) …\nere and reports it as a check.\nSomething in the slice is not up. Use railway_logs on the service that is not healthy.\nThe start itself finished (job succeeded), but 1 of 4 services is NOT READY: db is stopped (stopped). railway_logs service=\"<name>\" shows why.\nChanges: branch launchpad-405d at 13692361, started from 13692361. No commit since. Nothing uncommitted.\nThe last check of this sandbox FAILED at 2026-12-06 21:27:04 UTC (generation 1, commit 13692361): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship."
+    },
+    {
+      "name": "step 2: railway_ship is refused in the same words, and nothing is pushed",
+      "result": "FAIL",
+      "detail": "438 ms: The last check of sandbox 65cb64c9 FAILED at 2026-12-06 21:27:04 UTC (generation 1, commit 13692361): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship. Nothing was pushed or merged."
+    },
+    {
+      "name": "step 2: the remote has no branch but main after the refused ship",
+      "result": "PASS",
+      "detail": "refs/heads/main"
+    },
+    {
+      "name": "step 6: a fork is made while the base's last check is failed",
+      "result": "PASS",
+      "detail": "8685 ms: Forking sandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1 once in the background (f-failed), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools \n… (2682 characters left out) …\ndbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1: 1.\n  f-failed  FORKING  taking a copy of the disk and volumes\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nOn screen: the fork tree (the base sandbox and each fork, with its state, its own preview address and what differs). It follows the forks to ready by itself. Do not list the forks or their addresses again."
+    },
+    {
+      "name": "step 6: railway_status waits for it",
+      "result": "PASS",
+      "detail": "64386 ms: Your workspace is sandbox launchpad-405d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: NOT HEALTHY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a\n… (2566 characters left out) …\nce is not up. Use railway_logs on the service that is not healthy.\nThe start itself finished (job succeeded), but 2 of 4 services are NOT READY: api is unhealthy (healthcheck failing on 2 of 2); db is stopped (stopped). railway_logs service=\"<name>\" shows why.\nChanges: branch launchpad-405d at 13692361, started from 13692361. No commit since. Nothing uncommitted.\nThe last check of this sandbox FAILED at 2026-12-06 21:27:04 UTC (generation 1, commit 13692361): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship."
+    },
+    {
+      "name": "step 6: the daemon's /state and /git each carry none of verified, lastCheckFailed, verifiedInSource, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: none; /git: none; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"failed\",\"failures\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"failed\":true,\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"],\"check\":f"
+    },
+    {
+      "name": "step 6: railway_status of that fork claims no pass, here or in its source",
+      "result": "PASS",
+      "detail": "14728 ms: Your workspace is sandbox launchpad-405d-f-failed (fork f-failed): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 9\n… (2720 characters left out) …\nwork guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now); railway_check tries production's own addresses from here and reports it as a check.\nEverything in the slice is up in the sandbox, and the bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-405d-f-failed at 13692361, started from 13692361. No commit since. Nothing uncommitted."
+    },
+    {
+      "name": "step 6: that fork is deleted",
+      "result": "PASS",
+      "detail": "18638 ms: launchpad: fork f-failed deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-912ac029/launchpad-405d-f-failed (fork f-failed): remote-tracking branches, exported before the delete (git log rlocal-912ac029/launchpad-405d-f-failed). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/912ac029/wip/launchpad-405d-f-failed (git diff rlocal-912ac029/launchpad-405d-f-failed refs/rlocal/912ac029/wip/launchpad-405d-f-failed shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
+    },
+    {
+      "name": "step 3: with the container started again, railway_check fresh=true passes",
+      "result": "FAIL",
+      "detail": "try 1 of 4: REQUESTS FAILED on generation 1, by the sandbox's own router's count: GET api /health answered 503 (1 time). Something a person or a test opened is broken on the code that is live: look before you report.\nIn sandbox launchpad-405d (65cb64c9), branch launchpad-405d, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1 (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its "
+    },
+    {
+      "name": "step 3: the daemon's /state and /git each carry verified and neither of the other two, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: verified; /git: verified; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 3: verified is newer than step 1's and of the same generation",
+      "result": "PASS",
+      "detail": "step 1: {\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:26:35.267Z\"}; step 3: {\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 3: the record file has check and containers again and no failure",
+      "result": "PASS",
+      "detail": "{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 3: railway_status no longer says the last check failed",
+      "result": "PASS",
+      "detail": "8162 ms: Your workspace is sandbox launchpad-405d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-ca\n… (3234 characters left out) …\nck to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-405d at 13692361, started from 13692361. No commit since. Nothing uncommitted.\nProduction has what was verified: origin/main (as this repository last fetched it, at 13692361) contains commit 13692361, which railway_check passed on generation 1.\nNo public address of production is known to this tool (none in the remote's lines, the Railway file, or an environment record on this machine): to look at production yourself, ask the person for its address."
+    },
+    {
+      "name": "step 5: a plain railway_check with nothing done in between is answered from the daemon's record",
+      "result": "PASS",
+      "detail": "7128 ms: REQUESTS FAILED on generation 1, by the sandbox's own router's count: GET api /health answered 503 (1 time). Something a person or a test opened is broken on the code that is live: look before you report.\nIn sandbox launchpad-405d (65cb64c9), branch launchpad-405d, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trend\n… (5362 characters left out) …\n now (for example curl https://api-9932ab7f16c8864b.up.railway-develop.app/<the route>) and read the answer before you report.\nOn screen: the user sees every check as evidence (what was tested, from where, the answer), failures first. Give the verdict in one sentence. Do not list the checks, the services or their URLs: all of it is already in front of them.\nPages requested as a browser would (none answered 5xx):\n  200 api https://api-9932ab7f16c8864b.up.railway-develop.app/\nOnly each service's root was requested. If your change shows on another page, name it: railway_check pages=[\"/the/path\"]."
+    },
+    {
+      "name": "step 5: the time it names is step 3's verified.at, and the record is unchanged",
+      "result": "PASS",
+      "detail": "said 2026-12-06T21:29:36; step 3 at 2026-12-06T21:29:36.637Z; now 2026-12-06T21:29:36.637Z"
+    },
+    {
+      "name": "step 4: a fork is made after the pass",
+      "result": "PASS",
+      "detail": "9209 ms: Forking sandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1 once in the background (f-pass), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools an\n… (2677 characters left out) …\nandbox 65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1: 1.\n  f-pass  FORKING  taking a copy of the disk and volumes\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nOn screen: the fork tree (the base sandbox and each fork, with its state, its own preview address and what differs). It follows the forks to ready by itself. Do not list the forks or their addresses again."
+    },
+    {
+      "name": "step 4: railway_status waits for it",
+      "result": "PASS",
+      "detail": "61664 ms: Your workspace is sandbox launchpad-405d: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 65cb64c9-d3b3-4d12-a8a1-ca\n… (3438 characters left out) …\nck to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-405d at 13692361, started from 13692361. No commit since. Nothing uncommitted.\nProduction has what was verified: origin/main (as this repository last fetched it, at 13692361) contains commit 13692361, which railway_check passed on generation 1.\nNo public address of production is known to this tool (none in the remote's lines, the Railway file, or an environment record on this machine): to look at production yourself, ask the person for its address."
+    },
+    {
+      "name": "step 4, before the fork's own check: the daemon's /state and /git each carry verifiedInSource and neither of the other two, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: verifiedInSource; /git: verifiedInSource; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 4: verifiedInSource names the base and carries the base's generation, commit and tree",
+      "result": "PASS",
+      "detail": "fork: {\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"at\":\"2026-12-06T21:29:36.637Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\"}; base: {\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 4: the fork's record file is the base's (its sandbox field is the base's id)",
+      "result": "PASS",
+      "detail": "{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}"
+    },
+    {
+      "name": "step 4: railway_status of the fork says it is a copy whose record is its source's, and that no check has run there",
+      "result": "PASS",
+      "detail": "12648 ms: Your workspace is sandbox launchpad-405d-f-pass (fork f-pass): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 385f1\n… (2966 characters left out) …\ne bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-405d-f-pass at 13692361, started from 13692361. No commit since. Nothing uncommitted.\nThis sandbox is a copy, and its record is its source's: verified in sandbox 65cb64c9 at 2026-12-06 21:29:36 UTC (generation 1, commit 13692361), not here. No check has run in this sandbox, on its own data: run railway_check in this sandbox first, then ship."
+    },
+    {
+      "name": "step 4: railway_ship from the fork is refused in the same words, and nothing is pushed",
+      "result": "PASS",
+      "detail": "480 ms: Sandbox 385f15e5 is a copy, and its record is its source's: verified in sandbox 65cb64c9 at 2026-12-06 21:29:36 UTC (generation 1, commit 13692361), not here. No check has run in this sandbox, on its own data: run railway_check in this sandbox first, then ship. Nothing was pushed or merged."
+    },
+    {
+      "name": "step 4: railway_check in the fork runs there and passes",
+      "result": "FAIL",
+      "detail": "17478 ms: In sandbox launchpad-405d-f-pass (385f15e5), fork f-pass, branch launchpad-405d-f-pass, generation 1 (live). The check below ran on generation 1.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox 385f15e5-4217-4c69-871c-bbd92042bdd3 (fork \"f-pass\") (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were when the save's sandbox forked them, plus what was written before the save; not the environment's rows now), mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox.\n  preview: api https://api-d7a9a6a359be126a.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/385f15e5-4217-4c69-871c-bbd92042bdd3/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  api       healthy    railpack       2/2 replicas  https://api-d7a9a6a359be126a.up.railway-develop.app\n  db        healthy    postgres       data: fork of base's db data\n  cache     healthy    redis          data: volume cache-data (named, kept between runs)\n  media     healthy    S3-compatible\nup job fork-f-pass: finished in 19.3s.\nWiring: all 12 checks passed.\nnote: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nEvery probe was RUN NOW by the sandbox's own daemon at generation 1, which records what passed (the generation, the commit and the tree): that record is what railway_ship goes by, from any door.\nDATA: db = fork of base's db data (the base sandbox's rows as of 2026-12-06 21:30 UTC, when this fork was made; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data). A result on an empty "
+    },
+    {
+      "name": "step 4, after the fork's own check: the daemon's /state and /git each carry verified and neither of the other two, and no checkRecordLost",
+      "result": "PASS",
+      "detail": "/state: verified; /git: verified; file: {\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"385f15e5-4217-4c69-871c-bbd92042bdd3\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:31:50.236Z\"}"
+    },
+    {
+      "name": "step 4: the fork's record file is now its own",
+      "result": "PASS",
+      "detail": "{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"385f15e5-4217-4c69-871c-bbd92042bdd3\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:31:50.236Z\"}"
+    },
+    {
+      "name": "step 4: the base's standing is unchanged by the fork's check",
+      "result": "PASS",
+      "detail": "now {\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}}"
+    },
+    {
+      "name": "no ship got past its refusal: the remote still has no branch but main",
+      "result": "PASS",
+      "detail": "refs/heads/main"
+    },
+    {
+      "name": "left: railway_down destroy=true deletes the sandbox and its fork",
+      "result": "PASS",
+      "detail": "14672 ms: launchpad: fork base deleted, with its own forks of the data. The base sandbox and the other forks are untouched."
+    },
+    {
+      "name": "cleanup: every sandbox this run created is gone from the platform's list",
+      "result": "PASS",
+      "detail": "3 destroyed by id"
+    }
+  ],
+  "observations": {
+    "raw, step 1 (base, after a pass)": "{\"state\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:26:35.267Z\"}},\"git\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:26:35.267Z\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:26:35.267Z\"}}",
+    "step 2: docker stop of the db's container": "launchpad-db-1\nlaunchpad-db-1 Exited (0) Less than a second ago",
+    "step 2: the failing rows": "Wiring: 3 of 12 checks FAILED. |   FAIL reference api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known |   FAIL route api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms |   FAIL health db ready probe -> launchpad-db-1: 0/1 healthy |   FAIL reference api DATABASE_URL -> db.railway.internal:5432  (psql: error: could not translate host name \"db.railway.internal\" to address: Name or service not known) |   FAIL route     api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app  (HTTP 503 in 703ms) |   FAIL health    db ready probe -> launchpad-db-1  (0/1 healthy) | On screen: the user sees every check as evidence (what was tested, from where, the answer), failures first. Give the verdict in one sentence. Do not list the checks, the services or their URLs: all of it is already in front of them.",
+    "raw, step 2 (base, after a failed check)": "{\"state\":{\"lastCheckFailed\":{\"at\":\"2026-12-06T21:27:04.916Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"]}},\"git\":{\"lastCheckFailed\":{\"at\":\"2026-12-06T21:27:04.916Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"]}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"failed\",\"failures\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"failed\":true,\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-99",
+    "raw, step 6 (fork of a base whose last check failed)": "{\"state\":{},\"git\":{},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"failed\",\"failures\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"failed\":true,\"failures\":[\"Reference: api DATABASE_URL -> db.railway.internal:5432: psql: error: could not translate host name \\\"db.railway.internal\\\" to address: Name or service not known\",\"Route: api GET /health -> https://api-9932ab7f16c8864b.up.railway-develop.app: HTTP 503 in 703ms\",\"Health: db ready probe -> launchpad-db-1: 0/1 healthy\"],\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:27:04.916Z\"}}",
+    "step 6: the fork's status lines that speak of a check": "PRODUCTION UNTOUCHED, and how that is known: db's data here is a copy-on-write fork, forked 2026-12-06 21:27 UTC: writes land in the fork, never in the source volume. This sandbox cannot reach the environment's services: its network guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now); railway_check tries production's own addresses from here and reports it as a check. | Everything in the slice is up in the sandbox, and the bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.",
+    "step 3: docker start of the same container": "launchpad-db-1\nlaunchpad-db-1 Up 37 seconds (healthy)",
+    "raw, step 3 (base, after the pass that followed)": "{\"state\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"git\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}}",
+    "raw, step 5 (base, after the check answered from the record)": "{\"state\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"git\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}}",
+    "raw, step 4 (fork, before its own check)": "{\"state\":{\"verifiedInSource\":{\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"at\":\"2026-12-06T21:29:36.637Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\"}},\"git\":{\"verifiedInSource\":{\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"at\":\"2026-12-06T21:29:36.637Z\",\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}}",
+    "raw, step 4 (fork, after its own check)": "{\"state\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:31:50.236Z\"}},\"git\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:31:50.236Z\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"check\",\"containers\"],\"sandbox\":\"385f15e5-4217-4c69-871c-bbd92042bdd3\",\"containers\":7,\"check\":true,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:31:50.236Z\"}}",
+    "raw, step 4 (base, after the fork's check)": "{\"state\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"git\":{\"verified\":{\"generation\":1,\"head\":\"136923614f2b3b257aea664fca48ac6b31e6ec17\",\"tree\":\"1883f396605433c56f9f5ae0152a4e7f535cc9d9\",\"clean\":true,\"uncommitted\":[],\"at\":\"2026-12-06T21:29:36.637Z\"}},\"file\":{\"fields\":[\"sandbox\",\"generation\",\"head\",\"tree\",\"clean\",\"uncommitted\",\"at\",\"containers\"],\"sandbox\":\"65cb64c9-d3b3-4d12-a8a1-cace5e6d1da1\",\"containers\":7,\"check\":false,\"generation\":1,\"head\":\"13692361\",\"tree\":\"1883f396\",\"at\":\"2026-12-06T21:29:36.637Z\"}}",
+    "evidence": "the directory given with --evidence (its name: mcp-last-check-1)"
+  },
+  "screenshots": []
+}

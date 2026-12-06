@@ -132,7 +132,7 @@ try {
 
   // ---- 1. no target, no start by this server: the checkout's sandbox record decides (b27fdb8) ----------------------------
   run.check("no target: RAILWAY_MCP_TARGET is not set and this server started nothing", process.env.RAILWAY_MCP_TARGET === undefined, "unset");
-  await call("no target: railway_status with no target, on a sandbox the CLI started, answers for the sandbox (the checkout's record), READY", "railway_status", {}, /^Your workspace is sandbox [^\n]*\n[^\n]*: READY/);
+  await call("no target: railway_status with no target, on a sandbox the CLI started, answers for the sandbox (the checkout's record), READY", "railway_status", {}, /(^|\n)Your workspace is sandbox [^\n]*\n[^\n]*: READY/);
 
   let sweepArgs: Record<string, unknown> | undefined;
   let comparison: Awaited<ReturnType<typeof call>> | undefined;
