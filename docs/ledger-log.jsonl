@@ -138,3 +138,4 @@
 {"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"G1","result":"verified","definition":"db64df62"}
 {"at":"2026-12-06T16:22:37Z","commit":"77f4903b4e","dirty":5,"row":"G4","result":"failing","check":"G4.2","why":"docs/video/films.json records no sha256 for docs/video/s4-door-a.mp4","definition":"b968bc18"}
 {"at":"2026-12-06T18:06:32Z","commit":"43e9a543eb","dirty":3,"row":"B5","result":"failing","check":"B5.2","why":"test/reports/bench-boards.json: S1: not on the scoreboard","definition":"60bf6128"}
+{"at":"2026-12-06T19:06:25Z","commit":"7ff89532f2","dirty":2,"row":"B6","result":"failing","check":"B6.1","why":"docs/speed/sandbox.md has uncommitted changes; evidence is what is committed","definition":"cd28f31c"}

@@ -2054,6 +2054,18 @@ test("sweep facts: with the daemon's parts the seal is split into its own rows o
   // No parts: the two rows of before.
   const old = forkSplit(marks.filter(mark => mark.phase !== "seal:parts"), () => undefined)!;
   assert.ok(old.steps[1]!.step.startsWith("the daemon seals the base"));
+  // The relay's own mark of when its process began (exec-start-is-the-platforms): from the stream's opening to
+  // that is the platform's row, and ours is shorter by it; every second is still in one step.
+  const withRelay = forkSplit([...marks, { phase: "stream:relay", ts: t(6), route: "/seal", startedAt: t(3.5), relayAt: t(3.7), lineAt: t(3.7) }], () => undefined)!;
+  const started = withRelay.steps.find(step => step.step.startsWith("platform: starting our process"))!;
+  assert.deepEqual([started.owner, started.start, started.end], ["platform", 2, 3.5]);
+  assert.equal(Math.round((split.ours - withRelay.ours) * 10) / 10, 1.5);
+  assert.equal(Math.round((withRelay.platform - split.platform) * 10) / 10, 1.5);
+  assert.equal(withRelay.ours + withRelay.platform + withRelay.workload, 71);
+  assert.equal(withRelay.steps[2]!.step.split(":")[0], "seal");
+  assert.equal(Math.round((withRelay.steps[2]!.end - withRelay.steps[2]!.start) * 10) / 10, 0.5, "what is left of the seal's first row is ours");
+  // A relay mark of a fork's stream, or one after the seal answered, is not the base's start.
+  assert.ok(!forkSplit([...marks, { phase: "stream:relay", ts: t(40), route: "/state", startedAt: t(30) }], () => undefined)!.steps.some(step => step.step.startsWith("platform: starting our process")));
 });
 
 test("sweep facts: a fork run's time is split into ours, the platform's and the workload's on the path of the fork that ended last; every second is in one step, and a missing mark invents nothing", () => {

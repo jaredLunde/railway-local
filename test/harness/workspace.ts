@@ -943,6 +943,8 @@ const EVIDENCE_SHELL = [
   `for c in $(timeout 10 docker ps -a --format '{{.Names}}' | grep -E -- '-(api|web)-' | head -3); do echo "== inspect $c"; docker inspect -f 'started {{.State.StartedAt}} status {{.State.Status}} health {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts {{.RestartCount}} exit {{.State.ExitCode}}' $c; docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}} {{.Output}}{{end}}{{end}}' $c | cut -c1-1500; echo "== logs $c (last 200)"; docker logs --timestamps --tail 200 $c 2>&1 | cut -c1-300; done`,
   `echo "== timing"; cut -c1-400 /work/.rlocal-timing.jsonl 2>/dev/null`,
   // Whatever the daemon and the session keep as logs beside their records (the daemon itself runs with no stdio): names, then the end of each.
+  // The daemon's kept replies that carry steps (a seal, an unseal, a ready): the last twelve, each cut to 3000 characters.
+  `echo "== replies"; ls -t workspace/replies 2>/dev/null | wc -l; for f in $(grep -l '"steps"' workspace/replies/*.json 2>/dev/null | xargs -r ls -t 2>/dev/null | head -12); do echo "== reply $f"; cut -c1-3000 "$f"; echo; done`,
   `echo "== logs"; ls -la . 2>/dev/null | cut -c1-200; for f in *.log; do [ -f "$f" ] && { echo "== log $f"; tail -c 20000 "$f"; }; done`,
 ].join("\n");
 
@@ -1470,7 +1472,9 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
   const timing = join(LOGS, `${leg}-timing.jsonl`);
   rmSync(timing, { force: true });
   // No slice named: what comes back is the resume's to decide.
-  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...withoutSlice(upArgs)], `12-${leg}-resume`, 20 * 60_000, { RLOCAL_RESUME: name, RLOCAL_TIMING_FILE: timing });
+  // The cut leg names the sandbox by its id: after the first leg two captures carry the one name (the resumed sandbox
+  // keeps it), and a resume by that name is refused with both listed (run 32-T).
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...withoutSlice(upArgs)], `12-${leg}-resume`, 20 * 60_000, { RLOCAL_RESUME: cut ? target.sandboxId : name, RLOCAL_TIMING_FILE: timing });
   const saved = recordOf(project);
   const lines = up.output.split("\n").map(line => run.oneLine(line, 600));
   const about = lines.filter(line => /teardown step|crash image|capture's manifest/.test(line));
@@ -1587,7 +1591,7 @@ try {
       if (WITH.has("teardown")) {
         const resumed = await teardownResume(staged, target, where, upArgs, false);
         if (resumed && WITH.has("teardowncut")) await teardownResume(staged, resumed, where, upArgs, true);
-      }
+      } else if (WITH.has("teardowncut")) await teardownResume(staged, target, where, upArgs, true);
       if (WITH.has("named")) await named(staged, target, where, upArgs);
       else if (WITH.has("refs")) await refs(staged, target, where, saved.name ?? "", upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
