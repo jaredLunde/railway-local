@@ -370,7 +370,7 @@ try {
   );
   expectInside(first, "skill", "tools from inside: the skill this server serves in the sandbox teaches the inside method", /You are running inside the sandbox\. This directory\s+is the workspace[\s\S]*with your\s+own file tools and shell[\s\S]*naming it/);
   run.check("tools from inside: the inside skill does not tell the agent its own files are not the workspace", Boolean(first.skill) && !/Files on this machine\s+are not the workspace/.test(first.skill!.text), `${Buffer.byteLength(first.skill?.text ?? "")} bytes`);
-  expectInside(first, "status", "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note", /^Your workspace is this sandbox[^\n]*edit it with your own file tools[\s\S]*# Hand-over: sandbox/);
+  expectInside(first, "status", "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note", /(^|\n)Your workspace is this sandbox[^\n]*edit it with your own file tools[\s\S]*# Hand-over: sandbox/);
   expectInside(first, "home-read", "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)", new RegExp(`^In sandbox [^\\n]*generation \\d+[\\s\\S]*${nonce}`));
   expectInside(first, "fork", "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client", /Forking sandbox [0-9a-f-]+ 2 times at once/);
   expectInside(first, "wait", "tools from inside: railway_status waits for the forks and lists them", /in-1[\s\S]*in-2/);

@@ -788,6 +788,21 @@ Resume when gone: case 3 again, status 301.2 s. NOT shown by this run, because t
 characters of a passing result: the building line on up and status and status's new wait, the "Not in this sandbox"
 line of a check by name, the home floor's words. Their code ran; their words were not captured.
 
+**Run 5, the full run with the words added since run 4 (at `9551b09`, automatic template off): 101 of 102 in 1,554 s;
+five sandboxes, all destroyed by id, the run's save deleted and not listed afterwards; slot released.** Machine load
+5.0 before and 4.2 after (up to 14.5 during), memory 56 % free; in the sandbox CPU pressure avg60 47 to 82, steal 3 to
+20 %. The one failure is the harness's own: its new home-floor leg registers a stand-in host with the daemon, the
+registration lasts the sandbox's lifetime, so the later status from inside rightly began with the TOO SMALL line and the
+check was anchored to the first character (anchor loosened after the run; not run again). What the new checks showed,
+live: an edit's result ends with the building line (generation 4 building, addresses still answer 3); `railway_up`
+while it builds gives the per-service line from `/state.services` ("api is at 3, railway-storage is at 4. api still
+answers the OLD code"); one waiting status waited 51.6 s for that build and did not say READY of the generation before;
+a check by name lists web and unfurl as "Not in this sandbox" and fails nothing for them; the home floor leads
+`railway_open` on a small sandbox with a host registered, in the daemon's words; `railway_save` (38.7 s) ends with "IS
+listed now. Tell the person: saved and listed", and the platform's list read afterwards agrees. Not better: the status
+of a checkout with no record still gave its first answer at 23.2 s against the listing's 8 s bound (the listing itself
+was then given late and asked again); the time is in that status before the listing's clock starts, and is not found yet.
+
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.

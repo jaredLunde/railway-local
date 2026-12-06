@@ -1,491 +1,554 @@
 {
   "suite": "tools-from-inside",
-  "startedAt": "2026-12-06T08:57:19.851Z",
-  "durationMs": 2017819,
-  "result": "PASS",
-  "passed": 88,
-  "total": 88,
+  "startedAt": "2026-12-06T10:37:01.053Z",
+  "durationMs": 1553916,
+  "result": "FAIL",
+  "passed": 101,
+  "total": 102,
   "model": "claude-haiku-4-5",
   "target": "raildev sandbox, in the real app's fixture environment",
   "workspace": "sandbox",
   "door": "the tools: B from two checkouts, and the same server inside the base sandbox",
   "carrier": "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve",
   "timings": {
-    "setup: railway_up starts a small sandbox on the workspace path (api on a forked db)": 762,
-    "setup: one railway_status waits to READY and begins with the home line": 307744,
-    "any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing": 45312,
-    "any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses": 1415,
-    "any sandbox: from the first checkout the same call says it is home": 847,
-    "any sandbox: railway_read by name from the second checkout": 1313,
-    "any sandbox: railway_edit by id prefix from the second checkout": 495,
-    "any sandbox: railway_run by name sees that edit, on its generation": 73822,
-    "hand-over: the thread on this machine reads the file": 753,
-    "hand-over: door B's edit from what it read before the native write is refused, never merged over it": 436,
-    "hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)": 413,
-    "any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation": 63874,
-    "any sandbox: a name nobody has is refused with what is running": 1115,
-    "sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start": 3292,
-    "sandbox= on env: from the checkout with no record, the api's variables, secrets masked": 5304,
-    "sandbox= on show: from the checkout with no record, the sandbox described": 1495,
-    "sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made": 57,
-    "sandbox= on save and down: the same refusal": 57,
-    "sandbox= on logs: from the checkout that started it, its own name is its home": 3425,
-    "shift: the file as it is now": 786,
-    "shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so": 1389,
-    "local copy: railway_status from that checkout lists the files that are old on this machine": 4974,
-    "shift: the file holds the new line at the file's own indentation": 23532,
-    "logs: an edit to the api, and nothing waited for": 476,
-    "logs: railway_logs called at once passes the barrier and names the generation its lines belong to": 37176,
-    "sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit": 458165,
-    "sweep: way-a's fork holds way-a's edit": 486,
-    "sweep: way-b's fork holds way-b's edit and not way-a's": 533,
-    "sweep: the base has neither": 1232,
-    "left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work": 21222,
-    "left: the other fork is deleted too (room for what follows)": 24733,
-    "pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed": 72686,
-    "production: after the passing check, railway_status says production is behind what was verified, and how to ship": 9596,
-    "open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps": 32259,
-    "open: a second railway_open finds everything in place (idempotent)": 10231,
-    "open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)": 8124,
-    "resume: railway_up resume=<name> from the checkout with no record starts the client's resume": 618,
-    "resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now": 50564,
-    "resume: the workspace is as it was (the other thread's edits are still there)": 461,
-    "resume: railway_open after the resume, naming nothing, prepares that sandbox": 9350,
-    "tools from inside: the base's file as it is now (a fork starts with this hash)": 1578,
-    "tools from inside: the skill this server serves in the sandbox teaches the inside method": 21,
-    "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note": 5796,
-    "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)": 45,
-    "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client": 9115,
-    "tools from inside: railway_status waits for the forks and lists them": 184043,
-    "read in a fork from inside: railway_read fork=in-1 returns the fork's file, naming the fork": 6701,
-    "edit in a fork from inside: railway_edit fork=in-1 changes the fork and gives its generation": 1186,
-    "run in a fork from inside: railway_run fork=in-1 runs there and sees the edit, on its generation": 41793,
-    "tools from inside: the other fork does not have that edit (a fork is its own workspace)": 6944,
-    "tools from inside: home does not have the fork's edit either": 43,
-    "keep one from inside: railway_down keep=in-1 keeps that fork, deletes the other, and says the agent's home is still the base": 13398,
-    "read in a fork from inside, again (fork-read-2): the stream to the fork is open": 2213,
-    "read in a fork from inside, again (fork-read-3): the stream to the fork is open": 2289,
-    "read in a fork from inside, again (fork-read-4): the stream to the fork is open": 2253,
-    "search in a fork from inside": 1154,
-    "tools from inside: with no client attached, a fork tool says so in the design's words": 27,
-    "tools from inside: with no client attached, railway_fork says the same and makes nothing": 22,
-    "tools from inside: with no client attached, home tools still work": 43,
-    "tools from inside: with no client attached, railway_status answers for home and says forks are not shown": 1274,
-    "left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work": 12785,
-    "resume when gone: railway_up resume=<name> from the checkout whose sandbox was destroyed starts the client's resume": 609,
-    "resume when gone: one railway_status waits to READY and says it was RESUMED, from the captured disk (case 2) or from the exported branch (case 3), and what became of the data": 298775,
-    "resume when gone: the code is back, the uncommitted edit included": 450,
-    "resume when gone: railway_open after it prepares the new sandbox": 19205
+    "setup: railway_up starts a small sandbox on the workspace path (api on a forked db)": 882,
+    "setup: one railway_status waits to READY and begins with the home line": 469381,
+    "any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing": 39869,
+    "any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses": 1378,
+    "any sandbox: from the first checkout the same call says it is home": 838,
+    "any sandbox: railway_read by name from the second checkout": 1617,
+    "any sandbox: railway_edit by id prefix from the second checkout": 973,
+    "any sandbox: railway_run by name sees that edit, on its generation": 40447,
+    "hand-over: the thread on this machine reads the file": 834,
+    "hand-over: door B's edit from what it read before the native write is refused, never merged over it": 476,
+    "hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)": 388,
+    "any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation": 36790,
+    "any sandbox: a name nobody has is refused with what is running": 1083,
+    "sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start": 3432,
+    "sandbox= on env: from the checkout with no record, the api's variables, secrets masked": 12832,
+    "sandbox= on show: from the checkout with no record, the sandbox described": 1544,
+    "sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made": 61,
+    "sandbox= on save and down: the same refusal": 65,
+    "sandbox= on logs: from the checkout that started it, its own name is its home": 3889,
+    "shift: the file as it is now": 784,
+    "shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so": 1545,
+    "building line: railway_up called while that generation is building says the same at its end": 451,
+    "building line: one waiting railway_status waits for that build too, and says the generation is live (it never says READY of the generation before while the new one builds)": 49226,
+    "local copy: railway_status from that checkout lists the files that are old on this machine": 5014,
+    "shift: the file holds the new line at the file's own indentation": 743,
+    "logs: an edit to the api, and nothing waited for": 653,
+    "logs: railway_logs called at once passes the barrier and names the generation its lines belong to": 26441,
+    "sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit": 167067,
+    "sweep: way-a's fork holds way-a's edit": 950,
+    "sweep: way-b's fork holds way-b's edit and not way-a's": 1244,
+    "sweep: the base has neither": 860,
+    "left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work": 13491,
+    "left: the other fork is deleted too (room for what follows)": 13082,
+    "pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed": 21252,
+    "production: after the passing check, railway_status says production is behind what was verified, and how to ship": 4926,
+    "save: railway_save's result ends with what to tell the person, and says whether a save by that name is listed now": 42911,
+    "save: the template is deleted again": 2068,
+    "open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps": 18467,
+    "open: a second railway_open finds everything in place (idempotent)": 7002,
+    "open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)": 8288,
+    "resume: railway_up resume=<name> from the checkout with no record starts the client's resume": 607,
+    "resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now": 24148,
+    "resume: the workspace is as it was (the other thread's edits are still there)": 436,
+    "resume: railway_open after the resume, naming nothing, prepares that sandbox": 6523,
+    "home floor: a stand-in for a host's server is started in the sandbox (a sleeping process named in the host's runtime file)": 606,
+    "home floor: railway_open with a host registered on a small sandbox": 6595,
+    "home floor: the stand-in is stopped and its runtime file removed": 640,
+    "tools from inside: the base's file as it is now (a fork starts with this hash)": 716,
+    "tools from inside: the skill this server serves in the sandbox teaches the inside method": 11,
+    "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note": 5852,
+    "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)": 66,
+    "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client": 27583,
+    "tools from inside: railway_status waits for the forks and lists them": 88171,
+    "read in a fork from inside: railway_read fork=in-1 returns the fork's file, naming the fork": 5396,
+    "edit in a fork from inside: railway_edit fork=in-1 changes the fork and gives its generation": 1303,
+    "run in a fork from inside: railway_run fork=in-1 runs there and sees the edit, on its generation": 33430,
+    "tools from inside: the other fork does not have that edit (a fork is its own workspace)": 7616,
+    "tools from inside: home does not have the fork's edit either": 154,
+    "keep one from inside: railway_down keep=in-1 keeps that fork, deletes the other, and says the agent's home is still the base": 25658,
+    "read in a fork from inside, again (fork-read-2): the stream to the fork is open": 3101,
+    "read in a fork from inside, again (fork-read-3): the stream to the fork is open": 2229,
+    "read in a fork from inside, again (fork-read-4): the stream to the fork is open": 2105,
+    "search in a fork from inside": 1900,
+    "tools from inside: with no client attached, a fork tool says so in the design's words": 396,
+    "tools from inside: with no client attached, railway_fork says the same and makes nothing": 482,
+    "tools from inside: with no client attached, home tools still work": 51,
+    "tools from inside: with no client attached, railway_status answers for home and says forks are not shown": 1885,
+    "left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work": 12796,
+    "resume when gone: railway_up resume=<name> from the checkout whose sandbox was destroyed starts the client's resume": 646,
+    "resume when gone: one railway_status waits to READY and says it was RESUMED, from the captured disk (case 2) or from the exported branch (case 3), and what became of the data": 157568,
+    "resume when gone: the code is back, the uncommitted edit included": 413,
+    "resume when gone: railway_open after it prepares the new sandbox": 12597
   },
   "numbers": {
-    "commit": "b939f975f2c2392f8774bfd67269b04abbda56c8",
+    "commit": "9551b09976dd68447231dae8c6f6fc2bcdb8e375",
     "beside": {
       "setup: railway_up starts a small sandbox on the workspace path (api on a forked db)": {
-        "load1": 7.3
+        "load1": 5.5
       },
       "setup: one railway_status waits to READY and begins with the home line": {
-        "load1": 7.2,
+        "load1": 9.8,
         "sandbox": {
-          "at": "2026-12-06T09:02:45.015Z",
-          "pressure": "avg10=76.00 avg60=66.34 avg300=40.26",
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
           "stealPercent": null
         }
       },
       "any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing": {
-        "load1": 7,
+        "load1": 9,
         "sandbox": {
-          "at": "2026-12-06T09:03:33.011Z",
-          "pressure": "avg10=37.95 avg60=49.77 avg300=39.66",
-          "stealPercent": 22.3
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
+          "stealPercent": null
         }
       },
       "any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses": {
-        "load1": 7,
+        "load1": 9,
         "sandbox": {
-          "at": "2026-12-06T09:03:33.011Z",
-          "pressure": "avg10=37.95 avg60=49.77 avg300=39.66",
-          "stealPercent": 22.3
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
+          "stealPercent": null
         }
       },
       "any sandbox: from the first checkout the same call says it is home": {
-        "load1": 7,
+        "load1": 9,
         "sandbox": {
-          "at": "2026-12-06T09:03:33.011Z",
-          "pressure": "avg10=37.95 avg60=49.77 avg300=39.66",
-          "stealPercent": 22.3
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
+          "stealPercent": null
         }
       },
       "any sandbox: railway_read by name from the second checkout": {
-        "load1": 7,
+        "load1": 9.6,
         "sandbox": {
-          "at": "2026-12-06T09:03:33.011Z",
-          "pressure": "avg10=37.95 avg60=49.77 avg300=39.66",
-          "stealPercent": 22.3
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
+          "stealPercent": null
         }
       },
       "any sandbox: railway_edit by id prefix from the second checkout": {
-        "load1": 7,
+        "load1": 9.6,
         "sandbox": {
-          "at": "2026-12-06T09:03:33.011Z",
-          "pressure": "avg10=37.95 avg60=49.77 avg300=39.66",
-          "stealPercent": 22.3
+          "at": "2026-12-06T10:45:06.405Z",
+          "pressure": "avg10=71.86 avg60=81.55 avg300=60.26",
+          "stealPercent": null
         }
       },
       "any sandbox: railway_run by name sees that edit, on its generation": {
-        "load1": 6.6,
+        "load1": 11.8,
         "sandbox": {
-          "at": "2026-12-06T09:04:53.717Z",
-          "pressure": "avg10=76.74 avg60=71.95 avg300=49.40",
-          "stealPercent": 23.9
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "hand-over: the thread on this machine reads the file": {
-        "load1": 6.6,
+        "load1": 11.4,
         "sandbox": {
-          "at": "2026-12-06T09:04:53.717Z",
-          "pressure": "avg10=76.74 avg60=71.95 avg300=49.40",
-          "stealPercent": 23.9
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "hand-over: door B's edit from what it read before the native write is refused, never merged over it": {
-        "load1": 6.7,
+        "load1": 11.4,
         "sandbox": {
-          "at": "2026-12-06T09:04:53.717Z",
-          "pressure": "avg10=76.74 avg60=71.95 avg300=49.40",
-          "stealPercent": 23.9
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)": {
-        "load1": 6.7,
+        "load1": 11.4,
         "sandbox": {
-          "at": "2026-12-06T09:04:53.717Z",
-          "pressure": "avg10=76.74 avg60=71.95 avg300=49.40",
-          "stealPercent": 23.9
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation": {
-        "load1": 6.7,
+        "load1": 13.8,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "any sandbox: a name nobody has is refused with what is running": {
-        "load1": 6.7,
+        "load1": 13.8,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:46:34.657Z",
+          "pressure": "avg10=75.26 avg60=71.60 avg300=61.59",
+          "stealPercent": 19.7
         }
       },
       "sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start": {
-        "load1": 6.8,
+        "load1": 13.5,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "sandbox= on env: from the checkout with no record, the api's variables, secrets masked": {
-        "load1": 6.6,
+        "load1": 14.5,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "sandbox= on show: from the checkout with no record, the sandbox described": {
-        "load1": 6.6,
+        "load1": 14.5,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made": {
-        "load1": 6.6,
+        "load1": 14.5,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "sandbox= on save and down: the same refusal": {
-        "load1": 6.6,
+        "load1": 14.5,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "sandbox= on logs: from the checkout that started it, its own name is its home": {
-        "load1": 8.9,
+        "load1": 13.9,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "shift: the file as it is now": {
-        "load1": 8.9,
+        "load1": 13.9,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
         }
       },
       "shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so": {
-        "load1": 8.9,
+        "load1": 13.9,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
+        }
+      },
+      "building line: railway_up called while that generation is building says the same at its end": {
+        "load1": 13.9,
+        "sandbox": {
+          "at": "2026-12-06T10:47:23.377Z",
+          "pressure": "avg10=56.93 avg60=67.02 avg300=62.02",
+          "stealPercent": 8.1
+        }
+      },
+      "building line: one waiting railway_status waits for that build too, and says the generation is live (it never says READY of the generation before while the new one builds)": {
+        "load1": 12.5,
+        "sandbox": {
+          "at": "2026-12-06T10:48:36.169Z",
+          "pressure": "avg10=63.22 avg60=72.18 avg300=64.95",
+          "stealPercent": 13.1
         }
       },
       "local copy: railway_status from that checkout lists the files that are old on this machine": {
-        "load1": 9.2,
+        "load1": 12.1,
         "sandbox": {
-          "at": "2026-12-06T09:06:04.530Z",
-          "pressure": "avg10=67.06 avg60=77.22 avg300=55.71",
-          "stealPercent": 15.7
+          "at": "2026-12-06T10:48:36.169Z",
+          "pressure": "avg10=63.22 avg60=72.18 avg300=64.95",
+          "stealPercent": 13.1
         }
       },
       "shift: the file holds the new line at the file's own indentation": {
-        "load1": 13.8,
+        "load1": 12.1,
         "sandbox": {
-          "at": "2026-12-06T09:06:54.366Z",
-          "pressure": "avg10=64.05 avg60=66.01 avg300=55.52",
-          "stealPercent": 4.6
+          "at": "2026-12-06T10:48:36.169Z",
+          "pressure": "avg10=63.22 avg60=72.18 avg300=64.95",
+          "stealPercent": 13.1
         }
       },
       "logs: an edit to the api, and nothing waited for": {
-        "load1": 13.8,
+        "load1": 12.1,
         "sandbox": {
-          "at": "2026-12-06T09:06:54.366Z",
-          "pressure": "avg10=64.05 avg60=66.01 avg300=55.52",
-          "stealPercent": 4.6
+          "at": "2026-12-06T10:48:36.169Z",
+          "pressure": "avg10=63.22 avg60=72.18 avg300=64.95",
+          "stealPercent": 13.1
         }
       },
       "logs: railway_logs called at once passes the barrier and names the generation its lines belong to": {
-        "load1": 14.4,
+        "load1": 10.9,
         "sandbox": {
-          "at": "2026-12-06T09:06:54.366Z",
-          "pressure": "avg10=64.05 avg60=66.01 avg300=55.52",
-          "stealPercent": 4.6
+          "at": "2026-12-06T10:48:36.169Z",
+          "pressure": "avg10=63.22 avg60=72.18 avg300=64.95",
+          "stealPercent": 13.1
         }
       },
       "sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit": {
-        "load1": 5.2,
+        "load1": 6,
         "sandbox": {
-          "at": "2026-12-06T09:15:12.969Z",
-          "pressure": "avg10=53.00 avg60=67.76 avg300=64.74",
-          "stealPercent": 6.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "sweep: way-a's fork holds way-a's edit": {
-        "load1": 5.2,
+        "load1": 6,
         "sandbox": {
-          "at": "2026-12-06T09:15:12.969Z",
-          "pressure": "avg10=53.00 avg60=67.76 avg300=64.74",
-          "stealPercent": 6.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "sweep: way-b's fork holds way-b's edit and not way-a's": {
-        "load1": 5.2,
+        "load1": 6,
         "sandbox": {
-          "at": "2026-12-06T09:15:12.969Z",
-          "pressure": "avg10=53.00 avg60=67.76 avg300=64.74",
-          "stealPercent": 6.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "sweep: the base has neither": {
-        "load1": 5.2,
+        "load1": 6,
         "sandbox": {
-          "at": "2026-12-06T09:15:12.969Z",
-          "pressure": "avg10=53.00 avg60=67.76 avg300=64.74",
-          "stealPercent": 6.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work": {
-        "load1": 5.2,
+        "load1": 6.4,
         "sandbox": {
-          "at": "2026-12-06T09:15:12.969Z",
-          "pressure": "avg10=53.00 avg60=67.76 avg300=64.74",
-          "stealPercent": 6.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "left: the other fork is deleted too (room for what follows)": {
-        "load1": 6,
+        "load1": 6.3,
         "sandbox": {
-          "at": "2026-12-06T09:16:04.079Z",
-          "pressure": "avg10=69.37 avg60=65.68 avg300=64.58",
-          "stealPercent": 3.1
+          "at": "2026-12-06T10:51:58.800Z",
+          "pressure": "avg10=75.59 avg60=59.39 avg300=58.36",
+          "stealPercent": 11.1
         }
       },
       "pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed": {
-        "load1": 5.9,
+        "load1": 6,
         "sandbox": {
-          "at": "2026-12-06T09:17:19.857Z",
-          "pressure": "avg10=81.95 avg60=82.78 avg300=70.29",
-          "stealPercent": 6.7
+          "at": "2026-12-06T10:52:52.332Z",
+          "pressure": "avg10=52.33 avg60=50.98 avg300=55.69",
+          "stealPercent": 4.3
         }
       },
       "production: after the passing check, railway_status says production is behind what was verified, and how to ship": {
-        "load1": 6.5,
+        "load1": 5.7,
         "sandbox": {
-          "at": "2026-12-06T09:17:19.857Z",
-          "pressure": "avg10=81.95 avg60=82.78 avg300=70.29",
-          "stealPercent": 6.7
+          "at": "2026-12-06T10:52:52.332Z",
+          "pressure": "avg10=52.33 avg60=50.98 avg300=55.69",
+          "stealPercent": 4.3
+        }
+      },
+      "save: railway_save's result ends with what to tell the person, and says whether a save by that name is listed now": {
+        "load1": 5.3,
+        "sandbox": {
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
+        }
+      },
+      "save: the template is deleted again": {
+        "load1": 5.7,
+        "sandbox": {
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
         }
       },
       "open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps": {
-        "load1": 6.9,
+        "load1": 6.4,
         "sandbox": {
-          "at": "2026-12-06T09:17:19.857Z",
-          "pressure": "avg10=81.95 avg60=82.78 avg300=70.29",
-          "stealPercent": 6.7
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
         }
       },
       "open: a second railway_open finds everything in place (idempotent)": {
         "load1": 6.9,
         "sandbox": {
-          "at": "2026-12-06T09:18:14.353Z",
-          "pressure": "avg10=93.05 avg60=86.66 avg300=73.17",
-          "stealPercent": 11.1
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
         }
       },
       "open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)": {
-        "load1": 6.8,
+        "load1": 7,
         "sandbox": {
-          "at": "2026-12-06T09:18:14.353Z",
-          "pressure": "avg10=93.05 avg60=86.66 avg300=73.17",
-          "stealPercent": 11.1
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
         }
       },
       "resume: railway_up resume=<name> from the checkout with no record starts the client's resume": {
-        "load1": 7,
+        "load1": 7.2,
         "sandbox": {
-          "at": "2026-12-06T09:18:14.353Z",
-          "pressure": "avg10=93.05 avg60=86.66 avg300=73.17",
-          "stealPercent": 11.1
+          "at": "2026-12-06T10:53:42.870Z",
+          "pressure": "avg10=52.24 avg60=46.95 avg300=53.59",
+          "stealPercent": 3
         }
       },
       "resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now": {
-        "load1": 7.2,
+        "load1": 8.4,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "resume: the workspace is as it was (the other thread's edits are still there)": {
-        "load1": 7.2,
+        "load1": 8.4,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "resume: railway_open after the resume, naming nothing, prepares that sandbox": {
-        "load1": 7.1,
+        "load1": 8.2,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
+        }
+      },
+      "home floor: a stand-in for a host's server is started in the sandbox (a sleeping process named in the host's runtime file)": {
+        "load1": 8.2,
+        "sandbox": {
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
+        }
+      },
+      "home floor: railway_open with a host registered on a small sandbox": {
+        "load1": 8.9,
+        "sandbox": {
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
+        }
+      },
+      "home floor: the stand-in is stopped and its runtime file removed": {
+        "load1": 8.9,
+        "sandbox": {
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "tools from inside: the base's file as it is now (a fork starts with this hash)": {
-        "load1": 6.4,
+        "load1": 8.9,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work": {
-        "load1": 4.9,
+        "load1": 5.6,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "resume when gone: railway_up resume=<name> from the checkout whose sandbox was destroyed starts the client's resume": {
-        "load1": 5.1,
+        "load1": 5.7,
         "sandbox": {
-          "at": "2026-12-06T09:19:16.152Z",
-          "pressure": "avg10=65.27 avg60=82.66 avg300=74.83",
-          "stealPercent": 5.2
+          "at": "2026-12-06T10:54:46.848Z",
+          "pressure": "avg10=63.28 avg60=70.12 avg300=59.89",
+          "stealPercent": 14.5
         }
       },
       "resume when gone: one railway_status waits to READY and says it was RESUMED, from the captured disk (case 2) or from the exported branch (case 3), and what became of the data": {
-        "load1": 4.7,
+        "load1": 5.5,
         "sandbox": {
-          "at": "2026-12-06T09:29:55.361Z",
-          "pressure": "avg10=23.50 avg60=27.38 avg300=14.44",
-          "stealPercent": -4.3
+          "at": "2026-12-06T11:01:48.965Z",
+          "pressure": "avg10=21.88 avg60=20.62 avg300=7.50",
+          "stealPercent": -15.9
         }
       },
       "resume when gone: the code is back, the uncommitted edit included": {
-        "load1": 4.7,
+        "load1": 5.5,
         "sandbox": {
-          "at": "2026-12-06T09:29:55.361Z",
-          "pressure": "avg10=23.50 avg60=27.38 avg300=14.44",
-          "stealPercent": -4.3
+          "at": "2026-12-06T11:01:48.965Z",
+          "pressure": "avg10=21.88 avg60=20.62 avg300=7.50",
+          "stealPercent": -15.9
         }
       },
       "resume when gone: railway_open after it prepares the new sandbox": {
-        "load1": 4.4,
+        "load1": 5.2,
         "sandbox": {
-          "at": "2026-12-06T09:29:55.361Z",
-          "pressure": "avg10=23.50 avg60=27.38 avg300=14.44",
-          "stealPercent": -4.3
+          "at": "2026-12-06T11:01:48.965Z",
+          "pressure": "avg10=21.88 avg60=20.62 avg300=7.50",
+          "stealPercent": -15.9
         }
       }
     },
     "quietReturns": {},
     "lateListings": {
       "any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing": {
-        "firstMs": 23280,
-        "said": "ffe\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there. This is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than 8 s. railway_status again, or railway_status sandbox=\"<name>\", asks."
+        "firstMs": 23248,
+        "said": "6d7\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there. This is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than 8 s. railway_status again, or railway_status sandbox=\"<name>\", asks."
       }
     },
     "evidence": {},
-    "openFirstMs": 32259,
-    "openAgainMs": 10231,
+    "openFirstMs": 18467,
+    "openAgainMs": 7002,
     "insideToHomeMs": {
-      "home-read": 45,
-      "home-read-2": 16,
-      "home-read-3": 15,
-      "home-after": 43
+      "home-read": 66,
+      "home-read-2": 12,
+      "home-read-3": 22,
+      "home-after": 154
     },
     "insideToForkMs": {
-      "fork-read": 6701,
-      "fork-read-2": 2213,
-      "fork-read-3": 2289,
-      "fork-read-4": 2253,
-      "fork-search": 1154,
-      "fork-edit": 1186,
-      "fork-run": 41793,
-      "other-fork-read": 6944,
-      "keep": 13398
+      "fork-read": 5396,
+      "fork-read-2": 3101,
+      "fork-read-3": 2229,
+      "fork-read-4": 2105,
+      "fork-search": 1900,
+      "fork-edit": 1303,
+      "fork-run": 33430,
+      "other-fork-read": 7616,
+      "keep": 25658
     },
     "sameCallsOnTheClientMs": {
       "railway_read fork=in-1": [
-        5185,
-        787,
-        821,
-        765
+        4224,
+        719,
+        725,
+        739
       ],
       "railway_search fork=in-1": [
-        406
+        439
       ],
       "railway_edit fork=in-1": [
-        461
+        522
       ],
       "railway_search fork=in-2": [
-        6566
+        7239
       ]
     },
     "answeredByRelay": 12,
@@ -495,57 +558,62 @@
     {
       "name": "setup: railway_up starts a small sandbox on the workspace path (api on a forked db)",
       "result": "PASS",
-      "detail": "762 ms (load 7.3): Started in the background (job e96c9bbb): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as i"
+      "detail": "882 ms (load 5.5): Started in the background (job dcfe6299): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes. Note: this start builds from nothing, on the environment's data as i\n… (2447 characters left out) …\nRD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nNot ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
     },
     {
       "name": "setup: one railway_status waits to READY and begins with the home line",
       "result": "PASS",
-      "detail": "310356 ms (load 7.2; sandbox cpu avg10=76.00 avg60=66.34 avg300=40.26, steal n/a %): Your workspace is sandbox launchpad-9682: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice"
+      "detail": "471806 ms (load 9.8; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (2346 characters left out) …\n: its network guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now); railway_check tries production's own addresses from here and reports it as a check.\nEverything in the slice is up in the sandbox, and the bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. Nothing uncommitted."
     },
     {
       "name": "setup: the sandbox has a name from the platform, and its workspace is a repository on a branch of that name",
       "result": "PASS",
-      "detail": "id 01d7874a-d901-44f0-a76a-7821274de611, name launchpad-9682"
+      "detail": "id f757e1d5-02be-408c-b595-9a703b38271d, name launchpad-c949"
     },
     {
       "name": "any sandbox: the second checkout has no record of any sandbox",
       "result": "PASS",
-      "detail": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/mcp2-other-DRgVn8/launchpad"
+      "detail": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/mcp2-other-Q06nTj/launchpad"
     },
     {
       "name": "any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing",
       "result": "PASS",
-      "detail": "47994 ms (load 7; sandbox cpu avg10=37.95 avg60=49.77 avg300=39.66, steal 22.3 %): Nothing of this directory runs on this machine. A slice named \"launchpad\" does run here, started from another directory (~/Code/railway-local/demo, as \"launchpad\"): it is not this directory's, so nothing is said about its state here, and it is left alone (do not stop it).\nBecause it "
+      "detail": "39869 ms (load 9; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): Nothing of this directory runs on this machine. A slice named \"launchpad\" does run here, started from another directory (~/Code/railway-local/demo, as \"launchpad\"): it is not this directory's, so nothing is said about its state here, and it is left alone (do not stop it).\nBecause it \n… (864 characters left out) …\nf); branch launchpad-767b-fix-rename, generation 1, live\n      launchpad-767b-fix-delete (a83b45cb): fork of launchpad-767b-fix-lowercase (fb2de5cf), in the line launchpad-767b (3be90d04) -> launchpad-767b-fix-lowercase (fb2de5cf); branch launchpad-767b-fix-delete, generation 1, live\nAny of them is reached by name with the workspace tools, from any machine: sandbox=\"launchpad-26d7\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there."
+    },
+    {
+      "name": "listing bound: a listing that ran out of its bounded time gave the platform's list and said what was not read (or the listing answered within its bound)",
+      "result": "PASS",
+      "detail": "first answer at 23248 ms: 6d7\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there. This is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than 8 s. railway_status again, or railway_status sandbox=\"<name>\", asks."
     },
     {
       "name": "any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses",
       "result": "PASS",
-      "detail": "1415 ms (load 7; sandbox cpu avg10=37.95 avg60=49.77 avg300=39.66, steal 22.3 %): Sandbox launchpad-9682 (01d7874a) is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: sandbox=\"launchpad-9682\".\nIn sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 1 (live).\nbranch launchpad-9682, generation 1, live.\nCh"
+      "detail": "1378 ms (load 9; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): launchpad-c949 (f757e1d5) was made from another checkout or machine, not by this one: what follows is that sandbox's own state, given for information. Its work is someone else's; nothing below is yours to act on unless the person asks.\nSandbox launchpad-c949 (f757e1d5) is not your home: you are outs\n… (115 characters left out) …\ndbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 1 (live).\nbranch launchpad-c949, generation 1, live.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. Nothing uncommitted.\nAddresses: https://web-6710a4c27a2dc454.up.railway-develop.app, https://api-6710a4c27a2dc454.up.railway-develop.app, https://unfurl-6710a4c27a2dc454.up.railway-develop.app, https://canvas-6710a4c27a2dc454.up.railway-develop.app.\nrailway_check sandbox=\"launchpad-c949\" proves its wiring on the generation that is live; railway_run sandbox=\"launchpad-c949\" runs a command there."
     },
     {
       "name": "any sandbox: from the first checkout the same call says it is home",
       "result": "PASS",
-      "detail": "847 ms (load 7; sandbox cpu avg10=37.95 avg60=49.77 avg300=39.66, steal 22.3 %): Sandbox launchpad-9682 (01d7874a) is your home workspace: calls that name no sandbox act there.\nIn sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 1 (live).\nbranch launchpad-9682, generation 1, live.\nChanges: branch launchpad-9682 at ca2ce28e, started from ca2ce28e. No commit si"
+      "detail": "838 ms (load 9; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): Sandbox launchpad-c949 (f757e1d5) is your home workspace: calls that name no sandbox act there.\nIn sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 1 (live).\nbranch launchpad-c949, generation 1, live.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. Nothing uncommitted.\nAddresses: https://web-6710a4c27a2dc454.up.railway-develop.app, https://api-6710a4c27a2dc454.up.railway-develop.app, https://unfurl-6710a4c27a2dc454.up.railway-develop.app, https://canvas-6710a4c27a2dc454.up.railway-develop.app.\nrailway_check sandbox=\"launchpad-c949\" proves its wiring on the generation that is live; railway_run sandbox=\"launchpad-c949\" runs a command there."
     },
     {
       "name": "any sandbox: railway_read by name from the second checkout",
       "result": "PASS",
-      "detail": "1313 ms (load 7; sandbox cpu avg10=37.95 avg60=49.77 avg300=39.66, steal 22.3 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 1 (live).\n--- apps/api/src/index.ts (588 lines, hash 6ef56a691e19c10c) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up.\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport { hostname "
+      "detail": "1618 ms (load 9.6; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 1 (live).\n--- apps/api/src/index.ts (588 lines, hash 6ef56a691e19c10c) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up.\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport { hostname \n… (31283 characters left out) …\nst.url).pathname} failed:`, error);\n        response = json({ error: { code: \"internal\", message: \"Something went wrong on our side.\" } }, 500);\n      }\n    }\n    const path = new URL(request.url).pathname;\n    if (path !== \"/health\") console.log(`${request.method} ${path} ${response.status} ${Math.round(performance.now() - began)}ms`);\n    return response;\n  },\n});\n\nprocess.on(\"SIGTERM\", () => {\n  server.stop();\n  process.exit(0);\n});\nconsole.log(`api ${replica} listening on ${server.port}; db ${hostOf(env.DATABASE_URL)}, cache ${hostOf(env.REDIS_URL)}, bucket ${env.BUCKET_NAME ?? \"none\"}`);\n"
     },
     {
       "name": "any sandbox: railway_edit by id prefix from the second checkout",
       "result": "PASS",
-      "detail": "495 ms (load 7; sandbox cpu avg10=37.95 avg60=49.77 avg300=39.66, steal 22.3 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 2 (generation 1 is live; 2 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash cf5b8f4406697a57). That is generation 2. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex"
+      "detail": "974 ms (load 9.6; sandbox cpu avg10=71.86 avg60=81.55 avg300=60.26, steal n/a %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 2 (generation 1 is live; 2 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash e9f26a188b52a81e). That is generation 2. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex\n… (262 characters left out) …\nedisClient, S3Client, SQL } from \"bun\";\n3: import { hostname } from \"node:os\";\n4: import { HttpError, LIMITS, cleanEmail, cleanHandle, cleanText, extractTags, hostOf, isMediaKey, mediaType, pageCursor, pageLimit, signToken, sniffImage, verifyToken } from \"./lib.ts\";\nGeneration 2 is building: the public addresses still answer generation 1 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
     },
     {
       "name": "any sandbox: railway_run by name sees that edit, on its generation",
       "result": "PASS",
-      "detail": "76635 ms (load 6.6; sandbox cpu avg10=76.74 avg60=71.95 avg300=49.40, steal 23.9 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 2 (live).\nexit 0, on generation 2.\n1"
+      "detail": "43572 ms (load 11.8; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 2 (live).\nexit 0, on generation 2.\n1"
     },
     {
       "name": "hand-over: the thread on this machine reads the file",
       "result": "PASS",
-      "detail": "753 ms (load 6.6; sandbox cpu avg10=76.74 avg60=71.95 avg300=49.40, steal 23.9 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 2 (live).\n--- apps/api/src/index.ts (588 lines, hash cf5b8f4406697a57) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016\nimport { RedisClient, S3Client, SQL } from \"bun"
+      "detail": "834 ms (load 11.4; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 2 (live).\n--- apps/api/src/index.ts (588 lines, hash e9f26a188b52a81e) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406\nimport { RedisClient, S3Client, SQL } from \"bun\n… (31304 characters left out) …\nst.url).pathname} failed:`, error);\n        response = json({ error: { code: \"internal\", message: \"Something went wrong on our side.\" } }, 500);\n      }\n    }\n    const path = new URL(request.url).pathname;\n    if (path !== \"/health\") console.log(`${request.method} ${path} ${response.status} ${Math.round(performance.now() - began)}ms`);\n    return response;\n  },\n});\n\nprocess.on(\"SIGTERM\", () => {\n  server.stop();\n  process.exit(0);\n});\nconsole.log(`api ${replica} listening on ${server.port}; db ${hostOf(env.DATABASE_URL)}, cache ${hostOf(env.REDIS_URL)}, bucket ${env.BUCKET_NAME ?? \"none\"}`);\n"
     },
     {
       "name": "hand-over: a native write is made inside the sandbox, as through door A",
@@ -555,52 +623,57 @@
     {
       "name": "hand-over: door B's edit from what it read before the native write is refused, never merged over it",
       "result": "PASS",
-      "detail": "436 ms (load 6.7; sandbox cpu avg10=76.74 avg60=71.95 avg300=49.40, steal 23.9 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (generation 2 is live; 3 is building).\nNothing was changed (all or none): operation 1 of 1 (apps/api/src/index.ts) was refused: the file is not what the hash names: it changed since the read that hash came from. If this is a r"
+      "detail": "476 ms (load 11.4; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (generation 2 is live; 3 is building).\nNothing was changed (all or none): operation 1 of 1 (apps/api/src/index.ts) was refused: the file is not what the hash names: it changed since the read that hash came from. If this is a repeat of a request already sent, the change may ALREADY BE APPLIED. Read the file and look before deciding; only a read gives the hash a change needs, and this refusal does not.\nHere: railway_read reads the file and gives its hash; railway_edit (or railway_write) sends the change with it."
     },
     {
       "name": "hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)",
       "result": "PASS",
-      "detail": "413 ms (load 6.7; sandbox cpu avg10=76.74 avg60=71.95 avg300=49.40, steal 23.9 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (generation 2 is live; 3 is building).\n1 match for \"mcp21796547765016-native\":\n--- apps/api/src/index.ts ---\n1: // Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\n2"
+      "detail": "388 ms (load 11.4; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (generation 2 is live; 3 is building).\n1 match for \"mcp21796553906406-native\":\n--- apps/api/src/index.ts ---\n1: // Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\n2- import { RedisClient, S3Client, SQL } from \"bun\";\n3- import { hostname } from \"node:os\";"
     },
     {
       "name": "any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation",
       "result": "PASS",
-      "detail": "66658 ms (load 6.7; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (live). The check below ran on generation 3.\nWiring: 2 of 12 checks FAILED.\n  FAIL Route: api GET /health -> https://api-6be66ed9c0bb8722.up.railway-develop.app: timed out\n  FAIL Route: media GET / -> http://storage.launchpad."
+      "detail": "36790 ms (load 13.8; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (live). The check below ran on generation 3.\nWiring: all 12 checks passed.\nPages requested as a browser would (none answered 5xx):\n  200 api https://api-6710a4c27a2dc454.up.railway-develop.app/\n  200 canvas https://canvas-6710a4c27a2dc454.up.railway-develop.app/\nOnly each service's root was requested. If your change shows on another page, name it: railway_check pages=[\"/the/path\"].\nNot in this sandbox (left out of its slice by design, so their addresses were not requested and are no failure): web, unfurl."
+    },
+    {
+      "name": "check by name: a service left out of the sandbox's slice is listed as not in this sandbox, and its address is not requested or failed",
+      "result": "PASS",
+      "detail": "Pages requested as a browser would (none answered 5xx): | Not in this sandbox (left out of its slice by design, so their addresses were not requested and are no failure): web, unfurl."
     },
     {
       "name": "any sandbox: a name nobody has is refused with what is running",
       "result": "PASS",
-      "detail": "1115 ms (load 6.7; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): No running sandbox is named \"no-such-box\" or has that id. Running in this environment: launchpad-883a (6cabf002), launchpad-5ffe (fb77eba6), launchpad-ae02 (6393ac5d), launchpad-9682 (01d7874a)."
+      "detail": "1083 ms (load 13.8; sandbox cpu avg10=75.26 avg60=71.60 avg300=61.59, steal 19.7 %): No running sandbox is named \"no-such-box\" or has that id. Running in this environment: launchpad-767b-fix-rename (c7bdb3f6), launchpad-767b-fix-delete (a83b45cb), launchpad-767b-fix-lowercase (fb2de5cf), launchpad-26d7 (3b7cc168), launchpad-c949 (f757e1d5), launchpad-767b (3be90d04)."
     },
     {
       "name": "sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start",
       "result": "PASS",
-      "detail": "3292 ms (load 6.8; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 3 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier"
+      "detail": "6582 ms (load 13.5; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 3 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).\n--- launchpad-api-2 (running) ---\napi 92d22852b6f7 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local\nGET / 200 14ms\nGET / 200 0ms\nGET / 200 3ms\n--- launchpad-api-1 (running) ---\napi 3dd8da5d21a9 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local\nGET / 200 2ms\nGET / 200 0ms\nGET / 200 0ms\nGET / 200 1ms\n--- launchpad-api-predeploy-1 (exited 0) ---\nschema already at version 2, nothing to apply"
     },
     {
       "name": "sandbox= on env: from the checkout with no record, the api's variables, secrets masked",
       "result": "PASS",
-      "detail": "5304 ms (load 6.6; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): api in sandbox launchpad-9682 (01d7874a): 21 variables (secret values masked inside the sandbox, before they were sent here)\n  RAILWAY_ENVIRONMENT       local  [railway]\n  RAILWAY_ENVIRONMENT_NAME  local  [railway]\n  RAILWAY_ENVIRONMENT_ID    f2f42bc1-7d08-48ba-a259-3412aad8aeb4  [railway]\n  RAILWAY"
+      "detail": "12832 ms (load 14.5; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): api in sandbox launchpad-c949 (f757e1d5): 21 variables (secret values masked inside the sandbox, before they were sent here)\n  RAILWAY_ENVIRONMENT       local  [railway]\n  RAILWAY_ENVIRONMENT_NAME  local  [railway]\n  RAILWAY_ENVIRONMENT_ID    f2f42bc1-7d08-48ba-a259-3412aad8aeb4  [railway]\n  RAILWAY\n… (676 characters left out) …\ninternal:6379  [config -> cache.REDIS_URL]\n  BUCKET_NAME               media-local  [config -> media.BUCKET]\n  BUCKET_ENDPOINT           http://storage.railway.internal:7070  [config -> media.ENDPOINT]\n  BUCKET_REGION             auto  [config -> media.REGION]\n  BUCKET_ACCESS_KEY_ID      •••  [config -> media.ACCESS_KEY_ID]\n  BUCKET_SECRET_ACCESS_KEY  •••  [config -> media.SECRET_ACCESS_KEY]\n  WEB_ORIGIN                https://web-6710a4c27a2dc454.up.railway-develop.app  [config -> web.RAILWAY_PUBLIC_DOMAIN]\n  SESSION_SECRET            •••  [generated]\n  DEMO_PASSWORD             \"\"  [missing]"
     },
     {
       "name": "sandbox= on show: from the checkout with no record, the sandbox described",
       "result": "PASS",
-      "detail": "1495 ms (load 6.6; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): Sandbox launchpad-9682 (01d7874a) is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: sandbox=\"launchpad-9682\".\nIn sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (live).\nbranch launchpad-9682, generation 3, live.\nCh"
+      "detail": "1545 ms (load 14.5; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): launchpad-c949 (f757e1d5) was made from another checkout or machine, not by this one: what follows is that sandbox's own state, given for information. Its work is someone else's; nothing below is yours to act on unless the person asks.\nSandbox launchpad-c949 (f757e1d5) is not your home: you are outs\n… (141 characters left out) …\n1d5), branch launchpad-c949, generation 3 (live).\nbranch launchpad-c949, generation 3, live.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. 1 uncommitted change: M apps/api/src/index.ts.\nAddresses: https://web-6710a4c27a2dc454.up.railway-develop.app, https://api-6710a4c27a2dc454.up.railway-develop.app, https://unfurl-6710a4c27a2dc454.up.railway-develop.app, https://canvas-6710a4c27a2dc454.up.railway-develop.app.\nrailway_check sandbox=\"launchpad-c949\" proves its wiring on the generation that is live; railway_run sandbox=\"launchpad-c949\" runs a command there."
     },
     {
       "name": "sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made",
       "result": "PASS",
-      "detail": "57 ms (load 6.6; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): Sandbox launchpad-9682 (01d7874a) is running, but it was not started from this directory, and railway_fork acts through this directory's own record of its sandbox and forks. railway_up target=\"sandbox\" resume=\"launchpad-9682\" points this directory at it without restarting it; then call railway_fork "
+      "detail": "61 ms (load 14.5; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): Sandbox launchpad-c949 (f757e1d5) is running, but it was not started from this directory, and railway_fork acts through this directory's own record of its sandbox and forks. railway_up target=\"sandbox\" resume=\"launchpad-c949\" points this directory at it without restarting it; then call railway_fork again. Reading, editing, running, checking, its logs and its variables need none of that: name it with sandbox= on those. Nothing was changed."
     },
     {
       "name": "sandbox= on save and down: the same refusal",
       "result": "PASS",
-      "detail": "57 ms (load 6.6; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): Sandbox launchpad-9682 (01d7874a) is running, but it was not started from this directory, and railway_down acts through this directory's own record of its sandbox and forks. railway_up target=\"sandbox\" resume=\"launchpad-9682\" points this directory at it without restarting it; then call railway_down "
+      "detail": "65 ms (load 14.5; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): Sandbox launchpad-c949 (f757e1d5) is running, but it was not started from this directory, and railway_down acts through this directory's own record of its sandbox and forks. railway_up target=\"sandbox\" resume=\"launchpad-c949\" points this directory at it without restarting it; then call railway_down again. Reading, editing, running, checking, its logs and its variables need none of that: name it with sandbox= on those. Nothing was changed."
     },
     {
       "name": "sandbox= on logs: from the checkout that started it, its own name is its home",
       "result": "PASS",
-      "detail": "3425 ms (load 8.9; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 3 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier"
+      "detail": "3889 ms (load 13.9; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 3 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).\n--- launchpad-api-2 (running) ---\napi 92d22852b6f7 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local\nGET / 200 14ms\nGET / 200 0ms\nGET / 200 3ms\nGET / 200 1ms\n--- launchpad-api-1 (running) ---\nGET / 200 2ms\nGET / 200 0ms\nGET / 200 0ms\nGET / 200 1ms\nGET / 200 0ms\n--- launchpad-api-predeploy-1 (exited 0) ---\nschema already at version 2, nothing to apply"
     },
     {
       "name": "sandbox= on fork/down refused: the sandbox is still there and no fork was recorded",
@@ -610,12 +683,32 @@
     {
       "name": "shift: the file as it is now",
       "result": "PASS",
-      "detail": "787 ms (load 8.9; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 3 (live).\n--- apps/api/src/index.ts (588 lines, hash 47b3e5b79caa86cf) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClient, S3Client, SQL } fr"
+      "detail": "784 ms (load 13.9; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 3 (live).\n--- apps/api/src/index.ts (588 lines, hash 3a82356c981d6415) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClient, S3Client, SQL } fr\n… (31311 characters left out) …\nst.url).pathname} failed:`, error);\n        response = json({ error: { code: \"internal\", message: \"Something went wrong on our side.\" } }, 500);\n      }\n    }\n    const path = new URL(request.url).pathname;\n    if (path !== \"/health\") console.log(`${request.method} ${path} ${response.status} ${Math.round(performance.now() - began)}ms`);\n    return response;\n  },\n});\n\nprocess.on(\"SIGTERM\", () => {\n  server.stop();\n  process.exit(0);\n});\nconsole.log(`api ${replica} listening on ${server.port}; db ${hostOf(env.DATABASE_URL)}, cache ${hostOf(env.REDIS_URL)}, bucket ${env.BUCKET_NAME ?? \"none\"}`);\n"
     },
     {
       "name": "shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so",
       "result": "PASS",
-      "detail": "1390 ms (load 8.9; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 4 (generation 3 is live; 4 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash ec54f58287420a47). That is generation 4. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex"
+      "detail": "1545 ms (load 13.9; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 4 (generation 3 is live; 4 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash faac8bceb00cad94). That is generation 4. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex\n… (581 characters left out) …\ne same). It was applied to the file's own text there.\nOn this machine apps/api/src/index.ts is now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it. From here on read it with railway_read or railway_search, not from disk.\nGeneration 4 is building: the public addresses still answer generation 3 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
+    },
+    {
+      "name": "building line: the edit's result ends with which generation the addresses still answer, and how to ask for the new one",
+      "result": "PASS",
+      "detail": "Generation 4 is building: the public addresses still answer generation 3 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
+    },
+    {
+      "name": "building line: railway_up called while that generation is building says the same at its end",
+      "result": "PASS",
+      "detail": "451 ms (load 13.9; sandbox cpu avg10=56.93 avg60=67.02 avg300=62.02, steal 8.1 %): Started in the background (job 58d922b2): starting the slice in sandbox f757e1d5-02be-408c-b595-9a703b38271d, on the code that is in the sandbox. Builds can take minutes.\nlaunchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox f757e1d5-02be-\n… (1581 characters left out) …\n watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply.\nGeneration 4 is building; api is at 3, railway-storage is at 4. api still answers the OLD code at its public address until it is at 4, so a request you make yourself now (curl, a browser) to it reads the old code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
+    },
+    {
+      "name": "building line: railway_up's result ends with it (or the generation was live by the time the daemon was asked)",
+      "result": "PASS",
+      "detail": "Generation 4 is building; api is at 3, railway-storage is at 4. api still answers the OLD code at its public address until it is at 4, so a request you make yourself now (curl, a browser) to it reads the old code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
+    },
+    {
+      "name": "building line: one waiting railway_status waits for that build too, and says the generation is live (it never says READY of the generation before while the new one builds)",
+      "result": "PASS",
+      "detail": "51617 ms (load 12.5; sandbox cpu avg10=63.22 avg60=72.18 avg300=64.95, steal 13.1 %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (2760 characters left out) …\nTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. 1 uncommitted change: M apps/api/src/index.ts.\nThe copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written."
     },
     {
       "name": "after: the edit's result shows the edited region as the file now stands, with its line numbers (the daemon's reply, no second read)",
@@ -630,22 +723,22 @@
     {
       "name": "local copy: railway_status from that checkout lists the files that are old on this machine",
       "result": "PASS",
-      "detail": "4974 ms (load 9.2; sandbox cpu avg10=67.06 avg60=77.22 avg300=55.71, steal 15.7 %): Your workspace is sandbox launchpad-9682: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice"
+      "detail": "5015 ms (load 12.1; sandbox cpu avg10=63.22 avg60=72.18 avg300=64.95, steal 13.1 %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (2760 characters left out) …\nTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. 1 uncommitted change: M apps/api/src/index.ts.\nThe copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written."
     },
     {
       "name": "shift: the file holds the new line at the file's own indentation",
       "result": "PASS",
-      "detail": "27937 ms (load 13.8; sandbox cpu avg10=64.05 avg60=66.01 avg300=55.52, steal 4.6 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 4 (live).\nexit 0, on generation 4.\n8:  if (!env[name]) { // mcp21796547765016-shift"
+      "detail": "743 ms (load 12.1; sandbox cpu avg10=63.22 avg60=72.18 avg300=64.95, steal 13.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 4 (live).\nexit 0, on generation 4.\n8:  if (!env[name]) { // mcp21796553906406-shift"
     },
     {
       "name": "logs: an edit to the api, and nothing waited for",
       "result": "PASS",
-      "detail": "476 ms (load 13.8; sandbox cpu avg10=64.05 avg60=66.01 avg300=55.52, steal 4.6 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (generation 4 is live; 5 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash faa960340270a7ce). That is generation 5. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex"
+      "detail": "653 ms (load 12.1; sandbox cpu avg10=63.22 avg60=72.18 avg300=64.95, steal 13.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (generation 4 is live; 5 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash 0bfd8ed8f2b3dd69). That is generation 5. Rebuilding api for it: railway_run and railway_check wait for that build, so verify nex\n… (343 characters left out) …\nrefusing to start`);\n10:     process.exit(1);\n11:   }\nOn this machine apps/api/src/index.ts is now OLD: the copy here is the code as it was when the sandbox was created, and nothing updates it. From here on read it with railway_read or railway_search, not from disk.\nGeneration 5 is building: the public addresses still answer generation 4 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it."
     },
     {
       "name": "logs: railway_logs called at once passes the barrier and names the generation its lines belong to",
       "result": "PASS",
-      "detail": "37176 ms (load 14.4; sandbox cpu avg10=64.05 avg60=66.01 avg300=55.52, steal 4.6 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 5 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier"
+      "detail": "26441 ms (load 10.9; sandbox cpu avg10=63.22 avg60=72.18 avg300=64.95, steal 13.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live). Every edit saved before this call was built and started first: the lines below are from the containers running generation 5 (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).\n--- launchpad-api-2 (running) ---\napi d0d307736719 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local\nGET / 200 14ms\n--- launchpad-api-1 (running) ---\napi cded004ae8a2 listening on 8080; db db.railway.internal:5432, cache cache.railway.internal:6379, bucket media-local\nGET / 200 6ms\n--- launchpad-api-predeploy-1 (exited 0) ---\nschema already at version 2, nothing to apply"
     },
     {
       "name": "logs: that generation is the edit's (the old build's lines were not read as the new one's)",
@@ -655,7 +748,7 @@
     {
       "name": "sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit",
       "result": "PASS",
-      "detail": "460948 ms (load 5.2; sandbox cpu avg10=53.00 avg60=67.76 avg300=64.74, steal 6.1 %): 2 forks were made by this call (one per candidate that had none).\n2 candidates, one per fork, all at once in 247.0 s (18.1 s of runs): 2 passed, 0 passed but should not ship, 0 failed.\n  PASS  way-a      fork sweep-1  on generation 6 (its edit: apps/api/src/index.ts)  Passed (exit 0, 9504 ms)\n  PASS"
+      "detail": "169777 ms (load 6; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): 2 forks were made by this call (one per candidate that had none).\n2 candidates, one per fork, all at once in 59.9 s (12.0 s of runs): 2 passed, 0 passed but should not ship, 0 failed.\n  PASS  way-a      fork sweep-1  on generation 6 (its edit: apps/api/src/index.ts)  Passed (exit 0, 5463 ms)\n  PASS \n… (815 characters left out) …\n= fork of the environment's db volume (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data). A result on an empty volume says nothing about real data: say which it was.\nKeep one and delete the rest in one call: railway_down keep=<fork>.\nOn screen: the comparison (every fork with the candidate that ran in it, its verdict, the measured difference and the numbers it reported), the base above them untouched. Do not repeat the table: say which candidate you would ship and why the others are out, in a few sentences."
     },
     {
       "name": "sweep: each row's generation is one past the base's (the fork's own edit, built before its command)",
@@ -665,42 +758,62 @@
     {
       "name": "sweep: way-a's fork holds way-a's edit",
       "result": "PASS",
-      "detail": "486 ms (load 5.2; sandbox cpu avg10=53.00 avg60=67.76 avg300=64.74, steal 6.1 %): In sandbox launchpad-9682-sweep-1 (3e529793), fork sweep-1, branch launchpad-9682-sweep-1, generation 6 (live).\n1 match for \"mcp21796547765016-way-\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]"
+      "detail": "950 ms (load 6; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): In sandbox launchpad-c949-sweep-1 (3b5ebfeb), fork sweep-1, branch launchpad-c949-sweep-1, generation 6 (live).\n1 match for \"mcp21796553906406-way-\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796553906406-way-a\n9-     console.error(`${name} is not set; refusing to start`);\n10-     process.exit(1);"
     },
     {
       "name": "sweep: way-b's fork holds way-b's edit and not way-a's",
       "result": "PASS",
-      "detail": "534 ms (load 5.2; sandbox cpu avg10=53.00 avg60=67.76 avg300=64.74, steal 6.1 %): In sandbox launchpad-9682-sweep-2 (a274a736), fork sweep-2, branch launchpad-9682-sweep-2, generation 6 (live).\n1 match for \"mcp21796547765016-way-\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]"
+      "detail": "1244 ms (load 6; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): In sandbox launchpad-c949-sweep-2 (5b097cf6), fork sweep-2, branch launchpad-c949-sweep-2, generation 6 (live).\n1 match for \"mcp21796553906406-way-\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796553906406-way-b\n9-     console.error(`${name} is not set; refusing to start`);\n10-     process.exit(1);"
     },
     {
       "name": "sweep: the base has neither",
       "result": "PASS",
-      "detail": "1232 ms (load 5.2; sandbox cpu avg10=53.00 avg60=67.76 avg300=64.74, steal 6.1 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (live).\nNo match for \"mcp21796547765016-way-\"."
+      "detail": "860 ms (load 6; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live).\nNo match for \"mcp21796553906406-way-\"."
     },
     {
       "name": "left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work",
       "result": "PASS",
-      "detail": "21222 ms (load 5.2; sandbox cpu avg10=53.00 avg60=67.76 avg300=64.74, steal 6.1 %): launchpad: fork sweep-1 deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-3e529793/launchpad-9682-sweep-1 (fork sweep-1): remote-tracking branches, exported before the delete (git log rlocal-3e529793/launc"
+      "detail": "13491 ms (load 6.4; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): launchpad: fork sweep-1 deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-3b5ebfeb/launchpad-c949-sweep-1 (fork sweep-1): remote-tracking branches, exported before the delete (git log rlocal-3b5ebfeb/launchpad-c949-sweep-1). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/3b5ebfeb/wip/launchpad-c949-sweep-1 (git diff rlocal-3b5ebfeb/launchpad-c949-sweep-1 refs/rlocal/3b5ebfeb/wip/launchpad-c949-sweep-1 shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
     },
     {
       "name": "left: that branch is in the checkout, and the fork's uncommitted edit is in the snapshot ref the result names beside it (read with git)",
       "result": "PASS",
-      "detail": "rlocal-3e529793/launchpad-9682-sweep-1"
+      "detail": "rlocal-3b5ebfeb/launchpad-c949-sweep-1"
     },
     {
       "name": "left: the other fork is deleted too (room for what follows)",
       "result": "PASS",
-      "detail": "27602 ms (load 6; sandbox cpu avg10=69.37 avg60=65.68 avg300=64.58, steal 3.1 %): launchpad: fork sweep-2 deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-a274a736/launchpad-9682-sweep-2 (fork sweep-2): remote-tracking branches, exported before the delete (git log rlocal-a274a736/launc"
+      "detail": "13082 ms (load 6.3; sandbox cpu avg10=75.59 avg60=59.39 avg300=58.36, steal 11.1 %): launchpad: fork sweep-2 deleted, with its own forks of the data. The base sandbox and the other forks are untouched. The work is in your repository as the branch rlocal-5b097cf6/launchpad-c949-sweep-2 (fork sweep-2): remote-tracking branches, exported before the delete (git log rlocal-5b097cf6/launchpad-c949-sweep-2). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/5b097cf6/wip/launchpad-c949-sweep-2 (git diff rlocal-5b097cf6/launchpad-c949-sweep-2 refs/rlocal/5b097cf6/wip/launchpad-c949-sweep-2 shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
     },
     {
       "name": "pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed",
       "result": "PASS",
-      "detail": "75586 ms (load 5.9; sandbox cpu avg10=81.95 avg60=82.78 avg300=70.29, steal 6.7 %): REQUESTS FAILED on generation 5, by the sandbox's own router's count: GET api / answered 503 (2 times). Something a person or a test opened is broken on the code that is live: look before you report.\nIn sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (live). The check below ra"
+      "detail": "23687 ms (load 6; sandbox cpu avg10=52.33 avg60=50.98 avg300=55.69, steal 4.3 %): REQUESTS FAILED on generation 5, by the sandbox's own router's count: GET api / answered 503 (2 times). Something a person or a test opened is broken on the code that is live: look before you report.\nIn sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live). The check below ra\n… (4688 characters left out) …\nps://api-6710a4c27a2dc454.up.railway-develop.app/<the route>) and read the answer before you report.\nOn screen: the user sees every check as evidence (what was tested, from where, the answer), failures first. Give the verdict in one sentence. Do not list the checks, the services or their URLs: all of it is already in front of them.\nPages requested as a browser would (none answered 5xx):\n  200 api https://api-6710a4c27a2dc454.up.railway-develop.app/\n  200 api https://api-6710a4c27a2dc454.up.railway-develop.app/api/status\n  404 api https://api-6710a4c27a2dc454.up.railway-develop.app/no-such-page"
     },
     {
       "name": "production: after the passing check, railway_status says production is behind what was verified, and how to ship",
       "result": "PASS",
-      "detail": "9597 ms (load 6.5; sandbox cpu avg10=81.95 avg60=82.78 avg300=70.29, steal 6.7 %): Your workspace is sandbox launchpad-9682: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice"
+      "detail": "4926 ms (load 5.7; sandbox cpu avg10=52.33 avg60=50.98 avg300=55.69, steal 4.3 %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (3437 characters left out) …\nnd when the person says so railway_ship ships exactly the verified commit.\nNo public address of production is known to this tool (none in the remote's lines, the Railway file, or an environment record on this machine): to look at production yourself, ask the person for its address.\nThe copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written."
+    },
+    {
+      "name": "save: railway_save's result ends with what to tell the person, and says whether a save by that name is listed now",
+      "result": "PASS",
+      "detail": "45612 ms (load 5.3; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): launchpad: sandbox f757e1d5-02be-408c-b595-9a703b38271d saved as template \"mcp-live-mcp21796553906406\" in 38.7s.\nIt holds the disk as it is now (your synced code, the images built there) and its own copy-on-write fork of the data (db), with everything written to it so far.\nThe sandbox keeps running \n… (169 characters left out) …\nrts a new sandbox from it, with nothing to build and its own fork of that data. It can be started from any number of times, by anyone working on this environment, also after this sandbox is gone. It stays until deleted (railway_down template=\"mcp-live-mcp21796553906406\").\nIt is on this checkout's record as its own (saved from THIS checkout's sandbox launchpad-c949): railway_status and railway_plan list it first, apart from the saves of other checkouts in this environment.\nA save named \"mcp-live-mcp21796553906406\" IS listed now. Tell the person: saved and listed as \"mcp-live-mcp21796553906406\"."
+    },
+    {
+      "name": "save: what the result tells the person agrees with the platform's list read afterwards (saved and listed, or not saved and not listed)",
+      "result": "PASS",
+      "detail": "told: A save named \"mcp-live-mcp21796553906406\" IS listed now. Tell the person: saved and listed as \"mcp-live-mcp21796553906406\".; listed afterwards: true"
+    },
+    {
+      "name": "save: the template is deleted again",
+      "result": "PASS",
+      "detail": "2068 ms (load 5.7; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): launchpad: template \"mcp-live-mcp21796553906406\" deleted, with the data forks it held. No new sandbox can be started from it. Nothing else was stopped or deleted."
+    },
+    {
+      "name": "save: no template of this run is left on the platform",
+      "result": "PASS",
+      "detail": "listed: false"
     },
     {
       "name": "any sandbox: nothing was written in either checkout by any of it",
@@ -710,12 +823,12 @@
     {
       "name": "open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps",
       "result": "PASS",
-      "detail": "32259 ms (load 6.9; sandbox cpu avg10=81.95 avg60=82.78 avg300=70.29, steal 6.7 %): Sandbox launchpad-9682 (01d7874a) is prepared to be opened as a remote environment (32.2 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs ("
+      "detail": "18467 ms (load 6.4; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): Sandbox launchpad-c949 (f757e1d5) is prepared to be opened as a remote environment (18.4 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (\n… (2137 characters left out) …\n3b38271d\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
     },
     {
       "name": "open: this MCP server starts inside the sandbox (its dependency installed there)",
       "result": "PASS",
-      "detail": "  done  the railway tools for the agent inside: this server starts there and answered initialize and tools/list (19 tools, 1.8 s for the asking) (its dependency was installed)"
+      "detail": "  done  the railway tools for the agent inside: this server starts there and answered initialize and tools/list (19 tools, 1.0 s for the asking) (its dependency was installed)"
     },
     {
       "name": "open: registered with the agent CLI in the sandbox",
@@ -730,37 +843,37 @@
     {
       "name": "open: a second railway_open finds everything in place (idempotent)",
       "result": "PASS",
-      "detail": "12637 ms (load 6.9; sandbox cpu avg10=93.05 avg60=86.66 avg300=73.17, steal 11.1 %): Sandbox launchpad-9682 (01d7874a) is prepared to be opened as a remote environment (10.2 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs ("
+      "detail": "7002 ms (load 6.9; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): Sandbox launchpad-c949 (f757e1d5) is prepared to be opened as a remote environment (6.9 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (t\n… (2148 characters left out) …\n3b38271d\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
     },
     {
       "name": "open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)",
       "result": "PASS",
-      "detail": "8124 ms (load 6.8; sandbox cpu avg10=93.05 avg60=86.66 avg300=73.17, steal 11.1 %): Sandbox launchpad-9682 (01d7874a) is prepared to be opened as a remote environment (7.5 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (t"
+      "detail": "8288 ms (load 7; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): Sandbox launchpad-c949 (f757e1d5) is prepared to be opened as a remote environment (7.7 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (t\n… (2148 characters left out) …\n3b38271d\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
     },
     {
       "name": "resume: railway_up resume=<name> from the checkout with no record starts the client's resume",
       "result": "PASS",
-      "detail": "618 ms (load 7; sandbox cpu avg10=93.05 avg60=86.66 avg300=73.17, steal 11.1 %): Started in the background (job b29be252): carrying on in \"launchpad-9682\". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it "
+      "detail": "607 ms (load 7.2; sandbox cpu avg10=52.24 avg60=46.95 avg300=53.59, steal 3 %): Started in the background (job 31920ffc): carrying on in \"launchpad-c949\". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it \n… (921 characters left out) …\nRD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nNot ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
     },
     {
       "name": "resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now",
       "result": "PASS",
-      "detail": "53057 ms (load 7.2; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): Your workspace is sandbox launchpad-9682: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice"
+      "detail": "26560 ms (load 8.4; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (2985 characters left out) …\ndbox. The client's own words: resuming launchpad-c949 f757e1d5-02be-408c-b595-9a703b38271d: it is still running. The same workspace, data and services.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. 1 uncommitted change: M apps/api/src/index.ts.\nThe copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written."
     },
     {
       "name": "resume: that checkout's record is the same sandbox (nothing new was made)",
       "result": "PASS",
-      "detail": "01d7874a-d901-44f0-a76a-7821274de611 against 01d7874a-d901-44f0-a76a-7821274de611"
+      "detail": "f757e1d5-02be-408c-b595-9a703b38271d against f757e1d5-02be-408c-b595-9a703b38271d"
     },
     {
       "name": "resume: the workspace is as it was (the other thread's edits are still there)",
       "result": "PASS",
-      "detail": "462 ms (load 7.2; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (live).\n1 match for \"mcp21796547765016-shift logs\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796547765016"
+      "detail": "436 ms (load 8.4; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live).\n1 match for \"mcp21796553906406-shift logs\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796553906406-shift logs\n9-     console.error(`${name} is not set; refusing to start`);\n10-     process.exit(1);"
     },
     {
       "name": "resume: railway_open after the resume, naming nothing, prepares that sandbox",
       "result": "PASS",
-      "detail": "9350 ms (load 7.1; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): Sandbox launchpad-9682 (01d7874a) is prepared to be opened as a remote environment (9.3 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (t"
+      "detail": "6523 ms (load 8.2; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): Sandbox launchpad-c949 (f757e1d5) is prepared to be opened as a remote environment (6.5 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (t\n… (2148 characters left out) …\n3b38271d\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
     },
     {
       "name": "open: the claude CLI in the sandbox accepts `mcp add-json --scope user <name> <json>` (its own help says so)",
@@ -770,12 +883,32 @@
     {
       "name": "open: the CLI's own user configuration holds railway-dev as this server, at home in this sandbox",
       "result": "PASS",
-      "detail": "{\"command\":\"node\",\"args\":[\"--experimental-strip-types\",\"--disable-warning=ExperimentalWarning\",\"/opt/rlocal/mcp/server.ts\"],\"env\":[\"RAILWAY_MCP_CWD\",\"RAILWAY_MCP_INSIDE\",\"RAILWAY_MCP_SANDBOX_NAME\",\"RAILWAY_MCP_WORKSPACE\"],\"cwdEnv\":\"/work/launchpad\",\"inside\":\"01d7874a-d901-44f0-a76a-7821274de611\"}"
+      "detail": "{\"command\":\"node\",\"args\":[\"--experimental-strip-types\",\"--disable-warning=ExperimentalWarning\",\"/opt/rlocal/mcp/server.ts\"],\"env\":[\"RAILWAY_MCP_CWD\",\"RAILWAY_MCP_INSIDE\",\"RAILWAY_MCP_SANDBOX_NAME\",\"RAILWAY_MCP_WORKSPACE\"],\"cwdEnv\":\"/work/launchpad\",\"inside\":\"f757e1d5-02be-408c-b595-9a703b38271d\"}"
     },
     {
       "name": "open: with no host's server running in the sandbox, the result says nothing was registered with the daemon for the sandbox's lifetime, and what to do",
       "result": "PASS",
       "detail": "  NOT DONE  the host's server is not running in the sandbox yet, so there was nothing to register with the sandbox's daemon: until it is, an agent working inside does not count as work in hand and the sandbox can idle out under it. Call railway_open again once the environment has been added in the host (it registers the server then); it changes nothing else."
+    },
+    {
+      "name": "home floor: a stand-in for a host's server is started in the sandbox (a sleeping process named in the host's runtime file)",
+      "result": "PASS",
+      "detail": "606 ms (load 8.2; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live).\nexit 0, on generation 5.\n{\"pid\":18814}\nREQUESTS FAILED on generation 5, by the sandbox's own router's count: GET api / answered 503 (2 times). Look before you report."
+    },
+    {
+      "name": "home floor: railway_open with a host registered on a small sandbox",
+      "result": "PASS",
+      "detail": "6595 ms (load 8.9; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size ca\n… (2495 characters left out) …\n3b38271d\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
+    },
+    {
+      "name": "home floor: with a host registered, a small sandbox is said to be too small to be an agent's home, in the daemon's words (medium or larger), first in the result",
+      "result": "PASS",
+      "detail": "TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target=\"sandbox\" size=\"medium\" or larger, which is the default). Tell the person before more work is started in this one."
+    },
+    {
+      "name": "home floor: the stand-in is stopped and its runtime file removed",
+      "result": "PASS",
+      "detail": "640 ms (load 8.9; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live).\nexit 0, on generation 5.\nremoved\nREQUESTS FAILED on generation 5, by the sandbox's own router's count: GET api / answered 503 (2 times). Look before you report."
     },
     {
       "name": "tools from inside: this machine's server is the client attached to the sandbox's relay",
@@ -785,147 +918,147 @@
     {
       "name": "tools from inside: the base's file as it is now (a fork starts with this hash)",
       "result": "PASS",
-      "detail": "1578 ms (load 6.4; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): In sandbox launchpad-9682 (01d7874a), branch launchpad-9682, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClient, S3Client, SQL } fr"
+      "detail": "717 ms (load 8.9; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): In sandbox launchpad-c949 (f757e1d5), branch launchpad-c949, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClient, S3Client, SQL } fr\n… (31343 characters left out) …\nst.url).pathname} failed:`, error);\n        response = json({ error: { code: \"internal\", message: \"Something went wrong on our side.\" } }, 500);\n      }\n    }\n    const path = new URL(request.url).pathname;\n    if (path !== \"/health\") console.log(`${request.method} ${path} ${response.status} ${Math.round(performance.now() - began)}ms`);\n    return response;\n  },\n});\n\nprocess.on(\"SIGTERM\", () => {\n  server.stop();\n  process.exit(0);\n});\nconsole.log(`api ${replica} listening on ${server.port}; db ${hostOf(env.DATABASE_URL)}, cache ${hostOf(env.REDIS_URL)}, bucket ${env.BUCKET_NAME ?? \"none\"}`);\n"
     },
     {
       "name": "tools from inside: the skill this server serves in the sandbox teaches the inside method",
       "result": "PASS",
-      "detail": "21 ms: ---\nname: railway\ndescription: Develop against a Railway project by running the part the job needs with the railway_ tools, in a Railway sandbox on a fork of the real data (the code lives in the sandbox; you work in it with these tools) or on this machine. Use to get it running (or again from saved "
+      "detail": "11 ms: ---\nname: railway\ndescription: Develop against a Railway project by running the part the job needs with the railway_ tools, in a Railway sandbox on a fork of the real data (the code lives in the sandbox; you work in it with these tools) or on this machine. Use to get it running (or again from saved "
     },
     {
       "name": "tools from inside: the inside skill does not tell the agent its own files are not the workspace",
       "result": "PASS",
-      "detail": "15452 bytes"
+      "detail": "15465 bytes"
     },
     {
       "name": "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note",
-      "result": "PASS",
-      "detail": "5796 ms: Your workspace is this sandbox (launchpad-9682): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<p"
+      "result": "FAIL",
+      "detail": "5852 ms: TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target=\"sandbox\" size=\"medium\" or larger, which is the default). Tell the person before more work is started in this one.\nYour workspace is this sandbox (launchpad-c949): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<path>; a request there waits for a build in flight). The public https addresses in this result are for the PERSON to open; from a shell inside a sandbox they may not connect at all (curl: exit 7), and that says nothing about the service.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox f757e1d5-02be-408c-b595-9a703b38271d (1 vCPU / 2.2 GB, us-west1, Railway's development environment). You are inside it: the code is here, and is read and edited with your own file tools and shell.\n  data: db runs on a copy-on-write fork of the environment's db volume, mounted at /data/db, with the credentials that data was created with (POSTGRES_PASSWORD). Writes stay in the sandbox"
     },
     {
       "name": "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)",
       "result": "PASS",
-      "detail": "45 ms: In sandbox 01d7874a, branch launchpad-9682, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport "
+      "detail": "66 ms: In sandbox f757e1d5, branch launchpad-c949, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport "
     },
     {
       "name": "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client",
       "result": "PASS",
-      "detail": "9115 ms: Forking sandbox 01d7874a-d901-44f0-a76a-7821274de611 2 times at once in the background (in-1, in-2), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with"
+      "detail": "27583 ms: Forking sandbox f757e1d5-02be-408c-b595-9a703b38271d 2 times at once in the background (in-1, in-2), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with"
     },
     {
       "name": "tools from inside: railway_status waits for the forks and lists them",
       "result": "PASS",
-      "detail": "184043 ms: Your workspace is this sandbox (launchpad-9682): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<p"
+      "detail": "88171 ms: Your workspace is this sandbox (launchpad-c949): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<p"
     },
     {
       "name": "read in a fork from inside: railway_read fork=in-1 returns the fork's file, naming the fork",
       "result": "PASS",
-      "detail": "6701 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClien"
+      "detail": "5396 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClien"
     },
     {
       "name": "edit in a fork from inside: railway_edit fork=in-1 changes the fork and gives its generation",
       "result": "PASS",
-      "detail": "1186 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 6 (generation 5 is live; 6 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash d2fc2e4b761cd2a8). That is generation 6. Rebuilding api for it: railway_run and railway_check wait for that"
+      "detail": "1303 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 6 (generation 5 is live; 6 is building).\nChanged 1 file in the sandbox: apps/api/src/index.ts (hash 0cca50f0b0323b70). That is generation 6. Rebuilding api for it: railway_run and railway_check wait for that"
     },
     {
       "name": "run in a fork from inside: railway_run fork=in-1 runs there and sees the edit, on its generation",
       "result": "PASS",
-      "detail": "41793 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 6 (live).\nexit 0, on generation 6.\n1"
+      "detail": "33430 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 6 (live).\nexit 0, on generation 6.\n1"
     },
     {
       "name": "tools from inside: the other fork does not have that edit (a fork is its own workspace)",
       "result": "PASS",
-      "detail": "6944 ms: In sandbox launchpad-9682-in-2 (4e82ec17), fork in-2, branch launchpad-9682-in-2, generation 5 (live).\nNo match for \"mcp21796547765016-fork\"."
+      "detail": "7616 ms: In sandbox launchpad-c949-in-2 (833d8034), fork in-2, branch launchpad-c949-in-2, generation 5 (live).\nNo match for \"mcp21796553906406-fork\"."
     },
     {
       "name": "tools from inside: home does not have the fork's edit either",
       "result": "PASS",
-      "detail": "43 ms: In sandbox 01d7874a, branch launchpad-9682, generation 5 (live).\nNo match for \"mcp21796547765016-fork\"."
+      "detail": "154 ms: In sandbox f757e1d5, branch launchpad-c949, generation 5 (live).\nNo match for \"mcp21796553906406-fork\"."
     },
     {
       "name": "keep one from inside: railway_down keep=in-1 keeps that fork, deletes the other, and says the agent's home is still the base",
       "result": "PASS",
-      "detail": "13398 ms: Kept in-1. Home is now in-1: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).\nThe preview is now https://api-d4936cc413e58d5d.up.railway-develop.app. The address you had open, https://api-6be66ed9c0bb8722.up.railway-develop.app, is the base "
+      "detail": "25658 ms: Kept in-1. Home is now in-1: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).\nThe preview is now https://api-126ea67b810b9772.up.railway-develop.app. The address you had open, https://api-6710a4c27a2dc454.up.railway-develop.app, is the base "
     },
     {
       "name": "keep one: the deleted fork's work is said to be in the repository as its branch, and it is (read with git in the checkout)",
       "result": "PASS",
-      "detail": "refs/remotes/origin/main refs/remotes/rlocal-3e529793/launchpad-9682 refs/remotes/rlocal-3e529793/launchpad-9682-sweep-1 refs/remotes/rlocal-4e82ec17/launchpad-9682 refs/remotes/rlocal-4e82ec17/launchpad-9682-in-2 refs/remotes/rlocal-a274a736/launchpad-9682 refs/remotes/rlocal-a274a736/launchpad-968"
+      "detail": "refs/remotes/origin/main refs/remotes/rlocal-3b5ebfeb/launchpad-c949 refs/remotes/rlocal-3b5ebfeb/launchpad-c949-sweep-1 refs/remotes/rlocal-5b097cf6/launchpad-c949 refs/remotes/rlocal-5b097cf6/launchpad-c949-sweep-2 refs/remotes/rlocal-833d8034/launchpad-c949 refs/remotes/rlocal-833d8034/launchpad-"
     },
     {
       "name": "read in a fork from inside, again (fork-read-2): the stream to the fork is open",
       "result": "PASS",
-      "detail": "2213 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClien"
+      "detail": "3101 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClien"
     },
     {
       "name": "read in a fork from inside, again (fork-read-3): the stream to the fork is open",
       "result": "PASS",
-      "detail": "2289 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClien"
+      "detail": "2229 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClien"
     },
     {
       "name": "read in a fork from inside, again (fork-read-4): the stream to the fork is open",
       "result": "PASS",
-      "detail": "2253 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClien"
+      "detail": "2105 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClien"
     },
     {
       "name": "search in a fork from inside",
       "result": "PASS",
-      "detail": "1154 ms: In sandbox launchpad-9682-in-1 (7092bd98), fork in-1, branch launchpad-9682-in-1, generation 5 (live).\n2 matches for \"mcp21796547765016\":\n--- apps/api/src/index.ts ---\n1: // Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\n2- import { Redi"
+      "detail": "1900 ms: In sandbox launchpad-c949-in-1 (f36834b9), fork in-1, branch launchpad-c949-in-1, generation 5 (live).\n2 matches for \"mcp21796553906406\":\n--- apps/api/src/index.ts ---\n1: // Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\n2- import { Redi"
     },
     {
       "name": "tools from inside: with no client attached, a fork tool says so in the design's words",
       "result": "PASS",
-      "detail": "27 ms: railway_read: No client is attached on your machine; this needs it. Your work here is safe on this sandbox's disk and is not yet in your repository."
+      "detail": "396 ms: railway_read: No client is attached on your machine; this needs it. Your work here is safe on this sandbox's disk and is not yet in your repository."
     },
     {
       "name": "tools from inside: with no client attached, railway_fork says the same and makes nothing",
       "result": "PASS",
-      "detail": "22 ms: railway_fork: No client is attached on your machine; this needs it. Your work here is safe on this sandbox's disk and is not yet in your repository."
+      "detail": "482 ms: railway_fork: No client is attached on your machine; this needs it. Your work here is safe on this sandbox's disk and is not yet in your repository."
     },
     {
       "name": "tools from inside: with no client attached, home tools still work",
       "result": "PASS",
-      "detail": "43 ms: In sandbox 01d7874a, branch launchpad-9682, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash faa960340270a7ce) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796547765016-native\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport "
+      "detail": "51 ms: In sandbox f757e1d5, branch launchpad-c949, generation 5 (live).\n--- apps/api/src/index.ts (588 lines, hash 0bfd8ed8f2b3dd69) ---\n// Launchpad API. Every dependency arrives through a variable the IaC file wires up. // mcp21796553906406-native\nimport { RedisClient, S3Client, SQL } from \"bun\";\nimport "
     },
     {
       "name": "tools from inside: with no client attached, railway_status answers for home and says forks are not shown",
       "result": "PASS",
-      "detail": "1274 ms: Your workspace is this sandbox (launchpad-9682): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<p"
+      "detail": "1885 ms: Your workspace is this sandbox (launchpad-c949): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\nTo verify from your shell here, use the in-VM addresses: api http://api.localhost (for example curl -s http://api.localhost/<p"
     },
     {
       "name": "left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work",
       "result": "PASS",
-      "detail": "12785 ms (load 4.9; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): launchpad: sandbox 01d7874a-d901-44f0-a76a-7821274de611 deleted with its 1 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as branches rlocal-01d7874a/launchpad-9682, rlocal-709"
+      "detail": "12796 ms (load 5.6; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): launchpad: sandbox f757e1d5-02be-408c-b595-9a703b38271d deleted with its 1 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as branches rlocal-f757e1d5/launchpad-c949, rlocal-f36834b9/launchpad-c949-in-1 (fork in-1): remote-tracking branches, exported before the delete (git log rlocal-f757e1d5/launchpad-c949). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/f757e1d5/wip/launchpad-c949, refs/rlocal/f36834b9/wip/launchpad-c949-in-1 (git diff rlocal-f757e1d5/launchpad-c949 refs/rlocal/f757e1d5/wip/launchpad-c949 shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files."
     },
     {
       "name": "left: that branch is in the checkout, and the session's last uncommitted edit is in the snapshot ref the result names beside it (read with git)",
       "result": "PASS",
-      "detail": "rlocal-01d7874a/launchpad-9682; refs: refs/remotes/origin/main refs/remotes/rlocal-01d7874a/launchpad-9682 refs/remotes/rlocal-3e529793/launchpad-9682 refs/remotes/rlocal-3e529793/launchpad-9682-sweep-1 refs/remotes/rlocal-4e82ec17/launchpad-9682 refs/remotes/rlocal-4e82ec17/launchpad-9682-in-2 refs/remotes/rlocal-7092bd98/launchpad-9682 refs/remotes/rlocal-7092bd98/launchpad-9682-in-1 refs/remotes/rlocal-a274a736/launchpad-9682 refs/"
+      "detail": "rlocal-f757e1d5/launchpad-c949; refs: refs/remotes/origin/main refs/remotes/rlocal-3b5ebfeb/launchpad-c949 refs/remotes/rlocal-3b5ebfeb/launchpad-c949-sweep-1 refs/remotes/rlocal-5b097cf6/launchpad-c949 refs/remotes/rlocal-5b097cf6/launchpad-c949-sweep-2 refs/remotes/rlocal-833d8034/launchpad-c949 refs/remotes/rlocal-833d8034/launchpad-c949-in-2 refs/remotes/rlocal-f36834b9/launchpad-c949 refs/remotes/rlocal-f36834b9/launchpad-c949-in"
     },
     {
       "name": "resume when gone: railway_up resume=<name> from the checkout whose sandbox was destroyed starts the client's resume",
       "result": "PASS",
-      "detail": "609 ms (load 5.1; sandbox cpu avg10=65.27 avg60=82.66 avg300=74.83, steal 5.2 %): Started in the background (job 0164040b): carrying on in \"launchpad-9682\". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it "
+      "detail": "646 ms (load 5.7; sandbox cpu avg10=63.28 avg60=70.12 avg300=59.89, steal 14.5 %): Started in the background (job 245f788c): carrying on in \"launchpad-c949\". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it \n… (921 characters left out) …\nRD=... in .railway/local.env (empty for now)\nnote: api: api references web (WEB_ORIGIN), which is off in this slice: add web to the slice or it will not resolve. It never reaches the environment's real web.\nNot ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.\nOn screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply."
     },
     {
       "name": "resume when gone: one railway_status waits to READY and says it was RESUMED, from the captured disk (case 2) or from the exported branch (case 3), and what became of the data",
       "result": "PASS",
-      "detail": "301234 ms (load 4.7; sandbox cpu avg10=23.50 avg60=27.38 avg300=14.44, steal -4.3 %): Your workspace is sandbox launchpad-9682: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice"
+      "detail": "159932 ms (load 5.5; sandbox cpu avg10=21.88 avg60=20.62 avg300=7.50, steal -15.9 %): Your workspace is sandbox launchpad-c949: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice\n… (2500 characters left out) …\ned changes): a new sandbox, everything rebuilt. Ignored files are not restored. Its data is gone: this is a fresh fork of the environment as it is now.\nChanges: branch launchpad-c949 at a4513e35, started from a4513e35. No commit since. 1 uncommitted change: M apps/api/src/index.ts.\nThe copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written."
     },
     {
       "name": "resume when gone: a new sandbox is recorded for the checkout",
       "result": "PASS",
-      "detail": "c091173d-21e7-4ee7-a9ea-a600f94b180a (the first was 01d7874a-d901-44f0-a76a-7821274de611)"
+      "detail": "863968c0-6cf9-41ae-9d73-061a7a40db0a (the first was f757e1d5-02be-408c-b595-9a703b38271d)"
     },
     {
       "name": "resume when gone: the code is back, the uncommitted edit included",
       "result": "PASS",
-      "detail": "450 ms (load 4.7; sandbox cpu avg10=23.50 avg60=27.38 avg300=14.44, steal -4.3 %): In sandbox launchpad-9682 (c091173d), branch launchpad-9682, generation 1 (live).\n1 match for \"mcp21796547765016-shift logs\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796547765016"
+      "detail": "413 ms (load 5.5; sandbox cpu avg10=21.88 avg60=20.62 avg300=7.50, steal -15.9 %): In sandbox launchpad-c949 (863968c0), branch launchpad-c949, generation 1 (live).\n1 match for \"mcp21796553906406-shift logs\":\n--- apps/api/src/index.ts ---\n6- const env = process.env;\n7- for (const name of [\"DATABASE_URL\", \"REDIS_URL\", \"SESSION_SECRET\"]) {\n8:   if (!env[name]) { // mcp21796553906406-shift logs\n9-     console.error(`${name} is not set; refusing to start`);\n10-     process.exit(1);"
     },
     {
       "name": "resume when gone: railway_open after it prepares the new sandbox",
       "result": "PASS",
-      "detail": "19205 ms (load 4.4; sandbox cpu avg10=23.50 avg60=27.38 avg300=14.44, steal -4.3 %): Sandbox launchpad-9682 (c091173d) is prepared to be opened as a remote environment (19.1 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs ("
+      "detail": "12597 ms (load 5.2; sandbox cpu avg10=21.88 avg60=20.62 avg300=7.50, steal -15.9 %): Sandbox launchpad-c949 (863968c0) is prepared to be opened as a remote environment (12.5 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.\nPrepared in the sandbox:\n  done  login shell: the lines the host's launcher needs (\n… (2137 characters left out) …\n7a40db0a\n  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.\nWhile this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.\nNot built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list."
     },
     {
       "name": "cleanup: every sandbox this run created is gone from the platform's list",
@@ -934,12 +1067,14 @@
     }
   ],
   "observations": {
-    "the listing": "ndboxes are running in this environment:\n  launchpad-883a (6cabf002): branch launchpad-883a, generation 1, live\n  launchpad-5ffe (fb77eba6): branch launchpad-5ffe, generation 1, live\n  launchpad-ae02 (6393ac5d): branch launchpad-ae02, generation 1, live\n  launchpad-9682 (01d7874a): branch launchpad-9682, generation 1, live\nAny of them is reached by name with the workspace tools, from any machine: sandbox=\"launchpad-883a\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there.",
-    "open: the claude CLI in the sandbox (version, add-json help, mcp get)": "__version 2.1.314 (Claude Code)\n__help\nUsage: claude mcp add-json [options] <name> <json>\n\nAdd an MCP server (stdio, SSE, HTTP, or WebSocket) with a JSON string\n\nOptions:\n  --client-secret      Prompt for OAuth client secret (or set MCP_CLIENT_SECRET\n                       env var)\n  -h, --help           Display help for command\n  -s, --scope <scope>  Configuration scope (local, user, or project) (default:\n                       \"local\")\n__get\nrailway-dev:\n  Scope: User config (available in all your projects)\n  Status: ✔ Connected\n  Type: stdio\n  Command: node\n  Args: --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/server.ts\n  Environment:\n    RAILWAY_MCP_WORKSPACE=1\n    RAILWAY_MCP_INSIDE=01d7874a-d901-44f0-a76a-7821274de611\n    RAILWAY_MCP_SANDBOX_NAME=launchpad-9682\n    RAILWAY_MCP_CWD=/work/launchpad\n\nTo remove this server, run: claude mcp remove railway-dev -s user\n__config\n{\"command\":\"node\",\"args\":[\"--experimental-strip-types\",\"--disable-warning=ExperimentalWarning\",\"/opt/rlocal/mcp/server.ts\"],\"env\":[\"RAILWAY_MCP_CWD\",\"RAILWAY_MCP_INSIDE\",\"RAILWAY_MCP_SANDBOX_NAME\",\"RAILWAY_MCP_WORKSPACE\"],\"cwdEnv\":\"/work/launchpad\",\"inside\":\"01d7874a-d901-44f0-a76a-7821274de611\"}\n__cli_done\n",
-    "inside: RAILWAY_SANDBOX_ID in the exec's environment": "{\"sandbox\":\"01d7874a-d901-44f0-a76a-7821274de611\"}",
-    "keep one from inside: the whole result": "Kept in-1. Home is now in-1: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).\nThe preview is now https://api-d4936cc413e58d5d.up.railway-develop.app. The address you had open, https://api-6be66ed9c0bb8722.up.railway-develop.app, is the base and still shows the base.\n1 other fork deleted (in-2). Their work is in your repository as branches: rlocal-4e82ec17/launchpad-9682-in-2.\nThe base (01d7874a) was not destroyed. Untouched, it idles out by itself within 150 minutes. It cannot be removed on its own yet: railway_down destroy=true would delete in-1 with it.\nin-1's data lasts as long as it runs: an idle-out discards the volumes. To keep the data, railway_save fork=\"in-1\".\nYour agent's home is still 01d7874a. It can carry on in in-1 through the tools from here (each file operation is a relayed call), or you can continue from your machine. Opening in-1 as its own environment is not offered yet.\nThe platform removes each deleted fork within seconds to a few minutes. The Railway environment the data was forked from was never written to.",
-    "detached: the base daemon's own count of attached clients after the relay was stopped": "__clients 0",
-    "resume when gone: the line": "This sandbox was RESUMED, from the branch it had exported into this repository (case 3 of 3): a new sandbox seeded from it. The client's own words: resuming launchpad-9682 from what it exported into this repository (refs/remotes/rlocal-01d7874a/launchpad-9682 at ca2ce28e, with its work in progress put back as uncommitted changes): a new sandbox, everything rebuilt. Ignored files are not restored. Its data is gone: this is a fresh fork of the environment as it is now."
+    "the listing": "ndboxes are running in this environment:\n  launchpad-26d7 (3b7cc168): branch launchpad-26d7, generation 1, live\n  launchpad-c949 (f757e1d5): branch launchpad-c949, generation 1, live\n  launchpad-767b (3be90d04): branch launchpad-767b, generation 1, live\n    launchpad-767b-fix-lowercase (fb2de5cf): fork of launchpad-767b (3be90d04); branch launchpad-767b-fix-lowercase, generation 1, live\n      launchpad-767b-fix-rename (c7bdb3f6): fork of launchpad-767b-fix-lowercase (fb2de5cf), in the line launchpad-767b (3be90d04) -> launchpad-767b-fix-lowercase (fb2de5cf); branch launchpad-767b-fix-rename, generation 1, live\n      launchpad-767b-fix-delete (a83b45cb): fork of launchpad-767b-fix-lowercase (fb2de5cf), in the line launchpad-767b (3be90d04) -> launchpad-767b-fix-lowercase (fb2de5cf); branch launchpad-767b-fix-delete, generation 1, live\nAny of them is reached by name with the workspace tools, from any machine: sandbox=\"launchpad-26d7\" on railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run and railway_status. The code, the data and the results are in the sandbox; nothing has to be on this machine to carry on there.",
+    "building line: per service on railway_up, when the daemon says (/state.services, 2259fd3)": "Generation 4 is building; api is at 3, railway-storage is at 4. api still answers the OLD code at its public address until it is at 4, so a request you make yourself now (curl, a browser) to it reads the old code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it.",
+    "building line: what the waiting status ended with": "The copy of the project on this machine is the code as it was when the sandbox was created. 1 file has changed in the sandbox since, so on this machine it is OLD: apps/api/src/index.ts. Read it with railway_read or railway_search; a read from disk shows the old code. Nothing was blocked and nothing here was written.",
+    "open: the claude CLI in the sandbox (version, add-json help, mcp get)": "__version 2.1.314 (Claude Code)\n__help\nUsage: claude mcp add-json [options] <name> <json>\n\nAdd an MCP server (stdio, SSE, HTTP, or WebSocket) with a JSON string\n\nOptions:\n  --client-secret      Prompt for OAuth client secret (or set MCP_CLIENT_SECRET\n                       env var)\n  -h, --help           Display help for command\n  -s, --scope <scope>  Configuration scope (local, user, or project) (default:\n                       \"local\")\n__get\nrailway-dev:\n  Scope: User config (available in all your projects)\n  Status: ✔ Connected\n  Type: stdio\n  Command: node\n  Args: --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/server.ts\n  Environment:\n    RAILWAY_MCP_WORKSPACE=1\n    RAILWAY_MCP_INSIDE=f757e1d5-02be-408c-b595-9a703b38271d\n    RAILWAY_MCP_SANDBOX_NAME=launchpad-c949\n    RAILWAY_MCP_CWD=/work/launchpad\n\nTo remove this server, run: claude mcp remove railway-dev -s user\n__config\n{\"command\":\"node\",\"args\":[\"--experimental-strip-types\",\"--disable-warning=ExperimentalWarning\",\"/opt/rlocal/mcp/server.ts\"],\"env\":[\"RAILWAY_MCP_CWD\",\"RAILWAY_MCP_INSIDE\",\"RAILWAY_MCP_SANDBOX_NAME\",\"RAILWAY_MCP_WORKSPACE\"],\"cwdEnv\":\"/work/launchpad\",\"inside\":\"f757e1d5-02be-408c-b595-9a703b38271d\"}\n__cli_done\n",
+    "inside: RAILWAY_SANDBOX_ID in the exec's environment": "{\"sandbox\":\"f757e1d5-02be-408c-b595-9a703b38271d\"}",
+    "keep one from inside: the whole result": "Kept in-1. Home is now in-1: its code and its data. Every call that names no fork acts there from now on (fork=\"base\" reaches the base).\nThe preview is now https://api-126ea67b810b9772.up.railway-develop.app. The address you had open, https://api-6710a4c27a2dc454.up.railway-develop.app, is the base and still shows the base.\n1 other fork deleted (in-2). Their work is in your repository as branches: rlocal-833d8034/launchpad-c949-in-2.\nThe base (f757e1d5) was not destroyed. Untouched, it idles out by itself within 150 minutes. It cannot be removed on its own yet: railway_down destroy=true would delete in-1 with it.\nin-1's data lasts as long as it runs: an idle-out discards the volumes. To keep the data, railway_save fork=\"in-1\".\nYour agent's home is still f757e1d5. It can carry on in in-1 through the tools from here (each file operation is a relayed call), or you can continue from your machine. Opening in-1 as its own environment is not offered yet.\nThe platform removes each deleted fork within seconds to a few minutes. The Railway environment the data was forked from was never written to.",
+    "detached: the base daemon's own count of attached clients after the relay was stopped": "__clients 1",
+    "resume when gone: the line": "This sandbox was RESUMED, from the branch it had exported into this repository (case 3 of 3): a new sandbox seeded from it. The client's own words: resuming launchpad-c949 from what it exported into this repository (refs/remotes/rlocal-f757e1d5/launchpad-c949 at a4513e35, with its work in progress put back as uncommitted changes): a new sandbox, everything rebuilt. Ignored files are not restored. Its data is gone: this is a fresh fork of the environment as it is now."
   },
   "screenshots": []
 }
