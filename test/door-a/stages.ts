@@ -82,4 +82,23 @@ await import("./index.ts");
     git(project, "commit", "-q", "-m", "api: new entrypoint src/server.ts, bundled at build; handle digests are salted");
     return git(project, "log", "--oneline", "-1").trim();
   },
+  /** test/probe/s6.ts likesReceived: the teammate's change, one commit on the branch likes-received. */
+  s6: copy => {
+    const project = copy.project;
+    git(project, "checkout", "-q", "-b", "likes-received");
+    const apiFile = join(project, "apps", "api", "src", "index.ts");
+    const api = readFileSync(apiFile, "utf8");
+    const count = "(select count(*) from posts where user_id = $1)::int as posts,";
+    const field = "posts: Number(counts.posts),";
+    if (!api.includes(count) || !api.includes(field)) throw new Error("launchpad's api profile() no longer has the lines this story's change is written against");
+    writeFileSync(apiFile, api.replace(count, `${count}\n            (select count(*) from likes l join posts p on p.id = l.post_id where p.user_id = $1)::int as likes_received,`).replace(field, `${field}\n    likes_received: Number(counts.likes_received),`));
+    const webFile = join(project, "apps", "web", "views.js");
+    const web = readFileSync(webFile, "utf8");
+    const facts = '<span>Joined ${MONTHS[joined.getUTCMonth()]} ${joined.getUTCFullYear()}</span>';
+    if (!web.includes(facts)) throw new Error("launchpad's web profilePage no longer has the line this story's change is written against");
+    writeFileSync(webFile, web.replace(facts, `<span><b>\${number(user.likes_received)}</b> likes received</span>\n      ${facts}`));
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "profiles: show how many likes a person's posts have received");
+    return git(project, "log", "--oneline", "-1").trim();
+  },
 };
