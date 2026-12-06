@@ -284,10 +284,13 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
       // (paceMsAtStart and "pace N ms" in each beat) is recorded only.
       const HEALTHY_START_MS: Record<string, number> = { small: 22 };
       const hostPace: Array<Record<string, unknown>> = [];
-      for (const id of [...new Set([state.sandbox!.id, ...state.created])]) {
+      // The list is read again from the run's state file: a story notes its forks there while it runs.
+      const homeMarks = new Set<string>();
+      for (const id of [...new Set([state.sandbox!.id, ...state.created, ...loadState(label).created])]) {
         const got = await Promise.race([execInSandbox(state, `echo "cpus $(nproc)"; grep -h '"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -40`, 25_000, id).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 30_000))]);
         if (!got) continue;
-        const marks = got.output.split("\n").flatMap(line => { try { const mark = JSON.parse(line) as { at?: string; ms?: number }; return mark.ms !== undefined ? [{ at: String(mark.at), ms: Math.round(Number(mark.ms) * 10) / 10 }] : []; } catch { return []; } });
+        // A fork's disk is a copy of its base's, so its marks file starts with the base's own marks: those are dropped.
+        const marks = got.output.split("\n").flatMap(line => { try { const mark = JSON.parse(line) as { at?: string; ms?: number; ts?: number; pid?: number }; const key = `${mark.ts}:${mark.pid}:${mark.at}`; if (id === state.sandbox!.id) homeMarks.add(key); else if (homeMarks.has(key)) return []; return mark.ms !== undefined ? [{ at: String(mark.at), ms: Math.round(Number(mark.ms) * 10) / 10 }] : []; } catch { return []; } });
         const cpus = Number(/^cpus (\d+)/m.exec(got.output)?.[1] ?? 0);
         const size = id === state.sandbox!.id ? (state.sandbox!.size ?? "?") : cpus === 1 ? "small" : `${cpus} vCPU`;
         const starts = marks.filter(mark => mark.at === "start").map(mark => mark.ms);
@@ -297,7 +300,10 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
       run.observations.hostPace = { marks: hostPace, least: { medium: hostPace.filter(one => one.size === "medium").flatMap(one => one.startMs as number[]).sort((a, b) => a - b)[0] ?? null, small: hostPace.filter(one => one.size === "small").flatMap(one => one.startMs as number[]).sort((a, b) => a - b)[0] ?? null }, hostSlow: hostPace.some(one => String(one.judged).startsWith("HOST SLOW")), heavySwap: beats.some(beat => { const swap = beat.hostSwap as { swapinsPerSecond?: number; swapoutsPerSecond?: number } | undefined; return Math.max(swap?.swapinsPerSecond ?? 0, swap?.swapoutsPerSecond ?? 0) >= 500; }), rule: "the daemon's up:pace mark at an up's START judges the host (healthy by size: small 22 ms, slow over 1.5 times; a size with no healthy value is not judged); the end mark and this harness's own dash-loop mark in each beat are recorded only; swap from test/harness/host-swap.ts, heavy at 500 pages a second" };
       // The two lines a start prints about a copy's disk, kept from every bring-up's and door's output and every tool result.
       const startLines = [...new Set([...(existsSync(evidenceDir(state)) ? readdirSync(evidenceDir(state)).filter(name => /\.(out|txt|log)$/.test(name) && name !== "desktop.log").map(name => { try { return readFileSync(join(evidenceDir(state), name), "utf8"); } catch { return ""; } }) : []), JSON.stringify(await story.allSteps().catch(() => [])).replaceAll("\\n", "\n")].flatMap(text => [...text.matchAll(/(disk check passed in \d+ ms|made ready by this side's \/ready \([^)]*\) in \d+ ms)[^\n"\\]*/g)].map(found => found[0].slice(0, 260))))];
-      run.observations.startLines = startLines.length ? startLines : ["neither line seen in this run's outputs (a home from nothing is not a copy)"];
+      // The printed lines do not reach the outputs kept here; the marks written on this Mac say the same (RLOCAL_TIMING_FILE).
+      const marksFile = join(evidenceDir(state), "marks.jsonl");
+      const startMarks = existsSync(marksFile) ? readFileSync(marksFile, "utf8").split("\n").flatMap(line => { try { const mark = JSON.parse(line) as Record<string, unknown>; return /^(disk:checked|copy:ready|copy:lock-before|template:read|copy:unsealed)$/.test(String(mark.phase)) ? [Object.fromEntries(Object.entries(mark).filter(([key]) => key !== "pid" && key !== "ts").map(([key, value]) => [key, key === "box" ? String(value).slice(0, 8) : value]))] : []; } catch { return []; } }) : [];
+      run.observations.startLines = { printed: startLines, marks: startMarks };
       run.observations.prompts = prompts;
       run.observations.replies = [...past.replies, ...(threadId ? repliesOf(await threadShow(state, threadId).catch(() => undefined)) : [])].map(text => run.redact(text));
       return run.finish(

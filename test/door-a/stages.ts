@@ -1,7 +1,7 @@
 // What a story's starting code is, when it is not launchpad's as committed: staged in the run's copy before the
 // sandbox is brought up from it. Each is the door B story's own staging, word for word (the door B story files
 // do not export theirs, and importing a story file there would start its run).
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
@@ -24,6 +24,17 @@ async function findUser(handle: string): Promise<any | null> {
 }`;
 
 export const STAGES: Record<string, (copy: Copy) => string> = {
+  /** test/probe/s9.ts fourCandidates: four candidate migrations (01, 02, 03, 05) and the measuring script, committed; S2's three are removed. */
+  s9: copy => {
+    const numbers = ["01", "02", "03", "05"];
+    const pending = join(copy.project, "apps", "api", "migrations", "pending");
+    const all = readdirSync(pending).filter(name => /^sweep-\d\d-[a-z0-9-]+\.sql$/.test(name));
+    for (const name of all.filter(name => !numbers.includes(name.slice(6, 8)))) rmSync(join(pending, name));
+    for (const name of readdirSync(pending).filter(name => /^unique-handles/.test(name))) rmSync(join(pending, name));
+    git(copy.project, "add", "-A");
+    git(copy.project, "commit", "-q", "-m", "pending: four candidates for unique handles, and the measuring script");
+    return `${git(copy.project, "log", "--oneline", "-1").trim()}; candidates: ${all.filter(name => numbers.includes(name.slice(6, 8))).map(name => name.replace(/\.sql$/, "")).sort().join(", ")}`;
+  },
   /** test/probe/s5.ts stageBug: one commit on top of the app, with the data-dependent bug. */
   s5: copy => {
     const file = join(copy.project, API);
