@@ -637,6 +637,24 @@ the sandbox's name passed over that save and rebuilt from the exported refs (cas
 395.3 s), because raildev lists a save with no source sandbox; fixed on this side in afa19eb. A fork's own api
 name answered 200 over HTTPS from outside.
 
+### Four forks asked of the sealed base at once, and the session started early (run 13)
+
+Tree 04823ae. Four forks ready in 106.1 s (run 11: 98.8 s), with 2 other sandboxes running and Stacker busier than
+usual (the base's cold bring-up took 509 s). Asked together at 13.1 s, the four copies of the sealed base were
+answered at 48.6 to 50.5 s: 35 to 37 s, where run 11's chain had one copy of the base after 6.1 s and three copies
+of that fork 5 s after they were asked. The base was sealed 51.0 s. So the design's rule (5.1: one copy of the
+base, the others from it) is also the fast one; `RLOCAL_FORKS_TOGETHER=1` stays a switch for measuring.
+
+The session started while the copy's Docker came up: from the exec reaching a fork to `/ready`'s 200, 10.5 to
+11.4 s (13.9 s in run 12); the daemon started before Docker answered four times without a retry. `/ready` itself
+1.5 to 1.9 s. Each fork's `rlocal up` ended 29.6 to 35.3 s after `/ready`. Each fork's own api name answered 200
+over HTTPS from outside, each different from the base's. Commands side by side 13.4 s; keep-one 11.6 s, verified.
+
+Sending rlocal's tree to the base beside the seal (3199a23) was removed (6d6d27f): it saved nothing, and a daemon
+whose source changes replaces itself, the replacement coming up open, so the copies were taken of a base that
+was no longer sealed (`/unseal` answered "the workspace is open, not sealed"; each fork still booted with no
+workload container running).
+
 ### Rules added on this side since run 10 (unit tested; live where said)
 
 - **Design 4.6, a call that finds the session ended starts it** (`src/connection.ts`): a reply line that carries
