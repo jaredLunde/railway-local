@@ -20,15 +20,15 @@
 // A functional run: it takes one of the two raildev slots (docs/DIRECTIVES.md, "Running on raildev") and releases it.
 // Creates one small sandbox and destroys it. Never writes to the fixture project.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connection.ts";
 import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
-import { deleteTemplate, listTemplates, readSandbox } from "../../src/raildev.ts";
-import { attachByName, farOf, remoteProjectDir } from "../../src/sandbox.ts";
+import { deleteTemplate, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
+import { attachByName, farOf, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
@@ -37,6 +37,8 @@ const RLOCAL = join(REPO, "bin", "rlocal");
 const LOGS = join(REPO, "test", ".tmp", "workspace");
 const SIZE = option("--size", "small");
 const SKIP = new Set(option("--skip", "").split(",").filter(Boolean));
+/** Legs that run only when asked for: once, running (resume, the sandbox still running), sweep (four forks, a command in each, keep one). */
+const WITH = new Set(option("--with", "").split(",").filter(Boolean));
 const IDLE_MINUTES = 1;
 
 // ---- the slot -----------------------------------------------------------------------------------------------
@@ -379,6 +381,138 @@ async function resumed(staged: Stage, old: SandboxTarget, name: string, where: s
   if (!run.keep) await deleteTemplate(old.environmentId, `teardown.${old.sandboxId}`).catch(() => {});
 }
 
+/** Waits until at most `most` sandboxes that are not this run's are live in the environment (Stacker has about 16 GB for all of them). */
+async function room(staged: Stage, most: number, why: string): Promise<void> {
+  const began = Date.now();
+  for (let said = false; ; ) {
+    const saved = recordOf(staged.copy.project);
+    const mine = new Set([saved?.id, ...(saved?.forks ?? []).map(fork => fork.id)]);
+    const others = (await liveSandboxes(staged.facts.environmentId).catch(() => undefined))?.filter(box => !mine.has(box.id));
+    if (others && others.length <= most) return void run.note(`room ${why}`, `${others.length} other live sandbox(es) (${others.map(box => box.name ?? box.id.slice(0, 8)).join(", ") || "none"}); waited ${Math.round((Date.now() - began) / 1000)} s`);
+    if (!said) console.log(`      waiting ${why}: ${others?.length ?? "?"} other live sandboxes, room for ${most}`);
+    said = true;
+    await sleep(10_000);
+  }
+}
+
+/** `once` (design 4.5), end to end: a command that must run exactly once, across a cut stream and across a killed command line. */
+async function once(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const count = async (file: string) => Number((await execOnce(target, `wc -l < ${file} 2>/dev/null || echo 0`)).output.trim()) || 0;
+  // (a) In this process: the stream is cut while the command runs; the connection sends the request again under its id.
+  const first = `once-a-${Date.now().toString(36)}`;
+  const fileA = `/tmp/${first}.count`;
+  const began = Date.now();
+  const asked = runIn(target, { once: first, command: `echo started >> ${fileA}; sleep 12; echo finished-a`, timeoutSec: 120 });
+  for (let waited = 0; waited < 30_000 && (await count(fileA)) === 0; waited += 500) await sleep(500);
+  const streamsBefore = connectionTo(target).streams;
+  const dropped = dropGatewaySockets();
+  const reply = await asked.catch(error => ({ error: String(error), output: "" }) as Awaited<typeof asked>);
+  const again = await runIn(target, { once: first, command: `echo started >> ${fileA}; sleep 12; echo finished-a`, timeoutSec: 30 });
+  run.check(
+    "once: a command marked once, its stream cut while it ran: the request is sent again on a new stream, the caller gets the command's own result, and it ran exactly once; asked again, it is reported and not started",
+    dropped > 0 && reply.exitCode === 0 && /finished-a/.test(reply.output) && (await count(fileA)) === 1 && again.recorded === true && again.exitCode === 0 && connectionTo(target).streams > streamsBefore,
+    `${dropped} socket(s) cut; reply exit ${reply.exitCode}${reply.error ? ` (${reply.error})` : ""}, output ${JSON.stringify(reply.output.trim().slice(-40))}; started ${await count(fileA)} time(s); streams ${streamsBefore} -> ${connectionTo(target).streams}; second ask: recorded ${again.recorded}, exit ${again.exitCode}; ${Date.now() - began} ms in all for a 12 s command`,
+  );
+  // (b) Through the command line: `rlocal sandbox run --once`, killed (by PID) while the command runs; then asked again.
+  const second = `once-b-${Date.now().toString(36)}`;
+  const fileB = `/tmp/${second}.count`;
+  const args = ["sandbox", "run", ...where, "--once", second, "--timeout", "120", "--", `echo started >> ${fileB}; sleep 20; echo finished-b`];
+  const env = Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1" }).filter(([, value]) => value !== undefined)) as Record<string, string>;
+  const child = spawn(RLOCAL, args, { cwd: project, stdio: "ignore", env });
+  const exited = new Promise<number | null>(resolve => child.on("close", (code, signal) => resolve(signal ? null : code)));
+  const startedAt = Date.now();
+  for (let waited = 0; waited < 60_000 && (await count(fileB)) === 0; waited += 500) await sleep(500);
+  const reachedMs = Date.now() - startedAt;
+  if (child.pid) process.kill(child.pid, "SIGKILL");
+  const killed = (await exited) === null;
+  const retry = await cli(project, args, "5-once-again", 5 * 60_000);
+  const result = await cli(project, ["sandbox", "run", ...where, "--once", second, "--timeout", "120"], "5-once-result", 5 * 60_000);
+  run.timings.onceAgainS = retry.seconds;
+  run.check(
+    "once, through the CLI: `rlocal sandbox run --once <name>` killed while its command ran; the same command line again starts nothing and says so; asked by name, it gives the command's output and exit code; the command ran exactly once",
+    killed && /was already started/.test(retry.output) && result.status === 0 && /finished-b/.test(result.output) && (await count(fileB)) === 1,
+    `first command line reached the sandbox in ${reachedMs} ms and was killed: ${killed}; again: exit ${retry.status} in ${retry.seconds} s (${run.oneLine(retry.output).slice(0, 160)}); by name: exit ${result.status} in ${result.seconds} s, output ${JSON.stringify(result.output.trim().split("\n")[0])}; started ${await count(fileB)} time(s)`,
+  );
+}
+
+/** Resume's first case (design 5.3): the sandbox is still running; another checkout of the repository asks for it by name. */
+async function running(staged: Stage, target: SandboxTarget, name: string, where: string[]): Promise<void> {
+  const source = staged.copy.project;
+  const other = join(mkdtempSync(join(tmpdir(), "rlocal-other-")), "launchpad");
+  cpSync(source, other, { recursive: true, verbatimSymlinks: true, filter: from => !relative(source, from).startsWith(join(".railway", "local")) || relative(source, from) === join(".railway", "local.env") });
+  const before = (await execOnce(target, `echo "$(git rev-parse HEAD) $(git symbolic-ref --short HEAD) $(git status --porcelain | wc -l | tr -d ' ')"`, { cwd: target.projectDir })).output.trim();
+  const liveBefore = (await liveSandboxes(target.environmentId)).map(box => box.id).sort();
+  const up = await cli(other, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), "--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"], "6-resume-running", 20 * 60_000, { RLOCAL_RESUME: name });
+  run.timings.resumeRunningS = up.seconds;
+  const saved = recordOf(other);
+  const after = (await execOnce(target, `echo "$(git rev-parse HEAD) $(git symbolic-ref --short HEAD) $(git status --porcelain | wc -l | tr -d ' ')"`, { cwd: target.projectDir })).output.trim();
+  const liveAfter = (await liveSandboxes(target.environmentId)).map(box => box.id).sort();
+  const mineAfter = liveAfter.filter(id => !staged.liveBefore.has(id));
+  const said = up.output.split("\n").find(line => /resum|still running|is running/i.test(line)) ?? "";
+  run.note("resume (running): what it said", said.trim());
+  run.check(
+    "resume: by name, the sandbox still running, from another checkout with no record of it: that checkout now points at the same sandbox, no sandbox was created, and the workspace's commit, branch and uncommitted work are untouched",
+    up.status === 0 && saved?.id === target.sandboxId && before === after && mineAfter.length === liveBefore.filter(id => !staged.liveBefore.has(id)).length,
+    `exit ${up.status} in ${up.seconds} s; the other checkout's record: ${saved?.id?.slice(0, 8)} (the sandbox: ${target.sandboxId.slice(0, 8)}); this run's live sandboxes before/after: ${liveBefore.filter(id => !staged.liveBefore.has(id)).length}/${mineAfter.length}; workspace before "${before}" after "${after}"; ${run.oneLine(said).slice(0, 200)}`,
+  );
+  rmSync(join(other, ".."), { recursive: true, force: true });
+}
+
+/** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
+async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const labels = ["a", "b", "c", "d"];
+  const timing = join(LOGS, "sweep-timing.jsonl");
+  rmSync(timing, { force: true });
+  // Four more small sandboxes beside the base: at most two that are not this run's may be live.
+  await room(staged, 2, "before the four forks");
+  process.env.RLOCAL_TIMING_FILE = timing;
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "7-sweep-fork", 30 * 60_000);
+  delete process.env.RLOCAL_TIMING_FILE;
+  run.timings.sweepForkS = forked.seconds;
+  const saved = recordOf(project)!;
+  const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
+  run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
+  if (!made.every(fork => fork?.id)) return;
+  // A different candidate in each: an edit committed there, then a command of its own length; one of them fails.
+  const command = (label: string, index: number) =>
+    `echo "candidate ${label}" > candidate.harness.txt && git add candidate.harness.txt && git -c user.name=agent -c user.email=agent@sandbox commit -q -m "candidate ${label}" && sleep ${2 + index * 2} && echo "result ${label} $(git rev-parse --short HEAD) containers=$(docker ps -q | wc -l | tr -d ' ')"${label === "d" ? " && exit 3" : ""}`;
+  const began = Date.now();
+  const results = await Promise.all(labels.map(async (label, index) => {
+    const at = Date.now();
+    const done = await cli(project, ["sandbox", "run", ...where, "--box", label, "--once", `sweep-${label}`, "--timeout", "300", "--", command(label, index)], `7-sweep-run-${label}`, 10 * 60_000);
+    return { label, status: done.status, seconds: Math.round((Date.now() - at) / 100) / 10, line: done.output.split("\n").find(text => /^result /.test(text)) ?? "" };
+  }));
+  const wall = Math.round((Date.now() - began) / 100) / 10;
+  run.timings.sweepRunsS = wall;
+  run.check(
+    "sweep: a different command in each fork, all at once through `rlocal sandbox run --box`, each result gathered with its own exit code",
+    results.every(result => new RegExp(`^result ${result.label} [0-9a-f]{7,} containers=\\d+`).test(result.line)) && results.filter(result => result.status === 0).length === 3 && results.find(result => result.label === "d")?.status === 3,
+    `${wall} s for the four side by side; ${results.map(result => `${result.label}: exit ${result.status} in ${result.seconds} s (${result.line})`).join("; ")}`,
+  );
+  const kept = await cli(project, ["sandbox", "destroy", ...where, "--keep", "b"], "7-sweep-keep", 15 * 60_000);
+  run.timings.sweepKeepS = kept.seconds;
+  const after = recordOf(project)!;
+  const others = made.filter(fork => fork!.label !== "b").map(fork => fork!);
+  let gone: string[] = [];
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    gone = await Promise.all(others.map(async fork => (await readSandbox(fork.id, target.environmentId).catch(() => undefined))?.status ?? "gone"));
+    if (gone.every(status => /DESTROYED|gone/.test(status))) break;
+    await sleep(5000);
+  }
+  const captures = new Set((await listTemplates(target.environmentId).catch(() => [])).map(entry => entry.name));
+  const inCheckout = others.map(fork => {
+    const ref = Object.keys(targetRefs(project, fork.id)).find(name => name.startsWith(`refs/remotes/rlocal-${id8(fork.id)}/`) && name.endsWith(`-${fork.label}`));
+    return ref ? git(project, "log", "-1", "--format=%s", ref).trim() : "no ref";
+  });
+  run.check(
+    "sweep: keep one: the other three are destroyed with discard only after each one's candidate commit is verified in the checkout on its own branch; home is the kept fork",
+    kept.status === 0 && gone.every(status => /DESTROYED|gone/.test(status)) && others.every(fork => !captures.has(`teardown.${fork.id}`)) && inCheckout.every((subject, index) => subject === `candidate ${others[index]!.label}`) && after.home === made[1]!.id,
+    `exit ${kept.status} in ${kept.seconds} s; the others: ${gone.join(", ")}; captures taken: ${others.filter(fork => captures.has(`teardown.${fork.id}`)).length}; their branches' tips in the checkout: ${inCheckout.join(" | ")}; home ${after.home?.slice(0, 8)} (b ${made[1]!.id.slice(0, 8)})`,
+  );
+}
+
 let staged: Stage | undefined;
 let crashed: string | undefined;
 try {
@@ -388,16 +522,22 @@ try {
     const { copy, facts } = staged;
     const where = ["--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId];
     makeDirty(copy.project);
+    if (WITH.has("sweep")) await room(staged, 3, "before the bring-up");
     const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), "--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"], "1-up");
     const saved = recordOf(copy.project);
     run.timings.upS = up.seconds;
     run.check("bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started", up.status === 0 && Boolean(saved?.id) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; ${run.oneLine(up.output.split("\n").filter(line => /Ready in|daemon|could not/i.test(line)).join(" | "), 240)}`);
     if (up.status === 0 && saved?.id) {
       const target: SandboxTarget = { sandboxId: saved.id, environmentId: facts.environmentId, projectDir: remoteProjectDir("launchpad") };
-      await seeded(staged, target, up.output, saved.name);
-      await connection(staged, target);
-      await exported(staged, target, saved.name ?? "");
-      await byName(target, saved.name ?? "");
+      if (!SKIP.has("base")) {
+        await seeded(staged, target, up.output, saved.name);
+        await connection(staged, target);
+        await exported(staged, target, saved.name ?? "");
+        await byName(target, saved.name ?? "");
+      }
+      if (WITH.has("once")) await once(staged, target, where);
+      if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
+      if (WITH.has("sweep")) await sweep(staged, target, where);
       if (!SKIP.has("forks")) await forks(staged, target, where);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
       disconnect(target);
