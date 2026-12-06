@@ -66,6 +66,8 @@ export interface ConnectionOptions {
    */
   startSession?: () => Promise<unknown>;
   sessionRestartMs?: number;
+  /** Told, once per outage, when the stream has not been opened for 2 s: what is waited for and for how long more. */
+  tell?: (words: string) => void;
 }
 
 /** The route of the line the daemon sends UP a held connection when it has work in hand and no counted session is running. */
@@ -200,16 +202,26 @@ export class Connection {
             void this.ensure();
           });
           for (const entry of [...this.pending.values()]) await this.write(entry, stream);
+          this.failingSince = undefined;
+          this.toldFailing = false;
         } catch (error) {
           this.failures += 1;
-          if (this.failures > (this.options.maxReconnects ?? 3)) {
+          this.failingSince ??= performance.now();
+          if (!this.toldFailing && performance.now() - this.failingSince >= 2000) {
+            this.toldFailing = true;
+            this.options.tell?.(`the sandbox cannot be reached (${(error instanceof Error ? error.message : String(error)).split("\n")[0]}); trying again for about 15 s, and what was sent is sent again under the same id, so it is carried out once`);
+          }
+          // Could not be opened at all (the platform's API did not answer: "fetch failed"): tried for about 15 s, not
+          // 2, so a moment without the network is ridden out. A stream that opens and ends at once (the sandbox is
+          // gone) still fails after three, above.
+          if (this.failures > (this.options.maxReconnects ?? 7)) {
             this.fail(error instanceof Error ? error : new Error(String(error)));
             if (!this.handler) return;
             // Serving: keep trying to be reachable, unhurried.
             await new Promise(resolve => setTimeout(resolve, this.options.serveRetryMs ?? 5000));
             continue;
           }
-          await new Promise(resolve => setTimeout(resolve, Math.min(2000, 100 * 2 ** this.failures)));
+          await new Promise(resolve => setTimeout(resolve, Math.min(4000, 100 * 2 ** this.failures)));
         }
       }
     })().finally(() => (this.opening = undefined));
@@ -217,6 +229,8 @@ export class Connection {
   }
 
   private answered = 0;
+  private failingSince: number | undefined;
+  private toldFailing = false;
 
   private receive(text: string): void {
     this.buffer += text;
@@ -491,7 +505,7 @@ export function connectionTo(target: SandboxTarget): Connection {
   const key = `${target.environmentId}/${target.sandboxId}`;
   let connection = connections.get(key);
   // Every caller gets the lifetime rule with the connection: a reply that says the counted session ended starts it.
-  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startSession(target) })));
+  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startSession(target), tell: words => void process.stderr.write(`  ${words}\n`) })));
   return connection;
 }
 

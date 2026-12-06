@@ -151,7 +151,7 @@ test("W: a request the daemon sends up the stream is answered on the same stream
 
 test("W: a connection that serves keeps its stream open: opened when the handler is set and reopened after a drop with nothing to send, until the handler is removed", async () => {
   const relay = daemon();
-  const connection = new Connection(relay.open, { serveRetryMs: 20 });
+  const connection = new Connection(relay.open, { serveRetryMs: 20, maxReconnects: 3 });
   const until = async (done: () => boolean, what: string) => {
     for (let waited = 0; !done() && waited < 3000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(done(), what);
@@ -335,4 +335,28 @@ test("long-think-2: the daemon says, up a held connection, that it has work and 
   await settle();
   assert.equal(JSON.parse(other.streams[0]!.lines.find(line => line.includes('"up"'))!).status, 501);
   plain.close();
+});
+
+test("a platform that refuses connections for ten seconds is ridden out: the person is told after two, and an edit sent meanwhile is carried out once, under its one id", async () => {
+  const relay = daemon();
+  // Six refusals with the connection's own backoff (0.2, 0.4, 0.8, 1.6, 3.2, 4 s) are about ten seconds.
+  relay.refuseNext(6);
+  const told: string[] = [];
+  const connection = new Connection(relay.open, { tell: words => told.push(words) });
+  const began = Date.now();
+  const edited = await connection.request<{ echo: string }>("/edit", { text: "one edit" }, { id: "edit-1", timeoutMs: 60_000 });
+  const took = Date.now() - began;
+  assert.equal(edited.status, 200);
+  assert.equal(edited.reply.echo, "one edit");
+  assert.ok(took >= 9000 && took < 20_000, `rode out ${took} ms`);
+  assert.equal(relay.ran.get("edit-1"), 1, "carried out once");
+  assert.equal(told.length, 1, "told once");
+  assert.match(told[0]!, /cannot be reached \(no route to the sandbox\); trying again for about 15 s/);
+  // Refused for longer than the window (here a short one): the request fails with what happened.
+  const gone = daemon();
+  gone.refuseNext(20);
+  const other = new Connection(gone.open, { maxReconnects: 2 });
+  await assert.rejects(() => other.request("/edit", { text: "x" }, { id: "edit-2", timeoutMs: 60_000 }), /no route to the sandbox \(\/edit, edit-2\)/);
+  other.close();
+  connection.close();
 });
