@@ -26,7 +26,8 @@ function staleReads(run: any): { count: number; what: string[] } {
       if (call.tool && !call.view && /^railway_(status|check|logs|run)$/.test(call.tool) && typeof call.generationBefore === "number" && (call.applied ?? 0) < call.generationBefore && !call.isError && !call.refused) what.push(`${call.tool} answered at generation ${call.applied} while ${call.generationBefore} was current`);
     }
   }
-  for (const beat of run.beats ?? []) for (const text of beat.staleReads ?? []) if (!/^railway_/.test(text)) what.push(`${beat.turn}: ${text}`);
+  const fromTrace = existsSync(file);
+  for (const beat of run.beats ?? []) for (const text of beat.staleReads ?? []) if (!fromTrace || !/^railway_/.test(text)) what.push(`${beat.turn}: ${text}`);
   return { count: what.length, what };
 }
 
@@ -36,6 +37,7 @@ const threads = runs.map(run => ({
   startedAt: run.startedAt,
   commit: run.commit,
   model: run.model,
+  server: run.server ?? "prototype: test/probe/server.ts",
   condition: run.condition,
   wordingRound: run.wordingRound,
   result: run.result,
