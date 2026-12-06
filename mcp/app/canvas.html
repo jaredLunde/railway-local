@@ -70,14 +70,14 @@
   .icon-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
   .icon-btn[hidden] { display: none; }
   .icon-btn svg { width: 14px; height: 14px; }
-  .icon-btn.ok { color: var(--green-600); }
+  .icon-btn.ok { color: var(--foreground); }
   /* The header's own action waits for the pointer or the keyboard, as a row's does; the canvas keeps its full-screen button in view. */
   #bar .icon-btn { margin-left: -6px; }
-  body:not([data-mode="canvas"]) #bar .icon-btn { opacity: 0; transition: opacity 100ms; }
+  body:not([data-mode="canvas"]):not([data-mode="plan"]) #bar .icon-btn { opacity: 0; transition: opacity 100ms; }
   #frame:hover #bar .icon-btn, #bar .icon-btn:focus-visible { opacity: 1; }
 
   /* ---- the row: a mark, a name, one fact, one action. Every view is a list of these. ---- */
-  .list { padding: 0 8px 8px; }
+  .list { padding: 0 8px 8px; } .list.under { padding-top: 8px; border-top: 1px solid var(--gray-100); }
   body[data-display-mode="fullscreen"] .list { width: 100%; max-width: 720px; margin: 0 auto; }
   .r-line { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; border-radius: 8px; }
   .r-line:has(> button.r-main):hover { background: var(--hover-bg); }
@@ -91,10 +91,11 @@
   /* The one row that needs a person is the only loud thing in the frame. */
   .r.loud .r-name { color: var(--foreground); font-weight: 600; }
   .r.loud .r-fact { color: var(--foreground); }
-  .r.t-danger .r-fact { color: var(--red-600); } .r.t-warn .r-fact { color: var(--yellow-600); } .r.t-info .r-fact { color: var(--blue-600); }
+  .r.t-attn .r-fact { color: var(--attn); }
   .r.dim .r-main { opacity: .5; }
-  .m-ok { color: var(--green-500); } .m-todo { color: var(--gray-400); } .m-bad { color: var(--red-500); } .m-warn { color: var(--yellow-500); }
-  :root[data-theme="dark"] .m-bad { color: var(--red-600); }
+  /* Neutral by default: what is fine is a grey mark. One colour, on the one thing that needs a person. */
+  .m-ok { color: var(--gray-500); } .m-todo { color: var(--gray-400); } .m-attn { color: var(--attn); } .m-fork { color: var(--gray-500); }
+  :root { --attn: var(--red-600); }
   .r-act { display: grid; place-items: center; opacity: 0; transition: opacity 100ms; }
   .r-line:hover .r-act, .r:focus-within > .r-line .r-act, .r.open > .r-line .r-act { opacity: 1; }
   @media (hover: none) { .r-act, #bar .icon-btn { opacity: 1 !important; } }
@@ -107,33 +108,33 @@
   .r-more b { font-weight: 600; color: var(--foreground); }
   .r-more .q { color: var(--gray-500); }
   .r-more .why { color: var(--foreground); }
-  .r-more .delta { color: var(--yellow-600); }
-  .r-more code { font-family: var(--mono); color: var(--pink-600); }
+  .r-more .delta { color: var(--foreground); }
+  .r-more code { font-family: var(--mono); color: var(--foreground); }
   .r-more .text { user-select: all; -webkit-user-select: all; cursor: text; }
   .t-btn { all: unset; margin-left: 10px; color: var(--gray-500); cursor: pointer; border-radius: 4px; white-space: nowrap; }
   .t-btn:first-child { margin-left: 0; }
   .t-btn:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
   .t-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
-  .t-btn.ok { color: var(--green-600); }
-  /* logs-v2: mono rows on red-50. The end of a log is where the error is, so it opens scrolled there. */
-  .log { margin: 6px 0; padding: 8px 10px; max-height: 116px; overflow: auto; border-radius: 8px; background: var(--red-50); font: inherit; font-family: var(--mono); color: var(--gray-700); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .t-btn.ok { color: var(--foreground); }
+  /* logs-v2: mono rows; the tint is left out so the frame keeps to one colour. The end of a log is where the error is, so it opens scrolled there. */
+  .log { margin: 6px 0; padding: 8px 10px; max-height: 116px; overflow: auto; border-radius: 8px; background: var(--gray-100); font: inherit; font-family: var(--mono); color: var(--gray-700); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
   .log:focus-visible { outline: 2px solid var(--pink-600); outline-offset: 1px; }
   #empty { padding: 0 16px 14px; color: var(--gray-500); }
 
   /* ---- status marks (ServiceCanvas/statusIcons.tsx, ServiceNode.tsx) ---- */
   .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: var(--gray-600); }
-  .status.t-success { color: var(--green-600); } .status.t-danger { color: var(--red-600); } .status.t-warn { color: var(--yellow-600); } .status.t-info { color: var(--blue-600); } .status.t-progress { color: var(--gray-500); }
-  .online .core { fill: var(--green-500); } .online .ring { stroke: var(--green-200); opacity: .5; }
-  /* The agent spinner on a service card: border-2 border-gray-300 border-t-pink-500, linear. */
-  .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--pink-500); border-radius: 50%; animation: spin .7s linear infinite; }
+  .status.t-success { color: var(--gray-600); } .status.t-danger, .status.t-warn { color: var(--attn); } .status.t-info { color: var(--gray-600); } .status.t-progress { color: var(--gray-500); }
+  .online .core { fill: var(--gray-500); } .online .ring { stroke: var(--gray-300); opacity: .6; }
+  /* The spinner on a service card, in grey: violet is kept for a primary action. */
+  .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--gray-700); border-radius: 50%; animation: spin .7s linear infinite; }
   /* NodeBadge: 10px semibold, text-background on {colour}-300... here the 500 step so it reads at this size in both themes. */
   .badge { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--background); white-space: nowrap; }
-  .badge.b-add { background: var(--green-500); } .badge.b-change { background: var(--blue-500); color: #fff; } .badge.b-remove { background: var(--red-500); color: #fff; }
-  :root[data-theme="dark"] .badge.b-add { background: var(--green-600); }
+  .badge { background: transparent !important; color: var(--gray-600) !important; border: 1px solid var(--gray-300); line-height: 13px; }
+
 
   /* ---- the canvas (plan, architecture) ---- */
   /* canvas/index.tsx: dots, gap 24, size 1, var(--gray-400). Drawn here at 2/3 scale, as the cards are. */
-  .canvas { position: relative; overflow: hidden; background-image: radial-gradient(circle at 1px 1px, var(--gray-400) 0.75px, transparent 1px); background-size: 16px 16px; touch-action: none; cursor: grab; }
+  .canvas { position: relative; overflow: hidden; background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--gray-400) 50%, transparent) 0.75px, transparent 1px); background-size: 16px 16px; touch-action: none; cursor: grab; }
   .canvas.dragging { cursor: grabbing; }
   .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .world.glide { transition: transform 240ms var(--ease-spring); }
@@ -141,19 +142,20 @@
   /* ServiceReferenceEdge.tsx: smooth step, gray-400, 1px, dashed 5,5; Markers.tsx arrow in gray-300. */
   .edge { fill: none; stroke: var(--gray-400); stroke-width: 1; stroke-dasharray: 4 4; }
   .edge.dead { stroke: var(--gray-300); opacity: .7; }
-  .edge.hot { stroke: var(--pink-500); stroke-width: 1.5; opacity: 1; }
+  .edge.hot { stroke: var(--gray-700); stroke-width: 1.5; opacity: 1; }
   .arrow { fill: none; stroke: var(--gray-400); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-  .arrow.dead { stroke: var(--gray-300); } .arrow.hot { stroke: var(--pink-500); }
+  .arrow.dead { stroke: var(--gray-300); } .arrow.hot { stroke: var(--gray-700); }
   /* canvas/Node.tsx at 2/3 scale: the real card is 288 x 144, p-6, rounded-xl, border-gray-200, shadow-sm. */
   .node { position: absolute; display: flex; flex-direction: column; cursor: default; }
   .node-card { position: relative; z-index: 2; height: 70px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; background: var(--card); border: 1px solid var(--gray-200); border-radius: 10px; box-shadow: var(--shadow-sm); transition: border-color 100ms ease-in-out, box-shadow 100ms ease-in-out; }
-  .node:hover .node-card, .node.hot .node-card { border-color: var(--pink-200); box-shadow: 0 0 0 4px var(--hover-ring); }
+  .node:hover .node-card, .node.hot .node-card { border-color: var(--gray-300); box-shadow: 0 0 0 4px var(--hover-ring); }
   :root[data-theme="dark"] .node:hover .node-card { border-color: var(--gray-300); }
-  .node.errored .node-card { border-color: var(--red-400); }
+  .node.errored .node-card { border-color: var(--attn); }
   .node .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .node .name { font-weight: 600; font-size: 13.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .node .kind { width: 18px; height: 18px; color: var(--foreground); display: grid; place-items: center; }
-  .node .kind svg { width: 18px; height: 18px; }
+  .node .kind svg { width: 18px; height: 18px; filter: grayscale(1); }
+  .edge.dangling { stroke: var(--attn); } .node-card.bare { justify-content: center; }
   .node .badge { position: absolute; top: 7px; right: 7px; }
   .node.off .node-card { background: var(--canvas); border-style: dashed; box-shadow: none; }
   .node.off .name, .node.off .kind { color: var(--gray-500); }
@@ -164,7 +166,7 @@
   .modifier svg { width: 13px; height: 13px; }
   .modifier .what { color: var(--gray-600); overflow: hidden; text-overflow: ellipsis; }
   .modifier .how { margin-left: auto; padding-left: 6px; }
-  .modifier.m-directory .how, .modifier.m-fork .how { color: var(--pink-600); }
+  .modifier.m-directory .how, .modifier.m-fork .how { color: var(--gray-700); }
   /* CanvasControls.tsx: bottom-left, bg-secondaryBg border rounded-md, stacked ghost icon buttons. */
   .controls { position: absolute; left: 10px; bottom: 10px; z-index: 5; display: flex; background: var(--secondaryBg); border: 1px solid var(--gray-200); border-radius: 6px; overflow: hidden; }
   .controls .icon-btn { width: 26px; height: 24px; border-radius: 0; } .controls .icon-btn svg { width: 14px; height: 14px; }
@@ -183,8 +185,8 @@
   .flash { animation: flash 1200ms ease-out 1; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-  @keyframes flash { from { background: var(--green-100); } }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spinner { border-top-color: var(--pink-500); } }
+  @keyframes flash { from { background: var(--hover-bg); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spinner { border-top-color: var(--gray-700); } }
 </style>
 </head>
 <body>
@@ -442,7 +444,7 @@
     const full = document.body.dataset.displayMode === "fullscreen";
     bar.innerHTML = `${ICON.railway}<span class="project"${data.instance ? ` title="Copy of the project named ${esc(data.instance)}"` : ""}>${esc(data.project)}</span><span class="title"${head.tip ? ` title="${esc(head.tip)}"` : ""}>${esc(head.title)}</span><span class="grow"></span>` +
       `<button type="button" class="icon-btn" data-act="refresh" ${S.caps.serverTools && (mode === "canvas" || mode === "verify") ? "" : "hidden"} title="${mode === "verify" ? "Check again" : "Refresh"}" aria-label="${mode === "verify" ? "Check again" : "Refresh"}">${ICON.refresh}</button>` +
-      `<button type="button" class="icon-btn" data-act="expand" ${mode === "canvas" && S.modes.includes("fullscreen") ? "" : "hidden"} title="${full ? "Exit full screen" : "Full screen"}" aria-label="${full ? "Exit full screen" : "Full screen"}" data-expanded="${full}">${full ? ICON.minimize : ICON.maximize}</button>` +
+      `<button type="button" class="icon-btn" data-act="expand" ${(mode === "canvas" || mode === "plan") && S.modes.includes("fullscreen") ? "" : "hidden"} title="${full ? "Exit full screen" : "Full screen"}" aria-label="${full ? "Exit full screen" : "Full screen"}" data-expanded="${full}">${full ? ICON.minimize : ICON.maximize}</button>` +
       `<span class="state num" data-bar-state${head.tally ? " data-tally" : ""}>${head.num ? `<b>${head.num}</b>` : ""}${head.unit ? `<span>${esc(head.unit)}</span>` : ""}</span>`;
   }
   bar.addEventListener("click", event => {
@@ -476,7 +478,7 @@
     document.body.dataset.mode = mode;
     renderBar(data);
     if (mode === "superseded" || mode === "idle") view.innerHTML = "";
-    else if (mode === "plan") renderPlan(data);
+    else if (mode === "plan") renderPlan(data, width);
     else if (mode === "canvas") renderArchitecture(data, width);
     else if (mode === "verify") renderVerify(data);
     else if (mode === "forks") renderForks(data);
@@ -516,8 +518,8 @@
     todo: svg16("m-todo", '<circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/>'),
     gone: svg16("m-todo", '<path d="M5 8h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'),
     busy: '<span class="spinner"></span>',
-    bad: disc("m-bad", '<path d="m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8"/>'),
-    warn: disc("m-warn", '<path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/>'),
+    attn: disc("m-attn", '<path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/>'),
+    fork: '<svg class="m m-fork" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
   };
   const isOpen = (id, auto) => (S.open[id] === undefined ? Boolean(auto) : S.open[id]);
   function row(o) {
@@ -587,8 +589,8 @@
       (node.volumes || []).map(entry => l(esc(volumeHow(entry).long), `data-volume="${esc(entry.source)}"`)).join("") +
       l(stagesLine(node.stages), "data-stages"));
     return row({
-      id: node.name, indent, mark: bad ? MARK.bad : busy ? MARK.busy : up ? MARK.ok : MARK.todo, state: status.label,
-      name: esc(node.name), fact, tone: bad ? "danger" : "", loud: bad || lead || (mode === "progress" && busy), auto: Boolean(failure),
+      id: node.name, indent, mark: bad ? MARK.attn : busy ? MARK.busy : up ? MARK.ok : MARK.todo, state: status.label,
+      name: esc(node.name), fact, tone: bad ? "attn" : "", loud: bad || lead || (mode === "progress" && busy), auto: Boolean(failure),
       act: bad ? "" : node.url ? linkAct(node.url, node.name) : address ? copyAct(address, `Copy ${node.name} address`) : "",
       flash: S.previous[node.id] !== undefined && S.previous[node.id] !== node.state && up, more,
       attrs: `${lead ? "data-lead " : ""}data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-kind="${esc(node.kind)}" data-status="${esc(status.label)}"`,
@@ -618,12 +620,12 @@
       volumes + follows + (changes || synced) + l(esc(sandbox.note || "")) +
       (sandbox.id ? addressLine(sandbox.id, false) : l("A new Railway sandbox. Your working tree is synced in."));
     return row({
-      id: "sandbox", mark: failed ? MARK.bad : active && !S.stale ? MARK.busy : sandbox.id && sandbox.state !== "gone" ? MARK.ok : MARK.todo, state: sandbox.state,
-      name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "new" : "", tone: failed ? "danger" : "", loud: Boolean(failed || active), act: panel, more,
+      id: "sandbox", mark: failed ? MARK.attn : active && !S.stale ? MARK.busy : sandbox.id && sandbox.state !== "gone" ? (sandbox.label && sandbox.label !== "base" ? MARK.fork : MARK.ok) : MARK.todo, state: sandbox.state,
+      name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "new" : "", tone: failed ? "attn" : "", loud: Boolean(failed || active), act: panel, more,
       attrs: `data-sandbox="${esc(sandbox.id)}" data-sandbox-state="${esc(sandbox.state)}" data-sandbox-size="${esc(sandbox.size || "")}" data-sandbox-region="${esc(sandbox.region || "")}"${sandbox.id ? ` data-sandbox-id="${esc(sandbox.id)}"` : ""}`,
     });
   }
-  const staleRow = data => row({ id: "stale", mark: MARK.warn, state: "Not live", name: "Not live any more", fact: "", loud: true, auto: true, more: l("This is how it looked then. Ask for the status to see it now."), attrs: "data-stale" });
+  const staleRow = data => row({ id: "stale", mark: MARK.attn, state: "Not live", name: "Not live any more", fact: "", loud: true, auto: true, more: l("This is how it looked then. Ask for the status to see it now."), attrs: "data-stale" });
   function renderBringUp(data, mode) {
     const active = data.nodes.filter(node => !node.off);
     // Services first (their addresses are what people came for), then the data they read. Once ready, the one that was asked for leads.
@@ -636,7 +638,7 @@
     if (mode === "failure") {
       const failure = data.failure || { title: "The bring-up did not finish", reason: (data.job && data.job.progress && data.job.progress.error) || "", log: [], tries: [], stage: "run" };
       const owner = active.find(node => node.name === failure.service && (BAD.includes(node.state) || (node.stages || []).some(step => step.state === "failed")));
-      if (!owner || !data.failure) rows.push(row({ id: "failure", mark: MARK.bad, state: "Failed", name: esc(failure.title), fact: "", tone: "danger", loud: true, auto: true, more: failureMore(failure, "failure"), attrs: `data-failure="${esc(failure.service || "")}" data-failure-stage="${esc(failure.stage)}"` }));
+      if (!owner || !data.failure) rows.push(row({ id: "failure", mark: MARK.attn, state: "Failed", name: esc(failure.title), fact: "", tone: "attn", loud: true, auto: true, more: failureMore(failure, "failure"), attrs: `data-failure="${esc(failure.service || "")}" data-failure-stage="${esc(failure.stage)}"` }));
     }
     rows.push(sandboxRow(data, mode));
     for (const node of ordered) rows.push(serviceRow(node, mode, data, Boolean(data.sandbox)));
@@ -652,7 +654,7 @@
     const down = data.nodes.filter(node => !node.off && ["crashed", "unhealthy", "failed", "stopped"].includes(node.state));
     const rows = [sandboxRow(data, "verify")];
     failed.forEach((entry, index) => rows.push(row({
-      id: `failed-${index}`, indent: Boolean(data.sandbox), mark: MARK.bad, state: "Failed", name: `${esc(entry.subject)} ${esc(entry.what)}`, fact: "Failed", tone: "danger", loud: true, auto: index === 0,
+      id: `failed-${index}`, indent: Boolean(data.sandbox), mark: MARK.attn, state: "Failed", name: `${esc(entry.subject)} ${esc(entry.what)}`, fact: "Failed", tone: "attn", loud: true, auto: index === 0,
       more: l(`<span class="why">${esc(entry.detail)}</span>`) + l(testOf(entry)) + l(esc(down.map(node => `${node.name} is ${String(node.status.label).toLowerCase()}`).join(", "))),
       attrs: `data-evidence="${esc(entry.group)}" data-ok="false"`,
     })));
@@ -669,61 +671,75 @@
     view.firstElementChild.dataset.verdict = failed.length ? "fail" : "pass";
   }
 
-  // ---- forks: the base sandbox and what was forked from it, and after a sweep the candidate that ran in each ----
+  // ---- forks: the base sandbox and what was forked from it ----
+  // A fork that is up carries Railway's branch glyph where a service carries a dot: the mark itself says what the nested rows are.
   const FORK_STATE = { forking: "Forking", starting: "Starting", ready: "Online", failed: "Failed", gone: "Deleted" };
   const numberOf = entry => { const ms = /^(.*)_ms$/.exec(entry.name); return ms ? `${ms[1].replace(/_/g, " ")} ${entry.value} ms` : `${entry.name.replace(/_/g, " ")} ${entry.value}`; };
+  const panelBtn = fork => (fork.panelUrl ? `<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}" data-say="${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}">${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}</button>` : "");
+  const forkFacts = fork => l(`${[fork.id ? `<span class="mono" title="${esc(fork.id)}">${esc(fork.id.slice(0, 8))}</span>` : "", esc(fork.size || ""), esc(fork.detail || "")].filter(Boolean).join(" · ")}${panelBtn(fork)}`);
+  const forkAttrs = (fork, base) => `data-fork="${esc(base ? "base" : fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}"${fork.result && !base ? ` data-verdict="${esc(fork.result.verdict)}" data-candidate="${esc(fork.result.candidate)}"` : ""}${fork.kept ? " data-kept" : ""}`;
   function forkRow(fork, context) {
     const base = context.base === fork;
-    const result = context.results && !base ? fork.result : null;
     const busy = (fork.state === "forking" || fork.state === "starting") && !S.stale;
     const gone = fork.state === "gone";
     const own = (fork.differs || []).filter(text => !context.shared.includes(text));
-    const panel = fork.panelUrl ? `<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}" data-say="${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}">${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}</button>` : "";
-    let mark = fork.state === "failed" ? MARK.bad : busy ? MARK.busy : gone ? MARK.gone : fork.state === "ready" ? MARK.ok : MARK.todo;
-    let fact = fork.state !== "ready" ? esc(FORK_STATE[fork.state] || fork.state) : fork.url ? `<span class="mono">${esc(bare(fork.url))}</span>` : "Online";
-    let name = esc(base ? "base" : fork.label), tone = fork.state === "failed" ? "danger" : "", loud = busy || fork.state === "failed";
-    let more = (fork.url && !gone ? addressLine(fork.url, true) : "") + own.map(text => l(esc(text), "data-differs")).join("") +
-      l(`${[fork.id ? `<span class="mono" title="${esc(fork.id)}">${esc(fork.id.slice(0, 8))}</span>` : "", esc(fork.size || ""), esc(fork.detail || "")].filter(Boolean).join(" · ")}${panel}`);
-    if (base && context.results) {
-      const sweep = context.tree.sweep;
-      fact = "Untouched";
-      more = (sweep ? l(`Ran in <b>${esc(sweep.service)}</b>, one candidate per fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.${sweep.measure ? ` Measured in ${esc(sweep.measure.service)} after each, against this base.` : ""}`, "data-sweep") : "") + l(esc(["Every fork", context.sizes.length === 1 ? context.sizes[0] : "", ...context.shared].filter(Boolean).join(" · "))) + more;
-    }
-    if (result) {
-      // In a comparison the candidates that passed are the answer, so they are the ones that stand out; the rest keep their mark and their word.
-      const pass = result.verdict === "pass";
-      const nums = (result.numbers || []).map(numberOf);
-      mark = pass ? MARK.ok : result.verdict === "fail" ? MARK.bad : result.verdict === "warn" ? MARK.warn : MARK.todo;
-      name = esc(context.prefix && result.candidate.startsWith(context.prefix) ? result.candidate.slice(context.prefix.length) : result.candidate);
-      fact = fork.kept ? "Kept" : pass && nums.length ? esc(nums[0]) : esc(result.label);
-      tone = pass || fork.kept ? "" : result.verdict === "fail" ? "danger" : result.verdict === "warn" ? "warn" : "";
-      loud = context.anyKept ? Boolean(fork.kept) : pass;
-      more = l(result.changed && result.changed.length ? `<span class="delta">${esc(result.note)}</span>` : `<span class="${pass ? "" : "why"}">${esc(result.note || "")}</span>`, "data-note") +
-        l(esc([...nums, result.exitCode === undefined ? "" : `exit ${result.exitCode}`, `fork ${fork.label}`, gone ? "deleted with its copy of the data" : ""].filter(Boolean).join(" · "))) +
-        (fork.url && !gone ? addressLine(fork.url, true) : "");
-    }
     return row({
-      id: base ? "base" : fork.label, indent: !base, mark, state: result ? result.label : FORK_STATE[fork.state] || fork.state, name, fact, tone, loud, dim: gone && !fork.kept, more,
-      act: fork.url && !gone ? linkAct(fork.url, base ? "base" : fork.label) : "",
-      attrs: `data-fork="${esc(base ? "base" : fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}"${result ? ` data-verdict="${esc(result.verdict)}" data-candidate="${esc(result.candidate)}"` : ""}${fork.kept ? " data-kept" : ""}`,
+      id: base ? "base" : fork.label, indent: !base, state: FORK_STATE[fork.state] || fork.state,
+      mark: fork.state === "failed" ? MARK.attn : busy ? MARK.busy : gone ? MARK.gone : fork.state !== "ready" ? MARK.todo : base ? MARK.ok : MARK.fork,
+      name: esc(base ? "base" : fork.label), fact: fork.state !== "ready" ? esc(FORK_STATE[fork.state] || fork.state) : fork.url ? `<span class="mono">${esc(bare(fork.url))}</span>` : "Online",
+      tone: fork.state === "failed" ? "attn" : "", loud: busy || fork.state === "failed", dim: gone,
+      more: (fork.url && !gone ? addressLine(fork.url, true) : "") + own.map(text => l(esc(text), "data-differs")).join("") + (base && context.shared.length ? l(esc(["Every fork", ...context.shared].join(" · "))) : "") + forkFacts(fork),
+      act: fork.url && !gone ? linkAct(fork.url, base ? "base" : fork.label) : "", attrs: forkAttrs(fork, base),
     });
+  }
+  // ---- comparison: one decision, which candidate to keep ----
+  // The candidates that passed, best first by the number the command measured, in plain text; the best one is the only bold row.
+  // Everything that did not pass is one quiet row that opens to each with its reason in words. Nothing is coloured: nothing here is broken.
+  function renderComparison(data, tree, prefix) {
+    const short = result => (prefix && result.candidate.startsWith(prefix) ? result.candidate.slice(prefix.length) : result.candidate);
+    const measured = fork => { const first = fork.result && (fork.result.numbers || [])[0]; const value = first ? Number(first.value) : NaN; return Number.isNaN(value) ? Infinity : value; };
+    const tried = tree.forks.filter(fork => fork.result);
+    const kept = tree.forks.find(fork => fork.kept);
+    const passed = tried.filter(fork => fork.result.verdict === "pass").sort((a, b) => measured(a) - measured(b));
+    const out = tried.filter(fork => fork.result.verdict !== "pass");
+    const reason = fork => l(`<b>${esc(short(fork.result))}</b> ${esc(fork.result.label)}${fork.result.note && fork.result.verdict !== "pass" ? `: ${esc(fork.result.note)}` : (fork.result.numbers || []).length ? `, ${esc(numberOf(fork.result.numbers[0]))}` : ""}${fork.url && fork.state !== "gone" ? `<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(fork.url)}" data-say="${S.caps.openLinks ? "Open" : "Copy"}">${S.caps.openLinks ? "Open" : "Copy"}</button>` : ""}`, `${forkAttrs(fork, false)} data-note`);
+    const candidate = (fork, lead) => {
+      const result = fork.result, nums = (result.numbers || []).map(numberOf), gone = fork.state === "gone";
+      return row({
+        id: fork.label, mark: MARK.ok, state: fork.kept ? "Kept" : result.label, name: esc(short(result)), fact: fork.kept ? "Kept" : esc(nums[0] || result.label), loud: lead,
+        more: l(esc(result.note || ""), "data-note") + l(esc([...nums.slice(fork.kept ? 0 : 1), result.exitCode ? `exit ${result.exitCode}` : "", `fork ${fork.label}`].filter(Boolean).join(" · "))) + (fork.url && !gone ? addressLine(fork.url, true) : "") + (gone ? "" : forkFacts(fork)),
+        act: fork.url && !gone ? linkAct(fork.url, fork.label) : "", attrs: forkAttrs(fork, false),
+      });
+    };
+    const fold = (id, name, forks) => (forks.length ? row({ id, mark: MARK.gone, state: name, name, fact: String(forks.length), more: forks.map(reason).join(""), attrs: `data-fold="${id}"` }) : "");
+    const sweep = tree.sweep, base = tree.base;
+    const baseRow = row({
+      id: "base", mark: MARK.ok, state: "Untouched", name: "base", fact: "Untouched",
+      more: (sweep ? l(`Ran in <b>${esc(sweep.service)}</b>, one candidate per fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.${sweep.measure ? ` Measured in ${esc(sweep.measure.service)} after each, against this base.` : ""}`, "data-sweep") : "") + (base.url ? addressLine(base.url, true) : "") + forkFacts(base),
+      act: base.url ? linkAct(base.url, "base") : "", attrs: forkAttrs(base, true),
+    });
+    // Once one is kept the decision is made: it stands alone, and the rest are one row.
+    const rows = kept
+      ? [candidate(kept, true), fold("deleted", "Deleted", tried.filter(fork => fork !== kept && fork.state === "gone")), ...passed.filter(fork => fork !== kept && fork.state !== "gone").map(fork => candidate(fork, false)), fold("ruled-out", "Ruled out", out.filter(fork => fork.state !== "gone")), baseRow]
+      : [...passed.map((fork, index) => candidate(fork, index === 0)), fold("ruled-out", "Ruled out", out), baseRow];
+    view.innerHTML = listHtml(rows).replace("data-list", "data-list data-tree data-dense data-comparison");
   }
   function renderForks(data) {
     let tree = data.forkTree;
     if (!tree) { view.innerHTML = listHtml([row({ id: "none", mark: MARK.todo, state: "", name: "There is no sandbox to fork", fact: "" })]); return; }
     const results = compares(data);
-    if (!results) tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
-    const dense = results || tree.forks.length > 4;
-    // What every fork has in common is said once, in the base's row; so is the start every candidate's name shares.
-    const shared = tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];
+    const busy = tree.forks.some(fork => fork.state === "forking" || fork.state === "starting");
     const names = tree.forks.filter(fork => fork.result).map(fork => fork.result.candidate);
     let prefix = names.length > 1 ? names[0] : "";
     for (const name of names) while (prefix && !name.startsWith(prefix)) prefix = prefix.slice(0, -1);
     prefix = prefix.slice(0, prefix.search(/[^-_./ ]*$/));
-    const context = { base: tree.base, tree, results, shared: dense ? shared : [], prefix, sizes: [...new Set(tree.forks.map(fork => fork.size).filter(Boolean))], anyKept: tree.forks.some(fork => fork.kept) };
-    const stale = S.stale && tree.forks.some(fork => fork.state === "forking" || fork.state === "starting");
-    view.innerHTML = listHtml([stale ? staleRow(data) : "", forkRow(tree.base, context), ...tree.forks.map(fork => forkRow(fork, context))]);
-    view.firstElementChild.outerHTML = view.firstElementChild.outerHTML.replace("data-list", dense ? "data-list data-tree data-dense" : "data-list data-tree");
+    if (results && !busy) { renderComparison(data, tree, prefix); return; }
+    tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
+    const dense = tree.forks.length > 4;
+    // What every fork has in common is said once, in the base's row.
+    const shared = dense && tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];
+    const context = { base: tree.base, shared };
+    view.innerHTML = listHtml([S.stale && busy ? staleRow(data) : "", forkRow(tree.base, context), ...tree.forks.map(fork => forkRow(fork, context))]).replace("data-list", dense ? "data-list data-tree data-dense" : "data-list data-tree");
   }
 
   // ---- the canvas: plan and architecture ----
@@ -738,8 +754,9 @@
     for (const volume of node.volumes || []) { const v = volumeHow(volume); list.push({ kind: volume.source, icon: v.icon, what: v.what, how: v.how, long: v.long }); }
     return list.slice(0, 2);
   }
-  function nodeHtml(node, width) {
-    const badge = node.change && !node.off ? `<span class="badge b-${node.change.kind}">${node.change.kind === "add" ? "New" : node.change.kind === "remove" ? "Removed" : "Edited"}</span>` : "";
+  function nodeHtml(node, width, mode) {
+    // On a first start everything is new, so nothing says so; after that the badge marks what changes.
+    const badge = node.change && !node.off && !(S.data.plan && S.data.plan.firstRun) ? `<span class="badge b-${node.change.kind}">${node.change.kind === "add" ? "New" : node.change.kind === "remove" ? "Removed" : "Edited"}</span>` : "";
     const budget = Math.floor((width - 52) / 6);
     const tabs = modifiersOf(node).map(entry => {
       // The honest word for where the data comes from always fits; the name gives way first.
@@ -749,37 +766,40 @@
     }).join("");
     const errored = ["failed", "crashed", "unhealthy"].includes(node.state);
     return `<article class="node${node.off ? " off" : ""}${errored ? " errored" : ""}" data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-off="${Boolean(node.off)}" data-kind="${esc(node.kind)}" aria-label="${esc(`${node.name}, ${node.flavor}, ${node.status.label}`)}">` +
-      `<div class="node-card">${badge}<div class="top"><span class="kind">${kindIcon(node)}</span><span class="name">${esc(node.name)}</span></div>${statusHtml(node)}</div>${tabs}</article>`;
+      `<div class="node-card${mode === "plan" ? " bare" : ""}">${badge}<div class="top"><span class="kind">${kindIcon(node)}</span><span class="name">${esc(node.name)}</span></div>${mode === "plan" ? "" : statusHtml(node)}</div>${tabs}</article>`;
   }
-  function drawCanvas(data, width, maxHeight) {
+  function drawCanvas(data, width, maxHeight, mode) {
     // An edge between two things that are both off says nothing about this slice.
     const edges = data.edges.filter(edge => { const a = data.nodes.find(node => node.id === edge.from), b = data.nodes.find(node => node.id === edge.to); return a && b && !(a.off && b.off); });
     const fullscreen = document.body.dataset.displayMode === "fullscreen";
     // Full screen draws at a reading width and magnifies, rather than spreading small cards over a large frame.
-    const layout = layoutGraph(data.nodes.map(node => ({ id: node.id, h: nodeHeight(node) })), edges, { width: fullscreen ? Math.min(width, 760) : Math.max(320, width), padTop: 18, padBottom: 46, minCard: 140 });
-    const viewport = { width, height: fullscreen ? Math.max(200, window.innerHeight - bar.offsetHeight) : Math.min(layout.height, maxHeight) };
+    const layout = layoutGraph(data.nodes.map(node => ({ id: node.id, h: nodeHeight(node) })), edges, { width: fullscreen ? Math.min(width, 760) : Math.max(320, width), padTop: 18, padBottom: mode === "plan" && !fullscreen ? 18 : 46, minCard: 140 });
+    const viewport = { width, height: fullscreen ? Math.max(200, window.innerHeight - bar.offsetHeight - (data.sandbox ? 40 : 0) - (mode === "plan" ? 48 * new Set(((data.plan && data.plan.dangling) || []).map(entry => entry.from)).size : 0)) : Math.min(layout.height, maxHeight) };
     const fit = fitView({ width: layout.width, height: layout.height }, viewport, { min: 0.5, max: fullscreen ? 1.7 : 1 });
     if (!S.cam || !S.cam.user) S.cam = { ...fit, user: false };
     const byEdge = new Map(edges.map(edge => [edge.id, edge]));
-    let paths = "";
+    let paths = "", marks = "";
     for (const route of Object.values(layout.routes)) {
       const edge = byEdge.get(route.id);
-      const dead = edge.dead ? " dead" : "";
+      // On a plan, a service that will run reading from one that will not is the edge to look at: drawn in the one colour, marked where nothing answers.
+      const hangs = mode === "plan" && ((data.plan && data.plan.dangling) || []).some(entry => (entry.from === edge.from && entry.to === edge.to) || (entry.from === edge.to && entry.to === edge.from));
+      const dead = hangs ? " dangling" : edge.dead ? " dead" : "";
       paths += `<path class="edge${dead}" d="${route.d}" data-edge="${esc(route.id)}" data-status="${edge.dead ? "dead" : "live"}" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}"/>`;
       // Markers.tsx: polyline -5,-4 0,0 -5,4.
       const head = end => `<path class="arrow${dead}" data-edge-arrow="${esc(route.id)}" d="M${end.x - 3.5},${end.y - end.dir * 5} L${end.x},${end.y - end.dir * 0.5} L${end.x + 3.5},${end.y - end.dir * 5}"/>`;
-      paths += head(route.to) + (route.both ? head(route.from) : "");
+      if (hangs) { const end = (data.nodes.find(node => node.id === edge.to) || {}).off ? route.to : route.from; marks += `<g transform="translate(${end.x - 7},${end.y - end.dir * 13 - 7}) scale(.875)" data-dangling-mark="${esc(route.id)}"><circle cx="8" cy="8" r="7.5" fill="var(--attn)"/><g fill="none" stroke="var(--canvas)" stroke-width="1.6" stroke-linecap="round"><path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/></g></g>`; }
+      else paths += head(route.to) + (route.both ? head(route.from) : "");
     }
     const cards = data.nodes.map(node => {
       const box = layout.boxes[node.id];
-      return nodeHtml(node, box.w).replace('<article class="', `<article style="left:${box.x}px;top:${box.y}px;width:${box.w}px" class="`);
+      return nodeHtml(node, box.w, mode).replace('<article class="', `<article style="left:${box.x}px;top:${box.y}px;width:${box.w}px" class="`);
     }).join("");
     const any = data.nodes.some(node => node.off);
     return { layout, viewport, html:
       `<div class="canvas" style="height:${viewport.height}px" data-canvas>` +
-      `<div class="world" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})"><svg width="${layout.width}" height="${layout.height}" aria-hidden="true">${paths}</svg>${cards}</div>` +
-      `<div class="controls"><button type="button" class="icon-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">${ICON.plus}</button><button type="button" class="icon-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">${ICON.minus}</button><button type="button" class="icon-btn" data-zoom="fit" title="Fit" aria-label="Fit">${ICON.expand}</button></div>` +
-      (any ? `<div class="legend"><span><i></i>${S.family === "plan" ? "will run" : "in the slice"}</span><span><i class="off"></i>off</span></div>` : "") + `</div>` };
+      `<div class="world" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})"><svg width="${layout.width}" height="${layout.height}" aria-hidden="true">${paths}${marks}</svg>${cards}</div>` +
+      (mode === "plan" && !fullscreen ? "" : `<div class="controls"><button type="button" class="icon-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">${ICON.plus}</button><button type="button" class="icon-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">${ICON.minus}</button><button type="button" class="icon-btn" data-zoom="fit" title="Fit" aria-label="Fit">${ICON.expand}</button></div>`) +
+      (any && mode !== "plan" ? `<div class="legend"><span><i></i>${S.family === "plan" ? "will run" : "in the slice"}</span><span><i class="off"></i>off</span></div>` : "") + `</div>` };
   }
   function afterCanvas(drawn) {
     S.layout = drawn.layout;
@@ -789,44 +809,25 @@
     document.body.dataset.scale = String(S.cam.scale);
   }
   function renderArchitecture(data, width) {
-    const drawn = drawCanvas(data, width - 2, 520);
+    const drawn = drawCanvas(data, width - 2, 520, "canvas");
     view.innerHTML = (data.sandbox ? listHtml([sandboxRow(data, "canvas")]) : "") + drawn.html;
     afterCanvas(drawn);
   }
-  // ---- plan: what will run, as rows; what is left off, and what that leaves dangling, as the one row to read ----
-  function renderPlan(data) {
-    const plan = data.plan || { create: [], change: [], remove: [], builds: [], prebuilt: [], data: [], dangling: [], firstRun: false };
-    const active = data.nodes.filter(node => !node.off);
-    const ordered = [...active.filter(node => node.kind === "service" || node.kind === "function"), ...active.filter(node => node.kind === "database" || node.kind === "bucket")];
-    const rows = [sandboxRow(data, "plan")];
-    for (const node of ordered) {
-      const build = plan.builds.find(entry => entry.name === node.name), image = plan.prebuilt.find(entry => entry.name === node.name);
-      const change = plan.firstRun ? null : plan.change.find(entry => entry.name === node.name);
-      const added = !plan.firstRun && plan.create.includes(node.name);
-      const volume = (node.volumes || [])[0] ? volumeHow(node.volumes[0]) : null;
-      const reads = data.edges.filter(edge => edge.from === node.id && !edge.dead).map(edge => edge.to);
-      rows.push(row({
-        id: node.name, indent: Boolean(data.sandbox), mark: MARK.todo, state: "Planned", name: esc(node.name),
-        fact: change ? "Edited" : added ? "New" : volume ? esc(dataWord(volume)) : build ? "Build" : image ? "Image" : node.kind === "bucket" ? "Bucket" : esc(cap(node.flavor)), tone: change ? "info" : "",
-        more: (change ? l(`Redeploys: <span class="q">${esc(change.fields.join(", "))}</span>`) : "") +
-          (build ? l(`Builds from your working tree with ${esc(build.builder)}`) : image ? l(`Runs <span class="mono">${esc(image.image)}</span>, no build`) : "") +
-          l(esc(subLine(node, "plan"))) +
-          (node.volumes || []).map(entry => l(esc(volumeHow(entry).long), `data-plan-volume="${esc(entry.source)}"`)).join("") +
-          (reads.length ? l(`Reads ${esc(reads.join(", "))}`) : ""),
-        attrs: `data-node="${esc(node.name)}" data-kind="${esc(node.kind)}"${node.change ? ` data-change="${esc(node.change.kind)}"` : ""}`,
-      }));
+  // ---- plan: the whole project as the picture, the slice solid and the rest dashed; under it, only what needs a decision ----
+  function renderPlan(data, width) {
+    const drawn = drawCanvas(data, width - 2, 440, "plan");
+    const plan = data.plan || { dangling: [], remove: [] };
+    const dangling = plan.dangling || [];
+    const rows = [];
+    // A service that will run reads from one that will not: one row per reader, in words. The variable names are inside.
+    for (const from of [...new Set(dangling.map(entry => entry.from))]) {
+      const mine = dangling.filter(entry => entry.from === from);
+      rows.push(row({ id: `dangling-${from}`, mark: MARK.attn, state: "Needs a look", name: `${esc(from)} reads ${mine.map(entry => esc(entry.to)).join(" and ")}`, fact: "Off in this slice", tone: "attn", loud: true,
+        more: mine.map(entry => l(`<span class="mono">${esc(entry.variables.join(", "))}</span> <span class="q">→</span> ${esc(entry.to)}: nothing will answer there`, `data-dangling="${esc(entry.from)}->${esc(entry.to)}"`)).join(""), attrs: 'data-plan="off"' }));
     }
-    if (plan.remove.length) rows.push(row({ id: "removed", indent: Boolean(data.sandbox), mark: MARK.gone, state: "Removed", name: esc(plan.remove.join(", ")), fact: "Removed", tone: "danger" }));
-    if (data.slice.off.length) {
-      const dangling = plan.dangling || [];
-      rows.push(row({
-        id: "off", mark: dangling.length ? MARK.warn : MARK.gone, state: "Off", name: "Left off", fact: String(data.slice.off.length), loud: dangling.length > 0, auto: dangling.length > 0,
-        // One line per reader: what it reads that will not be there. The variable names are in the hover.
-        more: [...new Set(dangling.map(entry => entry.from))].map(from => { const mine = dangling.filter(entry => entry.from === from); return l(`<span class="why"><b>${esc(from)}</b> reads ${mine.map(entry => `<b data-dangling="${esc(entry.from)}->${esc(entry.to)}" data-tip="${esc(entry.variables.join(", "))}">${esc(entry.to)}</b>`).join(" and ")}. Nothing will answer there.</span>`); }).join("") + l(`<span class="q">${esc(data.slice.off.join(", "))}</span>`),
-        attrs: "data-plan=\"off\"",
-      }));
-    }
-    view.innerHTML = listHtml(rows);
+    if (plan.remove && plan.remove.length) rows.push(row({ id: "removed", mark: MARK.gone, state: "Removed", name: esc(plan.remove.join(", ")), fact: "Removed" }));
+    view.innerHTML = (data.sandbox ? listHtml([sandboxRow(data, "plan")]) : "") + drawn.html + (rows.length ? listHtml(rows).replace('class="list"', 'class="list under"') : "");
+    afterCanvas(drawn);
   }
 
   // Pan, zoom and fit, as on the project canvas.

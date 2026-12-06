@@ -79,8 +79,8 @@ const frames: Frame[] = [
   // Extra shots (--extras): a row opened, by a click on it inside the frame.
   frame("open-ready", "status-ready", "Opened: a service row on a ready bring-up", { extra: true, click: '[data-row="db"] .r-main' }),
   frame("open-check", "sandbox-check", "Opened: a passing check", { extra: true, click: '[data-row="group-Isolation"] .r-main' }),
-  frame("open-sweep", "sweep-results", "Opened: a candidate in the comparison", { extra: true, click: '[data-row="try-3"] .r-main' }),
-  frame("open-plan", "plan", "Opened: a service on the plan", { extra: true, click: '[data-row="api"] .r-main' }),
+  frame("open-sweep", "sweep-results", "Opened: what was ruled out in the comparison", { extra: true, click: '[data-row="ruled-out"] .r-main' }),
+  frame("open-plan", "plan", "Opened: the dangling references on the plan", { extra: true, click: '[data-row="dangling-api"] .r-main' }),
   frame("open-forks", "forks-ready", "Opened: a fork", { extra: true, click: '[data-row="try-index-2"] .r-main' }),
 ].filter(entry => args.includes("--extras") || !entry.extra).filter(entry => !only || only.includes(entry.name) || only.includes(entry.scene));
 
@@ -163,8 +163,19 @@ try {
       if (!tokens.length) continue;
       words += tokens.length; const style = getComputedStyle(parent); sizes.add(style.fontSize); colours.add(style.color);
     }
+    // Every colour a person can see that is not a grey: text, icons, borders and fills, with a greyscale filter honoured.
+    const loud = new Set();
+    const note = (value, el) => { const m = /rgba?\\(([\\d.]+),\\s*([\\d.]+),\\s*([\\d.]+)(?:,\\s*([\\d.]+))?/.exec(value || ''); if (!m || (m[4] !== undefined && Number(m[4]) < 0.05)) return; const c = [Number(m[1]), Number(m[2]), Number(m[3])]; if (Math.max(...c) - Math.min(...c) <= 24) return; for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (/grayscale\\(1\\)/.test(getComputedStyle(e).filter)) return; loud.add(c.map(n => Math.round(n)).join(',')); };
+    for (const el of root.querySelectorAll('*')) {
+      if (!shown(el)) continue;
+      const style = getComputedStyle(el);
+      if ([...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())) note(style.color, el);
+      note(style.backgroundColor, el);
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) if (parseFloat(style['border' + side + 'Width']) > 0 && style['border' + side + 'Style'] !== 'none') note(style['border' + side + 'Color'], el);
+      if (el instanceof SVGGeometryElement) { if (style.fill !== 'none') note(style.fill, el); if (style.stroke !== 'none') note(style.stroke, el); }
+    }
     const controls = [...root.querySelectorAll('button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
-    return { name: String(document.body.dataset.host).replace(/^preview:/, ''), words, fontSizes: sizes.size, textColours: colours.size, interactive: controls.length, interactiveShownAtRest: controls.filter(shown).length, height: Math.round(root.getBoundingClientRect().height), sizes: [...sizes].sort(), };
+    return { name: String(document.body.dataset.host).replace(/^preview:/, ''), words, fontSizes: sizes.size, textColours: colours.size, interactive: controls.length, interactiveShownAtRest: controls.filter(shown).length, height: Math.round(root.getBoundingClientRect().height), nonGreyColours: loud.size, nonGrey: [...loud], sizes: [...sizes].sort(), };
   })()`);
   writeFileSync(join(dir, "metrics.json"), `${JSON.stringify(Object.fromEntries(measured.map(entry => [entry.name, entry])), null, 2)}\n`);
   for (const error of browser.console) console.log(`console: ${error}`);
