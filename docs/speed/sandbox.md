@@ -864,8 +864,11 @@ other sandboxes live. Seconds from `sandbox fork`'s start to four of four ready;
 | 2 `together` | all of the sealed base | 335.1 s | 3.6% | 6.5 s | 31.3 | 62.8 | 218.1 to 266.7 s | 220 to 266 s |
 | 3 `again` | chain | 89.9 s | 4% | 5.7 s | 41.8 | 60.5 | 23.2 to 31.5 s | 27 to 35 s |
 
-The three compare under the steal rule, and say nothing about chain against together: the same chain took 468.7 s
-and 89.9 s. In passes 1 and 2 each fork spent four to five minutes of CPU inside its `rlocal up` (the data wave
+The three are within the steal rule and still NOT comparable (decision `host-pace`, applied backwards): passes 1
+and 2 are HOST SLOW. The pace of a kind these forks recorded, the time from their `rlocal up`'s process start to its
+first line, was 9,983 to 20,054 ms in pass 1, 2,039 to 3,038 ms in pass 2 and 532 to 776 ms in pass 3: 18 to 37
+times and 4 to 6 times the healthy figure. This machine's swap was not recorded in run 27. They say nothing about
+chain against together: the same chain took 468.7 s and 89.9 s. In passes 1 and 2 each fork spent four to five minutes of CPU inside its `rlocal up` (the data wave
 45 to 227 s, the services wave 33 to 141 s; in pass 3: 11 to 14 s and 11 to 16 s) on one saturated vCPU (CPU
 pressure avg10 85 to 95). What used it is not established; it is not the fork's creation, which was done by 77 s
 in every pass. None of the three beats the old model's 69.8 s, which was taken with no steal recorded.
