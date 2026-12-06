@@ -6,12 +6,12 @@
     "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
   },
   "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
-  "after": "580ed71b7ccf81ef5cb4c5bee3dbe664859e899d",
-  "startedAt": "2026-12-06T09:46:27.769Z",
+  "after": "ee874e4b97491a6054b76a03998bb117ad06c7eb",
+  "startedAt": "2026-12-06T11:59:28.611Z",
   "dryRun": false,
   "plan": {
     "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
-    "after": "580ed71b7ccf81ef5cb4c5bee3dbe664859e899d",
+    "after": "ee874e4b97491a6054b76a03998bb117ad06c7eb",
     "config": [
       {
         "resource": "handle-audit",
@@ -97,14 +97,14 @@
       "services": [
         "api"
       ],
-      "applySeconds": 18.8,
+      "applySeconds": 23.2,
       "deployments": [
         {
           "service": "api",
-          "from": "5c449c5a-c6cf-468e-b767-302484e81a5c",
-          "to": "83d4de34-0793-4238-b2ca-2b126e23ed3b",
+          "from": "5e78e08e-21b3-4f52-9588-8e9553bce25f",
+          "to": "a7340458-d293-4c1e-af13-00dcc6f1c97c",
           "status": "SUCCESS",
-          "seconds": 81.4,
+          "seconds": 68,
           "retried": false
         }
       ]
@@ -114,14 +114,14 @@
       "services": [
         "web"
       ],
-      "applySeconds": 17.8,
+      "applySeconds": 19.3,
       "deployments": [
         {
           "service": "web",
-          "from": "e0784278-bb16-4a08-a9ed-3630d21418c1",
-          "to": "4b564750-5349-4097-a6d7-f88427fd38ab",
+          "from": "9e5205bb-2b88-47b3-9031-58abf4fdf477",
+          "to": "09c22b51-fdf2-4c9b-bda7-d89648682126",
           "status": "SUCCESS",
-          "seconds": 38.4,
+          "seconds": 45.3,
           "retried": false
         }
       ]
@@ -165,16 +165,16 @@
     }
   },
   "timings": {
-    "planSeconds": 17.5,
-    "applySeconds": 36.6,
+    "planSeconds": 19.6,
+    "applySeconds": 42.5,
     "deploySeconds": {
-      "api": 81.4,
-      "web": 38.4
+      "api": 68,
+      "web": 45.3
     },
-    "verifySeconds": 17.2,
-    "totalSeconds": 167.1
+    "verifySeconds": 17.1,
+    "totalSeconds": 162.4
   },
-  "verdict": "SHIPPED 580ed71: api in 81.4s, web in 38.4s; health 200; untouched services kept their deployments; data invariants hold.",
+  "verdict": "SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold.",
   "data": {
     "before": {
       "version": 2,
@@ -219,5 +219,5 @@
       }
     ]
   },
-  "finishedAt": "2026-12-06T09:49:14.856Z"
+  "finishedAt": "2026-12-06T12:02:10.981Z"
 }

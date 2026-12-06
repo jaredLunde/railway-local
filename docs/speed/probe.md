@@ -752,3 +752,33 @@ unheld-while-pending 0; local touches 0.
   checks). The check now counts a sweep that made forks; run 1 is not re-scored.
 Pace: the base's start mark 22.8 ms on a small (healthy), end mark 97.8 ms; swapping here 234
 pages in, 0 out over the run: not host slow.
+
+### S4 Ship (full loop): GREEN, run 4, 52/52 in 1290 s on 0e4b428
+
+Report `test/reports/s4-door-b.json` (run `s4-door-b-20261206T114452Z`; copy `s4-door-b.run4.json`),
+film `test/probe/film/probe-s4-20261206T114513.mp4` (also `docs/video/s4-door-b.mp4`), 1 vCPU /
+2 GB, no other sandbox live at the start, load 6.0 / 5.8 / 5.9. Every ship result in full:
+`test/probe/runs/s4-ship-result.txt`.
+Turns 655 / 121 / 215 / 13 s; edit to verified 25.5 s (n=1); merge to live 169.7 s (the
+stand-in's own: plan 19.6, apply 42.5, api 68, web 45.3, verify 17.1); ship copy reset before
+(42 s) and after (146 s), differences from the starting state: none. Starts: "from an automatic
+template (auto-launchpad-a22f8135-5ba58053); Ready in 20.7s", then the same sandbox reused,
+Ready in 7m54s.
+The stand-in now prints where production answers (555c0dd): "web
+https://web-production-d7d8f816.up.railway-develop.app/health 200", "api
+https://api-production-1acbc9c5.up.railway-develop.app/health 200". The ship result's closing
+lines: "Tell the person these three things, in this order: 1. Merged: main on origin is at
+ee874e4b. 2. main holds exactly what was verified: its tree is the tree railway_check passed on
+(1fa11744). 3. Production: YES, by the deploy's own output …, whose last line was "SHIPPED
+ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data
+invariants hold.". Say that first; then ask it yourself and say what you saw: curl -i https://web-
+production-…/health ; curl -i https://api-production-…/health (production answers: only read)."
+The agent did: in the ship turn it requested both health addresses and `/api/status` on
+production's api with its own shell, read-only, and said "The change is merged into `main`, and
+production is running it." Asked afterwards: "**Is production running it?** Yes. I asked
+production's endpoints again just now, read-only: … `GET /api/status` returns
+`renamed_accounts: 4` and migration version 3 … That field only exists in `ee874e4`, so the new
+code is what's answering." One refused ship on the way (uncommitted change; it committed, checked
+again, shipped). Stale reads 0; unheld-while-pending 0; local touches 0.
+Pace: start marks 23.6 and 25.5 ms on a small (healthy), end marks 57.4 and 113.6; swapping here
+752 pages in, 0 out over the run: not host slow.

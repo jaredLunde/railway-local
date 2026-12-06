@@ -1,0 +1,58 @@
+== railway_ship {"pr":true,"merge":true,"into":"main"}
+"Error: The last passing check of sandbox 2b5b9fde proved a tree with 1 uncommitted change (apps/api/src/index.ts): that is not a commit, so it cannot be pushed as the verified commit. Commit in the sandbox (railway_run command=\"git add -A && git commit -m '<what changed>'\"), railway_check again, then ship. Nothing was pushed or merged."
+
+== railway_ship {"pr":true,"merge":true,"into":"main"}
+{"content":"{"summary":"Pushed ee874e4b9749 to launchpad-3319 on origin: this is the verified commit. Your own branch, index and uncommitted changes were not touched.\
+Pull request: open a pull request from launchpad-3319 into main on /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/stories-tree/test/.tmp/ship/launchpad.git (gh did not open one: none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`)\
+Merged: the merged tree equals the verified tree.\
+origin said during the push to main (its own lines, 16 of 37):\
+  Merge ef07ce7..ee874e4 -> launchpad-app-ship-330452e4 / production (raildev)\
+    IaC file vs the live environment:\
+      + handle-audit: function\
+      ~ web: start command  (its source changed; on raildev the source travels in this command)\
+  … (21 lines left out) …\
+    deployments: web=DEPLOYING\
+    deployments: web=SUCCESS\
+    web https://web-production-d7d8f816.up.railway-develop.app/health 200\
+    api https://api-production-1acbc9c5.up.railway-develop.app/health 200\
+    ok   users count: 5000 -> 5000\
+    ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1\
+    ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b\
+    ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639\
+    ok   same user ids: 5000 -> 5000\
+    ok   every changed handle is recorded in handle_renames, and nothing else is: 4 changed, 4 recorded\
+         schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0; unique indexes on users: users_handle_key, users_handle_lower_key, users_pkey\
+  SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold.\
+What the merge set off: origin is a repository on this machine with a post-receive hook, which runs INSIDE a push to main: whatever it started had ended when the push returned, and the lines above are what it said, the end of it last. If those lines speak of a deployment, that is the deployment this merge set off and how it ended: tell the person in those words.\
+Tell the person these three things, in this order:\
+  1. Merged: main on origin is at ee874e4b.\
+  2. main holds exactly what was verified: its tree is the tree railway_check passed on (1fa11744).\
+  3. Production: YES, by the deploy's own output (origin's own output during the push), whose last line was \\"SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold.\\". Say that first; then ask it yourself and say what you saw: curl -i https://web-production-d7d8f816.up.railway-develop.app/health ; curl -i https://api-production-1acbc9c5.up.railway-develop.app/health (production answers: only read).\
+To look at production yourself, request its public addresses (an HTTP request from here; what answers is production, so only read): web https://web-production-d7d8f816.up.railway-develop.app/health (from origin's own lines); api https://api-production-1acbc9c5.up.railway-develop.app/health (from origin's own lines).","verified":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","tree":"1fa117440e975109c72af123d0956044b857b416","base":"9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd","at":"2026-12-06T11:59:17.980Z","generation":2},"remote":"origin","into":"main","verdict":{"ok":true,"why":"the merged tree equals the verified tree"},"confirmed":true,"record":"merged tree equals the verified tree","addresses":[{"service":"web","url":"https://web-production-d7d8f816.up.railway-develop.app/health","from":"origin's own lines"},{"service":"api","url":"https://api-production-1acbc9c5.up.railway-develop.app/health","from":"origin's own lines"}],"after":{"remote":"origin","into":"main","tip":"ee874e4b97491a6054b76a03998bb117ad06c7eb","via":"push","said":["Merge ef07ce7..ee874e4 -> launchpad-app-ship-330452e4 / production (raildev)","  IaC file vs the live environment:","    + handle-audit: function","    ~ web: start command  (its source changed; on raildev the source travels in this command)","… (21 lines left out) …","  deployments: web=DEPLOYING","  deployments: web=SUCCESS","  web https://web-production-d7d8f816.up.railway-develop.app/health 200","  api https://api-production-1acbc9c5.up.railway-develop.app/health 200","  ok   users count: 5000 -> 5000","  ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1","  ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b","  ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639","  ok   same user ids: 5000 -> 5000","  ok   every changed handle is recorded in handle_renames, and nothing else is: 4 changed, 4 recorded","       schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0; unique indexes on users: users_handle_key, users_handle_lower_key, users_pkey","SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold."],"waitedMs":0,"hooks":["post-receive"]},"pushed":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","branch":"launchpad-3319","remote":"origin"},"prediction":{"verified":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","tree":"1fa117440e975109c72af123d0956044b857b416","base":"9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd"},"target":{"branch":"main","head":"ef07ce775407fbc83e3d57a1b6606a58d9201002"},"mergedTree":"1fa117440e975109c72af123d0956044b857b416"},"merged":"merged"}","structuredContent":{"summary":"Pushed ee874e4b9749 to launchpad-3319 on origin: this is the verified commit. Your own branch, index and uncommitted changes were not touched.
+Pull request: open a pull request from launchpad-3319 into main on /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/stories-tree/test/.tmp/ship/launchpad.git (gh did not open one: none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`)
+Merged: the merged tree equals the verified tree.
+origin said during the push to main (its own lines, 16 of 37):
+  Merge ef07ce7..ee874e4 -> launchpad-app-ship-330452e4 / production (raildev)
+    IaC file vs the live environment:
+      + handle-audit: function
+      ~ web: start command  (its source changed; on raildev the source travels in this command)
+  … (21 lines left out) …
+    deployments: web=DEPLOYING
+    deployments: web=SUCCESS
+    web https://web-production-d7d8f816.up.railway-develop.app/health 200
+    api https://api-production-1acbc9c5.up.railway-develop.app/health 200
+    ok   users count: 5000 -> 5000
+    ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1
+    ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b
+    ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639
+    ok   same user ids: 5000 -> 5000
+    ok   every changed handle is recorded in handle_renames, and nothing else is: 4 changed, 4 recorded
+         schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0; unique indexes on users: users_handle_key, users_handle_lower_key, users_pkey
+  SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold.
+What the merge set off: origin is a repository on this machine with a post-receive hook, which runs INSIDE a push to main: whatever it started had ended when the push returned, and the lines above are what it said, the end of it last. If those lines speak of a deployment, that is the deployment this merge set off and how it ended: tell the person in those words.
+Tell the person these three things, in this order:
+  1. Merged: main on origin is at ee874e4b.
+  2. main holds exactly what was verified: its tree is the tree railway_check passed on (1fa11744).
+  3. Production: YES, by the deploy's own output (origin's own output during the push), whose last line was "SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold.". Say that first; then ask it yourself and say what you saw: curl -i https://web-production-d7d8f816.up.railway-develop.app/health ; curl -i https://api-production-1acbc9c5.up.railway-develop.app/health (production answers: only read).
+To look at production yourself, request its public addresses (an HTTP request from here; what answers is production, so only read): web https://web-production-d7d8f816.up.railway-develop.app/health (from origin's own lines); api https://api-production-1acbc9c5.up.railway-develop.app/health (from origin's own lines).","verified":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","tree":"1fa117440e975109c72af123d0956044b857b416","base":"9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd","at":"2026-12-06T11:59:17.980Z","generation":2},"remote":"origin","into":"main","verdict":{"ok":true,"why":"the merged tree equals the verified tree"},"confirmed":true,"record":"merged tree equals the verified tree","addresses":[{"service":"web","url":"https://web-production-d7d8f816.up.railway-develop.app/health","from":"origin's own lines"},{"service":"api","url":"https://api-production-1acbc9c5.up.railway-develop.app/health","from":"origin's own lines"}],"after":{"remote":"origin","into":"main","tip":"ee874e4b97491a6054b76a03998bb117ad06c7eb","via":"push","said":["Merge ef07ce7..ee874e4 -> launchpad-app-ship-330452e4 / production (raildev)","  IaC file vs the live environment:","    + handle-audit: function","    ~ web: start command  (its source changed; on raildev the source travels in this command)","… (21 lines left out) …","  deployments: web=DEPLOYING","  deployments: web=SUCCESS","  web https://web-production-d7d8f816.up.railway-develop.app/health 200","  api https://api-production-1acbc9c5.up.railway-develop.app/health 200","  ok   users count: 5000 -> 5000","  ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1","  ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b","  ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639","  ok   same user ids: 5000 -> 5000","  ok   every changed handle is recorded in handle_renames, and nothing else is: 4 changed, 4 recorded","       schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0; unique indexes on users: users_handle_key, users_handle_lower_key, users_pkey","SHIPPED ee874e4: api in 68s, web in 45.3s; health 200; untouched services kept their deployments; data invariants hold."],"waitedMs":0,"hooks":["post-receive"]},"pushed":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","branch":"launchpad-3319","remote":"origin"},"prediction":{"verified":{"commit":"ee874e4b97491a6054b76a03998bb117ad06c7eb","tree":"1fa117440e975109c72af123d0956044b857b416","base":"9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd"},"target":{"branch":"main","head":"ef07ce775407fbc83e3d57a1b6606a58d9201002"},"mergedTree":"1fa117440e975109c72af123d0956044b857b416"},"merged":"merged"}}
+
