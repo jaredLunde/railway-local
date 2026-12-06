@@ -1780,7 +1780,7 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.match(source, /vouch\(moved \?\? ended\.lapsed\);/);
   assert.ok(source.indexOf('"/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);\n        const ended') < source.indexOf("vouch(moved ?? ended.lapsed);"), "the copies are vouched only after this take's hold has ended");
-  assert.match(source, /"\/seal", \{ \.\.\.sealAsked\(\), \.\.\.sealHolder \}/);
+  assert.match(source, /"\/seal", \{ \.\.\.sealAsked\(\), \.\.\.sealHolder, take: takeAsked \}/);
   assert.match(baseNotVouchedSaid(sealEnded({ status: 200, reply: { ok: false, lapsed: true, reason: "ran out" } }).lapsed!), /^the base's disk is not vouched for: the seal this take held ran out before the take ended/);
   // A named save under the seal has its name only after its own /unseal answered not lapsed; lapsed, it goes by its
   // unchecked name and the name is never touched, so an earlier save of that name stands (named-save-never-neither).
@@ -1805,6 +1805,140 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   // An old automatic template's refusal says why.
   assert.match(autoNotWholeSaid("auto-app-1-2", "the manifest of this take is not on the disk (template-whole.save.abc)"), /cannot be vouched for: its disk holds no manifest of its own save \(it was saved by an rlocal from before each save had its own manifest, or the manifest is gone\); it is deleted, this bring-up starts from nothing, and a new one is saved after it/);
   assert.match(autoNotWholeSaid("auto-app-1-2", "/opt/rlocal/x is not what was saved"), /is not whole \(\/opt\/rlocal\/x is not what was saved\); it is deleted/);
+});
+
+test("take-steps-in-the-daemon: a sealing take's manifest is asked for with /seal and its after-check is /take-check; the shell runs through an exec only when the daemon says it cannot, or cannot be asked", async () => {
+  const { underSeal, takeSaid, takeAfter, sealParts, takeNotWritten, wholeWriteShell, vouchedFor, manifestFile, TAKE_NOT_DAEMONS, TAKE_STILL_S } = await import("../src/sandbox.ts");
+  const channel = (answers: Record<string, { status: number; reply: Record<string, unknown> } | Error>) => {
+    const asked: Array<{ route: string; body: Record<string, unknown> }> = [];
+    return {
+      asked,
+      request: async <R>(route: string, body: Record<string, unknown>) => {
+        asked.push({ route, body });
+        const answer = answers[route];
+        if (answer instanceof Error) throw answer;
+        return answer as { status: number; reply: R };
+      },
+    };
+  };
+  // The take goes with /seal; what the daemon said of its manifest is handed to the take.
+  const take = { kind: "named" as const, token: "0123456789ab", stores: ["/data/db"] };
+  const written = { ok: true, file: "/work/.rlocal/template-whole.save.0123456789ab", firstLine: "save sbx named", totalMs: 640, stillMs: 210, wholeMs: 430, stillLookS: 0.2 };
+  const parts = { freeze: { list: 30, pauseApps: 120, durable: 900, pauseStores: 50 }, take: { stillMs: 210, wholeMs: 430, totalMs: 640 } };
+  const fine = channel({ "/seal": { status: 200, reply: { ok: true, take: written, parts } }, "/unseal": { status: 200, reply: { ok: true } } });
+  let handed: unknown;
+  await underSeal(fine, async sealed => void (handed = sealed), { token: "holder1", by: "named save", take });
+  assert.deepEqual(fine.asked[0], { route: "/seal", body: { token: "holder1", by: "named save", take } });
+  assert.deepEqual(handed, { take: written, parts });
+  // A take that names none asks as before.
+  const bare = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: true } } });
+  await underSeal(bare, async sealed => assert.deepEqual(sealed, {}), { token: "holder1" });
+  assert.equal("take" in bare.asked[0]!.body, false);
+  // A take that fails under the seal still lifts its own hold.
+  const failing = channel({ "/seal": { status: 200, reply: { ok: true, take: { ok: false, file: "", reason: "exit 1 (mv: no space)", totalMs: 3, stillLookS: 0.2 } } }, "/unseal": { status: 200, reply: { ok: true } } });
+  await assert.rejects(underSeal(failing, async sealed => { throw new Error(takeNotWritten((takeSaid(sealed) as { reason: string }).reason)); }, { token: "holder1", take }), /could not be written under its seal \(exit 1 \(mv: no space\)\)/);
+  assert.deepEqual(failing.asked.map(each => [each.route, each.body.token]), [["/seal", "holder1"], ["/unseal", "holder1"]]);
+
+  // What the answer says of the manifest.
+  assert.deepEqual(takeSaid({ take: written }), { how: "written", wholeMs: 430, stillMs: 210, totalMs: 640, stillLookS: 0.2 });
+  assert.deepEqual(takeSaid({ take: { ok: false, file: "", reason: TAKE_NOT_DAEMONS, totalMs: 0, stillLookS: 1 } }), { how: "shell" }, "the daemon says it cannot: the shell, as before");
+  assert.equal(TAKE_NOT_DAEMONS, "this daemon cannot write a take's manifest: run the shell as before");
+  assert.deepEqual(takeSaid({}), { how: "shell" }, "an older daemon says nothing of the take: the shell, as before");
+  assert.deepEqual(takeSaid(undefined), { how: "shell" });
+  assert.deepEqual(takeSaid({ take: { ok: false, file: "/m", reason: "the disk was still being written (/work/app/x)", totalMs: 120000, stillLookS: 0.2 } }), { how: "failed", reason: "the disk was still being written (/work/app/x)" }, "tried and failed: never the shell again, never a copy");
+  assert.deepEqual(takeSaid({ take: { ok: false } }), { how: "failed", reason: "the daemon did not say why" });
+  assert.equal(takeNotWritten("the disk was still being written (/work/app/x)"), "it was still being written to under its seal (/work/app/x)");
+  assert.equal(takeNotWritten("not finished in its time"), "the manifest of this take could not be written under its seal (not finished in its time)");
+  // The seal's parts, for the split: the freeze without its durable step, the durable step, the look, the writing.
+  assert.deepEqual(sealParts({ parts }), { freezeMs: 200, durableMs: 900, stillMs: 210, wholeMs: 430 });
+  assert.deepEqual(sealParts({ parts: { take: { stillMs: 1002, wholeMs: 400, totalMs: 1402 } } }), { stillMs: 1002, wholeMs: 400 }, "a take that joined a seal: no freeze of its own");
+  assert.equal(sealParts({}), undefined);
+
+  // The after-check: the daemon's verdict in the shell's words; the exec only when the daemon could not be asked.
+  let execs = 0;
+  const byExec = async (): Promise<string | undefined> => ((execs += 1), "by the exec");
+  const ok = channel({ "/take-check": { status: 200, reply: { ok: true, said: "whole=ok", ms: 180 } } });
+  const passed = await takeAfter(ok, { kind: "fork", token: "tok", stores: ["/data/db"] }, byExec);
+  assert.deepEqual([passed.moved, passed.how, execs], [undefined, "daemon", 0]);
+  assert.deepEqual(ok.asked, [{ route: "/take-check", body: { kind: "fork", token: "tok", stores: ["/data/db"] } }]);
+  const moved = await takeAfter(channel({ "/take-check": { status: 200, reply: { ok: false, said: "whole=/work/app/x is newer than the save", why: "/work/app/x is newer than the save", ms: 200 } } }), take, byExec);
+  assert.deepEqual([moved.moved, moved.how, execs], ["/work/app/x is newer than the save", "daemon", 0], "a refusal is the daemon's answer, not a reason to ask again by exec");
+  const odd = await takeAfter(channel({ "/take-check": { status: 200, reply: { ok: true, said: "whole=something else" } } }), take, byExec);
+  assert.equal(odd.moved, "something else", "ok without the shell's own whole=ok is not a vouch");
+  for (const [answer, why] of [
+    [{ status: 200, reply: { ok: false, error: "this daemon cannot check a take: run the shell as before" } }, /cannot check a take/],
+    [{ status: 404, reply: {} }, /answered 404/],
+    [new Error("the connection closed\nstack"), /^the connection closed$/],
+  ] as Array<[{ status: number; reply: Record<string, unknown> } | Error, RegExp]>) {
+    const before = execs;
+    const fell = await takeAfter(channel({ "/take-check": answer }), take, byExec);
+    assert.deepEqual([fell.moved, fell.how, execs - before], ["by the exec", "exec", 1]);
+    assert.match(fell.fellBack!, why);
+  }
+
+  // The look for a still disk is a parameter of the shell, `stillS` (one second when not given, so a daemon that
+  // patches the text still finds it); a sealing take's own exec, when it must run, looks for TAKE_STILL_S.
+  const vouched = vouchedFor("app", "fork", ["/data/db"]);
+  assert.equal(TAKE_STILL_S, 0.2);
+  assert.equal(wholeWriteShell("sbx", "fork", vouched).split("sleep 1; moved=").length, 2);
+  assert.equal(wholeWriteShell("sbx", "fork", vouched, 120, manifestFile("fork", "tok"), TAKE_STILL_S), wholeWriteShell("sbx", "fork", vouched, 120, manifestFile("fork", "tok")).replace("sleep 1; moved=", "sleep 0.2; moved="), "only the look differs: the mark, the syncs, the manifest and the after-check are the same");
+  for (const bad of [0, -1, Number.NaN, 0.01, 600]) assert.equal(wholeWriteShell("sbx", "fork", vouched, 120, manifestFile("fork", "tok"), bad).split("sleep 1; moved=").length, 2, `a look of ${bad} s is one second`);
+  // The mark is touched before the look and becomes the manifest's `.at`: what the after-check compares against.
+  const shell = wholeWriteShell("sbx", "fork", vouched, 120, manifestFile("fork", "tok"), TAKE_STILL_S);
+  assert.ok(shell.indexOf('touch "$M.mark"; sleep 0.2') > 0 && shell.indexOf('touch "$M.mark"; sleep 0.2') < shell.indexOf('mv "$M.mark" "$M.at"'));
+
+  // In the client: the fork and the sealed save take the daemon's answer first; an exec of the manifest shell is
+  // only behind `takeSaid(...)` not having said `written`, and both after-checks go through `takeAfter`.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const fork = source.slice(source.indexOf("async function sandboxForkHeld"), source.indexOf("export async function underSeal"));
+  assert.ok(fork.includes('const takeAsked: TakeAsked = { kind: "fork", token: takeToken, stores: vouched.stores };'), "the token is the one the manifest's file is named by");
+  assert.ok(fork.includes('const forkManifest = manifestFile("fork", takeToken);'));
+  assert.ok(fork.indexOf("const byDaemon = takeSaid(sealedSaid);") > 0 && fork.indexOf("const byDaemon = takeSaid(sealedSaid);") < fork.indexOf('wholeWriteShell(source.id, "fork", vouched, 120, forkManifest, TAKE_STILL_S)'));
+  assert.equal(fork.split('wholeWriteShell(source.id, "fork"').length, 2, "one place runs the shell: the fallback");
+  assert.ok(fork.includes("await takeAfter(connectionTo(targetOf(source, slug)), takeAsked, async () => {"));
+  assert.equal(fork.split("wholeAfterShell(slug, vouched, forkManifest)").length, 2, "the base's after-check by exec is only takeAfter's fallback");
+  assert.doesNotMatch(fork, /released = baseNow\("copied"\)\s*\.then/, "the instrument's exec is not waited for before the after-check");
+  const save = source.slice(source.indexOf("async function sandboxSaveHeld"));
+  assert.ok(save.includes('take: { kind: "named", token: saveToken(name), stores: vouched.stores } })'), "the save's take is named by the token its manifest's file is named by");
+  assert.ok(save.includes('const byDaemon = sealedSave ? takeSaid(sealed) : ({ how: "shell" } as const);'), "an automatic save takes no seal: its shell runs as before");
+  assert.ok(save.includes('sealedSave ? await takeAfter(connectionTo(targetOf(box, loaded.plan.slug)), { kind: "named", token: saveToken(name), stores: vouched.stores }, afterByExec)'));
+  assert.ok(save.includes('sealedSave ? TAKE_STILL_S : 1)'), "an unsealed save looks for a second, as before");
+  // A sealed save's record and its precheck start no `sandbox exec` process either; the process only when the other way failed.
+  assert.ok(save.includes("sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: \"\" }), () => recordByExec()) : await recordByExec();"));
+  assert.ok(save.includes("await execOnce(targetOf(box, loaded.plan.slug), precheck, { timeoutSec: 240 }).catch(() => execIn(cwd, box, precheck, { timeoutMs: 240_000 }));"));
+});
+
+test("sweep facts: with the daemon's parts the seal is split into its own rows of ours (seal, freeze, durable, the look, the manifest), each with the daemon's own length; without them the rows are as before", () => {
+  const t = (seconds: number) => 1_000_000 + seconds * 1000;
+  const marks = [
+    { phase: "cli:start", ts: t(0) },
+    { phase: "stream:open", ts: t(2) },
+    { phase: "seal:parts", ts: t(6), box: "base", freezeMs: 300, durableMs: 900, stillMs: 200, wholeMs: 600 },
+    { phase: "copy:sealed", ts: t(6), box: "base" },
+    { phase: "fork:whole", ts: t(6), box: "base", by: "daemon" },
+    { phase: "fork:request", ts: t(6), label: "a" },
+    { phase: "fork:answered", ts: t(19), label: "a", box: "box-a" },
+    { phase: "fork:running", ts: t(26), label: "a", box: "box-a" },
+    { phase: "bringup:start", ts: t(26.3), box: "box-a" },
+    { phase: "fork:up-end", ts: t(70), label: "a", box: "box-a" },
+    { phase: "cli:exit", ts: t(71) },
+  ];
+  const split = forkSplit(marks, () => undefined)!;
+  const rows = split.steps.slice(1, 6).map(step => [step.step.split(":")[0], step.owner, Math.round((step.end - step.start) * 10) / 10]);
+  assert.deepEqual(rows, [["seal", "ours", 2], ["freeze", "ours", 0.3], ["durable", "ours", 0.9], ["manifest", "ours", 0.2], ["manifest", "ours", 0.6]]);
+  assert.equal(split.steps[5]!.end, 6, "the rows end where the seal answered");
+  assert.ok(!split.steps.some(step => step.step.includes("one exec: this daemon could not write it")), "the daemon wrote it: no exec row");
+  assert.equal(split.ours + split.platform + split.workload, 71);
+  // A daemon that could not write it: the client's exec is its own row after the seal's.
+  const fellBack = forkSplit(marks.map(mark => (mark.phase === "fork:whole" ? { ...mark, ts: t(11) } : mark.phase === "fork:request" ? { ...mark, ts: t(11) } : mark)), () => undefined)!;
+  assert.deepEqual([fellBack.steps[6]!.step, fellBack.steps[6]!.start, fellBack.steps[6]!.end], ["the base's manifest by the client's shell (one exec: this daemon could not write it)", 6, 11]);
+  // Parts longer than the stretch they are in invent no negative step.
+  const long = forkSplit(marks.map(mark => (mark.phase === "seal:parts" ? { ...mark, durableMs: 9000 } : mark)), () => undefined)!;
+  assert.ok(long.steps.every(step => step.end >= step.start));
+  assert.equal(long.ours + long.platform + long.workload, 71);
+  // No parts: the two rows of before.
+  const old = forkSplit(marks.filter(mark => mark.phase !== "seal:parts"), () => undefined)!;
+  assert.ok(old.steps[1]!.step.startsWith("the daemon seals the base"));
 });
 
 test("sweep facts: a fork run's time is split into ours, the platform's and the workload's on the path of the fork that ended last; every second is in one step, and a missing mark invents nothing", () => {

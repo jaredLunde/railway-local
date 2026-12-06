@@ -223,14 +223,38 @@ export function forkSplit(marks: Mark[], insideOf: (label: string) => string | u
   const waves = inside.filter(mark => mark.phase === "up:wave-start" || mark.phase === "up:wave-end").map(mark => ts(mark)).filter((each): each is number => each !== undefined);
   const back = (when: number): number => upEnd - (insideExit! - when) / 1000;
   const [wavesBegan, wavesEnded] = insideExit !== undefined && waves.length >= 2 ? [back(Math.min(...waves)), back(Math.max(...waves))] : [undefined, undefined];
+  // The seal, by the daemon's own parts when it gave them (`seal:parts`, take-steps-in-the-daemon): the manifest is
+  // written inside the seal's answer then, so the stretch up to `copy:sealed` is cut from its end backwards into the
+  // manifest's writing, its look for a still disk, the stores made durable, the freeze, and what is left before them
+  // (the request, what was in hand, the snapshot). Each part has the daemon's own length; their order is the seal's.
+  const sealedAt = first("copy:sealed");
+  const parts = marks.find(mark => mark.phase === "seal:parts");
+  const ms = (key: string): number => (typeof parts?.[key] === "number" && (parts[key] as number) > 0 ? (parts[key] as number) / 1000 : 0);
+  const sealRows: Array<{ step: string; owner: Owner; end: number | undefined }> = [];
+  if (parts && sealedAt !== undefined) {
+    const [whole, still, durable, freeze] = [ms("wholeMs"), ms("stillMs"), ms("durableMs"), ms("freezeMs")];
+    sealRows.push(
+      { step: "seal: the request reaches the daemon, what was in hand ends, the snapshot", owner: "ours", end: sealedAt - whole - still - durable - freeze },
+      { step: "freeze: the containers listed and paused", owner: "ours", end: sealedAt - whole - still - durable },
+      { step: "durable: the stores' data made durable before they are paused", owner: "ours", end: sealedAt - whole - still },
+      { step: "manifest: the look for a still disk", owner: "ours", end: sealedAt - whole },
+      { step: "manifest: two syncs and the manifest, written by the daemon", owner: "ours", end: sealedAt },
+    );
+    // A daemon that could not write the manifest: the client's exec did, after the seal answered.
+    if ((first("fork:whole") ?? 0) - sealedAt >= 0.05) sealRows.push({ step: "the base's manifest by the client's shell (one exec: this daemon could not write it)", owner: "ours", end: first("fork:whole") });
+  } else {
+    sealRows.push(
+      { step: "the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped)", owner: "ours", end: sealedAt },
+      { step: "the base's manifest: the wait for a still disk, two syncs, the manifest (one exec)", owner: "ours", end: first("fork:whole") },
+    );
+  }
   const bounds: Array<{ step: string; owner: Owner; end: number | undefined }> = [
     { step: "the client starts and reaches the base's daemon", owner: "ours", end: first("stream:open") },
-    { step: "the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped)", owner: "ours", end: first("copy:sealed") },
-    { step: "the base's manifest: the wait for a still disk, two syncs, the manifest (one exec)", owner: "ours", end: first("fork:whole") },
+    ...sealRows,
     { step: "in the chain only: the first fork is copied and runs before this one is asked for", owner: "platform", end: first("fork:request", mark => mark.label === label) },
     { step: "the platform copies the disk: copy asked to answered", owner: "platform", end: first("fork:answered", mark => mark.label === label) },
     { step: "the platform starts the copy: CREATING to RUNNING", owner: "platform", end: first("fork:running", mark => mark.label === label) },
-    { step: "waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered)", owner: "ours", end: first("bringup:start", mine) },
+    { step: "waits for the base's after-check, which vouches for the copies (asked of the base's daemon, or one exec on the base, after the last copy is answered)", owner: "ours", end: first("bringup:start", mine) },
     { step: "the first exec reaches the copy's guest", owner: "platform", end: first("vm:reachable", mine) },
     { step: "the fork's own disk check against its take's manifest", owner: "ours", end: first("disk:checked", mine) },
     { step: "Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait)", owner: "platform", end: first("boot:state", mine) },

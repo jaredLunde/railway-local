@@ -1901,16 +1901,23 @@ const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(
  * the 200 files written last with their hashes, a line that closes it); `sync` again. Prints `waited_s=` and
  * `whole_ms=` (what the syncs and the manifest cost).
  *
+ * `stillS` is the length of one look for a still disk (one second; `TAKE_STILL_S` for a take under a seal). The mark
+ * is touched BEFORE the look and becomes `<manifest>.at`, and the after-check refuses the take if anything vouched
+ * is newer than that mark: so every write after the mark is caught there however long the look was, and the look
+ * only decides whether a writer is noticed before the capture or after it. Never a wrong vouch.
+ *
  * Why not a freeze held over the capture: the platform's capture freezes and thaws the guest's root itself, fails if
  * it finds it frozen, and the guest runs on while the blocks are claimed. So the disk is made whole BEFORE and proven
  * unmoved AFTER (wholeAfterShell); a save that moved is deleted.
  */
-export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture" | "fork", vouched: Vouched, waitS = 120, file: string = WHOLE_FILE): string {
+export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture" | "fork", vouched: Vouched, waitS = 120, file: string = WHOLE_FILE, stillS = 1): string {
   const all = quoted([...vouched.trees, ...vouched.stores]);
+  // One look for a still disk, in seconds. Anything that is not a plain positive number of seconds is one second.
+  const still = Number.isFinite(stillS) && stillS >= 0.05 && stillS <= 60 ? stillS : 1;
   return [
     wholeLib(file),
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
-    `while :; do touch "$M.mark"; sleep 1; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
+    `while :; do touch "$M.mark"; sleep ${still}; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
     `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
     `sync`,
     `{ echo "save ${sandboxId} ${kind}"`,
@@ -3025,10 +3032,23 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   // Nothing may run in a copy before the guard is in its kernel, so the source is not copied while its disk says
   // "restart these containers" (src/isolation.ts): held now, released when the last copy has been taken.
   // On the workspace path the one mechanism is the daemon's seal: under it no workload container runs (frozen in place, the default since seal-freeze-3, or stopped and removed).
+  // A fork owes what a save owes (save-vouched): under the seal the base's disk is made still, synced to the end and
+  // given its manifest before any copy is asked for; after the last copy of it is answered the same check runs there
+  // (`baseVouched`), and each fork checks its own disk first. A fork whose disk is not vouched is destroyed, not handed over.
+  const vouched = vouchedFor(slug, "fork", savedStores({ automatic: false, sealed: true, mounts: Object.values(saved.volumes ?? {}).map(mount => mount.mountPath) }).stores);
+  /** This take as the base's daemon is given it: it writes the manifest as part of sealing, and answers the after-check (take-steps-in-the-daemon). */
+  const takeAsked: TakeAsked = { kind: "fork", token: takeToken, stores: vouched.stores };
+  let sealedSaid: SealTakeReply | undefined;
   const sealedAt = performance.now();
   const held = ws
-    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked(), ...sealHolder }, { timeoutMs: 11 * 60_000 }).then(
-        answer => (mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) }), { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
+    ? await connectionTo(targetOf(source, slug)).request<SealTakeReply & { ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked(), ...sealHolder, take: takeAsked }, { timeoutMs: 11 * 60_000 }).then(
+        answer => {
+          mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
+          if (answer.status === 200 && answer.reply.ok) sealedSaid = { ...(answer.reply.take ? { take: answer.reply.take } : {}), ...(answer.reply.parts ? { parts: answer.reply.parts } : {}) };
+          const parts = sealParts(answer.reply);
+          if (parts) mark("seal:parts", { box: source.id, ...parts });
+          return { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` };
+        },
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
       )
     : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
@@ -3041,16 +3061,28 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (saved.ledger) markPending(saved.ledger, false);
     throw new Error(`Sandbox ${source.id} could not be prepared for copying (${ws ? "its workspace could not be sealed" : `its containers' restart policies could not be held, exit ${held.status}`}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
   }
-  // A fork owes what a save owes (save-vouched): under the seal the base's disk is made still, synced to the end and
-  // given its manifest before any copy is asked for; after the last copy of it is answered the same check runs there
-  // (`baseVouched`), and each fork checks its own disk first. A fork whose disk is not vouched is destroyed, not handed over.
-  const vouched = vouchedFor(slug, "fork", savedStores({ automatic: false, sealed: true, mounts: Object.values(saved.volumes ?? {}).map(mount => mount.mountPath) }).stores);
   let vouch: (moved: string | undefined) => void = () => {};
   const baseVouched = new Promise<string | undefined>(resolve => (vouch = resolve));
   if (ws) {
+    // The daemon wrote the manifest as part of sealing: no exec. One that cannot says so (or is older and said nothing
+    // of the take), and only then is the shell run through an exec as before. One that tried and failed: the seal
+    // stands, this take's hold of it is lifted, and no copy is asked for.
+    const byDaemon = takeSaid(sealedSaid);
     const wholeAt = performance.now();
-    const whole = await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched, 120, forkManifest), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
-    mark("fork:whole", { box: source.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt) });
+    const whole =
+      byDaemon.how === "written"
+        ? { status: 0, output: "" }
+        : byDaemon.how === "failed"
+          ? { status: 1, output: `whole=moving ${takeNotWritten(byDaemon.reason)}` }
+          : await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched, 120, forkManifest, TAKE_STILL_S), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
+    mark(
+      "fork:whole",
+      byDaemon.how === "written"
+        ? { box: source.id, ok: true, by: "daemon", ms: byDaemon.wholeMs, stillMs: byDaemon.stillMs, totalMs: byDaemon.totalMs, stillLookS: byDaemon.stillLookS }
+        : byDaemon.how === "failed"
+          ? { box: source.id, ok: false, by: "daemon", why: byDaemon.reason.slice(0, 200) }
+          : { box: source.id, ok: whole.status === 0, by: "exec", ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt) },
+    );
     if (whole.status !== 0) {
       await connectionTo(targetOf(source, slug)).request("/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
       for (const label of labels) {
@@ -3058,7 +3090,11 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source was still being written to" });
       }
       if (saved.ledger) markPending(saved.ledger, false);
-      throw new Error(`Sandbox ${source.id} was still being written to after two minutes under its seal (${/^whole=moving (.*)$/m.exec(whole.output)?.[1]?.trim() ?? `exit ${whole.status}`}), so no fork was asked for: a copy taken now could hold names without their contents. Fork again when what is writing there has finished.`);
+      throw new Error(
+        byDaemon.how === "failed"
+          ? `Sandbox ${source.id} could not be copied: ${takeNotWritten(byDaemon.reason)}, so no fork was asked for: a copy taken now could hold names without their contents. Fork again when what is writing there has finished.`
+          : `Sandbox ${source.id} was still being written to after two minutes under its seal (${/^whole=moving (.*)$/m.exec(whole.output)?.[1]?.trim() ?? `exit ${whole.status}`}), so no fork was asked for: a copy taken now could hold names without their contents. Fork again when what is writing there has finished.`,
+      );
     }
   }
   // Instrumentation only (with marks on): what the base is while its copies are taken. Its lock by /state, and its
@@ -3080,14 +3116,19 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (copies !== 0) return;
     if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
     // The last copy of the base is answered (in the chain: the one copy): after its check, its services come back.
-    released = baseNow("copied")
+    // The instrument's read of the base (an exec, with marks on only) runs beside the check, not before it: the
+    // forks wait for the check, never for the instrument. Its ask of the lock goes out first, ahead of the check's.
+    const looked = baseNow("copied").catch(() => undefined);
+    released = Promise.resolve()
       .then(async () => {
         // Before the seal is lifted: nothing vouched moved while the copies were taken, and no workload container ran.
-        const afterAt = performance.now();
-        const after = await execIn(cwd, source, wholeAfterShell(slug, vouched, forkManifest), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
-        const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
-        mark("fork:after", { box: source.id, ok: !moved, execMs: Math.round(performance.now() - afterAt), ...(moved ? { why: moved } : {}) });
-        return moved;
+        // Asked of the base's daemon over the connection already held; the shell through an exec only when it cannot be asked.
+        const checked = await takeAfter(connectionTo(targetOf(source, slug)), takeAsked, async () => {
+          const after = await execIn(cwd, source, wholeAfterShell(slug, vouched, forkManifest), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
+          return after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
+        });
+        mark("fork:after", { box: source.id, ok: !checked.moved, by: checked.how, execMs: checked.ms, ...(checked.fellBack ? { fellBack: checked.fellBack } : {}), ...(checked.moved ? { why: checked.moved } : {}) });
+        return checked.moved;
       })
       .then(async moved => {
         // The copies are vouched only once this take's hold of the seal has ended well: a holder whose time ran out was
@@ -3102,7 +3143,8 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         else if (!ended.ok) out(`${sym.warn} ${c.dim(`the base's workspace did not say it is open again after the copy (${answer.reply.reason ?? `the daemon answered ${answer.status}`}); rlocal sandbox exec status shows it`)}`);
         if (answer.reply.changedWhileSealed?.length) out(`${sym.warn} ${c.dim(`files changed in the base while it was sealed for the fork (written straight to its disk): ${answer.reply.changedWhileSealed.join(", ")}`)}`);
       })
-      .catch(() => (vouch("the base's check did not run"), void mark("copy:unsealed", { box: source.id, ok: false })));
+      .catch(() => (vouch("the base's check did not run"), void mark("copy:unsealed", { box: source.id, ok: false })))
+      .then(() => looked);
   };
   // In the chain only the first fork is a copy of the base.
   if (chain) copies = 1;
@@ -3192,6 +3234,77 @@ export function describeTemplate(record: Pick<TemplateRecord, "upArgs" | "volume
  * did. A seal that is refused takes nothing and says why. A save uses it because the repository on the saved disk
  * IS the work that a later resume returns to: a copy caught mid-snapshot can hold a ref without its object.
  */
+/** One look for a still disk under a seal, freeze or stop, in seconds (decision take-steps-in-the-daemon): see `wholeWriteShell`. */
+export const TAKE_STILL_S = 0.2;
+
+/** A sealing take as `/seal` and `/take-check` are given it: `token` is exactly what `manifestFile` is passed, `stores` what the take vouches for. */
+export interface TakeAsked {
+  kind: "fork" | "named";
+  token: string;
+  stores: string[];
+}
+
+/** What the daemon says of a take's manifest in its `/seal` answer, and the seal's parts in ms. */
+export interface SealTakeReply {
+  take?: { ok?: boolean; file?: string; firstLine?: string; reason?: string; totalMs?: number; stillMs?: number; wholeMs?: number; stillLookS?: number };
+  parts?: { freeze?: { list?: number; pauseApps?: number; durable?: number; pauseStores?: number }; take?: { stillMs?: number; wholeMs?: number; totalMs?: number } };
+}
+
+/** The daemon's words when it cannot write a take's manifest itself: the one answer after which the shell is run through `sandbox exec` as before. */
+export const TAKE_NOT_DAEMONS = "this daemon cannot write a take's manifest: run the shell as before";
+
+/**
+ * What a `/seal` answer says of the take's manifest. Pure. `written`: the daemon wrote it. `shell`: this daemon
+ * cannot (it says so in `TAKE_NOT_DAEMONS`, or it is older and answered with no `take` at all), so the client runs
+ * its shell as before. `failed`: the daemon tried and the manifest is not there; the seal still stands, the asker
+ * lifts its own hold and fails with the shell's reason.
+ */
+export function takeSaid(reply: SealTakeReply | null | undefined): { how: "written"; wholeMs: number; stillMs: number; totalMs: number; stillLookS: number } | { how: "shell" } | { how: "failed"; reason: string } {
+  const take = reply?.take;
+  if (!take || (take.ok !== true && take.reason === TAKE_NOT_DAEMONS)) return { how: "shell" };
+  if (take.ok !== true) return { how: "failed", reason: take.reason || "the daemon did not say why" };
+  return { how: "written", wholeMs: Number(take.wholeMs ?? -1), stillMs: Number(take.stillMs ?? -1), totalMs: Number(take.totalMs ?? -1), stillLookS: Number(take.stillLookS ?? -1) };
+}
+
+/** The seal's parts as one mark's fields, in ms, for whoever splits the seal's time. Pure. Nothing when the daemon gave none. */
+export function sealParts(reply: SealTakeReply | null | undefined): { freezeMs?: number; durableMs?: number; stillMs?: number; wholeMs?: number } | undefined {
+  const parts = reply?.parts;
+  if (!parts || (!parts.freeze && !parts.take)) return undefined;
+  const n = (value: unknown): number => (typeof value === "number" && value > 0 ? value : 0);
+  return {
+    ...(parts.freeze ? { freezeMs: n(parts.freeze.list) + n(parts.freeze.pauseApps) + n(parts.freeze.pauseStores), durableMs: n(parts.freeze.durable) } : {}),
+    ...(parts.take ? { stillMs: n(parts.take.stillMs), wholeMs: n(parts.take.wholeMs) } : {}),
+  };
+}
+
+/** Why a take whose manifest the daemon could not write is refused, in the words a person reads. Pure. */
+export const takeNotWritten = (reason: string): string => (/^the disk was still being written/.test(reason) ? `it was still being written to under its seal (${/\((.*)\)\s*$/.exec(reason)?.[1] ?? reason})` : `the manifest of this take could not be written under its seal (${reason})`);
+
+type TakeChannel = { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> };
+
+/**
+ * The source's after-check of a sealing take, asked of its daemon (`POST /take-check`): the same shell, verdict and
+ * words as through `sandbox exec`, with no new exec process. `moved` is undefined when nothing moved. `how` is
+ * `exec` when the daemon could not be asked (it answered `error`, another status, or not at all): only then is
+ * `byExec` run. The daemon removes the take's file whatever it answers; had it checked and its answer been lost,
+ * the exec finds no manifest and refuses, so a lost answer is never a vouch.
+ */
+export async function takeAfter(channel: TakeChannel, take: TakeAsked, byExec: () => Promise<string | undefined>): Promise<{ moved: string | undefined; how: "daemon" | "exec"; ms: number; fellBack?: string }> {
+  const began = performance.now();
+  const answer = await channel.request<{ ok?: boolean; said?: string; why?: string; ms?: number; error?: string }>("/take-check", { ...take }, { timeoutMs: 150_000 }).then(
+    got => got,
+    error => ({ status: 0, reply: { error: (error instanceof Error ? error.message : String(error)).split("\n")[0]! } }),
+  );
+  const reply = answer.reply ?? {};
+  if (answer.status !== 200 || typeof reply.error === "string" || (reply.ok !== true && typeof reply.said !== "string")) {
+    const moved = await byExec();
+    return { moved, how: "exec", ms: Math.round(performance.now() - began), fellBack: (reply.error ?? `the daemon answered ${answer.status}`).slice(0, 160) };
+  }
+  // Vouched only by the shell's own `whole=ok`; anything else is what moved, in the shell's words.
+  const moved = reply.ok === true && reply.said === "whole=ok" ? undefined : (reply.why ?? (reply.said ?? "").replace(/^whole=/, "")) || "the check gave no verdict";
+  return { moved, how: "daemon", ms: Math.round(performance.now() - began) };
+}
+
 /** How long a named save has what is in hand waited for before the seal is given up (the daemon's own default is ten minutes). */
 export const SEAL_WAIT_S = 300;
 
@@ -3199,7 +3312,7 @@ export const SEAL_WAIT_S = 300;
 export const sealingSaid = (sealing: { waitingFor?: string; forMs?: number } | undefined): string | undefined =>
   sealing?.waitingFor ? `  sealing: waiting for ${sealing.waitingFor}${typeof sealing.forMs === "number" ? ` (${Math.round(sealing.forMs / 1000)} s so far)` : ""}` : undefined;
 
-export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>, options: { waitSec?: number; said?: (line: string) => void; token?: string; by?: string } = {}): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[]; lapsed?: string; stillSealed?: boolean }> {
+export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: (sealed: SealTakeReply) => Promise<T>, options: { waitSec?: number; said?: (line: string) => void; token?: string; by?: string; take?: TakeAsked } = {}): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[]; lapsed?: string; stillSealed?: boolean }> {
   // This take's own hold of the seal, when it names one (the daemon counts holders; without a token, the old shared seal).
   const holder = options.token ? { token: options.token, ...(options.by ? { by: options.by } : {}) } : {};
   const began = performance.now();
@@ -3219,16 +3332,18 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
       }
     }
   })();
-  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...(options.waitSec ? { waitSec: options.waitSec } : {}), ...sealAsked(), ...holder }, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
+  const sealed = await channel.request<SealTakeReply & { ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...(options.waitSec ? { waitSec: options.waitSec } : {}), ...sealAsked(), ...holder, ...(options.take ? { take: options.take } : {}) }, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
   await watching;
   mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps), ...sealTook(sealed.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
+  const parts = sealParts(sealed.reply);
+  if (parts) mark("seal:parts", parts);
   const sealMs = Math.round(performance.now() - began);
   let lifted: { status: number; reply: { ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] } } | undefined;
   const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] }>("/unseal", options.token ? { token: options.token } : {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));
   let taken: T;
   try {
-    taken = await take();
+    taken = await take({ ...(sealed.reply.take ? { take: sealed.reply.take } : {}), ...(sealed.reply.parts ? { parts: sealed.reply.parts } : {}) });
   } catch (error) {
     await lift();
     throw error;
@@ -3305,7 +3420,12 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   const kept = savedStores({ automatic, sealed: sealedSave, mounts: Object.values(mounts ?? {}).map(mount => mount.mountPath) });
   if (kept.refuse) throw new Error(`Nothing was saved: ${kept.refuse}.`);
   const vouched = vouchedFor(loaded.plan.slug, automatic ? "automatic" : "named", kept.stores);
-  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
+  const recordBytes = Buffer.from(JSON.stringify(insideCopy));
+  const recordByExec = (): Promise<{ status: number; output: string }> => execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}`, { input: recordBytes, timeoutMs: 120_000 });
+  // A sealed save starts no `sandbox exec` process (take-steps-in-the-daemon): the record goes through the Files API,
+  // whole or not at all (written beside and renamed), and is flushed by the manifest's own syncs under the seal. The
+  // exec only when the Files API did not take it.
+  const wrote = sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: "" }), () => recordByExec()) : await recordByExec();
   mark("save:record-written", { box: box.id });
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   if (automatic && workspacePath()) {
@@ -3335,9 +3455,10 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   /** Asks the platform for the checkpoint. True when an automatic save was refused and there is nothing more to do. */
   /** An automatic save whose disk moved while the platform took it is deleted and taken again, three more times at most (a build that ended meanwhile made a new image; the next round finds it still). */
   const AUTO_ROUNDS = 4;
-  const takeCopy = async (): Promise<boolean> => {
+  const takeCopy = async (sealed?: SealTakeReply): Promise<boolean> => {
     for (let round = 1; ; round += 1) {
-      const taken = await takeOnce(round);
+      // The manifest the daemon wrote with its seal is the first round's; a later round writes its own.
+      const taken = await takeOnce(round, round === 1 ? sealed : undefined);
       if (taken !== "again") return taken;
       facts = undefined;
       // A build in hand ends in a new image: given time to end before the next round looks.
@@ -3352,8 +3473,8 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
    */
   // The hold has a length (a minute at most) and the wait for a still disk comes out of it: it is counted anew at the moment the platform is asked.
   let renewHold: (() => Promise<void>) | undefined;
-  const takeOnce = async (round: number): Promise<boolean | "again"> => {
-    if (!automatic || !workspacePath()) return takeHeld(round);
+  const takeOnce = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
+    if (!automatic || !workspacePath()) return takeHeld(round, sealed);
     const target = targetOf(box, loaded.plan.slug);
     const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
@@ -3384,10 +3505,19 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
     mark("save:named", { box: box.id, from, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });
   };
-  const takeHeld = async (round: number): Promise<boolean | "again"> => {
+  const takeHeld = async (round: number, sealed?: SealTakeReply): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
-    const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched, 120, manifestFile("save", saveToken(name))), { timeoutMs: 300_000 });
-    mark("save:whole", { box: box.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), trees: vouched.trees.length, stores: vouched.stores.length });
+    // Under a seal the daemon has written it already, as part of sealing (take-steps-in-the-daemon): no exec. A daemon
+    // that cannot says so, and only then is the shell run here; one that tried and failed leaves the seal to be lifted.
+    const byDaemon = sealedSave ? takeSaid(sealed) : ({ how: "shell" } as const);
+    if (byDaemon.how === "failed") {
+      mark("save:whole", { box: box.id, ok: false, by: "daemon", why: byDaemon.reason.slice(0, 200) });
+      throw new Error(`Nothing was saved: sandbox ${box.id} could not be captured, ${takeNotWritten(byDaemon.reason)}. Save again when what is writing there has finished.`);
+    }
+    if (byDaemon.how === "written") mark("save:whole", { box: box.id, ok: true, by: "daemon", ms: byDaemon.wholeMs, stillMs: byDaemon.stillMs, totalMs: byDaemon.totalMs, stillLookS: byDaemon.stillLookS, trees: vouched.trees.length, stores: vouched.stores.length });
+    const wholeAt = performance.now();
+    const whole = byDaemon.how === "written" ? { status: 0, output: "" } : await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched, 120, manifestFile("save", saveToken(name)), sealedSave ? TAKE_STILL_S : 1), { timeoutMs: 300_000 });
+    if (byDaemon.how !== "written") mark("save:whole", { box: box.id, ok: whole.status === 0, by: "exec", ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt), trees: vouched.trees.length, stores: vouched.stores.length });
     if (whole.status !== 0) {
       // Something was still being written after two minutes (or the manifest could not be written): a capture now could hold names without their contents.
       const moving = /^whole=moving (.*)$/m.exec(whole.output)?.[1]?.trim() ?? `exit ${whole.status}`;
@@ -3409,9 +3539,14 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
       out(c.dim(answeredSaid("save", `held as ${taken.name} until it is checked: it becomes ${name} once nothing is seen to have changed while it was taken`)));
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
-      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 });
-      const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
-      mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
+      const afterByExec = async (): Promise<string | undefined> => {
+        const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 });
+        return after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
+      };
+      // A sealed save's check is asked of the daemon it is sealed by (`/take-check`); the shell through an exec only when that daemon cannot be asked.
+      const checked = sealedSave ? await takeAfter(connectionTo(targetOf(box, loaded.plan.slug)), { kind: "named", token: saveToken(name), stores: vouched.stores }, afterByExec) : { moved: await afterByExec(), how: "exec" as const, ms: -1 };
+      const moved = checked.moved;
+      mark("save:after", { box: box.id, ok: !moved, by: checked.how, ...(checked.ms >= 0 ? { ms: checked.ms } : {}), ...("fellBack" in checked && checked.fellBack ? { fellBack: checked.fellBack } : {}), ...(moved ? { why: moved } : {}) });
       const settled = afterTake({ moved, automatic, round, rounds: AUTO_ROUNDS });
       if (!settled.keep) {
         // Never under the name that was asked for: the copy that failed its check goes, by its unchecked name.
@@ -3457,10 +3592,12 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     await listTemplates(saved.environment);
     // Waited for as long as the save itself would wait (two minutes of movement): nothing is stopped while it waits, so an install that is finishing costs the services nothing.
     out(c.dim("  checking that nothing is writing beside the workspace (rlocal's own tree, the home's files) before the services are held"));
-    const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees, 120), { timeoutMs: 240_000 });
+    // An exec on a socket of the connection's own (no `sandbox exec` process); the process only when that could not be opened.
+    const precheck = wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees, 120);
+    const pre = await execOnce(targetOf(box, loaded.plan.slug), precheck, { timeoutSec: 240 }).catch(() => execIn(cwd, box, precheck, { timeoutMs: 240_000 }));
     mark("save:precheck", { box: box.id, ok: pre.status === 0 });
     if (pre.status !== 0) throw new Error(`Nothing was saved, and the services were not touched: sandbox ${box.id} was still being written to after two minutes (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
-    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)), token: forkToken(), by: "named save" }).catch(error => {
+    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)), token: forkToken(), by: "named save", take: { kind: "named", token: saveToken(name), stores: vouched.stores } }).catch(error => {
       // Refused after the seal: the services were stopped and started again, and the person is told so.
       throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were held (frozen, or stopped) for that time and are running again; nothing else changed.`);
     });

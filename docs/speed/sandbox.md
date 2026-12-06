@@ -1443,3 +1443,37 @@ checked there; its restore of the snapshot is unit tested.
   keep-one (`saved.home`).
 - **SDK:** a fresh durable exec cannot be given a name (`sdk-<uuid>` always); `Sandbox.connect` always reads the
   sandbox first (about 0.5 s of the 3.7 to 4.1 s stream open).
+
+## The take's steps asked of the daemon: the client's side (decisions `headline-is-ours`, `take-steps-in-the-daemon`; unit only, nothing live run)
+
+Built against the daemon's `6fc7bfb`; not measured. What changed on the client:
+
+- A fork and a named save send `take { kind, token, stores }` with `/seal` (`token` is what `manifestFile` is
+  given; `stores` are the take's vouched stores). The daemon writes the manifest as part of sealing; the client runs
+  no exec for it. `takeSaid` reads the answer: `written`; `shell` only when the daemon says
+  `this daemon cannot write a take's manifest: run the shell as before`, or is older and says nothing of the take;
+  `failed` otherwise, and then the take lifts its own hold and fails with the shell's reason, never a copy.
+- The source's after-check is `POST /take-check` (`takeAfter`): the shell's verdict and words. The exec runs only
+  when the daemon answers `error`, another status, or not at all. A check whose answer was lost has removed the
+  take's file, so the exec that follows refuses: a lost answer is never a vouch.
+- `wholeWriteShell(sandboxId, kind, vouched, waitS, file, stillS)`: `stillS` is the length of one look for a still
+  disk, one second when not given. A sealing take's own exec, when it must run, passes `TAKE_STILL_S` (0.2 s),
+  under a freeze and under a stop alike. The mark is touched before the look and is what the after-check compares
+  against, so the look's length never decides a vouch.
+- The instrument's read of the base after the last copy (an exec, with marks on only) ran BEFORE the after-check
+  and was waited for; it now runs beside it. It held a one-second sleep of its own (the steal sample).
+- A sealed save's record goes through the Files API and its precheck through the connection's own exec; the
+  `sandbox exec` process only when either fails.
+- The harness's split reads the mark `seal:parts`: seal (request, what was in hand, snapshot), freeze, durable, the
+  look, the manifest are separate rows of ours, each with the daemon's own length.
+
+`sandbox exec` processes left, and why:
+
+| where | exec | on the path of four forks together? | why it stays |
+|---|---|---|---|
+| each copy | the bring-up's one streaming exec: the fork's disk check, the wait for Docker, the boot state, then `rlocal up` | yes | it is the exec that runs `rlocal up` in the copy; the disk check is its first script, not a process of its own. The copy's daemon answers only after Docker does (`copy:ready` follows `boot:state`), so asking it for the disk check would run the check later, not sooner, and after other things have run in the copy |
+| the first fork, in the chain only | `wholeTreesShell`, the chain's second after-check | no | the chain is not the headline; it could go to that fork's daemon as `/take-check` does, not built |
+| the base | the manifest's shell, the after-check's shell | only as a fallback | a daemon that cannot write or check a take, or cannot be asked |
+| the base, off the workspace path | the hold and the release of restart policies | no | the old path, with no daemon |
+| a named save | the record and the precheck | only as a fallback | when the Files API or the connection's exec fails |
+| an automatic save | the record with the hold, the manifest, the after-check, the release | not a fork's path | it takes no seal (`holds-and-seals-apart`), so the daemon's take is not asked for it; it runs behind the up |
