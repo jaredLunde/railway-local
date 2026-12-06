@@ -132,6 +132,20 @@ export function loadState(label: string): DoorState {
 export function saveState(state: DoorState): void {
   mkdirSync(join(RUNS, state.label), { recursive: true });
   writeFileSync(stateFile(state.label), `${JSON.stringify(state, null, 2)}\n`);
+  // The copy that is committed as evidence: state.json itself holds this machine's paths and is not committed.
+  writeFileSync(join(RUNS, state.label, "state.public.json"), `${redact(JSON.stringify(state, null, 2))}\n`);
+}
+
+/**
+ * Evidence never holds personal details: an account object (name, user name, e-mail, workspaces) that a product
+ * answer may carry, any e-mail address, and this machine's home directory are taken out of text before it is kept.
+ */
+export function redact(text: string): string {
+  return text
+    .replace(/"account":\s*\{"user":\s*\{[^}]*\}(,\s*"workspaces":\s*\[[^\]]*\]?)?\}?/g, '"account":"<account>"')
+    .replace(/"(name|username|email)":\s*"[^"]*"(?=[^{}]*"(email|username)":)/g, '"$1":"<account>"')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[a-z]{2,}/g, "<account>")
+    .split(homedir()).join("~");
 }
 export const evidenceDir = (state: DoorState): string => join(RUNS, state.label);
 

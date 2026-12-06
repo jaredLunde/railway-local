@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareCopy, recordOf } from "../loops/lib.ts";
-import { aimAtRaildev, alive, evidenceDir, execInSandbox, killPid, loadState, option, quote, repliesOf, saveState, sleep, sshScript, threadSettle, threadShow, threadStart, treeFacts } from "./lib.ts";
+import { aimAtRaildev, alive, evidenceDir, execInSandbox, killPid, loadState, option, quote, repliesOf, saveState, sleep, sshScript, threadSettle, threadShow, threadStart, treeFacts, redact } from "./lib.ts";
 
 process.env.T3_RECORD = "0";
 const stage = process.argv[2] ?? "";
@@ -25,7 +25,8 @@ const dir = evidenceDir(state);
 const factsFile = join(dir, option("--facts", "idle.json"));
 const facts: Record<string, any> = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, "utf8")) : {};
 const checks: Array<{ name: string; result: "PASS" | "FAIL"; detail: string }> = [];
-const check = (name: string, ok: boolean, detail = ""): boolean => {
+const check = (name: string, ok: boolean, given = ""): boolean => {
+  const detail = redact(given);
   checks.push({ name, result: ok ? "PASS" : "FAIL", detail: detail.slice(0, 1600) });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ::  ${detail.replace(/\s+/g, " ").slice(0, 400)}`);
   return ok;

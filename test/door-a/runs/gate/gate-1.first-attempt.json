@@ -99,7 +99,7 @@
     {
       "name": "nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were",
       "result": "PASS",
-      "detail": "\"/Users/jaredlunde/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
+      "detail": "\"~/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
     }
   ],
   "notes": {

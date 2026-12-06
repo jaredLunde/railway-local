@@ -1,3 +1,4 @@
 *.png
 desktop.log
 *.mcp-trace.jsonl
+state.json

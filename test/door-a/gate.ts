@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { domainOf, recordOf } from "../loops/lib.ts";
 import { Page, sleep, waitFor } from "./cdp.ts";
 import { confirmBackend, deliverLink, environmentsText, openDesktop, pastWelcome, realKeychains } from "./desktop.ts";
-import { REPO, TOKEN_FILE, aimAtRaildev, alive, appLink, createPairing, flag, pairUrl, evidenceDir, execInSandbox, hostBin, inputText, killPid, loadState, loginAvailable, option, quote, repliesOf, saveState, sshScript, threadSend, threadSettle, threadShow, threadStart, threadSteps, treeFacts } from "./lib.ts";
+import { REPO, TOKEN_FILE, aimAtRaildev, alive, appLink, createPairing, flag, pairUrl, evidenceDir, execInSandbox, hostBin, inputText, killPid, loadState, loginAvailable, option, quote, repliesOf, saveState, sshScript, threadSend, threadSettle, threadShow, threadStart, threadSteps, treeFacts, redact } from "./lib.ts";
 import type { DoorState, Step } from "./lib.ts";
 
 const gate = process.argv[2] ?? "";
@@ -23,7 +23,8 @@ const began = Date.now();
 const checks: Array<{ name: string; result: "PASS" | "FAIL"; detail: string }> = [];
 const numbers: Record<string, unknown> = {};
 const notes: Record<string, unknown> = {};
-const check = (name: string, ok: boolean, detail = ""): boolean => {
+const check = (name: string, ok: boolean, given = ""): boolean => {
+  const detail = redact(given);
   checks.push({ name, result: ok ? "PASS" : "FAIL", detail: detail.slice(0, 1600) });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ::  ${detail.replace(/\s+/g, " ").slice(0, 300)}`);
   return ok;

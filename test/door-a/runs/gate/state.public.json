@@ -1,0 +1,65 @@
+{
+  "label": "gate",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie",
+  "startedAt": "2026-12-06T01:46:59.637Z",
+  "commit": "26f5844",
+  "gitStatus": [
+    "M docs/ARCHITECTURE.md",
+    " M docs/speed/loop.md",
+    " M docs/speed/mcp.md",
+    " M src/workspace.ts",
+    " M test/harness/workspace.ts",
+    " M test/reports/isolation.json",
+    " M test/reports/no-iac.json",
+    " M test/reports/strays.json",
+    " M test/workspace.test.ts",
+    "?? test/door-a/",
+    "?? test/reports/loop-local.json",
+    "?? test/reports/loop-local2.json"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "c283df73-23de-401a-8bf2-239a4e029ce0",
+    "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+    "07f6ee40-6a58-4ab9-92a9-33b987aad260"
+  ],
+  "doors": {
+    "idle-1": {
+      "pid": 52622,
+      "localPort": 59679,
+      "remotePort": 3773,
+      "sandboxId": "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/door-idle-1.link",
+      "log": "~/Code/railway-local/test/door-a/runs/gate/door-idle-1.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
+    "name": "launchpad-69e6",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/known_hosts",
+    "keyId": "16ef720d-5e9e-4480-89ca-7e6891c83a78"
+  },
+  "desktop": {
+    "pid": 50394,
+    "debugPort": 57742,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/desktop-home"
+  }
+}
