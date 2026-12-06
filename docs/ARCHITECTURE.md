@@ -561,12 +561,15 @@ never do. "Runs" says where its processes execute.
   | `src/plan.ts`, `src/state.ts`, `src/ui.ts` | `CRON_KEY`, `ROUTER_KEY`, `STORAGE_KEY`, `StateDir`, `mask` |
   | `src/docker.ts` | `containerLogs`, `dockerAvailable`, `sleep` |
   | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachById`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
-  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `disconnect`, `startSession`, `requestServer` |
+  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `disconnect`, `lendConnection`, `lentPathFor`, `startSession`, `requestServer` |
   | `src/raildev.ts` | `heldToken`, `listCaptures`, `listTemplates`, `liveSandboxes`, `mintToken`, `panelUrl`, `sandboxRoom`, `templateName` |
   | `src/watch.ts` | `describeApplied`, `editInFlight`, `following`, `followingLines`, `stopFollowing` |
   | `src/settle.ts` | `settleShellLine` |
   | `src/state-feed.ts` | `FEED_PATH`, `FULL_FEED_FILE` |
 
+  `lendConnection` and `lentPathFor` crossed by decision fork-job-borrows-the-servers-stream (`6d0b13c`): the server
+  lends the stream its relay holds, on a unix socket, and the fork job borrows it for the base (`lendRelay`,
+  `mcp/remote.ts` `forkJobEnv`).
   Three of these crossed since `f1ab050`, each for one use: `startSession` (`railway_open` starts the
   counted session from outside), `mapTrees` (which directory a service's code is in, for a project read
   from a linked environment: the core's answer, never the server's own guess), `settleShellLine` (the

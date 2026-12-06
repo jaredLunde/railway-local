@@ -23,7 +23,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { requestServer } from "../src/apply-client.ts";
-import { connectionTo, disconnect, startSession } from "../src/connection.ts";
+import { connectionTo, disconnect, lendConnection, lentPathFor, startSession } from "../src/connection.ts";
+import type { Lending } from "../src/connection.ts";
 import { check } from "../src/check.ts";
 import type { CheckResult } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
@@ -2385,7 +2386,25 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
 
 // ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------
 
-const relays = new Map<string, { serving: Serving; site: remote.Site; box: { id: string; environment: string }; projectDir: string }>();
+const relays = new Map<string, { serving: Serving; site: remote.Site; box: { id: string; environment: string }; projectDir: string; lending?: Promise<Lending | undefined> }>();
+
+/**
+ * Lends the stream a relay holds (decision fork-job-borrows-the-servers-stream): the SAME connection object, on a unix
+ * socket, so the fork job sends its requests to the base over a stream that is already open. The path is noted for
+ * the job (mcp/remote.ts) only once the socket listens. A failure to listen is nothing: the job opens its own stream.
+ * `lend` and `pathFor` are src/connection.ts's; a test hands in others.
+ */
+export function lendRelay(sandboxId: string, connection: Parameters<typeof lendConnection>[0], lend: typeof lendConnection = lendConnection, pathFor: (sandboxId: string) => string = lentPathFor): Promise<Lending | undefined> {
+  return lend(connection, pathFor(sandboxId)).then(
+    lending => (remote.noteLent(sandboxId, lending.path), lending),
+    () => undefined,
+  );
+}
+/** Stops lending: the job is told nothing from now on, then the socket is closed and its file removed. */
+export function stopLending(sandboxId: string, lending: Promise<Lending | undefined> | undefined): void {
+  remote.noteLent(sandboxId, undefined);
+  void lending?.then(held => held?.close()).catch(() => undefined);
+}
 
 /**
  * Attaches this server to a sandbox as the client that answers its relay (design 6.3): a tool call made by an agent
@@ -2396,15 +2415,25 @@ function attachRelay(site: remote.Site, box: { id: string; environment?: string 
   const environment = box.environment ?? remote.record(site)?.environment;
   if (relays.has(box.id) || !environment || selfOf() || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || process.env.RAILWAY_MCP_RELAY === "0") return;
   const target = { sandboxId: box.id, environmentId: environment, projectDir };
-  const serving = holdRelay(connectionTo(target), () => disconnect(target), (tool, args) => callTool(tool, { ...args, cwd: site.root, instance: site.instance }, undefined, box.id));
-  relays.set(box.id, { serving, site, box: { id: box.id, environment }, projectDir });
+  const connection = connectionTo(target);
+  const serving = holdRelay(connection, () => disconnect(target), (tool, args) => callTool(tool, { ...args, cwd: site.root, instance: site.instance }, undefined, box.id));
+  // Only requests down are lent; what the daemon sends up (/tool) stays this server's, through `serve`.
+  relays.set(box.id, { serving, site, box: { id: box.id, environment }, projectDir, lending: lendRelay(box.id, connection) });
 }
 /** The relay this server holds to a sandbox, for a harness and for railway_down. */
 export const relayOf = (sandboxId: string): Serving | undefined => relays.get(sandboxId)?.serving;
+/** How many requests the stream lent for a sandbox has carried for borrowers (the fork job); undefined when nothing is lent for it. For a harness. */
+export const lentCarried = async (sandboxId: string): Promise<number | undefined> => (await relays.get(sandboxId)?.lending)?.carried();
 function detachRelay(sandboxId: string): void {
+  stopLending(sandboxId, relays.get(sandboxId)?.lending);
   relays.get(sandboxId)?.serving.stop();
   relays.delete(sandboxId);
 }
+// The server ends: the sockets it lent are closed and their files removed (a path left behind is only stale: the job
+// that finds a dead socket opens its own stream, and the next lending on that path removes it).
+process.once("exit", () => {
+  for (const [sandboxId, relay] of relays) stopLending(sandboxId, relay.lending);
+});
 
 /** Inside a sandbox: one request to the daemon beside this server, on its socket. A test hands in another. */
 let askHere: AskDaemon | undefined;

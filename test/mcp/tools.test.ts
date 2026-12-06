@@ -2364,3 +2364,45 @@ test("fork-job-borrows-the-servers-stream, the job's half: the fork job is told 
   assert.match(source, /return spawnJob\(site, "sandbox-fork", args, forkJobPath\(site\), forkJobEnv\(record\(site\)\?\.id\)\);/);
   assert.equal(source.match(/forkJobEnv\(/g)?.length, 2, "its definition and the fork job: no other job is told");
 });
+
+test("fork-job-borrows-the-servers-stream, the server's half: the relay's own connection is lent, the job is told of the socket only once it listens, a failure to listen tells it nothing, and stopping closes the socket before the job could be told again", async () => {
+  const server = await import("../../mcp/server.ts");
+  const { forkJobEnv } = await import("../../mcp/remote.ts");
+  const BASE = "c1d35258-8a16-4a9c-9875-644b72a0ea53";
+  const connection = { request: async () => ({}) };
+  const order: string[] = [];
+  let handed: unknown;
+  let release!: () => void;
+  const listening = new Promise<void>(resolve => (release = resolve));
+  const lend = (async (given: unknown, path: string) => {
+    handed = given;
+    await listening;
+    order.push(`listening ${path}`);
+    return { path, carried: () => 3, close: () => void order.push("closed") };
+  }) as never;
+  const lending = server.lendRelay(BASE, connection, lend, id => `/tmp/lent-${id.slice(0, 8)}.sock`);
+  assert.equal(handed, connection, "the same connection object the relay holds, not a new one");
+  assert.deepEqual(forkJobEnv(BASE), {}, "not told before the socket listens");
+  release();
+  const held = await lending;
+  assert.equal(held?.carried(), 3);
+  assert.deepEqual(forkJobEnv(BASE), { RLOCAL_VIA: "/tmp/lent-c1d35258.sock", RLOCAL_VIA_SANDBOX: BASE });
+  // Stopped: the job is told nothing at once, and the socket is closed.
+  server.stopLending(BASE, lending);
+  assert.deepEqual(forkJobEnv(BASE), {});
+  await lending;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ["listening /tmp/lent-c1d35258.sock", "closed"]);
+  // A socket that cannot listen: nothing is told, nothing throws; the job opens its own stream.
+  const failed = await server.lendRelay(BASE, connection, (async () => { throw new Error("EADDRINUSE"); }) as never, () => "/tmp/x.sock");
+  assert.equal(failed, undefined);
+  assert.deepEqual(forkJobEnv(BASE), {});
+  server.stopLending(BASE, undefined);
+  assert.equal(await server.lentCarried("no-such-sandbox"), undefined);
+  // In the server: attach lends the connection the relay holds; detach stops lending BEFORE the relay stops; the exit closes what is lent.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const connection = connectionTo\(target\);\n  const serving = holdRelay\(connection, /);
+  assert.match(source, /lending: lendRelay\(box\.id, connection\) \}\);/);
+  assert.match(source, /stopLending\(sandboxId, relays\.get\(sandboxId\)\?\.lending\);\n  relays\.get\(sandboxId\)\?\.serving\.stop\(\);/);
+  assert.match(source, /process\.once\("exit", \(\) => \{\n  for \(const \[sandboxId, relay\] of relays\) stopLending\(sandboxId, relay\.lending\);/);
+});
