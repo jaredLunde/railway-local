@@ -119,7 +119,7 @@ test("door A, the remote environment: railway_open's result reports each stage, 
   const broken = describeOpen(TARGET, { ...cold, guard: "failed", login: false, serverLoads: false, deps: "failed", registered: "no-claude", note: false, warm: true, repo: false }, { ms: 900 });
   assert.match(broken, /is NOT ready to be opened/);
   assert.match(broken, /NOT DONE {2}login shell: the lines the host's launcher needs could not be written to \/root\/\.profile: a host's server started through it lacks IS_SANDBOX=1, and a turn as root is refused; `sh -l` fails, so the host's launcher will too/);
-  assert.match(broken, /NOT DONE {2}the railway tools for the agent inside: this server does not start there \(its dependency could not be installed\)/);
+  assert.match(broken, /NOT DONE {2}the railway tools for the agent inside: this server does NOT start there and its dependency could not be installed/);
   assert.match(broken, /NOT DONE {2}not registered: no claude CLI in the sandbox/);
   assert.match(broken, /already on this sandbox's disk: the open is a warm one/);
   assert.match(broken, /not a git repository/);
@@ -1017,7 +1017,7 @@ test("execs that are safe twice are run again when the transport gave up: the pr
   assert.deepEqual(readdirSync(home), [".profile"]);
   // The other writing steps end in one state however often they run: the install is guarded, the registration is remove-then-add, the note is overwritten.
   const script = prepareScript({ sandboxId: "s", environmentId: "e", projectDir: "/work/p" }, "note");
-  assert.match(script, /if \[ -d [^\n]*node_modules\/@modelcontextprotocol\/sdk \]; then echo "__deps present"/);
+  assert.match(script, /if \[ -d [^\n]*node_modules\/@modelcontextprotocol\/sdk \]; then DEPS=present; else/);
   assert.match(script, /claude mcp remove --scope user railway-dev[^\n]*claude mcp add-json --scope user railway-dev/);
   assert.match(script, /printf '%s' 'note' > /);
   assert.doesNotMatch(script, /\s>>\s/, "nothing is appended");
@@ -1509,4 +1509,74 @@ test("a daemon that answers and does not serve is never said to be not answering
   assert.equal(describeHome(homeStateOf({ where: {}, lock: "open", loop: { lagMs: 1 } }), "open"), "");
   // The daemon's field, as it gives it.
   assert.match(readFileSync(new URL("../../src/workspace-server.ts", import.meta.url), "utf8"), /blocks: slowSyncCalls\(\)/);
+});
+
+test("railway_open judges the tools for the agent inside by STARTING the server and getting initialize and tools/list answered: a tree of empty files is reinstalled once from clean, a server that still does not answer is never 'done', and nothing is registered for it", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const { describeOpen, registerStepScript, serverStepScript } = await import("../../mcp/open.ts");
+  const repo = realpathSync(new URL("../..", import.meta.url).pathname);
+  const target = { sandboxId: "2c19784f-0000-4000-8000-000000000000", environmentId: "e", name: "launchpad-88b3", projectDir: "/work/launchpad" };
+  // A scratch /opt/rlocal: this server's own source, and a node_modules whose files all exist and are all EMPTY (as the home that was seen).
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-open-probe-")));
+  const env = { ...process.env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+  const empty = (): number => {
+    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+    let files = 0;
+    const walk = (from: string, to: string): void => {
+      mkdirSync(to, { recursive: true });
+      for (const name of readdirSync(from)) {
+        if (statSync(join(from, name)).isDirectory()) walk(join(from, name), join(to, name));
+        else (writeFileSync(join(to, name), ""), (files += 1));
+      }
+    };
+    walk(join(repo, "node_modules/@modelcontextprotocol/sdk"), join(dir, "node_modules/@modelcontextprotocol/sdk"));
+    return files;
+  };
+  try {
+    for (const part of ["mcp", "src", "package.json"]) cpSync(join(repo, part), join(dir, part), { recursive: true });
+    assert.ok(empty() > 100, "a tree of empty files where the dependency should be");
+    const run = (install: string) => spawnSync("/bin/sh", ["-c", `${serverStepScript(target, { toolDir: dir, install })}\necho "SERVER_OK=$SERVER_OK"\necho __open_done`], { encoding: "utf8", env }).stdout;
+    // The directory exists, so the old judgement said "present" and went on. Now: it does not start; a reinstall from clean cannot be made either.
+    const bad = run("false");
+    assert.match(bad, /^__deps failed$/m);
+    assert.match(bad, /^__server fails \d+ \S.*$/m);
+    assert.match(bad, /^SERVER_OK=0$/m);
+    assert.doesNotMatch(bad, /__server answers/);
+    const stuck = parsePrepared(`__guard present\n__agents claude \n__login ok\n${bad}\n__registered stale\n__note written\n__host warm\n__repo yes\n__open_done`)!;
+    assert.equal(stuck.serverLoads, false);
+    assert.ok(stuck.server?.error, "the server's own error is kept");
+    const said = describeOpen(target, stuck, { ms: 1000 });
+    assert.match(said, /NOT DONE {2}the railway tools for the agent inside: this server does NOT start there and its dependency could not be installed: \S/);
+    assert.match(said, /NOT DONE {2}NOT registered now: the server does not start there\. A registration named railway-dev from before is still in the sandbox and was left as it is/);
+    assert.doesNotMatch(said, /done {2}registered with Claude Code|done {2}the railway tools/);
+    assert.match(describeOpen(target, { ...stuck, registered: "not-started" }, { ms: 1 }), /NOT DONE {2}not registered: the server does not start there/);
+    // The same tree with an install that works (here: the real node_modules, linked): removed, installed from clean, asked again, and it answers.
+    assert.ok(empty() > 100);
+    const fixed = run(`ln -s ${JSON.stringify(join(repo, "node_modules"))} node_modules`);
+    assert.match(fixed, /^__deps reinstalled$/m);
+    assert.match(fixed, /^__server first \d+ \S.*$/m);
+    assert.match(fixed, /^__server answers \d+ \d+ tools$/m);
+    assert.match(fixed, /^SERVER_OK=1$/m);
+    const mended = parsePrepared(`__guard present\n__agents claude \n__login ok\n${fixed}\n__registered claude\n__note written\n__host warm\n__repo yes\n__open_done`)!;
+    assert.equal(mended.serverLoads, true);
+    assert.ok(mended.server!.tools! > 5 && mended.server!.first);
+    assert.match(describeOpen(target, mended, { ms: 1000 }), /done {2}the railway tools for the agent inside: this server starts there and answered initialize and tools\/list \(\d+ tools, \d+\.\d s for the asking\) \(its dependency was REINSTALLED from clean: what was there did not start \(\S/);
+    // A good tree: nothing is reinstalled, and the time the asking adds is in the result.
+    const good = run("false");
+    assert.match(good, /^__deps present$/m);
+    assert.match(good, /^__server answers \d+ \d+ tools$/m);
+    assert.doesNotMatch(good, /__server first/);
+    // The registration is made only when the server answered; otherwise what is found is said and left.
+    const register = registerStepScript(target);
+    assert.match(register, /elif \[ "\$SERVER_OK" = 1 \]; then claude mcp remove --scope user railway-dev[^\n]*claude mcp add-json --scope user railway-dev/);
+    assert.match(register, /elif claude mcp get railway-dev >\/dev\/null 2>&1; then echo "__registered stale"; else echo "__registered not-started"; fi$/);
+    const script = prepareScript(target, "n");
+    assert.ok(script.indexOf("__server answers") < script.indexOf("claude mcp add-json"), "asked before it is registered");
+    assert.doesNotMatch(script, /await import\("\.\/mcp\/server\.ts"\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

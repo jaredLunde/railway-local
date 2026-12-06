@@ -85,27 +85,91 @@ export interface OpenTarget {
 export const SETTLED_HOSTS: Array<{ name: string; state: string; claimed: string }> = [{ name: "t3", state: "/root/.t3/userdata", claimed: "T3 0.1.x" }];
 
 /** The MCP server's entry in the agent CLI's configuration inside the sandbox: this same server, at home there. */
-export function insideServerConfig(target: OpenTarget): { command: string; args: string[]; env: Record<string, string> } {
+export function insideServerConfig(target: OpenTarget, toolDir = TOOL_DIR): { command: string; args: string[]; env: Record<string, string> } {
   return {
     command: "node",
-    args: ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", `${TOOL_DIR}/mcp/server.ts`],
+    args: ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", `${toolDir}/mcp/server.ts`],
     env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_INSIDE: target.sandboxId, ...(target.name ? { RAILWAY_MCP_SANDBOX_NAME: target.name } : {}), RAILWAY_MCP_CWD: target.projectDir },
   };
 }
 
 /** The one script. Every step prints a line `__<step> <outcome>`; a step that fails says so and the rest still run. */
-export function prepareScript(target: OpenTarget, note: string): string {
+/** How long the started server may say nothing before the probe gives up, and the most one probe may take. */
+export const PROBE_SILENCE_MS = 20_000;
+export const PROBE_LIMIT_MS = 60_000;
+
+/**
+ * The probe: starts the server exactly as the agent CLI would (the registered command, arguments and variables), sends
+ * `initialize` and `tools/list` over its stdin, and prints ONE line: `ok <ms> <n> tools`, or `fail <ms> <why>` with the
+ * server's own error line. Bounded by silence (nothing on stdout or stderr for PROBE_SILENCE_MS) and by PROBE_LIMIT_MS.
+ * A directory that exists proves nothing: a home was seen whose node_modules held 3,637 EMPTY files (a template saved
+ * mid-install), and the server could not start in it. Plain JavaScript for `node -e`; no single quote in it.
+ */
+export function probeSource(config: { command: string; args: string[]; env: Record<string, string> }): string {
+  return [
+    `const { spawn } = require("child_process");`,
+    `const began = Date.now();`,
+    `const child = spawn(${JSON.stringify(config.command)}, ${JSON.stringify(config.args)}, { env: { ...process.env, ...${JSON.stringify(config.env)} }, stdio: ["pipe", "pipe", "pipe"] });`,
+    `let out = "", err = "", done = false, seen = 0, timer;`,
+    `const why = () => { const lines = err.split("\\n").map(line => line.trim()).filter(Boolean); return (lines.find(line => /Error|Cannot|ERR_/.test(line)) || lines[lines.length - 1] || "").slice(0, 240); };`,
+    `const end = (ok, said) => { if (done) return; done = true; clearTimeout(timer); try { child.kill("SIGKILL"); } catch {} console.log((ok ? "ok " : "fail ") + (Date.now() - began) + " " + said); process.exit(0); };`,
+    `const quiet = () => { clearTimeout(timer); timer = setTimeout(() => end(false, "no answer for ${PROBE_SILENCE_MS / 1000} s" + (why() ? ": " + why() : "")), ${PROBE_SILENCE_MS}); };`,
+    `setTimeout(() => end(false, "not answered within ${PROBE_LIMIT_MS / 1000} s" + (why() ? ": " + why() : "")), ${PROBE_LIMIT_MS});`,
+    `const send = message => child.stdin.write(JSON.stringify(message) + "\\n");`,
+    `child.on("error", error => end(false, "could not be started: " + String(error && error.message).slice(0, 200)));`,
+    `child.on("exit", code => end(false, "the server exited (" + code + ")" + (why() ? ": " + why() : "")));`,
+    `child.stdin.on("error", () => {});`,
+    `child.stderr.on("data", chunk => { err += chunk; quiet(); });`,
+    `child.stdout.on("data", chunk => { out += chunk; quiet(); const lines = out.split("\\n"); for (; seen < lines.length - 1; seen += 1) { let message; try { message = JSON.parse(lines[seen]); } catch { continue; } if (message.id === 1) { if (!message.result) return end(false, "initialize was refused: " + JSON.stringify(message.error || message).slice(0, 200)); send({ jsonrpc: "2.0", method: "notifications/initialized" }); send({ jsonrpc: "2.0", id: 2, method: "tools/list" }); } if (message.id === 2) { const tools = message.result && message.result.tools; return Array.isArray(tools) && tools.length ? end(true, tools.length + " tools") : end(false, "tools/list answered with no tools: " + JSON.stringify(message.error || message).slice(0, 200)); } } });`,
+    `send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "railway_open", version: "1" } } });`,
+    `quiet();`,
+  ].join("\n");
+}
+
+/**
+ * Step 2 of the prepare, as shell: install the server's dependency when its directory is not there, START the server
+ * and ask it (the probe); when it does not answer, remove node_modules, install once from clean, and ask again. Says
+ * `__deps present|installed|reinstalled|failed`, then `__server answers <ms> <n> tools` or `__server fails <ms> <why>`
+ * (and `__server first <ms> <why>` for a first failure a reinstall followed), and leaves SERVER_OK=1 or 0 for the
+ * registration. `install` and `toolDir` are parameters so a test can run this against a scratch tree.
+ */
+export function serverStepScript(target: OpenTarget, options: { toolDir?: string; install?: string } = {}): string {
+  const dir = options.toolDir ?? TOOL_DIR;
+  const install = options.install ?? "npm install --omit=dev --no-audit --no-fund --silent";
+  const config = insideServerConfig(target, dir);
+  return [
+    `PROBE() { node -e ${quote(probeSource(config))} 2>/dev/null || echo "fail 0 the probe itself could not run (no node?)"; }`,
+    `if [ -d ${quote(dir)}/node_modules/@modelcontextprotocol/sdk ]; then DEPS=present; else (cd ${quote(dir)} && ${install}) >/dev/null 2>&1 && DEPS=installed || DEPS=failed; fi`,
+    `P=$(PROBE); FIRST=""`,
+    `case "$P" in ok*) ;; *) FIRST="$P"; rm -rf ${quote(dir)}/node_modules; (cd ${quote(dir)} && ${install}) >/dev/null 2>&1 && DEPS=reinstalled || DEPS=failed; P=$(PROBE);; esac`,
+    `echo "__deps $DEPS"`,
+    `[ -n "$FIRST" ] && echo "__server first \${FIRST#fail }"`,
+    `case "$P" in ok*) SERVER_OK=1; echo "__server answers \${P#ok }";; *) SERVER_OK=0; echo "__server fails \${P#fail }";; esac`,
+  ].join("\n");
+}
+
+/**
+ * The registration with the agent CLI, made ONLY when the server answered (SERVER_OK=1, set by `serverStepScript`):
+ * `__registered claude|failed|no-claude`. When it did not answer nothing is registered, and a registration found
+ * there from before (a resume, a template) is said: `__registered not-started` or `__registered stale`. It is left
+ * as it is: this tool does not remove what it cannot replace.
+ */
+export function registerStepScript(target: OpenTarget): string {
   const config = JSON.stringify(insideServerConfig(target));
+  return `if ! command -v claude >/dev/null 2>&1; then echo "__registered no-claude"; elif [ "$SERVER_OK" = 1 ]; then claude mcp remove --scope user railway-dev >/dev/null 2>&1; claude mcp add-json --scope user railway-dev ${quote(config)} >/dev/null 2>&1 && echo "__registered claude" || echo "__registered failed"; elif claude mcp get railway-dev >/dev/null 2>&1; then echo "__registered stale"; else echo "__registered not-started"; fi`;
+}
+
+export function prepareScript(target: OpenTarget, note: string): string {
   return [
     // 1. The login files: the block (settle, exports, guard) first in /root/.profile, and in the file a login bash reads instead, if any.
     profileScript("/root", settleShellLine(target.projectDir)),
     // The check T3's own documentation gives: a login sh that finds the agent CLIs.
     `echo "__agents $(sh -lc 'for a in claude codex; do command -v $a >/dev/null 2>&1 && printf "%s " $a; done' 2>/dev/null)"`,
     `sh -lc true >/dev/null 2>&1 && echo "__login ok" || echo "__login failed"`,
-    // 2. The server's one dependency, beside it; then registered with the agent CLI for every project of this user.
-    `if [ -d ${TOOL_DIR}/node_modules/@modelcontextprotocol/sdk ]; then echo "__deps present"; else (cd ${TOOL_DIR} && npm install --omit=dev --no-audit --no-fund --silent >/dev/null 2>&1) && echo "__deps installed" || echo "__deps failed"; fi`,
-    `(cd ${TOOL_DIR} && RAILWAY_MCP_WORKSPACE=1 node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'await import("./mcp/server.ts"); process.stdout.write("__server loads\\n"); process.exit(0)' 2>/dev/null) || echo "__server fails"`,
-    `if command -v claude >/dev/null 2>&1; then claude mcp remove --scope user railway-dev >/dev/null 2>&1; claude mcp add-json --scope user railway-dev ${quote(config)} >/dev/null 2>&1 && echo "__registered claude" || echo "__registered failed"; else echo "__registered no-claude"; fi`,
+    // 2. The railway tools for the agent inside: the server is STARTED once and must answer initialize and tools/list;
+    //    only then is it registered with the agent CLI, for every project of this user.
+    serverStepScript(target),
+    registerStepScript(target),
     // 3. The hand-over note, outside the repository.
     `mkdir -p ${quote(HANDOVER_PATH.slice(0, HANDOVER_PATH.lastIndexOf("/")))} && printf '%s' ${quote(note)} > ${HANDOVER_PATH} && echo "__note written" || echo "__note failed"`,
     // 4. Is the host's server already on this disk?
@@ -127,7 +191,10 @@ export interface Prepared {
   agents: string[];
   login: boolean;
   deps: string;
+  /** The server was started and answered initialize and tools/list. */
   serverLoads: boolean;
+  /** What the probe said: how long it took, how many tools, or the server's own error; and a first failure that a reinstall from clean followed. */
+  server?: { ms: number; tools?: number; error?: string; first?: string };
   registered: string;
   note: boolean;
   warm: boolean;
@@ -401,10 +468,20 @@ export function describeHostRegistration(prepared: Prepared, registered: HostReg
 }
 
 /** The script's lines, read back. Undefined when the script did not reach its end. Pure. */
+/** The probe's lines out of the prepare's output. Pure. */
+function serverSaid(output: string): { server?: NonNullable<Prepared["server"]> } {
+  const ok = /^__server answers (\d+) (\d+) tools$/m.exec(output);
+  const bad = /^__server fails (\d+) (.*)$/m.exec(output);
+  const first = /^__server first (\d+) (.*)$/m.exec(output);
+  if (!ok && !bad) return {};
+  const firstMs = first ? Number(first[1]) : 0;
+  return { server: { ms: Number((ok ?? bad)![1]) + firstMs, ...(ok ? { tools: Number(ok[2]) } : { error: bad![2]!.trim() }), ...(first ? { first: first[2]!.trim() } : {}) } };
+}
+
 export function parsePrepared(output: string): Prepared | undefined {
   if (!output.includes("__open_done")) return undefined;
   const said = (step: string): string => new RegExp(`^__${step} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
-  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}), ...(said("bashfile") && said("bashfile") !== "none" ? { bashFile: said("bashfile") } : {}), ...(/^__hoststate/m.test(output) ? { hostState: said("hoststate").split(/\s+/).filter(Boolean) } : {}) };
+  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server (loads$|answers )/m.test(output), ...serverSaid(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}), ...(said("bashfile") && said("bashfile") !== "none" ? { bashFile: said("bashfile") } : {}), ...(/^__hoststate/m.test(output) ? { hostState: said("hoststate").split(/\s+/).filter(Boolean) } : {}) };
 }
 
 /** The hand-over note (design 6.1, "arriving with context"): what was asked, what has been done, what runs, the last check. Pure. */
@@ -453,8 +530,22 @@ export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms:
       `login shell: the lines the host's launcher needs (${lines}) are ${prepared.guard === "present" ? "already" : "now"} first in /root/.profile${prepared.guard === "created" ? " (there was none: it was made)" : ""}${also}; \`sh -l\` runs${prepared.agents.length ? `; it finds ${prepared.agents.join(" and ")}` : "; it finds NO agent CLI (claude, codex)"}`,
       `login shell: the lines the host's launcher needs could not be written to ${prepared.guard === "failed" ? "/root/.profile" : "the file a login bash reads (/root/.bash_profile or /root/.bash_login)"}: a host's server started through it lacks IS_SANDBOX=1, and a turn as root is refused${prepared.login ? "" : "; `sh -l` fails, so the host's launcher will too"}`,
     ),
-    stage(prepared.serverLoads, `the railway tools for the agent inside: this server starts there (its dependency ${prepared.deps === "present" ? "was already installed" : "was installed"})`, `the railway tools for the agent inside: this server does not start there (${prepared.deps === "failed" ? "its dependency could not be installed" : "it failed to load"}); the agent inside will have no railway_* tools`),
-    stage(prepared.registered === "claude", "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home", prepared.registered === "no-claude" ? "not registered: no claude CLI in the sandbox" : "registering with Claude Code in the sandbox failed"),
+    stage(
+      prepared.serverLoads,
+      `the railway tools for the agent inside: this server starts there${prepared.server?.tools ? ` and answered initialize and tools/list (${prepared.server.tools} tools, ${(prepared.server.ms / 1000).toFixed(1)} s for the asking)` : ""} (its dependency ${prepared.deps === "present" ? "was already installed" : prepared.deps === "reinstalled" ? `was REINSTALLED from clean: what was there did not start (${prepared.server?.first ?? "no reason given"})` : "was installed"})`,
+      `the railway tools for the agent inside: this server does NOT start there${prepared.deps === "reinstalled" ? ", also after its dependency was removed and installed again from clean" : prepared.deps === "failed" ? " and its dependency could not be installed" : ""}: ${prepared.server?.error ?? "it failed to load"}. The agent inside will have no railway_* tools`,
+    ),
+    stage(
+      prepared.registered === "claude",
+      "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home",
+      prepared.registered === "no-claude"
+        ? "not registered: no claude CLI in the sandbox"
+        : prepared.registered === "stale"
+          ? "NOT registered now: the server does not start there. A registration named railway-dev from before is still in the sandbox and was left as it is: it points at this same server and will fail the same way"
+          : prepared.registered === "not-started"
+            ? "not registered: the server does not start there, and a registration to it would only give the agent a tool server that fails"
+            : "registering with Claude Code in the sandbox failed",
+    ),
     stage(prepared.note, `the hand-over note is at ${HANDOVER_PATH}; the agent inside is shown it by its first railway_status`, "the hand-over note could not be written"),
     describeCopy(target, prepared, carried),
     describeSession(session),
