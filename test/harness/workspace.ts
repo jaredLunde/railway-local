@@ -907,6 +907,8 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     `exit ${up.status} in ${up.seconds} s (the base's bring-up from nothing: ${run.timings.upS} s); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}; seed over a repository of ${over?.refs ?? "?"} refs; replaced by a new repository: ${marks.some(entry => entry.phase === "seed:anew")}; ${run.oneLine(up.output.split("\n").filter(line => /fatal|bad object|could not|failed/i.test(line)).join(" | ")).slice(0, 200)}`,
   ) || !saved?.id) return;
   const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const templatePace = await paceOf(there);
+  run.note("template: pace inside the new sandbox", `${paceSaid(templatePace)}${hostSlow(templatePace, up.swap) ? `; HOST SLOW: ${hostSlow(templatePace, up.swap)}` : ""}`);
   // save-vouched, live: the tree that was being written when the automatic save was asked for is whole in the copy.
   const [wroteBase, wroteCopy] = [factsOf((await execOnce(target, listing, { cwd: target.projectDir })).output), factsOf((await execOnce(there, listing, { cwd: there.projectDir })).output)];
   const autoLog = existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")) : "";
@@ -1059,6 +1061,10 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   run.timings.namedUpS = up.seconds;
   const saved = recordOf(project);
   if (saved?.id && saved.id !== target.sandboxId) extraSandboxes.push(saved.id);
+  if (saved?.id) {
+    const pace = await paceOf({ ...target, sandboxId: saved.id });
+    run.note("named: pace inside the new sandbox", `${paceSaid(pace)}${hostSlow(pace, up.swap) ? `; HOST SLOW: ${hostSlow(pace, up.swap)}` : ""}`);
+  }
   const said = up.output.split("\n").filter(line => /started from template|workspace \/work/.test(line)).map(line => line.trim()).join(" | ");
   run.note("named: what the start said", run.oneLine(said).slice(0, 400));
   if (!run.check("named: a new sandbox starts from the named save and ends ready", up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(saveName) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)}); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}`) || !saved?.id) return;
@@ -1235,6 +1241,8 @@ try {
     run.check("bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started", up.status === 0 && Boolean(saved?.id) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; ${run.oneLine(up.output.split("\n").filter(line => /Ready in|daemon|could not/i.test(line)).join(" | "), 240)}`);
     if (up.status === 0 && saved?.id) {
       const target: SandboxTarget = { sandboxId: saved.id, environmentId: facts.environmentId, projectDir: remoteProjectDir("launchpad") };
+      const basePace = await paceOf(target);
+      run.note("bring-up: pace inside the sandbox", `${paceSaid(basePace)}${hostSlow(basePace, up.swap) ? `; HOST SLOW: ${hostSlow(basePace, up.swap)}` : ""}`);
       if (!SKIP.has("base")) {
         await seeded(staged, target, up.output, saved.name);
         await connection(staged, target);
