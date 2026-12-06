@@ -79,7 +79,7 @@ export function readTeardown(root: string): TeardownRecord | undefined {
 }
 
 /** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
-export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS): TeardownRecord {
+export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers } = {}): TeardownRecord {
   const startedMs = Date.now();
   // Whatever an earlier save vouched for is no longer what this disk is: a capture cut short must not carry it.
   for (const stale of [savedManifestFile(root), `${savedManifestFile(root)}.tmp`]) {
@@ -131,7 +131,7 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
     return { ok: true, detail: taken.commit ? `work in progress on ${taken.branch} is ${taken.commit.slice(0, 12)} at ${taken.ref}` : `nothing in progress on ${taken.branch}: its commits say it all` };
   });
   step("containers", () => {
-    const removed = removeWorkloadContainers(resolve(root), limits.containers);
+    const removed = (deps.removeContainers ?? removeWorkloadContainers)(resolve(root), limits.containers);
     return removed.ok ? { ok: true, detail: removed.removed.length ? `removed ${removed.removed.join(", ")}` : "none to remove" } : { ok: false, detail: removed.detail ?? "could not be removed" };
   });
   // What the record says of `sync` has to be on the disk before it: written with the step's outcome assumed, then corrected.
@@ -147,7 +147,15 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
   }
   // Step 4, when the daemon left its shell: the save's manifest, last, so the capture is one a resume can vouch for.
   const shell = teardownWholeFile(root);
-  if (existsSync(shell)) {
+  // A manifest vouches for the stores by "nothing was writing" and for a disk a resume can start from as it is.
+  // After a container step or a sync that did not end well neither is known: no manifest is written, so the
+  // capture's resume reads a crash image, never "vouched" beside "the teardown step failed" (found live under the
+  // freezing seal: the removal timed out and the manifest was written all the same).
+  const unsound = record.steps.find(each => (each.step === "containers" || each.step === "sync") && !each.ok);
+  if (existsSync(shell) && unsound) {
+    record.steps.push({ step: "whole", ok: false, ms: 0, detail: `not written: the ${unsound.step} step did not end well (${unsound.detail.slice(0, 120)}), so nothing is vouched for; the capture holds no manifest: its resume reads it as a crash image (checked and reinstalled, slower)` });
+    write(true);
+  } else if (existsSync(shell)) {
     const left = Math.min(WHOLE_MOST_MS, (limits.budget ?? TEARDOWN_BUDGET_MS) - (Date.now() - startedMs));
     const unread = "the capture holds no manifest: its resume reads it as a crash image (checked and reinstalled, slower)";
     if (left < WHOLE_LEAST_MS) {

@@ -1757,6 +1757,29 @@ test("the teardown prepare's last step writes the save's manifest; an earlier sa
   // The disk still being written (the shell's exit 47): no manifest, and the reason.
   installTeardownPrepare(root, file, `echo "whole=moving /work/app/x"; exit 47\n`);
   assert.match(teardownPrepare(root, limits).steps[3]!.detail, /the disk was still being written \(whole=moving \/work\/app\/x\)/);
+  // A container step that did not end well (found live under the freezing seal: docker timed out on the paused
+  // workload): NO manifest is written, new or old, so the capture's resume reads a crash image, never "vouched"
+  // beside "the teardown step failed". The shell is not run at all.
+  installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; echo waited_s=1\n`);
+  stale();
+  const unsound = teardownPrepare(root, limits, { removeContainers: () => ({ ok: false, removed: [], detail: "spawnSync docker ETIMEDOUT (5 of 5 were paused)" }) });
+  assert.deepEqual(unsound.steps.map(step => `${step.step}:${step.ok}`), ["snapshot:true", "containers:false", "sync:true", "whole:false"]);
+  assert.match(unsound.steps[3]!.detail, /^not written: the containers step did not end well \(spawnSync docker ETIMEDOUT \(5 of 5 were paused\)\), so nothing is vouched for; the capture holds no manifest: its resume reads it as a crash image/);
+  assert.equal(existsSync(manifest), false);
+  assert.equal(readTeardown(root)?.steps[3]?.ok, false);
+  // The removal itself: paused containers are killed first, in one call, then everything but the router is force-removed; nothing waits on a paused one.
+  const { removeWorkloadContainers } = await import("../src/docker.ts");
+  const calls: string[][] = [];
+  const listing = "c1|p-api-1|service|paused\nc2|p-db-1|database|paused\nc3|p-web-1|service|running\nc4|p-router-1|router|running\nc5|p-job-1|service|exited\n";
+  const done = removeWorkloadContainers("/work/p", 5000, args => (calls.push(args), { status: 0, stdout: args[0] === "ps" ? listing : "", stderr: "" }));
+  assert.deepEqual(done, { ok: true, removed: ["p-api-1", "p-db-1", "p-web-1", "p-job-1"] });
+  assert.deepEqual(calls.slice(1), [["kill", "c1", "c2"], ["rm", "--force", "--volumes=false", "c1", "c2", "c3", "c5"]]);
+  // None paused: no kill. A removal that fails says how many were paused.
+  calls.length = 0;
+  removeWorkloadContainers("/work/p", 5000, args => (calls.push(args), { status: 0, stdout: args[0] === "ps" ? "c3|p-web-1|service|running\n" : "", stderr: "" }));
+  assert.deepEqual(calls.map(args => args[0]), ["ps", "rm"]);
+  const stuck = removeWorkloadContainers("/work/p", 5000, args => (args[0] === "ps" ? { status: 0, stdout: listing, stderr: "" } : { status: null, stdout: "", stderr: "", error: new Error("spawnSync docker ETIMEDOUT") }));
+  assert.deepEqual([stuck.ok, stuck.detail], [false, "spawnSync docker ETIMEDOUT (2 of 4 were paused)"]);
   // The daemon gives the shell of this sandbox, its project and its stores.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   assert.ok(cli.includes("teardownWholeShell(slug, process.env.RAILWAY_SANDBOX_ID, [...mounts, DOCKER_VOLUMES])"));
@@ -3356,6 +3379,8 @@ test("the freezing seal (an experiment, off unless asked): frozen in place of st
   const third = new WorkspaceCore(options).start();
   second.close();
   assert.deepEqual([third.lock, Boolean((third.state() as { frozen?: unknown }).frozen), (third.state() as { down?: boolean }).down, did], ["sealed", true, undefined, ["freeze"]]);
+  // And what the freeze made durable (found live: a successor's list was empty, it was not in the lock file).
+  assert.deepEqual((third.state() as { frozen?: { durable: string[] } }).frozen, { durable: ["db: postgres: CHECKPOINT", "cache: redis: SAVE"] });
   // Its unseal thaws, and starts nothing: the containers were never stopped.
   const lifted = await third.unseal({ wait: true });
   assert.deepEqual([lifted.ok, third.lock, did, lockOf()], [true, "open", ["freeze", "thaw"], undefined]);

@@ -865,14 +865,14 @@ export class WorkspaceCore {
       if (!held && !this.downNow && !this.frozenNow) return void rmSync(this.lockFile(), { force: true });
       mkdirSync(this.options.stateDir, { recursive: true });
       const temp = `${this.lockFile()}.tmp-${process.pid}`;
-      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, ...(this.frozenNow ? { kind: "freeze", frozen: true } : {}), sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
+      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, ...(this.frozenNow ? { kind: "freeze", frozen: true, durable: this.durable } : {}), sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
       renameSync(temp, this.lockFile());
     } catch {}
   }
 
   /** At start, before anything is served: the state the daemon before this one was in. */
   private takeLock(): void {
-    let kept: { sandbox?: string; lock?: LockState; down?: boolean; frozen?: boolean; sinceSeal?: string[] } | undefined;
+    let kept: { sandbox?: string; lock?: LockState; down?: boolean; frozen?: boolean; durable?: string[]; sinceSeal?: string[] } | undefined;
     try {
       kept = JSON.parse(readFileSync(this.lockFile(), "utf8")) as typeof kept;
     } catch {}
@@ -884,6 +884,8 @@ export class WorkspaceCore {
     this.downNow = kept.down === true;
     // Frozen containers stay frozen whatever becomes of the daemon: the successor knows, and its unseal thaws them.
     this.frozenNow = kept.frozen === true;
+    // And what that freeze made durable, for the successor's /state.
+    if (this.frozenNow && Array.isArray(kept.durable)) this.durable = kept.durable.map(String);
     if (kept.lock === "sealed" || kept.lock === "closing") this.lockNow = kept.lock;
     else if (kept.lock === "sealing") {
       // A seal was begun and its daemon went before it ended: nobody was told "sealed", so it is not. Containers

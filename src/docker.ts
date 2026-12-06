@@ -686,15 +686,25 @@ export class RestartSupervisor {
  * Force-removes every container rlocal made for the project at `root` except its own router, without waiting for any
  * of them to stop: what a machine about to be captured must not carry (a disk booted later then has no workload
  * container to start ahead of the guard). Bounded by `timeoutMs`. Returns the names removed, or why it could not.
+ *
+ * A container that is PAUSED (a workload frozen by the seal) is killed first, in one call for all of them: a
+ * paused container cannot be stopped gracefully and nothing here waits on one. The kill is delivered to the frozen
+ * processes as it is to running ones; the stores were made durable before they were frozen, and start by their own
+ * recovery wherever this disk is booted, as after any forced removal.
  */
-export function removeWorkloadContainers(root: string, timeoutMs: number): { ok: boolean; removed: string[]; detail?: string } {
+export function removeWorkloadContainers(root: string, timeoutMs: number, run: (args: string[], timeout: number) => { status: number | null; stdout: string; stderr: string; error?: Error } = (args, timeout) => spawnSync("docker", args, { encoding: "utf8", timeout, killSignal: "SIGKILL" })): { ok: boolean; removed: string[]; detail?: string } {
   const deadline = Date.now() + timeoutMs;
-  const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=dev.railway.local.root=${root}`, "--format", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}'], { encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL" });
+  const spawnSync = (_command: string, args: string[], options: { timeout: number }) => run(args, options.timeout);
+  const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=dev.railway.local.root=${root}`, "--format", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}'], { encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL" } as never);
   if (listed.status !== 0) return { ok: false, removed: [], detail: listed.error ? String(listed.error.message) : (listed.stderr ?? "").trim().split("\n").pop() || "docker ps failed" };
   const rows = listed.stdout.split("\n").filter(Boolean).map(line => line.split("|")).filter(([, , kind]) => kind !== "router");
   if (rows.length === 0) return { ok: true, removed: [] };
-  const removed = spawnSync("docker", ["rm", "--force", "--volumes=false", ...rows.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" });
-  return removed.status === 0 ? { ok: true, removed: rows.map(([, name]) => name!) } : { ok: false, removed: [], detail: removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed" };
+  const paused = rows.filter(([, , , state]) => state === "paused");
+  // Best effort: what it leaves, the forced removal below still has to remove, and says if it cannot.
+  if (paused.length) spawnSync("docker", ["kill", ...paused.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, Math.min(4000, deadline - Date.now())), killSignal: "SIGKILL" } as never);
+  const removed = spawnSync("docker", ["rm", "--force", "--volumes=false", ...rows.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" } as never);
+  const names = rows.map(([, name]) => name!);
+  return removed.status === 0 ? { ok: true, removed: names } : { ok: false, removed: [], detail: `${removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed"}${paused.length ? ` (${paused.length} of ${rows.length} were paused)` : ""}` };
 }
 
 /**
