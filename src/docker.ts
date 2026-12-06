@@ -164,30 +164,38 @@ const DURABLE = [
  * Freezes the project's running containers but `keep`'s: first everything that is not a store (so nothing writes any
  * more), then each store is made durable while it still runs (Postgres CHECKPOINT, Redis SAVE; a store with neither
  * that fails, or that is of no known kind, is named in `notDurable` and no store is frozen: the caller thaws and stops
- * cleanly), then the stores. Nothing is stopped or removed. `container` names one that is not frozen afterwards; the
+ * cleanly), then the stores. A service that is not a store and has a volume (`hasVolume`) is named in `notDurable`
+ * before anything is paused: nothing is frozen at all. Nothing is stopped or removed. `container` names one that is not frozen afterwards; the
  * caller then thaws.
  */
-export async function freezeWorkload(project: string, keep: string, isStore: (service: string) => boolean): Promise<{ ok: boolean; frozen: string[]; durable: string[]; notDurable?: string[]; container?: string; detail?: string }> {
-  const running = (await containersAsync(project)).filter(row => row.service !== keep && row.state === "running");
+export async function freezeWorkload(project: string, keep: string, isStore: (service: string) => boolean, hasVolume: (service: string) => boolean = () => false, deps: { rows: typeof containersAsync; run: DockerRun } = { rows: containersAsync, run: docker }): Promise<{ ok: boolean; frozen: string[]; durable: string[]; notDurable?: string[]; container?: string; detail?: string }> {
+  const running = (await deps.rows(project)).filter(row => row.service !== keep && row.state === "running");
   const apps = running.filter(row => !isStore(row.service));
   const stores = running.filter(row => isStore(row.service));
   const durable: string[] = [];
   const notDurable: string[] = [];
+  // A service that keeps files in a volume and is not a store of a known kind (uploads, an embedded database file)
+  // has no command that makes its files durable while it runs: frozen, a copy would hold them as after a kill. Its
+  // presence is decided before anything is paused, and the whole workload is stopped instead (decision seal-freeze-2).
+  for (const service of [...new Set(apps.map(row => row.service))]) {
+    if (hasVolume(service)) notDurable.push(`${service} keeps files in a volume and is not a store of a known kind: nothing makes its files durable while it runs`);
+  }
+  if (notDurable.length) return { ok: false, frozen: [], durable, notDurable };
   // As few Docker calls as the order allows: one pause for every app, the stores' commands side by side (each store
   // is its own process and none waits on another), one pause for every store. The list is read again only if a
   // pause said it failed.
-  const paused = apps.length ? await docker(["pause", ...apps.map(row => row.id)]) : { status: 0, stderr: "" };
-  const made = await Promise.all(stores.map(store => docker(["exec", store.id, "sh", "-c", DURABLE])));
+  const paused = apps.length ? await deps.run(["pause", ...apps.map(row => row.id)]) : { status: 0, stderr: "" };
+  const made = await Promise.all(stores.map(store => deps.run(["exec", store.id, "sh", "-c", DURABLE])));
   for (const [index, ran] of made.entries()) {
     const said = (ran.stdout.trim() || ran.stderr.trim()).split("\n").pop() ?? "";
     if (ran.status === 0 && said) durable.push(`${stores[index]!.service}: ${said}`);
     else notDurable.push(`${stores[index]!.service} could not be made durable (${said || `exit ${ran.status}`})`);
   }
   if (notDurable.length) return { ok: false, frozen: [], durable, notDurable };
-  const pausedStores = stores.length ? await docker(["pause", ...stores.map(row => row.id)]) : { status: 0, stderr: "" };
+  const pausedStores = stores.length ? await deps.run(["pause", ...stores.map(row => row.id)]) : { status: 0, stderr: "" };
   if (paused.status === 0 && pausedStores.status === 0) return { ok: true, frozen: running.map(row => row.name), durable };
   const detail = (pausedStores.stderr.trim() || paused.stderr.trim()).split("\n").pop() ?? "";
-  const after = (await containersAsync(project)).filter(row => row.service !== keep);
+  const after = (await deps.rows(project)).filter(row => row.service !== keep);
   const left = after.find(row => row.state === "running" || row.state === "restarting");
   return left ? { ok: false, frozen: [], durable, container: left.name, detail } : { ok: true, frozen: after.filter(row => row.state === "paused").map(row => row.name), durable };
 }
@@ -526,6 +534,26 @@ export class RestartSupervisor {
   /** What it did, newest last: for the feed and for tests. */
   readonly log: Array<{ at: number; container: string; did: "restarted" | "left"; why: string }> = [];
 
+  /** The containers a policy would have started that were not, because starting was not allowed: newest last, at most fifty. */
+  notStarted(): Array<{ at: number; container: string; why: string }> {
+    return this.held.slice();
+  }
+  private readonly held: Array<{ at: number; container: string; why: string }> = [];
+  private hold(container: string, why: string): void {
+    const at = Date.now();
+    this.log.push({ at, container, did: "left", why });
+    if (this.log.length > 200) this.log.splice(0, this.log.length - 200);
+    // One line a container: its newest reason. A container started since is no longer "not started".
+    const index = this.held.findIndex(row => row.container === container);
+    if (index >= 0) this.held.splice(index, 1);
+    this.held.push({ at, container, why });
+    if (this.held.length > 50) this.held.shift();
+  }
+  private started(container: string): void {
+    const index = this.held.findIndex(row => row.container === container);
+    if (index >= 0) this.held.splice(index, 1);
+  }
+
   private readonly project: string;
   private readonly allowed: MayStart;
   private readonly run: DockerRun;
@@ -581,10 +609,11 @@ export class RestartSupervisor {
         if (this.closed) return;
         const refused = await this.refusal();
         if (this.closed) return;
-        if (refused) return void this.log.push({ at: Date.now(), container: labelled.name, did: "left", why: refused });
+        if (refused) return void this.hold(labelled.name, refused);
         this.restarts.set(id, (this.restarts.get(id) ?? 0) + 1);
         const started = await this.run(["start", id]);
         this.log.push({ at: Date.now(), container: labelled.name, did: started.status === 0 ? "restarted" : "left", why: started.status === 0 ? decision.why : "it is gone" });
+        if (started.status === 0) this.started(labelled.name);
       })();
     }, decision.afterMs);
     this.timers.add(timer);
@@ -608,7 +637,7 @@ export class RestartSupervisor {
     if (due.length === 0) return [];
     const refused = await this.refusal();
     if (refused) {
-      for (const { name } of due) this.log.push({ at: Date.now(), container: name, did: "left", why: refused });
+      for (const { name } of due) this.hold(name, refused);
       return [];
     }
     const started: string[] = [];
@@ -616,6 +645,7 @@ export class RestartSupervisor {
       if (this.closed) break;
       if ((await this.run(["start", id])).status === 0) {
         started.push(name);
+        this.started(name);
         this.log.push({ at: Date.now(), container: name, did: "restarted", why: "it was down when the daemon started, and its policy says it runs" });
       }
     }

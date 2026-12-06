@@ -847,6 +847,8 @@ async function serve(flags: Flags): Promise<void> {
       queue = done.then(() => undefined);
       return done;
   };
+  // Made after the core (its gate reads the core's lock); /state reads it through this.
+  let restarts: RestartSupervisor | undefined;
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
@@ -900,10 +902,19 @@ async function serve(flags: Flags): Promise<void> {
     // The experiment (RLOCAL_SEAL=freeze, off by default): the workload frozen in place of stopped. A store is a
     // database service or rlocal's bucket storage.
     sealKind: () => (process.env.RLOCAL_SEAL === "freeze" ? "freeze" : "stop"),
-    freezeServices: () => freezeWorkload(slug, ROUTER_KEY, key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database")),
+    // A service that is not a store and mounts a volume has no durable command: with one in the plan the whole
+    // workload is stopped, as without the experiment, and /state says so (`sealFellBack`).
+    freezeServices: () =>
+      freezeWorkload(
+        slug,
+        ROUTER_KEY,
+        key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database"),
+        key => first.plan.services.some(service => service.key === key && service.kind !== "database" && service.volumes.length > 0)
+      ),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb),
+    notStarted: () => restarts?.notStarted() ?? [],
     // While a build is in hand: the machine's memory as it is now, and the warning said before the build if one was.
     machine: () => {
       const facts = machineFacts();
@@ -1030,6 +1041,7 @@ async function serve(flags: Flags): Promise<void> {
       const said = await guarded();
       return said === true ? core.lock === "open" && busy === 0 : said;
     });
+    restarts = supervisor;
     void supervisor.reconcile();
     process.once("exit", () => supervisor.close());
   }

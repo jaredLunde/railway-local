@@ -962,6 +962,12 @@ test("W6 (y2): the daemon starts no carried container in a boot whose guard it h
     assert.deepEqual(supervisor.log.map(entry => [entry.container, entry.did]), [["launchpad-api-1", "left"], ["launchpad-db-1", "left"]]);
     assert.match(supervisor.log[0]!.why, /guard has not been verified in this boot.*could not be installed \(nft: no such table\)/);
     assert.ok(!/Nothing was started/.test(supervisor.log[0]!.why), "one line");
+    // /state carries them (`notStarted`): one line a container, its newest reason; gone once it is started.
+    const { WorkspaceCore } = await import("../src/workspace-server.ts");
+    const stated = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), notStarted: () => supervisor.notStarted() });
+    const left = () => (stated.state() as { notStarted?: Array<{ container: string; why: string }> }).notStarted;
+    assert.deepEqual(left()?.map(row => row.container), ["launchpad-api-1", "launchpad-db-1"]);
+    assert.match(left()![0]!.why, /guard has not been verified/);
     // A container that dies while the guard is unverified is left too, by the same word.
     queue.push({ action: "die", id: "aaa", exitCode: 255, service: "api" });
     wake?.();
@@ -973,6 +979,7 @@ test("W6 (y2): the daemon starts no carried container in a boot whose guard it h
     nft = true;
     assert.deepEqual(await supervisor.reconcile(), ["launchpad-api-1", "launchpad-db-1"]);
     assert.deepEqual(calls.filter(call => call.startsWith("start")), ["start aaa", "start bbb"]);
+    assert.equal(left(), undefined, "started: nothing is left to say");
     await supervisor.reconcile();
     assert.equal(verifies, 3, "a verification that held is not repeated");
     // A gate that says false (sealed, preparing) or throws starts nothing either.
@@ -1004,6 +1011,29 @@ test("the restart code holds no synchronous Docker call (src/docker.ts): a die e
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   const made = cli.slice(cli.indexOf("const guarded = guardGate("), cli.indexOf("void supervisor.reconcile()"));
   assert.ok(made.includes("new RestartSupervisor(slug, async () => {") && made.includes("await guarded()") && made.includes("ensureGuard(resolveAttached("));
+});
+
+test("y3 (seal-freeze-2): a service that is not a store and keeps files in a volume makes the freeze fall back to the stop for the whole workload, before anything is paused", async () => {
+  const { freezeWorkload } = await import("../src/docker.ts");
+  const row = (service: string, state = "running") => ({ id: `id-${service}`, service, name: `launchpad-${service}-1`, state, health: "", exitCode: 0, root: "/work/launchpad" });
+  const calls: string[] = [];
+  const deps = {
+    rows: async () => [row("railway-router"), row("api"), row("uploads"), row("db"), row("worker", "exited")],
+    run: async (args: string[]) => (calls.push(args.join(" ").slice(0, 40)), { status: 0, stdout: args[0] === "exec" ? "postgres: CHECKPOINT\n" : "", stderr: "" }),
+  };
+  const isStore = (service: string) => service === "db";
+  // uploads mounts a volume and is no store: nothing is paused, no store is asked anything, and the reason names it.
+  const fell = await freezeWorkload("launchpad", "railway-router", isStore, service => service === "uploads", deps);
+  assert.deepEqual([fell.ok, fell.frozen, calls], [false, [], []]);
+  assert.deepEqual(fell.notDurable, ["uploads keeps files in a volume and is not a store of a known kind: nothing makes its files durable while it runs"]);
+  // A service with a volume that is not running is nobody's write in flight: it does not decide.
+  const frozen = await freezeWorkload("launchpad", "railway-router", isStore, service => service === "worker", deps);
+  assert.deepEqual([frozen.ok, frozen.frozen, frozen.durable], [true, ["launchpad-api-1", "launchpad-uploads-1", "launchpad-db-1"], ["db: postgres: CHECKPOINT"]]);
+  assert.deepEqual(calls.map(call => call.split(" ")[0]), ["pause", "exec", "pause"]);
+  // The daemon says which services those are from the plan: not a database, with a volume; and the seal's reply and
+  // /state carry the reason as for a store that could not be made durable (`sealFellBack`, tested with the freeze).
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes('service.kind !== "database" && service.volumes.length > 0'));
 });
 
 test("a run that outlives the call's limit is reported as running, with a name, and read later by that name; it holds no stdin and outlives the daemon", async () => {
