@@ -32,6 +32,8 @@ import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox
 import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
+import { hostSwap, swapDelta } from "./host-swap.ts";
+import type { SwapDelta } from "./host-swap.ts";
 
 const run = newRun(option("--suite", "workspace"));
 const RLOCAL = join(REPO, "bin", "rlocal");
@@ -90,9 +92,37 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => pr
 
 // ---- helpers --------------------------------------------------------------------------------------------------
 
-function cli(cwd: string, args: string[], name: string, timeoutMs = 20 * 60_000, extra: Record<string, string> = {}): Promise<{ status: number; output: string; seconds: number }> {
+/** A small sandbox's `up:pace` when the host is healthy (ms), and how far over it a step may be before it is called slow (decision host-pace). */
+const HEALTHY_PACE_MS = 22;
+const PACE_LIMIT = 1.5;
+/** Pages a second, in or out, over a step, from which this machine is said to have been swapping heavily (16 KB pages: about 8 MB a second). This harness's own line; the decision names no number. */
+const HEAVY_SWAP_PER_SECOND = 500;
+const heavySwap = (swap: SwapDelta | undefined): boolean => Boolean(swap?.read && Math.max(swap.swapinsPerSecond ?? 0, swap.swapoutsPerSecond ?? 0) >= HEAVY_SWAP_PER_SECOND);
+const swapSaid = (swap: SwapDelta | undefined): string =>
+  !swap?.read ? "this machine's swap counters were not read" : `this machine over the step: swap-ins ${swap.swapins} (${swap.swapinsPerSecond}/s), swap-outs ${swap.swapouts} (${swap.swapoutsPerSecond}/s), swap in use ${swap.swapUsedMb ?? "?"} MB, load ${swap.load[0]} -> ${swap.load[1]}${heavySwap(swap) ? "; SWAPPING HEAVILY" : ""}`;
+/** The `up:pace` marks in a sandbox's own timing text (its `rlocal up` writes one at its start and one at its end). Pure. */
+function pacesIn(text: string): number[] {
+  return [...text.matchAll(/^\{.*"phase":"up:pace".*\}$/gm)].flatMap(found => {
+    try {
+      const ms = Number((JSON.parse(found[0]) as { ms?: number }).ms);
+      return Number.isFinite(ms) ? [ms] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+const paceSaid = (paces: number[]): string => (paces.length ? `pace ${paces.join(", ")} ms (healthy about ${HEALTHY_PACE_MS}; slow over ${Math.round(HEALTHY_PACE_MS * PACE_LIMIT)})` : "no up:pace mark");
+const slowPace = (paces: number[]): boolean => paces.some(ms => ms > HEALTHY_PACE_MS * PACE_LIMIT);
+/** The pace marks of a sandbox's last bring-up, read from its timing file (one small exec; never fails a run). */
+async function paceOf(at: SandboxTarget): Promise<number[]> {
+  const got = await execOnce(at, `grep '"phase":"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -n 2`, { timeoutSec: 20 }).catch(() => undefined);
+  return pacesIn(got?.output ?? "");
+}
+
+function cli(cwd: string, args: string[], name: string, timeoutMs = 20 * 60_000, extra: Record<string, string> = {}): Promise<{ status: number; output: string; seconds: number; swap: SwapDelta }> {
   mkdirSync(LOGS, { recursive: true });
   const began = Date.now();
+  const swapBefore = hostSwap();
   return new Promise(resolve => {
     const child = spawn(RLOCAL, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1", ...extra }).filter(([name]) => name !== "FORCE_COLOR")) });
     let output = "";
@@ -102,7 +132,11 @@ function cli(cwd: string, args: string[], name: string, timeoutMs = 20 * 60_000,
     child.on("close", code => {
       clearTimeout(timer);
       writeFileSync(join(LOGS, `${name}.log`), run.redact(output));
-      resolve({ status: code ?? 1, output, seconds: Math.round((Date.now() - began) / 100) / 10 });
+      const swap = swapDelta(swapBefore, hostSwap());
+      const seconds = Math.round((Date.now() - began) / 100) / 10;
+      // Beside every time this harness prints: what this machine (the host of every sandbox) was doing over the step.
+      run.note(`host over ${name} (${seconds} s)`, swapSaid(swap));
+      resolve({ status: code ?? 1, output, seconds, swap });
     });
   });
 }
@@ -568,11 +602,13 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const watching = stealWatch(target, name);
   const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
   run.timings[`${name}ForkS`] = forked.seconds;
-  passDone(name, forked.seconds, (await watching.stop()).overall, forked.status === 0);
+  const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
+  await baseServes(name, saved.domains?.api);
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   const table = forkTable(timing);
   await evidence(target, name, made);
+  passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
   if (!made.every(fork => fork?.id)) return;
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
@@ -619,17 +655,56 @@ const LIKE_FOR_LIKE_POINTS = 5;
  * The comparison rule: two passes are like for like only if the steal over each is within a few points; otherwise
  * the report says "not comparable" and prints no ratio. Pure.
  */
-function compared(a: { name: string; seconds: number; steal: number | undefined }, b: { name: string; seconds: number; steal: number | undefined }): string {
+function compared(a: Pass, b: Pass): string {
+  const slow = [a, b].filter(pass => pass.slow);
+  if (slow.length) return `not comparable: ${slow.map(pass => `${pass.name} is marked HOST SLOW (${pass.slow})`).join("; ")}; ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
+  const [paceA, paceB] = [Math.max(0, ...(a.paces ?? [])), Math.max(0, ...(b.paces ?? []))];
+  if (paceA > 0 && paceB > 0 && Math.max(paceA, paceB) / Math.min(paceA, paceB) > PACE_LIMIT) return `not comparable: the forks' pace was ${paceA} ms in ${a.name} and ${paceB} ms in ${b.name} (more than ${PACE_LIMIT} times apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
   if (a.steal === undefined || b.steal === undefined) return `not comparable: steal was not read over ${a.steal === undefined ? a.name : b.name} (${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s)`;
   if (Math.abs(a.steal - b.steal) > LIKE_FOR_LIKE_POINTS) return `not comparable: the host took ${a.steal}% of the base's CPU over ${a.name} and ${b.steal}% over ${b.name} (more than ${LIKE_FOR_LIKE_POINTS} points apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
   return `like for like (steal ${a.steal}% and ${b.steal}%): ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, ${b.name} is ${(b.seconds / a.seconds).toFixed(2)} times ${a.name}`;
 }
 
 /** Each pass of this run, for the comparison at the end of the next. */
-const passes: Array<{ name: string; seconds: number; steal: number | undefined; ok: boolean }> = [];
-function passDone(name: string, seconds: number, steal: number | undefined, ok: boolean): void {
-  for (const earlier of passes) run.note(`comparison: ${earlier.name} and ${name}`, !earlier.ok || !ok ? `not comparable: ${!earlier.ok ? earlier.name : name} did not end with every fork ready` : compared(earlier, { name, seconds, steal }));
-  passes.push({ name, seconds, steal, ok });
+interface Pass {
+  name: string;
+  seconds: number;
+  steal: number | undefined;
+  ok: boolean;
+  /** Every fork's `up:pace` marks over the pass. */
+  paces?: number[];
+  /** Why the pass is marked "host slow" (decision host-pace), when it is. */
+  slow?: string;
+}
+const passes: Pass[] = [];
+/** Whether a pass is "host slow": a pace over 1.5 times healthy in any fork, or this machine swapping heavily over the step. Pure. */
+function hostSlow(paces: number[], swap: SwapDelta | undefined): string | undefined {
+  const why = [...(slowPace(paces) ? [`a fork's pace reached ${Math.max(...paces)} ms against a healthy ${HEALTHY_PACE_MS}`] : []), ...(heavySwap(swap) ? [`this machine swapped ${Math.max(swap!.swapinsPerSecond ?? 0, swap!.swapoutsPerSecond ?? 0)} pages a second over it`] : [])];
+  return why.length ? why.join(" and ") : undefined;
+}
+function passDone(name: string, seconds: number, steal: number | undefined, ok: boolean, paces: number[] = [], swap?: SwapDelta): void {
+  const slow = hostSlow(paces, swap);
+  run.note(`${name}: pace and this machine's swap over the pass`, `${paceSaid(paces)}; ${swapSaid(swap)}${slow ? `; HOST SLOW: ${slow}` : ""}`);
+  const now: Pass = { name, seconds, steal, ok, paces, ...(slow ? { slow } : {}) };
+  for (const earlier of passes) run.note(`comparison: ${earlier.name} and ${name}`, !earlier.ok || !ok ? `not comparable: ${!earlier.ok ? earlier.name : name} did not end with every fork ready` : compared(earlier, now));
+  passes.push(now);
+}
+/** Every fork's pace marks, from the evidence files a pass has just written. */
+const pacesOfPass = (name: string, labels: string[]): number[] => labels.flatMap(label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? pacesIn(readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8")) : []));
+
+/**
+ * After a fork pass the base must be serving again: its api answers 200 at its public address within a bound of the
+ * unseal. (Found live in run 27: a base whose first generation was the client's and never rebuilt by the daemon did
+ * not start its services after the unseal, and answered 503 until a file was edited.)
+ */
+async function baseServes(name: string, host: string | undefined, bound = 120_000): Promise<void> {
+  const began = Date.now();
+  let last = "no address recorded";
+  for (; host && Date.now() - began < bound; await sleep(3000)) {
+    last = await fetch(`https://${host.split("@")[0]}/health`, { signal: AbortSignal.timeout(8000) }).then(answer => String(answer.status), error => `no answer (${error instanceof Error ? error.message : String(error)})`);
+    if (last === "200") break;
+  }
+  run.check(`${name}: after the unseal the base serves again: its api answers 200 at its own address within ${bound / 1000} s`, last === "200", `${host?.split("@")[0] ?? "?"}/health -> ${last}, ${Math.round((Date.now() - began) / 1000)} s after the fork command returned`);
 }
 
 /**
@@ -679,12 +754,14 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "7-sweep-fork", 30 * 60_000);
   delete process.env.RLOCAL_TIMING_FILE;
   run.timings.sweepForkS = forked.seconds;
-  passDone("sweep", forked.seconds, (await watching.stop()).overall, forked.status === 0);
+  const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
+  await baseServes("sweep", saved.domains?.api);
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
   const table = forkTable(timing);
   await evidence(target, "sweep", made);
+  passDone("sweep", forked.seconds, stolen, forked.status === 0, pacesOfPass("sweep", labels), forked.swap);
   run.check("sweep: the base was sealed, by one daemon, while its copy was taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
