@@ -1,0 +1,32 @@
+[07:04:58Z +14.7s] preparing the sandbox
+[07:05:14Z +30.6s] prepared: Sandbox launchpad-7287 (ca7a8290) is prepared to be opened as a remote environment (15.8 s). Nothing was copied or converted: it is the same sandbox, code and d (30.6 s)
+[07:05:14Z +30.6s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[07:05:16Z +32.9s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.4 s)
+[07:05:17Z +33.4s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[07:05:35Z +51.8s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[07:05:35Z +51.8s] host: install cold 185312913 bytes 9089 ms; server started pid 4391 5445 ms; as root uid=0 home=/root; 3283 total 1835 available cpus 2; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (18.9 s)
+[07:05:35Z +51.8s] carried state: not judged by the door (its own settle is off)
+[07:05:45Z +61.6s] opened again: TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 3,795 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the def || daemon: __host {"pid":4391,"providers":["claude"]} __alive {"work":[],"idleMs":2817,"lingerMs":600000}  (9.7 s)
+[07:05:51Z +67.6s] project: Added project 96d2d1f9-945b-4ddd-883e-af515e0b4bbb (launchpad) at /work/launchpad. (6.0 s)
+[07:05:51Z +67.6s] forwarding
+[07:05:51Z +67.6s] Opened on local port 63267, a port no sandbox was opened on from this machine before.
+[07:05:54Z +70.2s] forward: 127.0.0.1:63267 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.6 s)
+[07:05:54Z +70.2s] pairing
+[07:05:59Z +75.6s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T07:35:59.444Z); the app link is in a file of mode 600 outside the repository (5.4 s)
+[07:05:59Z +75.6s] open: launchpad-7287 (75.6 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:63267?", one click on Confirm.
+[07:06:59Z +135.6s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:07:59Z +195.6s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:08:59Z +255.6s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:09:59Z +315.6s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:10:59Z +375.6s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:11:59Z +435.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:12:59Z +495.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:13:59Z +555.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:14:59Z +615.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:15:59Z +675.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:16:59Z +735.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:17:59Z +795.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:18:59Z +855.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:19:59Z +915.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:20:59Z +975.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered
+[07:21:59Z +1035.7s] holding: forward pid 439 (restarted 0×), 0 tool call(s) from inside answered

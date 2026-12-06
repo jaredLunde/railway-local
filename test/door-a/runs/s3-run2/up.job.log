@@ -1,0 +1,80 @@
+(node:73481) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ sandbox ca7a8290-2046-4f31-8dca-f248a6fd245b running in us-west1 after 15.6s, 2 vCPU / 4 GB, 4 domains published
+✓ started from the automatic template auto-launchpad-101c9109-173cc421 (saved 2026-12-06 06:43 UTC from sandbox 14e511ab): the disk of an earlier bring-up with the same build inputs, its images already built; the working tree is synced as it is now and only the difference applied (--no-auto-template starts from nothing)
+✓ volume db forked from the environment as it is now, mounted at /data/db; nothing of the data is the template's; writes stay in the sandbox
+✓ volume cache forked from the environment as it is now, mounted at /data/cache; nothing of the data is the template's; writes stay in the sandbox
+✓ 1 data store(s) on the template's disk emptied: a service whose volume was not forked starts empty, as it does from nothing
+✓ workspace /work/launchpad is a clone of this repository: 1 commit at 2576d18d (main), on branch launchpad-7287; 71 KB as a git bundle
+✓ synced rlocal (7 changed, 0 removed, 180 KB) in 8.3s
+✓ db uses the credentials its data was created with (POSTGRES_PASSWORD, from the environment; values not shown)
+✓ cache uses the credentials its data was created with (REDIS_PASSWORD, from the environment; values not shown)
+✓ preview framing allowed for the Railway dashboard (https://railway-develop.com) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers
+  running rlocal up inside the sandbox
+
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 128ms as "local"
+
+Plan
+  web    service   railpack ./apps/web · health /health                                                                  https://web-6362e32d5812b0f3.up.railway-develop.app
+  api    service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                                        https://api-6362e32d5812b0f3.up.railway-develop.app
+  db     postgres  deployed ghcr.io/railwayapp-templates/postgres-ssl:18@fb2df8d01a80 · volume /var/lib/postgresql/data  localhost:5432
+  cache  redis     deployed redis:8.2@b5f8ef9acac8 · volume /data                                                        localhost:6379
+  media  bucket    S3-compatible, bucket media-local                                                                     http://storage.launchpad.localhost
+  ✓  isolation  the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections
+
+Images the environment deployed
+  ✓  db         ghcr.io/railwayapp-templates/postgres-ssl@sha256:fb2df8d01a804379be85746480a0e6d28c5c94ef286d2a3295e1ed56c9e27aaa  288ms
+  ✓  cache      redis@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3  104ms
+
+Build
+  ✓  web        railpack                                        no change, not rebuilt, 169ms
+  ✓  api        railpack                                        no change, not rebuilt, 169ms
+
+Start
+  ✓  cache      accepting connections                           7.2s
+  ✓  media      bucket storage ready                            7.2s
+  ✓  db         accepting connections                           12.1s
+  ✓  api        pre-deploy: bun run src/migrate.ts              14.3s
+  ✓  router     3 routes on port 80                             unchanged
+  ✓  web        healthy at /health                              20.7s
+  ✓  api        healthy at /health (2 replicas)                 22.7s
+
+Ready in 27.4s
+  web     https://web-6362e32d5812b0f3.up.railway-develop.app
+  api     https://api-6362e32d5812b0f3.up.railway-develop.app
+  db      postgresql://postgres:•••@localhost:5432/railway
+  cache   redis://default:•••@localhost:6379
+  media   http://storage.launchpad.localhost
+  canvas  https://canvas-6362e32d5812b0f3.up.railway-develop.app
+
+Changed since the last up
+  ~  web  RAILWAY_PUBLIC_DOMAIN changed, API_PUBLIC_URL changed
+  ~  api  RAILWAY_PUBLIC_DOMAIN changed, WEB_ORIGIN changed
+
+Needs attention
+  !  api  DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in
+          .railway/local.env (empty for now)
+  !  web  web references unfurl (UNFURL_URL), which is off in this slice: add unfurl to the slice
+          or it will not resolve. It never reaches the environment's real unfurl.
+
+Different from Railway
+  ·  api    3 replicas across us-west2, europe-west4: running 2 here, behind the same load-balanced
+            route
+  ·  cache  the file mounts its volume at /bitnami; mounted at /data, where the environment's
+            deployment has it
+  ·  cache  the file says railwayapp/redis:8.2; running redis:8.2, which is what the environment
+            deployed
+
+  rlocal check   prove the wiring      rlocal logs -f   follow logs      rlocal down   stop
+  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1).
+
+Reachable from this machine, through raildev
+  web     https://web-6362e32d5812b0f3.up.railway-develop.app
+  api     https://api-6362e32d5812b0f3.up.railway-develop.app
+  unfurl  https://unfurl-6362e32d5812b0f3.up.railway-develop.app
+  canvas  https://canvas-6362e32d5812b0f3.up.railway-develop.app
+  Preview: web may be framed by the Railway dashboard on this sandbox's address; the app's own policy is frame-ancestors 'none'
+
+  rlocal sandbox exec <rlocal args>   run rlocal inside it      rlocal sandbox destroy   delete it
+  The sandbox is destroyed after 90 idle minutes.
+  Following the working tree: an edit here is synced into the sandbox and applied there (rlocal sandbox status shows it).

@@ -1,0 +1,30 @@
+read at 2026-12-06T07:21:45Z in sandbox ca7a8290-2046-4f31-8dca-f248a6fd245b (started from the automatic template auto-launchpad-101c9109-173cc421, saved 06:43 UTC from sandbox 14e511ab)
+## claude mcp list
+
+railway-dev: node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/server.ts - ✘ Failed to connect — CONNECTION_CLOSED: Connection closed
+## the server run by hand
+Error: Invalid package config /opt/rlocal/node_modules/@modelcontextprotocol/sdk/package.json while importing \"@modelcontextprotocol/sdk/server/index.js\" from /opt/rlocal/mcp/server.ts.
+  code: 'ERR_INVALID_PACKAGE_CONFIG'
+## /opt/rlocal/node_modules: files, and how many are empty
+files: 3637; empty: 3637; empty package.json: 111 of 111
+## times of the empty files (oldest, newest)
+2026-12-06T06:44:13.377
+2026-12-06T06:44:21.377
+## times of the non-empty files there (oldest, newest)
+## empty files elsewhere on the disk written in the same minutes (06:40 to 06:46), outside node_modules, first 12
+/var/lib/railway/session-store/lucky-duck-t9t/seg2
+/var/lib/railway/session-store/lucky-duck-t9t/seg7
+/var/lib/railway/session-store/lucky-duck-t9t/seg3
+/var/lib/railway/session-store/lucky-duck-t9t/seg4
+/var/lib/railway/session-store/lucky-duck-t9t/.resume.lock
+/var/lib/railway/session-store/lucky-duck-t9t/seg6
+/var/lib/railway/session-store/lucky-duck-t9t/seg5
+/var/lib/railway/session-store/lucky-duck-t9t/seg1
+/var/lib/railway/session-store/bright-rusty-kp5/seg2
+/var/lib/railway/session-store/bright-rusty-kp5/seg0
+/var/lib/railway/session-store/bright-rusty-kp5/seg7
+/var/lib/railway/session-store/bright-rusty-kp5/seg3
+## /root/.t3 on this disk before the door installed it? runtime dir time
+drwxr-xr-x 3 root root 4096 2026-12-06 07:05:19.892637184 +0000 ..
+drwxr-xr-x 6 root root 4096 2026-12-06 07:05:28.944637184 +0000 0.1.13
+"}

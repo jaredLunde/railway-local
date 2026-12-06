@@ -1,0 +1,5 @@
+[  16s] railway_up: Started in the background (job e8299389): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace 
+[  76s] railway_status: Your workspace is sandbox launchpad-7287: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.
+[  76s] READY: sandbox launchpad-7287 (ca7a8290-2046-4f31-8dca-f248a6fd245b); domains {"web":"web-6362e32d5812b0f3.up.railway-develop.app@8101","api":"api-6362e32d5812b0f3.up.railway-develop.app@8102","unfurl":"unfurl-6362e32d5812b0f3.up.railway-develop.app@8103","canvas":"canvas-6362e32d5812b0f3.up.railway-develop.app@8104"}
+{"ok":true,"label":"s3","seconds":76,"sandbox":{"id":"ca7a8290-2046-4f31-8dca-f248a6fd245b","name":"launchpad-7287","size":"medium"},"created":["ca7a8290-2046-4f31-8dca-f248a6fd245b"],"state":"test/door-a/runs/s3/state.json"}
+exit 0

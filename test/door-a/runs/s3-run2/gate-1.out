@@ -1,0 +1,11 @@
+PASS  the door process is up and holds the forward  ::  pid 88065, 127.0.0.1:63267 -> 3773 in sandbox launchpad-7287
+PASS  the installed T3 Code desktop app starts as an isolated second instance with a DevTools port  ::  pid 37779, 3392 ms to its first screen; app: 0.1.13
+PASS  given the t3code://pair link, the app asks one question naming the forwarded server  ::  "Add the backend at http://127.0.0.1:63267?" with buttons ["Cancel","Confirm"]; 1 ms after the app's first screen
+INFO  fresh profile  ::  the isolated profile was on T3's first-run screen; one click on 'Start without an agent' (a person's own app is past this)
+PASS  after ONE click (Confirm) the sandbox's server is an environment of the app: its project is in the sidebar  ::  connected 31212 ms after the click (includes the first-run screen when there was one)
+INFO  Settings > Connections > Environments, as text  ::  Add environment This app Environments This device This device This device <this Mac> Linked environments is off fvm-1f0776e5-c8f3-4739-ac79-5b96e53a7194-1-0 Linked environments is off In use Standby Offline Link 2 machines Load balancing Off Pull request sharing Off
+PASS  the app lists the sandbox as an environment, by the name its server gives itself  ::  hostname in the sandbox: fvm-1f0776e5-c8f3-4739-ac79-5b96e53a7194-1-0
+PASS  the server in the sandbox lists the desktop app as a client that paired and connected  ::  [{"label":"rlocal door: launchpad-7287","browser":"Electron","deviceType":"desktop","connected":false,"lastConnectedAt":"2026-12-06T07:06:48.576Z","method":"dpop-access-token"}]
+PASS  nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were  ::  "~/Library/Keychains/login.keychain-db" "/Library/Keychains/System.keychain"
+
+PASS  gate 1: 7/7  (test/door-a/runs/s3/gate-1.json)
