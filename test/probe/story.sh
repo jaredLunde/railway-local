@@ -10,7 +10,8 @@
 # story with exactly one small sandbox. Both are taken together or not at all (nothing is held while
 # waiting), /tmp/raildev-hold is honoured, and nothing is ever removed that this script did not make.
 # The film goes to test/probe/film (2 frames a second); the script waits for the encoder and then
-# removes that film's raw frames. With STORY_TRY=1 it does not wait: it exits 75 when the lock or a slot is taken.
+# removes that film's raw frames. STORY_SCRIPT names the story's script when it is not test/probe/<story>.ts
+# (S1 on this harness: STORY_SCRIPT=test/probe/s1-door-b.ts … story.sh s1 single <log>). With STORY_TRY=1 it does not wait: it exits 75 when the lock or a slot is taken.
 cd "$(dirname "$0")/../.." || exit 1
 story="$1"; kind="$2"; log="$3"; shift 3
 LOCK=/tmp/t3-harness.lock
@@ -42,7 +43,7 @@ echo "story.sh: holding $slot after ${waited}s (the thread lock is taken by the 
 # recorded there, and the report and the trace are copied there when the run ends.
 film="${STORY_MAIN:-$PWD}/test/probe/film"
 STORY_THREAD_LOCK=1 T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \
-  node --experimental-strip-types --disable-warning=ExperimentalWarning --use-system-ca "test/probe/$story.ts" "$@" > "$log" 2>&1
+  node --experimental-strip-types --disable-warning=ExperimentalWarning --use-system-ca "${STORY_SCRIPT:-test/probe/$story.ts}" "$@" > "$log" 2>&1
 code=$?
 release; trap - EXIT
 if [ -n "$STORY_MAIN" ] && [ "$STORY_MAIN" != "$PWD" ]; then

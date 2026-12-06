@@ -376,3 +376,12 @@ test("S4: the lead of the answer about production: yes or no first, with how it 
   assert.deepEqual([no.answer, no.source], ["no", true]);
   assert.equal(productionLead("Main has it.").answer, "none");
 });
+
+test("S1 on the story harness: the page's text as a person reads it, and what to look for of a post", async () => {
+  const { plain, fragment, CHANGES, PROMPTS } = await import("./s1-door-b.ts");
+  assert.equal(plain("<p>Pinned by&nbsp;@quiet_fern &middot; 12 likes</p>").trim(), "Pinned by @quiet_fern · 12 likes");
+  assert.equal(fragment("wow!! the long quiet morning, again. ok"), "the long quiet morning, again. ok");
+  assert.equal(CHANGES.length, 5);
+  // No tool name and no size in any prompt.
+  for (const prompt of [...Object.values(PROMPTS), ...CHANGES.map(change => change.prompt)]) assert.doesNotMatch(prompt, /railway_|\bsmall\b|vCPU/);
+});
