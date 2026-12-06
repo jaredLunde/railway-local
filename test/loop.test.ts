@@ -478,3 +478,30 @@ test("the state feed asks Docker and the kernel rarely when the stack is at rest
   const { restTick } = await import("../src/state-feed.ts");
   assert.deepEqual([restTick(60_000, false), restTick(5_000, false), restTick(60_000, true), restTick(20_000, false)], [10_000, 2500, 2500, 10_000]);
 });
+
+test("an apply never starts a carried container again as it is: a workload container that exited non-zero or is dead (a crash, a kill, a disk saved while it ran: exited 255) is removed before the first wave; the router, a one-shot, a container that exited 0 and everything running are left", async () => {
+  const { untrusted } = await import("../src/compose.ts");
+  const { ROUTER_KEY } = await import("../src/plan.ts");
+  const row = (service: string, state: string, exitCode = 0) => ({ id: `id-${service}-${state}-${exitCode}`, name: `p-${service}-1`, service, state, health: "", exitCode }) as never;
+  const rows = [
+    row("db", "exited", 255), // the database of a template's disk: it ran when the disk was saved
+    row("api", "exited", 137),
+    row("web", "dead"),
+    row("cache", "running"),
+    row("worker", "exited", 0), // finished, or stopped in order
+    row("api-predeploy", "exited", 1), // a one-shot's container is its record; its wave runs it again by itself
+    row(ROUTER_KEY, "exited", 255),
+    row("storage", "created"),
+    row("queue", "paused"),
+  ];
+  assert.deepEqual(untrusted(rows, ["api-predeploy"]).map((found: { service: string }) => found.service), ["db", "api", "web"]);
+  assert.deepEqual(untrusted([], []), []);
+  // One replica down beside one that runs: Compose starts it, as before; both down: both removed.
+  assert.deepEqual(untrusted([row("api", "exited", 137), { ...(row("api", "running") as object), name: "p-api-2" } as never], []), []);
+  assert.equal(untrusted([row("api", "exited", 255), { ...(row("api", "exited", 255) as object), name: "p-api-2" } as never], []).length, 2);
+  // The apply does it before it reads what exists: in src/cli.ts the removal comes before `before` and `settledKeys`.
+  const { readFileSync } = await import("node:fs");
+  const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
+  const at = cli.indexOf("untrusted(found, rendered.oneShot)");
+  assert.ok(at > 0 && at < cli.indexOf("const before = new Set(existing.map") && at < cli.indexOf("const settled = settledKeys("));
+});

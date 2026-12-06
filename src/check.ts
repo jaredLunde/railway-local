@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { connect as tcpConnect } from "node:net";
 import { IMAGES, containerName, isolatedDns } from "./compose.ts";
+import { ownCheckPasses } from "./docker.ts";
 import { guardState, privateNetwork, resolvePrivate } from "./isolation.ts";
 import type { GuardState } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
@@ -131,15 +132,20 @@ export async function check(loaded: Loaded, options: { groups?: Array<CheckResul
   for (const service of wanted("Health") ? plan.services : []) {
     if (!service.healthcheck || service.cron) continue;
     const mine = rows.filter(row => row.service === service.key);
-    const healthy = mine.filter(row => row.health === "healthy").length;
+    // Docker's word is as old as its last check (ten seconds at most, and after a thaw it is "unhealthy" until the
+    // next one): a running container it does not call healthy has its own check run now, and a pass counts.
+    const asked = mine.filter(row => row.state === "running" && row.health !== "healthy");
     jobs.push(
-      Promise.resolve({
-        group: "Health" as const,
-        ok: healthy === service.replicas,
-        subject: service.name,
-        what: service.healthcheck.path ? `GET ${service.healthcheck.path}` : "ready probe",
-        target: containerName(plan, service.key) + (service.replicas > 1 ? ` ×${service.replicas}` : ""),
-        detail: `${healthy}/${service.replicas} healthy`,
+      Promise.all(asked.map(row => ownCheckPasses(row.name).catch(() => false))).then(passes => {
+        const healthy = mine.filter(row => row.health === "healthy").length + passes.filter(Boolean).length;
+        return {
+          group: "Health" as const,
+          ok: healthy === service.replicas,
+          subject: service.name,
+          what: service.healthcheck!.path ? `GET ${service.healthcheck!.path}` : "ready probe",
+          target: containerName(plan, service.key) + (service.replicas > 1 ? ` ×${service.replicas}` : ""),
+          detail: `${healthy}/${service.replicas} healthy${passes.some(Boolean) ? " (asked now: Docker's last check is older)" : ""}`,
+        };
       }),
     );
   }

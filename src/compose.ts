@@ -606,6 +606,24 @@ export function settledKeys(changes: Array<{ service: string; kind: string }>, c
 }
 
 /**
+ * The containers an apply does not start again as they are: a workload container that is there and is not running
+ * because it exited non-zero or is dead. Nobody who is applying saw why: it crashed, it was killed, or the machine's
+ * disk was saved while it ran and booted somewhere else (it then reads "exited 255"; seen live on a start from an
+ * automatic template, where the carried database was never started and the apply failed it as exited). Such a
+ * container is removed before the first wave, and the wave creates it from the definition as rendered now: its
+ * volumes are not the container's and stay. Not rlocal's router; not a one-shot (a pre-deploy's container is its
+ * record); not a container that exited 0 (it finished, or was stopped in order); and only a service none of whose
+ * containers is left standing. Pure.
+ */
+export function untrusted(containers: Container[], oneShot: string[]): Container[] {
+  const down = (row: Container) => row.state === "dead" || (row.state === "exited" && row.exitCode !== 0);
+  // Only a service with NO container left standing: one replica that crashed beside a running one is Compose's to
+  // start, as before (removing it would have Compose number its replacement after the survivors: seen, api-3 for api-1).
+  const standing = new Set(containers.filter(row => !down(row)).map(row => row.service));
+  return containers.filter(row => row.service !== ROUTER_KEY && !oneShot.includes(row.service) && down(row) && !standing.has(row.service));
+}
+
+/**
  * The pre-deploy steps an apply does not run again. What decides is the DATA's identity, never the kind of start or
  * a record found on the disk: a step is held only when the apply is TOLD that the data is the very data, or a copy of
  * the very data, the step already ran on (`sameData`: a fork names its source, whose volumes the platform copied with

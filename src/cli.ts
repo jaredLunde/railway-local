@@ -16,9 +16,9 @@ import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensure
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, nextProbeDelay, predeploysHeld, probeTest, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -1228,6 +1228,9 @@ async function watchFiles(flags: Flags, first: Loaded): Promise<void> {
 
 let pluginsChecked = false;
 /** The warning said before the build in hand, while it is in hand (a daemon reports it in /state). */
+/** The line of `docker compose up`'s output that says why it failed. */
+const composeSaid = (output: string): string => output.trim().split("\n").filter(line => /error|failed|denied|not found|already/i.test(line)).pop() ?? output.trim().split("\n").pop() ?? "";
+
 let fitWarning: string | undefined;
 
 /** What an apply ends with when it was abandoned, during its builds, for a newer generation: nothing was replaced. */
@@ -1395,7 +1398,14 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   await feedServed;
   mark("up:router-served");
   const startedAt = performance.now();
-  const existing = await compose.psAsync();
+  const found = await compose.psAsync();
+  // A carried container that exited non-zero is never started again as it is (src/compose.ts `untrusted`): removed, and created by its wave.
+  const distrusted = untrusted(found, rendered.oneShot);
+  if (distrusted.length) {
+    const removed = await docker(["rm", "-f", ...distrusted.map(row => row.id)]);
+    mark("up:untrusted-removed", { count: distrusted.length, ok: removed.status === 0, names: distrusted.map(row => `${row.name} (exited ${row.exitCode})`).join(", ") });
+  }
+  const existing = distrusted.length ? await compose.psAsync() : found;
   feed.publish(loaded, { phase: "starting", containers: existing });
   const before = new Set(existing.map(container => container.id));
   const running = new Set(existing.filter(container => container.state === "running").map(container => container.service));
@@ -1688,9 +1698,16 @@ async function follow(
           continue;
         }
         const dead = mine.find(row => (row.state === "exited" || row.state === "dead") && !retrying.has(row.id));
-        if (dead && upResult) return fail(key, dead, `exited ${dead.exitCode}`);
-        const unhealthy = mine.find(row => row.health === "unhealthy");
-        if (unhealthy) return fail(key, unhealthy, "healthcheck failed");
+        // When Compose itself failed, its own last word is the reason (a container it could not start is left exited).
+        if (dead && upResult) return fail(key, dead, upResult.status !== 0 ? `exited ${dead.exitCode}; docker compose up said: ${composeSaid(upResult.output)}` : `exited ${dead.exitCode}`);
+        // Docker's "unhealthy" is as old as its last check (after a thaw it stands until the next one, ten seconds
+        // at most): the container's own check is run now, and only a failure of that is a failure.
+        const unhealthy = mine.find(row => row.health === "unhealthy" && probes.get(row.id)?.passed !== true);
+        if (unhealthy) {
+          if (!(await ownCheckPasses(unhealthy.name).catch(() => false))) return fail(key, unhealthy, "healthcheck failed");
+          probes.set(unhealthy.id, { passed: true, asking: false, nextAt: now, delay: PROBE_FIRST_MS, asked: 1 });
+          mark("up:unhealthy-passed-now", { service: key });
+        }
         // A service that keeps exiting is restarted by its restart policy and
         // would otherwise look "starting" until the timeout.
         const crashed = crashes.get(key) ?? 0;
@@ -1767,7 +1784,7 @@ async function follow(
     if (upResult && upResult.status !== 0) {
       const pending = expected.find(key => !done.has(key)) ?? expected[0]!;
       const container = rows.find(row => row.service === pending) ?? rows.find(row => row.state === "exited" && row.exitCode !== 0);
-      const lastLine = upResult.output.trim().split("\n").filter(line => /error|failed|denied|not found|already/i.test(line)).pop() ?? upResult.output.trim().split("\n").pop() ?? "";
+      const lastLine = composeSaid(upResult.output);
       return fail(container?.service ?? pending, container, lastLine || "docker compose up failed");
     }
     const late = track.overdue(expected, done, rows, Boolean(upResult));
