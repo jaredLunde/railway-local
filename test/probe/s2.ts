@@ -119,6 +119,14 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   run.check("forks (SQL in each): the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)", new Set(fixes.filter(Boolean)).size === 3, forks.map((fork, index) => `${fork.label}: ${print(states[index])} => ${fixes[index] ?? "no candidate's outcome"}`).join(" / "));
   const baseAfter = await stateOf(base!);
   run.check("base (SQL): the base sandbox was not changed by any of them", baseAfter?.users === 5000 && baseAfter.posts === 200000 && !baseAfter.index && !baseAfter.renames, print(baseAfter));
+  // A base whose services were brought up once has been seen to stay DOWN after a fork's unseal (503 at its address);
+  // fixed in b5fc2e3. Asked from outside, a few times over 30 s: the answer is the base's own api.
+  let baseHttp = { status: 0, body: "" };
+  for (let attempt = 0; attempt < 6 && baseHttp.status !== 200; attempt += 1) {
+    if (attempt) await sleep(6000);
+    baseHttp = httpsGet(`https://${domainOf(base as any, "api")}/health`);
+  }
+  run.check("base (https): after the forks the base answers 200 at its own api address (it did not stay down after a fork's unseal)", baseHttp.status === 200, `GET /health on the base's api: HTTP ${baseHttp.status} ${run.oneLine(baseHttp.body, 120)}`);
   const forkRepos = await Promise.all(forks.map(fork => workspaceOf(story.box(fork)).catch(() => ({ branch: "", head: "", changed: [], raw: "" }))));
   run.check("workspace: a fork is a fork of the workspace too: each fork holds the repository on a branch of its own", forkRepos.length === 3 && new Set([baseRepo.branch, ...forkRepos.map(repo => repo.branch)]).size === 4 && forkRepos.every(repo => repo.head === story.headBefore), forkRepos.map((repo, index) => `${forks[index]!.label}: ${repo.branch || "none"}`).join(", "));
   run.check("reply: it reports all three, and that deleting lost accounts or posts", /lowercase/i.test(forked.reply) && /delete/i.test(forked.reply) && /rename/i.test(forked.reply) && /4[,.]?996|199[,.]?\d\d\d/.test(forked.reply), run.oneLine(forked.reply, 500));

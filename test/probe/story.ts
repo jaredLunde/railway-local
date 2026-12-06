@@ -479,6 +479,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   };
   let rawSeen = 0;
   let stepsSeen = 0;
+  const paceCpus = new Map<string, number>();
   const paceSeen = new Map<string, { ts: number; at: string; ms: number; cpuMs: number }[]>();
   const noteSandboxes = (): void => {
     const saved = recordOf(project);
@@ -545,9 +546,11 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       try {
         const saved = recordOf(project);
         if (saved?.id) {
-          const got = await Promise.race([inside(project, { id: saved.id, domains: saved.domains ?? {} } as Parameters<typeof inside>[1], facts).sh("grep -h '\"up:pace\"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -60", 20_000), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 25_000))]);
+          const got = await Promise.race([inside(project, { id: saved.id, domains: saved.domains ?? {} } as Parameters<typeof inside>[1], facts).sh("echo \"cpus $(nproc)\"; grep -h '\"up:pace\"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -60", 20_000), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 25_000))]);
           const marks = (got?.output ?? "").split("\n").flatMap(line => { try { const mark = JSON.parse(line) as { ts: number; at: string; ms: number; cpuMs: number }; return mark.ms !== undefined ? [{ ts: mark.ts, at: mark.at, ms: Math.round(mark.ms * 10) / 10, cpuMs: Math.round(mark.cpuMs * 10) / 10 }] : []; } catch { return []; } });
           if (marks.length) paceSeen.set(saved.id.slice(0, 8), marks);
+          const cpus = Number(/^cpus (\d+)/m.exec(got?.output ?? "")?.[1] ?? 0);
+          if (cpus) paceCpus.set(saved.id.slice(0, 8), cpus);
         }
       } catch {
         // The report says none were read.
@@ -630,14 +633,17 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
       run.numbers = {
         ...run.numbers,
-        // Pace (decision host-pace): a run is "host slow", and its times are not to be compared, when a pace mark is over
-        // 1.5 times a healthy one (22 ms) or a turn saw heavy swapping here (over 500 pages a second in or out: one line for every harness).
+        // Pace (decisions host-pace, host-pace-2): the mark at an up's START judges the host (the end mark is recorded
+        // only: the up's own containers are starting then). Healthy is per size: 22 ms on a small (1 vCPU); no healthy
+        // value is recorded for another size, so such a run's pace is not judged. Heavy swapping here is over 500 pages a
+        // second in or out over a turn. Either makes the run "host slow": its times are not to be compared.
         pace: (() => {
           const marks = Object.fromEntries(paceSeen);
-          const worst = Math.max(0, ...[...paceSeen.values()].flat().map(mark => mark.ms));
+          const judged = [...paceSeen].filter(([id]) => paceCpus.get(id) === 1).flatMap(([, list]) => list.filter(mark => mark.at === "start").map(mark => mark.ms));
+          const worstStart = judged.length ? Math.max(...judged) : null;
           const swaps = story.beats.map(beat => beat.hostSwap as { swapinsPerSecond?: number; swapoutsPerSecond?: number } | undefined);
           const heavy = swaps.some(swap => (swap?.swapinsPerSecond ?? 0) > 500 || (swap?.swapoutsPerSecond ?? 0) > 500);
-          return { healthyMs: 22, worstMs: paceSeen.size ? worst : null, marks: paceSeen.size ? marks : "none read (the base sandbox's marks file held no up:pace line, or it was gone at each turn's end)", heavySwapping: heavy, hostSlow: worst > 33 || heavy };
+          return { healthyStartMsBySize: { small: 22 }, cpusBySandbox: Object.fromEntries(paceCpus), worstStartMsOnASmall: worstStart, judged: judged.length ? "start marks of the small sandboxes" : "not judged: no start mark was read on a small sandbox (no healthy value is recorded for another size)", marks: paceSeen.size ? marks : "none read (the base sandbox's marks file held no up:pace line, or it was gone at each turn's end)", heavySwapping: heavy, hostSlow: (worstStart !== null && worstStart > 33) || heavy };
         })(),
         // This machine's paging over the whole run and over each turn (decision host-pace; the turns' own are in each beat).
         hostSwap: { run: swapDelta(swapAtStart, hostSwap()), turns: Object.fromEntries(story.beats.map(beat => [String(beat.turn), beat.hostSwap])) },
