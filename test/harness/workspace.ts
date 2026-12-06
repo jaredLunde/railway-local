@@ -973,7 +973,8 @@ try {
       if (WITH.has("together")) await together(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
-      if (WITH.has("template") && WITH.has("nearest")) await nearest(staged, target, where, upArgs);
+      // Only when the template leg passed: the fallback's test rests on a start from a template being right.
+      if (WITH.has("template") && WITH.has("nearest") && !run.checks.some(entry => entry.name.startsWith("template:") && !entry.ok)) await nearest(staged, target, where, upArgs);
       if (WITH.has("save")) {
         const resumed = await save(staged, target, where, saved.name ?? "", upArgs);
         if (resumed && WITH.has("returning")) await returning(resumed, 2);
