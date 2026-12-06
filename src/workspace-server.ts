@@ -229,6 +229,12 @@ export interface CoreOptions {
   sealKind?: () => "stop" | "freeze";
   freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string }>;
   thawServices?: () => Promise<{ ok: boolean; missing?: string[]; detail?: string }>;
+  /**
+   * After a thaw: resolves when no workload container fails or awaits a healthcheck any more (Docker's probes fail
+   * while a container is frozen, and it reads `unhealthy` until its next probe passes; measured). The barrier is held
+   * until then, as it is for a start. Not ok (the health did not come back): the services are started again.
+   */
+  healthBack?: () => Promise<BuildOutcome>;
   /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
   carried?: { home?: string; hosts?: Host[] };
   /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
@@ -464,6 +470,8 @@ export class WorkspaceCore {
   private durable: string[] = [];
   /** Why the last seal asked to freeze stopped instead, if it did. */
   private fellBack: string | undefined;
+  /** Thawed, and Docker's health is not known to be back: the barrier is held as for services that are down. */
+  private thawed = false;
 
   /** The workload was stopped and removed by a seal and has not been started again since. Kept on disk with the lock. */
   private downNow = false;
@@ -497,12 +505,16 @@ export class WorkspaceCore {
     this.buildingGeneration = generation;
     this.builds += 1;
     this.abort = new AbortController();
-    const start = this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
+    const healing = this.down && this.thawed && Boolean(this.options.healthBack);
+    const start = healing ? this.options.healthBack : this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
     this.building = (start ? start() : this.options.build({ signal: this.abort.signal }))
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
         this.abort = undefined;
+        this.thawed = false;
+        // The health did not come back after a thaw: the services are started again, as for a seal that stopped them.
+        if (healing && !outcome.ok) return this.pump();
         if (this.down && !outcome.superseded) this.restarted = outcome;
         if (outcome.ok) this.down = false;
         if (outcome.superseded) this.superseded += 1;
@@ -749,7 +761,9 @@ export class WorkspaceCore {
     if (this.frozen) {
       const thawed = this.options.thawServices ? await this.options.thawServices().catch(error => ({ ok: false, missing: [] as string[], detail: String(error) })) : { ok: true, missing: [] as string[] };
       did(`unfreeze the workload containers${thawed.missing?.length ? ` (not running afterwards: ${thawed.missing.join(", ")}: the services are started again)` : ""}${thawed.ok ? "" : ` (FAILED: ${thawed.detail ?? "unknown"}: the services are started again)`}`);
-      if (!thawed.ok || thawed.missing?.length) this.down = true;
+      // Thawed and all there: still "down" until Docker's health is back, so the barrier and the router's hold stay.
+      this.thawed = thawed.ok && !thawed.missing?.length && Boolean(this.options.healthBack);
+      if (!thawed.ok || thawed.missing?.length || this.thawed) this.down = true;
       this.frozen = false;
     }
     const changed = [...this.sinceSeal].sort();
@@ -761,10 +775,11 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
     did("open");
     let started: BuildOutcome & { pending?: boolean } = { ok: false, pending: true };
+    const healing = this.thawed;
     if (options.wait) {
       await this.until(() => !this.building && (!this.down || Boolean(this.failure)), 30 * 60_000);
       started = this.restarted ?? { ok: !this.down };
-      did("start services");
+      did(healing ? "wait for the thawed containers' health" : "start services");
     }
     return { ok: true, started, ...(changed.length ? { changedWhileSealed: changed } : {}), steps };
   }

@@ -202,6 +202,25 @@ export async function thawWorkload(project: string, keep: string): Promise<{ ok:
   return { ok: stuck.length === 0, thawed: paused.map(row => row.name), missing, ...(stuck.length ? { detail: `${stuck[0]!.name} is still frozen${ran.stderr ? ` (${ran.stderr.trim().split("\n").pop()})` : ""}` } : {}) };
 }
 
+/**
+ * After a thaw: waits until no workload container is `unhealthy` or `health: starting`. A probe that ran while its
+ * container was frozen failed, and Docker says `unhealthy` until the next one passes (one probe interval at most).
+ * Not ok: a container stopped running, or the health did not come back in `timeoutMs`.
+ */
+export async function healthBack(project: string, keep: string, timeoutMs = 60_000, everyMs = 250): Promise<{ ok: boolean; ms: number; lines?: string[] }> {
+  const started = performance.now();
+  for (;;) {
+    const rows = (await containersAsync(project)).filter(row => row.service !== keep);
+    const gone = rows.find(row => row.state !== "running" && !(row.state === "exited" && row.exitCode === 0) && row.state !== "created");
+    const ms = Math.round(performance.now() - started);
+    if (gone) return { ok: false, ms, lines: [`${gone.name} is ${gone.state} after the thaw`] };
+    const waiting = rows.filter(row => row.state === "running" && row.health !== "" && row.health !== "healthy");
+    if (!waiting.length) return { ok: true, ms };
+    if (ms >= timeoutMs) return { ok: false, ms, lines: [`not healthy ${Math.round(ms / 1000)} s after the thaw: ${waiting.map(row => `${row.name} (${row.health})`).join(", ")}`] };
+    await new Promise(resolve => setTimeout(resolve, everyMs));
+  }
+}
+
 export function dockerAvailable(): string | undefined {
   const result = spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : undefined;

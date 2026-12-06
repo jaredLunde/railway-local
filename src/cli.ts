@@ -18,7 +18,7 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, freezeWorkload, restartCountAsync, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -839,6 +839,7 @@ async function serve(flags: Flags): Promise<void> {
     sealKind: () => (process.env.RLOCAL_SEAL === "freeze" ? "freeze" : "stop"),
     freezeServices: () => freezeWorkload(slug, ROUTER_KEY, key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database")),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
+    healthBack: () => healthBack(slug, ROUTER_KEY),
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
       const stopped = await first.compose.removeAllButAsync(ROUTER_KEY);

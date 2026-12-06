@@ -3029,6 +3029,51 @@ test("the freezing seal (an experiment, off unless asked): frozen in place of st
   third.close();
 });
 
+test("the freezing seal's unseal holds the barrier until Docker's health is back (a probe fails while its container is frozen): edits are open at once, a check waits; health that does not come back has the services started again", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const did: string[] = [];
+  let release: (outcome: { ok: boolean; lines?: string[] }) => void = () => {};
+  const core = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "the-base" },
+    build: async () => ({ ok: true }),
+    sealKind: () => "freeze" as const,
+    stopServices: async () => (did.push("stop"), { ok: true }),
+    freezeServices: async () => (did.push("freeze"), { ok: true, frozen: ["api-1"], durable: [] }),
+    thawServices: async () => (did.push("thaw"), { ok: true, missing: [] }),
+    healthBack: () => (did.push("health"), new Promise<{ ok: boolean; lines?: string[] }>(resolve => (release = resolve))),
+    restartServices: async () => (did.push("restart"), { ok: true }),
+  }).start();
+  try {
+    await core.barrier();
+    assert.equal((await core.seal()).ok, true);
+    const lifted = await core.unseal();
+    assert.deepEqual([lifted.ok, core.lock, did], [true, "open", ["freeze", "thaw", "health"]]);
+    // Open for edits at once; the barrier is held while the health is awaited.
+    assert.equal((await core.handle("/edit", { operations: [{ op: "write", path: "notes.txt", content: "x" }] })).status, 200);
+    let passed = false;
+    const waiting = core.barrier().then(() => (passed = true));
+    await sleep(60);
+    assert.deepEqual([passed, (core.state() as { down?: boolean }).down], [false, true]);
+    release({ ok: true });
+    await waiting;
+    assert.deepEqual([(core.state() as { down?: boolean }).down, did.includes("restart")], [undefined, false]);
+    // Health that does not come back: the services are started again, and the wait's answer says how that ended.
+    assert.equal((await core.seal()).ok, true);
+    const second = core.unseal({ wait: true });
+    for (let tries = 0; tries < 100 && did.at(-1) !== "health"; tries += 1) await sleep(10);
+    release({ ok: false, lines: ["not healthy 60 s after the thaw: db-1 (unhealthy)"] });
+    const ended = await second;
+    assert.deepEqual([ended.started?.ok, did.slice(-4)], [true, ["freeze", "thaw", "health", "restart"]]);
+    assert.match(ended.steps!.map(row => row.step).join("|"), /wait for the thawed containers' health/);
+  } finally {
+    core.close();
+  }
+});
+
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();
