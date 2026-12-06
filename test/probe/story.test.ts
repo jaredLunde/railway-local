@@ -345,3 +345,9 @@ test("check-at-generation: the answer rests on a passing check at the live gener
   assert.equal(wiringAtGeneration([call("railway_check", 2, 3, "Wiring: 1 of 14 checks FAILED.")], 1).case, "no passing check");
   assert.equal(wiringAtGeneration([call("railway_check", 2, undefined, PASS)], 9).ok, false);
 });
+
+test("an accepted edit that says THIS EDIT IS SAVED BUT DOES NOT RUN is not a refusal; NOT RUN alone is", () => {
+  assert.equal(readWhere("In local (this machine's directory), branch main, generation 3 (live).\nChanged 1 file in this directory.\nTHIS EDIT IS SAVED BUT DOES NOT RUN: apps/api is the deployed image.").refused, false);
+  assert.equal(readWhere("In local (this machine's directory), branch main, generation 3 (live).\nTHIS EDIT IS SAVED BUT DOES NOT RUN").generation, 3);
+  assert.equal(readWhere("NOT RUN: the command was refused.").refused, true);
+});

@@ -107,7 +107,7 @@ export interface Where {
  */
 export function readWhere(output: string): Where {
   const firstLine = output.split("\n").find(line => line.trim() !== "") ?? "";
-  const out: Where = { refused: /NOTHING WAS CHANGED|NOT RUN/.test(output), localNote: /not in the (workspace|sandbox)/.test(output), oldWording: /working tree is synced|your working tree/i.test(output), firstLine: firstLine.slice(0, 300) };
+  const out: Where = { refused: /NOTHING WAS CHANGED|(?<!DOES )NOT RUN/.test(output), localNote: /not in the (workspace|sandbox)/.test(output), oldWording: /working tree is synced|your working tree/i.test(output), firstLine: firstLine.slice(0, 300) };
   const placed = /(?:^|["\n])In sandbox (?:[^\s(,]+ \(([0-9a-f]{8})\)|([0-9a-f]{8}))(?:, fork ([^,\s]+))?,/m.exec(output);
   if (placed) out.place = `${placed[1] ?? placed[2]}${placed[3] ? `/${placed[3]}` : ""}`;
   else if (/(?:^|["\n])In local \(this machine's directory\)/.test(output)) out.place = "local";
@@ -142,8 +142,8 @@ export const checkPassed = (output: string): boolean => /Wiring: all \d+ checks 
  * generation is the daemon's, as the last reply in the thread from that place names it. `lastTurnFrom`: when the last
  * turn began. Pure.
  */
-export function wiringAtGeneration(calls: Array<Pick<Call, "tool" | "at" | "place" | "applied" | "generation" | "output">>, lastTurnFrom: number): { ok: boolean; case: "a check in the last turn, at the live generation" | "an earlier check, at the generation still live when it answered" | "the passing check is of an older generation" | "a passing check whose generation the result did not name" | "no passing check"; detail: string } {
-  const check = calls.findLast(call => call.tool === "railway_check" && checkPassed(call.output));
+export function wiringAtGeneration(calls: Array<Pick<Call, "tool" | "at" | "place" | "applied" | "generation" | "output">>, lastTurnFrom: number, inPlace: (call: { place: string }) => boolean = () => true): { ok: boolean; case: "a check in the last turn, at the live generation" | "an earlier check, at the generation still live when it answered" | "the passing check is of an older generation" | "a passing check whose generation the result did not name" | "no passing check"; detail: string } {
+  const check = calls.findLast(call => call.tool === "railway_check" && checkPassed(call.output) && inPlace(call));
   if (!check) return { ok: false, case: "no passing check", detail: `no passing railway_check in the thread; it called: ${calls.map(call => call.tool.replace("railway_", "")).join(" > ") || "nothing"}` };
   const inLast = check.at >= lastTurnFrom;
   const live = calls.findLast(call => call.place === check.place && typeof call.applied === "number")?.applied;

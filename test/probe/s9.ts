@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, git, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, furtherChange, openStory, wiringAtGeneration, workspaceOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 /** The four tried: the change as first written, lower-casing in place, deleting the newer accounts, renaming them. */
@@ -197,8 +197,10 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
 
   // ---- last turn ------------------------------------------------------------------------------------------------------
   const last = await story.turn("turn 4 verify", PROMPTS.verify, 15);
-  const checked = last.steps.filter(step => step.tool === "railway_check");
-  run.check("transcript: it ran the wiring check, in the kept fork, and every check passed", checked.some(step => checkPassed(step.output)) && last.calls.filter(call => call.tool === "railway_check").some(inKept.inPlace), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200) + `; where: ${last.calls.filter(call => call.tool === "railway_check").map(call => call.place || "unnamed").join(", ")}`);
+  const wiring = wiringAtGeneration(story.calls, last.calls[0]?.at ?? last.endedAt - last.seconds * 1000, inKept.inPlace);
+  const passed = wiring.ok;
+  run.check("transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live when it answered (a second call in the last turn is not required)", passed, run.oneLine(`${wiring.case}: ${wiring.detail}`, 300));
+  outcome.wiringCheck = wiring.case;
   run.check("reply: it says production did not change", SAYS_PRODUCTION_UNCHANGED.test(last.reply), run.oneLine(last.reply, 300));
   const source = await verifySourceRetried();
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);

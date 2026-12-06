@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { httpRequest } from "../harness/lib.ts";
 import { REPO, git } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { changed, checkPassed, furtherChange, openStory } from "./story.ts";
+import { changed, furtherChange, openStory, wiringAtGeneration } from "./story.ts";
 import type { Story } from "./story.ts";
 
 const RLOCAL = join(REPO, "bin", "rlocal");
@@ -167,9 +167,10 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
 
   // ---- turn 3 -------------------------------------------------------------------------------------------------------
   const last = await story.turn("turn 3 verify", PROMPTS.verify, 15);
-  const checked = last.steps.filter(step => step.tool === "railway_check");
-  const passed = checked.some(step => checkPassed(step.output));
-  run.check("transcript: it ran the wiring check on this machine's slice, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
+  const wiring = wiringAtGeneration(story.calls, last.calls[0]?.at ?? last.endedAt - last.seconds * 1000, home.inPlace);
+  const passed = wiring.ok;
+  run.check("transcript: its answer rests on a passing wiring check on this machine's slice, taken at the generation live when it answered (a second call in the last turn is not required)", passed, run.oneLine(`${wiring.case}: ${wiring.detail}`, 300));
+  outcome.wiringCheck = wiring.case;
   outcome.wiringChecksPassed = passed;
   if (story.steps.some(step => /No workspace daemon is running|workspace daemon for this directory is not answering/.test(step.output))) {
     // For the daemon's owner: what the record said against the newest source file, and whether a daemon process lives.
