@@ -205,6 +205,19 @@ export function inheritSeedScript(input: { projectDir: string; sandboxId: string
   ].join("\n");
 }
 
+/**
+ * Shell, run in a sandbox whose disk is a COPY (a fork, a restore from a capture or a save): the seed's record there
+ * (`seed.json`) still names the sandbox the disk was copied from. The facts that are this sandbox's own are written
+ * over it: its id, name and branch, and the idle timeout it was created with (the daemon's linger is half of it:
+ * src/alive.ts). Everything else in the record (what it was seeded from, where its work goes back to) is inherited.
+ * A copy that holds no record gets none: it was not seeded on this path.
+ */
+export function seedRecordScript(path: string, own: { sandbox: string; name?: string; branch: string; idleTimeoutMinutes?: number }): string {
+  const patch = JSON.stringify({ sandbox: own.sandbox, ...(own.name ? { name: own.name } : {}), branch: own.branch, ...(own.idleTimeoutMinutes ? { idleTimeoutMinutes: own.idleTimeoutMinutes } : {}) });
+  const program = `const fs=require("fs");const f=process.argv[1];const r=JSON.parse(fs.readFileSync(f,"utf8"));Object.assign(r,JSON.parse(process.argv[2]));fs.writeFileSync(f+".tmp",JSON.stringify(r)+"\\n");fs.renameSync(f+".tmp",f)`;
+  return `if [ -f ${path} ]; then node -e ${quote(program)} ${path} ${quote(patch)} || exit 47; fi`;
+}
+
 /** What rlocal itself puts in a workspace that is not the project: kept out of every snapshot by the repository's own exclude file, never by the project's .gitignore. */
 const WORKSPACE_EXCLUDES = [".railway/local/", ".railway/local.env", ".rlocal-sync", "/node_modules/"];
 

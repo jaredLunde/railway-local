@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { UNCOMMITTED_AT_SEED, dropSeedRefs, git, id8, inheritSeedScript, keepSeedRef, makeSeed, seedScript, seedable, seededRef } from "../src/seed.ts";
+import { UNCOMMITTED_AT_SEED, dropSeedRefs, git, id8, inheritSeedScript, keepSeedRef, makeSeed, seedRecordScript, seedScript, seedable, seededRef } from "../src/seed.ts";
 
 // Offline. Code in (docs/design/workspace.md 3.1): the seed of a sandbox's workspace, made from a checkout and
 // unpacked by the script the sandbox runs, here in a scratch directory with this machine's git and sh.
@@ -322,4 +322,23 @@ test("a template's disk whose objects are not sound (empty files where the copy 
   assert.deepEqual(refsOf(projectDir), ["refs/heads/app-1f2e", "refs/remotes/host/main", seededRef(SANDBOX)].sort());
   assert.equal(spawnSync("git", ["-C", projectDir, "fsck", "--full"], { encoding: "utf8" }).status, 0);
   assert.equal(existsSync(join(projectDir, "node_modules", "cache.js")), true);
+});
+
+test("a copy's seed record is made its own: the new sandbox's id, name, branch and idle timeout, with what it was seeded from kept", () => {
+  const dir = scratch("record");
+  const file = join(dir, "seed.json");
+  const first = { kind: "rlocal.seed", sandbox: "aaaa", name: "app-1f2e", branch: "app-1f2e", projectDir: "/work/app", idleTimeoutMinutes: 1, head: "abc", target: { kind: "checkout", host: "laptop", path: "/code/app" } };
+  writeFileSync(file, JSON.stringify(first));
+  // A resume into a new sandbox created with a 2 minute idle timeout (the linger is read from here: src/alive.ts).
+  assert.equal(sh(seedRecordScript(file, { sandbox: "bbbb", name: "app-1f2e", branch: "app-1f2e", idleTimeoutMinutes: 2 })).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...first, sandbox: "bbbb", idleTimeoutMinutes: 2 });
+  // A fork: its own name and branch; no idle timeout given leaves the one that is there.
+  assert.equal(sh(seedRecordScript(file, { sandbox: "cccc", name: "app-1f2e-one", branch: "app-1f2e-one" })).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...first, sandbox: "cccc", name: "app-1f2e-one", branch: "app-1f2e-one", idleTimeoutMinutes: 2 });
+  // A name with a quote in it does not break out of the command.
+  assert.equal(sh(seedRecordScript(file, { sandbox: "dddd", name: "it's", branch: "b" })).status, 0);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).name, "it's");
+  // No record on the disk (not seeded on this path): nothing is made up.
+  assert.equal(sh(seedRecordScript(join(dir, "none.json"), { sandbox: "x", branch: "b" })).status, 0);
+  assert.equal(existsSync(join(dir, "none.json")), false);
 });

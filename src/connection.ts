@@ -58,6 +58,25 @@ export interface ConnectionOptions {
   timeoutMs?: number;
   /** While serving (`serve`), how long to wait before trying again after the reconnects ran out. */
   serveRetryMs?: number;
+  /**
+   * Called when a reply says the sandbox's counted session (`rlocal alive`) has ended (design 4.6: every call from
+   * outside that finds it ended starts it again). It starts the session; the reply is handed to its caller without
+   * waiting for that. Not called again while one start is in flight, nor for `sessionRestartMs` after it (the
+   * replies already on their way still say "ended").
+   */
+  startSession?: () => Promise<unknown>;
+  sessionRestartMs?: number;
+}
+
+/**
+ * Whether a reply line says the counted session has ended. Two places, either is enough: the line's own
+ * `"session": false` (the relay adds it to any reply while the session is not running, and nothing while it is), and
+ * the daemon's state when the reply carries it (`reply.alive.session.running`, `/state` and the replies that hold it).
+ */
+export function sessionEnded(line: { session?: unknown; reply?: unknown }): boolean {
+  if (line.session === false) return true;
+  const alive = (line.reply as { alive?: { session?: { running?: unknown } } } | null | undefined)?.alive;
+  return alive?.session?.running === false;
 }
 
 export class Connection {
@@ -76,6 +95,28 @@ export class Connection {
   constructor(open: (onText: (text: string) => void) => Promise<Stream>, options: ConnectionOptions = {}) {
     this.open = open;
     this.options = options;
+  }
+
+  /** Session starts asked for by this connection (0 when no reply ever said the session had ended). */
+  sessionStarts = 0;
+  private sessionStarting = false;
+  private sessionStartedAt = -Infinity;
+  private restartSession(): void {
+    const start = this.options.startSession;
+    if (!start || this.closed || this.sessionStarting || performance.now() - this.sessionStartedAt < (this.options.sessionRestartMs ?? 30_000)) return;
+    this.sessionStarting = true;
+    this.sessionStarts += 1;
+    mark("session:start", {});
+    void Promise.resolve()
+      .then(start)
+      .then(
+        () => void mark("session:started", {}),
+        error => void mark("session:start-failed", { why: (error instanceof Error ? error.message : String(error)).split("\n")[0] }),
+      )
+      .finally(() => {
+        this.sessionStarting = false;
+        this.sessionStartedAt = performance.now();
+      });
   }
 
   /** Sends one request to the daemon and resolves with its reply. Safe to call any number of times at once. */
@@ -193,6 +234,7 @@ export class Connection {
         void this.answerUp(parsed.up, String(parsed.route ?? ""), parsed.body);
         continue;
       }
+      if (sessionEnded(parsed)) this.restartSession();
       const entry = typeof parsed.id === "string" ? this.pending.get(parsed.id) : undefined;
       // A reply nobody waits for: a request that was answered twice across a reconnect, or timed out here.
       if (!entry) continue;
@@ -269,6 +311,13 @@ export class Connection {
 /** The command a held stream runs in a sandbox: the daemon's relay, from the project's directory there. */
 export const relayCommand = (projectDir: string, toolDir = "/opt/rlocal"): string =>
   `cd ${projectDir} && exec node --experimental-strip-types --disable-warning=ExperimentalWarning ${toolDir}/src/apply-client.ts --relay`;
+
+/**
+ * The command of a sandbox's counted session: in a sandbox `rlocal up --serve --durable` is `rlocal alive`, which
+ * starts the daemon beside it if none of this code is there and ends one linger after the last work (src/alive.ts).
+ * Safe to run at any time: the daemon stays, the session is replaced.
+ */
+export const sessionCommand = (projectDir: string, toolDir = "/opt/rlocal"): string => `cd ${projectDir} && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec ${toolDir}/bin/rlocal up --serve --durable`;
 
 /** One raildev sandbox, as this file reaches it: the platform's id, its environment, and where the workspace is inside. */
 export interface SandboxTarget {
@@ -396,7 +445,8 @@ const connections = new Map<string, Connection>();
 export function connectionTo(target: SandboxTarget): Connection {
   const key = `${target.environmentId}/${target.sandboxId}`;
   let connection = connections.get(key);
-  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target))));
+  // Every caller gets the lifetime rule with the connection: a reply that says the counted session ended starts it.
+  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startDurable(target, sessionCommand(target.projectDir)) })));
   return connection;
 }
 

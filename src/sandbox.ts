@@ -9,11 +9,11 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
-import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, startDurable, uploadFile } from "./connection.ts";
+import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startDurable, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
 import type { Exported, Far } from "./export.ts";
-import { git as gitIn, dropSeedRefs, inheritSeedScript, keepSeedRef, makeSeed, seedPath, seedScript, seedable } from "./seed.ts";
+import { git as gitIn, dropSeedRefs, inheritSeedScript, keepSeedRef, makeSeed, seedPath, seedRecordScript, seedScript, seedable } from "./seed.ts";
 import type { Seed } from "./seed.ts";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "./isolation.ts";
 import type { Loaded } from "./load.ts";
@@ -485,7 +485,7 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
   throw new Error(`the copy was not made ready: ${last}`);
 }
 
-export const daemonCommand = (slug: string): string => `cd ${remoteProjectDir(slug)} && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec ${TOOL_DIR}/bin/rlocal up --serve --durable`;
+export const daemonCommand = (slug: string): string => sessionCommand(remoteProjectDir(slug), TOOL_DIR);
 
 // ---- syncing the working tree in -------------------------------------------
 
@@ -952,6 +952,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     const stage: string[] = [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
+    // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
+    if (workspace && options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}) }));
     if (workspace && !options.copy) {
       // rlocal's own input, the one file of the project's that is not the repository's (see manifestOf): handed over as it is now.
       if (existsSync(join(cwd, ".railway", "local.env"))) {
@@ -1917,6 +1919,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
+        idleMinutes: flags.idleMinutes,
         ...(ws ? { ready: { kind: "fork" as const, branch: workBranch(record) } } : {}),
         onSize: size => {
           record.size = size;

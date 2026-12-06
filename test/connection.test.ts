@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Connection, relayCommand } from "../src/connection.ts";
+import { Connection, relayCommand, sessionCommand, sessionEnded } from "../src/connection.ts";
 import type { Stream } from "../src/connection.ts";
 
 // Offline. The held connection against a stand-in for the daemon's relay: lines in, replies out, and streams that end.
@@ -173,5 +173,79 @@ test("W: a connection that serves keeps its stream open: opened when the handler
   relay.streams[2]!.end();
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(relay.streams.length, 3);
+  connection.close();
+});
+
+test("W17 (h): a call that finds the counted session ended starts it again, on the answer to that call: no round trip of its own, one start however many replies say so", async () => {
+  // A daemon whose replies say whether `rlocal alive` runs: on the line (`session: false`) or in the state a reply carries.
+  let running = false;
+  let how: "line" | "state" = "line";
+  const open = async (onText: (text: string) => void): Promise<Stream> => {
+    let end!: () => void;
+    const ended = new Promise<void>(resolve => (end = resolve));
+    return {
+      write: line => {
+        const request = JSON.parse(line) as { id: string; route: string };
+        const reply = how === "state" ? { lock: "open", alive: { session: { running }, work: [] } } : { route: request.route };
+        setImmediate(() => onText(`${JSON.stringify({ id: request.id, status: 200, reply, ...(how === "line" && !running ? { session: false } : {}) })}\n`));
+      },
+      ended,
+      close: end,
+    };
+  };
+  const starts: number[] = [];
+  let finish!: () => void;
+  const connection = new Connection(open, {
+    startSession: () => new Promise<void>(resolve => (starts.push(Date.now()), (finish = () => (running = true, resolve())))),
+    sessionRestartMs: 40,
+  });
+  // The user's request is answered at once, by one round trip; the start is asked for beside it and not waited for.
+  const first = await connection.request<{ route: string }>("/read", {});
+  assert.equal(first.reply.route, "/read");
+  assert.equal(connection.streams, 1);
+  assert.equal(starts.length, 1, "the session was not started on the reply that said it had ended");
+  // More replies say "ended" while that start is in flight: still one start.
+  await Promise.all([connection.request("/read", {}), connection.request("/edit", {}), connection.request("/run", {})]);
+  assert.equal(starts.length, 1);
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // Running again: replies carry nothing, nothing is started.
+  await connection.request("/read", {});
+  await new Promise(resolve => setTimeout(resolve, 60));
+  await connection.request("/read", {});
+  assert.equal(starts.length, 1);
+  // It ends again later (a linger with no work); this time the reply that says so is one that carries the state.
+  running = false;
+  how = "state";
+  await connection.request("/state", {});
+  assert.equal(starts.length, 2);
+  assert.equal(connection.sessionStarts, 2);
+  finish();
+  connection.close();
+  // The two places a reply can say it, and what does not count.
+  assert.equal(sessionEnded({ session: false }), true);
+  assert.equal(sessionEnded({ reply: { alive: { session: { running: false, ended: { at: "x", why: "y" } } } } }), true);
+  assert.equal(sessionEnded({ reply: { alive: { session: { running: true } } } }), false);
+  assert.equal(sessionEnded({ reply: { files: [] } }), false);
+  assert.equal(sessionEnded({ reply: null }), false);
+  // Outside a sandbox the daemon has no session to speak of (`alive` is absent): nothing is started.
+  assert.equal(sessionEnded({ reply: { lock: "open" } }), false);
+  // The command it runs is the one create runs.
+  assert.match(sessionCommand("/work/app"), /^cd \/work\/app && RLOCAL_WORKSPACE=1 NO_COLOR=1 exec \/opt\/rlocal\/bin\/rlocal up --serve --durable$/);
+});
+
+test("a session start that fails is tried again by a later reply, and never fails the user's request", async () => {
+  const open = async (onText: (text: string) => void): Promise<Stream> => {
+    let end!: () => void;
+    const ended = new Promise<void>(resolve => (end = resolve));
+    return { write: line => void setImmediate(() => onText(`${JSON.stringify({ id: (JSON.parse(line) as { id: string }).id, status: 200, reply: {}, session: false })}\n`)), ended, close: end };
+  };
+  let asked = 0;
+  const connection = new Connection(open, { startSession: async () => ((asked += 1), Promise.reject(new Error("no route to the sandbox"))), sessionRestartMs: 20 });
+  assert.equal((await connection.request("/read", {})).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal((await connection.request("/read", {})).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(asked, 2);
   connection.close();
 });
