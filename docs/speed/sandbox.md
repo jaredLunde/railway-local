@@ -883,6 +883,34 @@ the engine's version once a second (af49463, not run live).
 
 Evidence, not committed: `scratchpad/evidence/run-27/` of the session that ran it.
 
+### The hold, the rename and the copy's own check, live (runs 28 and 29)
+
+Run 28 (b541b8a, api): FAIL 8/10. Its base started from run 26's leftover template, so no save was taken; its named
+save was refused in 19.3 s before the seal ("nothing was stopped"), the command ending with its answer: the 10 s
+wait before the seal was shorter than the harness's writer. That wait is now the save's own two minutes (e00499d).
+
+Run 29 (ccd1dce, api, small): PASS 18/18 in 1350 s. This machine swapped next to nothing over every step (0 to 40
+pages in, 0 out). Every bring-up's pace was healthy at its start (23.1 to 26.5 ms) and over the limit at its end
+(36.6 to 72.3 ms), so by the rule as written each is HOST SLOW and none of its times is set against an earlier run.
+
+- **The automatic save under the daemon's hold**: the hold was refused three times while the daemon built
+  (`generation 8 is being built and applied`), the save put off each time (about 39 s apart), and given on the
+  fourth ask. The first copy taken under it was kept: after-check ok, nothing deleted, nothing taken again. Held
+  20.6 s: stillness 2 s and sync and manifest 4.2 s, the platform's save 5.1 s, the after-check 5.8 s, the rename
+  0.95 s. Ten edits with nothing held: median 379 ms, max 482 ms; ten under the hold: median 337 ms, max 393 ms.
+  Listed under its name 151 s after the ask. The renewal of the hold at the moment the platform was asked was
+  answered `held: false` (the ten edits had queued a generation); the hold itself stood until its release.
+- **The rename**: both saves were taken as `unchecked.30420c19.<time>` and renamed after their check, in 953 and
+  962 ms.
+- **The start from the template**: 119.2 s, Ready in 1m23s (steal 11.1% / 16.7%; run 26: 85.8 s at 17.8% / 20.3%).
+  The copy's lock was read as `preparing` before `/ready`; `copy:ready` 6009 ms; `disk:checked` 2217 ms; the
+  pre-deploy ran again by Docker's record in the copy; the written tree whole (1501 files, 0 empty).
+- **The named save, with data**: 121.8 s, exit 0. Before the seal it waited for a writer of 3000 files; the seal
+  took 40.5 s (28.0 s for `generation 10 is being built and applied`, which it printed; 7.5 s stopping containers);
+  sealed 61.8 s in all. **The start from it**: 69.4 s, Ready in 33.3 s (steal 31.6% / 21.5%; run 24, with web as
+  well: 127.2 s); lock read as `preparing`; `copy:ready` 2253 ms; daemon open and /list 200 at 4803 ms; the same
+  commit, branch, `git status`, bytes and rows.
+
 ### Rules added on this side since run 10 (unit tested; live where said)
 
 - **A start from an automatic template empties the data stores its disk carries** (`templateDataShell`; unit
