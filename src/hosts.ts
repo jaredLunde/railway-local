@@ -414,6 +414,8 @@ export function trimCutLine(file: string): boolean {
  */
 export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?: number; now?: Date } = {}): string[] {
   const said: string[] = [];
+  // What was checked and found whole: said in one line at the end, so that silence can only mean "did not run".
+  const whole: string[] = [];
   const stamp = (options.now ?? new Date()).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
   const databases = ["statev2.sqlite", "server-owner.sqlite"].map(name => join(home, ".t3", "userdata", name)).filter(file => existsSync(file));
   if (databases.length && options.hostRuns) said.push("the home's databases were not checked: a host's server already runs here");
@@ -422,7 +424,10 @@ export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?:
     for (const file of databases) {
       const name = file.slice(home.length + 1);
       const answer = checked[file];
-      if (answer === "ok") continue;
+      if (answer === "ok") {
+        whole.push(name);
+        continue;
+      }
       if (answer === undefined) {
         said.push(`${name} could not be checked (no answer in ${Math.round((options.limitMs ?? HOME_CHECK_MS) / 1000)} s, or this machine has neither node:sqlite nor sqlite3): left as it is`);
         continue;
@@ -436,7 +441,8 @@ export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?:
     }
   }
   const settings = join(home, ".claude.json");
-  if (existsSync(settings) && !parses(settings)) {
+  if (existsSync(settings) && parses(settings)) whole.push(".claude.json");
+  else if (existsSync(settings)) {
     let backups: string[] = [];
     try {
       backups = readdirSync(join(home, ".claude", "backups"))
@@ -470,6 +476,8 @@ export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?:
   }
   if (looked < files.length) said.push(`${files.length - looked} of ${files.length} .jsonl files were not looked at for a cut last line (the ${Math.round(JSONL_CHECK_MS / 1000)} s for it ran out)`);
   if (trimmed) said.push(`${trimmed} .jsonl file${trimmed === 1 ? "" : "s"} had a last line cut while it was being written: that line was removed`);
+  if (looked - trimmed > 0) whole.push(`${looked - trimmed} .jsonl file${looked - trimmed === 1 ? "" : "s"}`);
+  said.push(whole.length ? `the home's live-written state: checked, whole: ${whole.join(", ")}` : said.length ? "the home's live-written state: nothing else was there to check" : "the home's live-written state: checked, nothing there (no .t3 database, no .claude.json, no .jsonl)");
   return said;
 }
 
@@ -652,6 +660,15 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
     rmSync(join(dirname(stateDir), "alive.ended.json"), { force: true });
     cleared.push("the source's session pid file");
   }
+  // The turns the save recorded in flight: on this copy they are not orphans, they ended on the source. Said once,
+  // here; kept so that `turnsWithoutServer` does not report them (a turn in flight the save did not record is one).
+  const atSave = savedTurns(join(stateDir, TURNS_AT_SAVE));
+  rmSync(join(stateDir, TURNS_AT_SAVE), { force: true });
+  if (atSave.length) {
+    writeJson(join(stateDir, TURNS_ENDED), { from, turns: atSave });
+    const first = atSave[0]!;
+    cleared.push(`${atSave.length === 1 ? "a turn" : `${atSave.length} turns`} in flight when the save was taken (${first.host} thread ${first.id}${first.since ? `, since ${new Date(first.since).toISOString()}` : ""}${atSave.length > 1 ? `, and ${atSave.length - 1} more` : ""}): ${atSave.length === 1 ? "it" : "they"} ended on the source, not here`);
+  } else rmSync(join(stateDir, TURNS_ENDED), { force: true });
   // The home's live-written state, checked before any host is settled or started on it (`checkHome`).
   // Only a home this was told of, or a sandbox's own: never a person's home directory on their own machine.
   const home = options.home ?? (process.env.RAILWAY_SANDBOX_ID ? homedir() : undefined);
@@ -671,6 +688,89 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
   renameSync(`${mark}.tmp-${process.pid}`, mark);
   return settled;
 }
+
+/**
+ * The stdio tool servers registered with the agent CLIs of this home, each as its command line's words: Claude's
+ * (`~/.claude.json`: `mcpServers`, and each project's), a project's own (`<root>/.mcp.json`) and Codex's
+ * (`~/.codex/config.toml`: `[mcp_servers.<name>]`, `command` and `args`). A server reached over the network has no
+ * command and is not listed. An agent starts these as it starts and again whenever it likes (a resumed session, a
+ * reconnect): they are its equipment, never a command it runs (`hostWorkOf`). Never throws.
+ */
+export function toolServers(home: string, roots: string[] = []): string[][] {
+  const found: string[][] = [];
+  const take = (servers: unknown): void => {
+    if (!servers || typeof servers !== "object") return;
+    for (const entry of Object.values(servers as Record<string, unknown>)) {
+      const server = entry as { command?: unknown; args?: unknown } | null;
+      if (!server || typeof server.command !== "string" || !server.command) continue;
+      found.push([server.command, ...(Array.isArray(server.args) ? server.args.map(String) : [])]);
+    }
+  };
+  const claude = readJson(join(home, ".claude.json"));
+  take(claude?.mcpServers);
+  for (const project of Object.values((claude?.projects as Record<string, { mcpServers?: unknown }> | undefined) ?? {})) take(project?.mcpServers);
+  for (const root of roots) take(readJson(join(root, ".mcp.json"))?.mcpServers);
+  try {
+    // The two keys of each `[mcp_servers.<name>]` table, as Codex writes them: a string, and an array of strings on one line.
+    for (const table of readFileSync(join(home, ".codex", "config.toml"), "utf8").split(/^\[/m)) {
+      if (!/^mcp_servers\.[^\]\n]+\]/.test(table)) continue;
+      const command = /^command\s*=\s*("(?:[^"\\]|\\.)*")\s*$/m.exec(table)?.[1];
+      const args = /^args\s*=\s*(\[.*\])\s*$/m.exec(table)?.[1];
+      if (!command) continue;
+      try {
+        found.push([JSON.parse(command) as string, ...(args ? (JSON.parse(args) as unknown[]).map(String) : [])]);
+      } catch {}
+    }
+  } catch {}
+  return found;
+}
+
+/** A turn in flight, as a save recorded it: which host, which thread, since when if the host's state says. */
+export interface SavedTurn {
+  host: string;
+  id: string;
+  since?: number;
+}
+
+/** In the state directory: the turns in flight when the last save of this disk was taken (written at a seal and at `/saved`). */
+export const TURNS_AT_SAVE = "turns-at-save.json";
+/** In the state directory of a copy: the turns the save it came from recorded in flight. They ended on the source. */
+export const TURNS_ENDED = "turns-ended-on-source.json";
+
+const savedTurns = (file: string): SavedTurn[] => {
+  const turns = readJson(file)?.turns;
+  return Array.isArray(turns) ? turns.flatMap(turn => (turn && typeof turn.host === "string" && typeof turn.id === "string" ? [{ host: turn.host, id: turn.id, ...(typeof turn.since === "number" ? { since: turn.since } : {}) }] : [])) : [];
+};
+
+/**
+ * Records, as a save is taken (a seal, or `/saved` for one not under a seal), the turns every known host's state
+ * shows in flight at that moment, whether its server runs or not. A save an agent asks for from inside always
+ * catches its own turn in flight: on a copy that row says "running" and nothing there is carrying it out, but it is
+ * not an orphan, it went on and ended on the source. The copy's settle reads this (`settleCopy`). Rewritten at every
+ * save, so it is never older than the disk's last save; never throws.
+ */
+export function recordTurnsAtSave(stateDir: string, sandboxId: string, options: { home?: string; hosts?: Host[]; now?: number } = {}): SavedTurn[] {
+  const now = options.now ?? Date.now();
+  const home = options.home ?? homedir();
+  const turns: SavedTurn[] = [];
+  for (const host of options.hosts ?? HOSTS) {
+    try {
+      for (const base of host.bases(home)) for (const turn of host.turns(base) ?? []) if (turn.since === undefined || now - turn.since < host.turnMaxMs) turns.push({ host: host.name, id: turn.id, ...(turn.since !== undefined ? { since: turn.since } : {}) });
+    } catch {}
+  }
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    writeJson(join(stateDir, TURNS_AT_SAVE), { sandbox: sandboxId, at: new Date(now).toISOString(), turns });
+  } catch {}
+  return turns;
+}
+
+/** On a copy: the turns its save recorded in flight (they ended on the source). Empty on a disk that is no copy. */
+export function turnsEndedOnSource(stateDir: string): SavedTurn[] {
+  return savedTurns(join(stateDir, TURNS_ENDED));
+}
+
+const sameTurn = (host: string, turn: { id: string; since?: number }) => (saved: SavedTurn) => saved.host === host && saved.id === turn.id && (saved.since === undefined || turn.since === undefined || saved.since === turn.since);
 
 /** What the last settle of this disk for this sandbox did, as kept on the disk. */
 export function lastSettle(stateDir: string, sandboxId: string): Settled | undefined {
@@ -726,14 +826,15 @@ const turnSeen = new Map<string, number>();
  * server runs, so such a turn was neither work nor said. The same bound applies (a row older than the host's longest
  * turn is not reported). One read-only query per host per call.
  */
-export function turnsWithoutServer(table: Array<{ pid: number; command: string }>, options: { home?: string; hosts?: Host[]; now?: number } = {}): string[] {
+export function turnsWithoutServer(table: Array<{ pid: number; command: string }>, options: { home?: string; hosts?: Host[]; now?: number; ended?: SavedTurn[] } = {}): string[] {
   const now = options.now ?? Date.now();
   const home = options.home ?? homedir();
   const said: string[] = [];
   for (const host of options.hosts ?? HOSTS) {
     if (host.server(table, home)) continue;
     for (const base of host.bases(home)) {
-      const turns = (host.turns(base) ?? []).filter(turn => turn.since === undefined || now - turn.since < host.turnMaxMs);
+      // Not one the save this disk came from recorded in flight: that turn ended on the source (`settleCopy` said so).
+      const turns = (host.turns(base) ?? []).filter(turn => (turn.since === undefined || now - turn.since < host.turnMaxMs) && !(options.ended ?? []).some(sameTurn(host.name, turn)));
       if (turns.length === 0) continue;
       const first = turns[0]!;
       said.push(`${host.name}'s state shows ${turns.length === 1 ? "a turn" : `${turns.length} turns`} in flight (thread ${first.id}${first.since ? `, since ${new Date(first.since).toISOString()}` : ""}) and its server is not running on this machine: nothing is carrying ${turns.length === 1 ? "it" : "them"} out. This is what is left when the machine's processes were restarted, or the server ended, in the middle of a turn; the turn does not go on until the host's server is started again`);

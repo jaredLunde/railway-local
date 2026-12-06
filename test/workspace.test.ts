@@ -731,11 +731,22 @@ test("the hold over a capture (/hold, /release): it waits for the build in hand,
     const running = daemon.handle("/run", { command: "echo ran", timeoutSec: 20 });
     await sleep(300);
     assert.equal(built, before);
+    // Asked again by its holder, with no time to wait, an edit's generation queued behind it: granted (found live:
+    // it was answered held:false, the queued generation counted as work in hand), its time counted from now, the
+    // hold's start as it was; still nothing is built.
+    const untilBefore = state().hold!.until;
+    await sleep(20);
+    const again = await daemon.handle("/hold", { waitSec: 0, forSec: 60, by: "an automatic save" });
+    assert.equal(again.status, 200);
+    assert.deepEqual([(again.reply as { held: boolean }).held, (again.reply as { renewed?: boolean }).renewed, (again.reply as { queued?: boolean }).queued], [true, true, true]);
+    assert.ok(Date.parse(state().hold!.until) > Date.parse(untilBefore), "its minute is counted anew");
+    assert.equal(built, before);
     const lifted = (await daemon.handle("/release", {})).reply as { released: boolean; queued: boolean; heldMs: number };
     assert.deepEqual([lifted.released, lifted.queued], [true, true]);
     const ran = (await running).reply as { output: string; waitedBehindHold?: { ms: number; why: string } };
     assert.match(ran.output, /ran/);
     assert.ok(ran.waitedBehindHold && ran.waitedBehindHold.ms >= 200, "the answer says the hold lengthened it");
+    assert.ok(lifted.heldMs >= 500, "one hold, counted from its first taking");
     assert.equal(built, before + 1, "the generations that waited are one build");
     assert.equal(state().hold, undefined);
     assert.deepEqual((await daemon.handle("/release", {})).reply.released, false);
@@ -2819,9 +2830,9 @@ test("copy-settle (1, the one step): a disk whose mark names another sandbox is 
     const reply = (await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string; steps: Array<{ step: string }>; carried: { from: string; cleared: string[]; hosts: Array<{ host: string; version?: string; claimed: boolean }> } };
     assert.equal(reply.lock, "open");
     assert.deepEqual(reply.steps.map(row => row.step.slice(0, 2)), ["se", "1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.", "9."]);
-    assert.match(reply.steps[0]!.step, /^settle what the copy carried \(done when the daemon started\): an explicit keep; the registered host; 2 runs of the source marked as its own \(1 in flight there: how it ended is not known here\); t3: the source's server record \(server-runtime\.json\); t3: its identity \(environment-id\); t3: turns in flight will not continue by themselves \(continueThreadsAfterServerUpdate off server-wide and in 2 project overrides; 3 of them allowed it\); t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest$/);
+    assert.match(reply.steps[0]!.step, /^settle what the copy carried \(done when the daemon started\): an explicit keep; the registered host; 2 runs of the source marked as its own \(1 in flight there: how it ended is not known here\); the home's live-written state: checked, nothing there \(no \.t3 database, no \.claude\.json, no \.jsonl\); t3: the source's server record \(server-runtime\.json\); t3: its identity \(environment-id\); t3: turns in flight will not continue by themselves \(continueThreadsAfterServerUpdate off server-wide and in 2 project overrides; 3 of them allowed it\); t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest$/);
     // /state: where the disk came from, what was cleared, and the host still settled, with its version, claimed.
-    assert.deepEqual([reply.carried.from, reply.carried.cleared.length, reply.carried.hosts], [baseId, 7, [{ host: "t3", base: join(home, ".t3"), version: "0.1.13", claimed: true }]]);
+    assert.deepEqual([reply.carried.from, reply.carried.cleared.length, reply.carried.hosts], [baseId, 8, [{ host: "t3", base: join(home, ".t3"), version: "0.1.13", claimed: true }]]);
     // (5) No run of the base reads as live here though its pid is a live process of this machine; output readable, marked the base's.
     assert.deepEqual(copy.workInHand().work, []);
     const flying = (copy as unknown as { readRun(name: string): { carried?: string; unknown?: boolean; running?: boolean; output?: string } }).readRun("run-flying");
@@ -2949,7 +2960,7 @@ test("copy-settle (2, 3): the daemon finds a known host's server among the proce
   const late = settleCopy(state3, "copy-3", { home: third.home, hosts: [live] });
   // Said in words an opener can print, in the settle's own result (and so in /state `carried.unsettled`); nothing is kept to put back.
   const why = "its server was already running on this copy (pid 700) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the sandbox this disk came from, and any turn that was in flight there may have continued here";
-  assert.deepEqual([late.cleared, late.unsettled, settledHosts(state3, "copy-3")], [[`t3: NOT settled: ${why}`], [{ host: "t3", base: join(third.home, ".t3"), why }], []]);
+  assert.deepEqual([late.cleared, late.unsettled, settledHosts(state3, "copy-3")], [["the home's live-written state: checked, nothing there (no .t3 database, no .claude.json, no .jsonl)", `t3: NOT settled: ${why}`], [{ host: "t3", base: join(third.home, ".t3"), why }], []]);
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const told = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: state3, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "copy-3" }, carried: { home: third.home, hosts: [live] } });
   assert.deepEqual([(told.state() as { carried: { unsettled: unknown; claimed: boolean } }).carried.unsettled, (told.state() as { carried: { claimed: boolean } }).carried.claimed], [[{ host: "t3", base: join(third.home, ".t3"), why }], false]);
@@ -3710,6 +3721,111 @@ test("after a thaw the health hold runs each container's own check at once and d
   assert.deepEqual([gone.ok, gone.lines], [false, ["p-api-1 is exited after the thaw"]]);
 });
 
+test("a turn in flight when a save is taken is recorded with the save (a seal, /saved); on a copy the settle says once that it ended on the source and it is never reported as an orphan; a turn the save did not record still is", async () => {
+  const { T3, MARK_FILE, TURNS_AT_SAVE, TURNS_ENDED, recordTurnsAtSave, settleCopy, turnsEndedOnSource, turnsWithoutServer } = await import("../src/hosts.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { home, userdata } = carriedT3();
+  const database = new DatabaseSync(join(userdata, "statev2.sqlite"));
+  database.exec("CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, requested_at TEXT, completed_at TEXT)");
+  const insert = database.prepare("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)");
+  const since = new Date(Date.now() - 5 * 60_000).toISOString();
+  insert.run("r1", "thread-saving", since, null);
+  insert.run("r0", "thread-done", since, since);
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], server: () => undefined };
+  const noServer = [{ pid: 1, command: "/sbin/rlwy-init" }];
+  // The source: the agent asks for a save from inside, its own turn in flight. A seal records it; so does /saved.
+  const source = await sealable();
+  const daemon = source.make({ sandbox: { id: "the-source" }, carried: { home, hosts: [t3] } });
+  try {
+    assert.equal((await daemon.seal()).ok, true);
+    const atSeal = JSON.parse(readFileSync(join(source.state, TURNS_AT_SAVE), "utf8")) as { sandbox: string; turns: Array<{ host: string; id: string; since?: number }> };
+    assert.deepEqual([atSeal.sandbox, atSeal.turns], ["the-source", [{ host: "t3", id: "thread-saving", since: Date.parse(since) }]]);
+    await daemon.unseal();
+    rmSync(join(source.state, TURNS_AT_SAVE));
+    assert.equal(daemon.saved().ok, true);
+    assert.equal((JSON.parse(readFileSync(join(source.state, TURNS_AT_SAVE), "utf8")) as { turns: unknown[] }).turns.length, 1);
+    // On the source itself the turn is its own: with no server it is an orphan there, as before.
+    assert.equal((daemon.state() as { orphanedTurns?: string[] }).orphanedTurns?.length, 1);
+  } finally {
+    daemon.close();
+  }
+  // The copy (the same disk, another sandbox): the settle says it once, and the record is kept under its own name.
+  const settled = settleCopy(source.state, "the-copy", { home, hosts: [t3] });
+  assert.equal(settled.copy, true);
+  const line = settled.cleared.filter(said => /in flight when the save was taken/.test(said));
+  assert.deepEqual(line, [`a turn in flight when the save was taken (t3 thread thread-saving, since ${since}): it ended on the source, not here`]);
+  assert.deepEqual([existsSync(join(source.state, TURNS_AT_SAVE)), turnsEndedOnSource(source.state)], [false, [{ host: "t3", id: "thread-saving", since: Date.parse(since) }]]);
+  assert.equal(readFileSync(join(source.state, MARK_FILE), "utf8").trim(), "the-copy");
+  // Not an orphan here; reported without the record (what the copy said before this).
+  assert.deepEqual(turnsWithoutServer(noServer, { home, hosts: [t3], ended: turnsEndedOnSource(source.state) }), []);
+  assert.equal(turnsWithoutServer(noServer, { home, hosts: [t3] }).length, 1);
+  // A turn the save did not record (begun on the copy, its server gone since) is an orphan, and so is a later turn
+  // of the recorded thread: the record is of a turn, by thread and by when it was asked.
+  insert.run("r2", "thread-here", new Date(Date.now() - 60_000).toISOString(), null);
+  const orphans = turnsWithoutServer(noServer, { home, hosts: [t3], ended: turnsEndedOnSource(source.state) });
+  assert.equal(orphans.length, 1);
+  assert.match(orphans[0]!, /^t3's state shows a turn in flight \(thread thread-here, /);
+  database.prepare("UPDATE orchestration_v2_projection_runs SET completed_at = ? WHERE run_id = 'r2'").run(since);
+  insert.run("r3", "thread-saving", new Date(Date.now() - 30_000).toISOString(), null);
+  assert.match(turnsWithoutServer(noServer, { home, hosts: [t3], ended: turnsEndedOnSource(source.state) })[0]!, /^t3's state shows 2 turns in flight|thread thread-saving/);
+  database.prepare("DELETE FROM orchestration_v2_projection_runs WHERE run_id = 'r3'").run();
+  // The copy's daemon: /state has no orphan, and the settle's line is in what it carried.
+  const copy = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: source.state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "the-copy" }, carried: { home, hosts: [t3] } });
+  try {
+    const state = copy.state() as { orphanedTurns?: string[]; carried?: { cleared: string[] } };
+    assert.equal(state.orphanedTurns, undefined);
+    assert.ok(state.carried?.cleared.some(said => /ended on the source, not here$/.test(said)));
+  } finally {
+    copy.close();
+  }
+  // A save with no turn in flight leaves an empty record, and a copy of it clears an older one's list.
+  database.prepare("UPDATE orchestration_v2_projection_runs SET completed_at = ?").run(since);
+  assert.deepEqual(recordTurnsAtSave(source.state, "the-copy", { home, hosts: [t3] }), []);
+  const next = settleCopy(source.state, "a-third", { home, hosts: [t3] });
+  assert.deepEqual([next.cleared.some(said => /in flight when the save/.test(said)), existsSync(join(source.state, TURNS_ENDED))], [false, false]);
+  database.close();
+});
+
+test("a host agent's registered stdio tool servers are equipment whenever they were started (found live: the railway tool server, started again in a resumed session, read as 'a command is running'); they are read from the agents' own configuration", async () => {
+  const { hostWorkOf } = await import("../src/workspace-server.ts");
+  const { toolServers } = await import("../src/hosts.ts");
+  const home = scratchDir("rlocal-home-");
+  const root = scratchDir("rlocal-root-");
+  writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { "railway-dev": { type: "stdio", command: "node", args: ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "/opt/rlocal/mcp/server.ts"], env: { RAILWAY_MCP_INSIDE: "1" } }, remote: { type: "http", url: "https://example.invalid/mcp" } }, projects: { "/work/app": { mcpServers: { notes: { command: "/usr/local/bin/notes-mcp" } } } } }));
+  writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { browser: { command: "npx", args: ["-y", "browser-mcp"] } } }));
+  mkdirSync(join(home, ".codex"));
+  writeFileSync(join(home, ".codex", "config.toml"), 'model = "x"\n\n[mcp_servers.railway-dev]\ncommand = "node"\nargs = ["/opt/rlocal/mcp/server.ts", "--codex"]\n\n[other]\ncommand = "not-a-server"\n');
+  const servers = toolServers(home, [root]);
+  assert.deepEqual(servers, [
+    ["node", "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "/opt/rlocal/mcp/server.ts"],
+    ["/usr/local/bin/notes-mcp"],
+    ["npx", "-y", "browser-mcp"],
+    ["node", "/opt/rlocal/mcp/server.ts", "--codex"],
+  ]);
+  assert.deepEqual(toolServers(scratchDir("rlocal-home-")), [], "nothing configured, nothing thrown");
+  type Row = { pid: number; parent: number; ageSec: number; cpuSec: number; command: string };
+  // A provider an hour old; its tool servers started again a minute ago (a resumed session), one through npx with a child.
+  const table: Row[] = [
+    { pid: 100, parent: 1, ageSec: 4000, cpuSec: 20, command: "node /opt/t3/bin/t3 serve" },
+    { pid: 200, parent: 100, ageSec: 3600, cpuSec: 30, command: "claude --output-format stream-json" },
+    { pid: 220, parent: 200, ageSec: 60, cpuSec: 2, command: "/usr/bin/node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/server.ts" },
+    { pid: 230, parent: 200, ageSec: 60, cpuSec: 1, command: "npx -y browser-mcp" },
+    { pid: 231, parent: 230, ageSec: 58, cpuSec: 1, command: "node /root/.npm/_npx/1/node_modules/.bin/browser-mcp" },
+  ];
+  const host = { pid: 100, providers: ["claude"] };
+  // Without the registration they read as commands (what was seen); with it, as equipment: no work by existing.
+  assert.match(hostWorkOf(table, host, new Map(), 0).work[0]!, /^3 commands are running under the host's server/);
+  const first = hostWorkOf(table, { ...host, servers }, new Map(), 0);
+  assert.deepEqual(first.work, []);
+  // Equipment still counts while it WORKS (CPU), as any other does.
+  const busy = hostWorkOf(table.map(row => (row.pid === 220 ? { ...row, cpuSec: 40 } : row)), { ...host, servers }, first.seen, 30_000);
+  assert.match(busy.work[0]!, /^a process under the host's server is working/);
+  // A command the agent runs is a command still, also one that merely mentions the server's file or has other arguments.
+  const withCommands: Row[] = [...table, { pid: 300, parent: 200, ageSec: 5, cpuSec: 0, command: "/bin/bash -c npm test" }, { pid: 301, parent: 300, ageSec: 5, cpuSec: 0, command: "node --test /opt/rlocal/mcp/server.ts" }];
+  assert.deepEqual(hostWorkOf(withCommands, { ...host, servers }, new Map(), 0).work, ["2 commands are running under the host's server (/bin/bash -c npm test; node --test /opt/rlocal/mcp/server.ts)"]);
+});
+
 test("a turn a host's state shows in flight while its server does not run here is said in /state (nothing carries it out), and not when the server runs, the turn completed or it is older than the host's bound; a home under 4 GB says so while a host is registered", async () => {
   const { T3, turnsWithoutServer } = await import("../src/hosts.ts");
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
@@ -3757,6 +3873,18 @@ test("a turn a host's state shows in flight while its server does not run here i
   // and it is told the size it needs by name, never the one it has.
   assert.equal(homeFitWarning(4051, "sandbox"), undefined);
   assert.equal(homeFitWarning(3500, "sandbox"), undefined);
+  // A resumed medium read 3,539 MB (found live): not under the floor, which is 3,000.
+  assert.equal(homeFitWarning(3539, "sandbox"), undefined);
+  assert.equal(homeFitWarning(3000, "sandbox"), undefined);
+  assert.match(homeFitWarning(2999, "sandbox")!, /^this small sandbox has 2,999 MB/);
+  // The size's name is the platform's own record when there is one, not a guess from memory: a 2-vCPU sandbox that
+  // reports little is "medium", and is told what it has in megabytes; one with no record is named from memory.
+  const { sizeRecord, sandboxSizeOf } = await import("../src/build.ts");
+  assert.match(homeFitWarning(2800, "sandbox", { cpu: 2, memoryMb: 4051 })!, /^this medium sandbox has 2,800 MB and an agent lives in it; /);
+  assert.deepEqual([sandboxSizeOf(2259, { cpu: 1 }), sandboxSizeOf(3539, { cpu: 2 }), sandboxSizeOf(3539), sandboxSizeOf(2259), sandboxSizeOf(8000, { cpu: 4 }), sandboxSizeOf(8000)], ["small", "medium", "medium", "small", "large", "large"]);
+  assert.deepEqual(sizeRecord("/work/launchpad", path => (assert.equal(path, "/work/.rlocal/size.json"), '{"kind":"rlocal.size","cpu":1,"memoryMb":2259}')), { cpu: 1, memoryMb: 2259 });
+  assert.equal(sizeRecord("/work/launchpad", () => { throw new Error("no file"); }), undefined);
+  assert.equal(sizeRecord("/work/launchpad", () => '{"cpu":2}'), undefined, "not the record");
   assert.match(homeFitWarning(2259, "sandbox")!, /^this small sandbox has 2,259 MB and an agent lives in it; .* a home needs a medium sandbox \(2 vCPU \/ 4 GB\) or larger$/);
   assert.match(homeFitWarning(2259, "machine")!, /^this machine has 2,259 MB .* a home needs about 4 GB of memory or more$/);
   assert.equal(buildFitWarning(4051, 3, "sandbox", true), undefined);
@@ -3918,7 +4046,8 @@ test("the settle checks a home's live-written state on a copy: a damaged SQLite 
 
   // Whole: nothing is said and nothing is changed; the rows that were only in the -wal are there after the check's recovery.
   const whole = makeHome();
-  assert.deepEqual(checkHome(whole.home, { now }), []);
+  // Whole: one line that says so (silence can only mean the check did not run).
+  assert.deepEqual(checkHome(whole.home, { now }), ["the home's live-written state: checked, whole: .t3/userdata/statev2.sqlite, .t3/userdata/server-owner.sqlite, .claude.json, 1 .jsonl file"]);
   assert.deepEqual(Object.values(sqliteIntegrity([whole.state])), ["ok"]);
   const read = new (process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (path: string) => { prepare(sql: string): { all(): unknown[] }; close(): void } }).DatabaseSync(whole.state);
   assert.deepEqual(read.prepare("SELECT note FROM threads").all().map(row => ({ ...(row as object) })), [{ note: "kept" }]);
@@ -3944,7 +4073,8 @@ test("the settle checks a home's live-written state on a copy: a damaged SQLite 
   writeFileSync(cut, '{"n":1}\n{"n":2}\n{"n":3,"text":"half a li');
   writeFileSync(unterminated, '{"n":1}\n{"n":2}');
   const said = checkHome(damaged.home, { now });
-  assert.equal(said.length, 3);
+  assert.equal(said.length, 4);
+  assert.equal(said[3], "the home's live-written state: checked, whole: .t3/userdata/server-owner.sqlite, 2 .jsonl files");
   assert.match(said[0]!, /^\.t3\/userdata\/statev2\.sqlite failed SQLite's integrity check \(.+\): set aside as \.t3\/userdata\/statev2\.sqlite\.damaged-20261206T083000Z; the host starts clean, and the home's thread history did not come back$/);
   assert.equal(existsSync(damaged.state), false);
   assert.ok(existsSync(`${damaged.state}.damaged-20261206T083000Z`) && !existsSync(`${damaged.state}-wal`) && !existsSync(`${damaged.state}-shm`), "set aside, and no -wal or -shm of it is left for a clean start to find");
@@ -3955,15 +4085,17 @@ test("the settle checks a home's live-written state on a copy: a damaged SQLite 
   assert.equal(readFileSync(cut, "utf8"), '{"n":1}\n{"n":2}\n');
   assert.equal(readFileSync(unterminated, "utf8"), '{"n":1}\n{"n":2}', "a whole last line with no newline yet is left");
   assert.equal(trimCutLine(cut), false, "done once");
-  // Run again: nothing more to say.
-  assert.deepEqual(checkHome(damaged.home, { now }), []);
+  // Run again: nothing is wrong any more, and it says what it found whole.
+  assert.deepEqual(checkHome(damaged.home, { now }), ["the home's live-written state: checked, whole: .t3/userdata/server-owner.sqlite, .claude.json, 3 .jsonl files"]);
+  // A home with none of it: said too.
+  assert.deepEqual(checkHome(scratchDir("rlocal-home-empty-"), { now }), ["the home's live-written state: checked, nothing there (no .t3 database, no .claude.json, no .jsonl)"]);
 
   // No backup parses: set aside, said. A host's server already running here: its databases are not touched.
   const bare = makeHome();
   writeFileSync(join(bare.home, ".claude.json"), "{");
   writeFileSync(bare.state, "not a database at all, and longer than a header would be ............................................................");
   const left = checkHome(bare.home, { now, hostRuns: true });
-  assert.deepEqual(left, ["the home's databases were not checked: a host's server already runs here", ".claude.json did not parse and no backup of it does: set aside as .claude.json.damaged-20261206T083000Z; the agent CLI starts as new"]);
+  assert.deepEqual(left, ["the home's databases were not checked: a host's server already runs here", ".claude.json did not parse and no backup of it does: set aside as .claude.json.damaged-20261206T083000Z; the agent CLI starts as new", "the home's live-written state: checked, whole: 1 .jsonl file"]);
   assert.ok(existsSync(bare.state));
   // A check that gets no answer in its time leaves the file and says so.
   assert.match(checkHome(bare.home, { now, limitMs: 1 })[0]!, /^\.t3\/userdata\/statev2\.sqlite could not be checked \(no answer in 0 s, or this machine has neither node:sqlite nor sqlite3\): left as it is$/);

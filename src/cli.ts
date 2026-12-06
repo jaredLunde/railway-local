@@ -12,7 +12,7 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, paceMs, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
+import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
@@ -930,7 +930,7 @@ async function serve(flags: Flags): Promise<void> {
       ),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
     healthBack: () => healthBack(slug, ROUTER_KEY),
-    homeFit: () => homeFitWarning(machineFacts()?.memoryMb),
+    homeFit: () => homeFitWarning(machineFacts()?.memoryMb, undefined, sizeRecord(first.evaluated.root)),
     notStarted: () => restarts?.notStarted() ?? [],
     // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the
     // disk came from, and each database's store as the disk holds it now (decision ready-says-data).
@@ -1447,7 +1447,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       if (machine && machine.memoryMb < SMALL_MACHINE_MB) {
         const running = new Set((await containersAsync(plan.slug)).filter(row => row.state === "running" && row.service !== ROUTER_KEY).map(row => row.service)).size;
         // An agent's host registered in this machine (the daemon's record of it): the floor is higher.
-        fitWarning = buildFitWarning(machine.memoryMb, running, undefined, existsSync(join(state.dir, "workspace", "host.json")));
+        fitWarning = buildFitWarning(machine.memoryMb, running, undefined, existsSync(join(state.dir, "workspace", "host.json")), sizeRecord(plan.root));
         if (fitWarning) out(`  ${sym.warn}  ${c.bold("memory")}  ${fitWarning}`);
       }
     }

@@ -336,7 +336,7 @@ test("evaluateAsync is evaluate without holding the event loop: the same project
 
 test("a build that may not fit is warned about before it starts, never refused: under 4 GB with two or more services running; the machine's facts are read from /proc and said in one line", async () => {
   const { SMALL_MACHINE_MB, buildFitWarning, machineFacts, machineLine } = await import("../src/build.ts");
-  assert.equal(SMALL_MACHINE_MB, 3500);
+  assert.equal(SMALL_MACHINE_MB, 3000);
   assert.equal(buildFitWarning(2259, 4, "sandbox"), "this small sandbox has 2,259 MB and 4 services running; a build here has run the machine out of memory before; a medium sandbox (2 vCPU / 4 GB) or larger, or stopping services first, avoids it");
   assert.equal(buildFitWarning(2259, 2, "sandbox")?.includes("2 services running"), true);
   assert.equal(buildFitWarning(2259, 1), undefined, "one service running: not said");

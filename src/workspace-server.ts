@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
-import { lastSettle, settleCopy, settledHosts, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
+import { lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
@@ -158,11 +159,18 @@ export const HOST_EQUIPMENT_SEC = 10;
  *    a collection: `ps` counts whole seconds on Linux, so one tick reads as a second) is under that; an agent turn
  *    that streams, or a helper that does something, is over it within a looking or two.
  *
+ *  - A registered TOOL SERVER (`host.servers`: the stdio servers the agent CLIs of this home are configured with,
+ *    `toolServers` in src/hosts.ts) is equipment whenever it was started, and so is everything under it: an agent
+ *    starts its tool servers again when a session is resumed or a server reconnects, long after its own start. It
+ *    is recognised by its command line being the registered one (the command by its last path part, the arguments
+ *    word for word). That is sound where a pipe to the agent is not: a tool call's shell has a pipe to the agent too.
+ *    (An agent that ran its own tool server's exact command as a tool call would be missed; nothing does.)
+ *
  * What this cannot see, and says so in docs/speed/loop.md: a provider that waits on the network using no CPU (a long
- * think), and equipment a provider starts again later in its life (it is then taken for a command, for at most its
- * two hours).
+ * think; the turn in flight is what counts for it, `turnsInFlight`), and equipment that is no registered tool server
+ * and that a provider starts again later in its life (it is then taken for a command, for at most its two hours).
  */
-export function hostWorkOf(table: ProcessRow[], host: { pid: number; providers: string[] }, before: HostSeen, now: number): { work: string[]; seen: HostSeen } {
+export function hostWorkOf(table: ProcessRow[], host: { pid: number; providers: string[]; servers?: string[][] }, before: HostSeen, now: number): { work: string[]; seen: HostSeen } {
   // A zombie is not a command running and uses no CPU: it counts neither way, however long its parent leaves it.
   const under = descendants(table, host.pid).filter(row => !isZombie(row));
   const byPid = new Map(table.map(row => [row.pid, row]));
@@ -172,11 +180,19 @@ export function hostWorkOf(table: ProcessRow[], host: { pid: number; providers: 
     for (let at = byPid.get(row.parent), hops = 0; at && at.pid !== host.pid && hops < 64; at = byPid.get(at.parent), hops += 1) if (isProvider(at)) return at;
     return undefined;
   };
+  const words = (argv: string[]) => [argv[0]!.split("/").pop()!, ...argv.slice(1)].join(" ").trim().split(/\s+/).join(" ");
+  const registered = new Set((host.servers ?? []).filter(argv => argv.length > 0 && argv[0]).map(words));
+  const isServer = (row: ProcessRow) => registered.size > 0 && registered.has(words(row.command.trim().split(/\s+/)));
+  /** A registered tool server, or a process under one, below the provider. */
+  const ofServer = (row: ProcessRow): boolean => {
+    for (let at: ProcessRow | undefined = row, hops = 0; at && at.pid !== host.pid && !isProvider(at) && hops < 64; at = byPid.get(at.parent), hops += 1) if (isServer(at)) return true;
+    return false;
+  };
   const commands: ProcessRow[] = [];
   const equipment: ProcessRow[] = [];
   for (const row of under) {
     const above = isProvider(row) ? undefined : providerAbove(row);
-    if (above && above.ageSec - row.ageSec > HOST_EQUIPMENT_SEC) {
+    if (above && above.ageSec - row.ageSec > HOST_EQUIPMENT_SEC && !ofServer(row)) {
       if (row.ageSec < HOST_COMMAND_MAX_SEC) commands.push(row);
     } else equipment.push(row);
   }
@@ -680,15 +696,19 @@ export class WorkspaceCore {
     const inHand = () => [this.building ? `generation ${this.buildingGeneration} is being built and applied` : "", queued() ? `generation ${this.wanted} is about to be built` : "", this.inFlight - this.runsInFlight > 0 ? "an edit is being written" : ""].filter(Boolean);
     // An edit on the disk that the watcher has not counted yet is counted first.
     await this.workspace.flush();
-    const free = await this.until(() => inHand().length === 0 || refusal() !== undefined, waitMs);
+    // Asked again by its holder while it holds: granted whatever has queued behind it (nothing is built under a
+    // hold, so a generation queued since is the hold's own doing, not work in hand), with its time counted from now.
+    const free = this.held !== undefined || (await this.until(() => inHand().length === 0 || refusal() !== undefined, waitMs));
     if (!free || refusal()) return { held: false, waitingFor: refusal() ? [refusal()!] : inHand() };
     const now = Date.now();
+    const renewed = this.held !== undefined;
     // Asked again while held: the same hold, with its time counted from now.
     this.held = { until: now + forMs, since: this.held?.since ?? now, by: options.by ?? this.held?.by ?? "a save" };
     clearTimeout(this.holdTimer);
     this.holdTimer = setTimeout(() => this.release("its time ran out"), forMs);
     this.holdTimer.unref();
-    return { held: true, until: new Date(this.held.until).toISOString(), forMs, generation: this.workspace.generation, applied: this.applied, ...(this.failure ? { buildFailed: this.failure.generation } : {}) };
+    const queuedBehind = this.wanted > Math.max(this.applied, this.failure?.generation ?? 0);
+    return { held: true, ...(renewed ? { renewed: true } : {}), ...(queuedBehind ? { queued: true } : {}), until: new Date(this.held.until).toISOString(), forMs, generation: this.workspace.generation, applied: this.applied, ...(this.failure ? { buildFailed: this.failure.generation } : {}) };
   }
 
   /** Lifts the hold (`POST /release`, or its own time): the generations that waited are built now, as one. */
@@ -896,6 +916,8 @@ export class WorkspaceCore {
     try {
       const was = this.manifest();
       if (was.sandboxId !== id) this.writeManifest({ ...was, sandboxId: id });
+      // The turns in flight now are the save's: a copy does not take them for orphans.
+      recordTurnsAtSave(this.options.stateDir, id, this.options.carried ?? {});
       return { ok: true, sandboxId: id };
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) };
@@ -1027,6 +1049,8 @@ export class WorkspaceCore {
     const head = this.git(["rev-parse", "-q", "--verify", "HEAD"]);
     const manifest: Manifest = { ...this.manifest(), ...(this.options.sandbox ? { sandboxId: this.options.sandbox.id } : {}), branch: taken.branch, ...(head.ok ? { head: head.out } : {}), generation: this.workspace.generation, sealedAt: new Date().toISOString() };
     this.writeManifest(manifest);
+    // With it, the turns in flight at this moment (a save asked from inside catches its own): a copy's settle reads them.
+    if (this.options.sandbox) recordTurnsAtSave(this.options.stateDir, this.options.sandbox.id, this.options.carried ?? {});
     did("manifest");
     spawnSync("sync", [], { stdio: "ignore" });
     did("sync");
@@ -1749,7 +1773,7 @@ export class WorkspaceCore {
     if (this.homeLooked && now - this.homeLooked.at < 15_000) return this.homeLooked.said;
     let orphaned: string[] = [];
     try {
-      orphaned = turnsWithoutServer(processTable(), { ...(this.options.carried ?? {}), now });
+      orphaned = turnsWithoutServer(processTable(), { ...(this.options.carried ?? {}), now, ended: turnsEndedOnSource(this.options.stateDir) });
     } catch {}
     const fit = this.host() ? this.options.homeFit?.() : undefined;
     this.homeLooked = { at: now, said: { ...(orphaned.length ? { orphanedTurns: orphaned } : {}), ...(fit ? { homeFit: fit } : {}) } };
@@ -1789,12 +1813,22 @@ export class WorkspaceCore {
     return host ? { host } : {};
   }
 
+  private serversRead: { at: number; servers: string[][] } | undefined;
+
   /** Work under the host's server (`hostWorkOf`), from this machine's process table. */
   private hostWork(now: number): string[] {
     const host = this.host();
     if (!host) return [];
     const table = processTable();
-    const judged = hostWorkOf(table, host, this.hostSeen, now);
+    // The agents' registered tool servers, read from their own configuration every 15 s at most.
+    if (!this.serversRead || now - this.serversRead.at >= 15_000 || now < this.serversRead.at) {
+      let servers: string[][] = [];
+      try {
+        servers = toolServers(this.options.carried?.home ?? homedir(), [this.options.root]);
+      } catch {}
+      this.serversRead = { at: now, servers };
+    }
+    const judged = hostWorkOf(table, { ...host, servers: this.serversRead.servers }, this.hostSeen, now);
     this.hostSeen = judged.seen;
     // And what only the host's own state shows: a turn in flight (a long think uses no CPU and asks nothing).
     return [...judged.work, ...turnsInFlight(table, { ...(this.options.carried ?? {}), now })];
