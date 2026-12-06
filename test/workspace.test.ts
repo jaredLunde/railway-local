@@ -2502,3 +2502,41 @@ test("copy-settle: the ready procedure clears what a copied disk carries that ca
   assert.deepEqual(settleHosts(none, "s5", { home: empty, hosts: [{ ...T3, bases: (at: string) => [join(at, ".t3")].filter(base => existsSync(join(base, "userdata"))) }] }), []);
   assert.deepEqual(readdirSync(none), []);
 });
+
+test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const options = { root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }) };
+  let daemon = new WorkspaceCore(options).start();
+  try {
+    // Answered normally: the reply is kept, the mark is gone, and the same id gets the same reply.
+    const done = await daemon.handle("/edit", { operations: [{ op: "write", path: "src/one.txt", content: "one\n" }] }, "edit-1");
+    assert.equal((done.reply as { ok: boolean }).ok, true);
+    assert.deepEqual(existsSync(join(state, "began")) ? readdirSync(join(state, "began")) : [], []);
+    assert.deepEqual(await daemon.handle("/edit", { operations: [{ op: "write", path: "src/one.txt", content: "one\n" }] }, "edit-1"), done);
+    // A run that is being carried out when the daemon dies: its mark is on disk, its reply is not.
+    void daemon.handle("/run", { command: "echo ran >> src/ran.txt; sleep 30" }, "run-1");
+    for (let tries = 0; tries < 200 && !existsSync(join(root, "src", "ran.txt")); tries += 1) await sleep(20);
+    assert.deepEqual(readdirSync(join(state, "began")), ["run-1"]);
+  } finally {
+    daemon.close();
+  }
+  spawnSync("pkill", ["-f", "echo ran >> src/ran.txt; sleep 30"]);
+  daemon = new WorkspaceCore(options).start();
+  try {
+    const again = await daemon.handle("/run", { command: "echo ran >> src/ran.txt; sleep 30" }, "run-1");
+    assert.deepEqual([again.status, (again.reply as { interrupted: boolean }).interrupted], [409, true]);
+    assert.match((again.reply as { error: string }).error, /not known, and it has not been carried out again/);
+    await sleep(200);
+    assert.equal(readFileSync(join(root, "src", "ran.txt"), "utf8"), "ran\n", "run once, by the daemon that died");
+    // Asked a third time: the same; under a new id: carried out.
+    assert.equal((await daemon.handle("/run", { command: "true" }, "run-1")).status, 409);
+    const fresh = await daemon.handle("/run", { command: "echo fresh" }, "run-2");
+    assert.match((fresh.reply as { output: string }).output, /fresh/);
+    // A read is simply answered again: it changes nothing.
+    assert.equal((await daemon.handle("/read", { files: [{ path: "src/one.txt" }] }, "read-1")).status, 200);
+    assert.deepEqual(readdirSync(join(state, "began")), ["run-1"]);
+  } finally {
+    daemon.close();
+  }
+});

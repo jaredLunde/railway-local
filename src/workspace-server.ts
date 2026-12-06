@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { lingerMs } from "./alive.ts";
 import { mark } from "./timing.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
@@ -1083,6 +1083,18 @@ export class WorkspaceCore {
     // answer, when it comes. Never a second run beside the first.
     const flying = this.answering.get(key);
     if (flying) return flying;
+    // Begun by a daemon that is gone, and no answer kept: it stopped between carrying the request out and keeping
+    // its reply. Whether it was carried out is not known, so it is not carried out again; the caller is told, and
+    // looks (a read, a run's result) before it sends the request anew under another id.
+    const began = join(this.options.stateDir, "began", key);
+    const changes = route === "/edit" || (route === "/run" && !(body as { name?: unknown; once?: unknown } | undefined)?.name && !(body as { once?: unknown } | undefined)?.once);
+    if (changes && existsSync(began)) return { status: 409, reply: { where: this.where(), interrupted: true, error: "rlocal's daemon restarted while this request was being carried out. Whether it was carried out is not known, and it has not been carried out again: read what it would have changed, then send it again as a new request if it is still wanted." } };
+    if (changes) {
+      try {
+        mkdirSync(dirname(began), { recursive: true });
+        writeFileSync(began, route);
+      } catch {}
+    }
     const answering = this.answer(route, body, id).then(answer => {
       // Kept: everything that did, or may have done, something. Not kept: an answer that says nothing was done because
       // of how things stand right now (no such route; preparing; sealed; no client attached), which must not outlive
@@ -1095,6 +1107,8 @@ export class WorkspaceCore {
           this.prune();
         } catch {}
       }
+      // Answered (kept, or nothing was done): no longer "begun and not known".
+      if (changes) rmSync(began, { force: true });
       return answer;
     });
     this.answering.set(key, answering);
