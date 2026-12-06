@@ -30,14 +30,18 @@ export interface Host {
   /** Where this host keeps its state on this machine: every place that exists. */
   bases(home: string): string[];
   /** Makes the carried state unable to act by itself. Returns what it cleared, in words, and what to put back later. */
-  settle(base: string, running?: { pid: number }): { cleared: string[]; stash: unknown };
+  settle(base: string, running?: { pid: number }): { cleared: string[]; stash: unknown; unsettled?: string };
   /** Whether the host, started here, has finished its own startup recovery. Undefined: cannot be told. */
   recovered(base: string): boolean | undefined;
   /** Puts back what `settle` changed. Returns what it restored, in words. */
   restore(base: string, stash: unknown): string[];
   /** The turns in flight in this host right now, as its own state says: which, and since when if it says. Undefined: cannot be told. */
   turns(base: string): Array<{ id: string; since?: number }> | undefined;
-  /** A turn counts as work for at most this long (a turn left open for ever does not hold a sandbox for ever). */
+  /**
+   * A turn counts as work for at most this long from its request (docs/decisions.md "long-think-2", 1): the same
+   * bound as a shell command under the host, so a hung or stopped agent, or a version whose recovery never closes
+   * the row, holds a sandbox for this long and no longer.
+   */
   turnMaxMs: number;
 }
 
@@ -116,12 +120,16 @@ export const T3: Host = {
     const cleared: string[] = [];
     // Its server already runs on this copy (it was started before anything of rlocal met the disk): its identity
     // is in use and its recovery has read the settings. Nothing is changed under it, and nothing is claimed.
-    if (running) return { cleared: [`NOT settled: its server was already running on this copy (pid ${running.pid}); its identity and its turns are as the disk carried them`], stash: null };
+    if (running) {
+      const unsettled = `its server was already running on this copy (pid ${running.pid}) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the sandbox this disk came from, and any turn that was in flight there may have continued here`;
+      return { cleared: [`NOT settled: ${unsettled}`], stash: null, unsettled };
+    }
     const runtime = join(base, "userdata", "server-runtime.json");
     if (existsSync(runtime)) {
       rmSync(runtime, { force: true });
       cleared.push("the source's server record (server-runtime.json)");
     }
+    // Every copy gets a new identity, a resume too (docs/decisions.md "copy-identity").
     const identity = join(base, "userdata", "environment-id");
     if (existsSync(identity)) {
       rmSync(identity, { force: true });
@@ -160,7 +168,7 @@ export const T3: Host = {
       const since = typeof at === "number" ? (at < 1e11 ? at * 1000 : at) : typeof at === "string" && Number.isFinite(Date.parse(at)) ? Date.parse(at) : undefined;
       return { id, ...(since ? { since } : {}) };
     }),
-  turnMaxMs: 6 * 3600_000,
+  turnMaxMs: 2 * 3600_000,
   restore: (base, stash) => {
     if (!stash) return [];
     const kept = stash as { existed?: boolean; server?: Was; overrides?: Record<string, Was> };
@@ -226,8 +234,9 @@ const stashFile = (stateDir: string, host: string, base: string): string => join
  * first record of how things were. A stash left by the source (it was mid-settle when copied) is the source's and is
  * replaced. Returns what was cleared, for /ready's `steps`.
  */
-export function settleHosts(stateDir: string, sandboxId: string, options: { home?: string; hosts?: Host[] } = {}): string[] {
+export function settleHosts(stateDir: string, sandboxId: string, options: { home?: string; hosts?: Host[] } = {}): { cleared: string[]; unsettled: Array<{ host: string; base: string; why: string }> } {
   const cleared: string[] = [];
+  const unsettled: Array<{ host: string; base: string; why: string }> = [];
   let table: Array<{ pid: number; command: string }> | undefined;
   for (const host of options.hosts ?? HOSTS) {
     for (const base of host.bases(options.home ?? homedir())) {
@@ -237,14 +246,19 @@ export function settleHosts(stateDir: string, sandboxId: string, options: { home
       // The source's own stash says how things were BEFORE the source was settled: that, not the settled state, is
       // what this copy puts back in its turn.
       const settled = host.settle(base, host.server((table ??= processes()), options.home ?? homedir()));
+      cleared.push(...settled.cleared.map(what => `${host.name}: ${what}`));
+      // Left as it is: there is nothing to put back, so no record of how things were is kept.
+      if (settled.unsettled) {
+        unsettled.push({ host: host.name, base, why: settled.unsettled });
+        continue;
+      }
       const read = host.version(base);
       mkdirSync(stashDir(stateDir), { recursive: true });
-      if (settled.stash) settled.cleared.push(`put back when its server has started here and its recovery has run, ${Math.round(host.restoreByMs / 1000)} s after that start at the latest${read.claimed ? "" : `; version ${read.version ?? "not readable"} is not one this was written from: settled the same way, not claimed`}`);
+      if (settled.stash) cleared.push(`${host.name}: put back when its server has started here and its recovery has run, ${Math.round(host.restoreByMs / 1000)} s after that start at the latest${read.claimed ? "" : `; version ${read.version ?? "not readable"} is not one this was written from: settled the same way, not claimed`}`);
       writeJson(file, { sandbox: sandboxId, host: host.name, base, at: new Date().toISOString(), ...(read.version ? { version: read.version } : {}), claimed: read.claimed, stash: before && before.host === host.name ? mergeStash(before.stash, settled.stash) : settled.stash } satisfies Stash);
-      cleared.push(...settled.cleared.map(what => `${host.name}: ${what}`));
     }
   }
-  return cleared;
+  return { cleared, unsettled };
 }
 
 /** A copy of a disk that was itself settled and not yet restored: what "was" is the older record's, where it has one. */
@@ -289,8 +303,19 @@ export function restoreHosts(stateDir: string, sandboxId: string, options: { for
       waiting.push(`${host.name}: ${recovered === false ? "its startup recovery has not finished" : "whether its startup recovery has run cannot be told"}`);
       continue;
     }
-    restored.push(...host.restore(kept.base, kept.stash).map(what => `${host.name}: ${what}`));
+    // Which of the two ended the wait: the host's own state showed its recovery done, or the host's bound passed
+    // with it not done or not readable (a run it never closes would otherwise keep this "waiting" for ever).
+    const by = recovered === true ? "recovery" : "bound";
+    const how = by === "recovery" ? "its startup recovery was seen finished (no run left open)" : `forced at the host's bound of ${Math.round(host.restoreByMs / 1000)} s after its server was seen: ${recovered === false ? "its state still showed a run open" : "whether its recovery had run could not be told"}`;
+    const what = host.restore(kept.base, kept.stash).map(line => `${host.name}: ${line}; ${how}`);
+    restored.push(...what);
     rmSync(file, { force: true });
+    const record = readJson(join(stateDir, SETTLED_FILE)) as (Settled & { sandbox?: string }) | undefined;
+    if (record?.sandbox === sandboxId && what.length) {
+      try {
+        writeJson(join(stateDir, SETTLED_FILE), { ...record, restored: [...(record.restored ?? []), { host: host.name, at: new Date().toISOString(), by, what: what.join("; ") }] });
+      } catch {}
+    }
   }
   return { restored, waiting };
 }
@@ -307,8 +332,21 @@ export interface Settled {
   copy: boolean;
   /** The sandbox the disk came from, when the disk says. */
   from?: string;
+  /** Hosts found already running on the copy when it was first settled: left as they were, and why, in words to print. */
+  unsettled?: Array<{ host: string; base: string; why: string }>;
+  /** Hosts whose settings were put back since, and which of the two ended the wait: its recovery was seen done, or the host's own bound passed. */
+  restored?: Array<{ host: string; at: string; by: "recovery" | "bound"; what: string }>;
   cleared: string[];
   at?: string;
+}
+
+/**
+ * The sandbox's own record, written by whoever created it (src/sandbox.ts; `/work/.rlocal/seed.json`, beside the
+ * project): `sandbox` is the id of the sandbox this disk is now in, rewritten by the client on every copy.
+ */
+export function seedRecord(stateDir: string, file = join(stateDir, "..", "..", "..", "..", ".rlocal", "seed.json")): { sandbox?: string } {
+  const record = readJson(file) ?? {};
+  return typeof record.sandbox === "string" && record.sandbox ? { sandbox: record.sandbox } : {};
 }
 
 const pidOf = (file: string): number => {
@@ -347,7 +385,10 @@ const ownProcess = (pid: number): boolean => {
  *  - `../alive.pid`, the counted session's pid: by the time a daemon runs here it is this sandbox's own session's
  *    (the session writes it before it starts the daemon); met earlier (from a login shell), it is the source's and
  *    is removed unless that pid is an rlocal process of this machine.
- *  - each known host's carried identity and leave to continue turns (`settleHosts`).
+ *  - each known host's carried identity and leave to continue turns (`settleHosts`). Every copy gets a new host
+ *    identity: a fork, a start from a template, and a resume alike (docs/decisions.md "copy-identity"; the record's
+ *    `continues` is a fact for people and is read nowhere here). A host whose server already runs on the copy is
+ *    left as it is and named in `unsettled`.
  * The mark is written last: a step killed half-way is done again by the next caller, and every part bears that.
  */
 export function settleCopy(stateDir: string, sandboxId: string, options: { home?: string; hosts?: Host[] } = {}): Settled {
@@ -395,8 +436,9 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
     rmSync(join(dirname(stateDir), "alive.ended.json"), { force: true });
     cleared.push("the source's session pid file");
   }
-  cleared.push(...settleHosts(stateDir, sandboxId, options));
-  const settled: Settled = { copy: true, from, cleared, at: new Date().toISOString() };
+  const hosts = settleHosts(stateDir, sandboxId, options);
+  cleared.push(...hosts.cleared);
+  const settled: Settled = { copy: true, from, cleared, ...(hosts.unsettled.length ? { unsettled: hosts.unsettled } : {}), at: new Date().toISOString() };
   writeJson(join(stateDir, SETTLED_FILE), { sandbox: sandboxId, ...settled });
   writeFileSync(`${mark}.tmp-${process.pid}`, `${sandboxId}\n`);
   renameSync(`${mark}.tmp-${process.pid}`, mark);
@@ -406,7 +448,7 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
 /** What the last settle of this disk for this sandbox did, as kept on the disk. */
 export function lastSettle(stateDir: string, sandboxId: string): Settled | undefined {
   const kept = readJson(join(stateDir, SETTLED_FILE)) as (Settled & { sandbox?: string }) | undefined;
-  return kept?.sandbox === sandboxId ? { copy: kept.copy, ...(kept.from ? { from: kept.from } : {}), cleared: kept.cleared ?? [], ...(kept.at ? { at: kept.at } : {}) } : undefined;
+  return kept?.sandbox === sandboxId ? { copy: kept.copy, ...(kept.from ? { from: kept.from } : {}), ...(kept.unsettled?.length ? { unsettled: kept.unsettled } : {}), ...(kept.restored?.length ? { restored: kept.restored } : {}), cleared: kept.cleared ?? [], ...(kept.at ? { at: kept.at } : {}) } : undefined;
 }
 
 /**
@@ -452,7 +494,7 @@ const turnSeen = new Map<string, number>();
 
 /**
  * Work in hand that only a host's own state shows (docs/decisions.md "long-think"): a turn in flight in a known
- * host whose server runs here, for at most the host's bound from when the turn began (or, where its state does not
+ * host whose server is found RUNNING here, for at most the host's bound (two hours for T3) from the turn's request (or, where its state does not
  * say, from when it was first seen here). An agent that thinks for an hour with no CPU and no request is in a turn;
  * a host with no turn in flight shows nothing here, however long its server lives. Costs one read-only query per
  * host per call; the caller asks at its own pace (the daemon: when `/alive` is asked, every 15 s at most).
@@ -471,7 +513,8 @@ export function turnsInFlight(table: Array<{ pid: number; command: string }>, op
       });
       if (turns.length === 0) continue;
       const first = turns[0]!;
-      work.push(`${turns.length === 1 ? "a turn is" : `${turns.length} turns are`} in flight in ${host.name} (thread ${first.id}${first.since ? `, since ${new Date(first.since).toISOString()}` : ""})`);
+      const until = new Date((first.since ?? turnSeen.get(`${host.name}:${base}:${first.id}:`)!) + host.turnMaxMs).toISOString();
+      work.push(`${turns.length === 1 ? "a turn is" : `${turns.length} turns are`} in flight in ${host.name} (thread ${first.id}${first.since ? `, since ${new Date(first.since).toISOString()}` : ", first seen here, its own state does not say since when"}; counts as work until ${until})`);
     }
   }
   if (turnSeen.size > 500) turnSeen.clear();

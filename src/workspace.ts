@@ -89,7 +89,12 @@ export interface EditResult {
    * nothing in the file resembles it. For one whose old text is there more than once (`many-matches`): `matches`,
    * how many, and `matchLines`, the line each begins on (the first `MATCH_LINES` of them).
    */
-  refused?: { index: number; path: string; reason: RefusalReason; currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near };
+  /**
+   * `message` is the refusal in words, whole: what was refused, why, what was left undone and what to do. It is the
+   * daemon's to word (docs/decisions.md "long-think-2", 6); whoever shows a refusal shows it as given and adds only
+   * the names of its own tools. The other fields are the same facts for a program.
+   */
+  refused?: { index: number; path: string; reason: RefusalReason; message?: string; currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near };
   /**
    * For each write and replace, in the order asked: the edited region as it now stands in the file, with a few lines
    * around it (`from` and `to` are 1-based line numbers, inclusive), so the caller sees the result of its edit with
@@ -110,6 +115,45 @@ export interface Near {
   whitespaceOnly: boolean;
   /** The first line that differs: its number in the file, what the file has, and what old has there. */
   firstDifferentLine?: { line: number; has: string; wanted: string };
+}
+
+/**
+ * A refusal in words, whole (docs/decisions.md "long-think-2", 6). Names no tool: "read the file" is whichever tool
+ * of the caller's reads through this daemon. Pure.
+ */
+export function refusalMessage(refused: { index: number; path: string; reason: RefusalReason; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near }, count: number): string {
+  const show = (text: string): string => JSON.stringify(text.length > 160 ? `${text.slice(0, 157)}...` : text);
+  const why = ((): string => {
+    switch (refused.reason) {
+      case "stale":
+        return refused.hashRequired
+          ? "it carries no hash, and the file exists. Every change to a file that exists must carry the hash that a read of it gave, so that a request sent twice cannot be applied twice. If this is a repeat of a request already sent, the change may ALREADY BE APPLIED. Read the file, look, and send the change with the hash that read gives"
+          : "the file is not what the hash names: it changed since the read that hash came from. If this is a repeat of a request already sent, the change may ALREADY BE APPLIED. Read the file and look before deciding; only a read gives the hash a change needs, and this refusal does not";
+      case "no-match": {
+        const near = refused.near;
+        if (!near) return "old was not found in the file, and nothing in the file resembles it. It must match exactly, whitespace included: check the path, or search for the text";
+        const to = near.from + near.lines.length - 1;
+        const differs = near.firstDifferentLine ? `${near.whitespaceOnly ? "It differs from old only in whitespace (indentation or line ends), first" : "First difference,"} at line ${near.firstDifferentLine.line}: the file has ${show(near.firstDifferentLine.has)}, old has ${show(near.firstDifferentLine.wanted)}` : near.whitespaceOnly ? "It differs from old only in whitespace (indentation or line ends)" : "old continues past what the file has there";
+        return `old was not found in the file; it must match exactly, whitespace included. The nearest text is at line${near.lines.length === 1 ? "" : "s"} ${near.from}${to > near.from ? `-${to}` : ""}, exactly as the file has it:\n${near.lines.map((line, at) => `${near.from + at}: ${line}`).join("\n")}${near.cut ? `\n(${near.cut} more line${near.cut === 1 ? "" : "s"} not shown)` : ""}\n${differs}. Copy old from the lines above`;
+      }
+      case "many-matches":
+        return `old occurs ${refused.matches ?? "more than once"}${refused.matches ? " times" : ""} in the file${refused.matchLines?.length ? `, at line${refused.matchLines.length === 1 ? "" : "s"} ${refused.matchLines.slice(0, 12).join(", ")}${(refused.matches ?? 0) > Math.min(12, refused.matchLines.length) ? ", …" : ""}` : ""}. Extend old with the line before or after the one meant so that it occurs once, or ask for every occurrence (all)`;
+      case "missing":
+        return "there is no such file";
+      case "exists":
+        return "a file is already there";
+      case "outside":
+        return "the path is outside the workspace";
+      case "binary":
+        return "the file is binary and cannot be changed as text";
+      case "too-large":
+        return "the file is too large to be changed by replacing text in it; write it whole instead";
+      default:
+        return "the operation is not one of write, replace, delete or rename with the fields each needs, or its path is a directory";
+    }
+  })();
+  const others = count - 1;
+  return `Nothing was changed (all or none): operation ${refused.index + 1} of ${count} (${refused.path}) was refused: ${why}.${others > 0 ? ` The other ${others} operation${others === 1 ? " was" : "s were"} not applied either: send the whole request again with operation ${refused.index + 1} corrected.` : ""}`;
 }
 
 /** How many of a refused replace's occurrences are named by line. */
@@ -222,7 +266,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
   };
   // What to show of each write and replace once everything is applied: where in its file the new text went.
   const shown: Array<{ path: string; start: number; text: string }> = [];
-  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near } = {}): EditResult => ({ ok: false, refused: { index, path, reason, ...extra } });
+  const refuse = (index: number, path: string, reason: RefusalReason, extra: { currentHash?: string; hashRequired?: boolean; matches?: number; matchLines?: number[]; near?: Near } = {}): EditResult => ({ ok: false, refused: { index, path, reason, message: refusalMessage({ index, path, reason, ...extra }, operations.length), ...extra } });
 
   for (const [index, operation] of operations.entries()) {
     const path = insidePath(operation.path);
@@ -300,7 +344,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
     }
   } catch {
     for (const entry of written) rmSync(entry.temp, { force: true });
-    return { ok: false, refused: { index: -1, path: "", reason: "invalid" } };
+    return { ok: false, refused: { index: -1, path: "", reason: "invalid", message: "Nothing was changed (all or none): the new contents could not be written beside their files (the disk is full or a directory cannot be written). No file was touched." } };
   }
   // Removals first, so a rename that only changes a name's case lands as the new name.
   for (const [path, content] of next) if (content === null && original.get(path) !== null) rmSync(join(root, path), { force: true });

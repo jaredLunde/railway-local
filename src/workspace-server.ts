@@ -275,6 +275,16 @@ const NOT_KEPT = new Set([404, 423, 503]);
 
 /** How long a request sent up waits for its answer, and how long for another stream once the one it was sent on has gone. */
 export const UP_WAIT_MS = { answer: 120_000, stream: 15_000 };
+/** The ready step that settles a copy; a failure of it is what /state calls "not claimed". */
+const SETTLE_STEP = "settle what the copy carried";
+/**
+ * The route of the daemon's own ask up the held stream, "there is work in hand and no counted session is running:
+ * start it" (the same word as src/connection.ts `SESSION_ROUTE`; the client's connection answers it itself).
+ */
+export const SESSION_ROUTE = "/session";
+/** Whether to ask is looked at this often, and the ask is repeated at most this often while it stays true. */
+const SESSION_CHECK_MS = 5000;
+export const SESSION_ASK_EVERY_MS = 30_000;
 
 const safeId = (id: string): string | undefined => (/^[A-Za-z0-9._:-]{1,120}$/.test(id) ? id.replace(/[:.]/g, "_") : undefined);
 
@@ -340,10 +350,18 @@ export class WorkspaceCore {
       this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
     }
     // A copied disk is settled before this daemon does or answers anything (it is not listening yet).
-    if (this.options.sandbox) {
+    // A settle that fails leaves the copy `failed`, with the reason: what it carried may act, and nothing is claimed
+    // of it (docs/decisions.md "long-think-2", 7).
+    if (this.options.sandbox && this.lock !== "failed") {
       try {
         this.settleNow(this.options.sandbox.id);
-      } catch {}
+      } catch (error) {
+        this.lock = "failed";
+        this.step = { n: 0, what: SETTLE_STEP, reason: error instanceof Error ? error.message : String(error) };
+        try {
+          this.writeManifest({ ...this.manifest(), failed: this.step });
+        } catch {}
+      }
     }
     this.workspace.start();
     // How late this process's own timer fires: what tells a blocked event loop or a starved CPU from a route that waits.
@@ -356,6 +374,8 @@ export class WorkspaceCore {
       while (this.lags.length > 0 && now - this.lags[0]!.at > LAG_WINDOW_MS) this.lags.shift();
     }, LAG_EVERY_MS);
     this.lagTimer.unref();
+    this.sessionTimer = setInterval(() => this.tellSession(), SESSION_CHECK_MS);
+    this.sessionTimer.unref();
     // What is on disk was applied by whoever brought the stack up, unless a change was made while nobody watched.
     if (this.applied === 0) this.settle(this.workspace.generation, { ok: true });
     else if (this.workspace.generation > this.applied) this.onGeneration(this.workspace.generation);
@@ -365,6 +385,7 @@ export class WorkspaceCore {
   /** Stops watching (the process is going). Not the lock's `closing`: see `closing()`. */
   close(): void {
     clearInterval(this.lagTimer);
+    clearInterval(this.sessionTimer);
     this.workspace.close();
     for (const waiter of this.waiters.splice(0)) waiter();
     for (const id of [...this.ups.keys()]) this.settleUp(id, { status: 502, reply: { gone: true, error: "the daemon stopped before the client answered; whether the request was carried out is not known" } });
@@ -526,7 +547,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -646,7 +667,7 @@ export class WorkspaceCore {
       const earlier = settled.copy ? undefined : lastSettle(this.options.stateDir, id);
       did(`settle what the copy carried${earlier ? " (done when the daemon started)" : ""}: ${(settled.copy ? settled.cleared : (earlier?.cleared ?? [])).join("; ") || "nothing"}`);
     } catch (error) {
-      return fail(0, "settle what the copy carried", error instanceof Error ? error.message : String(error));
+      return fail(0, SETTLE_STEP, error instanceof Error ? error.message : String(error));
     }
     // Naming a step closes the one before it.
     const at = (n: number, what: string) => {
@@ -1026,6 +1047,40 @@ export class WorkspaceCore {
     entry.settle(answer);
   }
 
+  private sessionTimer: NodeJS.Timeout | undefined;
+  private sessionAskedAt = 0;
+  /** How many times the client was asked to start the session, and what the last answer was (for /state). */
+  private sessionAsks: { asked: number; lastAt?: string; clients?: number; answers?: number[] } = { asked: 0 };
+  private sessionAskId = "";
+
+  /**
+   * Tells an attached client that there is work in hand and no counted session is running, so that it starts one
+   * (docs/decisions.md "long-think-2", 2): only a caller outside the sandbox can. One line up the held stream,
+   * `{ "up": "<id>", "route": "/session", "body": { "session": false, "work": [...] } }`, to each open stream, at most every 30 s for as
+   * long as it stays true. Said to nobody when no client holds a stream (a client holds one only while it serves or
+   * has something to send: /state `clients` is how many do); such a client learns it from the reply to its next
+   * request, which carries `session: false` in `where`. An open host with nothing in flight is no work: nothing is said.
+   * Returns whether it asked.
+   */
+  tellSession(now = Date.now()): boolean {
+    if (!this.options.session || this.clients.length === 0 || now - this.sessionAskedAt < SESSION_ASK_EVERY_MS) return false;
+    if (this.options.session().running) return false;
+    const { work } = this.workInHand(now);
+    if (work.length === 0) return false;
+    this.sessionAskedAt = now;
+    // To each open stream: whichever client can start the session does (the client's own gate makes it one start);
+    // one that cannot answers 501. Nothing waits for the answers; the last one is kept for /state.
+    this.sessionAskId = randomUUID();
+    this.sessionAsks = { asked: this.sessionAsks.asked + 1, lastAt: new Date(now).toISOString(), clients: this.clients.length };
+    const line = `${JSON.stringify({ up: this.sessionAskId, route: SESSION_ROUTE, body: { session: false, work } })}\n`;
+    for (const client of this.clients) {
+      try {
+        client.send(line);
+      } catch {}
+    }
+    return true;
+  }
+
   /** Sends one request up to the attached client and resolves with its answer: its status and reply, as they are. */
   up(route: string, body: unknown, options: { id?: string; timeoutMs?: number } = {}): Promise<{ status: number; reply: unknown }> {
     if (this.clients.length === 0) return Promise.resolve(NO_CLIENT());
@@ -1046,6 +1101,10 @@ export class WorkspaceCore {
 
   /** The client's answer to a request sent up. False when nothing here was waiting for it. */
   upReply(id: string, status: number, reply: unknown): boolean {
+    if (id && id === this.sessionAskId) {
+      this.sessionAsks.answers = [...(this.sessionAsks.answers ?? []), status];
+      return true;
+    }
     const entry = this.ups.get(id);
     if (!entry) return false;
     if (status === 501) {
@@ -1176,12 +1235,14 @@ export class WorkspaceCore {
   private hostSeen: HostSeen = new Map();
 
   /** For /state: what this disk carried when this sandbox first met it, and the hosts still settled (version, and whether it is one the table claims). */
-  private carriedState(): { from?: string; cleared: string[]; at?: string; hosts: Array<{ host: string; base: string; version?: string; claimed: boolean }> } | undefined {
+  private carriedState(): { from?: string; cleared: string[]; at?: string; hosts: Array<{ host: string; base: string; version?: string; claimed: boolean }>; unsettled?: Settled["unsettled"]; restored?: Settled["restored"]; failed?: string; claimed?: false } | undefined {
     const id = this.options.sandbox?.id;
     if (!id) return undefined;
     const last = lastSettle(this.options.stateDir, id);
     const hosts = settledHosts(this.options.stateDir, id);
-    return last || hosts.length ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts } : undefined;
+    // The settle itself failed: what the disk carried may still act and hold, and nothing is claimed of this copy.
+    const failed = this.lock === "failed" && this.step?.what === SETTLE_STEP ? { failed: `the settle of what this disk carried failed (${this.step.reason ?? "no reason given"}): what it carried may still act or hold here, and nothing is claimed of this copy`, claimed: false as const } : {};
+    return last || hosts.length || "failed" in failed ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts, ...(last?.unsettled ? { unsettled: last.unsettled, claimed: false as const } : {}), ...(last?.restored ? { restored: last.restored } : {}), ...failed } : undefined;
   }
 
   /** The one settle step (src/hosts.ts `settleCopy`) for this workspace; what a host tender needs to forget goes with it. */

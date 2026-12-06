@@ -134,7 +134,7 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
   const first = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "first\n", hash: base }]);
   assert.deepEqual(first, { ok: true, hashes: { "src/f0.ts": hashOf("first\n") }, after: [{ path: "src/f0.ts", from: 1, to: 1, text: "first" }] });
   const second = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "second\n", hash: base }]);
-  assert.deepEqual(second, { ok: false, refused: { index: 0, path: "src/f0.ts", reason: "stale" } });
+  assert.deepEqual({ ...second, refused: { ...second.refused, message: undefined } }, { ok: false, refused: { index: 0, path: "src/f0.ts", reason: "stale", message: undefined } });
   assert.equal(file("src/f0.ts"), "first\n");
 
   // A native write between the read and the edit: refused.
@@ -145,7 +145,7 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
   assert.equal(applyEdit(root, [{ op: "write", path: "src/f2.ts", content: "clobber\n" }]).refused?.reason, "stale");
   assert.equal(file("src/f2.ts"), "export const v2 = 0;\n");
   // An exact-string replace must match exactly once.
-  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/f2.ts", hash: sha(root, "src/f2.ts"), old: "nowhere", new: "x" }]).refused, { index: 0, path: "src/f2.ts", reason: "no-match", currentHash: hashOf(file("src/f2.ts")) });
+  assert.deepEqual(applyEdit(root, [{ op: "replace", path: "src/f2.ts", hash: sha(root, "src/f2.ts"), old: "nowhere", new: "x" }]).refused, { index: 0, path: "src/f2.ts", reason: "no-match", message: "Nothing was changed (all or none): operation 1 of 1 (src/f2.ts) was refused: old was not found in the file, and nothing in the file resembles it. It must match exactly, whitespace included: check the path, or search for the text.", currentHash: hashOf(file("src/f2.ts")) });
   writeFileSync(join(root, "src", "twice.ts"), "a\na\n");
   assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", hash: sha(root, "src/twice.ts"), old: "a", new: "b" }]).refused?.matches, 2);
   assert.equal(applyEdit(root, [{ op: "replace", path: "src/twice.ts", hash: sha(root, "src/twice.ts"), old: "a", new: "b", all: true }]).ok, true);
@@ -2389,7 +2389,8 @@ test("edit-hash-required: every operation on a file that exists must carry the h
   const once = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
   assert.equal(once.ok, true);
   const twice = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
-  assert.deepEqual([twice.ok, twice.refused], [false, { index: 0, path: "src/imports.ts", reason: "stale" }], "and it is not told the hash: only a read gives one");
+  assert.deepEqual([twice.ok, { ...twice.refused, message: "" }], [false, { index: 0, path: "src/imports.ts", reason: "stale", message: "" }], "and it is not told the hash: only a read gives one");
+  assert.doesNotMatch(twice.refused?.message ?? "", /[0-9a-f]{16}/);
   assert.equal(readFileSync(path, "utf8"), "import a\nimport b\nexport const x = 1;\n");
   // The reply's hash is the next edit's: a chain needs no read in between.
   const chained = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import b", new: "import c", hash: once.hashes!["src/imports.ts"]! }]);
@@ -2504,12 +2505,35 @@ test("copy-settle (1c, the command): with no daemon running, `rlocal settle` set
   assert.deepEqual([ran.status, ran.stdout, ran.stderr], [0, "", ""]);
   assert.equal(existsSync(join(state, "keep.json")), true);
   // Not in a sandbox: said, nothing touched. A disk that cannot be settled: said, and still exit 0.
-  assert.equal(settleCommand(project, undefined).status, 1);
+  const noRecord = join(project, "no-seed.json");
+  assert.equal(settleCommand(project, undefined, { seedFile: noRecord }).status, 1);
   assert.equal(settleCommand(join(project, "no", "such"), "x").status, 0);
+  // The line a login file runs: silent and status 0 when the mark is this sandbox's (no process of ours), when
+  // rlocal is not at the path it names, and when it settles; and it does settle a disk marked for another sandbox.
+  const { settleShellLine } = await import("../src/settle.ts");
+  const source = join(import.meta.dirname, "..", "src", "settle.ts");
+  const login = (line: string, id: string | undefined) => spawnSync("sh", ["-c", `${line}; echo "status=$?"`], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: scratchDir("rlocal-login-home-"), ...(id ? { RAILWAY_SANDBOX_ID: id } : {}) } });
+  assert.match(settleShellLine("/work/app"), /^\[ "\$\(cat '\/work\/app\/\.railway\/local\/workspace\/settled-for' 2>\/dev\/null\)" = "\$\{RAILWAY_SANDBOX_ID:-unknown\}" \] \|\| \{ \[ -f '\/opt\/rlocal\/src\/settle\.ts' \] && command -v node/);
+  for (const [line, id] of [[settleShellLine(project, source), "this-sandbox"], [settleShellLine(project, join(project, "not-installed.ts")), "a-login-sandbox"]] as const) {
+    const ran = login(line, id);
+    assert.deepEqual([ran.stdout, ran.stderr, readFileSync(join(state, MARK_FILE), "utf8")], ["status=0\n", "", "this-sandbox\n"], line);
+  }
+  const settledByLogin = login(settleShellLine(project, source), "a-login-sandbox");
+  assert.deepEqual([settledByLogin.stdout, settledByLogin.stderr, readFileSync(join(state, MARK_FILE), "utf8"), existsSync(join(state, "keep.json"))], ["status=0\n", "", "a-login-sandbox\n", false]);
+  writeFileSync(join(state, MARK_FILE), "this-sandbox\n");
+  writeFileSync(join(state, "keep.json"), "{}");
+  // long-think-2 (6): a shell with no RAILWAY_SANDBOX_ID: the id is read from the sandbox's own record on the disk.
+  const record = join(project, "seed.json");
+  writeFileSync(record, JSON.stringify({ sandbox: "a-third-sandbox", branch: "b" }));
+  const byRecord = settleCommand(project, undefined, { seedFile: record });
+  assert.deepEqual([byRecord.status, /this disk came from sandbox this-san; cleared: an explicit keep/.test(byRecord.line), readFileSync(join(state, MARK_FILE), "utf8")], [0, true, "a-third-sandbox\n"], byRecord.line);
+  // A record that still names the source (the client has not rewritten it yet): the mark matches, nothing is done.
+  writeFileSync(join(state, "keep.json"), "{}");
+  assert.deepEqual([settleCommand(project, undefined, { seedFile: record }), existsSync(join(state, "keep.json"))], [{ status: 0, line: "" }, true]);
 });
 
 test("copy-settle (2, 3): the daemon finds a known host's server among the processes and registers it with no /host from anyone; the host's settings are put back, key by key, no sooner than its own minimum after the server is seen, when its recovery has run, or at its own bound whatever it says; a version the table was not written from is settled the same and not claimed; a server already running on the copy is left as it is", async () => {
-  const { T3, settleCopy, settledHosts, hostTender, MARK_FILE } = await import("../src/hosts.ts");
+  const { T3, settleCopy, settledHosts, hostTender, lastSettle, MARK_FILE } = await import("../src/hosts.ts");
   const { home, userdata } = carriedT3();
   const state = scratchDir("rlocal-settle-");
   writeFileSync(join(state, MARK_FILE), "the-source\n");
@@ -2535,7 +2559,9 @@ test("copy-settle (2, 3): the daemon finds a known host's server among the proce
   assert.match(tend(table).waiting.join(), /its startup recovery has not finished/);
   writeFileSync(join(userdata, "settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), theme: "light" }));
   recovered = true;
-  assert.equal(tend(table).restored.length, 1);
+  const put = tend(table).restored;
+  assert.deepEqual([put.length, /its startup recovery was seen finished \(no run left open\)$/.test(put[0] ?? "")], [1, true], put.join());
+  assert.deepEqual(lastSettle(state, "the-copy")?.restored?.map(row => [row.host, row.by]), [["t3", "recovery"]]);
   assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "light", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } });
   assert.deepEqual([settledHosts(state, "the-copy"), registered.length], [[], 1], "registered once, restored once");
   assert.deepEqual(tend(table), { restored: [], waiting: [] });
@@ -2557,7 +2583,10 @@ test("copy-settle (2, 3): the daemon finds a known host's server among the proce
   now += T3.restoreByMs - 1000;
   assert.match(tend2(table).waiting.join(), /cannot be told/);
   now += 2000;
-  assert.equal(tend2(table).restored.length, 1);
+  // w5: a run the host never closes (or a state that cannot be read) does not hold the restore: the bound ends the wait, and that is what is said.
+  const forced = tend2(table).restored;
+  assert.match(forced[0] ?? "", /forced at the host's bound of 60 s after its server was seen: whether its recovery had run could not be told$/);
+  assert.deepEqual(lastSettle(state2, "copy-2")?.restored?.map(row => row.by), ["bound"]);
 
   // The server was already running on the copy when the settle first met the disk: nothing is changed under it.
   const third = carriedT3();
@@ -2566,7 +2595,12 @@ test("copy-settle (2, 3): the daemon finds a known host's server among the proce
   const before = readFileSync(join(third.userdata, "settings.json"), "utf8");
   const live: typeof T3 = { ...T3, bases: () => [join(third.home, ".t3")], server: () => ({ pid: 700 }) };
   const late = settleCopy(state3, "copy-3", { home: third.home, hosts: [live] });
-  assert.deepEqual(late.cleared, ["t3: NOT settled: its server was already running on this copy (pid 700); its identity and its turns are as the disk carried them"]);
+  // Said in words an opener can print, in the settle's own result (and so in /state `carried.unsettled`); nothing is kept to put back.
+  const why = "its server was already running on this copy (pid 700) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the sandbox this disk came from, and any turn that was in flight there may have continued here";
+  assert.deepEqual([late.cleared, late.unsettled, settledHosts(state3, "copy-3")], [[`t3: NOT settled: ${why}`], [{ host: "t3", base: join(third.home, ".t3"), why }], []]);
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const told = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: state3, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "copy-3" }, carried: { home: third.home, hosts: [live] } });
+  assert.deepEqual([(told.state() as { carried: { unsettled: unknown; claimed: boolean } }).carried.unsettled, (told.state() as { carried: { claimed: boolean } }).carried.claimed], [[{ host: "t3", base: join(third.home, ".t3"), why }], false]);
   assert.deepEqual([readFileSync(join(third.userdata, "settings.json"), "utf8"), existsSync(join(third.userdata, "environment-id"))], [before, true]);
 });
 
@@ -2585,7 +2619,11 @@ test("long-think: a turn in flight in a host whose server runs here is work in h
   assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), []);
   // A turn in flight for fifty minutes, no CPU, no request: work, named.
   insert.run("r2", "thread-2", "2026-12-06T02:10:00.000Z", null);
-  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), ["a turn is in flight in t3 (thread thread-2, since 2026-12-06T02:10:00.000Z)"]);
+  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), ["a turn is in flight in t3 (thread thread-2, since 2026-12-06T02:10:00.000Z; counts as work until 2026-12-06T04:10:00.000Z)"]);
+  // The bound is the host's own entry: two hours from the turn's request, the same as a shell command under the host.
+  assert.equal(T3.turnMaxMs, 2 * 3600_000);
+  assert.equal(turnsInFlight(server, { home, hosts: [t3], now: Date.parse("2026-12-06T04:09:59.000Z") }).length, 1);
+  assert.equal(turnsInFlight(server, { home, hosts: [t3], now: Date.parse("2026-12-06T04:10:00.000Z") }).length, 0);
   // The server is gone (its process is not here): its state says "in flight" for ever; not work.
   assert.deepEqual(turnsInFlight([{ pid: 1, command: "/sbin/init" }], { home, hosts: [t3], now }), []);
   // Older than the bound: not work.
@@ -2621,13 +2659,164 @@ test("long-think: a turn in flight in a host whose server runs here is work in h
     session = true;
     assert.equal("warning" in ((await daemon.handle("/keep", { minutes: 0 })).reply as object), false);
     assert.equal("session" in ((await daemon.handle("/read", { files: [{ path: "src/a.ts" }] })).reply as { where: object }).where, false);
-    assert.match(daemon.workInHand().work.join("; "), /a turn is in flight in t3 \(thread thread-9, since /);
+    assert.match(daemon.workInHand().work.join("; "), /a turn is in flight in t3 \(thread thread-9, since [^;]+; counts as work until /);
     // The same registered host with no turn: no work.
     flying.turns = () => [];
     assert.deepEqual(daemon.workInHand().work, []);
   } finally {
     daemon.close();
   }
+});
+
+test("long-think-2 (2): while a client holds a stream and there is work in hand with no counted session, the daemon asks it up the stream to start the session, at most every 30 s; nothing is said with no work, with a session, or with no client attached; /state says how many clients are attached", async () => {
+  const { WorkspaceCore, SESSION_ROUTE, SESSION_ASK_EVERY_MS } = await import("../src/workspace-server.ts");
+  const { SESSION_ROUTE: clientsRoute } = await import("../src/connection.ts");
+  assert.equal(SESSION_ROUTE, clientsRoute, "the daemon and the client's connection use the same route");
+  const { root, state } = scratch();
+  let session = false;
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "s" }, idleTimeoutMinutes: () => 10, session: () => ({ running: session }) }).start();
+  try {
+    await daemon.barrier();
+    let now = Date.now() + 1000;
+    // Work in hand (a hold), no session, but nobody attached: nobody to tell.
+    daemon.setKeep(30);
+    assert.deepEqual([daemon.tellSession(now), (daemon.state() as { clients: number }).clients], [false, 0]);
+    const lines: string[] = [];
+    const detach = daemon.attach(line => void lines.push(line));
+    assert.equal((daemon.state() as { clients: number }).clients, 1);
+    assert.equal(daemon.tellSession(now), true);
+    const asked = JSON.parse(lines[0]!) as { up: string; route: string; body: { session: boolean; work: string[] } };
+    assert.deepEqual([asked.route, asked.body.session, /^kept until /.test(asked.body.work[0] ?? ""), lines[0]!.endsWith("\n")], ["/session", false, true, true]);
+    // The client's connection answers it itself; the answer is the daemon's to note.
+    assert.equal(daemon.upReply(asked.up, 200, { starting: true }), true);
+    assert.deepEqual((daemon.state() as { sessionAsks: { asked: number; clients: number; answers: number[] } }).sessionAsks, { asked: 1, lastAt: new Date(now).toISOString(), clients: 1, answers: [200] });
+    // Still true 29 s later: not said again. At 30 s: said again.
+    now += SESSION_ASK_EVERY_MS - 1000;
+    assert.deepEqual([daemon.tellSession(now), lines.length], [false, 1]);
+    now += 1000;
+    assert.deepEqual([daemon.tellSession(now), lines.length], [true, 2]);
+    // The session runs: nothing. It ended and there is no work (an open workspace, nothing in flight): nothing.
+    now += SESSION_ASK_EVERY_MS;
+    session = true;
+    assert.equal(daemon.tellSession(now), false);
+    session = false;
+    daemon.setKeep(0);
+    assert.deepEqual([daemon.workInHand(now).work, daemon.tellSession(now), lines.length], [[], false, 2]);
+    detach();
+
+    // Against the client's own receiver (src/connection.ts): a connection that serves holds a stream; the daemon's
+    // line goes up it, the connection starts the session through its gate and answers, and the answer is the daemon's.
+    const { Connection } = await import("../src/connection.ts");
+    const starts: number[] = [];
+    let release: (() => void) | undefined;
+    const connection = new Connection(
+      async onText => {
+        let end!: () => void;
+        const ended = new Promise<void>(resolve => (end = resolve));
+        release = daemon.attach(onText);
+        return {
+          write: line => {
+            const sent = JSON.parse(line) as { up?: string; status?: number; reply?: unknown };
+            if (typeof sent.up === "string") daemon.upReply(sent.up, Number(sent.status), sent.reply);
+          },
+          ended,
+          close: () => (release?.(), end()),
+        };
+      },
+      { startSession: async () => void starts.push(Date.now()), sessionRestartMs: 10 },
+    );
+    connection.serve(async () => ({ status: 200, reply: {} }));
+    for (let tries = 0; tries < 100 && (daemon.state() as { clients: number }).clients === 0; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    daemon.setKeep(30);
+    now += SESSION_ASK_EVERY_MS;
+    assert.equal(daemon.tellSession(now), true);
+    for (let tries = 0; tries < 100 && starts.length === 0; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(starts.length, 1, "the client started the session on the daemon's ask");
+    assert.deepEqual((daemon.state() as { sessionAsks: { asked: number; answers: number[] } }).sessionAsks.answers, [200]);
+    connection.close();
+  } finally {
+    daemon.close();
+  }
+});
+
+test("long-think-2 (4, 7) and copy-identity: a resume, a fork and a template start all get a new host identity; a copy with a carried run and turns but no host server running has no work and idles out; a settle that fails leaves the copy failed and /state says nothing is claimed", async () => {
+  const { T3, MARK_FILE, settleCopy, turnsInFlight } = await import("../src/hosts.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { aliveDecision } = await import("../src/alive.ts");
+  // (3, as decided in "copy-identity") Every copy gets a new host identity, a resume too: the record's `continues` is a fact for people and is read by nothing.
+  for (const record of [{ sandbox: "the-copy", continues: "the-gone-sandbox" }, { sandbox: "the-copy" }, undefined]) {
+    const carried = carriedT3();
+    const disk = scratchDir("rlocal-settle-");
+    mkdirSync(join(disk, "p", ".railway", "local", "workspace"), { recursive: true });
+    const stateDir = join(disk, "p", ".railway", "local", "workspace");
+    writeFileSync(join(stateDir, MARK_FILE), "the-gone-sandbox\n");
+    if (record) {
+      mkdirSync(join(disk, ".rlocal"));
+      writeFileSync(join(disk, ".rlocal", "seed.json"), JSON.stringify(record));
+    }
+    const t3: typeof T3 = { ...T3, bases: () => [join(carried.home, ".t3")], server: () => undefined };
+    const settled = settleCopy(stateDir, "the-copy", { home: carried.home, hosts: [t3] });
+    assert.deepEqual([settled.copy, existsSync(join(carried.userdata, "environment-id")), existsSync(join(carried.userdata, "server-runtime.json"))], [true, false, false], JSON.stringify(record));
+    assert.equal("continues" in settled, false);
+  }
+
+  // (4) A copy that carried a run in flight (its pid is a live process here) and a host whose state says a turn is
+  // in flight, with no host server running here: no work, and the session's rule ends it after one linger.
+  const { root, state } = scratch();
+  mkdirSync(join(state, "runs", "carried-run"), { recursive: true });
+  writeFileSync(join(state, "runs", "carried-run", "pid"), String(process.pid));
+  writeFileSync(join(state, MARK_FILE), "the-source\n");
+  const { home } = carriedT3();
+  const down: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], server: () => undefined, turns: () => [{ id: "carried-turn", since: Date.now() - 1000 }] };
+  const copy = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "the-copy" }, idleTimeoutMinutes: () => 10, session: () => ({ running: true }), carried: { home, hosts: [down] } }).start();
+  try {
+    await copy.barrier();
+    // Even with a host registered (some process of this machine), the carried turn is not work: its server is not found running.
+    copy.setHost(process.pid, []);
+    assert.deepEqual(turnsInFlight([{ pid: process.pid, command: "node" }], { home, hosts: [down] }), []);
+    const later = Date.now() + 301_000;
+    const answer = copy.workInHand(later);
+    assert.deepEqual([answer.work, answer.idleMs >= answer.lingerMs, answer.lingerMs], [[], true, 300_000]);
+    assert.match(aliveDecision({ lastAnswerAt: later, lastStartAt: later }, answer, later, 300_000).exit ?? "", /^no work in hand for 30\d s/);
+  } finally {
+    copy.close();
+  }
+
+  // (7) The settle fails on a copy (its host's state cannot be changed): the copy is `failed`, with the reason, and
+  // /state says the guarantee is not claimed. Nothing is served.
+  const broken = scratch();
+  mkdirSync(broken.state, { recursive: true });
+  writeFileSync(join(broken.state, MARK_FILE), "the-source\n");
+  const failing: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], server: () => undefined, settle: () => { throw new Error("EACCES: settings.json cannot be written"); } };
+  const failed = new WorkspaceCore({ root: broken.root, stateDir: broken.state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "the-copy" }, carried: { home, hosts: [failing] } }).start();
+  try {
+    const said = (await failed.handle("/state", {})).reply as { lock: string; step: { what: string; reason: string }; carried: { failed: string; claimed: boolean } };
+    assert.deepEqual([said.lock, said.carried.claimed, readFileSync(join(broken.state, MARK_FILE), "utf8")], ["failed", false, "the-source\n"], JSON.stringify(said));
+    assert.match(said.carried.failed, /the settle of what this disk carried failed \(EACCES: settings\.json cannot be written\): what it carried may still act or hold here, and nothing is claimed of this copy/);
+    assert.equal((await failed.handle("/edit", { operations: [{ op: "write", path: "x.txt", content: "x" }] })).status, 503);
+    assert.equal(((await failed.handle("/ready", { kind: "fork", start: false })).reply as { lock: string }).lock, "failed");
+  } finally {
+    failed.close();
+  }
+});
+
+test("long-think-2 (6): every refusal of an edit carries its whole sentence in `message`, worded by the daemon and naming no tool", () => {
+  const root = scratchDir("rlocal-refusal-");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "a.ts"), "const one = 1;\n  const two = 2;\nconst one = 1;\n");
+  writeFileSync(join(root, "src", "b.bin"), Buffer.from([0, 1, 2, 0]));
+  const hash = sha(root, "src/a.ts");
+  const message = (operations: Parameters<typeof applyEdit>[1]) => applyEdit(root, operations).refused?.message ?? "";
+  assert.match(message([{ op: "write", path: "src/a.ts", content: "x" }]), /^Nothing was changed \(all or none\): operation 1 of 1 \(src\/a\.ts\) was refused: it carries no hash, and the file exists\. .* may ALREADY BE APPLIED\. Read the file, look, and send the change with the hash that read gives\.$/);
+  assert.match(message([{ op: "write", path: "src/new.ts", content: "x" }, { op: "replace", path: "src/a.ts", old: "two", new: "2", hash: "0000000000000000" }]), /operation 2 of 2 \(src\/a\.ts\) was refused: the file is not what the hash names: .* only a read gives the hash a change needs, and this refusal does not\. The other 1 operation was not applied either: send the whole request again with operation 2 corrected\.$/);
+  assert.match(message([{ op: "replace", path: "src/a.ts", old: "    const two = 2;\n", new: "x", hash }]), /old was not found in the file; it must match exactly, whitespace included\. The nearest text is at line 2, exactly as the file has it:\n2:   const two = 2;\nIt differs from old only in whitespace/);
+  assert.match(message([{ op: "replace", path: "src/a.ts", old: "nothing like this anywhere zzz", new: "x", hash }]), /nothing in the file resembles it/);
+  assert.match(message([{ op: "replace", path: "src/a.ts", old: "const one = 1;", new: "x", hash }]), /old occurs 2 times in the file, at lines 1, 3\. Extend old/);
+  assert.match(message([{ op: "replace", path: "src/none.ts", old: "a", new: "b" }]), /there is no such file\.$/);
+  assert.match(message([{ op: "rename", path: "src/a.ts", to: "src/b.bin", hash }]), /\(src\/b\.bin\) was refused: a file is already there\.$/);
+  assert.match(message([{ op: "write", path: "../out.ts", content: "x" }]), /the path is outside the workspace\.$/);
+  assert.match(message([{ op: "replace", path: "src/b.bin", old: "a", new: "b", hash: sha(root, "src/b.bin") }]), /binary/);
+  for (const text of [message([{ op: "write", path: "src/a.ts", content: "x" }]), message([{ op: "replace", path: "src/a.ts", old: "zzz", new: "x", hash }])]) assert.doesNotMatch(text, /railway_|rlocal /);
 });
 
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
