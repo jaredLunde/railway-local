@@ -631,12 +631,12 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       run.numbers = {
         ...run.numbers,
         // Pace (decision host-pace): a run is "host slow", and its times are not to be compared, when a pace mark is over
-        // 1.5 times a healthy one (22 ms) or a turn saw heavy swapping here (over 1,000 pages a second in or out: this harness's line).
+        // 1.5 times a healthy one (22 ms) or a turn saw heavy swapping here (over 500 pages a second in or out: one line for every harness).
         pace: (() => {
           const marks = Object.fromEntries(paceSeen);
           const worst = Math.max(0, ...[...paceSeen.values()].flat().map(mark => mark.ms));
           const swaps = story.beats.map(beat => beat.hostSwap as { swapinsPerSecond?: number; swapoutsPerSecond?: number } | undefined);
-          const heavy = swaps.some(swap => (swap?.swapinsPerSecond ?? 0) > 1000 || (swap?.swapoutsPerSecond ?? 0) > 1000);
+          const heavy = swaps.some(swap => (swap?.swapinsPerSecond ?? 0) > 500 || (swap?.swapoutsPerSecond ?? 0) > 500);
           return { healthyMs: 22, worstMs: paceSeen.size ? worst : null, marks: paceSeen.size ? marks : "none read (the base sandbox's marks file held no up:pace line, or it was gone at each turn's end)", heavySwapping: heavy, hostSlow: worst > 33 || heavy };
         })(),
         // This machine's paging over the whole run and over each turn (decision host-pace; the turns' own are in each beat).
