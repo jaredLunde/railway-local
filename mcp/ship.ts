@@ -11,10 +11,11 @@
 // --refmap= and --no-write-fetch-head: the user's remote-tracking refs and FETCH_HEAD are not moved by the read.
 //
 // git and gh are run synchronously: one ship is a handful of commands and the caller waits for the result anyway.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { maskUrlPasswords } from "./model.ts";
 import { describeShip, mayMerge } from "./workspace.ts";
 import type { ShipPrediction } from "./workspace.ts";
 
@@ -43,6 +44,8 @@ export interface ShipInput {
   afterPrediction?: () => void;
   /** Waits between two readings of the deployments. For tests; the default sleeps. */
   pause?: (ms: number) => Promise<void>;
+  /** How long the merge's push may print nothing before the call returns without it. Default PUSH_SILENCE_MS. */
+  pushSilenceMs?: number;
 }
 
 export const MERGED = "merged tree equals the verified tree";
@@ -145,6 +148,8 @@ export function remoteLines(stderr: string): string[] {
     .split("\n")
     .map(line => line.split("\r").filter(part => part.trim()).at(-1) ?? "")
     .map(line => /^remote:\s?(.*)$/.exec(line.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""))?.[1]?.trimEnd() ?? "")
+    // Masked here, at the source: the words and the structured result both carry these lines, and neither a credential.
+    .map(maskUrlPasswords)
     .filter(line => line.trim() && !/^(Enumerating|Counting|Compressing|Resolving|Total) /.test(line.trim()));
 }
 
@@ -171,6 +176,72 @@ function push(repo: string, remote: string, commit: string, branch: string, leas
   if (/^\[rejected\]/.test(refused)) return { ok: false, why: "holds other commits", detail: refused, said };
   // A remote that refuses (a protected branch, a hook that says no) says why in its own lines.
   return { ok: false, why: "failed", detail: [refused || lastLine(ran.stderr) || `exit ${ran.status}`, ...(said.length ? [`${remote} said: ${boundedSaid(said).shown.join(" | ")}`] : [])].join(". "), said };
+}
+
+/** The merge's push returns to the caller when the remote has printed nothing for this long. The push itself is never stopped. */
+export const PUSH_SILENCE_MS = 120_000;
+
+/** A merge's push that was still running when its call returned: what the remote has said since, and its end. */
+interface Pushing {
+  said: string[];
+  /** git's exit status once it ended. */
+  exit?: number;
+  silentMs: number;
+}
+const stillPushing = new Map<string, Pushing>();
+const pushingKey = (repo: string, remote: string, branch: string) => [repo, remote, branch].join("\0");
+
+/**
+ * The merge's push, watched: the same command as `push`, but the caller is answered when the remote goes silent for
+ * `silenceMs`, with the push left running (a deploy inside a receive hook can take minutes, and killing the push would
+ * not stop it on the remote). A push that keeps printing is waited for however long it takes. What a push left
+ * running says afterwards is kept for the next call.
+ */
+function pushWatched(repo: string, remote: string, commit: string, branch: string, lease: string, silenceMs: number): Promise<Pushed | { ok: false; why: "running"; detail: string; said: string[] }> {
+  return new Promise(done => {
+    const child = spawn("git", ["-C", repo, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "push", "--porcelain", `--force-with-lease=refs/heads/${branch}:${lease}`, remote, `${commit}:refs/heads/${branch}`], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+    });
+    let stdout = "";
+    let stderr = "";
+    let left: Pushing | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const quiet = () => {
+      clearTimeout(timer);
+      if (left) return;
+      timer = setTimeout(() => {
+        left = { said: remoteLines(stderr), silentMs: silenceMs };
+        stillPushing.set(pushingKey(repo, remote, branch), left);
+        // The push goes on without this call: it no longer holds the process open, and its output is still read.
+        child.unref();
+        (child.stdout as unknown as { unref?: () => void }).unref?.();
+        (child.stderr as unknown as { unref?: () => void }).unref?.();
+        done({ ok: false, why: "running", detail: `no line from ${remote} for ${Math.round(silenceMs / 1000)} s`, said: left.said });
+      }, silenceMs);
+    };
+    child.stdout.on("data", chunk => { stdout += String(chunk); quiet(); });
+    child.stderr.on("data", chunk => { stderr += String(chunk); if (left) left.said = remoteLines(stderr); quiet(); });
+    child.on("error", error => {
+      clearTimeout(timer);
+      if (left) left.exit = 1;
+      else done({ ok: false, why: "failed", detail: `git could not be run: ${error.message}`, said: [] });
+    });
+    child.on("close", status => {
+      clearTimeout(timer);
+      const said = remoteLines(stderr);
+      if (left) {
+        left.said = said;
+        left.exit = status ?? 1;
+        return;
+      }
+      if (status === 0) return done({ ok: true, said });
+      const refused = /^!\t[^\t]*\t(.*)$/m.exec(stdout)?.[1] ?? "";
+      if (/stale info/.test(refused)) return done({ ok: false, why: "moved", detail: refused, said });
+      done({ ok: false, why: "failed", detail: [refused || lastLine(stderr) || `exit ${status}`, ...(said.length ? [`${remote} said: ${boundedSaid(said).shown.join(" | ")}`] : [])].join(". "), said });
+    });
+    quiet();
+  });
 }
 
 // ---- what the merge set off ------------------------------------------------------------------------------------
@@ -203,6 +274,8 @@ export interface AfterMerge {
   deployments?: Deployment[];
   why?: string;
   waitedMs: number;
+  /** The push that carried the merge was left running by an earlier call and has not ended. */
+  pushing?: boolean;
 }
 
 const RECEIVE_HOOKS = ["pre-receive", "update", "post-receive", "post-update"];
@@ -296,6 +369,8 @@ export function describeAfterMerge(after: AfterMerge): string {
   const notNothing = `That is not "nothing was deployed": say to the person that it is unknown`;
   if (after.hooks) {
     if (!after.hooks.length) out.push(`What the merge set off: nothing on ${remote}, which is a repository on this machine with no receive hook, so a push to it runs nothing. Whether anything else deploys from ${into} is UNKNOWN to this tool. ${notNothing}, or ask where ${into} is deployed from.`);
+    else if (after.pushing) out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs inside a push to ${into}, and THE PUSH THAT CARRIED THIS MERGE IS STILL RUNNING: what it started on ${remote} has not ended${after.said.length ? ", and the lines above are what it has said so far" : ", and it has printed nothing yet"}. It is not known how it will end. ${again}`);
+    else if (after.via === "already" && after.said.length) out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs inside a push to ${into}. The push that carried this merge was still running when the earlier call returned and HAS ENDED since: the lines above are what it said, the end of it last. If those lines speak of a deployment, that is the deployment this merge set off and how it ended: tell the person in those words.`);
     else if (after.via === "already") out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs inside a push to it. This call pushed nothing to ${into} (the work was already in), so it ran nothing now; what it did when the merge was pushed was in that call's result.`);
     else out.push(`What the merge set off: ${remote} is a repository on this machine with a ${after.hooks.join(" and ")} hook, which runs INSIDE a push to ${into}: whatever it started had ended when the push returned${after.said.length ? ", and the lines above are what it said, the end of it last" : ", and it printed nothing"}. ${after.said.length ? "If those lines speak of a deployment, that is the deployment this merge set off and how it ended: tell the person in those words." : `Whether it deployed anything is UNKNOWN to this tool. ${notNothing}.`}`);
     return out.join("\n");
@@ -479,8 +554,14 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     if (!targetHead) return refuse([`NOT MERGED: there is no branch ${into} on ${remote}.`]);
     const already = recordAt(repo, targetHead, verified);
     // What the merge set off, said after the record whichever way the work reached the target.
+    const key = pushingKey(repo, remote, into);
+    const earlier = stillPushing.get(key);
     const setOff = async (tip: string, via: AfterMerge["via"], said: string[]): Promise<string> => {
-      const after = await readAfterMerge(input, remote, into, tip, via, said);
+      const after = await readAfterMerge(input, remote, into, tip, via, via === "already" && earlier ? earlier.said : said);
+      if (via === "already" && earlier) {
+        if (earlier.exit === undefined) after.pushing = true;
+        else stillPushing.delete(key);
+      }
       result.structured.after = { ...after, said: boundedSaid(after.said).shown };
       return describeAfterMerge(after);
     };
@@ -491,6 +572,12 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       else return refuse([`Already in ${into} on ${remote}, and ${already}.`, await setOff(targetHead, "already", [])]);
       return say([`Already in ${into} on ${remote}: ${already}. Nothing more was merged.`, await setOff(targetHead, "already", [])]);
     }
+    // A push an earlier call left running and that has not landed: nothing is pushed beside it.
+    if (earlier && earlier.exit === undefined) {
+      const { shown } = boundedSaid(earlier.said);
+      return say([`NOT MERGED YET: the push of this merge to ${into} on ${remote}, started by an earlier call, is STILL RUNNING and ${into} does not hold the work yet. Nothing was pushed again. ${shown.length ? `${remote} has said so far: ${shown.join(" | ")}` : `${remote} has said nothing yet.`} Call railway_ship again with the same arguments to read it again.`]);
+    }
+    stillPushing.delete(key);
     const prediction = predictMerge(repo, targetHead, verified, into);
     const verdict = mayMerge(prediction);
     result.prediction = prediction;
@@ -530,7 +617,16 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       // Pinned to the target seen at the prediction: a push that landed since then makes the remote refuse this one.
       // The target's head is an ancestor of what is pushed in both cases, so the lease never overwrites anything.
       const commit = isAncestor(repo, targetHead, verified.commit) ? verified.commit : must(repo, ["commit-tree", verified.tree, "-p", targetHead, "-p", verified.commit, "-m", `Merge ${branch} into ${into}`]);
-      const merged = push(repo, remote, commit, into, targetHead);
+      const merged = await pushWatched(repo, remote, commit, into, targetHead, input.pushSilenceMs ?? PUSH_SILENCE_MS);
+      if (!merged.ok && merged.why === "running") {
+        const { shown } = boundedSaid(merged.said);
+        result.structured.pushing = { into, silentSeconds: Math.round((input.pushSilenceMs ?? PUSH_SILENCE_MS) / 1000), said: shown };
+        return say([
+          `THE MERGE'S PUSH IS STILL RUNNING: ${merged.detail}, so this call returned without it. The push was not stopped and goes on; whether ${into} holds the merge yet was not read, and what the push set off on ${remote} has not ended.`,
+          ...(shown.length ? [`${remote} said so far (its own lines):`, ...shown.map(line => `  ${line}`)] : [`${remote} has said nothing yet.`]),
+          `Do not tell the person it is merged, deployed, or not deployed: it is in flight. Call railway_ship again with the same arguments to read it: nothing is pushed twice, and when the push has ended the result has the record, the rest of what ${remote} said, and what the merge set off.`,
+        ]);
+      }
       if (!merged.ok) return merged.why === "moved" ? targetMoved() : refuse([`NOT MERGED: ${remote} refused the push to ${into}: ${merged.detail}. If ${into} is protected, merge the pull request on the site; railway_ship reports the record afterwards.`]);
       said = merged.said;
     }

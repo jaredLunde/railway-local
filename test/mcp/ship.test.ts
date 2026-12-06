@@ -616,3 +616,60 @@ test("ship: a deployment still in flight at the bound is said to be in flight wi
   assert.match(other, /origin said during the push to main \(its own lines\):\n  hello from the host\nWhat the merge set off: UNKNOWN\. origin is neither GitHub.*say to the person that it is unknown beyond the lines above/);
   for (const text of [flying, none, other]) assert.doesNotMatch(text, /nothing was deployed(?!")/i);
 });
+
+// ---- 7. a credential in what the remote said; a merge's push that goes silent ------------------------------------------
+
+import { PUSH_SILENCE_MS } from "../../mcp/ship.ts";
+
+scene("ship: an address with a password in what the remote printed is masked in the words and in the structured result alike", async w => {
+  deployHook(w, `  echo "deploying from https://deploy:hunter2secret@git.example/acme/app.git"\n  echo "SHIPPED"`);
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.equal(result.merged, "merged");
+  assert.match(result.text, /deploying from https:\/\/deploy:•••••@git\.example\/acme\/app\.git/);
+  const everything = `${result.text}\n${JSON.stringify(result.structured)}`;
+  assert.doesNotMatch(everything, /hunter2secret/);
+  assert.deepEqual((result.structured.after as AfterMerge).said, ["deploying from https://deploy:•••••@git.example/acme/app.git", "SHIPPED"]);
+  assert.deepEqual(remoteLines("remote: postgres://u:p4ssw0rd@db/x\n"), ["postgres://u:•••••@db/x"]);
+});
+
+scene("ship: a merge's push that goes silent returns as STILL RUNNING without being stopped; asked again it is read, not pushed twice, and its end is said when it has ended", async w => {
+  const log = join(w.root, "hook-log");
+  deployHook(w, `  echo "deploy started"\n  echo run >> "${log}"\n  sleep 4\n  echo "SHIPPED $new"`);
+  const first = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 600 });
+  assert.equal(first.isError, undefined);
+  assert.equal(first.merged, undefined, "not said to be merged: it was not read");
+  assert.match(first.text, /THE MERGE'S PUSH IS STILL RUNNING: no line from origin for 1 s, so this call returned without it\. The push was not stopped and goes on/);
+  assert.match(first.text, /origin said so far \(its own lines\):\n  deploy started\n/);
+  assert.match(first.text, /Do not tell the person it is merged, deployed, or not deployed: it is in flight\. Call railway_ship again with the same arguments/);
+  assert.doesNotMatch(first.text, /SHIPPED/);
+  // Asked again while it runs: the work is on main (post-receive runs after the ref moves), and the push is said to be running still.
+  const during = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 600 });
+  assert.match(during.text, /Already in main on origin: .*\norigin said during the push to main \(its own lines\):\n  deploy started\nWhat the merge set off: .*THE PUSH THAT CARRIED THIS MERGE IS STILL RUNNING: what it started on origin has not ended/);
+  // The push was not killed: it ends, and the next reading has its last line.
+  await new Promise(done => setTimeout(done, 4600));
+  const after = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 600 });
+  assert.match(after.text, /origin said during the push to main \(its own lines\):\n  deploy started\n  SHIPPED [0-9a-f]{40}\nWhat the merge set off: .*was still running when the earlier call returned and HAS ENDED since/);
+  assert.equal(readFileSync(log, "utf8"), "run\n", "the hook ran once: nothing was pushed twice");
+  assert.equal(PUSH_SILENCE_MS, 120_000);
+});
+
+scene("ship: a merge's push that keeps printing is waited for past the silence bound, and one silent before the branch moves is not pushed beside", async w => {
+  deployHook(w, `  for n in 1 2 3 4 5; do echo "step $n"; sleep 0.3; done\n  echo "SHIPPED"`);
+  const result = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 900 });
+  assert.equal(result.merged, "merged");
+  assert.match(result.text, /  step 5\n  SHIPPED\nWhat the merge set off: .*had ended when the push returned/);
+});
+
+scene("ship: a push held silent by the remote before the branch moves is said to be running, and a second call pushes nothing beside it", async w => {
+  mkdirSync(join(w.remote, "hooks"), { recursive: true });
+  writeFileSync(join(w.remote, "hooks", "pre-receive"), `#!/bin/sh\necho "checking"\nsleep 4\nexit 0\n`, { mode: 0o755 });
+  // The branch push passes through the same hook (4 s); the merge's push is the one that is watched.
+  const first = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 500 });
+  assert.match(first.text, /THE MERGE'S PUSH IS STILL RUNNING/);
+  const second = await ship({ ...base(w), merge: true, confirm: async () => assert.fail("asked to merge beside a running push"), pushSilenceMs: 500 });
+  assert.match(second.text, /NOT MERGED YET: the push of this merge to main on origin, started by an earlier call, is STILL RUNNING and main does not hold the work yet\. Nothing was pushed again\. origin has said so far: checking/);
+  await new Promise(done => setTimeout(done, 4500));
+  const third = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 500 });
+  assert.match(third.text, /Already in main on origin: merged tree equals the verified tree/);
+  assert.equal(w.remoteHead("main"), w.verified.commit);
+});
