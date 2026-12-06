@@ -799,7 +799,13 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
   const remote = await import("../../mcp/remote.ts");
   const said = (result: unknown): string => (result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
   // A status attaches the server to the base as the client of its relay, and with that it lends the stream.
-  const status = said(await server.callTool("railway_status", { cwd: project, wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] })));
+  // Asked until it has: an attach is skipped while the server's own connection to the platform is not up yet, and
+  // only the next status tries again (the tools owner's word, mcp/server.ts attachRelay).
+  let status = "";
+  for (let attempt = 0; attempt < 6 && !server.relayOf(target.sandboxId); attempt += 1) {
+    if (attempt) await sleep(3000);
+    status = said(await server.callTool("railway_status", { cwd: project, target: "sandbox", wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] })));
+  }
   const relay = server.relayOf(target.sandboxId);
   const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
   let before: number | undefined;
