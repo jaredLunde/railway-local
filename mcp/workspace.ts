@@ -160,8 +160,36 @@ export function logsLead(passed: Passed): string {
   return `${head} Every edit saved before this call was built and started first: the lines below are from the containers running generation ${where.applied} (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).`;
 }
 
+/** A service's address from a shell INSIDE the machine that runs it: the router's loopback name (src/compose.ts `localHoldHost`). */
+export interface InsideAddress {
+  service: string;
+  url: string;
+}
+
+/** The in-VM addresses of the services the router routes to. Pure. */
+export function insideAddresses(plan: { services: Array<{ key: string; name: string }>; router: { port: number; routes: Array<{ upstream: string }> } }): InsideAddress[] {
+  const routed = new Set(plan.router.routes.map(route => route.upstream));
+  return plan.services.filter(service => routed.has(service.key)).map(service => ({ service: service.name, url: `http://${service.key}.localhost${plan.router.port === 80 ? "" : `:${plan.router.port}`}` }));
+}
+
+/**
+ * For an agent whose shell is inside a sandbox: which address to verify at. Measured on Railway's development
+ * environment: from inside, a sandbox's public address (its own or a fork's) does not connect at all (curl exit 7)
+ * while it answers a person outside, so an agent that tries it reports a failure that is not one. `other` names
+ * another sandbox (a fork): its in-VM addresses exist only in it, so the request is run there. Pure.
+ */
+export function verifyInside(addresses: InsideAddress[], other?: { name: string; naming: string }): string {
+  const list = addresses.length ? addresses.map(each => `${each.service} ${each.url}`).join(", ") : "http://<service>.localhost";
+  const first = addresses[0]?.url ?? "http://<service>.localhost";
+  const publicNote = "The public https addresses in this result are for the PERSON to open; from a shell inside a sandbox they may not connect at all (curl: exit 7), and that says nothing about the service.";
+  if (other) return `To verify in ${other.name}, make the request THERE, at its in-VM address: railway_run ${other.naming} command="curl -s ${first}/<path>" (in it: ${list}). ${publicNote}`;
+  return `To verify from your shell here, use the in-VM addresses: ${list} (for example curl -s ${first}/<path>; a request there waits for a build in flight). ${publicNote}`;
+}
+
 /** The one instruction about the agent's home, which every railway_status result begins with (design rule 9). Pure. */
-export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "local"; directory: string }): string {
+export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "sandbox-inside-other"; name: string; other: string; naming: string } | { kind: "local"; directory: string }): string {
+  // Asked from inside one sandbox about another (a fork, usually): home has not moved, and the other is reached by name.
+  if (home.kind === "sandbox-inside-other") return `Your workspace is still the sandbox you are in (${home.name}): edit it with your own file tools and shell. What follows is ANOTHER sandbox, ${home.other}: you are outside it, and your own file tools and shell do not reach it. Read, edit and run in it with the workspace tools, naming it (${home.naming}).`;
   if (home.kind === "sandbox-outside") return `Your workspace is sandbox ${home.name}: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.`;
   if (home.kind === "sandbox-inside") return `Your workspace is this sandbox (${home.name}): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.`;
   return `Your workspace is ${home.directory} on this machine: edit it with your own file tools.`;

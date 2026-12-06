@@ -28,7 +28,14 @@ export interface OpenTarget {
   name?: string;
   /** The workspace inside: /work/<project>. */
   projectDir: string;
+  /** True when the sandbox is a fork: its disk is a copy of another sandbox's, the host's own state (~/.t3) included. */
+  fork?: boolean;
 }
+
+/** The host's (T3's) identity for the environment it runs in; a fork's disk carries the base's. */
+export const HOST_ENVIRONMENT_ID = "/root/.t3/userdata/environment-id";
+/** Written by railway_open: the sandbox the host's state on this disk was last opened for. A fork carries the base's. */
+export const HOST_OPENED_FOR = "/root/.t3/rlocal-opened-for";
 
 /** The MCP server's entry in the agent CLI's configuration inside the sandbox: this same server, at home there. */
 export function insideServerConfig(target: OpenTarget): { command: string; args: string[]; env: Record<string, string> } {
@@ -59,6 +66,15 @@ export function prepareScript(target: OpenTarget, note: string): string {
     `if ls /root/.t3/runtime/versions/*/ >/dev/null 2>&1; then echo "__host warm"; else echo "__host cold"; fi`,
     // 5. Is the host's server running now? Its own runtime file names its pid; a pid that is not alive is not running.
     `SP=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(${JSON.stringify(HOST_RUNTIME)},"utf8"));if(r.pid>0)console.log(r.pid)}catch{}' 2>/dev/null); if [ -n "$SP" ] && kill -0 "$SP" 2>/dev/null; then echo "__serving $SP"; else echo "__serving none"; fi`,
+    // 6. A fork's disk carries the base's host state. Its environment id is removed once, before any host's server runs here, so the
+    //    host does not take the fork for the base; never under a running server. The marker says whose state this disk's is now.
+    ...(target.fork
+      ? [
+          `CARRIED=none; if [ "$(cat ${HOST_OPENED_FOR} 2>/dev/null)" = ${quote(target.sandboxId)} ]; then CARRIED=own; elif [ ! -d /root/.t3 ]; then CARRIED=none; elif [ -n "$SP" ] && kill -0 "$SP" 2>/dev/null; then CARRIED=serving; elif [ -f ${HOST_ENVIRONMENT_ID} ]; then rm -f ${HOST_ENVIRONMENT_ID} && CARRIED=removed || CARRIED=failed; else CARRIED=no-id; fi; echo "__carried $CARRIED"`,
+        ]
+      : []),
+    // Whose host state this disk holds from now on (only where there is any, and not when a carried one was left as it was).
+    `if [ -d /root/.t3 ] && [ "\${CARRIED:-}" != serving ] && [ "\${CARRIED:-}" != failed ]; then printf '%s' ${quote(target.sandboxId)} > ${HOST_OPENED_FOR} 2>/dev/null; fi`,
     `[ -d ${quote(target.projectDir)}/.git ] && echo "__repo yes" || echo "__repo no"`,
     "echo __open_done",
   ].join("\n");
@@ -76,6 +92,23 @@ export interface Prepared {
   repo: boolean;
   /** The pid of the host's server when it is running in the sandbox now. */
   serving?: number;
+  /**
+   * A fork only: what was found of the host's state its disk carried from the base. `removed`: the carried environment id
+   * was removed; `no-id`: state was carried but held no id; `serving`: a host's server already runs on the carried state,
+   * nothing was touched; `own`: this fork was opened before, its state is its own; `none`: no host state on the disk.
+   */
+  carried?: "removed" | "no-id" | "serving" | "own" | "none" | "failed";
+}
+
+/** The line about a host's state a fork's disk carried from its base, and what was done. Empty for a sandbox that is not a fork. Pure. */
+export function describeCarried(prepared: Prepared): string {
+  const what = "This is a fork: its disk is a copy of the base's, the host's own state (~/.t3: its threads, and the base's environment id) included.";
+  if (prepared.carried === "removed") return `  done  ${what} The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base. The carried threads are still on this disk; a turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting, or the server would run that turn again here, unasked.`;
+  if (prepared.carried === "no-id") return `  done  ${what} It held no environment id, so there was none to remove. A turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting.`;
+  if (prepared.carried === "serving") return `  NOT DONE  ${what} A host's server is ALREADY RUNNING here on that carried state, so the carried environment id was left alone: the host will take this fork for the base's environment, and a turn carried as in flight may have been run again here, unasked. Stop that server, call railway_open again (it removes the carried id), then start it.`;
+  if (prepared.carried === "failed") return `  NOT DONE  ${what} The carried environment id could not be removed: the host will take this fork for the base's environment.`;
+  if (prepared.carried === "own") return "  done  this fork was opened before: the host's state on its disk is its own (the environment id carried from the base was dealt with then).";
+  return "";
 }
 
 /** What became of registering the host's server with the sandbox's daemon (`POST /host`), for the sandbox's lifetime. */
@@ -114,7 +147,7 @@ export function describeHostRegistration(prepared: Prepared, registered: HostReg
 export function parsePrepared(output: string): Prepared | undefined {
   if (!output.includes("__open_done")) return undefined;
   const said = (step: string): string => new RegExp(`^__${step} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
-  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}) };
+  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}), ...(["removed", "no-id", "serving", "own", "none", "failed"].includes(said("carried")) ? { carried: said("carried") as NonNullable<Prepared["carried"]> } : {}) };
 }
 
 /** The hand-over note (design 6.1, "arriving with context"): what was asked, what has been done, what runs, the last check. Pure. */
@@ -159,6 +192,7 @@ export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms:
     stage(prepared.serverLoads, `the railway tools for the agent inside: this server starts there (its dependency ${prepared.deps === "present" ? "was already installed" : "was installed"})`, `the railway tools for the agent inside: this server does not start there (${prepared.deps === "failed" ? "its dependency could not be installed" : "it failed to load"}); the agent inside will have no railway_* tools`),
     stage(prepared.registered === "claude", "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home", prepared.registered === "no-claude" ? "not registered: no claude CLI in the sandbox" : "registering with Claude Code in the sandbox failed"),
     stage(prepared.note, `the hand-over note is at ${HANDOVER_PATH}; the agent inside is shown it by its first railway_status`, "the hand-over note could not be written"),
+    describeCarried(prepared),
     describeHostRegistration(prepared, registered),
     prepared.repo ? "" : "  Note: this sandbox's workspace is not a git repository (it was brought up before the workspace path): the host's diff view will have nothing to show.",
     `The host's server is ${prepared.warm ? "already on this sandbox's disk: the open is a warm one (9 to 14 s measured)" : "not on this sandbox's disk yet: the first open downloads and starts it (43 s measured, 185 MB)"}. It is started by the host's own launcher when the environment is added; this tool does not start it.`,

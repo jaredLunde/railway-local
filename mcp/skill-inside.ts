@@ -12,9 +12,9 @@ export const INSIDE_WHERE = `**Where the code is.** You are running inside the s
 is the workspace: the project's repository, and what builds and runs.
 
 - **Home: your own tools.** Read, search and edit the code here with your
-  own file tools and shell, as on any machine. A save is picked up by
-  itself. Status, the check, logs and commands on this sandbox are answered
-  here by these tools.
+  own file tools and shell. A save is picked up by itself. Verify with
+  curl at the in-VM addresses status gives (\`http://<service>.localhost\`):
+  the public addresses are for the person, and may not connect from here.
 - **Everything else: the same tools, naming where.** A fork, or any other
   sandbox, is a workspace you are outside of: read, edit and run in it with
   the workspace tools, naming it. Forking, sweeping, saving, stopping and
@@ -30,10 +30,9 @@ is the workspace: the project's repository, and what builds and runs.
 const RUNS_FROM = "| Where | Use it when | What is different |";
 const RUNS_TO = "Say once which one you chose and why.";
 
-export const INSIDE_RUNS = `You are already in a sandbox and the slice runs here: there is no "this
-machine" to choose, and status says what data each database is on. What
-follows applies to a new sandbox, started by the client on the person's
-machine.
+export const INSIDE_RUNS = `The slice runs here, in this sandbox; status says what data each
+database is on. What follows is for a new sandbox, started by the client
+on the person's machine.
 
 `;
 

@@ -57,8 +57,8 @@ import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { NO_CHANNEL, RUN_PROPERTIES, Seen, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, Passed, Where } from "./workspace.ts";
+import { NO_CHANNEL, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -713,7 +713,7 @@ async function localStatus(input: SliceInput & { wait_seconds?: number; view?: b
       if (workspaceMode() && !input.view && answer.content[0]) {
         const self = selfOf();
         // Inside a sandbox, home is this machine and the forks are the attached client's to show: said when it is not there.
-        const lead = self ? [homeLine({ kind: "sandbox-inside", name: self.name ?? self.id.slice(0, 8) }), handover(), `Forks and other sandboxes are not shown here: ${NO_CLIENT}`].filter(Boolean).join("\n") : `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
+        const lead = self ? [homeLine({ kind: "sandbox-inside", name: self.name ?? self.id.slice(0, 8) }), verifyInside(insideAddresses(loaded.plan)), handover(), `Forks and other sandboxes are not shown here: ${NO_CLIENT}`].filter(Boolean).join("\n") : `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
         // Nothing runs here: what there is to pick up in the environment, in the same call.
         const listing = !self && snapshotPhase(answer) === "stopped" ? await environmentListing(options) : "";
         answer.content[0].text = [lead, answer.content[0].text, listing].filter(Boolean).join("\n");
@@ -946,6 +946,15 @@ function sandboxResult(canvas: Canvas, site: remote.Site, lead = "", full = fram
 }
 
 /** The services a sandbox slice would run, or an error in the planner's own words when the slice names something that is not there. */
+/** The in-VM addresses of the slice running in this checkout's sandbox; empty when the plan cannot be made here. */
+function addressesInside(site: remote.Site): InsideAddress[] {
+  try {
+    return insideAddresses(sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(remote.record(site)?.upArgs)));
+  } catch {
+    return [];
+  }
+}
+
 function sandboxPlanOf(site: remote.Site, slice: Slice | undefined) {
   return planInSandbox(site.evaluated.project, site.root, { ...(slice ? { slice } : {}) });
 }
@@ -1111,8 +1120,13 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
-    const inside = described && calls.getStore()?.caller === described.id;
-    const lead = inside ? homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }) : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
+    const caller = calls.getStore()?.caller;
+    const inside = described && caller === described.id;
+    // Asked from inside ANOTHER sandbox of this checkout (the base, about a fork): the caller's home is where it runs.
+    const callerBox = caller && !inside ? [remote.record(site), ...(remote.record(site)?.forks ?? [])].find(each => each?.id === caller) : undefined;
+    const otherName = described ? `${described.name ?? described.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` : "";
+    const otherNaming = fork ? `fork="${fork}"` : `sandbox="${described?.name ?? described?.id.slice(0, 8) ?? ""}"`;
+    const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
     answer.content[0].text = `${lead}\n${answer.content[0].text}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
   }
@@ -1193,7 +1207,10 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const lines = results.map(entry => `  ${entry.ok ? "ok  " : "FAIL"} ${entry.group.toLowerCase().padEnd(9)} ${entry.subject} ${entry.what} -> ${entry.target}  (${entry.detail})`);
   const shown = onScreen("railway_check", canvas.mode);
   const address = canvas.sandbox?.previews[0]?.url;
-  const exercise = canvas.checks?.failed === 0 && address ? `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.` : "";
+  // Asked from inside a sandbox (relayed): the request the agent makes next is from its own shell, where only the in-VM address connects.
+  const caller = calls.getStore()?.caller;
+  const fromInside = caller ? verifyInside(addressesInside(site), caller === box.id ? undefined : { name: `${box.name ?? box.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}`, naming: fork ? `fork="${fork}"` : `sandbox="${box.name ?? box.id.slice(0, 8)}"` }) : "";
+  const exercise = canvas.checks?.failed === 0 && address ? (caller ? `This proves the wiring, not your change. If you changed a route, request it yourself now and read the answer before you report. ${fromInside}` : `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.`) : fromInside;
   return text([remote.staleCodeNote(site, fork), waited, describeCanvas(canvas), "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
 }
 
@@ -1572,7 +1589,11 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
     `The platform copies one sandbox at a time (about 2 s each), so the last of ${count} exists after about ${Math.round(1.9 * count + 4)} s; each boots and starts its slice as soon as it exists.`,
     `Capacity: ${room?.limit !== undefined ? `the plan allows ${room.limit} running sandboxes in this environment and ${room.live.length} were running before this call` : "the plan's limit could not be read"}.${memory ? ` ${count} fork${count === 1 ? "" : "s"} of ${memory} GB can use up to ${count * memory} GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real ceiling and is not visible from here, so a fork that cannot be placed is reported FAILED with the platform's reason rather than refused in advance.` : ""}`,
     "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + (workspaceMode() ? " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork." : ""),
-  ].join("\n");
+    // Asked from inside the base (relayed): what a fork is to the host the agent runs under, and where to verify in one.
+    calls.getStore()?.caller !== undefined
+      ? `Each fork's disk is a copy of this sandbox's, the host's own state included (its threads, this conversation among them): a fork is NOT open in the host until it is opened (railway_open fork=<label>), and opening it makes it an environment of its own. ${verifyInside(addressesInside(site), { name: "a fork", naming: "fork=<label>" })}`
+      : "",
+  ].filter(Boolean).join("\n");
   return sandboxResult(canvas, site, lead);
 }
 
@@ -2098,7 +2119,9 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   const environment = box?.environment ?? remote.record(site)?.environment;
   if (!box || !environment || remote.sandboxBackend() !== "raildev") return { content: [{ type: "text", text: "railway_open opens a sandbox, and there is none to open for this call (or this server's sandboxes are not on Railway's development environment, the only place a sandbox's SSH endpoint has been measured). Nothing was changed." }], isError: true };
   const started = Date.now();
-  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: reached?.projectDir ?? `/work/${site.slug}` };
+  // A fork: one of this checkout's forks, or a sandbox the platform says was made from another.
+  const isFork = reached ? Boolean((reached.facts as { sourceSandboxId?: string | null }).sourceSandboxId) : Boolean(remote.record(site)?.forks?.some(each => each.id === box.id));
+  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: reached?.projectDir ?? `/work/${site.slug}`, ...(isFork ? { fork: true } : {}) };
   progress("reading where the work stands, for the hand-over note", 0, 3);
   await remote.connect();
   const channel = reached?.channel ?? channelFor(input);

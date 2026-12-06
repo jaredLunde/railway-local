@@ -553,3 +553,74 @@ test("edit-hash-required: every replace, rename and delete that reaches the daem
   }
 });
 
+test("from inside a sandbox: a fork asked about is ANOTHER sandbox and home has not moved; the address to verify at is the in-VM one, and the public one is said to be the person's", async () => {
+  const { homeLine, insideAddresses, verifyInside } = await import("../../mcp/workspace.ts");
+  const other = homeLine({ kind: "sandbox-inside-other", name: "pinned", other: "pinned-try-1 (fork try-1)", naming: 'fork="try-1"' });
+  assert.match(other, /^Your workspace is still the sandbox you are in \(pinned\): edit it with your own file tools and shell\. What follows is ANOTHER sandbox, pinned-try-1 \(fork try-1\): you are outside it, and your own file tools and shell do not reach it\. Read, edit and run in it with the workspace tools, naming it \(fork="try-1"\)\.$/);
+  assert.doesNotMatch(other, /not with your own file tools|files on this machine are not what runs/, "the outside home line's words are not said to an agent inside");
+  const plan = { services: [{ key: "api", name: "api" }, { key: "web", name: "web" }, { key: "db", name: "db" }], router: { port: 80, routes: [{ upstream: "api" }, { upstream: "web" }, { upstream: "storage" }] } };
+  assert.deepEqual(insideAddresses(plan), [{ service: "api", url: "http://api.localhost" }, { service: "web", url: "http://web.localhost" }]);
+  assert.deepEqual(insideAddresses({ ...plan, router: { ...plan.router, port: 8080 } })[0], { service: "api", url: "http://api.localhost:8080" });
+  const home = verifyInside(insideAddresses(plan));
+  assert.match(home, /^To verify from your shell here, use the in-VM addresses: api http:\/\/api\.localhost, web http:\/\/web\.localhost \(for example curl -s http:\/\/api\.localhost\/<path>; a request there waits for a build in flight\)\. The public https addresses in this result are for the PERSON to open; from a shell inside a sandbox they may not connect at all \(curl: exit 7\), and that says nothing about the service\.$/);
+  const fork = verifyInside(insideAddresses(plan), { name: "pinned-try-1 (fork try-1)", naming: 'fork="try-1"' });
+  assert.match(fork, /^To verify in pinned-try-1 \(fork try-1\), make the request THERE, at its in-VM address: railway_run fork="try-1" command="curl -s http:\/\/api\.localhost\/<path>"/);
+  assert.match(verifyInside([]), /http:\/\/<service>\.localhost/, "with no plan to read, the shape of the address is still given");
+  // The skill served inside says it too, within the size limit.
+  const { insideSkill } = await import("../../mcp/skill-inside.ts");
+  const { readFileSync } = await import("node:fs");
+  const skill = insideSkill(readFileSync(new URL("../../mcp/skill/railway/SKILL.md", import.meta.url), "utf8"));
+  assert.match(skill, /Verify with\s+curl at the in-VM addresses status gives \(`http:\/\/<service>\.localhost`\):\s+the public addresses are for the person, and may not connect from here\./);
+  assert.ok(Buffer.byteLength(skill) < 15_500, `${Buffer.byteLength(skill)} bytes`);
+});
+
+test("railway_open on a fork: the host's state its disk carried from the base is found, the carried environment id is removed once and never under a running server, and the result says what was carried and what was done", async () => {
+  const { describeCarried, HOST_ENVIRONMENT_ID, HOST_OPENED_FOR } = await import("../../mcp/open.ts");
+  const base = { sandboxId: "052f4c33-255f-4150-818a-13ade27709bd", environmentId: "env-1", name: "pinned", projectDir: "/work/launchpad" };
+  const fork = { ...base, sandboxId: "229a57a3-0000-0000-0000-000000000000", name: "pinned-try-1", fork: true };
+  assert.doesNotMatch(prepareScript(base, "n"), /__carried|rm -f/, "a sandbox that is not a fork: nothing is looked for and nothing removed");
+  const script = prepareScript(fork, "n");
+  assert.ok(script.includes(`rm -f ${HOST_ENVIRONMENT_ID}`) && script.includes(HOST_OPENED_FOR));
+  // Run the script's own lines for the carried state against a scratch root, as sh would in the sandbox.
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnSync, spawn } = await import("node:child_process");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-carried-"));
+  const lines = (target: typeof fork | typeof base) => prepareScript(target, "n").split("\n").filter(line => /CARRIED|rlocal-opened-for/.test(line)).join("\n").replaceAll("/root/.t3", `${root}/.t3`);
+  const run = (target: typeof fork | typeof base, serving = "") => spawnSync("sh", ["-c", `SP=${serving}\n${lines(target)}`], { encoding: "utf8" }).stdout.trim();
+  try {
+    assert.equal(run(fork), "__carried none", "no host state on the disk");
+    assert.equal(existsSync(join(root, ".t3")), false, "and none is made");
+    mkdirSync(join(root, ".t3/userdata"), { recursive: true });
+    writeFileSync(join(root, ".t3/userdata/environment-id"), "base-environment");
+    // The base is opened: it is not a fork, its id stays, and the disk is marked as the base's.
+    assert.equal(run(base), "");
+    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "base-environment");
+    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), base.sandboxId);
+    // The fork's disk is that disk. A host's server already running on it: nothing is touched, and the disk is not marked as the fork's.
+    const alive = spawn("sleep", ["30"]);
+    assert.equal(run(fork, String(alive.pid)), "__carried serving");
+    alive.kill();
+    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "base-environment");
+    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), base.sandboxId);
+    // No server: the carried id is removed, once.
+    assert.equal(run(fork), "__carried removed");
+    assert.equal(existsSync(join(root, ".t3/userdata/environment-id")), false);
+    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), fork.sandboxId);
+    // The host then writes the fork's own id; a second open leaves it.
+    writeFileSync(join(root, ".t3/userdata/environment-id"), "fork-environment");
+    assert.equal(run(fork), "__carried own");
+    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "fork-environment");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const said = (carried: string) => describeCarried(parsePrepared(`__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n__serving none\n__carried ${carried}\n__repo yes\n__open_done\n`)!);
+  assert.match(said("removed"), /^ {2}done {2}This is a fork: its disk is a copy of the base's, the host's own state \(~\/\.t3: its threads, and the base's environment id\) included\. The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base\.[^\n]*NOT settled by this tool/);
+  assert.match(said("serving"), /^ {2}NOT DONE {2}This is a fork[^\n]*A host's server is ALREADY RUNNING here on that carried state, so the carried environment id was left alone/);
+  assert.match(said("own"), /this fork was opened before/);
+  assert.equal(said("none"), "");
+  assert.equal(describeCarried(parsePrepared("__guard present\n__login ok\n__repo yes\n__open_done\n")!), "", "not a fork: no line");
+  assert.match(describeOpen(fork, parsePrepared(`__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n__serving none\n__carried removed\n__repo yes\n__open_done\n`)!, { ms: 1 }), /\n {2}done {2}This is a fork/);
+});
+
