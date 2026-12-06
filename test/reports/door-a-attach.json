@@ -42,7 +42,7 @@
   "workspaceEditCalls": 0,
   "railwayCalls": 0,
   "outcome": {
-    "toolCallMedianMs": 63
+    "toolCallMedianMs": 411
   },
   "beats": [
     {
@@ -84,24 +84,20 @@
   },
   "timings": {},
   "numbers": {
-    "toolCallMedianMs": 63,
-    "toolCalls": 9,
+    "toolCallMedianMs": 411,
+    "toolCalls": 5,
     "toolCallMaxMs": 1012,
     "toolCallsByName": {
       "Read": [
-        482,
-        null
+        482
       ],
       "Bash": [
         411,
-        null,
         1012,
-        null,
         88
       ],
       "Edit": [
-        63,
-        null
+        63
       ]
     },
     "measuredHow": "the provider's own session log in the sandbox: from the line that holds a tool call to the line that holds its result, by their timestamps (ms); the agent's own file tools and shell, not the railway tools; one thread, one run",
@@ -163,7 +159,7 @@
     {
       "name": "interactive speed: the median of the agent's own tool calls in the sandbox is at most 1000 ms",
       "result": "PASS",
-      "detail": "9 call(s); median 63 ms; max 1012 ms"
+      "detail": "5 call(s); median 411 ms; max 1012 ms (corrected after the run, see addedAfterTheRun.correction; as written by the run: 9 call(s); median 63 ms; max 1012 ms)"
     },
     {
       "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
@@ -269,7 +265,8 @@
   },
   "screenshots": [],
   "addedAfterTheRun": {
-    "what": "ledger A16's report: one run, a medium home (api only, db forked) on a real slot, the tree at f020c95 with test/door-a/attach.ts not yet committed (it is in the commit that holds this report); the film is docs/video/door-a-attach.mp4",
-    "beside": "load 7.1 to 7.7; a door B thread may have been running"
+    "what": "ledger A16's report: one run, a medium home (api only, db forked) on a real slot, the tree at the report's commit with test/door-a/attach.ts not yet committed (it is in the commit that holds this report); the film is docs/video/door-a-attach.mp4",
+    "beside": "load 7.1 to 7.7; a door B thread may have been running",
+    "correction": "The run wrote a median of 63 ms over 9 calls. Four of the nine were not calls: the session log holds each tool result twice, the second time without a timestamp, and the harness counted those as calls of no time. The five real calls took [63, 88, 411, 482, 1012] ms: median 411 ms, max 1012 ms. The check (at most 1000 ms) holds on the corrected number. The harness now drops entries with no time."
   }
 }
