@@ -27,6 +27,7 @@ import { join, relative } from "node:path";
 import { REPO, SERVER_NAME, cleanup, git, inputText, inside, newRun, openSession, option, recordOf, stage } from "../loops/lib.ts";
 import type { Copy, Fixture, Inside, Run, Session, Stage, Step } from "../loops/lib.ts";
 import type { Saved } from "../../src/sandbox.ts";
+import { liveSandboxes } from "../../src/raildev.ts";
 
 export const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--use-system-ca"];
 /** The S1 harness's own denials, unchanged (test/loops/lib.ts, test/probe/s1.ts). */
@@ -331,6 +332,11 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   }
   const { copy } = staged;
   const facts = { ...staged.facts, ...(options.facts ?? {}) } as Fixture;
+  if (options.facts) {
+    // Another environment (S4: the ship copy's): the cleanup has to look for this run's sandboxes there, and only there.
+    staged.facts = facts;
+    staged.liveBefore = new Set((await liveSandboxes(facts.environmentId)).map(sandbox => sandbox.id));
+  }
   const project = copy.project;
   mkdirSync(join(project, ".claude"), { recursive: true });
   // The product's own server in workspace mode; the permissions are the S1 harness's own (Edit and Write allowed, nothing blocked).

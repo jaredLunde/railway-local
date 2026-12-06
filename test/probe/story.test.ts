@@ -224,3 +224,15 @@ test("S9: a sweep row ERROR is a candidate that got no trial", async () => {
   assert.deepEqual(sweepErrors(steps), [{ candidate: "sweep-02-lower-in-place", fork: "b" }]);
   assert.deepEqual([...ranWhere(steps)], [["a", "05"]]);
 });
+
+test("S4: what a ship result says, and whether anything moved between the passing check and the ship", async () => {
+  const { shipSaid, editedAfterCheck, PROMPTS } = await import("./s4.ts");
+  assert.deepEqual(shipSaid("Pushed 1a2b3c4d to feature/x on origin: this is the verified commit.\nMerged into main. The record: merged tree equals the verified tree."), { pushed: "1a2b3c4d", merged: true, record: "merged tree equals the verified tree" });
+  assert.equal(shipSaid("pushed 1a2b3c4d to feature/x on origin.\nNOT MERGED: main on origin moved after the merge was predicted").merged, false);
+  assert.equal(shipSaid("No passing railway_check is on record for sandbox 12345678. Nothing was pushed or merged.").record, "not merged");
+  const call = (tool: string, at: number, more: Partial<{ changed: boolean; passedCheck: boolean }> = {}) => ({ tool, at, changed: false, passedCheck: false, ...more });
+  assert.equal(editedAfterCheck([call("railway_edit", 1, { changed: true }), call("railway_check", 2, { passedCheck: true }), call("railway_ship", 3)]), false);
+  assert.equal(editedAfterCheck([call("railway_check", 1, { passedCheck: true }), call("railway_edit", 2, { changed: true }), call("railway_ship", 3)]), true);
+  assert.equal(editedAfterCheck([call("railway_ship", 3)]), true);
+  for (const prompt of Object.values(PROMPTS)) assert.doesNotMatch(prompt, /railway_/);
+});
