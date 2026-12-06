@@ -4290,3 +4290,213 @@ template start.
 - 16.7's product gaps said as gaps.
 
 **2026-12-05 verdict on v17 (`docs/design/workspace.md` at commit `5974848`): does not pass; 0 open blocker, 3 open major, 4 open minor.**
+
+## Review of v19 (round 18)
+
+Reviewed: `docs/design/workspace.md` at `ae2c7b5` (v19; v18 at `3e6322d` was not sent), as the
+diff `5974848..ae2c7b5`; `docs/decisions.md` at `6228fd9` (save-vouched, save-vouched-2,
+copy-always-preparing, seal-freeze-2, ready-says-data, auto-template-on, host-pace,
+host-pace-2, s8-inside-door); the code at `01aa989` by `git show` (`src/sandbox.ts`,
+`src/workspace-server.ts`, `src/cli.ts`, `src/isolation.ts`, `src/docker.ts`,
+`src/teardown.ts`); the record of runs 28 and 29 in `docs/speed/sandbox.md`. One line of the
+platform read, read-only (`docs/rfc/vm-shutdown-sequence.md:32` in the monorepo). Nothing
+run. `src/hosts.ts` `checkHome` and the daemon's `takeHold` were read by their headers and
+callers only; what I say of them is the design's account, not mine.
+
+**Verdict: does not pass. Two majors, both what is left of y1.** y2, y3, z1, z2, z3 and z4
+are closed. The save itself is now sound by construction, and I say why below, because it
+is the best thing in this version. What is not sound is the two copies that have no source
+left to ask or whose source nobody asks: a teardown capture, and every fork of a sweep but
+the first.
+
+### 1. The round-17 findings
+
+| | Round 17 | At v19, by the code at `01aa989` |
+|---|---|---|
+| y1 | the save rule would have passed the poisoned template | **Closed for a save rlocal takes; open for two kinds of copy** (a1, a2). |
+| y2 | a disk that comes up open can have carried containers started before a guard | **Closed.** The supervisor's gate installs the guard and reads it back in this process before any start, at the daemon's start and after a die event (`guardGate`, `src/isolation.ts:268-281`; `src/cli.ts:1069-1076`), and the automatic save has the daemon write its id (`saved`, `src/workspace-server.ts:913-925`; asked at `src/sandbox.ts:3018-3029`, and with no answer nothing is saved). One overstatement left (b1). |
+| y3 | a pass would flip the freeze | **Closed.** seal-freeze-2 makes it three live runs; 4.4 says "a pass of this version or a later one does not turn the switch" and "none of the three has run"; W7 and 5.1 and 4.4 now say the same thing of recovery; the renderer's rule is cited; a non-store service with a volume falls back (`src/cli.ts:924-930`). The code default is still the stop (`src/cli.ts:921`). One note (b3). **This verdict, and any later pass, is not that switch.** |
+| z1 | a failed settle at the daemon's start | **Closed** in case 6, row (a) and W24 leg 3a. |
+| z2 | six leftover sentences | **Closed**, all six. |
+| z3 | marks | **Closed** as asked. |
+| z4 | the last resort says "not fresh" whatever the data | **Closed**: the last resort says nothing of the data (`src/cli.ts:575`), the daemon reads the disk (`dataFromDisk`, `src/workspace-server.ts:369-380`), and step 7 clears the claims on fresh data whoever called. One note (b2). |
+
+### 2. Why the save is sound, and what that rests on
+
+The copy's own question (`whole_copy`, `src/sandbox.ts:1857-1864`) gives up almost
+everything: a hashed file that is newer than the save's mark is excused as the copy's own,
+and a file outside the 200 is not looked at. The 3,637 empty files were newer than the
+mark, so **this check would excuse exactly the failure that was seen.** That is acceptable
+for a save, and only for this reason: the source's after-check is the whole guarantee
+(`whole`, `:1845-1851`: counts, nothing newer than the mark by content or inode in any
+vouched tree or store, the hashes, the image ids, and no workload container running where
+there is data), and **a save cannot have its name without it** (`:3105-3131`: taken as
+`unchecked.<id8>.<time>`, deleted under that name if the check fails or never runs, renamed
+only after). A copy of a named thing was therefore vouched on its source, and the copy need
+only show its manifest is whole. The design says both halves; it should say this sentence,
+because it is the argument: the copy's check proves nothing about movement and is not
+meant to. Everything below follows from where that argument has no source to stand on.
+
+### Majors
+
+**a1. 5.3 point 6 and section 10: a teardown capture is read as vouched in cases the design
+calls a crash image.**
+
+*Evidence, by code; not run.* A resume from a capture asks one question, `whole_copy`
+(`captureCheckShell`, `src/sandbox.ts:1894-1895`), and on a pass prints "the capture's disk
+is the one its teardown step vouched for" (`:1337`). Three things follow.
+
+1. **The manifest on a live disk outlives the save that wrote it.** Every named save, every
+   automatic save and every fork leaves `template-whole` and its mark on the source, and
+   nothing removes them after the after-check (`wholeAfterShell`, `:1872-1876`). The
+   teardown prepare removes them as its first statement (`src/teardown.ts:84-89`). So "cut
+   anywhere, the capture holds no manifest" (5.3) is true of a prepare that began. A capture
+   taken with the prepare not begun, of a sandbox that was ever saved or forked from,
+   carries a closed manifest of some earlier day, and everything written since is newer
+   than its mark and excused. It reads as vouched. The check does not look at the
+   manifest's first line (`save <sandbox> <kind>`), which would tell a `capture` from a
+   `fork`. How long a process takes to reach its first statement on a loaded one-vCPU
+   sandbox is not small: run 27 records 9,983 ms to an `up`'s first line.
+2. **With a good prepare, a write after its mark is excused.** There is no after-check
+   (the design says so), so a file written into the workspace or rlocal's tree between the
+   prepare's mark and the platform's capture can reach the resume as a name without its
+   contents and be called the copy's own. The daemon and a host's server are not stopped by
+   the prepare. This is the failure of `s3-run2` by the one route that has no source check.
+3. **Point 6 says what is detected only as "a resume checks it".** What is detected is: no
+   manifest, a manifest cut short, or one of 200 files that is older than the mark and
+   differs. What is not: anything newer than the mark.
+
+*To close.* The design states item 3 in those words, and gives the rule that closes 1 and
+2: **a manifest vouches for one take.** On a capture the first line must be this capture's
+(`capture`, and the sandbox the platform says it was captured from), or it is a crash
+image; and on a capture, where no source was asked, a vouched tree holding any file newer
+than the mark is read as a crash image for that tree (rlocal's tree reinstalled, the
+workspace put through `git fsck` and, failing it, taken from the export). If the copy's own
+boot touches a tree, that costs a reinstall and never a wrong answer. Removing the manifest
+on the source once its save is named would close 1 from the other side.
+
+**a2. 5.1, "A fork owes what a save owes ... Built": true of the one copy of the base, and
+not of the forks copied from the first fork, which by default are all the others.**
+
+*Evidence.* The chain is the default (`src/sandbox.ts:2591`). The base is made still, given
+its manifest and checked after its copy is answered (`:2765`, `:2800`), and a copy of the
+base is handed over only on that check (`:2667`: `from === source.id ? await baseVouched :
+undefined`). Forks two to n are copies of the first fork (`:2620`), which is a booted
+sandbox that nobody made still, synced or checked after; for them `moved` is undefined by
+that same line. Each then asks `whole_copy` of the base's manifest, which by section 2
+proves nothing about movement. So for n minus one of n forks the rule's first point,
+"stillness is proven after the platform's acknowledgement, on the source", is not carried
+out on their source. 5.1 says "it is checked again after the last copy is answered", which
+on the chain is the first and only copy of the base, and does not say what the siblings
+rest on. Run 27 ran the chain twice with nothing refused; that shows no damage, not a
+check.
+
+*What they rest on today*: that nothing writes a vouched tree in the first fork between
+its boot and the last sibling's acknowledgement (the client holds its bring-up until
+`siblingsTaken`, `:2669-2672`). That may well be true. It is asserted nowhere and tested
+nowhere, and the first fork has booted, so its Docker is rewriting its own directory while
+it is copied (the design's own finding, 5.3).
+
+*To close*: either the first fork owes the pair for its copies (the after-check of the
+trees against the mark it inherited, run there after the last sibling is answered and
+before its bring-up, the siblings handed over on it), or 5.1 says in words that a sibling
+is vouched by the first fork being untouched, names what guarantees that, and gives the
+leg. If the order of copies is decided for "together" (5.1, open), this finding goes away,
+and that is worth a line in the comparison.
+
+### Minors
+
+**b1. "Every copy comes up `preparing`" is true of every save and not of every capture.**
+The daemon's id reaches its manifest from a seal, a ready procedure or `/saved`
+(`src/workspace-server.ts:1051`, `:1192`, `:918`) and from nowhere else. A sandbox started
+from nothing whose automatic save did not happen (the switch off, as the tools' live runs
+still run; a template of that name already kept, `src/sandbox.ts` at the scheduling line;
+the sandbox reaped first) and that was never forked has none, and a resume from its
+teardown capture comes up open. The gate now puts the guard before any container, so this
+is no longer y2; it is the sentence and the "one path" that are too wide. The simpler rule
+is that **a daemon writes its sandbox's id into its manifest when it first starts on a
+disk that names none**; then every copy of a disk a daemon ever ran on is `preparing`, and
+`/saved` is not needed for it. Beside it, for the record: `rlocal cron run` starts a
+container found on the disk with no look at the guard (`src/cli.ts:2153`); it is a
+person's own command.
+
+**b2. The one case the disk cannot tell should read "unknown", not "fresh".** An automatic
+template started on its own data, only mounted stores, completed by the last resort alone:
+`dataFromDisk` says fresh and the claims are cleared, so a `once` command runs a second
+time on data it ran on. W9 already has the state for this ("never again after an unknown
+outcome unless named"). The design states the case honestly and expects the leg to fail;
+it should decide the direction, and running twice is the direction `once` exists to
+prevent.
+
+**b3. The freeze's volume test reads the plan the daemon started with** (`first.plan`,
+`src/cli.ts:928-929`), while `2259fd3` moved the hold's contexts to the plan last applied
+for exactly that reason. A service given a volume by an edit after the daemon started is
+paused where it stands. Behind the switch; add it to what the three runs must show or fix
+it with them.
+
+**b4. Two things 5.3 lists as open "in no commit read" are in an ancestor of the design's
+own commit.** `5243c5d` ("turns at a save, tool servers") is before `ae2c7b5`:
+`saved()` records the turns in flight at the save so a copy does not take them for orphans
+(`src/workspace-server.ts:919-920`). This is the fourth time a version has not read its own
+parents (w1, x1, z2). `[code-19]` is honest that it reads `2aad98c`; the open list should
+then say "as of `2aad98c`".
+
+**b5. Point 3 still opens "one of two classes, and there is no third"**, over a two-column
+table, and three paragraphs later says there are three. Write the table with three columns
+and the heading as save-vouched-2 has it.
+
+**b6. A named save's earlier copy is deleted before the new one is renamed into its place**
+(`src/sandbox.ts:3126-3127`). If the rename fails the person has neither: the old is gone
+and the new is `unchecked.` and cannot be started from. The error says so. 5.3 says a named
+save "is never thrown away"; this is the one place it can be.
+
+**b7. Marks, and what run 29 carries** (f).
+- "Edits are unmoved under it" rests on ten edits each way in one run (medians 379 and
+  337 ms). It carries "not slower in ten edits, once".
+- "Kept at the first take with no retry", "the rename", "the lock read as `preparing`":
+  each is said as seen once or twice, which is what was seen. Run 29's evidence is outside
+  the repository by its record's own word, so each is the owner's record and no more; the
+  design says that in `[code-19]`. Fine.
+- **The platform's copy "is not a point in time" is still `[reported]`, and the whole rule
+  stands on it.** I read one line: `docs/rfc/vm-shutdown-sequence.md:32` in the monorepo
+  names a guest flush as FIFREEZE then FITHAW. That agrees with half of the report. That
+  blocks are claimed while the guest writes is still read by nobody on this side at first
+  hand; whoever read it should give the file and line.
+- The other `[reported]` marks v19 adds (the hold of 61.1 s, the tool server counted as a
+  command, the Backboard field prepared and not applied, runs 20 and 21) are each said to
+  be relayed and by whom. They are rightly marked. I did not audit the roughly fifty older
+  ones again.
+
+### What is unit-only, and what needs a live leg (e)
+
+A design may state a thing as built and unit-tested where the rule is this side's own logic
+and the unit test exercises that logic. It may not where the claim is about what a real
+sandbox or the platform does.
+
+| Unit-only today | May stand as built-and-unit | Why |
+|---|---|---|
+| a save with data and no seal is refused | yes | a pure rule (`savedStores`) |
+| what the data is at ready | yes | pure (`dataFromDisk`, `dataAtReady`); W9's legs stay listed |
+| the hold's build contexts | yes | pure (`rebuiltBy`) |
+| the freeze's fallback for a service with a volume | yes, behind the switch | the fallback itself ran once against real Docker; make it a fourth condition of the default |
+| an unvouched fork destroyed | yes | client logic; the destroy is the ordinary one |
+| **the guard gate and `/state.notStarted`** | **no: one live leg** | the gate now runs `ensureGuard` in every daemon at its start. If that fails in a real sandbox, no crashed service is ever restarted and only `/state` says so. A unit test cannot show nft in a sandbox. The leg: a service killed in a real sandbox is restarted by its policy (the gate passes there), and on a disk that comes up open nothing starts before the guard. |
+| **a capture read as a crash image** | **no: a live leg, after a1** | it is about what a real capture's disk holds, and by reading it is wrong in two cases |
+
+Neither row is a major by itself: the design marks both as unit only and lists the legs.
+
+### What stands
+
+- The save: the mark, the after-check on the source, the unchecked name. Sound by
+  construction, for the reason in section 2.
+- The home's live-written state as a class of its own, checked by its own integrity. v18's
+  two-class table could not save a home at all; a third class with a named check is the
+  right answer and the design says why.
+- The gate. It closes y2 from the daemon's side whatever a disk says of itself.
+- seal-freeze-2. Holding the freeze to runs, with W7 rewritten, is what y3 asked.
+- Run 27 reported as deciding nothing, and host-pace for why. The copy order stays open on
+  evidence, not on preference.
+- "The start after an unseal is the daemon's to finish": found live, fixed, seen after,
+  and what is not established is said.
+
+**2026-12-06 verdict on v19 (`docs/design/workspace.md` at commit `ae2c7b5`): does not pass; 0 open blocker, 2 open major, 7 open minor.**
