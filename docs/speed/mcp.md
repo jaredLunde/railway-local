@@ -586,3 +586,27 @@ one replacement in `apps/api/src/index.ts` whose `old` was the file's text inden
   owner** (it is not sent today): the router's 5xx by route since the live generation was applied.
 - The skill's step 5 now reads "Verify the page a person would open, not only the API behind it: give
   `railway_check` its path in `pages`" (15,483 of 15,500 bytes).
+
+### 8.10 The stand-ins that are gone (2026-12-06, after the daemon's `1e24f75` and the client's `9d56a83`)
+
+Sections 8.2, 8.4, 8.5 and 8.7 above were written before these landed; where they differ, this is what is true now.
+
+- **The relay's carrier is the designed one.** Inside: `sendUp` is one `POST /up { route: "/tool", body: { tool,
+  arguments }, timeoutSec: 3600 }` to the local daemon; 503 `noClient` (and a client's 501) is "No client is
+  attached…", 502 `gone` is "whether it was carried out is not known". Outside: `attachRelay` sets
+  `connectionTo(target).serve(answerUp(…))`. `mcp/uplink.ts`, `serveUp`, the second exec stream and the `sdkSandbox`
+  import are deleted. `railway_status` inside asks the daemon's `/state` for `clients` to know whether a client is
+  attached. **unit** (`test/mcp/inside.test.ts`, against a function that answers as the daemon's `up` does; the
+  daemon's and the connection's own halves are tested by their owners).
+- **Left for the client owner (M5):** a `Connection` reopens its stream only when it has something to send, and a
+  daemon with no stream attached answers "no client". So while this server serves, it asks `/state` every 15 s; a
+  dropped stream is back within that time. A connection that keeps itself open while a handler is set would remove
+  the timer.
+- **What changed** is the daemon's `POST /git` (outside the barrier, so it answers during a build and after a failed
+  one). `changesOf` is that one request; the shell script and its parser are deleted.
+- **The verified record:** the daemon records it when it runs the check (`/run` with `check`: `railway_run
+  check=true`, `railway_check sandbox=<name>`) and `/git` returns it. `railway_check` on home still runs `rlocal
+  check` by exec for the per-probe view, which the daemon does not see, so this server still keeps its own record for
+  that case; `railway_ship` takes the newer of the two (M2). One owner needs the daemon's check to return the probes.
+- Still asked of the daemon owner: `refused.near` and the whitespace-only match inside `/edit` (M4); `seen` (the
+  router's 5xx by route on the live generation) on `/wait` and `/run` replies.

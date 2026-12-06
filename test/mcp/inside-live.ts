@@ -33,6 +33,7 @@ function releaseSlot(): void {
 process.on("exit", releaseSlot);
 process.on("SIGTERM", () => stopped());
 let stopped: () => void = () => process.exit(143);
+let track: () => void = () => {};
 for (const began = Date.now(); !slot; ) {
   // Functional runs go beside a real thread; only a timing run (or a lock nobody has signed yet) is waited for (docs/DIRECTIVES.md).
   const exclusive = existsSync("/tmp/t3-harness.lock") && (!existsSync("/tmp/t3-harness.lock/owner") || readFileSync("/tmp/t3-harness.lock/owner", "utf8").split("\n")[0]!.trim() === "timing");
@@ -61,6 +62,8 @@ const numbers: Record<string, unknown> = {};
 // Stopped from outside: what this run created is still destroyed, by id, before it leaves.
 stopped = () => {
   void (async () => {
+    // A bring-up in flight has a sandbox before any call has returned its record: read the record again now.
+    track();
     for (const id of created) await destroySandbox(id, facts.environmentId).catch(() => {});
     console.log(`STOPPED: asked the platform to destroy ${created.join(", ") || "nothing (none created)"}`);
     process.exit(143);
@@ -76,7 +79,7 @@ try {
   Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_CWD: home.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "60", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
   const server = await import("../../mcp/server.ts");
   const remote = await import("../../mcp/remote.ts");
-  const track = (): void => {
+  track = (): void => {
     const record = recordOf(home.project);
     created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
   };
