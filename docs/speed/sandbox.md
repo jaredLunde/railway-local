@@ -483,7 +483,7 @@ write after the final snapshot, an unreachable sandbox and a failed export are a
   there; the idle timeout is in `seed.json` for it. The client's own heartbeat for "a request sent that has not
   arrived" is not built.
 
-### Forks and keep-one (design 5.1, 5.2, 6.6): built; the live run is in progress as this is written
+### Forks and keep-one (design 5.1, 5.2, 6.6): built; blocked live at the daemon's seal
 
 `sandboxFork` on this path: `/seal` on the base (in place of the old hold), ONE fork of the base, `/unseal` as soon
 as that create is answered, the other forks asked for together from the first fork once it is RUNNING and before
@@ -491,7 +491,22 @@ anything starts in it, then in each fork one exec (the old path's checks, the in
 handed again), the daemon started as a durable session, `/ready { kind: "fork", branch: <the fork's name> }`, and
 `rlocal up` only after the daemon says open. Each fork is named `<base name>-<label>` and is on a branch of that
 name. `sandbox destroy --keep <fork>` destroys the others through `destroyBox` (export verified, then `discard`)
-and records the kept fork as home. FORK-RESULTS
+and records the kept fork as home.
+
+Measured (runs 3 and 4, sandboxes 594e74fa and ed47572c): `sandbox fork --labels one,two` sent `/seal`; the daemon
+answered after 44.4 s and 54.0 s (it waits for a build in hand) with `ok: false`, "launchpad-api-2 would not stop",
+both times. The api runs two replicas in this slice. No fork was asked for and the base stayed open, which is what
+this side is meant to do on a refused seal; so nothing after the seal (one copy of the base, the second fork from
+the first, `/ready`, the fork's branch, keep-one with `discard`, home) has run on raildev. W7 is not run. The
+harness's fork leg (`forks` in `test/harness/workspace.ts`) is written and waits for a seal that succeeds.
+
+Measured in run 3 (the leg before it): attach by name from an empty bare repository: the platform query, the
+sandbox's own `seed.json`, an `/edit`, and an export of 73,924 bytes (a whole bundle) in 4618 ms; that repository's
+configuration byte-identical.
+
+Found by run 4, in the daemon's uncommitted snapshot change, not in this area: with `.railway/local` ignored, the
+added pathspec `:(exclude,literal).railway/local` makes `git add` exit 1 and no snapshot ref is written, so an
+export is "complete" without the work in progress. Reported to the coordinator with a three-line reproduction.
 
 ### Resume by name (design 5.3): built, not run live
 
