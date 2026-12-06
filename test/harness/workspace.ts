@@ -950,6 +950,46 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   disconnect(there);
 }
 
+/**
+ * Resume from the repository when a fork exported its own copy of the base's branch (found live by the tools owner:
+ * three refs ended in the name and the resume answered "nothing"). The base holds uncommitted work and has one fork;
+ * everything is destroyed (each exports first); `sandbox up` resuming the base's name starts a new sandbox from the
+ * base's own export, with the uncommitted work back as uncommitted work.
+ */
+async function refs(staged: Stage, target: SandboxTarget, where: string[], name: string, upArgs: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const content = `uncommitted before the destroy ${Date.now().toString(36)}`;
+  await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/refs-resume.harness.txt", content: `${content}\n` }] });
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", "r", "--size", SIZE, "--idle-minutes", "20"], "11-refs-fork", 30 * 60_000);
+  const fork = recordOf(project)?.forks?.[0];
+  if (fork?.id) extraSandboxes.push(fork.id);
+  disconnect(target);
+  const gone = await cli(project, ["sandbox", "destroy", ...where], "11-refs-destroy", 15 * 60_000);
+  const listed = git(project, "for-each-ref", "--format=%(refname)", "refs/remotes/", "refs/rlocal/").split("\n").filter(Boolean);
+  const holders = listed.filter(ref => /^refs\/remotes\/rlocal-[0-9a-f]{8}\//.test(ref) && ref.endsWith(`/${name}`));
+  const captures = (await listTemplates(target.environmentId).catch(() => [])).filter(entry => entry.name === `teardown.${target.sandboxId}` || (fork?.id && entry.name === `teardown.${fork.id}`)).map(entry => entry.name);
+  if (!run.check(
+    "refs: a base with uncommitted work and one fork are destroyed, each exporting first; the repository then holds the base's branch under more than one sandbox",
+    forked.status === 0 && gone.status === 0 && holders.length >= 2 && listed.includes(`refs/rlocal/${target.sandboxId.replace(/-/g, "").slice(0, 8)}/wip/${name}`),
+    `fork exit ${forked.status} in ${forked.seconds} s; destroy exit ${gone.status} in ${gone.seconds} s; refs ending in /${name}: ${holders.join(", ")}; the base's snapshot ref present: ${listed.includes(`refs/rlocal/${target.sandboxId.replace(/-/g, "").slice(0, 8)}/wip/${name}`)}; captures the platform kept of the two: ${captures.join(", ") || "none"}; ${run.oneLine(gone.output.split("\n").filter(line => /verified|export|captur/i.test(line)).join(" | ")).slice(0, 300)}`,
+  )) return;
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...upArgs], "11-refs-resume", 25 * 60_000, { RLOCAL_RESUME: name });
+  const saved = recordOf(project);
+  if (saved?.id) extraSandboxes.push(saved.id);
+  const said = up.output.split("\n").find(line => /resuming|cannot be resumed|can be resumed/.test(line)) ?? up.output.split("\n").slice(-3).join(" ");
+  run.note("refs: what the resume said", run.oneLine(said).slice(0, 400));
+  if (!run.check("refs: resuming the base's name starts a new sandbox from the base's own export", up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(`rlocal-${target.sandboxId.replace(/-/g, "").slice(0, 8)}/${name}`) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (the base was ${target.sandboxId.slice(0, 8)})`) || !saved?.id) return;
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const seen = await execOnce(there, [`echo "file=$(cat apps/api/refs-resume.harness.txt 2>/dev/null)"`, `echo "status=$(git status --porcelain | grep -c refs-resume)"`, `echo "branch=$(git symbolic-ref --short HEAD)"`].join("\n"), { cwd: there.projectDir });
+  const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  run.check(
+    "refs: the work that was uncommitted in the base is back, uncommitted, on the base's branch",
+    fact.file === content && fact.status === "1" && fact.branch === name,
+    `file: ${fact.file === content ? "the same bytes" : `"${fact.file}"`} (sha256 ${hashOf(`${content}\n`).slice(0, 16)}); git status lists it: ${fact.status}; branch ${fact.branch} (the base was ${name})`,
+  );
+  disconnect(there);
+}
+
 /** A named save under the daemon's seal, the sandbox destroyed, and the save resumed by name in a new sandbox. */
 async function save(staged: Stage, target: SandboxTarget, where: string[], name: string, upArgs: string[]): Promise<SandboxTarget | undefined> {
   const project = staged.copy.project;
@@ -1075,6 +1115,7 @@ try {
       if (!SKIP.has("forks")) await forks(staged, target, where);
       // Last of the legs that need the base: it destroys the base and leaves the checkout on a new sandbox.
       if (WITH.has("named")) await named(staged, target, where, upArgs);
+      else if (WITH.has("refs")) await refs(staged, target, where, saved.name ?? "", upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
       disconnect(target);
     }
