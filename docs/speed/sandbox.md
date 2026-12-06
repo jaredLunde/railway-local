@@ -916,6 +916,93 @@ healthy and the run's times stand.
   well: 127.2 s); lock read as `preparing`; `copy:ready` 2253 ms; daemon open and /list 200 at 4803 ms; the same
   commit, branch, `git status`, bytes and rows.
 
+### The sweep under the default freeze, with the round 19 checks (run 30: A, A2, B, C2, D; 2026-12-06)
+
+Five runs in one window with no other sandbox live in the environment, each from a clean worktree at the pin named.
+"Pace" is each fork's `up:pace` START mark (decision `host-pace-2`: healthy about 22 ms for small, slow over 33).
+The seal in every pass is the daemon's default, the freeze, by its own answer, with `RLOCAL_SEAL` set nowhere,
+except the one pass that asks for the stop by name. Every pass is one sample.
+
+| run | slice, size | pin | what | result |
+|---|---|---|---|---|
+| 30-A | api, small | cbb25ae | one fresh base; passes together, chain, together, stop | PASS 50/50, 1384 s |
+| 30-A2 | api, small | cbb25ae | a second fresh base; passes chain, together | PASS 28/28, 887 s |
+| 30-B | whole fixture, small | cbb25ae | one default pass, then a named save and a start from it | FAIL 22/25, 1133 s |
+| 30-C2 | api, small | 0c8a1ef | automatic template ON; the background save waited for; one default pass | PASS 19/19, 693 s |
+| 30-D | api, small | 0c8a1ef | automatic template ON; four forks asked at once after ready | FAIL 10/11, 445 s |
+
+**The sample table** (api slice, small; seconds from `sandbox fork`'s start to four of four ready):
+
+| base | order, seal | run, pass | four ready | copies answered after asked | base sealed | pace at each fork's start (ms) |
+|---|---|---|---|---|---|---|
+| fresh (its first copy) | together, freeze | A, 1 | 130.7 s | 56.1 s | 81.1 s | 23.2, 22.3, 22.3, 21.8 |
+| fresh (its first copy) | chain, freeze | A2, 1 | 131.5 s | 29.2 s the one copy of the base; siblings 13.6 to 13.9 s | 60.4 s | 21.6, 26.8, 21.3, 21.6 |
+| copied before | chain, freeze | A, 2 | 106.4 s | 11.5 s the one copy of the base; siblings about 12 s | 36.8 s | 24.7, 23.0, 21.4, 21.5 |
+| copied before | together, freeze | A, 3 | **91.2 s** | 12.9 to 15.0 s | 41.0 s | 22.6, 22.0, 21.9, 21.6 |
+| copied before | together, stop (asked by name) | A, 4 | 94.9 s | not read apart | 44.6 s | 21.3, 21.6, 22.1, 22.2 |
+| copied before | together, freeze | A2, 2 | (94.9 s, HOST SLOW: not quoted) | 15.3 to 15.7 s | 41.3 s | 22.0, 21.6, 84.1, 21.6 |
+| copied by its own background save | together, freeze | C2 | 95.9 s | 14.1 to 15.0 s | 42.7 s | 21.8, 21.3, 21.9, 21.6 |
+
+The first model's four forks were ready in 69.8 s (section 3). The best clean pass here is 91.2 s: **not beaten**.
+Cold bring-ups of the api slice: 241.1 s (A), 268.8 s (A2), 273.6 s (D); C2's (287.6 s) was host slow at its start
+mark (34.8 ms) and is not quoted. In A, pass 4, the stop's own step took 7,674 ms against the freeze's 1,092 to
+1,309 ms, all six containers were new processes after it, and Postgres said it "was shut down".
+
+**The first copy of a base costs more than later ones.** The first copies asked of a fresh base were answered
+after 56.1 s (four at once, A) and 29.2 s (one, A2); every later copy of the same base, in either order, after 11.5
+to 15.7 s. In B (whole fixture) the four first copies were answered after 37.2 to 37.8 s. What is known is the
+client's side only: when the copy was asked and when the platform answered. What is not known: where the platform
+spends it. `~/.raildev/logs/backboard.log` holds no sandbox or checkpoint events and there is no stacker log on
+this machine. Two bases per order, so "chain pays less for the first copy than together" (29.2 s against 56.1 s) is
+one sample against one.
+
+**The number a person meets, with the automatic template on (C2).** After `sandbox up` returns on a cold base, the
+background save begins within a second, asks the platform for the disk 26 s later, and is answered 50.5 s after
+that (one request); it is checked and renamed 89 s after the up returned and its command ends at 110 s. That save
+is the base's first copy. Four forks asked after it were answered in 14.1 to 15.0 s and were ready in 95.9 s,
+where the harness, which runs with the automatic template off, met 56.1 s copies and 130.7 s on a fresh base. A
+save on a base that had itself started from an automatic template took 32.1 s by its own line (the stopped first
+try of this leg, one sample).
+
+**A fork asked while that background save is in flight is refused (D): a product failure, open.** The four
+copies, asked 53 s after the save had asked for its disk and 4.3 s before the platform answered it, were answered
+in 14.3 to 15.0 s, so they did not pay the first copy again. Then all four were destroyed as not vouched: "the
+base was written to while its disk was copied (it holds no manifest of a save)", `sandbox fork` exit 1, 0 of 4
+ready. By the marks: the fork wrote its manifest into the one file a save and a fork share
+(`/work/.rlocal/template-whole`) at 15:08:43Z; the save's after-check answered ok at 15:08:55Z and removed it, as
+an after-check does; the fork's after-check at 15:09:04Z found none. Two faults: the later asker's manifest is
+taken away by the earlier one's check, and the save's check passed against a manifest written 53 s after the save
+asked for its disk, which cannot vouch for that disk (the template was deleted). The daemon sealed the base for
+the fork while it held it for the save. Not reproduced a second time; not fixed at this commit.
+
+**The round 19 checks, per pass** (A, A2, C2: all pass in every pass). Which seal by the daemon's answer; the
+base's after-check and no fork refused; in every fork the marker row, key and object written just before the seal,
+the dump's checksum and insert count and the cache's and bucket's sums equal to the base's, Postgres recovered and
+accepting connections, `rlocal check` n of n; `git fsck --full` and `git status` in the base and each fork; the
+base's containers the same processes after the unseal (start times and pids); 200 at the base's address 1 s after
+the command; no sandbox left behind that nobody received. From 0c8a1ef the check is asked first in each fork with
+its time since the fork's up returned (C2: 12 of 12 in all four, asked 17.5 to 25.9 s after), a failed one is
+asked once more after 30 s with both kept, and a job container is counted apart from "the same processes".
+
+**Run B, the whole fixture (its times are of the whole fixture and are not set beside the table above).** Cold
+bring-up 530.7 s. One default pass: four forks ready in 150.7 s, pace 21.8, 21.9, 22.4, 21.8 ms; base sealed 77.5
+s; after-check ok in 16,911 ms. Three checks failed, recorded as fails and not re-scored:
+- `rlocal check` in fork a said 4 of 23 failed, each a timeout at one of the fork's own routes; forks b, c, d 23 of
+  23; fork a's data was equal to the base's like the others (dump 3b8b2fd027b3c892, 955,004 inserts). The check was
+  asked 19 s after fork a's up returned, beside a dump and a `git fsck` my script ran in all four forks at once.
+  Not shown to be the product, not shown not to be. The fork was destroyed by keep-one before it could be asked again.
+- The base's cron job container (`launchpad-trending-1`), never started before the seal, had started at
+  14:30:41.167Z, 180 ms before the unseal answered by this machine's clock; the ten long-running containers kept
+  their start times and pids. The check counted the job as a changed process. Whether the schedule fires at the
+  thaw, and whether it can fire while sealed, is the daemon owner's to say.
+- The named leg compared the start with the wrong sandbox: a harness fault. After keep-one the checkout's home
+  was fork b, `sandbox save` saved the home as it says, and the leg had written its uncommitted work into the base.
+  So B does not show a named save carrying uncommitted work. It does show `nameChecked` live for the first time
+  (saved as `unchecked.a7064aa7.…`, after-check ok, renamed in 4,385 ms, replaced false), the save in 58 s (sealed
+  45.7 s, the seal itself 8.7 s), and a start from it in 104.1 s, "Ready in 51.6s", pace 26.4 ms. Fixed in f480fa1.
+
+Evidence, not committed: `scratchpad/evidence/run-30-{A,A2,B,C2,D,C-stopped}/` of the session that ran it.
+
 ### Three rules of review round 18 (unit tested, and the shells run in a Debian container; none run live yet)
 
 - **A manifest vouches for one take** (decision `capture-one-take`). The source's after-check removes the manifest
