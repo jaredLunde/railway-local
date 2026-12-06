@@ -8,7 +8,7 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
@@ -597,10 +597,22 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
-/** Whether `pid` is an rlocal daemon by its command line (a pid from a record may be anything after a reboot). */
+/**
+ * Whether `pid` is an rlocal daemon by its command line (a pid from a record may be anything after a reboot). The
+ * counted session of a sandbox has the same command line (`up --serve --durable`) and is not one: the daemon it
+ * starts carries RLOCAL_DAEMON_DETACHED, read from the process's own environment where that can be read.
+ */
 const isDaemon = (pid: number): boolean => {
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
-  return listed.status !== 0 ? true : /\bup\b.*--serve\b/.test(listed.stdout ?? "");
+  if (listed.status !== 0) return true;
+  if (!/\bup\b.*--serve\b/.test(listed.stdout ?? "")) return false;
+  if (!/--durable\b/.test(listed.stdout ?? "")) return true;
+  try {
+    const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    return !(env.some(line => line.startsWith("RAILWAY_SANDBOX_ID=")) && env.includes("RLOCAL_WORKSPACE=1")) || env.includes("RLOCAL_DAEMON_DETACHED=1");
+  } catch {
+    return true;
+  }
 };
 
 /** Makes sure this project has an apply server from this code and with these arguments. Returns at once. */
@@ -611,11 +623,13 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
   if (process.env.RLOCAL_DAEMON === "external") return;
   try {
     const args = reapplyArgs(flags);
-    const record = readServer(loaded.state.dir);
+    const found = readServer(loaded.state.dir);
+    // A record of another boot or another machine (a copied disk) names nobody here: not believed, and its pid is not signalled.
+    const record = found && !recordStale(found) ? found : undefined;
     if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode() && existsSync(record.socket)) return;
     // One starting already (an `up` and the follower's first apply can both get here): it has not opened its socket yet.
     if (record && pidAlive(record.pid) && record.stamp === sourceStamp() && Date.now() - Date.parse(record.startedAt) < 10_000 && JSON.stringify(record.args) === JSON.stringify(args) && record.instance === (flags.instance ?? "") && (record.mode ?? "") === serverMode()) return;
-    if (record && pidAlive(record.pid) && record.pid !== process.pid) {
+    if (record && pidAlive(record.pid) && record.pid !== process.pid && isDaemon(record.pid)) {
       try {
         process.kill(record.pid, "SIGTERM");
       } catch {}
@@ -625,7 +639,7 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
     child.unref();
     // Recorded at once, so `down` can stop it even before it has started listening; it rewrites this when it does.
     if (child.pid) {
-      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
+      const record: ServerRecord = { pid: child.pid, socket: socketPath(loaded.state.dir), stamp: sourceStamp(), startedAt: new Date().toISOString(), args, instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}), sandbox: process.env.RAILWAY_SANDBOX_ID ?? "" };
       writeFileSync(join(loaded.state.dir, SERVER_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
     }
   } catch {
@@ -635,7 +649,8 @@ function ensureServer(flags: Flags, loaded: Loaded): void {
 
 function stopServer(stateDir: string): void {
   const record = readServer(stateDir);
-  if (record && pidAlive(record.pid)) {
+  // Only a daemon of this machine is told to go: a copied or older-boot record's pid is some other process.
+  if (record && !recordStale(record) && pidAlive(record.pid) && isDaemon(record.pid)) {
     try {
       process.kill(record.pid, "SIGTERM");
     } catch {}
@@ -893,7 +908,14 @@ async function serve(flags: Flags): Promise<void> {
     },
   });
 
+  const startedAt = new Date().toISOString();
   const server = createServer((request, response) => {
+    // Who this is: what a starting daemon (or anyone) believes a record on, in place of "its pid exists".
+    if (request.method === "POST" && request.url === "/identity") {
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" });
+      return void response.end(JSON.stringify({ pid: process.pid, stamp, sandbox: process.env.RAILWAY_SANDBOX_ID ?? "", startedAt }));
+    }
     // A workspace route, or a relay attaching (src/workspace-server.ts).
     if (request.method === "POST" && request.url && request.url !== "/apply") return answerHttp(core, request, response);
     if (request.method !== "POST" || request.url !== "/apply") {
@@ -984,32 +1006,49 @@ async function serve(flags: Flags): Promise<void> {
   // a daemon that leaves removes the socket's path, which would otherwise be this one's. (Found live: a re-up after
   // rlocal's own code changed started the new daemon while the old one had not yet noticed; the new one left, the old
   // one left 15 s later, and the sandbox had none.)
-  // A record is believed only if its pid is a daemon's: on a disk booted from a capture the record is another boot's,
-  // and its pid may be any process of this one. And a daemon that cannot be reached (its socket's path is gone and it
-  // is not just starting) is replaced like one from other code.
-  const announced = readServer(stateDir);
-  if (announced && announced.pid !== process.pid && pidAlive(announced.pid) && isDaemon(announced.pid)) {
-    const reachable = existsSync(announced.socket) || Date.now() - Date.parse(announced.startedAt) < 10_000;
-    if (reachable && announced.stamp === stamp && (announced.mode ?? "") === serverMode() && JSON.stringify(announced.args) === JSON.stringify(reapplyArgs(flags)) && announced.instance === (flags.instance ?? "")) leave();
+  // A record is believed only if something ANSWERS on its socket as the daemon it names (`/identity`): a pid does not
+  // identify a process across a boot or a copy, and the socket's file is copied with the disk. (Found live: in a
+  // fork, the base's record named pid 201; on the fresh boot pid 201 was this sandbox's own counted session, whose
+  // command line is a daemon's; the copied socket file existed; every daemon started there took the record for a
+  // live daemon like itself and left, for ever.) A record of another sandbox or of before this boot is stale at
+  // once: nothing is asked or signalled, and it is replaced. Otherwise the daemon it names is asked, for a short
+  // bound if it may still be starting; one like this one that answers makes this one unneeded; anything else is
+  // replaced, and told to go first if its process really is a daemon. This start never waits without a bound.
+  const here = process.env.RAILWAY_SANDBOX_ID ?? "";
+  const startingFile = join(stateDir, "daemon.starting.json");
+  const say = (waits: string): void => {
     try {
-      process.kill(announced.pid, "SIGTERM");
+      writeFileSync(startingFile, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), waits })}\n`);
     } catch {}
-    for (let waited = 0; pidAlive(announced.pid) && waited < 10_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
-    if (pidAlive(announced.pid)) {
+  };
+  const decided = await startDecision(readServer(stateDir), { pid: process.pid, stamp, sandbox: here, mode: serverMode(), args: reapplyArgs(flags), instance: flags.instance ?? "" }, { alive: pidAlive, isDaemon, said: say });
+  if (decided.action === "leave") {
+    rmSync(startingFile, { force: true });
+    leave();
+  }
+  if (decided.signal) {
+    say(`telling the daemon recorded as process ${decided.signal} to go (${decided.why}), for ten seconds at most`);
+    try {
+      process.kill(decided.signal, "SIGTERM");
+    } catch {}
+    for (let waited = 0; pidAlive(decided.signal) && waited < 10_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    if (pidAlive(decided.signal)) {
       try {
-        process.kill(announced.pid, "SIGKILL");
+        process.kill(decided.signal, "SIGKILL");
       } catch {}
     }
   }
+  // The path is unlinked whatever it was: a copied disk's file, or a daemon's that is gone.
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, resolve);
   });
   listening = true;
+  rmSync(startingFile, { force: true });
   chmodSync(socket, 0o600);
   if (!flags.durable && first.compose.ps().length === 0) leave();
-  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
+  const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt, args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}), sandbox: here };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
 

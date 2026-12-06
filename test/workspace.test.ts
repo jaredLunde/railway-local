@@ -2,7 +2,7 @@
 // edit as compare-and-replace. Test names carry the invariant they prove (W2, W8).
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -3135,5 +3135,78 @@ test("the branch every reply carries is read from the repository's HEAD file and
     assert.deepEqual([core.where().branch, says()], ["HEAD", "HEAD"]);
   } finally {
     core.close();
+  }
+});
+
+test("a daemon's record is believed only if something answers on its socket as that daemon: a copied disk's record (another sandbox's) with a LIVE unrelated pid and a stale socket file is replaced at once and its pid is never signalled; so is one from before this boot; an old-format record is settled by asking; a daemon that answers as itself makes the starter leave; the start is bounded", async () => {
+  const { daemonAnswers, recordStale, startDecision } = await import("../src/apply-client.ts");
+  const { createServer } = await import("node:http");
+  const dir = mkdtempSync(join(tmpdir(), "rl-rec-"));
+  const socket = join(dir, "d.sock");
+  // The copied disk: the base's record, and the socket's FILE with nothing listening behind it.
+  writeFileSync(socket, "");
+  const self = { pid: 4242, stamp: "code-1", sandbox: "the-copy", mode: "workspace", args: ["--only", "api"], instance: "" };
+  // Its pid is alive on this machine and is some other process (here: this test), which even looks like a daemon.
+  const carried = { pid: process.pid, socket, stamp: "code-1", startedAt: new Date().toISOString(), args: ["--only", "api"], instance: "", mode: "workspace", sandbox: "the-base" };
+  const asked: string[] = [];
+  const said: string[] = [];
+  const deps = { alive: () => true, isDaemon: () => true, said: (text: string) => void said.push(text), ask: async (record: { socket: string }) => (asked.push(record.socket), daemonAnswers(record as never, 300)) };
+  let began = Date.now();
+  const copy = await startDecision(carried, self, deps);
+  assert.deepEqual([copy.action, copy.signal, asked.length], ["take", undefined, 0], "taken at once: nothing asked, nothing signalled");
+  assert.match(copy.why, /names sandbox the-base, and this is the-copy/);
+  assert.match(said[0]!, /replacing a record that is not this machine's/);
+  assert.ok(Date.now() - began < 500);
+  // Before this boot (the same machine restarted): stale by the boot time, whatever the pid is now.
+  assert.match(recordStale({ ...carried, sandbox: "", startedAt: "2026-01-01T00:00:00Z" }, { sandbox: "", bootMs: Date.parse("2026-06-01T00:00:00Z") }) ?? "", /before this machine booted/);
+  assert.equal(recordStale({ ...carried, sandbox: "", startedAt: "2026-06-02T00:00:00Z" }, { sandbox: "", bootMs: Date.parse("2026-06-01T00:00:00Z") }), undefined);
+  // A record from before records named their sandbox: nothing answers on the stale file, so it is taken over, in a
+  // bounded time; the live pid is told to go only if its process is a daemon's, never otherwise.
+  const { sandbox: _none, ...old } = carried;
+  began = Date.now();
+  const unknown = await startDecision(old, self, { ...deps, isDaemon: () => false });
+  assert.deepEqual([unknown.action, unknown.signal, unknown.why], ["take", undefined, "nothing answers on the recorded socket"]);
+  assert.ok(Date.now() - began < 2500, "asked once, not for ever");
+  began = Date.now();
+  const hung = await startDecision(old, self, { ...deps, askForMs: 600 });
+  assert.deepEqual([hung.action, hung.signal], ["take", process.pid], "a daemon's process that never answers is replaced, and told to go");
+  assert.ok(Date.now() - began >= 600 && Date.now() - began < 4000, "asked for the bound, and no longer");
+  // A daemon that listens there and answers.
+  rmSync(socket, { force: true });
+  let identity: Record<string, unknown> = { pid: process.pid, stamp: "code-1", sandbox: "the-copy", startedAt: carried.startedAt };
+  const server = createServer((request, response) => {
+    request.resume();
+    if (request.url !== "/identity") return void response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify(identity));
+  });
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  try {
+    const mine = { ...carried, sandbox: "the-copy" };
+    assert.equal((await startDecision(mine, self, deps)).action, "leave", "the same daemon, the same code, started the same way");
+    // The same daemon from other code, or started with other arguments: replaced, and told to go.
+    assert.deepEqual(await startDecision({ ...mine, args: ["--only", "web"] }, self, deps).then(row => [row.action, row.signal]), ["take", process.pid]);
+    identity = { ...identity, stamp: "code-0" };
+    assert.deepEqual(await startDecision(mine, self, deps).then(row => [row.action, row.signal]), ["take", process.pid]);
+    // What answers is another process than the record names (or says it is in another sandbox): not believed; told to go only if the recorded pid is a daemon's.
+    identity = { ...identity, stamp: "code-1", pid: 1 };
+    assert.deepEqual(await startDecision(mine, self, { ...deps, isDaemon: () => false }).then(row => [row.action, row.signal, row.why]), ["take", undefined, "what answers on the recorded socket is not the recorded daemon"]);
+    identity = { ...identity, pid: process.pid, sandbox: "the-base" };
+    assert.equal((await startDecision(mine, self, { ...deps, isDaemon: () => false })).action, "take");
+    // A daemon from code before this one answers 404 to the question: "other", decided without waiting out the bound.
+    began = Date.now();
+    assert.equal(await daemonAnswers({ ...mine, socket }, 300).then(() => "answered"), "answered");
+    const before = createServer((request, response) => void (request.resume(), response.writeHead(404).end()));
+    const socket2 = join(dir, "e.sock");
+    await new Promise<void>(resolve => before.listen(socket2, resolve));
+    const older = await startDecision({ ...mine, socket: socket2 }, self, deps);
+    before.close();
+    assert.deepEqual([older.action, older.signal], ["take", process.pid]);
+    assert.ok(Date.now() - began < 2000);
+    // No record, or the starter's own.
+    assert.equal((await startDecision(undefined, self, deps)).action, "take");
+    assert.equal((await startDecision({ ...mine, pid: self.pid }, self, deps)).action, "take");
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

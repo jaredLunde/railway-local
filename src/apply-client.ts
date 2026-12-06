@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir, uptime, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aliveRunning } from "./alive.ts";
@@ -44,6 +44,80 @@ export interface ServerRecord {
   instance: string;
   /** "workspace" when the daemon builds each generation itself (RLOCAL_WORKSPACE=1); absent on the old path. */
   mode?: string;
+  /** The sandbox the daemon runs in ("" outside one). A record that names another is a copied disk's: its pid and socket are another machine's. */
+  sandbox?: string;
+}
+
+/** When this machine booted, as milliseconds since the epoch; undefined when it cannot be read. */
+export function bootTimeMs(): number | undefined {
+  try {
+    const btime = /^btime (\d+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1];
+    if (btime) return Number(btime) * 1000;
+  } catch {}
+  const up = uptime();
+  return up > 0 ? Date.now() - up * 1000 : undefined;
+}
+
+/**
+ * Why a daemon's record cannot be this machine's, or undefined. A pid does not identify a process across a boot or
+ * a copy of a disk, and a socket's FILE is copied with the disk: a record is another machine's when it names another
+ * sandbox (a fork, a template start, a resume: each is a new sandbox on a copied disk), or was written before this
+ * machine booted. (In a sandbox the first is what decides: a machine booted from a copy can report the boot time of
+ * the machine it was copied from; measured.) Pure.
+ */
+export function recordStale(record: ServerRecord, here: { sandbox: string; bootMs?: number | undefined } = { sandbox: process.env.RAILWAY_SANDBOX_ID ?? "", bootMs: bootTimeMs() }): string | undefined {
+  // (A record from before records named their sandbox says nothing either way: what answers on its socket decides.)
+  if (here.sandbox && record.sandbox !== undefined && record.sandbox !== here.sandbox) return `it names ${record.sandbox ? `sandbox ${record.sandbox}` : "no sandbox"}, and this is ${here.sandbox}: the record came with a copy of the disk`;
+  const started = Date.parse(record.startedAt);
+  if (here.bootMs !== undefined && Number.isFinite(started) && started < here.bootMs - 2000) return `it was written at ${record.startedAt}, before this machine booted (${new Date(here.bootMs).toISOString()})`;
+  return undefined;
+}
+
+/** What a daemon says of itself on `/identity`. */
+export interface DaemonIdentity {
+  pid: number;
+  stamp: string;
+  sandbox: string;
+  startedAt: string;
+}
+
+/**
+ * Asks whatever listens on the record's socket who it is. Undefined when nothing answers in `timeoutMs` (nothing
+ * listens: the file is a copied disk's, or the daemon is gone or hung); "other" when something answers that does
+ * not know the question (a daemon from older code). A record is BELIEVED only on this answer naming the record's own pid: never because a process with
+ * that pid exists and a file with that path exists. Never rejects.
+ */
+export function daemonAnswers(record: ServerRecord, timeoutMs = 1500): Promise<DaemonIdentity | "other" | undefined> {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = (value: DaemonIdentity | "other" | undefined) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const req = request({ socketPath: record.socket, path: "/identity", method: "POST" }, response => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (text += chunk));
+      response.on("error", () => finish(undefined));
+      response.on("end", () => {
+        try {
+          const said = JSON.parse(text) as DaemonIdentity;
+          finish(response.statusCode === 200 && typeof said.pid === "number" && typeof said.stamp === "string" ? said : "other");
+        } catch {
+          // Something answers there and does not know the question: a daemon from code before this one.
+          finish("other");
+        }
+      });
+    });
+    const timer = setTimeout(() => {
+      req.destroy();
+      finish(undefined);
+    }, timeoutMs);
+    req.on("error", () => finish(undefined));
+    req.end();
+  });
 }
 
 /** The variables an apply reads anew on every run; a caller's values for them travel with the request. */
@@ -268,4 +342,56 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const env = Object.fromEntries(PER_APPLY_ENV.flatMap(name => (process.env[name] ? [[name, process.env[name]!]] : [])));
   const status = stateDir ? await askServer(stateDir, { args, instance: process.env.RLOCAL_INSTANCE ?? "", env, onText: text => void process.stdout.write(text.replace(new RegExp(`${EXIT_MARK}\\d+\\s*$`), "")) }) : undefined;
   process.exit(status ?? NO_SERVER);
+}
+
+/** What a starting daemon is, for comparing with a record. */
+export interface DaemonSelf {
+  pid: number;
+  stamp: string;
+  sandbox: string;
+  mode: string;
+  args: string[];
+  instance: string;
+}
+
+/**
+ * What a daemon that is starting does about the record it finds. Never by "a process with that pid exists and a file
+ * with that path exists": a pid does not identify a process across a boot or a copy of a disk, and a socket's file
+ * is copied with the disk.
+ *  - No record, or its own: `take`.
+ *  - A record that cannot be this machine's (`recordStale`): `take` at once; nothing is asked, nothing is signalled.
+ *  - Otherwise whatever listens on the record's socket is asked who it is: for ten seconds if the recorded pid is a
+ *    daemon's process (it may be starting, or busy), once if it is not. A daemon that answers as the record's own
+ *    process, in this sandbox, from this code and started the same way: `leave`, this one is not needed. Anything
+ *    else: `take`, and `signal` names the recorded pid when its process is a daemon to be told to go first (one from
+ *    other code, or one that does not answer); never a process that is not a daemon.
+ * `said` is told what is being waited for, before each wait. The whole of it is bounded.
+ */
+export async function startDecision(
+  record: ServerRecord | undefined,
+  self: DaemonSelf,
+  deps: { stale?: (record: ServerRecord) => string | undefined; ask?: (record: ServerRecord) => Promise<DaemonIdentity | "other" | undefined>; alive: (pid: number) => boolean; isDaemon: (pid: number) => boolean; said?: (waits: string) => void; askForMs?: number },
+): Promise<{ action: "take" | "leave"; why: string; signal?: number }> {
+  if (!record) return { action: "take", why: "no daemon is recorded" };
+  if (record.pid === self.pid) return { action: "take", why: "the record is this process's own" };
+  const stale = (deps.stale ?? (found => recordStale(found, { sandbox: self.sandbox, bootMs: bootTimeMs() })))(record);
+  if (stale) {
+    deps.said?.(`replacing a record that is not this machine's (${stale})`);
+    return { action: "take", why: `the record is not this machine's: ${stale}` };
+  }
+  const ask = deps.ask ?? (found => daemonAnswers(found));
+  const daemon = deps.alive(record.pid) && deps.isDaemon(record.pid);
+  const until = Date.now() + (daemon ? (deps.askForMs ?? 10_000) : 0);
+  deps.said?.(`asking the daemon recorded as process ${record.pid} who it is${daemon ? `, until ${new Date(until).toISOString()}` : ", once: no daemon runs as that process"}`);
+  let identity = await ask(record);
+  while (!identity && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    identity = await ask(record);
+  }
+  const itself = identity !== undefined && identity !== "other" && identity.pid === record.pid && identity.sandbox === self.sandbox;
+  if (itself && (identity as DaemonIdentity).stamp === self.stamp && record.stamp === self.stamp && (record.mode ?? "") === self.mode && JSON.stringify(record.args) === JSON.stringify(self.args) && record.instance === self.instance) return { action: "leave", why: `the daemon recorded as process ${record.pid} answers as itself, from this code, started the same way` };
+  const why = itself ? "a daemon from other code or started otherwise answers there" : identity ? "what answers on the recorded socket is not the recorded daemon" : "nothing answers on the recorded socket";
+  // Told to go first only if its process really is a daemon (or it said so itself).
+  const signal = deps.alive(record.pid) && (itself || deps.isDaemon(record.pid)) ? record.pid : undefined;
+  return { action: "take", why, ...(signal ? { signal } : {}) };
 }
