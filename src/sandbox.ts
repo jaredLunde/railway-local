@@ -327,7 +327,32 @@ export function execStreaming(cwd: string, saved: Box, command: string, input?: 
  * Runs a shell command in the sandbox and returns what it printed, without
  * blocking this process: the MCP server calls it while it answers other tools.
  */
-export function execIn(cwd: string, saved: Box, command: string, options: { input?: Buffer; timeoutMs?: number } = {}): Promise<{ status: number; output: string }> {
+/**
+ * True when what an exec printed is the transport giving up, not the command's own failure: the CLI could not read
+ * the platform's answer (a body that is not JSON, or cut) or the stream to the sandbox was reset. The command may or
+ * may not have run.
+ */
+export const transportFailed = (result: { status: number; output: string }): boolean => result.status !== 0 && /error decoding response body|exec stream failed|Connection reset without closing handshake|connection closed before message completed/i.test(result.output);
+
+/**
+ * Runs an exec that is SAFE TO RUN TWICE again when the transport gave up (`transportFailed`), up to `again` more
+ * times, a moment apart. A failure after the last try carries what every try printed, so the platform's words are
+ * not lost. A command's own non-zero exit is returned as it is, never tried again.
+ */
+export async function execAgain(run: () => Promise<{ status: number; output: string }>, again: number, pauseMs = 1500): Promise<{ status: number; output: string; tries: number }> {
+  const said: string[] = [];
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await run();
+    if (!transportFailed(result) || attempt > again) return { status: result.status, output: said.length && result.status !== 0 ? [...said, `try ${attempt}: ${result.output.trim()}`].join("\n") : result.output, tries: attempt };
+    said.push(`try ${attempt}: ${result.output.trim()}`);
+    mark("exec:again", { attempt });
+    await new Promise(resolve => setTimeout(resolve, pauseMs));
+  }
+}
+
+/** One exec in the sandbox. `again`: for a command that is safe to run twice, how many more times to run it when the transport gave up (see `execAgain`). */
+export function execIn(cwd: string, saved: Box, command: string, options: { input?: Buffer; timeoutMs?: number; again?: number } = {}): Promise<{ status: number; output: string }> {
+  if (options.again) return execAgain(() => execIn(cwd, saved, command, { ...options, again: 0 }), options.again);
   return new Promise(resolve => {
     const began = performance.now();
     const child = spawn(backend.bin, ["sandbox", "exec", "--id", saved.id, ...scope(saved), "--", command], { cwd, stdio: [options.input ? "pipe" : "ignore", "pipe", "pipe"], env: backend.env });

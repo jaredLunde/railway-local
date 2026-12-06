@@ -617,3 +617,24 @@ test("resume by a sandbox's name finds a named save of it: the platform lists a 
   const own = [{ key: "teardown.x", sourceSandboxId: "x", sourceSandboxName: "n" }];
   assert.deepEqual(withSources(own, { "teardown.x": { from: "y" } }), own);
 });
+
+test("an exec that is safe to run twice is run again when the transport gave up, and its failure keeps what every try printed; a command's own failure is never run again", async () => {
+  const { execAgain, transportFailed } = await import("../src/sandbox.ts");
+  // What the CLI printed at 03:46Z on raildev (door A's evidence): the platform's answer was not JSON.
+  const cut = { status: 1, output: "Error: could not read the sandbox\n\nCaused by:\n    0: error decoding response body\n    1: expected value at line 1 column 1\n" };
+  assert.equal(transportFailed(cut), true);
+  assert.equal(transportFailed({ status: 1, output: "exec stream failed\nCaused by:\n    0: tungstenite error\n    1: WebSocket protocol error: Connection reset without closing handshake" }), true);
+  assert.equal(transportFailed({ status: 2, output: "bash: nope: command not found" }), false);
+  assert.equal(transportFailed({ status: 0, output: "error decoding response body" }), false, "a command that succeeded and printed those words");
+  let runs = 0;
+  const twice = await execAgain(async () => ((runs += 1) < 3 ? cut : { status: 0, output: "prepared" }), 2, 1);
+  assert.deepEqual([twice.status, twice.output, twice.tries, runs], [0, "prepared", 3, 3]);
+  runs = 0;
+  const never = await execAgain(async () => ((runs += 1), cut), 2, 1);
+  assert.equal(never.status, 1);
+  assert.equal(runs, 3);
+  assert.match(never.output, /try 1: [\s\S]*expected value at line 1 column 1[\s\S]*try 3: /);
+  runs = 0;
+  const own = await execAgain(async () => ((runs += 1), { status: 2, output: "no such file" }), 2, 1);
+  assert.deepEqual([own.status, own.output, runs], [2, "no such file", 1]);
+});
