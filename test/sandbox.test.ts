@@ -1090,7 +1090,7 @@ test("a save has its name only once it has been checked: it is taken under an un
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
   // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
-  const order = ["saveTemplate(saved.environment, box.id, uncheckedName(box.id)", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
+  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
   assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
   assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
@@ -1103,4 +1103,19 @@ test("the wait for a copy's Docker engine starts no process until the engine's s
   assert.match(DOCKER_WAIT, /^for i in \$\(seq 1 240\); do \[ -S \/var\/run\/docker\.sock \] && break; sleep 0\.25; done; for i in \$\(seq 1 60\); do docker version .* && break; sleep 1; done$/);
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /docker info >\/dev\/null 2>&1 && break; sleep 0\.25/, "no loop asks the engine four times a second");
+});
+
+test("a take says so at the moment the platform is asked for the disk, and when it has answered, in the words the tools read", async () => {
+  const { askingSaid, answeredSaid } = await import("../src/sandbox.ts");
+  const { SAVE_ASKED } = await import("../mcp/remote.ts");
+  const asking = askingSaid("save", "9bff7c83-aaaa", "unchecked.9bff7c83.abc");
+  assert.equal(asking, "  asking the platform to save the disk of sandbox 9bff7c83-aaaa as unchecked.9bff7c83.abc");
+  assert.match(asking, SAVE_ASKED);
+  assert.match(askingSaid("copy", "9bff7c83-aaaa", "fork a"), SAVE_ASKED);
+  const answered = answeredSaid("save", "held as unchecked.9bff7c83.abc until it is checked");
+  assert.match(answered, /^  the platform has answered: the disk is saved; /);
+  assert.doesNotMatch(answered, SAVE_ASKED, "the answer is not read as a request");
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.ok(source.indexOf("out(c.dim(askingSaid(\"save\", box.id, pending)))") < source.indexOf("await saveTemplate(saved.environment, box.id, pending"), "printed before the platform is asked");
+  assert.ok(source.indexOf("askingSaid(\"copy\", from") < source.indexOf("created = await createSandbox(request)"));
 });

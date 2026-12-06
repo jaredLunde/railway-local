@@ -1888,6 +1888,14 @@ export const notWholeSaid = (template: string, why: string, sandboxId: string, d
 export const uncheckedSaid = (name: string): string =>
   `${name} was taken but never checked: the save that took it ended before it had seen that the sandbox did not change while its disk was taken, so the copy could hold names without their contents. It cannot be started from, and is deleted at the next save. Save again from a running sandbox.`;
 
+/**
+ * The line printed at the moment the platform is asked for a disk (a save, or the copy a fork is), and the one printed
+ * when it has answered. Pure. The tools read a client's output for these words to tell a take in progress from one
+ * that never began or failed (mcp/remote.ts SAVE_ASKED): "asking the platform to <save|copy> the disk …".
+ */
+export const askingSaid = (what: "save" | "copy", sandboxId: string, as: string): string => `  asking the platform to ${what} the disk of sandbox ${sandboxId} as ${as}`;
+export const answeredSaid = (what: "save" | "copy", then: string): string => `  the platform has answered: the disk is ${what === "save" ? "saved" : "copied"}; ${then}`;
+
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
@@ -2590,8 +2598,10 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       while (!created) {
         try {
           mark("fork:request", { label, busy });
+          if (busy === 0) out(c.dim(askingSaid("copy", from, `fork ${label}`)));
           created = await createSandbox(request);
           mark("fork:answered", { label, box: created.id, volumes: created.volumes.length });
+          out(c.dim(answeredSaid("copy", `fork ${label} is sandbox ${created.id}`)));
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           const answered = /^raildev GraphQL/.test(message);
@@ -3033,8 +3043,11 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     try {
       mark("save:request", { box: box.id, attempt, automatic, round });
       // Taken under an unchecked name: it has the name that was asked for only once the check below has passed.
-      const taken = await saveTemplate(saved.environment, box.id, uncheckedName(box.id), automatic && mounts ? { includeVolumes: false } : {});
+      const pending = uncheckedName(box.id);
+      out(c.dim(askingSaid("save", box.id, pending)));
+      const taken = await saveTemplate(saved.environment, box.id, pending, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
+      out(c.dim(answeredSaid("save", `held as ${taken.name} until it is checked: it becomes ${name} once nothing is seen to have changed while it was taken`)));
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
       const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched), { timeoutMs: 120_000 });
       const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
