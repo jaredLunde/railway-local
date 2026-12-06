@@ -512,9 +512,11 @@ never do. "Runs" says where its processes execute.
     (`mcp/skill-inside.ts`: a rewrite of `mcp/skill/railway/SKILL.md`, not a second copy).
   - **`railway_ship`** (`mcp/ship.ts`): the person's own git on the person's repository, after
     one export by rlocal's exporter (`sandboxExport`, `loadForSandbox`: pinned). It ships the
-    commit the last passing check recorded: the daemon's own record when the daemon ran the
-    check (`/git` returns it), else the one this server kept for a check it ran by exec
-    (`.railway/local/mcp/verified-<id8>.json`; section 10, M2). After a merge its result says
+    commit the last passing check recorded, and the record is the sandbox's daemon's alone:
+    every check of a sandbox is run by that daemon (`/run` with `check: true`) and `/git`
+    returns what it recorded. This server tells the daemon nothing about what passed. Its file
+    (`.railway/local/mcp/verified-<id8>.json`) is a copy of the daemon's record, read only when
+    the sandbox cannot be asked, and the answer says that is what it is. After a merge its result says
     what the merge set off, as known and how (`readAfterMerge`, `describeAfterMerge`): the
     remote's own lines from the push, bounded; for a remote on this machine, whether a receive
     hook ran inside the push; for a GitHub remote, the deployments GitHub lists for the merged

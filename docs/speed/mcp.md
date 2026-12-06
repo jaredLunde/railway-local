@@ -484,9 +484,10 @@ inside finding the registered server.
 
 ### 8.4 `railway_ship`, the client half (`mcp/ship.ts`, `mcp/server.ts` `toolShip`)
 
-- A passing `railway_check` in workspace mode records what it proved, read from the sandbox's git in one more
-  request: commit, tree, base (the seed's recorded head), generation, and the uncommitted paths. Kept at
-  `.railway/local/mcp/verified-<id8>.json` (a stand-in: it belongs with the sandbox's daemon, M2).
+- A `railway_check` of a sandbox is run by that sandbox's daemon (`/run` with `check: true`), from the laptop or from
+  inside, and the daemon records what passed: commit, tree, generation, and the uncommitted paths (`/git` returns it).
+  This server tells the daemon nothing about what passed. `.railway/local/mcp/verified-<id8>.json` is a copy of the
+  daemon's record, read only when the sandbox cannot be asked, and the answer then says so (884e9f9). **unit**.
 - `railway_ship` refuses, with the way forward, when there is no such record, when the check proved uncommitted work
   (not a commit), when the code moved since, or when the base is unknown. **unit**.
 - Then one export by rlocal's own exporter (`sandboxExport`), then the person's git (`mcp/ship.ts`, 30 tests named
