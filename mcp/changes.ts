@@ -77,6 +77,16 @@ export function verifiedOf(changes: Changes, sandbox: string, now = new Date()):
   return { sandbox, branch: changes.branch, commit: changes.head, tree: changes.tree, base: changes.base ?? "", generation: changes.where.applied, at: now.toISOString(), uncommitted: changes.uncommitted.map(entry => entry.path) };
 }
 
+/**
+ * The record ship and the hand-over note go by. The DAEMON's record is the authority: every passing check is recorded
+ * there, whoever asked it and through whichever door. This checkout's own file is read when the sandbox cannot be
+ * asked (`changes` undefined), and, for as long as a check run from this machine the old way is not yet acknowledged
+ * by the daemon, when it is the newer of the two. Pure.
+ */
+export function verifiedForShip(changes: (Changes & { verified?: DaemonVerified }) | undefined, sandbox: string, kept: VerifiedRecord | undefined): VerifiedRecord | undefined {
+  return changes ? newestVerified(changes, sandbox, kept) : kept;
+}
+
 /** The record ship goes by: the daemon's own (it ran the check) when it is the newer of the two, else this server's. Pure. */
 export function newestVerified(changes: Changes & { verified?: DaemonVerified }, sandbox: string, kept: VerifiedRecord | undefined): VerifiedRecord | undefined {
   const own = changes.verified;

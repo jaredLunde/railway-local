@@ -260,6 +260,18 @@ export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kin
 }
 
 /**
+ * Inside a home, a store kept on a volume the platform mounted into the sandbox is real data that came with the
+ * sandbox (a copy-on-write fork of the environment's volume taken at its start, or the copy a save held), never "a
+ * mounted directory" as on a person's machine. Which of the plan's volumes are such: the ones whose host path is a
+ * mount point. volume name -> what it is a fork of, for the DATA line. Pure but for `isMount`.
+ */
+export function mountedForks(services: Array<{ name: string; volumes: Array<{ volume: string; hostPath?: string }> }>, isMount: (path: string) => boolean): Record<string, string> {
+  const forks: Record<string, string> = {};
+  for (const service of services) for (const volume of service.volumes) if (volume.hostPath && isMount(volume.hostPath)) forks[volume.volume] = `the ${service.name} data this sandbox was started with (a volume the platform mounted at ${volume.hostPath}: forked from the environment's, or from the save it was started from)`;
+  return forks;
+}
+
+/**
  * The line of a status asked BY NAME about one of the environment's sandboxes: whether it is the asker's home. For a
  * caller inside a sandbox (door A) home is the one sandbox it runs in, whatever a keep made of this checkout's record:
  * its own sandbox named is its home; the kept fork is where the work continues, not its home. Pure.

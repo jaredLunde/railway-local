@@ -79,9 +79,15 @@ export function travels(tool: string, args: Record<string, unknown>, self: Self)
   return Boolean(sandbox) && !names(self, sandbox);
 }
 
-/** The arguments a home call runs with: `sandbox` named this very sandbox, which here is simply home. Pure. */
+/**
+ * The arguments a home call runs with: `sandbox` named this very sandbox, which here is simply home, and
+ * `target: "sandbox"` likewise means here (door A, S4: railway_check { sandbox: <the home's own id>, target: "sandbox" }
+ * from inside answered "There is no sandbox for this project", because inside its home the project runs on this machine
+ * and no record of a sandbox is kept here). Pure.
+ */
 export function atHome(args: Record<string, unknown>): Record<string, unknown> {
   const { sandbox: _self, ...rest } = args;
+  if (rest.target === "sandbox") delete rest.target;
   return rest;
 }
 

@@ -51,7 +51,7 @@ import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
 import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
+import { changesOf, describeChanges, newestVerified, verifiedForShip, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import type { Address } from "./ship.ts";
@@ -59,7 +59,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, namedHomeLine, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -518,6 +518,15 @@ function requireDocker(): void {
 }
 
 /** Named volumes of this copy that already exist, without the project prefix. Undefined when Docker cannot say. */
+/** Is this directory a mount point: on another device than its parent. False when it cannot be read. */
+function isMountPoint(path: string): boolean {
+  try {
+    return statSync(path).dev !== statSync(dirname(path)).dev;
+  } catch {
+    return false;
+  }
+}
+
 function existingVolumes(loaded: Loaded): string[] | undefined {
   const prefix = `${loaded.plan.slug}_`;
   const listed = spawnSync("docker", ["volume", "ls", "-q", "--filter", `name=${prefix}`], { encoding: "utf8", timeout: 5000 });
@@ -562,6 +571,9 @@ function snapshot(tool: string, loaded: Loaded, options: Options, extra: { check
     ...(extra.checks ? { checks: extra.checks } : {}),
   };
   const volumes = existingVolumes(loaded);
+  // Inside a home, a store on a volume the platform mounted is the data the sandbox was started with (a fork), said as that.
+  const forks = selfOf() ? mountedForks(loaded.plan.services, isMountPoint) : {};
+  if (Object.keys(forks).length) Object.assign(input, { forks });
   const first = buildCanvas({ ...input, ...(volumes ? { existingVolumes: volumes } : {}) });
   if (first.phase !== "failed" && first.phase !== "degraded") return first;
   // Something is down: put its last log lines on the picture.
@@ -2391,7 +2403,11 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
     if (waited.buildFailed) return { content: [{ type: "text", text: [whereLine(waited.where), `NOT CHECKED: generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""}, so there is no running code for it to check. This is the build failing, not the wiring:`, ...(waited.buildFailed.lines ?? []).slice(-14).map(line => `  ${maskUrlPasswords(line)}`), "Fix it; the next check waits for the new build."].join("\n") }], isError: true };
     lead = `${whereLine(waited.where)} The check below ran on generation ${waited.where.applied}.`;
     // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
-    if (named(input)) {
+    // The same from INSIDE the home (door A, S4): the daemon beside this server runs the check and records what passed
+    // (generation, commit, tree), which is the one record railway_ship goes by from either door. Run the old way here
+    // (in this server's own process) a passing check was on nobody's record, and ship refused four times.
+    const insideHome = !named(input) && Boolean(selfOf()) && !(typeof input.fork === "string" && input.fork.trim());
+    if (named(input) || insideHome) {
       const ran = await runTool({ command: "true", check: true, timeout_seconds: 600 }, channel, seenNow());
       // The verdict in the same words as every other path of the check ("Wiring: all N checks passed."); when the daemon gave no verdict, what it did say.
       const summary = ran.structured.check as CheckSummary | undefined;
@@ -2399,14 +2415,15 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       // The pages a person would open, as on every other path of the check. This directory has no record of the sandbox,
       // but the platform's listing names its public addresses (one per public service, by the service's key).
       const failed = Boolean(ran.isError || summary?.failed);
-      const listed = handed || failed ? [] : previewsOfDomains((await reach(input).catch(() => undefined))?.facts.domains);
+      const listed = handed || failed || insideHome ? [] : previewsOfDomains((await reach(input).catch(() => undefined))?.facts.domains);
       // A page belongs to the check only if its service is in the sandbox's slice: the sandbox's own state document says which were left out.
       const feed = listed.length ? await remote.feedOf({ domains: Object.fromEntries(listed.map(each => [each.name, each.url.replace(/^https:\/\//, "")])) } as Parameters<typeof remote.feedOf>[0]) : undefined;
       const inSlice = pagesInSlice(listed, feed);
       const previews = inSlice.previews;
       const requested = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages)), inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
-      const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out)].filter(Boolean).join("\n") };
-      return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, askedFresh: input.fresh !== undefined, hadAddresses: previews.length > 0 });
+      const recorded = insideHome && summary && !failed ? `This check was run and recorded by this sandbox's own daemon (generation ${waited.where.applied}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
+      const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out), recorded].filter(Boolean).join("\n") };
+      return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, askedFresh: insideHome ? false : input.fresh !== undefined, hadAddresses: previews.length > 0 });
     }
   }
   const remote_ = goesToSandbox(input);
@@ -2417,6 +2434,10 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   if (channel?.sandboxId && !answer.isError && (answer.structuredContent as { checks?: { failed?: number } } | undefined)?.checks?.failed === 0) {
     const changes = await changesOf(channel).catch(() => undefined);
     if (changes) writeVerified(cwd, verifiedOf(changes, channel.sandboxId));
+    // The daemon's record is the authority for "verified": a check this server ran the old way is told to it, with the
+    // generation it ran on, so the record is in the sandbox for whoever ships, from either door. A daemon that has no
+    // such route yet answers with a refusal, and this checkout's own file above stands until it does.
+    if (changes) await within(channel.request(VERIFIED_ROUTE, { generation: changes.where.applied, head: changes.head, tree: changes.tree }, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined);
   }
   // The pages a person would open: each public service's root and the paths the caller named (mcp/pages.ts).
   const previews = remote_ && !answer.isError ? ((answer.structuredContent as { sandbox?: { previews?: Array<{ name: string; url: string }> } } | undefined)?.sandbox?.previews ?? []) : [];
@@ -2438,6 +2459,8 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
  * this server runs the old way (`rlocal check` by exec, for the per-probe view) is not seen by the daemon, so for that
  * one this server keeps the record for the checkout it was asked from; ship takes the newer of the two.
  */
+/** The daemon's route that records a passing check it did not run itself, at the generation it ran on (asked of the daemon owner; absent until it lands). */
+export const VERIFIED_ROUTE = "/verified";
 const verifiedPath = (cwd: string, sandbox: string): string => join(stateDirOf(cwd), "mcp", `verified-${sandbox.slice(0, 8)}.json`);
 function writeVerified(cwd: string, record: VerifiedRecord): void {
   try {
@@ -2508,8 +2531,9 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   if (!channel?.sandboxId) return { content: [{ type: "text", text: "railway_ship ships a sandbox's verified commit, and no sandbox is reachable for this call. Nothing was pushed or merged." }], isError: true };
   const who = `sandbox ${channel.sandboxId.slice(0, 8)}`;
   // One request: where the workspace is now, and what its daemon recorded if it ran the passing check itself.
+  // The daemon's record first (every passing check is recorded there, whichever door asked it); this checkout's own file when the sandbox cannot be asked.
   const now = await changesOf(channel).catch(() => undefined);
-  const record = now ? newestVerified(now, channel.sandboxId, readVerified(cwd, channel.sandboxId)) : readVerified(cwd, channel.sandboxId);
+  const record = verifiedForShip(now, channel.sandboxId, readVerified(cwd, channel.sandboxId));
   const refusal = notShippable(record, now ? { head: now.head, uncommitted: now.uncommitted.map(entry => entry.path) } : undefined, who);
   if (refusal || !record) return { content: [{ type: "text", text: `${refusal} Nothing was pushed or merged.` }], isError: true };
   const site = remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS));
@@ -2564,7 +2588,7 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   await remote.connect();
   const channel = reached?.channel ?? channelFor(input);
   const changes = channel ? await changesOf(channel).catch(() => undefined) : undefined;
-  const record = readVerified(cwd, box.id);
+  const record = verifiedForShip(changes, box.id, readVerified(cwd, box.id));
   const note = handoverNote({
     sandbox: box.name ? `${box.name} (${box.id.slice(0, 8)})` : box.id.slice(0, 8),
     ...(typeof input.note === "string" ? { asked: input.note } : {}),
