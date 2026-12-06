@@ -16,7 +16,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { liveSandboxes } from "../../src/raildev.ts";
-import { REPO, domainOf, git, httpsGet, prepareCopy, recordOf, verifySourceRetried } from "../loops/lib.ts";
+import { REPO, domainOf, git, httpsGet, inside, prepareCopy, recordOf, verifySourceRetried } from "../loops/lib.ts";
 import type { Copy, Run, Stage } from "../loops/lib.ts";
 import type { Saved } from "../../src/sandbox.ts";
 import { SAYS_PRODUCTION_UNCHANGED, furtherChange, openStory, treeDiff, treeOf, workspaceOf } from "./story.ts";
@@ -96,6 +96,18 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
   run.numbers.teammateBringUp = { from: fromTemplate ? "automatic template" : "nothing", template: fromTemplate ?? null };
   run.timings.teammateBringUpSeconds = Math.round((Date.now() - began) / 1000);
   const ok = run.check("setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout", up.status === 0 && Boolean(authorBox?.id && authorBox.name) && /Ready in/.test(up.output), `exit ${up.status} in ${run.timings.teammateBringUpSeconds}s; sandbox ${authorBox?.name ?? "?"} (${authorBox?.id?.slice(0, 8) ?? "none"}); ${run.oneLine(up.output.split("\n").filter(line => /Ready in|could not|rror/i.test(line)).join(" | "), 200)}`);
+  // Each step of the client's bring-up in its own words (for the comparison with earlier runs), and what the sandbox's
+  // one vCPU was doing at Ready: the kernel's CPU pressure, and the share of CPU time stolen by the host since boot.
+  const plain = up.output.replace(/\u001b\[[0-9;]*m/g, "").replace(/\r/g, "\n");
+  const steps = [...plain.matchAll(/^\s*✓\s+(\S+)\s+(.*?)\s+((?:\d+m)?\d+(?:\.\d+)?s|unchanged)\s*$/gm)].map(match => `${match[1]}: ${match[2]!.replace(/\s+/g, " ").slice(0, 60)} ${match[3]}`);
+  (run.numbers.teammateBringUp as Record<string, unknown>).steps = steps;
+  (run.numbers.teammateBringUp as Record<string, unknown>).readyIn = /Ready in ([^\n]*)/.exec(plain)?.[1]?.trim() ?? null;
+  if (ok && authorBox) {
+    const at = await inside(author!.project, authorBox, staged.facts).sh(`cat /proc/pressure/cpu | head -1; awk '/^cpu / {t=0; for (i=2;i<=NF;i++) t+=$i; printf "steal %.1f%% of CPU time since boot (idle %.1f%%)\\n", 100*$9/t, 100*$5/t}' /proc/stat; uptime`, 60_000).catch(error => ({ status: 1, output: String(error) }));
+    (run.numbers.teammateBringUp as Record<string, unknown>).atReady = at.output.trim().split("\n").map(line => line.trim()).slice(0, 4);
+    run.note("the teammate's sandbox at Ready (CPU pressure, steal, load; asked inside it)", run.oneLine(at.output, 400));
+  }
+  run.note("the teammate's bring-up, step by step (run 2: 667 s in all; run 3: web built 13m23s, api 15m2s, db 4m11s, migration 4m46s, not Ready in 35 min)", steps);
   if (!ok) throw new Error(`the teammate's sandbox did not come up: ${run.oneLine(up.output.slice(-600), 500)}`);
 }
 
