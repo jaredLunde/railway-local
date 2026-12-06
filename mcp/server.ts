@@ -55,8 +55,8 @@ import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
 import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
-import { describeAddresses, describeProduction, productionOf, ship, userGh } from "./ship.ts";
-import type { Address } from "./ship.ts";
+import { describeAddresses, describeProduction, lookAt, lookedSaid, mayLook, productionOf, ship, userGh } from "./ship.ts";
+import type { Address, Looked } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
@@ -373,8 +373,8 @@ export const WORKSPACE_TOOLS = [
     name: "railway_ship",
     title: "Ship the verified commit",
     description:
-      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. The person\'s approval of this tool call in their agent host is the confirmation to merge, whether it is called on their machine or from inside the sandbox (then the client on their machine pushes and merges): nothing asks a second time. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it (with an address, how to ask it yourself; with none and a deploy that reported success, say yes by the deploy\'s own output first and the limit after), in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
-    inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. The person\'s approval of this tool call in their agent host is the confirmation to merge, whether it is called on their machine or from inside the sandbox (then the client on their machine pushes and merges): nothing asks a second time. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it (with an address, how to ask it yourself; with none and a deploy that reported success, say yes by the deploy\'s own output first and the limit after), in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Called from inside a sandbox, where production cannot be requested, the person\'s machine asks production itself after the merge (a read-only GET) and the third line holds what it saw: quote it; look=true asks again later and ships nothing. Never push or merge the sandbox\'s work any other way.',
+    inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, look: { type: "boolean", description: "Ship nothing: only ask production again, read-only (a GET of the addresses the remote's own lines named at the last ship and the Railway file's, made from the person's machine), and say what answered. For after a ship, from inside a sandbox or outside." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
 ];
@@ -2614,8 +2614,48 @@ export function shipConfirmation(caller: string | undefined): { confirm: () => P
   return { confirm, from: caller, said: `Asked from inside sandbox ${caller.slice(0, 8)}: the verified commit came out of that sandbox by export, and every git step below (the push, and the merge when one was made) was done on the person's machine by the client attached there, with the person's own git. The person's approval of this railway_ship call in their agent host is the confirmation; nothing asked a second time.` };
 }
 
+const lookPath = (cwd: string): string => join(stateDirOf(cwd), "mcp", "production-addresses.json");
+function keepLookAddresses(cwd: string, addresses: Address[]): void {
+  const named = addresses.filter(each => /'s own lines$/.test(each.from));
+  if (!named.length) return;
+  try {
+    mkdirSync(dirname(lookPath(cwd)), { recursive: true });
+    writeFileSync(lookPath(cwd), `${JSON.stringify(named.map(({ service, url, from, health }) => ({ service, url, from, ...(health ? { health } : {}) })), null, 2)}\n`);
+  } catch {
+    // A later look then asks the Railway file's addresses only.
+  }
+}
+
+/**
+ * railway_ship look=true: the read-only look at production again, with nothing to ship. GET only, from this machine,
+ * and only the addresses the remote's own lines named at the last ship or the Railway file declares (`mayLook`).
+ * `kept` is what the last ship's remote named. Pure but for the requests `look` makes.
+ */
+export async function lookAgain(kept: Address[], fromFile: Address[], look: (addresses: Address[]) => Promise<Looked> = lookAt): Promise<ToolResult> {
+  const addresses = [...kept, ...fromFile].filter(mayLook);
+  if (!addresses.length) return text("Nothing was asked and nothing was shipped: no public address of production is known to this tool (none named by a remote's own lines at a ship from this checkout, none in the Railway file). Ask the person for production's address.", { looked: { rows: [] } });
+  const looked = await look(addresses);
+  const allOk = looked.rows.every(row => row.status !== undefined && row.status >= 200 && row.status < 400);
+  return text(`Production, ${lookedSaid(looked)}.${allOk ? "" : " NOT every address answered with success: say which did not."} Nothing was shipped or changed: this was a look. Quote it as what the person's machine saw at that time; the addresses are the ones the remote's own lines named at the last ship and the Railway file's.`, { looked });
+}
+
 async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
+  if (input.look === true) {
+    let kept: Address[] = [];
+    try {
+      kept = JSON.parse(readFileSync(lookPath(cwd), "utf8")) as Address[];
+    } catch {
+      // No ship from this checkout named an address.
+    }
+    let declared: Address[] = [];
+    try {
+      declared = productionAddresses(remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS)));
+    } catch {
+      // The Railway file could not be read here: the kept addresses are asked.
+    }
+    return lookAgain(Array.isArray(kept) ? kept : [], declared);
+  }
   const reached = !handed && named(input) ? await reach(input) : undefined;
   const channel = reached?.channel ?? channelFor(input);
   if (!channel?.sandboxId) return { content: [{ type: "text", text: "railway_ship ships a sandbox's verified commit, and no sandbox is reachable for this call. Nothing was pushed or merged." }], isError: true };
@@ -2658,9 +2698,13 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
     pr: input.pr === true,
     merge: input.merge === true,
     confirm: confirmation.confirm,
+    // Asked from inside a sandbox, the agent cannot request production (the network guard): this machine does, read-only.
+    ...(confirmation.from ? { look: (addresses: Address[]) => lookAt(addresses) } : {}),
     gh: userGh,
     addresses: productionAddresses(site),
   });
+  // The addresses a later look may ask: the ones the remote's own lines named at this ship, kept beside the Railway file's.
+  keepLookAddresses(cwd, (shipped.structured.addresses as Address[] | undefined) ?? []);
   const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
   // What a remote printed is its own text: an address with a password in it is masked like any other this server returns.
   const before = [copySaid, shipped.isError ? "" : confirmation.said, shipped.isError ? "" : provedOn].filter(Boolean).join("\n");

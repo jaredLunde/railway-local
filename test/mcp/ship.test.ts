@@ -815,3 +815,72 @@ scene("one rule, inside: the same ship relayed from inside a sandbox merges on t
   assert.match(source, /\n    confirm: confirmation\.confirm,\n/);
   assert.doesNotMatch(source, /relayed \? \{\} : \{ confirm/);
 });
+
+// From inside a sandbox the agent cannot request production (the network guard): the relay on the person's machine
+// makes the read-only request at ship's end, the closing line says to quote it, and look=true asks again later.
+import { lookAt, lookedSaid, mayLook } from "../../mcp/ship.ts";
+
+scene("ship from inside: after the merge the person's machine asks production itself (GET, the health path, only addresses the remote's lines or the Railway file named), and the third closing line holds what it saw", async w => {
+  deployHook(w, `  echo "deploying api"\n  echo "  api https://api-production.example.app/health 200"\n  echo "SHIPPED $new: api in 83.9s; health 200"`);
+  const addresses = [
+    { service: "web", url: "https://web-production.example.app", from: "the Railway file", root: "apps/web", health: "/healthz" },
+    { service: "site", url: "https://launchpad.example.com", from: "the environment's record on this machine", root: "." },
+  ];
+  const asked: Array<{ url: string; method?: string }> = [];
+  const fake = (async (url: string, init?: { method?: string }) => (asked.push({ url, ...(init?.method ? { method: init.method } : {}) }), { status: url.includes("web-") ? 503 : 200, body: null })) as unknown as typeof fetch;
+  const result = await ship({ ...base(w), merge: true, confirm: yes, addresses, look: given => lookAt(given, { fetch: fake, now: () => new Date("2026-12-06T14:20:11.000Z") }) });
+  assert.equal(result.merged, "merged");
+  const tip = w.remoteHead("main");
+  // GET only; the address from the environment's record is not asked; the Railway file's is asked at its health path.
+  assert.deepEqual(asked.sort((a, b) => a.url.localeCompare(b.url)), [{ url: "https://api-production.example.app/health", method: "GET" }, { url: "https://web-production.example.app/healthz", method: "GET" }]);
+  const closing = result.text.slice(result.text.indexOf("Tell the person")).split("\n");
+  assert.equal(closing[3], `  3. Production: YES, by the deploy's own output (origin's own output during the push), whose last line was "SHIPPED ${tip}: api in 83.9s; health 200". Say that first; then quote what was seen when production was asked from the person's machine at 2026-12-06 14:20:11 UTC (GET, read only): api https://api-production.example.app/health 200, web https://web-production.example.app/healthz 503. NOT every address answered with success: say which did not. You are inside the sandbox and cannot request production yourself (its network guard): do not try, and do not say you could not look, because this is the look.`);
+  assert.equal(closing[4], "To ask production again later (a deploy still in flight, or the person asks again): railway_ship look=true. It makes the same read-only GET from the person's machine and ships nothing.");
+  assert.equal(closing.length, 5);
+  assert.doesNotMatch(closing.join("\n"), /curl -i|request .* yourself, request/);
+  assert.deepEqual((result.structured.looked as { rows: unknown[] }).rows.length, 2);
+  // Asked from outside (no look handed in), the advice is still the agent's own curl: see the scene above this section.
+});
+
+test("the look at production: only allowed addresses, GET only, bounded, an address that does not answer is said; look=true asks the kept and the declared addresses and ships nothing", async () => {
+  assert.deepEqual([mayLook({ service: "a", url: "https://a", from: "origin's own lines" }), mayLook({ service: "a", url: "https://a", from: "the Railway file" }), mayLook({ service: "a", url: "https://a", from: "the environment's record on this machine" })], [true, true, false]);
+  const methods: string[] = [];
+  const slow = (async (url: string, init?: { method?: string; signal?: AbortSignal }) => {
+    methods.push(init?.method ?? "");
+    // What a fetch does when its signal's time runs out (the signal's own timer does not hold the test's loop open, so the stand-in keeps one).
+    if (url.includes("slow")) return new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("timed out"), { name: "TimeoutError" })), 30));
+    assert.ok(init?.signal, "every request is bounded");
+    return { status: 200, body: null };
+  }) as unknown as typeof fetch;
+  const looked = await lookAt(
+    [
+      { service: "api", url: "https://api.example.app/health", from: "origin's own lines" },
+      { service: "api", url: "https://api.example.app/health", from: "the Railway file" },
+      { service: "slow", url: "https://slow.example.app", from: "the Railway file", changed: true },
+      { service: "x", url: "https://not-asked.example.app", from: "the environment's record on this machine" },
+    ],
+    { fetch: slow, timeoutMs: 1000, now: () => new Date("2026-12-06T14:20:11.000Z") },
+  );
+  assert.deepEqual(methods, ["GET", "GET"]);
+  assert.deepEqual(looked.rows, [{ service: "slow", url: "https://slow.example.app", error: "no answer in 1 s" }, { service: "api", url: "https://api.example.app/health", status: 200 }]);
+  assert.equal(lookedSaid(looked), "asked from the person's machine at 2026-12-06 14:20:11 UTC (GET, read only): slow https://slow.example.app DID NOT ANSWER (no answer in 1 s), api https://api.example.app/health 200");
+  assert.equal((await lookAt(Array.from({ length: 9 }, (_, index) => ({ service: `s${index}`, url: `https://s${index}.example.app`, from: "the Railway file" })), { fetch: slow })).rows.length, 4, "a short bound on how many");
+  // railway_ship look=true.
+  const { lookAgain } = await import("../../mcp/server.ts");
+  const seen: string[] = [];
+  const again = await lookAgain(
+    [{ service: "api", url: "https://api.example.app/health", from: "origin's own lines" }],
+    [{ service: "web", url: "https://web.example.app", from: "the Railway file" }, { service: "site", url: "https://site.example.com", from: "the environment's record on this machine" }],
+    async given => (seen.push(...given.map(each => each.url)), { at: "2026-12-06T15:00:00.000Z", rows: given.map(each => ({ service: each.service, url: each.url, status: 200 })) }),
+  );
+  assert.deepEqual(seen, ["https://api.example.app/health", "https://web.example.app"]);
+  assert.equal(again.content[0]!.text, "Production, asked from the person's machine at 2026-12-06 15:00:00 UTC (GET, read only): api https://api.example.app/health 200, web https://web.example.app 200. Nothing was shipped or changed: this was a look. Quote it as what the person's machine saw at that time; the addresses are the ones the remote's own lines named at the last ship and the Railway file's.");
+  assert.equal(again.isError, undefined);
+  const none = await lookAgain([], [{ service: "site", url: "https://site.example.com", from: "the environment's record on this machine" }], async () => assert.fail("asked"));
+  assert.match(none.content[0]!.text, /^Nothing was asked and nothing was shipped: no public address of production is known to this tool/);
+  // In the tool: a relayed ship hands the look in, an outside one does not; look=true returns before anything is read of a sandbox.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /\.\.\.\(confirmation\.from \? \{ look: \(addresses: Address\[\]\) => lookAt\(addresses\) \} : \{\}\),/);
+  const body = source.slice(source.indexOf("async function toolShip"));
+  assert.ok(body.indexOf("if (input.look === true) {") > 0 && body.indexOf("if (input.look === true) {") < body.indexOf("const reached ="));
+});

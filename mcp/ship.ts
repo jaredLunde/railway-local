@@ -48,6 +48,53 @@ export interface ShipInput {
   pushSilenceMs?: number;
   /** Production's public addresses as the caller could know them without asking the platform (the Railway file, the environment's record on disk). */
   addresses?: Address[];
+  /**
+   * Set when the caller is inside a sandbox and cannot request production itself (its network guard): after a merge
+   * this machine makes the read-only request and the result holds what it saw. Given the addresses it may ask.
+   */
+  look?: (addresses: Address[]) => Promise<Looked>;
+}
+
+/** What this machine saw when it asked production: a GET of each address (its health path when known), nothing else. */
+export interface Looked {
+  at: string;
+  rows: Array<{ service: string; url: string; status?: number; error?: string }>;
+}
+
+/** Only addresses the remote's own lines named or the Railway file declares are asked: nothing else is production by anything this tool was told. Pure. */
+export const mayLook = (address: Address): boolean => /'s own lines$/.test(address.from) || address.from === "the Railway file";
+
+const askedAt = (each: Address): string => (each.health && new URL(each.url).pathname === "/" ? `${each.url.replace(/\/+$/, "")}${each.health.startsWith("/") ? "" : "/"}${each.health}` : each.url);
+
+/**
+ * The read-only look at production from this machine: one GET per address (the services the merge changed first, at
+ * most `most`, each bounded), reading the status and nothing more. Never another method, never an address `mayLook`
+ * does not allow.
+ */
+export async function lookAt(addresses: Address[], options: { fetch?: typeof fetch; timeoutMs?: number; most?: number; now?: () => Date } = {}): Promise<Looked> {
+  const allowed = addresses.filter(mayLook);
+  const unique = allowed.filter((each, index) => allowed.findIndex(other => other.url === each.url) === index);
+  const first = [...unique.filter(each => each.changed), ...unique.filter(each => !each.changed)].slice(0, options.most ?? 4);
+  const timeoutMs = options.timeoutMs ?? 5000;
+  const rows = await Promise.all(
+    first.map(async each => {
+      const url = askedAt(each);
+      try {
+        const answer = await (options.fetch ?? fetch)(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
+        void answer.body?.cancel().catch(() => undefined);
+        return { service: each.service, url, status: answer.status };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        return { service: each.service, url, error: name === "TimeoutError" || name === "AbortError" ? `no answer in ${Math.round(timeoutMs / 1000)} s` : (error instanceof Error ? ((error.cause as { code?: string } | undefined)?.code ?? error.message) : String(error)).slice(0, 80) };
+      }
+    }),
+  );
+  return { at: (options.now?.() ?? new Date()).toISOString(), rows };
+}
+
+/** What was seen, in one clause: "asked from the person's machine at <time> (GET, read only): api https://… 200, web https://… 200". Pure. */
+export function lookedSaid(looked: Looked): string {
+  return `asked from the person's machine at ${looked.at.slice(0, 19).replace("T", " ")} UTC (GET, read only): ${looked.rows.map(row => `${row.service ? `${row.service} ` : ""}${row.url} ${row.status ?? `DID NOT ANSWER (${row.error})`}`).join(", ")}`;
 }
 
 /** A public address of production, and how it is known. `root`: the service's directory in the repository, when the file says. */
@@ -111,9 +158,11 @@ export function askYourself(addresses: Address[]): string {
  * to look. With an address the agent is told to ask it; with none and a deploy that reported success, the answer to
  * "is production running it?" is yes by that output FIRST and the limit after, never "I can't confirm" first. Pure.
  */
-export function productionSaid(after: AfterMerge, addresses: Address[] = []): string {
+export function productionSaid(after: AfterMerge, addresses: Address[] = [], looked?: Looked): string {
   const names = (rows: Deployment[]) => rows.map(row => row.environment).join(", ");
-  const look = askYourself(addresses);
+  // Asked from inside a sandbox: the agent cannot request production (the network guard), so this machine did, and the agent quotes it.
+  const allOk = looked?.rows.every(row => row.status !== undefined && row.status >= 200 && row.status < 400);
+  const look = looked?.rows.length ? `quote what was seen when production was ${lookedSaid(looked)}${allOk ? "" : ". NOT every address answered with success: say which did not"}. You are inside the sandbox and cannot request production yourself (its network guard): do not try, and do not say you could not look, because this is the look` : askYourself(addresses);
   const also = look ? `; ${look}` : "";
   if (after.pushing) return `IN FLIGHT: the push that carries the merge is still running on ${after.remote}; call railway_ship again to read how it ended`;
   if (after.deployments?.length) {
@@ -138,15 +187,15 @@ export function productionSaid(after: AfterMerge, addresses: Address[] = []): st
 }
 
 /** What a person must be told after a ship, in the order to say it. The last lines of a merge's result. Pure. */
-export function closingLines(given: { after: AfterMerge; merged: "merged" | "squashed"; verified: Verified; addresses: Address[] }): string {
+export function closingLines(given: { after: AfterMerge; merged: "merged" | "squashed"; verified: Verified; addresses: Address[]; looked?: Looked }): string {
   const { after } = given;
   const where = `${after.into} on ${after.remote}`;
   return [
     "Tell the person these three things, in this order:",
     `  1. ${after.via === "already" ? "It is merged" : "Merged"}: ${where} is at ${after.tip.slice(0, 8)}.`,
     `  2. ${after.into} holds exactly what was verified: ${given.merged === "squashed" ? `the same files as the verified commit ${given.verified.commit.slice(0, 8)} (squashed into another commit)` : `its tree is the tree railway_check passed on (${given.verified.tree.slice(0, 8)})`}.`,
-    `  3. Production: ${productionSaid(after, given.addresses)}.`,
-    describeAddresses(given.addresses),
+    `  3. Production: ${productionSaid(after, given.addresses, given.looked)}.`,
+    given.looked?.rows.length ? "To ask production again later (a deploy still in flight, or the person asks again): railway_ship look=true. It makes the same read-only GET from the person's machine and ships nothing." : describeAddresses(given.addresses),
   ].join("\n");
 }
 
@@ -670,7 +719,10 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       result.structured.addresses = addresses;
       if (merged) {
         result.structured.after = { ...after, said: boundedSaid(after.said).shown };
-        return [describeAfterMerge(after), closingLines({ after, merged, verified, addresses })].join("\n");
+        // The caller is inside a sandbox: this machine looks at production for it, once the push has ended.
+        const looked = input.look && !after.pushing ? await input.look(addresses).catch(() => undefined) : undefined;
+        if (looked?.rows.length) result.structured.looked = looked;
+        return [describeAfterMerge(after), closingLines({ after, merged, verified, addresses, ...(looked ? { looked } : {}) })].join("\n");
       }
       result.structured.after = { ...after, said: boundedSaid(after.said).shown };
       return describeAfterMerge(after);
