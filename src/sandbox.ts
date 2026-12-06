@@ -1007,11 +1007,16 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         : stageSync(loaded, box.id, "project", cwd, remoteProjectDir(slug), PROJECT_EXCLUDES, whole.has("project")),
     ];
     const parts = [...(options.before?.parts ?? []), ...syncs.flatMap(sync => (sync.part ? [sync.part] : []))];
-    const stage: string[] = [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
+    // A copy on the workspace path: its disk holds rlocal and the workspace already, so the daemon's session is
+    // started as soon as both are checked (the "session" line), while the copied machine's Docker is still coming up
+    // and the boot check waits for it. `/ready` is still sent only after that check (the "deps" line, below).
+    const early = workspace && Boolean(options.copy) && Boolean(options.ready);
+    const stage: string[] = early ? syncs.map(sync => sync.script) : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
     if (workspace && options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}) }));
+    if (early) stage.push(signal("session"), ...(options.before?.scripts ?? []));
     if (workspace && !options.copy) {
       // rlocal's own input, the one file of the project's that is not the repository's (see manifestOf): handed over as it is now.
       if (existsSync(join(cwd, ".railway", "local.env"))) {
@@ -1077,6 +1082,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     let held: string | undefined;
     /** Workspace path: the daemon's durable session, started from here once the machine holds rlocal and the project's dependencies. */
     let daemon: Promise<string | undefined> | undefined;
+    /** A copy's session, started before its Docker answered (the "session" line). */
+    let session: Promise<unknown> | undefined;
     const what = (sync: StagedSync) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
     const onSignal = (line: string): void => {
       const size = /^size (\d+) (\d+)$/.exec(line);
@@ -1120,10 +1127,13 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
           for (const path of seed.leftOut) say(`${sym.warn} ${c.dim(`${path} was not sent: an untracked file that by its name holds secrets is never made into a commit`)}`);
           if (seed.submodules.length) say(`${sym.warn} ${c.dim(`submodules are not carried into a sandbox yet: ${seed.submodules.join(", ")}`)}`);
         } else say(`${sym.ok} workspace ${c.dim(`${remoteProjectDir(slug)} is this sandbox's own repository, at ${head.slice(0, 8)} on ${workBranch(box)}; nothing from this machine overwrites it`)}`);
+      } else if (line === "session" && workspace) {
+        mark("session:early", { box: box.id });
+        session = startSession(targetOf(box, slug), { force: true }).catch(() => undefined);
       } else if (line === "deps" && workspace) {
         // Through the one gate of this process (startSession): the replies this bring-up gets while the daemon comes
         // up say "no session", and the connection must not start a second one beside this.
-        daemon = startSession(targetOf(box, slug), { force: true })
+        daemon = (session ?? startSession(targetOf(box, slug), { force: true }))
           .then(() => (options.ready ? makeReady(targetOf(box, slug), box.id, options.ready) : undefined))
           .then(
             () => undefined,
