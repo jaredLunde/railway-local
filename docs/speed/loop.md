@@ -1048,7 +1048,7 @@ the content that was written, after every operation of the request (an earlier o
 is shown where it ended up; one that a later operation removed has no entry). A delete, a rename and a refused
 edit have none. `AFTER_LINES`, `regionAfter` in `src/workspace.ts`. **unit:** "/edit shows what it did…".
 
-### Third stretch (2026-12-06, 02:00 to 03:10 UTC): what an edit costs, unseal, the hash rule, copy-settle, two live defects
+### Third stretch (2026-12-06, 02:00 to 03:45 UTC): what an edit costs, unseal, the hash rule, copy-settle, two live defects
 
 Everything here is in commits `313c1b4` to `5c7c395`. "Measured" means run in raildev sandbox 731bb302 (small, 1 vCPU,
 the launchpad fixture's `api` slice, slot 3); "unit" means a test in `test/workspace.test.ts` by the name given; "read"
@@ -1108,7 +1108,8 @@ per fork against 34.6 to 35.9 s).** Steps 1 to 8, then open with `started: { ok:
 
 **The hash rule (docs/decisions.md "edit-hash-required"; unit of that name).** Every operation on a file that exists
 (write over it, replace, rename, delete) carries the hash the caller read (16 hex, the first 16 of the SHA-256; exact
-match, no prefix). None: refused `stale` with `hashRequired: true` and `currentHash`. Write and delete already did
+match, no prefix). None: refused `stale` with `hashRequired: true`; a stale refusal never carries the file's hash
+(`65252e5`, decision "copy-settle-2" item 6: only a read gives one). Write and delete already did
 this; replace and rename were the hole (the reviewer's case, new containing old, applied twice). Every ok reply has
 `hashes` (path to new hash, or null). Several operations on one file in one request carry the hash from before the
 request; a file made earlier in the same request needs none.
@@ -1122,17 +1123,39 @@ after the work, so a daemon that died in between ran a resent id again. Now `/ed
 (`workspace/began/<id>`) before the work; a resent id that finds the mark and no reply is answered 409
 `interrupted: true` and is not carried out. Named and `once` runs had their own record already.
 
-**copy-settle (docs/decisions.md; unit "copy-settle …"; nothing of it run live).** The ready procedure, between its
-steps 2 and 3, clears what the copied disk carries that can act or hold by itself, and `steps` has one row saying
-what: `keep.json`; `host.json`; the pid of each run with no result (it then reads `unknown`; a finished run keeps
-its result); the session's pid file when its process is not there; and each known host's state (`src/hosts.ts`, a
-table with one entry, T3 0.1.x: `userdata/environment-id` removed, `continueThreadsAfterServerUpdate` set false
-server-wide and in every project override, each remembered as absent or its value). The record of how things were is
-`workspace/settled/<host>-<hash>.json` and names the sandbox it was settled for. Restored when a host registers
-(`/host`), no sooner than 5 s after, when T3's `orchestration_v2_projection_runs` has no row with `completed_at`
-NULL (asked with Node's own sqlite, read-only; not tried on a real database), or after 60 s whatever. Only the keys
-are put back, into the file as it then is. T3's base directory is looked for at `$T3CODE_HOME` (the variable's name is
-a guess), `~/.t3` and `/root/.t3`.
+**copy-settle as it now is (docs/decisions.md "copy-settle-2", "copy-identity"; `a0b30df`, `dea8f64`; units
+"copy-settle (1 …)", "(1c …)", "(2, 3)", "long-think-2 (4, 7) and copy-identity"; nothing of it run live).** One
+idempotent step, `settleCopy` in `src/hosts.ts`, keyed by a mark: `.railway/local/workspace/settled-for` holds the id
+of the sandbox the disk was last settled for; `src/hosts.ts` is its only writer. It runs at the daemon's start before
+it listens, first in the ready procedure (the first row of `steps`), and from a login file with no daemon
+(`src/settle.ts`; the line is what `settleShellLine(<project>)` returns: one `cat` and a comparison when the mark is
+this sandbox's, silent, status 0 always; without `RAILWAY_SANDBOX_ID` the id is read from `/work/.rlocal/seed.json`).
+A mark naming this sandbox: nothing. No mark and no other sandbox in the manifest: the sandbox's own disk, marked,
+nothing cleared. Otherwise a copy, and cleared: `keep.json`; `host.json`; every run marked `carried` (the source's
+id) and one with no result loses its pid, so it reads `unknown` and is never work; the source's `alive.pid` unless
+that pid is an rlocal process here; and each known host (a table with one entry, T3 0.1.x: `server-runtime.json` and
+`environment-id` removed, `continueThreadsAfterServerUpdate` set false server-wide and in every project override,
+each remembered as absent or its value). Every copy gets a new host identity, a resume too. The version is read at
+the settle (`<base>/runtime/versions/<v>/.install-complete`); one that is not 0.1.x is settled the same way and
+`claimed: false`. A host whose server already runs on the copy is left as it is and named in `/state`
+`carried.unsettled[].why`. A settle that throws leaves the copy `failed` (`carried.failed`, `claimed: false`).
+The settings are put back with no `/host` from anyone: the daemon looks for the host's server every 5 s
+(`hostTender`), registers it, and restores no sooner than 5 s after first seeing it, when
+`orchestration_v2_projection_runs` has no row with `completed_at` NULL (Node's own sqlite, read-only; tried on a
+scratch database only), or at 60 s whatever; `carried.restored[].by` says which, `recovery` or `bound`. T3's base
+directory is `$HOME/.t3` (and `/root/.t3`).
+
+**A turn in flight is work; the daemon asks for a session (docs/decisions.md "long-think", "long-think-2";
+`a0b30df`, `dea8f64`; units "long-think …", "long-think-2 (2) …"; not run live).** With a host registered and its
+server found running, a row with `completed_at` NULL is work in hand for two hours from the turn's request; the work
+line names the thread and until when. Cost: one `ps` and one read-only query per asking (`/alive`, every 15 s at
+most, and the daemon's own 5 s check). While no counted session runs: every reply's `where` has `session: false`;
+`/keep` and `/host` say `session: { running: false }` and a `warning`; and when there is also work in hand the daemon
+writes `{ "up": id, "route": "/session", "body": { "session": false, "work": [...] } }` up each open held stream, at
+most every 30 s (`/state`: `clients`, `sessionAsks`). With no stream open nobody is told.
+
+**Refusals in the daemon's words (`dea8f64`; unit "long-think-2 (6) …").** `refused.message` is the whole sentence
+for every reason; it names no tool and, for `stale`, no hash.
 
 **`/host` (`9401bfa`; unit "W17 (door A's host, the rule on process tables)"; live by door A: work [] and idleMs
 10.9, 64.6, 137.1 s on an idle registered host).** A command is a process that is not a provider's, descends from a
