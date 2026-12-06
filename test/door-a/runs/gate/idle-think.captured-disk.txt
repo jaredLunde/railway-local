@@ -1,0 +1,92 @@
+## read at 2026-12-06T03:13:55Z from a bare sandbox started from teardown.2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20; nothing of rlocal or T3 was started in it
+## processes of rlocal, t3, claude, keeper:
+      3       00:00 /usr/bin/bash -c if [ -f /etc/environment ]; then set -a; . /etc/environment; set +a; fi; echo "## read at $(date -u +%FT%TZ) from a bare sandbox started from teardown.2750e41e-1ba
+(end)
+## ls -la --time-style=full-iso /work/launchpad/.railway/local
+total 348
+drwxr-xr-x 6 root root   4096 2026-12-06 03:01:45.911741590 +0000 .
+drwxr-xr-x 4 root root   4096 2026-12-06 01:47:55.571703938 +0000 ..
+-rw-r--r-- 1 root root      2 2026-12-06 01:47:57.167703938 +0000 .gitignore
+-rw-r--r-- 1 root root     90 2026-12-06 02:55:04.251741590 +0000 alive.ended.json
+-rw------- 1 root root    194 2026-12-06 02:40:56.003741590 +0000 apply-server.json
+drwxr-xr-x 2 root root   4096 2026-12-06 01:50:19.055703938 +0000 build
+-rw------- 1 root root   1091 2026-12-06 01:47:58.478442227 +0000 compose.early.json
+-rw------- 1 root root  15035 2026-12-06 02:40:58.715741590 +0000 compose.json
+drwxr-xr-x 2 root root   4096 2026-12-06 01:50:19.124476515 +0000 cron
+-rw------- 1 root root 238530 2026-12-06 01:47:58.355703938 +0000 environment.json
+-rw------- 1 root root   5237 2026-12-06 02:42:33.987741590 +0000 events.ndjson
+-rw------- 1 root root     65 2026-12-06 01:47:58.429497859 +0000 feed-token
+-rw------- 1 root root   5427 2026-12-06 02:42:34.415741590 +0000 feed.json
+-rw------- 1 root root     18 2026-12-06 02:40:57.947741590 +0000 feed.pid
+-rw------- 1 root root      6 2026-12-06 01:47:57.251703938 +0000 hold-port
+-rw------- 1 root root    201 2026-12-06 03:01:45.831741590 +0000 machine.json
+-rw------- 1 root root      3 2026-12-06 03:01:45.911741590 +0000 probes.json
+drwxr-xr-x 5 root root   4096 2026-12-06 02:40:58.719741590 +0000 router
+-rw------- 1 root root  16809 2026-12-06 02:42:33.623741590 +0000 state.json
+drwxr-xr-x 5 root root   4096 2026-12-06 03:01:38.899091452 +0000 workspace
+## alive.pid:
+cat: /work/launchpad/.railway/local/alive.pid: No such file or directory
+
+## alive.ended.json:
+{"at":"2026-12-06T02:55:04.097Z","why":"no work in hand for 180 s (the linger is 180 s)"}
+
+## keep.json:
+cat: /work/launchpad/.railway/local/keep.json: No such file or directory
+
+## host.json:
+cat: /work/launchpad/.railway/local/host.json: No such file or directory
+
+## keeper.log:
+2026-12-06T01:59:06.009Z started, pid 38702, workspace /work/launchpad
+2026-12-06T01:59:06.171Z idle: no run in flight
+2026-12-06T02:06:28.009Z holding: 1 run(s) in flight (running)
+2026-12-06T02:07:30.204Z idle: no run in flight
+2026-12-06T02:10:30.603Z holding: 1 run(s) in flight (running)
+2026-12-06T02:15:16.841Z idle: no run in flight
+2026-12-06T02:29:39.162Z holding: 1 run(s) in flight (running)
+2026-12-06T02:31:59.537Z idle: no run in flight
+2026-12-06T02:32:51.522Z started, pid 181122, workspace /work/launchpad
+2026-12-06T02:32:51.564Z idle: no run in flight
+2026-12-06T02:39:41.839Z holding: 1 run(s) in flight (running)
+2026-12-06T02:39:52.624Z holding: 1 run(s) in flight (running)
+2026-12-06T02:45:16.132Z started, pid 9928, workspace /work/launchpad
+2026-12-06T02:45:16.508Z idle: no run in flight
+2026-12-06T02:50:48.489Z holding: 1 run(s) in flight (running)
+2026-12-06T02:51:48.602Z idle: no run in flight
+2026-12-06T02:55:29.774Z holding: 1 run(s) in flight (running)
+## keeper.pid:
+9928
+
+total 72
+drwxr-xr-x 2 root root  4096 2026-12-06 02:39:06.043703938 +0000 .
+drwxr-xr-x 7 root root  4096 2026-12-06 02:44:10.223741590 +0000 ..
+-rw-r--r-- 1 root root   990 2026-12-06 02:55:29.771741590 +0000 keeper.log
+-rw-r--r-- 1 root root  3092 2026-12-06 02:45:14.411741590 +0000 keeper.mjs
+-rw-r--r-- 1 root root     0 2026-12-06 01:59:05.479703938 +0000 keeper.out
+-rw-r--r-- 1 root root     5 2026-12-06 02:45:14.419741590 +0000 keeper.pid
+-rw-r--r-- 1 root root    14 2026-12-06 02:39:06.050980572 +0000 minted-for
+-rw-r--r-- 1 root root 42339 2026-12-06 03:00:29.851741590 +0000 server.log
+## last lines of the daemon's log(s):
+# /work/launchpad/.railway/local/*.log
+tail: cannot open '/work/launchpad/.railway/local/*.log' for reading: No such file or directory
+## runs with completed_at null:
+[{"run_id":"run:thread:mcp%3Ada7be1f7-1a20-467c-9241-905ee7592b60:ordinal:1","status":"running","requested_at":"2026-12-06T02:55:13.999Z","completed_at":null},{"run_id":"run:thread:mcp%3A470ab544-7fff-460d-b9d8-a90af7c88be2:ordinal:1","status":"completed","requested_at":"2026-12-06T02:50:33.061Z","completed_at":"2026-12-06T02:51:35.496Z"},{"run_id":"run:thread:mcp%3A458c46c9-8c4a-406f-a2bc-396a93789d5c:ordinal:1","status":"cancelled","requested_at":"2026-12-06T02:39:38.578Z","completed_at":"2026-12-06T02:44:39.670Z"},{"run_id":"run:thread:mcp%3A5508c43a-f125-4bad-b4af-e13b6c0d80a5:ordinal:2","status":"completed","requested_at":"2026-12-06T02:29:31.211Z","completed_at":"2026-12-06T02:31:52.126Z"}]
+## newest files on the disk (the last moments before the reap):
+2026-12-06T03:00:50.6077415900 /work/launchpad/.railway/local/workspace/replies/keeper-1796526050605.json
+2026-12-06T03:01:10.6477415900 /work/launchpad/.railway/local/workspace/replies/keeper-1796526070628.json
+2026-12-06T03:01:10.6557415900 /work/launchpad/.railway/local/workspace/replies/keeper-1796526070654.json
+2026-12-06T03:01:30.6837415900 /work/launchpad/.railway/local/workspace/replies/keeper-1796526090667.json
+2026-12-06T03:01:30.6917415900 /work/launchpad/.railway/local/workspace/keep.json
+2026-12-06T03:01:30.6917415900 /work/launchpad/.railway/local/workspace/replies/keeper-1796526090690.json
+2026-12-06T03:01:45.3197415900 /root/.t3/userdata/logs/server.trace.ndjson
+2026-12-06T03:01:45.8317415900 /work/launchpad/.railway/local/machine.json
+2026-12-06T03:01:45.9117415900 /work/launchpad/.railway/local/probes.json
+2026-12-06T03:01:45.9157415900 /work/launchpad/.railway/local/router/full/state.json
+2026-12-06T03:01:45.9157415900 /work/launchpad/.railway/local/router/site/_rlocal/state.json
+2026-12-06T03:13:58.2538132640 /root/.t3/userdata/statev2.sqlite-shm
+
+
+## note added by the harness's author (not read from the disk)
+keep.json and host.json are in .railway/local/workspace/, not .railway/local/ (the two "No such file" lines above are
+this script's wrong path, fixed after this run). The listing of newest files shows workspace/keep.json last written
+at 03:01:30.69Z and the keeper's requests every 20 s up to then; the disk's last write is 03:01:45.9Z (the reap).

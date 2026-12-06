@@ -23,7 +23,8 @@
   "created": [
     "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
     "c283df73-23de-401a-8bf2-239a4e029ce0",
-    "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20"
+    "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+    "07f6ee40-6a58-4ab9-92a9-33b987aad260"
   ],
   "doors": {
     "base": {
@@ -48,7 +49,7 @@
     "remotePort": 3773
   },
   "held": {
-    "slot": "/tmp/raildev-slot-1"
+    "slot": "/tmp/raildev-slot-2"
   },
   "copy": {
     "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-NIIFOF",

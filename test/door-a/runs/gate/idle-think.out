@@ -2,3 +2,15 @@ PASS  the fork's door is open (railway_open, T3's server, the keeper)  ::  pid 5
 PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:da7be1f7-1a20-467c-9241-905ee7592b60","projectId":"99e8f282-72b1-4c7d-bdd6-65766241eafb","runId":"run:thread:mcp%3Ada7be1f7-1a20-467c-9241-905ee7592b60:ordinal:1"} 
 PASS  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see  ::  45439 T at 02:55:32
 PASS  the laptop side is gone: the fork's door process has exited  ::  pid 52622
+[02:56:35Z] untouched for 1 min: RUNNING
+[02:57:35Z] untouched for 2 min: RUNNING
+[02:58:36Z] untouched for 3 min: RUNNING
+[02:59:36Z] untouched for 4 min: RUNNING
+[03:00:37Z] untouched for 5 min: RUNNING
+[03:01:38Z] untouched for 6 min: RUNNING
+[03:02:38Z] untouched for 7 min: gone
+[03:03:39Z] untouched for 8 min: gone
+[03:04:39Z] untouched for 9 min: gone
+FAIL  after 9 minutes untouched (idle timeout 6 min, linger 3 min), agent stopped mid-turn and no laptop: the sandbox is still there  ::  1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m gone, 8m gone, 9m gone
+FAIL  what held it: the keeper inside, renewing an explicit hold because T3's own state had a run in flight  ::  {"status":"ready","account":{"user":{"name":"Jared Lunde","username":"jaredLunde","email":"jared@railway.com"},"workspaces":[{"id":"dev-seed-enterprise-workspace","name":"Enterprise (seed)","role":"ADMIN"},{"id":"dev-seed-trial-workspace","name":"Trial (seed)","role":"ADMIN"},{"id":"dev-seed-hobby-workspace","name":"Hobby (seed)","role":"ADMIN"},{"id":"dev-seed-pro-workspace","name":"Pro (seed)","
+FAIL  the daemon's own count of attached clients at the end of the wait is zero (read after the wait, on the request that ended it)  ::  not read; ; during the wait this harness ran nothing in the sandbox: it read only the platform's list of sandboxes
