@@ -1174,6 +1174,15 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         const seen = /^boot guard=(\w+) running=(\d+) stopped=(\d+)(?: router=(\d+))?/.exec(line);
         mark("boot:state", { box: box.id, guard: seen?.[1] ?? "?", running: Number(seen?.[2] ?? -1), stopped: Number(seen?.[3] ?? -1), router: Number(seen?.[4] ?? -1) });
         if (Number(seen?.[3] ?? 0) > 0) say(`${sym.warn} ${c.dim(`${seen![3]} container(s) were running in this copy before the isolation guard was in place (it was not copied by rlocal); they were stopped at once and are started again under the guard`)}`);
+      } else if (line.startsWith("data ")) {
+        const cleared = /^data cleared=(\d+)$/.exec(line);
+        if (cleared) {
+          mark("template:data-cleared", { box: box.id, volumes: Number(cleared[1]) });
+          if (Number(cleared[1]) > 0) say(`${sym.ok} ${c.dim(`${cleared[1]} data store(s) on the template's disk emptied: a service whose volume was not forked starts empty, as it does from nothing`)}`);
+        } else {
+          mark("template:data-kept", { box: box.id, volume: line.slice(10) });
+          say(`${sym.warn} ${c.dim(`the template's copy of ${line.slice(10)} could not be removed: that store holds the data it was saved with`)}`);
+        }
       } else if (line === "staged") {
         staged = true;
         for (const sync of syncs) sync.commit();
@@ -1418,16 +1427,47 @@ const relativeTo = (root: string, path: string): string => (path.startsWith(`${r
 const AUTO_PREFIX = "auto-";
 const autoStem = (slug: string): string => `${AUTO_PREFIX}${slug.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 32)}-`;
 
-/** The automatic template of this checkout's bring-up: `auto-<project>-<hash of buildInputs>`. Same inputs, same name, from any checkout. */
+const hex8 = (lines: string[]): string => createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 8);
+
+/**
+ * The automatic template of this checkout's bring-up: `auto-<project>-<slice>-<inputs>`, eight hex digits each.
+ * `slice` is what was asked for (the project, the slice arguments, the volumes forked); `inputs` is everything else
+ * of `buildInputs` (each service's image or recipe, the dependency files). Same inputs, same name, from any checkout;
+ * and the platform's list, which holds nothing but names and dates, says which templates are of one slice.
+ */
 export function autoTemplateName(loaded: Pick<Loaded, "evaluated" | "plan">, rlocalArgs: string[], volumes: string[]): string {
   const lines = buildInputs(loaded.evaluated.project, loaded.evaluated.root, loaded.plan.slug, rlocalArgs, volumes);
-  return `${autoStem(loaded.plan.slug)}${createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 16)}`;
+  return `${autoStem(loaded.plan.slug)}${hex8(lines.slice(0, 3))}-${hex8(lines.slice(3))}`;
 }
 
-/** Other automatic templates of the same project: the ones a new one replaces. Pure. */
-export function supersededTemplates(listed: string[], slug: string, keep: string): string[] {
+/** How many slices of one project keep an automatic template, and for how long one is kept unused. */
+export const AUTO_TEMPLATE_SLICES = 3;
+export const AUTO_TEMPLATE_DAYS = 14;
+
+/**
+ * The automatic templates of the same project that a newly saved one replaces. Pure. Kept: the new one, and the
+ * latest of each other slice, for the `AUTO_TEMPLATE_SLICES - 1` slices saved most recently and no older than
+ * `AUTO_TEMPLATE_DAYS`. Replaced: every other one of the new one's slice, older ones of any slice, a slice beyond
+ * the cap, one past the age, and any under the earlier one-part name (no start asks for those names any more).
+ * Never a template a person named, nor another project's.
+ */
+export function supersededTemplates(listed: Array<Pick<TemplateFacts, "name" | "createdAt">>, slug: string, keep: string, now: Date = new Date()): string[] {
   const stem = autoStem(slug);
-  return listed.filter(name => name !== keep && name.startsWith(stem) && /^[0-9a-f]{16}$/.test(name.slice(stem.length)));
+  const own = listed.filter(entry => entry.name !== keep && entry.name.startsWith(stem));
+  const sliceOf = (name: string): string | undefined => /^([0-9a-f]{8})-[0-9a-f]{8}$/.exec(name.slice(stem.length))?.[1];
+  const gone = own.filter(entry => /^[0-9a-f]{16}$/.test(entry.name.slice(stem.length))).map(entry => entry.name);
+  const latest = new Map<string, Pick<TemplateFacts, "name" | "createdAt">>();
+  for (const entry of [...own].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const slice = sliceOf(entry.name);
+    if (!slice) continue;
+    if (slice === sliceOf(keep) || latest.has(slice)) gone.push(entry.name);
+    else latest.set(slice, entry);
+  }
+  const oldest = now.getTime() - AUTO_TEMPLATE_DAYS * 24 * 3600_000;
+  [...latest.values()].forEach((entry, index) => {
+    if (index >= AUTO_TEMPLATE_SLICES - 1 || !(Date.parse(entry.createdAt) >= oldest)) gone.push(entry.name);
+  });
+  return gone;
 }
 
 /** The first things the exec does in a sandbox started from a template. */
@@ -1439,6 +1479,22 @@ function templateChecks(restored: TemplateInside | undefined): string[] {
     `for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`,
     BOOT_STATE,
   ];
+}
+
+/**
+ * Shell for a start from an AUTOMATIC template on the environment's data: every Docker volume of the project on the
+ * template's disk is removed, with the containers that hold it (nothing runs yet: the hold). A data service whose
+ * platform volume was not forked (a cache, the bucket store) keeps its data in such a volume, and the disk carries
+ * what it held when the template was saved. A start from a template must give the data a start from nothing gives:
+ * forks of the environment's volumes where asked, and empty stores everywhere else. Says how many it removed.
+ */
+export function templateDataShell(slug: string): string {
+  return [
+    `n=0; for v in $(docker volume ls -q --filter ${quote(`label=com.docker.compose.project=${slug}`)} 2>/dev/null); do`,
+    `  c=$(docker ps -aq --filter "volume=$v" 2>/dev/null); if [ -n "$c" ]; then docker rm -f $c >/dev/null 2>&1; fi`,
+    `  if docker volume rm "$v" >/dev/null 2>&1; then n=$((n + 1)); else ${signal("data kept=$v")}; fi`,
+    `done; ${signal("data cleared=$n")}`,
+  ].join("\n");
 }
 
 /**
@@ -1713,7 +1769,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
           sync[info.id] = restored.sync;
           writeFileSync(syncFile(loaded), JSON.stringify(sync));
         }
-        before = { scripts: templateChecks(restored) };
+        // An automatic template's disk is taken for its images, never for its data: the stores it carries are emptied before anything starts.
+        before = { scripts: [...templateChecks(restored), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
@@ -2409,8 +2466,8 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   });
   let records = { ...readTemplates(loaded), [name]: record };
   if (automatic) {
-    // The new one replaces the project's older automatic templates (other build inputs, or the same from before).
-    const old = supersededTemplates((await listTemplates(saved.environment).catch(() => [] as TemplateFacts[])).map(entry => entry.name), loaded.plan.slug, name);
+    // The new one replaces the older automatic templates of its own slice; another slice keeps its latest (supersededTemplates).
+    const old = supersededTemplates(await listTemplates(saved.environment).catch(() => [] as TemplateFacts[]), loaded.plan.slug, name);
     await Promise.all(old.map(async other => {
       const gone = await deleteTemplate(saved.environment!, other).catch(() => false);
       mark("auto-template:cleaned", { name: other, gone });

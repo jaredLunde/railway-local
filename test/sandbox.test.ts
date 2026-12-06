@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts";
 import { sandboxCreateInput } from "../src/raildev.ts";
-import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateStartRequest } from "../src/sandbox.ts";
+import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
 
 // Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
@@ -73,7 +73,7 @@ test("an automatic template's name follows what decides the built images, not or
   const project = checkout();
   const name = (args = ["--only", "web,api"], volumes = ["db"]) => autoTemplateName(loadForSandbox({ cwd: project }), args, volumes);
   const first = name();
-  assert.match(first, /^auto-launchpad-[0-9a-f]{16}$/);
+  assert.match(first, /^auto-launchpad-[0-9a-f]{8}-[0-9a-f]{8}$/);
   assert.equal(name(), first);
   // Ordinary source, a mount and --no-watch change nothing.
   appendFileSync(join(project, "apps", "api", "src", "index.ts"), "\n// an edit\n");
@@ -100,9 +100,43 @@ test("an automatic template's name follows what decides the built images, not or
   assert.ok(!lines.some(line => /src\/index\.ts/.test(line)));
 });
 
-test("only rlocal's own older automatic templates of the same project are replaced", () => {
-  const keep = "auto-launchpad-0123456789abcdef";
-  assert.deepEqual(supersededTemplates([keep, "auto-launchpad-ffffffffffffffff", "auto-launchpad-app-ffffffffffffffff", "auto-other-ffffffffffffffff", "pinned-posts", "auto-launchpad-mine"], "launchpad", keep), ["auto-launchpad-ffffffffffffffff"]);
+test("an automatic template's name says its slice apart from its inputs", () => {
+  const project = checkout();
+  const name = (args = ["--only", "web,api"], volumes = ["db"]) => autoTemplateName(loadForSandbox({ cwd: project }), args, volumes);
+  const parts = (value: string) => /^auto-launchpad-([0-9a-f]{8})-([0-9a-f]{8})$/.exec(value)!.slice(1);
+  const [slice, inputs] = parts(name());
+  // Another slice of the same files: the slice part differs (the inputs part may, since other services are built).
+  assert.notEqual(parts(name(["--only", "api"]))[0], slice);
+  assert.notEqual(parts(name(["--only", "web,api"], []))[0], slice);
+  // A dependency file of the same slice: the same slice part, other inputs.
+  const manifest = join(project, "apps", "api", "package.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/\}\s*$/, ', "x-changed": true }\n'));
+  assert.deepEqual([parts(name())[0], parts(name())[1] === inputs], [slice, false]);
+});
+
+test("a new automatic template replaces the others of its slice; each other slice keeps its latest, within a cap and an age", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  const at = (name: string, daysAgo: number) => ({ name, createdAt: new Date(now.getTime() - daysAgo * 24 * 3600_000).toISOString() });
+  const keep = "auto-launchpad-aaaaaaaa-11111111";
+  const gone = (listed: Array<{ name: string; createdAt: string }>) => supersededTemplates(listed, "launchpad", keep, now).sort();
+  // Its own slice: every other one goes. Another slice: untouched. Not rlocal's, or another project's: never.
+  assert.deepEqual(gone([at(keep, 0), at("auto-launchpad-aaaaaaaa-22222222", 1), at("auto-launchpad-bbbbbbbb-11111111", 1), at("auto-launchpad-app-aaaaaaaa-22222222", 1), at("auto-other-aaaaaaaa-22222222", 1), at("pinned-posts", 1), at("auto-launchpad-mine", 1)]), ["auto-launchpad-aaaaaaaa-22222222"]);
+  // Another slice keeps only its latest.
+  assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 2), at("auto-launchpad-bbbbbbbb-22222222", 1)]), ["auto-launchpad-bbbbbbbb-11111111"]);
+  // The cap: the new one and the two other slices saved most recently.
+  assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 1), at("auto-launchpad-cccccccc-11111111", 3), at("auto-launchpad-dddddddd-11111111", 2)]), ["auto-launchpad-cccccccc-11111111"]);
+  // The age.
+  assert.deepEqual(gone([at("auto-launchpad-bbbbbbbb-11111111", 15), at("auto-launchpad-cccccccc-11111111", 13)]), ["auto-launchpad-bbbbbbbb-11111111"]);
+  // The earlier one-part names are asked for by no start any more.
+  assert.deepEqual(gone([at("auto-launchpad-ffffffffffffffff", 0)]), ["auto-launchpad-ffffffffffffffff"]);
+});
+
+test("a start from an automatic template empties the data stores its disk carries, before anything starts", () => {
+  const shell = templateDataShell("launchpad");
+  assert.match(shell, /docker volume ls -q --filter '?label=com\.docker\.compose\.project=launchpad'? /);
+  assert.ok(shell.indexOf("docker rm -f") < shell.indexOf("docker volume rm"), "a volume in use cannot be removed: its containers go first");
+  assert.match(shell, /data cleared=\$n/);
+  assert.match(shell, /data kept=\$v/);
 });
 
 // ---- one exec carries everything --------------------------------------------------------------------------------

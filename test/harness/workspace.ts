@@ -687,6 +687,19 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     fact.branch === saved.name && fact.branch !== baseName && fact.parent === head && fact.old === "0" && fact.fsck === "0" && fact.leg === "absent" && Number(over?.refs ?? 0) > 0,
     `branch ${fact.branch} (the base was ${baseName}); HEAD^ ${fact.parent?.slice(0, 8)} (checkout ${head.slice(0, 8)}); refs: ${fact.refs}; refs of the base's name: ${fact.old}; fsck exit ${fact.fsck}; the base's uncommitted file: ${fact.leg}; the template's repository had ${over?.refs ?? "?"} refs`,
   );
+  // The data: a start from a template gives what a start from nothing gives. Every Docker volume of the project in the
+  // new sandbox was made there, after it booted; none is the one the template's disk carried.
+  const volumesOf = (at: SandboxTarget) => execOnce(at, `echo "boot=$(date -d "$(uptime -s)" +%s 2>/dev/null || echo 0)"; for v in $(docker volume ls -q --filter label=com.docker.compose.project=$(basename "$PWD")); do echo "volume=$v $(date -d "$(docker volume inspect -f '{{.CreatedAt}}' "$v")" +%s)"; done`, { cwd: at.projectDir });
+  const [inBase, inCopy] = await Promise.all([volumesOf(target), volumesOf(there)]);
+  const listOf = (output: string) => [...output.matchAll(/^volume=(\S+) (\d+)$/gm)].map(match => ({ name: match[1]!, made: Number(match[2]) }));
+  const booted = Number(/^boot=(\d+)$/m.exec(inCopy.output)?.[1] ?? 0);
+  const cleared = marks.find(entry => entry.phase === "template:data-cleared");
+  const kept = marks.filter(entry => entry.phase === "template:data-kept");
+  run.check(
+    "template: no data store on the template's disk is served: every Docker volume of the project in the new sandbox was made after it booted",
+    booted > 0 && listOf(inBase.output).length > 0 && Number(cleared?.volumes ?? 0) >= listOf(inBase.output).length && kept.length === 0 && listOf(inCopy.output).every(volume => volume.made >= booted),
+    `the base holds ${listOf(inBase.output).map(volume => volume.name).join(", ") || "none"}; removed at the start from the template: ${cleared?.volumes ?? "no mark"}; could not be removed: ${kept.length}; in the new sandbox (booted ${booted}): ${listOf(inCopy.output).map(volume => `${volume.name} made ${volume.made - booted} s after boot`).join(", ") || "none"}`,
+  );
   disconnect(there);
   const gone = await cli(other, ["sandbox", "destroy", ...where], "8-template-destroy", 10 * 60_000);
   run.note("template: its sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s`);

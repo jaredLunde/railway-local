@@ -699,7 +699,45 @@ refs on the template's disk and was not replaced by a new one; the new sandbox h
 commit as HEAD^, only its own three refs, and `git fsck` exit 0. (The run then lost its base to the idle timeout
 while that bring-up ran; the harness now keeps the base in work.)
 
+### A save under the seal, a resume from it by name, and the returning user (run 16, 14/14)
+
+Run 15 crashed before its first check: "fetch failed" on opening the stream, 04:11:05Z to 04:11:08Z. The connection
+now rides out about 15 s of refused opens and says so after 2 s (below). Run 16, on that tree:
+
+| step | seconds |
+|---|---|
+| `sandbox save <name>` under the seal, whole command | 104.4 |
+| of which the daemon's `/seal` (a build of `api` was in flight, caused by the harness's own edit) | 84.7 |
+| of which the platform's checkpoint | 15.3 |
+| of which `/unseal` (answers at once, `started.pending`) | 0.9 |
+| `sandbox up --resume <the sandbox's name>` from that save, whole command | 99.7 |
+
+The resumed sandbox: `git fsck --full` exit 0, the uncommitted file there, `seed.json` naming the new sandbox with
+its own idle timeout, the lock open. The platform's list does not say what a named save was taken from, so the
+resume finds it through this checkout's record (`TemplateRecord.fromName`).
+
+The returning user (design 4.6), one sandbox with a 2 minute idle timeout and a 60 s linger: no session running
+75 s after this side let go; one `/run` from outside answered in 5415 ms and the connection asked for one session
+start; a session was running 8 s later; the sandbox was still RUNNING 257 s after its session had ended.
+
 ### Rules added on this side since run 10 (unit tested; live where said)
+
+- **A bound is on no progress, never on total time** (`stepWatch`, unit tested, not yet forced live): reaching the
+  sandbox, 45 s plus 1 s per 50 KB sent; staging, 180 s with no new line; `rlocal up`, never ended, its silence
+  said each minute. A step that ends this way is tried three times, then fails naming the step, the seconds and the
+  sandbox, which is left as it is.
+- **A seal left behind is lifted** (`sealLeft`, unit tested): a bring-up of an existing sandbox that finds the lock
+  sealed with no fork of its own in flight asks `/unseal`; `rlocal up` itself refuses a sealed lock (d0c9cb2).
+- **Refused opens are ridden out** (`src/connection.ts`, unit tested with a Backboard that refuses for 10 s): seven
+  tries on a backoff up to 4 s, told once after 2 s; a request resent after the reconnect keeps its id.
+- **An exec that never reached a shell is asked again** when the caller says the command is safe to repeat
+  (`execIn(…, { again })`, unit tested).
+- **The daemon's upward `/session` line starts the session** through the same gate (`SESSION_ROUTE`, unit tested
+  with an injected start; the daemon owner's gate 6c passed with it, e78f922).
+- **`continues`**: a resume writes the sandbox it continues into `seed.json`; a fork and a template start do not. A
+  fact for people and tools; it decides nothing (unit tested).
+- **Seal step times** from the daemon's reply go into the timing marks (`seal:steps`), and with timing on the base's
+  lock, daemon pid and load are read around each copy (`copy:base`).
 
 - **Design 4.6, a call that finds the session ended starts it** (`src/connection.ts`): a reply line that carries
   `session: false`, or a `/state` whose `alive.session.running` is false, starts `rlocal up --serve --durable` in
