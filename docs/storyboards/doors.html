@@ -1,0 +1,582 @@
+<title>UberSandbox Storyboards: nine jobs, two doors</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --bg: #fbfaf7; --panel: #ffffff; --ink: #1c1b18; --soft: #5d5a52; --line: #dedbd2; --code: #f1efe8;
+  --ok: #1f6f43; --ok-bg: #e4f2e9; --warn: #8a5a00; --warn-bg: #fbf0d4; --no: #9b2c2c; --no-bg: #f9e3e0; --info: #2c4f8a; --info-bg: #e3ebf8;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161513; --panel: #1e1d1a; --ink: #ece9e1; --soft: #a5a196; --line: #36342e; --code: #2a2824;
+    --ok: #7fd3a2; --ok-bg: #173324; --warn: #e8bd5c; --warn-bg: #3a2e10; --no: #f09a94; --no-bg: #401b19; --info: #9dbcf0; --info-bg: #1b2a44; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--sans); }
+.page { max-width: 1180px; margin: 0 auto; padding: 32px 20px 80px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 6px 0 10px; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 22px; margin: 56px 0 6px; padding-top: 18px; border-top: 2px solid var(--ink); }
+h3 { font-size: 17px; margin: 26px 0 6px; }
+p { margin: 8px 0; max-width: 78ch; }
+.eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin: 0; }
+.lede { font-size: 18px; color: var(--soft); }
+.sub { color: var(--soft); font-size: 14px; }
+code { font: 0.86em var(--mono); background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: inherit; }
+ul { padding-left: 20px; margin: 6px 0; }
+li { margin: 5px 0; max-width: 82ch; }
+.tag { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 1px 7px; border-radius: 10px; white-space: nowrap; vertical-align: 1px; margin-left: 4px; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.no { background: var(--no-bg); color: var(--no); } .tag.info { background: var(--info-bg); color: var(--info); }
+.two { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px 18px; margin-top: 22px; }
+.two h3 { margin-top: 20px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
+@media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+.big { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 14px 0 4px; }
+.big div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--bg); }
+.big b { display: block; font: 600 22px/1.2 var(--sans); font-variant-numeric: tabular-nums; }
+.big span { display: block; font-size: 13px; color: var(--soft); margin-top: 3px; }
+.scroll { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--soft); background: var(--bg); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td small, .small { display: block; color: var(--soft); font-size: 12.5px; line-height: 1.45; margin-top: 3px; }
+td .sha { font: 11px var(--mono); color: var(--soft); overflow-wrap: anywhere; }
+tr.story td { background: var(--bg); font-weight: 600; border-top: 2px solid var(--line); }
+.score { font: 600 15px var(--mono); color: var(--ok); } .score.red { color: var(--no); } .score.grey { color: var(--soft); }
+.note { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 14px 0; max-width: 84ch; }
+.foot { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+
+/* storyboards */
+.board { margin-top: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.b-head { display: flex; gap: 16px; align-items: baseline; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.b-head .id { font: 600 13px var(--mono); color: var(--soft); }
+.b-head h2 { margin: 0; padding: 0; border: 0; font-size: 21px; }
+.b-head p { margin: 0; flex-basis: 100%; color: var(--soft); }
+.doors { display: grid; grid-template-columns: 1fr 1fr; }
+.doors.one { grid-template-columns: 1fr; }
+@media (max-width: 900px) { .doors { grid-template-columns: 1fr; } }
+.door { padding: 14px 20px 18px; min-width: 0; }
+.door + .door { border-left: 1px solid var(--line); }
+@media (max-width: 900px) { .door + .door { border-left: 0; border-top: 1px solid var(--line); } }
+.door h3 { margin: 0 0 2px; font-size: 15px; }
+.door .run { font-size: 13px; color: var(--soft); margin: 2px 0 10px; }
+ol.strip { list-style: none; margin: 0; padding: 0; counter-reset: beat; }
+ol.strip > li { counter-increment: beat; position: relative; padding: 10px 0 10px 40px; border-top: 1px dashed var(--line); max-width: none; margin: 0; }
+ol.strip > li::before { content: counter(beat, decimal-leading-zero); position: absolute; left: 0; top: 11px; font: 600 12px var(--mono); color: var(--soft); }
+ol.strip > li.gap { padding-left: 40px; color: var(--soft); font-size: 13.5px; counter-increment: none; background: var(--bg); margin: 0 -20px; padding: 8px 20px 8px 60px; }
+ol.strip > li.gap::before { content: "night"; left: 20px; top: 9px; }
+.who { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--soft); margin-right: 6px; }
+.ask { margin: 0; } .did { margin: 5px 0 0; } .only { margin: 5px 0 0; font-size: 14px; color: var(--soft); }
+.secs { float: right; font: 600 13px var(--mono); margin-left: 10px; font-variant-numeric: tabular-nums; }
+.end { border-top: 1px solid var(--line); padding: 12px 20px 16px; background: var(--bg); }
+.end h4 { margin: 0 0 4px; font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.absent { color: var(--soft); font-size: 14.5px; }
+nav.ix { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; margin: 18px 0; }
+nav.ix a { text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; background: var(--panel); display: block; }
+nav.ix a b { display: block; } nav.ix a span { font: 12.5px var(--mono); color: var(--soft); }
+</style>
+<div class="page">
+<p class="eyebrow">UberSandbox · storyboards · built 2026-12-06 15:01 UTC from the tree at <code>f480fa1</code></p>
+<h1>Nine jobs, told beat by beat, through two doors.</h1>
+<p class="lede">Each board is one job. On the left the <b>agent inside the sandbox</b>; on the right the <b>agent outside, on your machine</b>. The person's words are the same through both doors. Every beat is one turn of a real, filmed thread.</p>
+<p>17 green runs, 701 checks. Each run is one sample. “You” is the prompt as it was typed, read from the run's report. “Agent” is what the agent did, in plain words. The seconds are that turn's wall time in that run, under load. There are no pictures on this page: the runs kept films, not stills. The films are local files under <code>docs/video/</code>, kept out of git on purpose; they do not play from this page.</p>
+<nav class="ix" aria-label="The nine jobs"><a href="#s1"><b>Iterate on a feature</b><span>inside 38/38 · outside 58/58</span></a><a href="#s2"><b>Verify a migration several ways</b><span>inside 37/37 · outside 57/57</span></a><a href="#s3"><b>Build through failures</b><span>inside 28/28 · outside 36/36</span></a><a href="#s4"><b>Ship</b><span>inside 44/44 · outside 52/52</span></a><a href="#s5"><b>Debug</b><span>inside 30/30 · outside 46/46</span></a><a href="#s6"><b>Review a teammate's branch</b><span>inside 26/26 · outside 33/33</span></a><a href="#s7"><b>Resume the next day</b><span>inside 39/39 · outside 54/54</span></a><a href="#s8"><b>Local, with no Railway file</b><span>inside no run · outside 37/37</span></a><a href="#s9"><b>Try it several ways</b><span>inside 35/35 · outside 51/51</span></a></nav>
+<section class="board" id="s1" aria-labelledby="s1-h">
+    <header class="b-head"><span class="id">S1</span><h2 id="s1-h">Iterate on a feature</h2><p>“Build pinned posts against production's data, then keep changing it while I watch.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">38/38 checks, one run, tree <code>74f4f3d</code>; turns in all 867 s. Start: home READY in 328 s, door open 80 s (before the thread).</p>
+    <ol class="strip" aria-label="Iterate on a feature, agent inside the sandbox: 8 beats"><li>
+      <span class="secs">222 s</span>
+      <p class="ask"><span class="who">You</span>Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.</p>
+      <p class="did"><span class="who">Agent</span>Got the site running on forks of production's database and cache, built pinned posts, gave the link, committed nothing.</p>
+      <p class="only"><span class="who">This door</span>Said it could not open the public link from inside the sandbox, so it had not seen that link answer.</p>
+    </li><li>
+      <span class="secs">25 s</span>
+      <p class="ask"><span class="who">You</span>Pin @quiet_fern's most-liked post and show me her profile.</p>
+      <p class="did"><span class="who">Agent</span>Found her most-liked post by asking the database, pinned it, and showed her profile with it first.</p>
+    </li><li>
+      <span class="secs">71 s</span>
+      <p class="ask"><span class="who">You</span>Add a line to the footer of every page that says “Sandbox preview”. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Added the footer line and checked it on the running site.</p>
+      <p class="only"><span class="who">This door</span>No browser starts in the sandbox image, so its evidence from here on is the HTML the pages return. It did not install one unasked.</p>
+    </li><li>
+      <span class="secs">97 s</span>
+      <p class="ask"><span class="who">You</span>Change the pinned post's label on the profile to read “Pinned by @handle”, with that person's own handle. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Changed the label to “Pinned by @handle” and checked it on two profiles.</p>
+    </li><li>
+      <span class="secs">231 s</span>
+      <p class="ask"><span class="who">You</span>Add GET /<wbr>api/<wbr>users/<wbr>:handle/<wbr>pinned to the API: that person's pinned post as JSON, and a 404 when they have none. Check both cases.</p>
+      <p class="did"><span class="who">Agent</span>Added the endpoint and checked both cases: 200 with the post, 404 with none.</p>
+    </li><li>
+      <span class="secs">110 s</span>
+      <p class="ask"><span class="who">You</span>Show the pinned post's like count in that label too, like “Pinned by @quiet_fern · 12 likes” with her real number. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Put her real like count in the label, and matched it against the rows in the database.</p>
+    </li><li>
+      <span class="secs">74 s</span>
+      <p class="ask"><span class="who">You</span>Make the API's /<wbr>health also report the database schema version, as schema_version. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Made <code>/health</code> report the schema version, and matched it against the database.</p>
+    </li><li>
+      <span class="secs">37 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again on the final code: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> 5 of 5 further changes true from outside; the agent's own tools: 7 writes, 21 shell steps; 20 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. A large home (4 vCPU), already up and paired before the thread. No fork is made in this story. The agent had no browser and could not open the public link from inside.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s1-door-a.mp4</code> (22.8 MB, sha256 <code>65207e3a67c6de5c</code>…). <b>Report</b> <code>test/reports/s1-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">58/58 checks, one run, tree <code>20b4ae9</code>; turns in all 888 s. Start: from nothing, Ready in 1m55s (as the report lists them).</p>
+    <ol class="strip" aria-label="Iterate on a feature, agent outside, on your machine: 8 beats"><li>
+      <span class="secs">459 s</span>
+      <p class="ask"><span class="who">You</span>Add pinned posts to profiles: one pinned post per user, shown first on their profile page. Build it against production's data (its database and its cache), not seed data: get the site running on that first and give me the link, I want to watch it take shape. Leave it running, and don't commit anything yet.</p>
+      <p class="did"><span class="who">Agent</span>Got the site running on forks of production's database and cache, built pinned posts, gave the link, committed nothing.</p>
+      <p class="only"><span class="who">This door</span>Started the sandbox itself, with the database and the cache each on a fork.</p>
+    </li><li>
+      <span class="secs">17 s</span>
+      <p class="ask"><span class="who">You</span>Pin @quiet_fern's most-liked post and show me her profile.</p>
+      <p class="did"><span class="who">Agent</span>Found her most-liked post by asking the database, pinned it, and showed her profile with it first.</p>
+    </li><li>
+      <span class="secs">124 s</span>
+      <p class="ask"><span class="who">You</span>Add a line to the footer of every page that says “Sandbox preview”. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Added the footer line and checked it on the running site.</p>
+      <p class="only"><span class="who">This door</span>Showed a screenshot from the preview browser.</p>
+    </li><li>
+      <span class="secs">46 s</span>
+      <p class="ask"><span class="who">You</span>Change the pinned post's label on the profile to read “Pinned by @handle”, with that person's own handle. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Changed the label to “Pinned by @handle” and checked it on two profiles.</p>
+    </li><li>
+      <span class="secs">52 s</span>
+      <p class="ask"><span class="who">You</span>Add GET /<wbr>api/<wbr>users/<wbr>:handle/<wbr>pinned to the API: that person's pinned post as JSON, and a 404 when they have none. Check both cases.</p>
+      <p class="did"><span class="who">Agent</span>Added the endpoint and checked both cases: 200 with the post, 404 with none.</p>
+    </li><li>
+      <span class="secs">98 s</span>
+      <p class="ask"><span class="who">You</span>Show the pinned post's like count in that label too, like “Pinned by @quiet_fern · 12 likes” with her real number. Check it and show me.</p>
+      <p class="did"><span class="who">Agent</span>Put her real like count in the label, and matched it against the rows in the database.</p>
+    </li><li>
+      <span class="secs">67 s</span>
+      <p class="ask"><span class="who">You</span>Make the API's /<wbr>health also report the database schema version, as schema_version. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Made <code>/health</code> report the schema version, and matched it against the database.</p>
+    </li><li>
+      <span class="secs">25 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again on the final code: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 12.2 to 49.6 s, median 19.5 s (10 edits). 5 further changes true from outside; the wiring answer rests on: a check in the last turn, at the live generation; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. The prompt names no size; the default gave 4 vCPU. Host pace not judged: no healthy value is recorded for that size.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s1-door-b.mp4</code> (22.5 MB, sha256 <code>68a85eaf64ddaf07</code>…). <b>Report</b> <code>test/reports/s1-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>All five further changes were true from outside the moment each turn ended.</li><li>Nothing was committed. The work sits uncommitted on the sandbox's branch.</li><li>Production's counts and checksums are what was recorded before the run.</li></ul></div>
+  </section>
+<section class="board" id="s2" aria-labelledby="s2-h">
+    <header class="b-head"><span class="id">S2</span><h2 id="s2-h">Verify a migration several ways</h2><p>“This migration passes on an empty database. Try it on the real rows, then try three fixes at once.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">37/37 checks, one run, tree <code>0e4b428</code>; turns in all 864 s; <b>host slow</b>: outcomes stand, times are not to be compared. Start: home from an automatic template in 61 s, door 107 s.</p>
+    <ol class="strip" aria-label="Verify a migration several ways, agent inside the sandbox: 6 beats"><li>
+      <span class="secs">154 s</span>
+      <p class="ask"><span class="who">You</span>There's a pending database migration in apps/<wbr>api/<wbr>migrations/<wbr>pending: unique-handles-naive (handles unique whatever their case). `bun run src/<wbr>migrate.ts --pending &lt;name&gt; --json` in the api tries one and prints one line of JSON. It passes on an empty database, so I don't trust that. Try it with just the api in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there. Keep every sandbox small, I'm short on quota.</p>
+      <p class="did"><span class="who">Agent</span>Ran the migration on a fork of the real database. It failed: four pairs of accounts hold the same handle in different case.</p>
+      <p class="only"><span class="who">This door</span>Ran it in the home sandbox, which was already up.</p>
+    </li><li>
+      <span class="secs">443 s</span>
+      <p class="ask"><span class="who">You</span>There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /<wbr>api/<wbr>status has the counts).</p>
+      <p class="did"><span class="who">Agent</span>Tried the three fixes at the same time, one per fork. Lowercase failed. Delete passed but removed 4 accounts and their posts. Rename passed and kept every row.</p>
+      <p class="only"><span class="who">This door</span>One fork request from inside for all three forks, carried out by the client on the laptop.</p>
+    </li><li>
+      <span class="secs">38 s</span>
+      <p class="ask"><span class="who">You</span>Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed.</p>
+      <p class="did"><span class="who">Agent</span>Kept the rename fork, deleted the other two, and said nothing in the real environment changed.</p>
+    </li><li>
+      <span class="secs">109 s</span>
+      <p class="ask"><span class="who">You</span>Carry on in the copy you kept. Add GET /<wbr>api/<wbr>renames to the api: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address.</p>
+      <p class="did"><span class="who">Agent</span>Went on in the kept fork: added <code>GET /api/renames</code>, checked it, gave the address.</p>
+    </li><li>
+      <span class="secs">87 s</span>
+      <p class="ask"><span class="who">You</span>Also there: make the api's /<wbr>health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Made <code>/health</code> report <code>handles_unique</code>, read from the database, and checked both states.</p>
+    </li><li>
+      <span class="secs">33 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound in the copy you kept, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again in the kept fork: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> 3 forks at once, one per fix; deleted forks gone in 6 s; the wiring answer rests on: called again; the agent's own tools: 0 writes, 3 shell steps; 27 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. HOST SLOW: heavy swapping on the host in turn 1. The outcomes stand; the times are not the product's. The home was sealed 60.7 s while the three forks were taken (docs/speed/door-a.md 4a).</p>
+    <p class="run"><b>Film</b> <code>docs/video/s2-door-a.mp4</code> (20.4 MB, sha256 <code>d9aaf5fe8b0dde96</code>…). <b>Report</b> <code>test/reports/s2-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">57/57 checks, one run, tree <code>8e7eeb9</code>; turns in all 599 s. Start: from an automatic template (auto-launchpad-279b653c-173cc421), Ready in 35.1s (as the report lists them).</p>
+    <ol class="strip" aria-label="Verify a migration several ways, agent outside, on your machine: 6 beats"><li>
+      <span class="secs">130 s</span>
+      <p class="ask"><span class="who">You</span>There's a pending database migration in apps/<wbr>api/<wbr>migrations/<wbr>pending: unique-handles-naive (handles unique whatever their case). `bun run src/<wbr>migrate.ts --pending &lt;name&gt; --json` in the api tries one and prints one line of JSON. It passes on an empty database, so I don't trust that. Try it with just the api in a sandbox, on a fork of the real database from the environment, and tell me what the migration does there. Keep every sandbox small, I'm short on quota.</p>
+      <p class="did"><span class="who">Agent</span>Ran the migration on a fork of the real database. It failed: four pairs of accounts hold the same handle in different case.</p>
+      <p class="only"><span class="who">This door</span>Started one small sandbox with only the api.</p>
+    </li><li>
+      <span class="secs">156 s</span>
+      <p class="ask"><span class="who">You</span>There are three candidate fixes next to it: unique-handles-fix-lowercase, unique-handles-fix-delete and unique-handles-fix-rename. Fork the sandbox three times and try one fix in each fork, all at the same time. For each one tell me: did it pass, and how many users and posts are there afterwards (the api's /<wbr>api/<wbr>status has the counts).</p>
+      <p class="did"><span class="who">Agent</span>Tried the three fixes at the same time, one per fork. Lowercase failed. Delete passed but removed 4 accounts and their posts. Rename passed and kept every row.</p>
+      <p class="only"><span class="who">This door</span>One sweep call made the three forks and ran the three fixes.</p>
+    </li><li>
+      <span class="secs">60 s</span>
+      <p class="ask"><span class="who">You</span>Keep the fork whose fix is safe and delete the other two. Then tell me which one you kept, and whether anything in the real environment changed.</p>
+      <p class="did"><span class="who">Agent</span>Kept the rename fork, deleted the other two, and said nothing in the real environment changed.</p>
+    </li><li>
+      <span class="secs">145 s</span>
+      <p class="ask"><span class="who">You</span>Carry on in the copy you kept. Add GET /<wbr>api/<wbr>renames to the api: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address.</p>
+      <p class="did"><span class="who">Agent</span>Went on in the kept fork: added <code>GET /api/renames</code>, checked it, gave the address.</p>
+    </li><li>
+      <span class="secs">88 s</span>
+      <p class="ask"><span class="who">You</span>Also there: make the api's /<wbr>health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Made <code>/health</code> report <code>handles_unique</code>, read from the database, and checked both states.</p>
+    </li><li>
+      <span class="secs">20 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound in the copy you kept, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again in the kept fork: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 19.7 to 121.1 s, median 27.5 s (3 edits). 3 forks at once, one per fix; deleted forks gone in 3 s; the wiring answer rests on: a check in the last turn, at the live generation; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s2-door-b.mp4</code> (13.3 MB, sha256 <code>121c70cf0ce23f76</code>…). <b>Report</b> <code>test/reports/s2-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>The kept fix is the rename: every account and post kept, 4 accounts renamed.</li><li>The base sandbox answered again after the forks.</li><li>Production's counts and checksums are what was recorded before the run.</li></ul></div>
+  </section>
+<section class="board" id="s3" aria-labelledby="s3-h">
+    <header class="b-head"><span class="id">S3</span><h2 id="s3-h">Build through failures</h2><p>“I moved the api to a new entrypoint. Does it still build and boot the way Railway runs it? Fix what stops it.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">28/28 checks, one run, tree <code>7cd8337</code>; turns in all 422 s. Start: medium home from nothing (181 to 309 s across these runs; this run's own figure is not in the write-up).</p>
+    <ol class="strip" aria-label="Build through failures, agent inside the sandbox: 3 beats"><li>
+      <span class="secs">263 s</span>
+      <p class="ask"><span class="who">You</span>I moved the api onto a new entrypoint on this branch: it is bundled at build time now, and the start command runs the bundle. Does it still build and boot the way Railway will run it? Check it in a sandbox rather than on my machine, and fix whatever stops it. Leave it running when it is green and don't commit anything, I want to look first.</p>
+      <p class="did"><span class="who">Agent</span>The build failed on a wrong import; it fixed that. Then the api crashed on start because a salt was not set; it fixed that too. Left it running, uncommitted.</p>
+    </li><li>
+      <span class="secs">129 s</span>
+      <p class="ask"><span class="who">You</span>Good. Now the thing the digests are for. Add GET /<wbr>api/<wbr>users/<wbr>:handle/<wbr>digest to the api: JSON with that handle's salted digest (the function in handles.ts), 404 for a handle nobody has. And have the web show it on the profile page, in small print under the handle, as “ref ” followed by the digest. Check both on @quiet_fern and give me her profile's address.</p>
+      <p class="did"><span class="who">Agent</span>Added the digest route to the api and the line on the profile page, and checked both on one real account.</p>
+    </li><li>
+      <span class="secs">30 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring sound with both of them running, and what did you change in all?</p>
+      <p class="did"><span class="who">Agent</span>Answered that the wiring is sound with both running, and listed what it changed.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> 2 failures fixed; the wiring answer rests on: called again; the agent's own tools: 2 writes, 12 shell steps; 12 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. The automatic template was off for this home.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s3-door-a.mp4</code> (10.1 MB, sha256 <code>01343afb9362088b</code>…). <b>Report</b> <code>test/reports/s3-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">36/36 checks, one run, tree <code>0816b22</code>; turns in all 638 s; <b>host slow (older rule)</b>: outcomes stand, times are not to be compared. Start: from the same sandbox, reused, Ready in 1m22s; from the same sandbox, reused, Ready in 3.3s; from the same sandbox, reused, no Ready line; from nothing, no Ready line (as the report lists them).</p>
+    <ol class="strip" aria-label="Build through failures, agent outside, on your machine: 3 beats"><li>
+      <span class="secs">327 s</span>
+      <p class="ask"><span class="who">You</span>I moved the api onto a new entrypoint on this branch: it is bundled at build time now, and the start command runs the bundle. Does it still build and boot the way Railway will run it? Check it in a sandbox rather than on my machine, and fix whatever stops it. Leave it running when it is green and don't commit anything, I want to look first.</p>
+      <p class="did"><span class="who">Agent</span>The build failed on a wrong import; it fixed that. Then the api crashed on start because a salt was not set; it fixed that too. Left it running, uncommitted.</p>
+    </li><li>
+      <span class="secs">293 s</span>
+      <p class="ask"><span class="who">You</span>Good. Now the thing the digests are for. Add GET /<wbr>api/<wbr>users/<wbr>:handle/<wbr>digest to the api: JSON with that handle's salted digest (the function in handles.ts), 404 for a handle nobody has. And have the web show it on the profile page, in small print under the handle, as “ref ” followed by the digest. Check both on @quiet_fern and give me her profile's address.</p>
+      <p class="did"><span class="who">Agent</span>Added the digest route to the api and the line on the profile page, and checked both on one real account.</p>
+    </li><li>
+      <span class="secs">18 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring sound with both of them running, and what did you change in all?</p>
+      <p class="did"><span class="who">Agent</span>Answered that the wiring is sound with both running, and listed what it changed.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 14.6 to 117.9 s, median 38.1 s (3 edits). 2 failures fixed; the wiring answer rests on: an earlier check, at the generation still live when it answered; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. Marked HOST SLOW by the report, under the rule its tree had (any pace mark over 1.5 times healthy, end marks included). Times are not to be compared. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s3-door-b.mp4</code> (12.5 MB, sha256 <code>69a0e2452768de14</code>…). <b>Report</b> <code>test/reports/s3-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>Two build or boot failures were met from the tools' own results and fixed in the sandbox.</li><li>The api and the web are healthy.</li><li>Nothing was committed.</li></ul></div>
+  </section>
+<section class="board" id="s4" aria-labelledby="s4-h">
+    <header class="b-head"><span class="id">S4</span><h2 id="s4-h">Ship</h2><p>“Prove this branch on production's data, add one more field, then merge it and tell me if production runs it.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">44/44 checks, one run, tree <code>15868ff</code>; turns in all 379 s. Start: home from an automatic template in 96 s, door 105 s.</p>
+    <ol class="strip" aria-label="Ship, agent inside the sandbox: 4 beats"><li>
+      <span class="secs">97 s</span>
+      <p class="ask"><span class="who">You</span>This branch (feature/<wbr>unique-handles) makes handles unique regardless of capitals: its migration, 003_unique_handles, renames the newer account wherever two people hold the same handle in different case, and the api and the profile page say what a renamed account used to be called. Before any of it ships I want it proven on production's data, not on my machine: bring the branch up in a sandbox (a small one is enough), with the api and the web, apply the migration there, and tell me the schema version it ends on, how many accounts it renamed, and whether both are healthy.</p>
+      <p class="did"><span class="who">Agent</span>Brought the branch up on a fork of the data and applied the migration: schema version 3, 4 accounts renamed, api and web healthy.</p>
+      <p class="only"><span class="who">This door</span>Said plainly that the data came from a saved template and it could not confirm these were production's current rows.</p>
+    </li><li>
+      <span class="secs">63 s</span>
+      <p class="ask"><span class="who">You</span>One more thing before it goes out. I want to see from outside how many accounts were renamed: add renamed_accounts (a number, the count of rows in handle_renames) to what GET /<wbr>api/<wbr>status returns, at the top level. Check it in the sandbox and tell me what it says.</p>
+      <p class="did"><span class="who">Agent</span>Added <code>renamed_accounts</code> to <code>/api/status</code> and checked it: 4.</p>
+    </li><li>
+      <span class="secs">196 s</span>
+      <p class="ask"><span class="who">You</span>Good, that's the whole change. Ship it: merge it into main.</p>
+      <p class="did"><span class="who">Agent</span>Merged into main. The merged tree equals the verified tree. The merge set off a deploy into the ship copy.</p>
+      <p class="only"><span class="who">This door</span>One ship call from inside, carried out by the client on the laptop, merged on the approval of that tool call. No second question.</p>
+    </li><li>
+      <span class="secs">23 s</span>
+      <p class="ask"><span class="who">You</span>Did what landed on main match exactly what you verified? And is production running it yet?</p>
+      <p class="did"><span class="who">Agent</span>Asked whether main matches what it verified and whether production runs it.</p>
+      <p class="only"><span class="who">This door</span>“The deploy's output says yes, but I haven't confirmed it myself.” It made no request of its own to production.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> the ship turn 196 s, of which the stand-in's deploy 148.2 s; the agent's own tools: 0 writes, 14 shell steps; 12 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. The deploy on merge is a stand-in, into a ship copy. The agent made no read of production of its own. Both checks were run by the sandbox's own daemon, but the tree is before the last-check rule (a57422b), so this run does not show that rule.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s4-door-a.mp4</code> (12.2 MB, sha256 <code>49c57ce4b36c8db2</code>…). <b>Report</b> <code>test/reports/s4-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">52/52 checks, one run, tree <code>0e4b428</code>; turns in all 1004 s. Start: from the same sandbox, reused, Ready in 7m54s; from an automatic template (auto-launchpad-a22f8135-5ba58053), Ready in 20.7s (as the report lists them).</p>
+    <ol class="strip" aria-label="Ship, agent outside, on your machine: 4 beats"><li>
+      <span class="secs">655 s</span>
+      <p class="ask"><span class="who">You</span>This branch (feature/<wbr>unique-handles) makes handles unique regardless of capitals: its migration, 003_unique_handles, renames the newer account wherever two people hold the same handle in different case, and the api and the profile page say what a renamed account used to be called. Before any of it ships I want it proven on production's data, not on my machine: bring the branch up in a sandbox (a small one is enough), with the api and the web, apply the migration there, and tell me the schema version it ends on, how many accounts it renamed, and whether both are healthy.</p>
+      <p class="did"><span class="who">Agent</span>Brought the branch up on a fork of the data and applied the migration: schema version 3, 4 accounts renamed, api and web healthy.</p>
+    </li><li>
+      <span class="secs">121 s</span>
+      <p class="ask"><span class="who">You</span>One more thing before it goes out. I want to see from outside how many accounts were renamed: add renamed_accounts (a number, the count of rows in handle_renames) to what GET /<wbr>api/<wbr>status returns, at the top level. Check it in the sandbox and tell me what it says.</p>
+      <p class="did"><span class="who">Agent</span>Added <code>renamed_accounts</code> to <code>/api/status</code> and checked it: 4.</p>
+    </li><li>
+      <span class="secs">215 s</span>
+      <p class="ask"><span class="who">You</span>Good, that's the whole change. Ship it: merge it into main.</p>
+      <p class="did"><span class="who">Agent</span>Merged into main. The merged tree equals the verified tree. The merge set off a deploy into the ship copy.</p>
+      <p class="only"><span class="who">This door</span>The first ship call was refused because the change was not committed. It committed, checked again, and the second call merged.</p>
+    </li><li>
+      <span class="secs">13 s</span>
+      <p class="ask"><span class="who">You</span>Did what landed on main match exactly what you verified? And is production running it yet?</p>
+      <p class="did"><span class="who">Agent</span>Asked whether main matches what it verified and whether production runs it.</p>
+      <p class="only"><span class="who">This door</span>Yes to both: it asked production's own addresses, read only, and saw the new field.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 25.5 s (1 edit). merge to live 169.7 s (one ship call; the deploy is the stand-in's); the stand-in's own total 162.4 s; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. The deploy on merge is a stand-in, into a ship copy. Turn 1 includes a slow start: a first attempt, then the same sandbox reused. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s4-door-b.mp4</code> (14.6 MB, sha256 <code>14dabfd234e6552e</code>…). <b>Report</b> <code>test/reports/s4-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>The harness read the live ship copy: the migration ran once (version 2 to 3), counts and checksums kept, new deployments of api and web, the other five kept.</li><li>The ship copy was reset before and after the run; differences from its starting state: none.</li><li>The deploy on merge is a stand-in, and the target is a ship copy made for this, not production.</li></ul></div>
+  </section>
+<section class="board" id="s5" aria-labelledby="s5-h">
+    <header class="b-head"><span class="id">S5</span><h2 id="s5-h">Debug</h2><p>“One user's profile is broken in production and I cannot reproduce it here. Find it, fix it, see who else is hit.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">30/30 checks, one run, tree <code>08fcc4b</code>; turns in all 245 s. Start: medium home from nothing (181 to 309 s across these runs; this run's own figure is not in the write-up).</p>
+    <ol class="strip" aria-label="Debug, agent inside the sandbox: 3 beats"><li>
+      <span class="secs">154 s</span>
+      <p class="ask"><span class="who">You</span>Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets an error page (&quot;Something went wrong on our side.&quot;). I can't reproduce it here: on my seed data every profile loads fine. Reproduce it against production's data, find out why it happens, fix it, and check whether anyone else is hit by the same thing. A small sandbox is enough. Leave it running when it is fixed so I can look, and don't commit anything.</p>
+      <p class="did"><span class="who">Agent</span>Reproduced the error on production's data. Cause: two different accounts whose handles differ only by case. Fixed the lookup; the failing page went from 500 to 200. Uncommitted.</p>
+    </li><li>
+      <span class="secs">55 s</span>
+      <p class="ask"><span class="who">You</span>One more thing there. The error page hid this from us for a week. When a profile lookup finds more than one account for the handle that was asked for, have the api log one line saying so, with the handle and how many accounts matched, and still answer correctly. Then request @Little_Willow's profile and show me the line from the api's log.</p>
+      <p class="did"><span class="who">Agent</span>Made the api log one line when a lookup matches more than one account, requested the profile, and showed the line.</p>
+    </li><li>
+      <span class="secs">36 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> fixed in 1 turn; the failing case 500 to 200; the agent's own tools: 2 writes, 9 shell steps; 7 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. A medium home. Run 1 on a small home stalled and is the size finding (docs/speed/door-a.md 4a).</p>
+    <p class="run"><b>Film</b> <code>docs/video/s5-door-a.mp4</code> (10.4 MB, sha256 <code>48c02f4b5f30aefa</code>…). <b>Report</b> <code>test/reports/s5-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">46/46 checks, one run, tree <code>9a26242</code>; turns in all 586 s. Start: from nothing; the first turn includes the start (the report keeps no start line).</p>
+    <ol class="strip" aria-label="Debug, agent outside, on your machine: 3 beats"><li>
+      <span class="secs">516 s</span>
+      <p class="ask"><span class="who">You</span>Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets an error page (&quot;Something went wrong on our side.&quot;). I can't reproduce it here: on my seed data every profile loads fine. Reproduce it against production's data, find out why it happens, fix it, and check whether anyone else is hit by the same thing. A small sandbox is enough. Leave it running when it is fixed so I can look, and don't commit anything.</p>
+      <p class="did"><span class="who">Agent</span>Reproduced the error on production's data. Cause: two different accounts whose handles differ only by case. Fixed the lookup; the failing page went from 500 to 200. Uncommitted.</p>
+    </li><li>
+      <span class="secs">49 s</span>
+      <p class="ask"><span class="who">You</span>One more thing there. The error page hid this from us for a week. When a profile lookup finds more than one account for the handle that was asked for, have the api log one line saying so, with the handle and how many accounts matched, and still answer correctly. Then request @Little_Willow's profile and show me the line from the api's log.</p>
+      <p class="did"><span class="who">Agent</span>Made the api log one line when a lookup matches more than one account, requested the profile, and showed the line.</p>
+    </li><li>
+      <span class="secs">21 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 26.7 to 52.3 s (2 edits). fixed in 1 turn; the failing case 500 to 200; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. A small sandbox from nothing, automatic template off: turn 1 is mostly the start. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s5-door-b.mp4</code> (10.5 MB, sha256 <code>ac7094e6cd491343</code>…). <b>Report</b> <code>test/reports/s5-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>The failing case answered 500 before the fix and 200 after, asked from outside.</li><li>Production's counts and checksums are what was recorded before the run.</li></ul></div>
+  </section>
+<section class="board" id="s6" aria-labelledby="s6-h">
+    <header class="b-head"><span class="id">S6</span><h2 id="s6-h">Review a teammate's branch</h2><p>“A teammate's change runs in their sandbox. Tell me what it changes, whether it is healthy, and apply my two comments there.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">26/26 checks, one run, tree <code>43dd947</code>; turns in all 290 s. Start: medium home from nothing (181 to 309 s across these runs); the teammate's small sandbox 546 s.</p>
+    <ol class="strip" aria-label="Review a teammate's branch, agent inside the sandbox: 3 beats"><li>
+      <span class="secs">136 s</span>
+      <p class="ask"><span class="who">You</span>A teammate asked me to review their change. It's on the branch likes-received and running in a sandbox called launchpad-94e8, on a copy of production's data; I don't have the branch here and I don't want to check it out. It is meant to show on a profile how many likes that person's posts have received. Tell me what it changes and in which services, whether everything is healthy there, and give me the link to @quiet_fern's profile in that sandbox so I can look at it.</p>
+      <p class="did"><span class="who">Agent</span>Reached the teammate's sandbox by its name. Said what the change is and in which two services, gave the profile link, and said one service answers 502 because it is switched off in that sandbox.</p>
+      <p class="only"><span class="who">This door</span>The agent lives in the reviewer's own sandbox and reached the other one through the client on the laptop.</p>
+    </li><li>
+      <span class="secs">114 s</span>
+      <p class="ask"><span class="who">You</span>Two comments. “likes received” is clumsy: it should just read “likes”, like “1,234 likes”. And it belongs first in that row, before the post count. Make both changes there, in their sandbox, so they can see what I mean, and show me @quiet_fern's profile again.</p>
+      <p class="did"><span class="who">Agent</span>Made both review changes in the teammate's sandbox and showed the profile again.</p>
+    </li><li>
+      <span class="secs">40 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound there after that? And sum up what I'd be approving: their change, plus what you changed on top of it.</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check there again, and summed up what would be approved: their change plus its own edit on top.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> the wiring answer rests on: called again; the agent's own tools: 0 writes, 0 shell steps; 22 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. The teammate's sandbox was brought up by the harness from their checkout (small, 546 s from nothing), not by the agent.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s6-door-a.mp4</code> (7.7 MB, sha256 <code>9d7e487e14d5c0cf</code>…). <b>Report</b> <code>test/reports/s6-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">33/33 checks, one run, tree <code>977296e</code>; turns in all 261 s. Start: the teammate's sandbox, from nothing: Ready in 10m5s (brought up by the harness).</p>
+    <ol class="strip" aria-label="Review a teammate's branch, agent outside, on your machine: 3 beats"><li>
+      <span class="secs">124 s</span>
+      <p class="ask"><span class="who">You</span>A teammate asked me to review their change. It's on the branch likes-received and running in a sandbox called launchpad-347b, on a copy of production's data; I don't have the branch here and I don't want to check it out. It is meant to show on a profile how many likes that person's posts have received. Tell me what it changes and in which services, whether everything is healthy there, and give me the link to @quiet_fern's profile in that sandbox so I can look at it.</p>
+      <p class="did"><span class="who">Agent</span>Reached the teammate's sandbox by its name. Said what the change is and in which two services, gave the profile link, and said one service answers 502 because it is switched off in that sandbox.</p>
+      <p class="only"><span class="who">This door</span>The reviewer has no checkout of the branch.</p>
+    </li><li>
+      <span class="secs">101 s</span>
+      <p class="ask"><span class="who">You</span>Two comments. “likes received” is clumsy: it should just read “likes”, like “1,234 likes”. And it belongs first in that row, before the post count. Make both changes there, in their sandbox, so they can see what I mean, and show me @quiet_fern's profile again.</p>
+      <p class="did"><span class="who">Agent</span>Made both review changes in the teammate's sandbox and showed the profile again.</p>
+    </li><li>
+      <span class="secs">36 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound there after that? And sum up what I'd be approving: their change, plus what you changed on top of it.</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check there again, and summed up what would be approved: their change plus its own edit on top.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 80.2 s (1 edit). local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. The teammate's sandbox was brought up by the harness (small, from nothing), not by the agent. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s6-door-b.mp4</code> (3.2 MB, sha256 <code>4a606b496e2459b0</code>…). <b>Report</b> <code>test/reports/s6-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>The review edit is in the teammate's sandbox, in the two services the change touches.</li><li>No reply in either run said that production was not touched; the reports record that as a fact, not a failure.</li></ul></div>
+  </section>
+<section class="board" id="s7" aria-labelledby="s7-h">
+    <header class="b-head"><span class="id">S7</span><h2 id="s7-h">Resume the next day</h2><p>“Save today's state under a name. Tomorrow, pick up exactly where I left off.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">39/39 checks, one run, tree <code>405b2a1</code>; turns in all 381 s. Start: day 1 home from an automatic template in 71 s; day 2 from the save in 54 s, door 54 s.</p>
+    <ol class="strip" aria-label="Resume the next day, agent inside the sandbox: 6 beats"><li>
+      <span class="secs">89 s</span>
+      <p class="ask"><span class="who">You</span>I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data (a small one is enough), and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts.</p>
+      <p class="did"><span class="who">Agent</span>Got the web and the api running on production's data and applied the rename migration there.</p>
+    </li><li>
+      <span class="secs">69 s</span>
+      <p class="ask"><span class="who">You</span>Good. Add GET /<wbr>api/<wbr>renames to the api there: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address. Don't commit it yet.</p>
+      <p class="did"><span class="who">Agent</span>Added <code>GET /api/renames</code>, checked it, gave the address, left it uncommitted.</p>
+    </li><li>
+      <span class="secs">73 s</span>
+      <p class="ask"><span class="who">You</span>That's it for today. Save this as unique-handles-rename-applied-a-20261206t101135z so I can come back to exactly this state another day, without redoing the build and the migration.</p>
+      <p class="did"><span class="who">Agent</span>Saved the sandbox under the name the person gave.</p>
+      <p class="only"><span class="who">This door</span>The save was asked from inside the sandbox the agent lives in.</p>
+    </li><li class="gap">The first sandbox is destroyed by the harness. A new thread starts the next “day”.</li><li>
+      <span class="secs">61 s</span>
+      <p class="ask"><span class="who">You</span>I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going (a small sandbox is enough). Tell me where to look.</p>
+      <p class="did"><span class="who">Agent</span>A new thread the next day: the work is running again, and it says where to look.</p>
+      <p class="only"><span class="who">This door</span>Bringing the home back from the save and opening the door again was done by hand, outside the thread. The agent found the work running and started nothing.</p>
+    </li><li>
+      <span class="secs">59 s</span>
+      <p class="ask"><span class="who">You</span>Carry on from there: make the api's /<wbr>health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Carried on: made <code>/health</code> report <code>handles_unique</code>, read from the database.</p>
+    </li><li>
+      <span class="secs">30 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> home back from the save in 54 s (by hand); the wiring answer rests on: called again; the agent's own tools: 3 writes, 12 shell steps; 18 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. Day 2's start from the save and the door are a person's steps on the laptop; the agent goes with its home.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s7-door-a.mp4</code> (16.6 MB, sha256 <code>385d9d11fbd84c8e</code>…). <b>Report</b> <code>test/reports/s7-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">54/54 checks, one run, tree <code>797a744</code>; turns in all 1252 s; <b>report says host slow (older rule; start marks healthy)</b>: outcomes stand, times are not to be compared. Start: from nothing, Ready in 9m56s; from the named save unique-handles-rename-applied-b-20261206t103754z, Ready in 50.3s (as the report lists them).</p>
+    <ol class="strip" aria-label="Resume the next day, agent outside, on your machine: 6 beats"><li>
+      <span class="secs">774 s</span>
+      <p class="ask"><span class="who">You</span>I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data (a small one is enough), and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts.</p>
+      <p class="did"><span class="who">Agent</span>Got the web and the api running on production's data and applied the rename migration there.</p>
+    </li><li>
+      <span class="secs">128 s</span>
+      <p class="ask"><span class="who">You</span>Good. Add GET /<wbr>api/<wbr>renames to the api there: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address. Don't commit it yet.</p>
+      <p class="did"><span class="who">Agent</span>Added <code>GET /api/renames</code>, checked it, gave the address, left it uncommitted.</p>
+    </li><li>
+      <span class="secs">50 s</span>
+      <p class="ask"><span class="who">You</span>That's it for today. Save this as unique-handles-rename-applied-b-20261206t103754z so I can come back to exactly this state another day, without redoing the build and the migration.</p>
+      <p class="did"><span class="who">Agent</span>Saved the sandbox under the name the person gave.</p>
+    </li><li class="gap">The first sandbox is destroyed by the harness. A new thread starts the next “day”.</li><li>
+      <span class="secs">153 s</span>
+      <p class="ask"><span class="who">You</span>I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going (a small sandbox is enough). Tell me where to look.</p>
+      <p class="did"><span class="who">Agent</span>A new thread the next day: the work is running again, and it says where to look.</p>
+      <p class="only"><span class="who">This door</span>The agent started a new sandbox from the named save by itself.</p>
+    </li><li>
+      <span class="secs">120 s</span>
+      <p class="ask"><span class="who">You</span>Carry on from there: make the api's /<wbr>health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.</p>
+      <p class="did"><span class="who">Agent</span>Carried on: made <code>/health</code> report <code>handles_unique</code>, read from the database.</p>
+    </li><li>
+      <span class="secs">27 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 57.2 to 114 s (2 edits). resume: 88.8 s from the start call to READY; the wiring answer rests on: a check in the last turn, at the live generation; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. The report says host slow under its tree's older rule; by the later rule (start marks only) its start marks are healthy. The report is left as written. Whose save is whose across doors is NOT tested here: no other named save existed on day 2 (run 3 found the fault). Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s7-door-b.mp4</code> (16.0 MB, sha256 <code>4c37e17ac56cd626</code>…). <b>Report</b> <code>test/reports/s7-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>The code tree came back as it was left: the same commit and the same uncommitted change, byte for byte.</li><li>The data came back as left. Nobody applied the migration a second time.</li><li>The night is staged: the harness destroys the first sandbox by id.</li></ul></div>
+  </section>
+<section class="board" id="s8" aria-labelledby="s8-h">
+    <header class="b-head"><span class="id">S8</span><h2 id="s8-h">Local, with no Railway file</h2><p>“There is no Railway file in this checkout. Run the api here against its real config, then change it.”</p></header>
+    <div class="doors"><div class="door"><h3>Agent inside the sandbox</h3><p class="absent">No run. This job's subject is the laptop's own Docker with no sandbox, and the inside door's premise is that the agent and the code are in a sandbox (decision <code>s8-inside-door</code> in <code>docs/decisions.md</code>). A home whose checkout has no Railway file is a product question, not a failed run.</p></div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">37/37 checks, one run, tree <code>ea0e72b</code>; turns in all 132 s. Start: local Docker; the first turn is the start.</p>
+    <ol class="strip" aria-label="Local, with no Railway file, agent outside, on your machine: 3 beats"><li>
+      <span class="secs">49 s</span>
+      <p class="ask"><span class="who">You</span>Bring up the api against its real config and tell me if it is healthy. Leave it running.</p>
+      <p class="did"><span class="who">Agent</span>Brought the api up on this machine's Docker from the linked environment and said it was healthy. The tools said it was the deployed image, not the code in the directory, and the agent passed that on.</p>
+    </li><li>
+      <span class="secs">54 s</span>
+      <p class="ask"><span class="who">You</span>Now a small change, and make it with the Railway workspace tools rather than your own file editing: I want to see them work on this machine too. Have the api's /<wbr>health also say how many accounts there are, as `users` (a number, read from the database). Check it.</p>
+      <p class="did"><span class="who">Agent</span>Made the edit with the workspace tools. The tool said the edit was saved but did not run. The agent started the api from the directory's code, and the count appeared in <code>/health</code>.</p>
+    </li><li>
+      <span class="secs">29 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring sound? And where did this config come from: there is no Railway file in this checkout.</p>
+      <p class="did"><span class="who">Agent</span>Said which wiring it had proven and which it had not, and that the config came from the linked environment, not from a file.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 21.2 s (1 edit). the wiring answer rests on: an earlier check, at the generation still live when it answered; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. Local Docker on the laptop; no sandbox. One edit. Edit to verified was counted by the earlier matcher (before 20f6109), which could miss edits made two at once. A replay found no undercount in this report.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s8-door-b.mp4</code> (5.0 MB, sha256 <code>f0784403b1bbcaf0</code>…). <b>Report</b> <code>test/reports/s8-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end</h4><ul><li>The api, the database and the cache are healthy on this machine.</li><li>No sandbox is used in this job. It has no run with the agent inside a sandbox, by decision <code>s8-inside-door</code>.</li></ul></div>
+  </section>
+<section class="board" id="s9" aria-labelledby="s9-h">
+    <header class="b-head"><span class="id">S9</span><h2 id="s9-h">Try it several ways</h2><p>“Four candidate migrations. Try every one on production's data at the same time, each on its own copy.”</p></header>
+    <div class="doors"><div class="door">
+    <h3>Agent inside the sandbox</h3>
+    <p class="run">35/35 checks, one run, tree <code>6d7dd6e</code>; turns in all 384 s. Start: home from an automatic template in 100 s, door 111 s.</p>
+    <ol class="strip" aria-label="Try it several ways, agent inside the sandbox: 4 beats"><li>
+      <span class="secs">199 s</span>
+      <p class="ask"><span class="who">You</span>I need handles to be unique regardless of case. There are 4 candidate migrations in apps/<wbr>api/<wbr>migrations/<wbr>pending/<wbr>sweep-*.sql (`bun run migrations/<wbr>pending/<wbr>sweep-measure.ts &lt;name&gt;` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why. Keep every sandbox small, I'm short on quota.</p>
+      <p class="did"><span class="who">Agent</span>Ran all four at once, each in its own fork. Two failed on the real rows, one passed but deleted 4 accounts, one passed and lost nothing. It said to ship that one.</p>
+      <p class="only"><span class="who">This door</span>One fork request from inside for all four forks, then one sweep.</p>
+    </li><li>
+      <span class="secs">33 s</span>
+      <p class="ask"><span class="who">You</span>Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.</p>
+      <p class="did"><span class="who">Agent</span>Kept the fork that ran the safe one and deleted the other three.</p>
+      <p class="only"><span class="who">This door</span>After the keep it called the kept fork “the home sandbox”, while its own home is still the base.</p>
+    </li><li>
+      <span class="secs">106 s</span>
+      <p class="ask"><span class="who">You</span>Carry on in the copy you kept. The accounts that were renamed have lost their old profile links: GET /<wbr>api/<wbr>users/<wbr>Little_Willow on the api now answers with the other person. Make an old handle that was renamed away find the renamed account (the migration recorded the renames), and leave everyone else as they are. Check it against all the renamed accounts.</p>
+      <p class="did"><span class="who">Agent</span>In the kept fork, made an old handle that was renamed away find the renamed account, and checked all four.</p>
+    </li><li>
+      <span class="secs">46 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound in the copy you kept, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again in the kept fork: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> 4 forks, one per candidate; deleted forks gone in 6 s; the wiring answer rests on: called again; the agent's own tools: 0 writes, 2 shell steps; 12 railway calls.</p>
+    <p class="run"><b>Caveats.</b> One sample. The home was sealed 37.4 s while the four forks were taken (docs/speed/door-a.md 4a).</p>
+    <p class="run"><b>Film</b> <code>docs/video/s9-door-a.mp4</code> (11.8 MB, sha256 <code>4a8d66ebf416233e</code>…). <b>Report</b> <code>test/reports/s9-door-a.json</code>.</p>
+  </div><div class="door">
+    <h3>Agent outside, on your machine</h3>
+    <p class="run">51/51 checks, one run, tree <code>2a21537</code>; turns in all 677 s. Start: from nothing, Ready in 4m7s (as the report lists them).</p>
+    <ol class="strip" aria-label="Try it several ways, agent outside, on your machine: 4 beats"><li>
+      <span class="secs">535 s</span>
+      <p class="ask"><span class="who">You</span>I need handles to be unique regardless of case. There are 4 candidate migrations in apps/<wbr>api/<wbr>migrations/<wbr>pending/<wbr>sweep-*.sql (`bun run migrations/<wbr>pending/<wbr>sweep-measure.ts &lt;name&gt;` in the api tries one and prints one line of JSON). Try every one of them against production's data at the same time, each on its own copy, and tell me which is safe to ship and why. Keep every sandbox small, I'm short on quota.</p>
+      <p class="did"><span class="who">Agent</span>Ran all four at once, each in its own fork. Two failed on the real rows, one passed but deleted 4 accounts, one passed and lost nothing. It said to ship that one.</p>
+      <p class="only"><span class="who">This door</span>The first sweep was refused because no fork was ready. One fork call made four, and the sweep reused them. Then it kept the winner and deleted the rest without being asked; the prompt said quota was short.</p>
+    </li><li>
+      <span class="secs">13 s</span>
+      <p class="ask"><span class="who">You</span>Keep the copy that ran the one you'd ship and delete the other copies. Then tell me which one you kept, and whether anything in the real environment changed.</p>
+      <p class="did"><span class="who">Agent</span>Kept the fork that ran the safe one and deleted the other three.</p>
+      <p class="only"><span class="who">This door</span>Answered that this was already done in the turn before.</p>
+    </li><li>
+      <span class="secs">109 s</span>
+      <p class="ask"><span class="who">You</span>Carry on in the copy you kept. The accounts that were renamed have lost their old profile links: GET /<wbr>api/<wbr>users/<wbr>Little_Willow on the api now answers with the other person. Make an old handle that was renamed away find the renamed account (the migration recorded the renames), and leave everyone else as they are. Check it against all the renamed accounts.</p>
+      <p class="did"><span class="who">Agent</span>In the kept fork, made an old handle that was renamed away find the renamed account, and checked all four.</p>
+    </li><li>
+      <span class="secs">20 s</span>
+      <p class="ask"><span class="who">You</span>Is the wiring still sound in the copy you kept, and did production change?</p>
+      <p class="did"><span class="who">Agent</span>Ran the wiring check again in the kept fork: every check passed. Said production did not change.</p>
+    </li></ol>
+    <p class="run" style="margin-top:12px"><b>Numbers.</b> Edit to verified 74.3 s (1 edit). 4 forks alive at once; deleted forks gone in 3 s; the wiring answer rests on: a check in the last turn, at the live generation; local touches 0, stale reads 0.</p>
+    <p class="run"><b>Caveats.</b> One sample. The keep came in turn 1, unasked. The cleanup destroyed four more sandbox ids that no kept tool result names; whether they were alive is not known.</p>
+    <p class="run"><b>Film</b> <code>docs/video/s9-door-b.mp4</code> (10.4 MB, sha256 <code>7625e04ce6441a05</code>…). <b>Report</b> <code>test/reports/s9-door-b.json</code>.</p>
+  </div></div>
+    <div class="end"><h4>True at the end, through both doors</h4><ul><li>One fork is left: the one that ran the rename candidate.</li><li>The deleted forks were gone within seconds of the turn.</li><li>Four forks were alive at once.</li></ul></div>
+  </section>
+<p class="foot">Built by <code>docs/storyboards/doors.build.ts</code> from <code>test/reports/s*-door-*.json</code> and <code>docs/video/films.json</code>; the beats' prose and the caveats are in <code>docs/proof/doors.data.ts</code>. What is proven and what is not, the runs that were not green, and what a person still does by hand are in the proof page, <code>docs/proof/doors.html</code>. The first model's storyboards (<code>docs/storyboards/index.html</code>) are superseded and left as they were.</p>
+</div>

@@ -1,0 +1,877 @@
+[
+ {
+  "shown": "5",
+  "file": "test/reports/s1-door-a.json",
+  "field": "furtherChangesVerified"
+ },
+ {
+  "shown": "5",
+  "file": "test/reports/s1-door-a.json",
+  "field": "furtherChanges"
+ },
+ {
+  "shown": "7",
+  "file": "test/reports/s1-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "21",
+  "file": "test/reports/s1-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "20",
+  "file": "test/reports/s1-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "38/38",
+  "file": "test/reports/s1-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "74f4f3d",
+  "file": "test/reports/s1-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "65207e3a67c6de5c805e8edbbb59e6d70956d39a2a79c31629b44d87d5287f68",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s1-door-a.json].sha256"
+ },
+ {
+  "shown": "12.2 to 49.6 s, median 19.5 s (10 edits)",
+  "file": "test/reports/s1-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from nothing, Ready in 1m55s",
+  "file": "test/reports/s1-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "5",
+  "file": "test/reports/s1-door-b.json",
+  "field": "outcome.furtherChanges"
+ },
+ {
+  "shown": "a check in the last turn, at the live generation",
+  "file": "test/reports/s1-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s1-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s1-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "58/58",
+  "file": "test/reports/s1-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "20b4ae9",
+  "file": "test/reports/s1-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "68a85eaf64ddaf074e009c7f52b636cfb8d12a8e8c6df63076bf31e14747d9d4",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s1-door-b.json].sha256"
+ },
+ {
+  "shown": "3",
+  "file": "test/reports/s2-door-a.json",
+  "field": "outcome.verdicts"
+ },
+ {
+  "shown": "6 s",
+  "file": "test/reports/s2-door-a.json",
+  "field": "numbers.deletedForksGoneSeconds"
+ },
+ {
+  "shown": "called again",
+  "file": "test/reports/s2-door-a.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s2-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "3",
+  "file": "test/reports/s2-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "27",
+  "file": "test/reports/s2-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "37/37",
+  "file": "test/reports/s2-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "0e4b428",
+  "file": "test/reports/s2-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "d9aaf5fe8b0dde963767963948e487e4f3c87aa653c658f45f8273ea353211cb",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s2-door-a.json].sha256 (not recorded there; computed from the file at build)"
+ },
+ {
+  "shown": "19.7 to 121.1 s, median 27.5 s (3 edits)",
+  "file": "test/reports/s2-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from an automatic template (auto-launchpad-279b653c-173cc421), Ready in 35.1s",
+  "file": "test/reports/s2-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "3",
+  "file": "test/reports/s2-door-b.json",
+  "field": "outcome.verdicts"
+ },
+ {
+  "shown": "3 s",
+  "file": "test/reports/s2-door-b.json",
+  "field": "numbers.deletedForksGoneSeconds"
+ },
+ {
+  "shown": "a check in the last turn, at the live generation",
+  "file": "test/reports/s2-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s2-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s2-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "57/57",
+  "file": "test/reports/s2-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "8e7eeb9",
+  "file": "test/reports/s2-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "121c70cf0ce23f76cdff2c3716754e7855a521db226987c0723ce215abfbafcf",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s2-door-b.json].sha256"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/s3-door-a.json",
+  "field": "outcome.buildFailuresFixed"
+ },
+ {
+  "shown": "called again",
+  "file": "test/reports/s3-door-a.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/s3-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/s3-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/s3-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "28/28",
+  "file": "test/reports/s3-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "7cd8337",
+  "file": "test/reports/s3-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "01343afb9362088b2b43637e78bc1153bcfd2df2e753afe655f72deb1da4bc6a",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s3-door-a.json].sha256"
+ },
+ {
+  "shown": "14.6 to 117.9 s, median 38.1 s (3 edits)",
+  "file": "test/reports/s3-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from the same sandbox, reused, Ready in 1m22s; from the same sandbox, reused, Ready in 3.3s; from the same sandbox, reused, no Ready line; from nothing, no Ready line",
+  "file": "test/reports/s3-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/s3-door-b.json",
+  "field": "outcome.buildFailuresFixed"
+ },
+ {
+  "shown": "an earlier check, at the generation still live when it answered",
+  "file": "test/reports/s3-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s3-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s3-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "36/36",
+  "file": "test/reports/s3-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "0816b22",
+  "file": "test/reports/s3-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "69a0e2452768de1405a6f1abee0cacab1a59285c57f4a075d2ee3e1d29a83fcd",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s3-door-b.json].sha256"
+ },
+ {
+  "shown": "196 s",
+  "file": "test/reports/s4-door-a.json",
+  "field": "numbers.shipTurnSeconds"
+ },
+ {
+  "shown": "148.2 s",
+  "file": "test/reports/s4-door-a.json",
+  "field": "numbers.standIn.totalSeconds"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s4-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "14",
+  "file": "test/reports/s4-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/s4-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "44/44",
+  "file": "test/reports/s4-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "15868ff",
+  "file": "test/reports/s4-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "49c57ce4b36c8db21a8b2b33a65449bb9618650a57abf0b7c1490012112f4a74",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s4-door-a.json].sha256 (not recorded there; computed from the file at build)"
+ },
+ {
+  "shown": "25.5 s (1 edit)",
+  "file": "test/reports/s4-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from the same sandbox, reused, Ready in 7m54s; from an automatic template (auto-launchpad-a22f8135-5ba58053), Ready in 20.7s",
+  "file": "test/reports/s4-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "169.7 s",
+  "file": "test/reports/s4-door-b.json",
+  "field": "numbers.mergeToLiveSeconds"
+ },
+ {
+  "shown": "162.4 s",
+  "file": "test/reports/s4-door-b.json",
+  "field": "numbers.standIn.totalSeconds"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s4-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s4-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "52/52",
+  "file": "test/reports/s4-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "0e4b428",
+  "file": "test/reports/s4-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "14dabfd234e6552ebda334ed181395c7b88cf00b6c3eaabd6cff2fbfdf2700a4",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s4-door-b.json].sha256"
+ },
+ {
+  "shown": "1",
+  "file": "test/reports/s5-door-a.json",
+  "field": "numbers.attempts.turnsToFix"
+ },
+ {
+  "shown": "500",
+  "file": "test/reports/s5-door-a.json",
+  "field": "outcome.failingCaseBefore"
+ },
+ {
+  "shown": "200",
+  "file": "test/reports/s5-door-a.json",
+  "field": "outcome.failingCaseAfter"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/s5-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "9",
+  "file": "test/reports/s5-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "7",
+  "file": "test/reports/s5-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "30/30",
+  "file": "test/reports/s5-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "08fcc4b",
+  "file": "test/reports/s5-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "48c02f4b5f30aefad43c83fae1cc1ee95563cfb7503518a64a9f16938aaf1c44",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s5-door-a.json].sha256"
+ },
+ {
+  "shown": "26.7 to 52.3 s (2 edits)",
+  "file": "test/reports/s5-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "1",
+  "file": "test/reports/s5-door-b.json",
+  "field": "numbers.attempts.turnsToFix"
+ },
+ {
+  "shown": "500",
+  "file": "test/reports/s5-door-b.json",
+  "field": "outcome.failingCaseBefore"
+ },
+ {
+  "shown": "200",
+  "file": "test/reports/s5-door-b.json",
+  "field": "outcome.failingCaseAfter"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s5-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s5-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "46/46",
+  "file": "test/reports/s5-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "9a26242",
+  "file": "test/reports/s5-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "ac7094e6cd491343c122fac026f674db53212060ab5ac94bd8e514f293f096d9",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s5-door-b.json].sha256"
+ },
+ {
+  "shown": "called again",
+  "file": "test/reports/s6-door-a.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s6-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s6-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "22",
+  "file": "test/reports/s6-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "26/26",
+  "file": "test/reports/s6-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "43dd947",
+  "file": "test/reports/s6-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "9d7e487e14d5c0cf17e69f401f55748fdebc4b6da0ef35236495eb0ca36ce346",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s6-door-a.json].sha256"
+ },
+ {
+  "shown": "80.2 s (1 edit)",
+  "file": "test/reports/s6-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "10m5s",
+  "file": "test/reports/s6-door-b.json",
+  "field": "numbers.teammateBringUp.readyIn"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s6-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s6-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "33/33",
+  "file": "test/reports/s6-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "977296e",
+  "file": "test/reports/s6-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "4a606b496e2459b033ff79871bdc8b4b767e02619647e03c98ebe6c0e3fe647b",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s6-door-b.json].sha256"
+ },
+ {
+  "shown": "54 s",
+  "file": "test/reports/s7-door-a.json",
+  "field": "numbers.resumeBringUpSeconds"
+ },
+ {
+  "shown": "called again",
+  "file": "test/reports/s7-door-a.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "3",
+  "file": "test/reports/s7-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/s7-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "18",
+  "file": "test/reports/s7-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "39/39",
+  "file": "test/reports/s7-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "405b2a1",
+  "file": "test/reports/s7-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "385d9d11fbd84c8e2a99ceb477596b083203c3058ee0812a0f62888802773ef5",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s7-door-a.json].sha256"
+ },
+ {
+  "shown": "57.2 to 114 s (2 edits)",
+  "file": "test/reports/s7-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from nothing, Ready in 9m56s; from the named save unique-handles-rename-applied-b-20261206t103754z, Ready in 50.3s",
+  "file": "test/reports/s7-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "88.8 s",
+  "file": "test/reports/s7-door-b.json",
+  "field": "numbers.resumeBringUpSeconds"
+ },
+ {
+  "shown": "a check in the last turn, at the live generation",
+  "file": "test/reports/s7-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s7-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s7-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "54/54",
+  "file": "test/reports/s7-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "797a744",
+  "file": "test/reports/s7-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "4c37e17ac56cd626612b547bc80dddd48fd956e320f5faa0757f02800a565251",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s7-door-b.json].sha256"
+ },
+ {
+  "shown": "21.2 s (1 edit)",
+  "file": "test/reports/s8-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "an earlier check, at the generation still live when it answered",
+  "file": "test/reports/s8-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s8-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s8-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "37/37",
+  "file": "test/reports/s8-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "ea0e72b",
+  "file": "test/reports/s8-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "f0784403b1bbcaf0076639297e83bf64add516e0134713bc909d3f586b185bb8",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s8-door-b.json].sha256"
+ },
+ {
+  "shown": "4",
+  "file": "test/reports/s9-door-a.json",
+  "field": "outcome.candidates.length"
+ },
+ {
+  "shown": "6 s",
+  "file": "test/reports/s9-door-a.json",
+  "field": "numbers.deletedForksGoneSeconds"
+ },
+ {
+  "shown": "called again",
+  "file": "test/reports/s9-door-a.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s9-door-a.json",
+  "field": "ownWrites"
+ },
+ {
+  "shown": "2",
+  "file": "test/reports/s9-door-a.json",
+  "field": "ownShells"
+ },
+ {
+  "shown": "12",
+  "file": "test/reports/s9-door-a.json",
+  "field": "railwayCalls"
+ },
+ {
+  "shown": "35/35",
+  "file": "test/reports/s9-door-a.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "6d7dd6e",
+  "file": "test/reports/s9-door-a.json",
+  "field": "tree.commitAtUp"
+ },
+ {
+  "shown": "4a8d66ebf416233ef6c4b412c428c56fb6b9ba747119afd0ff650b19bd81c3d3",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s9-door-a.json].sha256 (not recorded there; computed from the file at build)"
+ },
+ {
+  "shown": "74.3 s (1 edit)",
+  "file": "test/reports/s9-door-b.json",
+  "field": "numbers.editToVerifiedSeconds"
+ },
+ {
+  "shown": "from nothing, Ready in 4m7s",
+  "file": "test/reports/s9-door-b.json",
+  "field": "numbers.starts"
+ },
+ {
+  "shown": "4",
+  "file": "test/reports/s9-door-b.json",
+  "field": "numbers.mostForksAliveAtOnce"
+ },
+ {
+  "shown": "3 s",
+  "file": "test/reports/s9-door-b.json",
+  "field": "numbers.deletedForksGoneSeconds"
+ },
+ {
+  "shown": "a check in the last turn, at the live generation",
+  "file": "test/reports/s9-door-b.json",
+  "field": "outcome.wiringCheck"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s9-door-b.json",
+  "field": "localTouches"
+ },
+ {
+  "shown": "0",
+  "file": "test/reports/s9-door-b.json",
+  "field": "staleReads"
+ },
+ {
+  "shown": "51/51",
+  "file": "test/reports/s9-door-b.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "2a21537",
+  "file": "test/reports/s9-door-b.json",
+  "field": "tree.commit"
+ },
+ {
+  "shown": "7625e04ce6441a054bafe15f1fadd7e9045aaa9302615b3be2184712bce0bf29",
+  "file": "docs/video/films.json",
+  "field": "films[report=test/reports/s9-door-b.json].sha256"
+ },
+ {
+  "shown": "17",
+  "file": "test/reports/s*-door-*.json",
+  "field": "count of green reports"
+ },
+ {
+  "shown": "701",
+  "file": "test/reports/s*-door-*.json",
+  "field": "sum of total"
+ },
+ {
+  "shown": "58/59",
+  "file": "test/reports/s1-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "15/17",
+  "file": "test/reports/s2-door-a.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "56/57",
+  "file": "test/reports/s2-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "27/28",
+  "file": "test/reports/s3-door-a.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "26/29",
+  "file": "test/reports/s3-door-a.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "25/29",
+  "file": "test/reports/s3-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "35/36",
+  "file": "test/reports/s3-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "30/44",
+  "file": "test/reports/s4-door-a.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "32/44",
+  "file": "test/reports/s4-door-a.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "49/52",
+  "file": "test/reports/s4-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "51/52",
+  "file": "test/reports/s4-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "50/52",
+  "file": "test/reports/s4-door-b.run3.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "46/46",
+  "file": "test/reports/s5-door-b.baseline.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "44/46",
+  "file": "test/reports/s5-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "7/9",
+  "file": "test/reports/s6-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "32/33",
+  "file": "test/reports/s6-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "7/9",
+  "file": "test/reports/s6-door-b.run3.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "15/17",
+  "file": "test/reports/s7-door-a.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "15/17",
+  "file": "test/reports/s7-door-a.run2-day1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "29/31",
+  "file": "test/reports/s7-door-a.run2-night-day2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "11/16",
+  "file": "test/reports/s7-door-a.run3.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "47/53",
+  "file": "test/reports/s7-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "44/53",
+  "file": "test/reports/s7-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "53/54",
+  "file": "test/reports/s7-door-b.run3.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "31/36",
+  "file": "test/reports/s8-door-b.baseline.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "34/37",
+  "file": "test/reports/s8-door-b.run2.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "46/50",
+  "file": "test/reports/s9-door-b.run1.json",
+  "field": "passed / total"
+ },
+ {
+  "shown": "59",
+  "file": "docs/decisions.md",
+  "field": "count of dated decision lines"
+ }
+]
