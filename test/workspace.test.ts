@@ -2859,6 +2859,15 @@ test("the lock survives the daemon: replaced while sealed stays sealed; started 
   const third = new WorkspaceCore(options).start();
   second.close();
   assert.equal(third.lock, "sealed");
+  // The returning user's start (only the session and its daemon) on a base left sealed: it SERVES, sealed, and says
+  // so; it starts no workload; and being sealed is not work for ever: after one linger with nobody asking, it is idle.
+  const said = await third.handle("/state", {});
+  assert.deepEqual([said.status, (said.reply as { lock: string; down?: boolean }).lock, (said.reply as { down?: boolean }).down, starts], [200, "sealed", true, 0]);
+  assert.equal((await third.handle("/read", { files: [{ path: "src/f0.ts" }] })).status, 200);
+  // (Coming up sealed counts like entering the seal: one linger from then; a file written while sealed is no work.)
+  const seen = third.workInHand(Date.now());
+  const later = third.workInHand(Date.now() + 11 * 60_000);
+  assert.deepEqual([seen.work, seen.idleMs < seen.lingerMs, later.work, later.idleMs >= later.lingerMs], [[], true, [], true]);
   const lifted = await third.unseal();
   assert.deepEqual([lifted.ok, lifted.changedWhileSealed, third.lock], [true, ["src/while-sealed.ts"], "open"]);
   for (let tries = 0; tries < 100 && starts === 0; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));

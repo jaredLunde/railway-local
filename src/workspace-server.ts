@@ -1314,7 +1314,9 @@ export class WorkspaceCore {
     const work: string[] = [];
     if (this.answeringNow > 0 || this.inFlight > 0) work.push("a request is being answered");
     if (this.building) work.push(`generation ${this.buildingGeneration} is being built`);
-    else if (this.options.autoBuild !== false && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0)) work.push(`generation ${this.wanted} is waiting to be built`);
+    // A generation waiting to be built is work only where a build can start: under a seal (a file written while
+    // sealed), a close, or a copy not yet ready, nothing builds it, and it must not hold the sandbox for ever.
+    else if (this.options.autoBuild !== false && (this.lock === "open" || this.lock === "sealing") && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0)) work.push(`generation ${this.wanted} is waiting to be built`);
     // A seal or a close in progress ends by itself and is work until it does. The states that do not end by
     // themselves (`failed`; `preparing`, waiting for a client; `sealed`) are work at the moment they are entered and
     // for one linger after, like a request: an unvisited fork, or a base left sealed, idles out
