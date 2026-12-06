@@ -28,8 +28,8 @@ import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import { hashOf } from "../../src/workspace.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
-import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox, sandboxRoom } from "../../src/raildev.ts";
-import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
+import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes, readSandbox, sandboxRoom } from "../../src/raildev.ts";
+import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn, withoutSlice } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 import { hostSwap, swapDelta } from "./host-swap.ts";
@@ -599,7 +599,12 @@ async function chain(staged: Stage, target: SandboxTarget, where: string[]): Pro
 
 /** A third pass on the same base, the default order again, so a shift in load between the first two shows as a spread. */
 async function again(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
-  await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
+  await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["a", "b", "c", "d", "e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
+}
+
+/** The same once more (`--with again2`): a second sample of the default order on a base copied before. */
+async function again2(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "again2", order: "together", labels: ["q", "r", "s", "t"], before: ["i", "j", "k", "l"], env: {}, how: "every copy asked of the sealed base at once (the default, a third time)" });
 }
 
 /**
@@ -770,6 +775,8 @@ function lineage(order: "together" | "chain", made: Array<{ id: string; label: s
   return { ok, text: made.map(fork => (fork ? `${fork.label} <- ${fork.via ? `fork ${made.find(other => other?.id === fork.via)?.label ?? fork.via.slice(0, 8)}` : "base"}` : "not made")).join(", ") };
 }
 
+const QUIET_FILE = "/tmp/raildev-quiet";
+
 async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; seal?: "stop" | "freeze"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
   const project = staged.copy.project;
   const { name, labels } = options;
@@ -800,7 +807,10 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   rmSync(timing, { force: true });
   const sealing = await beforeSeal(name, target);
   const watching = stealWatch(target, name);
-  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
+  // The quiet rule: while this file is there the other agents on this machine hold off their browsers and test runs.
+  // Made just before the timed command and removed right after it, whatever it did.
+  writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`);
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env }).finally(() => rmSync(QUIET_FILE, { force: true }));
   run.timings[`${name}ForkS`] = forked.seconds;
   const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
@@ -932,16 +942,19 @@ const EVIDENCE_SHELL = [
   `echo "== docker ps -a"; timeout 10 docker ps -a --format '{{.Names}} | {{.Status}} | created {{.CreatedAt}}'`,
   `for c in $(timeout 10 docker ps -a --format '{{.Names}}' | grep -E -- '-(api|web)-' | head -3); do echo "== inspect $c"; docker inspect -f 'started {{.State.StartedAt}} status {{.State.Status}} health {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts {{.RestartCount}} exit {{.State.ExitCode}}' $c; docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}} {{.Output}}{{end}}{{end}}' $c | cut -c1-1500; echo "== logs $c (last 200)"; docker logs --timestamps --tail 200 $c 2>&1 | cut -c1-300; done`,
   `echo "== timing"; cut -c1-400 /work/.rlocal-timing.jsonl 2>/dev/null`,
+  // Whatever the daemon and the session keep as logs beside their records (the daemon itself runs with no stdio): names, then the end of each.
+  `echo "== logs"; ls -la . 2>/dev/null | cut -c1-200; for f in *.log; do [ -f "$f" ] && { echo "== log $f"; tail -c 20000 "$f"; }; done`,
 ].join("\n");
 
 async function evidence(target: SandboxTarget, name: string, forks: Array<{ id: string; label: string } | undefined>): Promise<void> {
-  const said = await Promise.all(forks.filter(fork => fork?.id).map(async fork => {
+  // The base too, after every pass: its records, its lock, its containers, its own marks and logs (evidence-<pass>-base.txt).
+  const said = await Promise.all([...forks, { id: target.sandboxId, label: "base" }].filter(fork => fork?.id).map(async fork => {
     const there: SandboxTarget = { ...target, sandboxId: fork!.id };
     const [seen, state] = await Promise.all([
       execOnce(there, EVIDENCE_SHELL, { cwd: there.projectDir, timeoutSec: 60 }).catch(error => ({ status: 1, output: String(error) })),
       connectionTo(there).request("/state", {}, { timeoutMs: 8000 }).then(answer => JSON.stringify(answer.reply)).catch(error => `no answer: ${error instanceof Error ? error.message : String(error)}`),
     ]);
-    disconnect(there);
+    if (fork!.id !== target.sandboxId) disconnect(there);
     writeFileSync(join(LOGS, `evidence-${name}-${fork!.label}.txt`), `${run.redact(seen.output)}\n== /state\n${run.redact(state)}\n`);
     return `${fork!.label}: ${/^record-pid=.*$/m.exec(seen.output)?.[0] ?? `no answer (exit ${seen.status})`}; ${/^== when .*$/m.exec(seen.output)?.[0].slice(3) ?? ""}`;
   }));
@@ -1421,6 +1434,71 @@ async function save(staged: Stage, target: SandboxTarget, where: string[], name:
   return there;
 }
 
+/**
+ * A resume from the platform's own teardown capture (`--with teardown`, and `teardowncut` after it). The sandbox is
+ * destroyed WITHOUT `discard`, so the platform runs the sandbox's teardown step and keeps a capture; then it is resumed
+ * by name with no slice named. What must be seen: ONE sentence about the teardown step, from the step's own record
+ * (good: the manifest vouches, nothing of failure; cut short: a crash image naming the step, no vouching line), and
+ * the slice that was last applied there coming back, by the sandbox's own state.
+ * `cut`: just before the destroy the installed step is given limits of one millisecond a step
+ * (`RLOCAL_TEARDOWN_LIMITS_MS=1,1,1`), so its record says a step did not finish.
+ */
+async function teardownResume(staged: Stage, target: SandboxTarget, where: string[], upArgs: string[], cut: boolean): Promise<SandboxTarget | undefined> {
+  const project = staged.copy.project;
+  const leg = cut ? "teardowncut" : "teardown";
+  const name = recordOf(project)?.name ?? "";
+  const content = `left uncommitted before the ${leg} ${Date.now().toString(36)}`;
+  await execOnce(target, `printf '%s' ${JSON.stringify(content)} > apps/api/teardown.harness.txt`, { cwd: target.projectDir });
+  const before = await execOnce(target, [`echo "containers=$(docker ps --format '{{.Names}}' | sort | tr '\\n' ' ')"`, `echo "slice=$(node -e 'const s=require("./.railway/local/state.json");console.log(JSON.stringify(s.slice??null))')"`, `echo "step=$(grep -c '^exec ' /etc/sandbox/pre-teardown)"`].join("\n"), { cwd: target.projectDir });
+  const was = Object.fromEntries([...before.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  if (cut) {
+    const edited = await execOnce(target, `sed -i 's/^exec /RLOCAL_TEARDOWN_LIMITS_MS=1,1,1 exec /' /etc/sandbox/pre-teardown && grep -c '^RLOCAL_TEARDOWN_LIMITS_MS=1,1,1 exec ' /etc/sandbox/pre-teardown`, { cwd: target.projectDir });
+    if (!run.check(`${leg}: the installed teardown step is given one millisecond a step, just before the destroy`, edited.status === 0 && edited.output.trim().endsWith("1"), run.oneLine(edited.output, 200))) return undefined;
+  }
+  disconnect(target);
+  const began = Date.now();
+  await destroySandbox(target.sandboxId, target.environmentId, { discard: false });
+  let status = "";
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    status = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "gone";
+    if (/DESTROYED|gone/.test(status)) break;
+    await sleep(4000);
+  }
+  const capture = (await listCaptures(target.environmentId).catch(() => [])).find(row => row.sourceSandboxId === target.sandboxId && row.key.startsWith("teardown."));
+  if (capture) savedTemplates.push(capture.key);
+  if (!run.check(`${leg}: destroyed without discard, the platform keeps a teardown capture of the sandbox`, /DESTROYED|gone/.test(status) && Boolean(capture), `${status} after ${Math.round((Date.now() - began) / 1000)} s; capture ${capture?.key ?? "NONE"}; the platform's word for its teardown step: ${capture?.teardownPrepare ?? "none"}; before: containers ${was.containers}; state's slice ${was.slice}`)) return undefined;
+  const timing = join(LOGS, `${leg}-timing.jsonl`);
+  rmSync(timing, { force: true });
+  // No slice named: what comes back is the resume's to decide.
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...withoutSlice(upArgs)], `12-${leg}-resume`, 20 * 60_000, { RLOCAL_RESUME: name, RLOCAL_TIMING_FILE: timing });
+  const saved = recordOf(project);
+  const lines = up.output.split("\n").map(line => run.oneLine(line, 600));
+  const about = lines.filter(line => /teardown step|crash image|capture's manifest/.test(line));
+  run.note(`${leg}: what the resume said of the capture`, [lines.find(line => /resuming/.test(line)) ?? "no resuming line", ...about, lines.find(line => /as it was last applied there/.test(line)) ?? "no line about what was last applied"].join(" | ").slice(0, 1500));
+  if (!run.check(`${leg}: resumed by name in a new sandbox from the teardown capture, ending ready`, up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)})`) || !saved?.id) return undefined;
+  const marks = marksOf(timing);
+  const disk = marks.find(entry => entry.phase === "capture:disk");
+  const vouching = about.filter(line => /capture's manifest is its own teardown step's/.test(line)).length;
+  const failing = about.filter(line => /did not end well|cut short|did not finish|crash image/.test(line)).length;
+  run.check(
+    cut ? `${leg}: ONE sentence, from the step's own record: a crash image naming the step that did not end well, and no vouching line` : `${leg}: ONE sentence, from the step's own record and its manifest: the capture is vouched for, and nothing is said of a failure`,
+    cut ? vouching === 0 && failing === 1 && disk?.whole === false && /its teardown step's own record says/.test(String(disk?.why)) : vouching === 1 && failing === 0 && disk?.whole === true,
+    `vouching lines ${vouching}, lines of failure ${failing}; capture:disk whole=${disk?.whole}${disk?.why ? ` why=${String(disk.why).slice(0, 200)}` : ""}; the platform's word (a mark only): ${marks.find(entry => entry.phase === "resume:platform-prepare")?.said ?? "none"}; record ignored: ${marks.some(entry => entry.phase === "resume:record-ignored")}`,
+  );
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const after = await execOnce(there, [`echo "containers=$(docker ps --format '{{.Names}}' | sort | tr '\\n' ' ')"`, `echo "slice=$(node -e 'const s=require("./.railway/local/state.json");console.log(JSON.stringify(s.slice??null))')"`, `echo "file=$(cat apps/api/teardown.harness.txt 2>/dev/null)"`, `echo "record=$(tr -d ' \\n' < /work/.rlocal/teardown.json | cut -c1-600)"`].join("\n"), { cwd: there.projectDir });
+  const now = Object.fromEntries([...after.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  const applied = marks.find(entry => entry.phase === "resume:applied");
+  const names = (text: string | undefined) => (text ?? "").split(" ").filter(Boolean).map(each => each.replace(/^[^-]*-/, "").replace(/-\d+$/, "")).sort().join(",");
+  run.check(
+    `${leg}: with no slice named it comes back as it was last applied there (the sandbox's own state), the same services running`,
+    applied?.found === true && names(now.containers) === names(was.containers) && names(was.containers).length > 0,
+    `resume:applied found=${applied?.found} slice=${applied?.slice}; services before: ${names(was.containers)}; after: ${names(now.containers)}; state's slice before ${was.slice}, after ${now.slice}`,
+  );
+  run.note(`${leg}: the work left uncommitted, and the step's record as the capture carried it`, `file: ${JSON.stringify(now.file)} (written: ${JSON.stringify(content)}); record: ${now.record}`);
+  return there;
+}
+
 /** Design 4.6, W17 (h): the counted session has ended; one ordinary call from outside starts it again, and the sandbox lives. */
 async function returning(target: SandboxTarget, idleMinutes: number): Promise<void> {
   disconnect(target);
@@ -1492,6 +1570,7 @@ try {
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
+      if (WITH.has("again2")) await again2(staged, target, where);
       if (WITH.has("auto")) await saveLogKept(staged);
       if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
@@ -1505,6 +1584,10 @@ try {
       if (WITH.has("address")) await address(staged, target, where);
       if (!SKIP.has("forks")) await forks(staged, target, where);
       // Last of the legs that need the base: it destroys the base and leaves the checkout on a new sandbox.
+      if (WITH.has("teardown")) {
+        const resumed = await teardownResume(staged, target, where, upArgs, false);
+        if (resumed && WITH.has("teardowncut")) await teardownResume(staged, resumed, where, upArgs, true);
+      }
       if (WITH.has("named")) await named(staged, target, where, upArgs);
       else if (WITH.has("refs")) await refs(staged, target, where, saved.name ?? "", upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);

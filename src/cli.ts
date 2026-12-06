@@ -10,7 +10,7 @@ import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, li
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
-import { TAKE_STILL_FROZEN_S, captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, shorterStill, takeChecked, takeWritten } from "./teardown.ts";
+import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -18,10 +18,10 @@ import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, healthBehind, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince, workloadIds } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
-import { ensureGuard, guardAtStart, guardGate, resolveAttached } from "./isolation.ts";
+import { ensureGuard, guardAtStart, guardGate, readGuard, resolveAttached } from "./isolation.ts";
 import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -952,12 +952,12 @@ async function serve(flags: Flags): Promise<void> {
     // plan's mounts and Docker's volumes as the client takes them under a seal.
     ...(process.env.RAILWAY_SANDBOX_ID
       ? {
-          writeTake: async (take, context) => {
+          writeTake: async take => {
             const file = manifestFile(take.kind === "fork" ? "fork" : "save", take.token);
-            const whole = wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file);
-            // Under a freeze the look for a still disk is shorter (src/teardown.ts `shorterStill` says why it is sound).
-            const still = context.frozen ? shorterStill(whole, TAKE_STILL_FROZEN_S) : { shell: whole, changed: false };
-            return takeWritten(await runTakeShell(still.shell, 300_000), file, still.changed ? TAKE_STILL_FROZEN_S : 1);
+            // Every sealing take looks for a still disk for TAKE_STILL_S, under a freeze and under a stop alike: the
+            // client's shell takes the length as a parameter (src/sandbox.ts says why the shorter look is sound).
+            const whole = wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file, TAKE_STILL_S);
+            return takeWritten(await runTakeShell(whole, 300_000), file, TAKE_STILL_S);
           },
           checkTake: async take => takeChecked(await runTakeShell(wholeAfterShell(slug, vouchedFor(slug, take.kind, take.stores ?? takeStores()), manifestFile(take.kind === "fork" ? "fork" : "save", take.token)), 120_000)),
         }
@@ -965,9 +965,20 @@ async function serve(flags: Flags): Promise<void> {
     // A check is answered from its record only if no workload container died, started or restarted since (the
     // supervisor's own events, and Docker's start and finish times for what happened while no daemon watched) and
     // every one is healthy now (Docker's word, asked each time).
-    workloadChanged: async (sinceMs, recorded) => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs, undefined, recorded)),
+    workloadChanged: async (sinceMs, recorded, probed) => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs, undefined, recorded, probed)),
+    healthBehind: names => healthBehind(names),
+    // The fallback for a caller's up that never tells: every service of the plan last applied runs (a job on a
+    // schedule aside), and each running container's own health command passes when Docker does not yet say healthy.
+    servicesUp: async () => {
+      const rows = (await containersAsync(slug)).filter(row => row.service !== ROUTER_KEY);
+      const wanted = current.plan.services.filter(service => !service.cron).map(service => service.key);
+      if (!wanted.length || !wanted.every(key => rows.some(row => row.service === key && row.state === "running"))) return false;
+      for (const row of rows.filter(each => each.state === "running" && each.health !== "" && each.health !== "healthy")) if (!(await ownCheckPasses(row.name).catch(() => false))) return false;
+      return true;
+    },
     workload: async () => await workloadIds(slug),
-    ...(guardNow ? { guard: () => guardNow.said() } : {}),
+    // /state's guard sentence is the kernel's table as read when asked, not what this daemon last installed.
+    ...(guardNow ? { guard: () => guardNow.said(), guardTable: () => readGuard() } : {}),
     // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the
     // disk came from, and each database's store as the disk holds it now (decision ready-says-data).
     dataOnDisk: () =>
@@ -1254,6 +1265,21 @@ async function serve(flags: Flags): Promise<void> {
   await new Promise<never>(() => {});
 }
 
+/**
+ * A caller's own `up` in a sandbox tells the daemon how it ended (decision not-ready-until-the-callers-up-ends): a
+ * daemon whose ready procedure left the services to this `up` says "not ready" until it hears. Best effort, bounded:
+ * a daemon that is not there, or is not waiting, changes nothing; the daemon's own fallback covers an `up` that
+ * could not tell.
+ */
+async function tellStarted(root: string, ok: boolean, reason?: string): Promise<void> {
+  if (!serverMode() || !process.env.RAILWAY_SANDBOX_ID) return;
+  try {
+    const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
+    await Promise.race([requestServer(stateDir, "/started", { ok, ...(reason ? { reason: reason.split("\n")[0]!.slice(0, 300) } : {}) }), new Promise(resolve => setTimeout(resolve, 5000).unref())]);
+    mark("up:told-daemon", { ok });
+  } catch {}
+}
+
 async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined> {
   stages.openEvents(flags.events ?? process.env.RLOCAL_EVENTS);
   const began = performance.now();
@@ -1270,7 +1296,9 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
     feed.publish(settled, { phase: "up", ...(containers ? { containers } : {}) });
     mark("up:feed-published");
   };
-  const loaded = await apply(flags, Boolean(flags.reapply), live, served).catch(error => {
+  // Not the daemon's own apply and not the daemon itself: a client's `up`, which says how it ended.
+  const callers = !served && !flags.serve;
+  const loaded = await apply(flags, Boolean(flags.reapply), live, served).catch(async error => {
     stages.emit({ stage: "up-end", ok: false, ms: Math.round(performance.now() - began), error: error instanceof Error ? error.message : String(error) });
     if (error instanceof watching.NotRunning) {
       out(error.message);
@@ -1282,10 +1310,12 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
       process.exitCode = SUPERSEDED_EXIT;
       return error;
     }
+    if (callers) await tellStarted(flags.cwd ?? process.cwd(), false, error instanceof Error ? error.message : String(error));
     throw error;
   });
   if (loaded instanceof watching.NotRunning || loaded instanceof Superseded) return undefined;
   if (loaded) onApplied?.(loaded);
+  if (callers) await tellStarted(loaded ? loaded.evaluated.root : (flags.cwd ?? process.cwd()), Boolean(loaded), loaded ? undefined : "its services did not all come up: its own output says which");
   if (!announced) {
     stages.emit({ stage: "up-end", ok: Boolean(loaded), ms: Math.round(performance.now() - began) });
     mark("up:applied", { ok: Boolean(loaded) });

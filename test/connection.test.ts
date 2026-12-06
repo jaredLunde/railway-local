@@ -110,7 +110,7 @@ test("W: a sandbox that cannot be reached fails the requests in flight with what
 });
 
 test("the stream's command is the relay, never the daemon: it starts from the project's directory and replaces its shell", () => {
-  assert.equal(relayCommand("/work/launchpad"), "cd /work/launchpad && exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client.ts --relay");
+  assert.equal(relayCommand("/work/launchpad"), "cd /work/launchpad && NODE_COMPILE_CACHE=/tmp/rlocal-relay-compile-cache exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client.ts --relay");
 });
 
 test("W: a request the daemon sends up the stream is answered on the same stream; asked again under its id after a drop, it gets the kept reply and the handler does not run twice", async () => {
@@ -400,4 +400,44 @@ test("a file put in place through the Files API is what the exec's `cat > f.tmp 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a stream is opened ahead of its first request (warm): the relay starts while the caller does something else, the request that follows uses that stream, and a stream that cannot be opened then is opened by the request as before", async () => {
+  const far = daemon();
+  const connection = new Connection(far.open);
+  connection.warm();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(far.streams.length, 1, "opened with nothing to send");
+  assert.equal(far.streams[0]!.lines.length, 0);
+  connection.warm();
+  assert.equal(far.streams.length, 1, "warm again: the stream is there");
+  const reply = await connection.request<{ echo: string }>("/state", { text: "first" });
+  assert.equal(reply.reply.echo, "first");
+  assert.equal(far.streams.length, 1, "the request went down the stream that was warmed");
+  connection.close();
+  // The sandbox cannot be reached when warmed: nothing thrown, nothing failed; the first request opens it.
+  const late = daemon();
+  late.refuseNext(1);
+  const second = new Connection(late.open);
+  second.warm();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await second.request<{ echo: string }>("/state", { text: "after" })).reply.echo, "after");
+  second.close();
+  // Closed: warm opens nothing.
+  second.warm();
+  assert.equal(late.streams.length, 1);
+});
+
+test("the relay's marks beside a reply are read as numbers, with how long its code took to load and how long it then waited for the request's line; a line without them gives none", async () => {
+  const { relayMarksOf } = await import("../src/connection.ts");
+  assert.deepEqual(relayMarksOf({ startedAt: 1000, relayAt: 4200, lineAt: 4210, askedMs: 5200, wroteAt: 9412, n: 1 }), { startedAt: 1000, relayAt: 4200, lineAt: 4210, askedMs: 5200, wroteAt: 9412, n: 1, loadMs: 3200, lineWaitMs: 10 });
+  // Warmed: the line arrives long after the code was loaded, and none of that is the request's wait.
+  assert.equal(relayMarksOf({ startedAt: 1000, relayAt: 4200, lineAt: 16000, askedMs: 300, wroteAt: 16300, n: 1 })!.lineWaitMs, 11800);
+  assert.equal(relayMarksOf(undefined), undefined);
+  assert.equal(relayMarksOf({ startedAt: "x" }), undefined);
+  const source = (await import("node:fs")).readFileSync(new URL("../src/connection.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('if (relayed) mark("stream:relay", { route: entry.route, ...relayed });'));
+  // A copy's relay is started when its first exec has reached it, beside the wait for Docker.
+  const sandbox = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.ok(sandbox.includes("if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();"));
 });

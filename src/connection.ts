@@ -240,7 +240,7 @@ export class Connection {
       const line = this.buffer.slice(0, end).trim();
       this.buffer = this.buffer.slice(end + 1);
       if (!line.startsWith("{")) continue;
-      let parsed: { id?: unknown; status?: unknown; reply?: unknown; up?: unknown; route?: unknown; body?: unknown };
+      let parsed: { id?: unknown; status?: unknown; reply?: unknown; up?: unknown; route?: unknown; body?: unknown; relay?: unknown };
       try {
         parsed = JSON.parse(line) as typeof parsed;
       } catch {
@@ -269,6 +269,11 @@ export class Connection {
       this.answered += 1;
       const ms = Math.round(performance.now() - entry.began);
       mark("stream:reply", { route: entry.route, ms, status: Number(parsed.status) });
+      // The relay's own marks, beside the first reply a new relay gives (src/apply-client.ts `relay`; epoch ms on
+      // the sandbox's clock): when its process began, when its code was loaded, when the request's line reached it,
+      // how long the daemon took. Kept as they are: they say where the first request on a stream waited.
+      const relayed = relayMarksOf(parsed.relay);
+      if (relayed) mark("stream:relay", { route: entry.route, ...relayed });
       entry.resolve({ id: parsed.id as string, status: Number(parsed.status), reply: parsed.reply, ms });
     }
   }
@@ -286,6 +291,18 @@ export class Connection {
 
   private handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined;
   private readonly upReplies = new Map<string, Promise<string>>();
+
+  /**
+   * Opens the stream now, with nothing to send: the relay starts in the sandbox (a Node process: seconds on a busy
+   * guest) while this side does something else that has to happen anyway, so the first request does not wait for
+   * it. Never waited for, never a failure of the caller's: a stream that cannot be opened is opened by the first
+   * request as before.
+   */
+  warm(): void {
+    if (this.closed || this.stream) return;
+    mark("stream:warm", {});
+    void this.ensure().catch(() => undefined);
+  }
 
   /** Serves the requests the daemon sends up this connection. One handler; setting it again replaces it. */
   serve(handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown } | unknown>) | undefined): void {
@@ -340,9 +357,28 @@ export class Connection {
   }
 }
 
+/** A relay's marks as a reply line carries them, numbers only. Pure. Undefined when the line carries none. */
+export function relayMarksOf(given: unknown): { startedAt: number; relayAt: number; lineAt: number; askedMs: number; wroteAt: number; n: number; loadMs: number; lineWaitMs: number } | undefined {
+  if (!given || typeof given !== "object") return undefined;
+  const marks = given as Record<string, unknown>;
+  const n = (key: string): number => (typeof marks[key] === "number" ? (marks[key] as number) : Number.NaN);
+  const [startedAt, relayAt, lineAt] = [n("startedAt"), n("relayAt"), n("lineAt")];
+  if (![startedAt, relayAt, lineAt].every(Number.isFinite)) return undefined;
+  // `loadMs`: the relay's process began to its code being loaded. `lineWaitMs`: loaded to the request's line arriving (negative never: a line cannot be read before the code runs).
+  return { startedAt, relayAt, lineAt, askedMs: n("askedMs"), wroteAt: n("wroteAt"), n: n("n"), loadMs: relayAt - startedAt, lineWaitMs: Math.max(0, lineAt - relayAt) };
+}
+
 /** The command a held stream runs in a sandbox: the daemon's relay, from the project's directory there. */
 export const relayCommand = (projectDir: string, toolDir = "/opt/rlocal"): string =>
-  `cd ${projectDir} && exec node --experimental-strip-types --disable-warning=ExperimentalWarning ${toolDir}/src/apply-client.ts --relay`;
+  `cd ${projectDir} && NODE_COMPILE_CACHE=${RELAY_COMPILE_CACHE} exec node --experimental-strip-types --disable-warning=ExperimentalWarning ${toolDir}/src/apply-client.ts --relay`;
+
+/**
+ * Where the relay's Node keeps its compiled code between starts (\`NODE_COMPILE_CACHE\`; a Node that does not know
+ * the variable ignores it). Under /tmp: on the sandbox's disk, so a copy carries it, and in no tree a save vouches
+ * for, so writing it never looks like the disk moving. What it saves in a guest is not measured yet: the relay's
+ * own marks (\`stream:relay\`: \`loadMs\`) say.
+ */
+export const RELAY_COMPILE_CACHE = "/tmp/rlocal-relay-compile-cache";
 
 /**
  * The command of a sandbox's counted session: in a sandbox `rlocal up --serve --durable` is `rlocal alive`, which

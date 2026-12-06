@@ -770,7 +770,7 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
       if (answer.status === 200 && answer.reply.lock === "open") {
         // What the DAEMON took the data to be (it may have read the disk, and may answer `unknown`), beside what this side said.
         const data = readyDataOf(answer.reply, dataSaid(ready));
-        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}), ...(Array.isArray((answer.reply as { steps?: unknown }).steps) ? { steps: stepsSaid((answer.reply as { steps: Array<{ step: string; ms: number }> }).steps) } : {}) });
         return void say((data.is === "unknown" ? (text: string) => `${sym.warn}${c.dim(text.slice(1))}` : c.dim)(madeReadySaid({ kind: ready.kind, data: data.is, by: data.by, ...(data.why ? { why: data.why } : {}) }, found, Math.round(performance.now() - began))));
       }
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
@@ -1367,6 +1367,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         reached = true;
         result.size = { cpu: Number(size[1]), memoryMb: Number(size[2]) };
         mark("vm:reachable", { box: box.id, ok: true });
+        // A copy: its relay is started now, beside the wait for Docker that follows, so the first question to its
+        // daemon (`makeReady`) does not wait for a Node process to start on a guest that is busy booting.
+        if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();
         options.onSize?.(result.size);
       } else if (line.startsWith("boot ")) {
         // What a machine booted from a copy of a disk was doing when the first exec reached it: is the guard in the kernel, how many containers run.
@@ -1386,6 +1389,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         // What the check of a copy's disk against its save's manifest cost, inside the first exec.
         mark("disk:checked", { box: box.id, ms: Number(line.slice("disk-checked ".length)) });
         say(c.dim(diskCheckedSaid(Number(line.slice("disk-checked ".length)))));
+      } else if (line === "prepare-record ignored") {
+        // A teardown record on the capture's disk that is not of the sandbox it was taken of (decision resume-record-is-of-this-sandbox): the manifest decides.
+        mark("resume:record-ignored", { box: box.id });
       } else if (line.startsWith("disk ")) {
         // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image, whole or by tree (capture-one-take).
         const disk = captureDiskSaid(line);
@@ -1882,6 +1888,20 @@ const wholeLib = (file: string = WHOLE_FILE): string => [
   // One pass, stopped at the first file found: newer than the reference by content or by inode.
   `wnew() { wf "$1" \\( -newer "$2" -o -cnewer "$2" \\) -print -quit; }`,
   `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
+  // The manifest's line for Docker's images, from ONE call to Docker, which also says whether Docker answers (it
+  // fails when it does not): \`images <count> <sha256 of the sorted ids>\`, as three calls wrote it before.
+  `wimgline() { i=$(docker images -q --no-trunc 2>/dev/null) || return 1; if [ -z "$i" ]; then echo "images 0 $(printf '' | sha256sum | cut -d' ' -f1)"; else i=$(printf '%s\\n' "$i" | sort -u); echo "images $(printf '%s\\n' "$i" | wc -l | tr -d ' ') $(printf '%s\\n' "$i" | sha256sum | cut -d' ' -f1)"; fi; }`,
+  // Paths on stdin, one a line: \`hash <sha256> <path>\` for each, in the order given, from ONE sha256sum process (a
+  // process a file was about 3 ms each in a guest, for 200 files and three times a fork). A file that cannot be read
+  // has no line. sha256sum marks a name that holds a backslash by a leading one and doubles it: undone, so the line is the name.
+  `whash() { tr '\\n' '\\0' | xargs -0 -r sha256sum 2>/dev/null | sed -e '/^\\\\/{s/^\\\\//;s/\\\\\\\\/\\\\/g;}' -e 's/^\\([0-9a-f]*\\)  /hash \\1 /'; }`,
+  // The hashed files of the manifest that are not now what it says, one path a line: one hashing of them all, compared with the manifest's own lines.
+  // A file with no line from the hashing (it cannot be read) differs: also when NONE could be read, which is why the
+  // hashing's lines are read to their end first and the manifest second, by name, and not by which input comes first.
+  `wdiff() { grep '^hash ' "$M" | cut -d' ' -f3- | whash | awk -v m="$M" 'BEGIN { while ((getline l) > 0) now[substr(l, 71)] = substr(l, 6, 64); while ((getline l < m) > 0) if (l ~ /^hash /) { p = substr(l, 71); if (now[p] != substr(l, 6, 64)) print p } }'; }`,
+  // Nanoseconds now (seconds where date knows no %N), and the milliseconds since: what each step cost, printed as \`<name>_ms=\`.
+  `wt() { date +%s%N | tr -d N; }`,
+  `wms() { n=$(wt); if [ "\${#n}" -gt 12 ]; then echo $(( (n - $1) / 1000000 )); else echo $(( (n - $1) * 1000 )); fi; }`,
 ].join("\n");
 
 /**
@@ -1918,19 +1938,25 @@ export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" |
     wholeLib(file),
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
     `while :; do touch "$M.mark"; sleep ${still}; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
-    `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
+    `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(wt); T=$T0`,
     `sync`,
+    `echo "sync_ms=$(wms $T)"; T=$(wt); exec 3>&1`,
     `{ echo "save ${sandboxId} ${kind}"`,
-    `  for t in ${quoted(vouched.trees)}; do echo "tree $(wf "$t" | wc -l | tr -d ' ') $t"; done`,
-    `  if docker info >/dev/null 2>&1; then echo "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)"; fi`,
+    // One walk of each tree serves its count and the list of its files (size, time, name): it was walked twice.
+    `  : > "$M.walk"; for t in ${quoted(vouched.trees)}; do wf "$t" -printf '%s %T@ %p\\n' > "$M.w"; echo "tree $(wc -l < "$M.w" | tr -d ' ') $t"; cat "$M.w" >> "$M.walk"; done; rm -f "$M.w"`,
+    `  echo "walk_ms=$(wms $T)" >&3; T=$(wt)`,
+    `  wimgline`,
+    `  echo "images_ms=$(wms $T)" >&3; T=$(wt)`,
     ...(vouched.stores.length ? [`  for s in ${quoted(vouched.stores)}; do echo "store $s"; done`] : []),
     ...HOME_LIVE.map(path => `  echo "checked-at-start ${path}"`),
-    // Hashes only of the 200 files written last, as a second witness; everything is vouched by "not newer".
-    `  for t in ${quoted(vouched.trees)}; do wf "$t" -size -2048k -printf '%T@ %p\\n'; done | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do echo "hash $(sha256sum < "$p" | cut -d' ' -f1) $p"; done`,
+    // Hashes only of the 200 files written last (those under 2048 KiB, as \`find -size -2048k\` counted them), as a second witness; everything is vouched by "not newer".
+    `  awk '$1 <= 2096128 { sub(/^[0-9]+ /, ""); print }' "$M.walk" | sort -rn | head -200 | cut -d' ' -f2- | whash; rm -f "$M.walk"`,
+    `  echo "hash_ms=$(wms $T)" >&3; T=$(wt)`,
     `} > "$M.tmp"`,
     `echo "end $(sha256sum < "$M.tmp" | cut -d' ' -f1)" >> "$M.tmp" && mv "$M.tmp" "$M" || exit 1`,
     `sync`,
-    `echo "whole_ms=$(( ($(date +%s%N) - T0) / 1000000 ))"`,
+    `echo "sync2_ms=$(wms $T)"`,
+    `echo "whole_ms=$(wms $T0)"`,
   ].join("\n");
 }
 
@@ -1969,12 +1995,13 @@ const wholeTest = (file: string = WHOLE_FILE): string => [
   `}`,
   `whole_trees() {`,
   `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t" "$M.at"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
-  `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
   `}`,
+  // Every hashed file is what was saved: one hashing of them all (\`wdiff\`), the first that differs said.
+  `whole_hashes() { wdiff | while IFS= read -r p; do echo "$p is not what was saved"; exit 1; done || return 1; }`,
   `whole_stores() {`,
   `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
   `}`,
-  `whole() { whole_closed && whole_trees && whole_stores; }`,
+  `whole() { whole_closed && whole_trees && whole_hashes && whole_stores; }`,
   // The same question asked on a COPY, which has booted: the platform, Docker and rlocal's own daemon have already
   // written to it, so nothing here is judged by what is newer than the save. A file the copy itself wrote since (newer
   // than the save's mark, or gone from a directory that is) is the copy's own and is not judged; every hashed file the
@@ -1982,12 +2009,13 @@ const wholeTest = (file: string = WHOLE_FILE): string => [
   // seal, on the source.
   `whole_copy() {`,
   `  whole_closed || return 1`,
-  `  grep '^hash ' "$M" | while read -r _ h p; do`,
+  // Only the files that differ are looked at one by one (none, on a sound copy): each is the copy's own, or it is the refusal.
+  `  wdiff | while IFS= read -r p; do`,
   `    if [ -e "$p" ]; then own=$(find "$p" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); else own=$(find "$(dirname "$p")" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); [ -e "$(dirname "$p")" ] || own=gone; fi`,
-  `    [ -n "$own" ] || [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
+  `    [ -n "$own" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
   `  done || return 1`,
   `}`,
-  `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
+  `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "$(wimgline)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
 ].join("\n");
 
 /**
@@ -2002,7 +2030,9 @@ export function wholeAfterShell(slug: string, vouched: Vouched, file: string = W
   // The router is rlocal's own and holds requests through a seal; every other container of the project is workload.
   const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || why="the container $ran was running while a disk with data was taken"\n` : "";
   // Only this take's own file is read and removed: another take's, in flight beside it, is not this check's to touch.
-  return `${wholeTest(file)}\nwhy=\n${ran}[ -n "$why" ] || { why=$(whole) && why=$(whole_images) && why=; }\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+  // The same steps as \`whole\` and \`whole_images\`, in their order, each timed (\`<name>_ms=\`, on stderr: stdout is the verdict's alone); the first that fails is the answer.
+  const steps = `[ -n "$why" ] || for s in closed trees hashes stores images; do T=$(wt); if why=$(whole_$s); then why=; echo "\${s}_ms=$(wms $T)" >&2; else echo "\${s}_ms=$(wms $T)" >&2; [ -n "$why" ] || why="the check of the disk ($s) failed without saying why"; break; fi; done`;
+  return `${wholeTest(file)}\nwhy=\nT=$(wt)\n${ran}echo "ran_ms=$(wms $T)" >&2\n${steps}\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 }
 
 /**
@@ -2011,7 +2041,7 @@ export function wholeAfterShell(slug: string, vouched: Vouched, file: string = W
  * base. `whole=ok`, or `whole=<why>` and exit 48. Its stores are not asked: it has booted, and its Docker has written
  * its own directory. The manifest stays: this copy's own start checks it next.
  */
-export const wholeTreesShell = (file: string = WHOLE_FILE): string => `${wholeTest(file)}\nwhy=$(whole_closed) && why=$(whole_trees) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+export const wholeTreesShell = (file: string = WHOLE_FILE): string => `${wholeTest(file)}\nwhy=$(whole_closed) && why=$(whole_trees) && why=$(whole_hashes) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 
 /**
  * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
@@ -2064,13 +2094,46 @@ export function captureCheckShell(slug: string, capturedFrom: string): string {
     // A save's, a fork's or another capture's manifest that lay on the disk when the platform took it: another take's, ignored and removed.
     OTHERS_REMOVED,
     `fsck=0; crash=0`,
+    // The teardown step's own record, when it is of this sandbox: it wins over whatever manifest is on the disk.
+    ...(capturedFrom ? [prepareRecordShell(capturedFrom)] : []),
     capturedFrom
-      ? `if why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
+      ? `if { [ -z "$prep" ] || { why="$prep"; false; }; } && why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
       : `if why="the platform does not say which sandbox this capture is of, so no manifest can be this capture's"; false; then`,
     ...vouchedFor(slug, "capture").trees.map(path => tree(path, path === TOOL_DIR ? reinstall : path === workspace ? "fsck=1" : ":")),
     `  [ "$crash" != 0 ] || ${signal(`disk whole trees=$(grep -c '^tree ' "$M") hashes=$(grep -c '^hash ' "$M")`)}`,
     `else ${signal("disk crash-image $why")}; ${reinstall}; fsck=1; fi`,
     `[ "$fsck" = 0 ] || git -C ${workspace} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }`,
+  ].join("\n");
+}
+
+/**
+ * Shell: reads the teardown step's own record beside the manifest (`teardown.json`, src/teardown.ts) and sets
+ * `prep` to why the capture is NOT vouched for by it, or to nothing. The rule (docs/speed/loop.md, the third slot):
+ * the record wins. A record of this sandbox with a step that did not end well, or that was cut short (no
+ * `finishedAt`, or fewer than its four steps): not vouched, and which step is said, whatever manifest is on the
+ * disk. Four steps that ended well: nothing is set, the manifest is checked as ever, and nothing is said of a
+ * failure. No record, or one that names another sandbox (a sandbox resumed from a capture carries its earlier
+ * life's, and one written before the step knew its sandbox names none): nothing is set, and the manifest decides.
+ * Each step is recorded as `{"step":…,"ok":…` in that order (src/teardown.ts).
+ */
+export function prepareRecordShell(capturedFrom: string): string {
+  const order = ["snapshot", "containers", "sync", "whole"];
+  return [
+    `prep=; R="$(dirname "$M")/teardown.json"`,
+    `if [ -f "$R" ]; then`,
+    `  flat=$(tr -d ' \n\t' < "$R")`,
+    `  if printf '%s' "$flat" | grep -qF -- ${quote(`"sandboxId":"${capturedFrom}"`)}; then`,
+    `    bad=$(printf '%s' "$flat" | grep -o '"step":"[a-z]*","ok":false' | command head -n 1 | cut -d'"' -f4)`,
+    `    good=$(printf '%s' "$flat" | grep -o '"step":"[a-z]*","ok":true' | wc -l | tr -d ' ')`,
+    `    if [ -n "$bad" ]; then prep="its teardown step's own record says the $bad step did not end well, so nothing is vouched for whatever manifest is on the disk"`,
+    `    elif [ "$good" -lt ${order.length} ] || ! printf '%s' "$flat" | grep -qF '"finishedAt":"'; then`,
+    `      next=$(echo ${order.join(" ")} done | cut -d' ' -f$((good + 1)))`,
+    `      prep="its teardown step's own record says it was cut short $([ "$next" = done ] && echo "after its last step, before it was closed" || echo "before its $next step ended"), so nothing is vouched for whatever manifest is on the disk"`,
+    `    fi`,
+    // Another sandbox's record, or one that names none: not this capture's word. Said once, as a mark; the manifest decides.
+    `  else ${signal("prepare-record ignored")}`,
+    `  fi`,
+    `fi`,
   ].join("\n");
 }
 
@@ -2345,7 +2408,11 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       writeSaved(loaded, saved);
       out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`${facts.id}: it is still running. The same workspace, data and services.`)}`);
     } else if (resumed.how === "capture") {
-      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`from its ${resumed.kind === "teardown" ? "capture" : "save"} of ${resumed.capturedAt.slice(0, 16).replace("T", " ")} UTC (${resumed.key}): code, uncommitted changes and build cache as they were on its disk.`)} ${resumed.withData ? c.dim("Its data is the data saved with it.") : c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}${resumed.prepare && resumed.prepare !== "ok" ? c.dim(` The sandbox's own teardown step did not finish (${resumed.prepare}): files are as they lay on the disk.`) : ""}`);
+      out(`${sym.ok} resuming ${c.bold(resumed.name)} ${c.dim(`from its ${resumed.kind === "teardown" ? "capture" : "save"} of ${resumed.capturedAt.slice(0, 16).replace("T", " ")} UTC (${resumed.key}): code, uncommitted changes and build cache as they were on its disk.`)} ${resumed.withData ? c.dim("Its data is the data saved with it.") : c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}`);
+      // Whether its teardown step ended well is said once, below, from that step's own record on the disk and the
+      // manifest it wrote (`captureCheckShell`): the record wins. What the platform's listing calls the step is kept
+      // as a mark only; it is not said, because it can disagree with the record (it did, live: "failed" over a sound one).
+      if (resumed.prepare) mark("resume:platform-prepare", { said: resumed.prepare });
     } else {
       out(`${sym.ok} resuming ${c.bold(resumed.branch)} ${c.dim(`from what it exported into this repository (refs/remotes/rlocal-${resumed.id8}/${resumed.branch} at ${resumed.commit.slice(0, 8)}${resumed.wip ? ", with its work in progress put back as uncommitted changes" : ""}): a new sandbox, everything rebuilt. Ignored files are not restored.`)} ${c.bold("Its data is gone: this is a fresh fork of the environment as it is now.")}`);
     }
@@ -2373,6 +2440,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   let environmentFacts: Promise<EnvironmentFacts> | undefined;
   /** What the template says about itself (from this checkout's record, or read from its disk). */
   let restored: TemplateInside | undefined;
+  /** A resume: what the sandbox's own state says was last applied there (read on the copy), which decides its slice. */
+  let appliedThere: AppliedThere | undefined;
   /** Workspace path: the seed of a sandbox created here. */
   let seedMaking: Promise<Seed> | undefined;
   // Refused before anything is created: a checkout a sandbox cannot be seeded from.
@@ -2491,8 +2560,12 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         // This checkout's own record of the template says what its disk holds; a template saved elsewhere is asked (one exec).
         const known = readTemplates(loaded)[template];
         const knownSync = known ? readSync(loaded)[templateSyncKey(template, known.savedAt)] : undefined;
+        // A resume also asks the disk what was last applied there (beside the record's read, not after it).
+        const there = fromCapture && rlocalArgs.every(arg => arg === "--no-watch") ? readAppliedThere(cwd, box, loaded.plan.slug) : undefined;
         restored = known && knownSync ? { ...known, sync: knownSync } : await readTemplateInside(cwd, box);
         mark("template:read", { box: facts.id, found: Boolean(restored), how: known && knownSync ? "record" : "exec" });
+        appliedThere = await there;
+        if (fromCapture) mark("resume:applied", { box: facts.id, found: Boolean(appliedThere), ...(appliedThere ? { slice: sliceArgs(appliedThere.slice).join(" ") || "the whole project" } : {}) });
         if (restored && restored.slug !== loaded.plan.slug) {
           await destroySandbox(facts.id, environment).catch(() => {});
           throw new Error(`Template ${template} holds the project "${restored.slug}", not this one ("${loaded.plan.slug}"). The sandbox made from it was destroyed again.`);
@@ -2559,8 +2632,11 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
 
   // Each stateful service on a fork reads the fork's directory in place of a new volume.
   const mounts = Object.entries(saved.volumes ?? {}).flatMap(([name, fork]) => ["--mount", `${name}=${fork.mountPath}`]);
-  // Started from a template with no slice named: the slice the template was running.
-  const inner = restored && rlocalArgs.every(arg => arg === "--no-watch") ? [...restored.upArgs, ...rlocalArgs] : rlocalArgs;
+  // Started from a template with no slice named: the slice the template was running. A resume: what was last applied
+  // in that sandbox, by its own state (`resumeUpArgs`); the save's record only when the disk says nothing was applied.
+  const carried = fromCapture ? resumeUpArgs(restored?.upArgs, appliedThere) : restored?.upArgs;
+  if (fromCapture && appliedThere && rlocalArgs.every(arg => arg === "--no-watch")) out(c.dim(`  it comes back as it was last applied there: ${sliceArgs(appliedThere.slice).join(" ") || "the whole project"}`));
+  const inner = carried && rlocalArgs.every(arg => arg === "--no-watch") ? [...carried, ...rlocalArgs] : rlocalArgs;
   const args = [...mounts, ...inner];
   saved.upArgs = args;
   if (flags.previewHeaders === "app") saved.previewHeaders = "app";
@@ -3046,7 +3122,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
           mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
           if (answer.status === 200 && answer.reply.ok) sealedSaid = { ...(answer.reply.take ? { take: answer.reply.take } : {}), ...(answer.reply.parts ? { parts: answer.reply.parts } : {}) };
           const parts = sealParts(answer.reply);
-          if (parts) mark("seal:parts", { box: source.id, ...parts });
+          if (parts) mark("seal:parts", { box: source.id, ...parts, all: JSON.stringify(answer.reply.parts) });
           return { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` };
         },
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
@@ -3199,6 +3275,75 @@ function writeTemplates(loaded: Loaded, records: Record<string, TemplateRecord>)
   else rmSync(templatesFile(loaded), { force: true });
 }
 
+/** What a sandbox's own state says was last applied there: whether anything was, and the slice it was given (none: the whole project). */
+export interface AppliedThere {
+  applied: boolean;
+  slice?: Slice;
+}
+
+/**
+ * Shell: one line, what the project's own state on this disk says was last applied (`.railway/local/state.json`,
+ * src/state.ts: `applied` is set by an `up`, `slice` is the slice given to the last one and is absent for the whole
+ * project). Only those two are printed: the file also holds generated secrets, which never leave the sandbox.
+ * `applied none` when there is no state, or it cannot be read.
+ */
+export const appliedThereShell = (slug: string): string =>
+  `node -e ${quote(`try { const s = JSON.parse(require("fs").readFileSync(${JSON.stringify(`${remoteProjectDir(slug)}/.railway/local/state.json`)}, "utf8")); console.log("applied " + JSON.stringify({ applied: Boolean(s.applied && Object.keys(s.applied).length), ...(s.slice ? { slice: { only: s.slice.only, without: s.slice.without, images: s.slice.images, tree: s.slice.tree, attach: s.slice.attach } } : {}) })); } catch { console.log("applied none"); }`)} 2>/dev/null || echo "applied none"`;
+
+/** Reads `appliedThereShell`'s line. Pure. Undefined when the sandbox said nothing was applied, or nothing readable. */
+export function appliedThereOf(output: string): AppliedThere | undefined {
+  const line = /^applied (\{.*\})$/m.exec(output)?.[1];
+  if (!line) return undefined;
+  try {
+    const parsed = JSON.parse(line) as AppliedThere;
+    return parsed.applied === true ? { applied: true, ...(parsed.slice && typeof parsed.slice === "object" ? { slice: parsed.slice } : {}) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A slice as the arguments of `rlocal up` that give it (the mounts are the sandbox's own forks and are given apart). Pure. */
+export function sliceArgs(slice: Slice | undefined): string[] {
+  const list = (flag: string, names: string[] | undefined): string[] => (names?.length ? [flag, names.join(",")] : []);
+  return [...list("--only", slice?.only), ...list("--without", slice?.without), ...list("--attach-private-network", slice?.attach), ...Object.entries(slice?.images ?? {}).flatMap(([name, image]) => ["--image", `${name}=${image}`]), ...list("--tree", slice?.tree)];
+}
+
+/** Arguments of `rlocal up` with everything that names a slice taken out (`--only`, `--without`, `--attach-private-network`, `--image`, `--tree`, `--all`; the mounts as `withoutMounts`). Pure. */
+export function withoutSlice(args: string[]): string[] {
+  const flags = ["--only", "--without", "--attach-private-network", "--image", "--tree", "--mount"];
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (flags.includes(arg)) index += 1;
+    else if (arg !== "--all" && !flags.some(flag => arg.startsWith(`${flag}=`))) kept.push(arg);
+  }
+  return kept;
+}
+
+/**
+ * The arguments a resume with no slice named brings a sandbox back with (decided: a resume brings back what was
+ * last applied). The sandbox's own state says what that was: its slice replaces the one in the save's record,
+ * which is written at a save only and is older than any apply since; the record's other arguments are kept. A
+ * directory given with `--tree name=dir` is kept from the record for a name still in the slice. With no state on
+ * the disk (nothing was applied there), the record as it is; with neither, nothing. Pure.
+ */
+export function resumeUpArgs(recordArgs: string[] | undefined, there: AppliedThere | undefined): string[] | undefined {
+  if (!there) return recordArgs;
+  const dirs = new Map<string, string>();
+  const args = recordArgs ?? [];
+  for (let index = 0; index < args.length; index += 1) {
+    const value = args[index] === "--tree" ? args[index + 1] : args[index]!.startsWith("--tree=") ? args[index]!.slice(7) : undefined;
+    for (const item of (value ?? "").split(",").filter(Boolean)) if (item.includes("=")) dirs.set(item.slice(0, item.indexOf("=")), item);
+  }
+  const slice = there.slice ? { ...there.slice, ...(there.slice.tree ? { tree: there.slice.tree.map(name => dirs.get(name) ?? name) } : {}) } : undefined;
+  return [...withoutSlice(args), ...sliceArgs(slice)];
+}
+
+async function readAppliedThere(cwd: string, box: Box, slug: string): Promise<AppliedThere | undefined> {
+  const got = await execIn(cwd, box, appliedThereShell(slug), { timeoutMs: 120_000 }).catch(() => ({ status: 1, output: "" }));
+  return appliedThereOf(got.output);
+}
+
 async function readTemplateInside(cwd: string, box: Box): Promise<TemplateInside | undefined> {
   const got = await execIn(cwd, box, `cat ${TEMPLATE_FILE} 2>/dev/null`, { timeoutMs: 120_000 });
   const start = got.output.indexOf("{");
@@ -3337,7 +3482,8 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
   mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps), ...sealTook(sealed.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const parts = sealParts(sealed.reply);
-  if (parts) mark("seal:parts", parts);
+  // `all`: every part the daemon gave, as it gave them (the request's, the seal's, the relay's, the manifest shell's own steps), kept for the evidence.
+  if (parts) mark("seal:parts", { ...parts, all: JSON.stringify(sealed.reply.parts) });
   const sealMs = Math.round(performance.now() - began);
   let lifted: { status: number; reply: { ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] } } | undefined;
   const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] }>("/unseal", options.token ? { token: options.token } : {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));

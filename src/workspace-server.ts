@@ -6,6 +6,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
+import { withPart } from "./apply-client.ts";
 import { mark } from "./timing.ts";
 import type { TakeChecked, TakeWritten } from "./teardown.ts";
 import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
@@ -46,6 +47,8 @@ export interface BuildOutcome {
   lines?: string[];
   /** What the apply printed about each step and service, with its own durations: for whoever asks where the time went. */
   printed?: string[];
+  /** After a thaw: the containers whose own health command passed, run by the daemon (src/docker.ts `healthBack`). */
+  checked?: string[];
 }
 
 export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
@@ -263,6 +266,22 @@ export function takeOf(body: unknown): { take?: Take; error?: string } {
   return { take: { kind: given.kind, token: given.token, ...(given.stores ? { stores: given.stores as string[] } : {}) } };
 }
 
+/** A take's manifest by its time: the wait for a still disk, the syncs and the manifest, and the shell's own split of the latter when it prints one. */
+export interface TakeMs {
+  stillMs?: number;
+  wholeMs?: number;
+  totalMs: number;
+  split?: Record<string, number>;
+}
+
+/** A seal's own marks, epoch ms on the daemon's clock, beside its counted steps. */
+export interface SealMarks {
+  enteredAt: number;
+  sealingWaitMs: number;
+  stepsMs: number;
+  returnedAt: number;
+}
+
 /** The freeze's own parts, each in ms: the listing, the apps' pause, the stores' durable commands, the stores' pause. */
 export type FreezeMs = { list: number; pauseApps?: number; durable?: number; pauseStores?: number };
 
@@ -304,7 +323,20 @@ export interface CoreOptions {
    * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
    * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
    */
-  workloadChanged?: (sinceMs: number, recorded?: string[]) => Promise<string | undefined>;
+  workloadChanged?: (sinceMs: number, recorded?: string[], probed?: string[]) => Promise<string | undefined>;
+  /**
+   * Whether every service of the plan runs and its own health command passes, asked while the daemon waits for a
+   * caller's `up` to end (decision not-ready-until-the-callers-up-ends): the fallback for an `up` that never tells.
+   */
+  servicesUp?: () => Promise<boolean>;
+  /** How long the daemon waits for a caller's `up` before it starts the services itself: one linger when not given. */
+  callersUpMs?: () => number;
+  /**
+   * Of the containers named, those Docker does not call healthy now. Asked by /state after a thaw (decision
+   * ready-after-thaw-is-own-probe): ready after a thaw means every container's own probe passed, run by the daemon,
+   * and Docker's word follows at its next scheduled probe. While it is behind, /state says so as `health`.
+   */
+  healthBehind?: (names: string[]) => Promise<string[]>;
   /** The workload's container ids now: kept with a passing check's record, so that one gone later counts as a change. */
   workload?: () => Promise<string[]>;
   /** Which services a set of changed paths rebuilds. */
@@ -375,6 +407,13 @@ export interface CoreOptions {
    * `guard`, so a daemon that could not install it says so before anything asks.
    */
   guard?: () => { verified: boolean; state?: string; detail: string; at: number; attempts?: number; nextAt?: number } | undefined;
+  /**
+   * What the kernel's guard table holds now: a read, nothing installed (decision guard-state-reads-the-table). With
+   * it, /state's `guard` says the table as read when asked (`state`, `detail`, `at` = the time of the read,
+   * `read: true`) and keeps the daemon's last own install beside it as `installed`; `verified` stays the daemon's
+   * own (what its supervisor's gate reads). One read serves the askings of a second.
+   */
+  guardTable?: () => Promise<{ state: string; detail: string } | undefined>;
   /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
   base?: () => string | undefined;
   /**
@@ -705,6 +744,7 @@ export class WorkspaceCore {
     clearTimeout(this.holdTimer);
     clearTimeout(this.sealerTimer);
     clearInterval(this.lagTimer);
+    clearInterval(this.awaitTimer);
     clearInterval(this.sessionTimer);
     this.workspace.close();
     for (const waiter of this.waiters.splice(0)) waiter();
@@ -752,6 +792,91 @@ export class WorkspaceCore {
   private fellBack: string | undefined;
   /** Thawed, and Docker's health is not known to be back: the barrier is held as for services that are down. */
   private thawed = false;
+  /**
+   * Ready ended with the services left to the caller's own `up` (decision not-ready-until-the-callers-up-ends): until
+   * that `up` says it ended (`/started`), the workspace is open for edits and NOT ready. `down` is set, so the
+   * barrier and the router hold; /wait and /run are refused with the reason instead of held; nothing is started by
+   * the daemon. It ends when the `up` tells (ok: ready; not ok: /state says the bring-up failed and why), when
+   * every service of the plan is found running with its own probe passed (an `up` that never tells), or after one
+   * linger, when the daemon starts the services itself as it does after a stop seal.
+   */
+  private awaitingUp: { since: number; failed?: string } | undefined;
+  private awaitTimer: NodeJS.Timeout | undefined;
+  private awaitUp(): void {
+    this.down = true;
+    this.awaitingUp = { since: Date.now() };
+    const most = Math.max(1000, this.options.callersUpMs?.() ?? lingerMs(this.options.idleTimeoutMinutes?.()));
+    clearInterval(this.awaitTimer);
+    let asking = false;
+    this.awaitTimer = setInterval(() => {
+      const awaiting = this.awaitingUp;
+      if (!awaiting) return void clearInterval(this.awaitTimer);
+      // One linger and no word: the daemon starts the services itself (a caller that died, or one that never had an up).
+      if (Date.now() - awaiting.since >= most) {
+        this.awaitingUp = undefined;
+        clearInterval(this.awaitTimer);
+        this.failure = undefined;
+        this.pump();
+        return;
+      }
+      if (awaiting.failed || asking || !this.options.servicesUp) return;
+      asking = true;
+      void this.options
+        .servicesUp()
+        .catch(() => false)
+        .then(up => {
+          asking = false;
+          if (up && this.awaitingUp === awaiting) this.callersUp({ ok: true, by: "found" });
+        });
+    }, Math.min(2000, Math.max(50, Math.round(most / 10))));
+    this.awaitTimer.unref();
+  }
+  /** The caller's `up` ended, as it says (`/started`) or as found. Not awaited by anybody: answered with what it changed. */
+  private callersUp(said: { ok: boolean; reason?: string; by?: string }): { awaited: boolean; ready?: boolean; failed?: string } {
+    if (!this.awaitingUp) return { awaited: false };
+    if (!said.ok) {
+      this.awaitingUp.failed = (said.reason ?? "it gave no reason").split("\n")[0]!.slice(0, 300);
+      return { awaited: true, ready: false, failed: this.awaitingUp.failed };
+    }
+    this.awaitingUp = undefined;
+    clearInterval(this.awaitTimer);
+    this.down = false;
+    this.startFailed = undefined;
+    this.lastWork = Date.now();
+    for (const waiter of this.waiters.splice(0)) waiter();
+    return { awaited: true, ready: true };
+  }
+  /** Why the workspace is not ready while a caller's `up` is awaited; undefined when none is. */
+  private notUpYet(): string | undefined {
+    const awaiting = this.awaitingUp;
+    if (!awaiting) return undefined;
+    return awaiting.failed
+      ? `not ready: the bring-up of this sandbox's services failed (${awaiting.failed}). Run rlocal up here again; nothing is checked or run against services that did not come up`
+      : `not ready: this sandbox's services are being started by its caller's own rlocal up, begun ${Math.round((Date.now() - awaiting.since) / 1000)} s ago; nothing is checked or run before that ends`;
+  }
+  /** After a thaw: when the daemon's own probes passed, and of which containers. Dropped once Docker's word has followed, at a seal, at any other start or build, and after two minutes. */
+  private thawProbed: { at: number; names: string[] } | undefined;
+  private lagRead: { at: number; pending: string[] } | undefined;
+  private probedSinceThaw(): { at: number; names: string[] } | undefined {
+    if (this.thawProbed && Date.now() - this.thawProbed.at > 120_000) this.thawProbed = undefined;
+    return this.thawProbed;
+  }
+  /** /state's `health`: said only while Docker's word is behind the daemon's own probe after a thaw. */
+  private async healthLag(): Promise<{ health?: { ownProbePassedAt: string; dockerPending: string[]; says: string } }> {
+    const probed = this.probedSinceThaw();
+    if (!probed || !probed.names.length || !this.options.healthBehind) return {};
+    if (!this.lagRead || Date.now() - this.lagRead.at >= 1000) {
+      const pending = await this.options.healthBehind(probed.names).catch(() => probed.names);
+      this.lagRead = { at: Date.now(), pending };
+    }
+    if (!this.lagRead.pending.length) {
+      if (this.thawProbed === probed) this.thawProbed = undefined;
+      this.lagRead = undefined;
+      return {};
+    }
+    const at = new Date(probed.at).toISOString();
+    return { health: { ownProbePassedAt: at, dockerPending: [...this.lagRead.pending].sort(), says: `own probe passed at ${at.slice(11, 19)}, Docker's word pending` } };
+  }
 
   /** The workload was stopped and removed by a seal and has not been started again since. Kept on disk with the lock. */
   private downNow = false;
@@ -836,6 +961,8 @@ export class WorkspaceCore {
     if (this.lock !== "open" && this.lock !== "sealing") return;
     // Held for a capture: nothing starts. The hold's lifting pumps.
     if (this.held) return;
+    // The caller's own up is bringing the services up: the daemon starts nothing beside it.
+    if (this.awaitingUp) return;
     // Down (sealed, then unsealed): the services are started again though no generation is new, once; a start that
     // failed is not tried again until something changes.
     const restart = this.down && !this.failure;
@@ -854,12 +981,16 @@ export class WorkspaceCore {
     this.abort = new AbortController();
     const healing = this.down && this.thawed && Boolean(this.options.healthBack);
     const start = healing ? this.options.healthBack : this.down ? (this.options.restartServices ?? this.options.startServices) : undefined;
+    // Anything but the wait for health after a thaw makes or replaces containers: what was probed then is not these.
+    this.thawProbed = undefined;
+    this.lagRead = undefined;
     this.building = (start ? start() : this.options.build({ signal: this.abort.signal }))
       .catch((error): BuildOutcome => ({ ok: false, lines: [error instanceof Error ? error.message : String(error)] }))
       .then(outcome => {
         this.building = undefined;
         this.abort = undefined;
         this.thawed = false;
+        if (healing && outcome.ok && outcome.checked?.length) this.thawProbed = { at: Date.now(), names: [...outcome.checked] };
         // The health did not come back after a thaw: the services are started again, as for a seal that stopped them.
         if (healing && !outcome.ok) return this.pump();
         const startAfterSeal = this.down && !outcome.superseded;
@@ -1127,7 +1258,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.awaitingUp ? (this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed, notReady: this.notUpYet() } : { awaitingUp: { since: new Date(this.awaitingUp.since).toISOString() }, notReady: this.notUpYet() }) : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   // ---- who holds the seal (decision one-manifest-per-take): takes of this disk may overlap ----
@@ -1217,17 +1348,21 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number; take?: Take } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]>; take?: TakeWritten; parts?: { freeze?: FreezeMs; take?: { stillMs?: number; wholeMs?: number; totalMs: number } } }> {
+  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number; take?: Take } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]>; take?: TakeWritten; parts?: { freeze?: FreezeMs; take?: TakeMs; seal?: SealMarks } }> {
+    // The seal's own marks (epoch ms): entered, the wait for another seal being taken, the counted steps' sum, returned.
+    const enteredAt = Date.now();
+    const takeMs = (written: TakeWritten): TakeMs => ({ ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs, ...(written.split ? { split: written.split } : {}) });
     // Another seal is being taken right now: this one waits for THAT seal to end and joins it (or, if it was given
     // up, takes its own). It never waits for the other holder to release.
     if (this.lock === "sealing") await this.until(() => this.lock !== "sealing", options.waitMs ?? 10 * 60_000);
+    const sealingWaitMs = Date.now() - enteredAt;
     // Sealed already (by another take, or by this asker before): joined. The base is as that seal left it, whatever
     // kind this one asked for, and stays so until the last holder releases.
     if (this.lock === "sealed") {
       this.holdSeal(options);
       // A take that joins writes its own manifest too: the base is as still for it as for the take that sealed.
       const written = options.take ? await this.takeManifest(options.take) : undefined;
-      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid(), ...(written ? { take: written, parts: { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } } : {}) };
+      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid(), ...(written ? { take: written } : {}), parts: { ...(written ? { take: takeMs(written) } : {}), seal: { enteredAt, sealingWaitMs, stepsMs: 0, returnedAt: Date.now() } } };
     }
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -1305,8 +1440,10 @@ export class WorkspaceCore {
       did(`the take's manifest (${written.ok ? `${written.file.split("/").pop()}: still ${written.stillMs ?? "?"} ms, syncs and manifest ${written.wholeMs ?? "?"} ms` : `NOT written: ${written.reason}`})`);
     }
     // The seal's own parts for whoever splits its time: the freeze by its Docker calls, the take's manifest by its wait and its writing.
-    const parts = { ...(freeze && stopped.ms ? { freeze: stopped.ms } : {}), ...(written ? { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } : {}) };
-    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid(), ...(written ? { take: written } : {}), ...(Object.keys(parts).length ? { parts } : {}) };
+    // And the seal's marks: nothing is awaited between `enteredAt` and the first counted step but `sealingWaitMs`,
+    // and nothing after the last one, so `enteredAt + sealingWaitMs + stepsMs` is `returnedAt` to the millisecond's rounding.
+    const parts = { ...(freeze && stopped.ms ? { freeze: stopped.ms } : {}), ...(written ? { take: takeMs(written) } : {}), seal: { enteredAt, sealingWaitMs, stepsMs: steps.reduce((sum, step) => sum + step.ms, 0), returnedAt: Date.now() } };
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid(), ...(written ? { take: written } : {}), parts };
   }
 
   /**
@@ -1472,6 +1609,8 @@ export class WorkspaceCore {
     const { preparing: _done, ...settled } = this.manifest();
     this.writeManifest(settled);
     this.step = undefined;
+    // Left to the caller's up: open for edits, and not ready until that up has ended.
+    if (skip) this.awaitUp();
     this.lock = "open";
     for (const waiter of this.waiters.splice(0)) waiter();
     return { ...this.state(), started, steps };
@@ -2024,6 +2163,25 @@ export class WorkspaceCore {
     }
   }
 
+  private tableRead: { at: number; said: { state: string; detail: string } | undefined; failed?: string } | undefined;
+  /** /state's `guard`: the kernel's table as read now, the daemon's own last install kept beside it. */
+  private async guardNow(): Promise<{ guard?: Record<string, unknown> }> {
+    const own = this.guardState().guard;
+    if (!own || !this.options.guardTable) return own ? { guard: own } : {};
+    if (!this.tableRead || Date.now() - this.tableRead.at >= 1000) {
+      try {
+        this.tableRead = { at: Date.now(), said: await this.options.guardTable() };
+      } catch (error) {
+        this.tableRead = { at: Date.now(), said: undefined, failed: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200) };
+      }
+    }
+    const read = this.tableRead;
+    // The table could not be read: the last own install is all there is to say, and that is said.
+    if (!read.said) return { guard: { ...own, ...(read.failed ? { readFailed: read.failed } : {}) } };
+    const { state: _state, detail, at, ...rest } = own;
+    return { guard: { ...rest, state: read.said.state, detail: read.said.detail, at: new Date(read.at).toISOString(), read: true, installed: { ...(own.state ? { state: own.state } : {}), detail, at } } };
+  }
+
   private notStartedState(): { notStarted?: Array<{ at: number; container: string; why: string }> } {
     let left: Array<{ at: number; container: string; why: string }> = [];
     try {
@@ -2203,10 +2361,14 @@ export class WorkspaceCore {
     // The upward path is a relay, not an operation on this workspace: no lock state stops it.
     if (route === "/up") return this.up(String(body.route ?? ""), body.body, { ...(id ? { id } : {}), ...(Number(body.timeoutSec) > 0 ? { timeoutMs: Number(body.timeoutSec) * 1000 } : {}) });
     if (route === "/up/reply") return { status: 200, reply: { taken: this.upReply(String(body.up ?? ""), Number(body.status) || 0, body.reply) } };
-    if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state() } };
+    if (route === "/state") return { status: 200, reply: { where: this.where(), ...this.state(), ...(await this.guardNow()), ...(await this.healthLag()) } };
     if (route === "/ready") return { status: 200, reply: { where: this.where(), ...(await this.ready(body as { kind?: "fork" | "restore"; start?: boolean })) } };
     // A copied disk serves nothing until it is through the ready procedure; a failed one never does.
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
+    // The caller's own `up` says it ended (src/cli.ts, at the end of an apply that is not the daemon's).
+    if (route === "/started") return { status: 200, reply: { where: this.where(), ...this.callersUp({ ok: body.ok === true, ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }) } };
+    // Until it has: nothing waits on, checks or runs against services that are not up; said, not held.
+    if ((route === "/wait" || route === "/run") && this.awaitingUp) return { status: 503, reply: { where: this.where(), error: this.notUpYet(), ...(this.awaitingUp.failed ? { bringUpFailed: this.awaitingUp.failed } : { awaitingUp: true }) } };
     if (route === "/saved") return { status: 200, reply: { where: this.where(), ...this.saved() } };
     // `waitSec`: how long the caller will have what is in hand waited for (a build, a command); ten minutes when it does not say.
     if (route === "/hold") {
@@ -2395,7 +2557,7 @@ export class WorkspaceCore {
     // A daemon that knows its workload's containers answers only from a record that named them.
     if (this.options.workload && !kept.containers) return undefined;
     try {
-      if (this.options.workloadChanged && (await this.options.workloadChanged(written, kept.containers))) return undefined;
+      if (this.options.workloadChanged && (await this.options.workloadChanged(written, kept.containers, this.probedSinceThaw()?.names))) return undefined;
     } catch {
       return undefined;
     }
@@ -2696,6 +2858,16 @@ let syncWatched = false;
 /** For /state: the synchronous child processes of the last five minutes that held the loop for 100 ms or more, the longest first. */
 export const slowSyncCalls = (now = Date.now()): SyncBlock[] => syncBlocks.filter(row => now - row.at <= LAG_WINDOW_MS).sort((a, b) => b.ms - a.ms).slice(0, 8);
 
+/**
+ * The calls that held this process's loop (`SYNC_BLOCK_MS` or more each) and ended while a request was here, or in the
+ * `beforeMs` before it arrived: a request that arrives while the loop is held is not seen to arrive until the call
+ * ends, so its wait shows as a block just before `arrivedAt`. `at` is when the call ended. Pure but for the record it reads.
+ */
+export function requestBlocks(arrivedAt: number, answeredAt: number, beforeMs = 10_000, rows: SyncBlock[] = syncBlocks): { blocks?: SyncBlock[] } {
+  const seen = rows.filter(row => row.at >= arrivedAt - beforeMs && row.at <= answeredAt);
+  return seen.length ? { blocks: seen.slice(-12) } : {};
+}
+
 /** What is kept of a command line: the program's name and the words after it that are plain (letters and dashes), up to the first that is not. */
 export function plainCommand(program: unknown, args: unknown): string {
   // execSync is given one string: only its first word is the program's.
@@ -2762,9 +2934,12 @@ export function answerHttp(core: WorkspaceCore, request: IncomingMessage, respon
     request.on("error", detach);
     return;
   }
+  // The request's own marks (epoch ms): its headers arrived, its body was read, its answer was written.
+  const arrivedAt = Date.now();
   let text = "";
   request.on("data", chunk => (text += chunk));
   request.on("end", () => {
+    const readAt = Date.now();
     let asked: unknown = {};
     try {
       asked = JSON.parse(text || "{}");
@@ -2773,8 +2948,11 @@ export function answerHttp(core: WorkspaceCore, request: IncomingMessage, respon
     const began = Date.now();
     void core.handle(request.url ?? "", asked, id).then(answer => {
       // The daemon's own share of what the caller waits: the rest is the way here (an exec, a process started for it).
-      response.writeHead(answer.status, { "content-type": "application/json", "x-rlocal-ms": String(Date.now() - began) });
-      response.end(JSON.stringify(answer.reply));
+      // A reply that splits its own time (a seal, an unseal, a ready) also says when it arrived here and when it
+      // left: what a caller waited beyond these is the way here, not this daemon.
+      const answeredAt = Date.now();
+      response.writeHead(answer.status, { "content-type": "application/json", "x-rlocal-ms": String(answeredAt - began) });
+      response.end(JSON.stringify(withPart(answer.reply, "request", { arrivedAt, readAt, answeredAt, ...requestBlocks(arrivedAt, answeredAt) })));
     });
   });
 }

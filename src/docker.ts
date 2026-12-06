@@ -567,8 +567,14 @@ export async function workloadIds(project: string, run: DockerRun = docker): Pro
  * well NOW: any container restarting, dead or paused, any that has a health check and is not `healthy` (up and
  * unhealthy has not died, and no event says so), any that ended other than with 0. Returns what, or undefined.
  * Docker not answering is a change: nothing is known.
+ *
+ * `probed` names the containers whose own health command passed since a thaw, run by the daemon (decision
+ * ready-after-thaw-is-own-probe). Docker calls a paused container unhealthy and keeps the word until its own next
+ * scheduled probe after the thaw, with no probe having failed (measured: failing streak 0 throughout). One of those,
+ * unhealthy by Docker's word with a failing streak of 0, is healthy here; one with a failing streak, or one not
+ * probed since the thaw, counts as changed.
  */
-export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker, recorded?: string[]): Promise<string | undefined> {
+export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker, recorded?: string[], probed?: string[]): Promise<string | undefined> {
   const ids = await workloadIds(project, run).catch(() => undefined);
   if (!ids) return "Docker did not answer";
   // None at all is not "no change": a check passed against something.
@@ -579,19 +585,37 @@ export async function workloadChangedSince(project: string, sinceMs: number, run
   // And one the record did not name (made since, started or not).
   const added = recorded ? ids.find(id => !recorded.includes(id)) : undefined;
   if (added) return `a container has been made since the check passed (${added.slice(0, 12)})`;
-  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}", ...ids]);
+  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}|{{if .State.Health}}{{.State.Health.FailingStreak}}{{end}}", ...ids]);
   if (read.status !== 0) return "Docker did not answer";
   for (const line of read.stdout.split("\n").filter(Boolean)) {
-    const [name = "", status = "", started = "", finished = "", health = "", exitCode = "0"] = line.trim().split("|");
+    const [name = "", status = "", started = "", finished = "", health = "", exitCode = "0", streak = ""] = line.trim().split("|");
     const label = name.replace(/^\//, "");
     if (status === "restarting" || status === "dead" || status === "paused") return `${label} is ${status}`;
-    if (status === "running" && health && health !== "healthy") return `${label} is ${health} now`;
+    const behind = health === "unhealthy" && streak === "0" && probed?.includes(label) === true;
+    if (status === "running" && health && health !== "healthy" && !behind) return `${label} is ${health} now`;
     if (status === "exited" && exitCode !== "0") return `${label} is down (it ended with ${exitCode})`;
     if (Date.parse(started) >= sinceMs) return `${label} started at ${started.slice(11, 19)}`;
     // A container that never ended has Docker's zero time here.
     if (Date.parse(finished) >= sinceMs) return `${label} ended at ${finished.slice(11, 19)}`;
   }
   return undefined;
+}
+
+/**
+ * Of `names`, the containers Docker does not call healthy now (running, with a health check, and another word than
+ * `healthy`): what /state asks after a thaw to say that Docker's word is still behind the daemon's own probe.
+ * Docker not answering leaves every name behind: nothing is known.
+ */
+export async function healthBehind(names: string[], run: DockerRun = docker): Promise<string[]> {
+  if (!names.length) return [];
+  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}", ...names]);
+  if (read.status !== 0) return [...names];
+  return read.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map(line => line.trim().split("|"))
+    .filter(([, status = "", health = ""]) => status === "running" && health !== "" && health !== "healthy")
+    .map(([name = ""]) => name.replace(/^\//, ""));
 }
 
 /** One `docker` command, awaited: what the restart code asks Docker with (a test gives its own). */

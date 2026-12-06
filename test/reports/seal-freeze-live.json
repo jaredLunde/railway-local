@@ -345,5 +345,144 @@
         "a successor's /state.notStarted kept five stale 'the workspace is not open' rows from the bring-up while the lock was open (seen once, earlier in the leg; not fixed)"
       ]
     }
+  },
+  "thirdSlot": {
+    "where": "raildev, slot 1, 16:32:40Z to 17:29:49Z; one small base (8fc3a4b0, 1 cpu / 2259 MB), forks 49177037, 4076a07f, d56b1464, e23a0805, its resume 2912f915; all destroyed by id, my save and capture deleted",
+    "how": "by hand with scratch scripts; all measured unless a line says read",
+    "tree": {
+      "pinned": "client and daemon from a clean worktree at 6fc7bfb; the sandbox's /opt/rlocal/src hashed equal to `git archive 6fc7bfb src` (39 files, 2da87b1d0e744d91)",
+      "seal": "no RLOCAL_SEAL in any daemon's environment (counted 0 lines)"
+    },
+    "swap": "this Mac over the slot: 0 pages out, 1,565 in",
+    "guardAtStart": {
+      "result": "pass 4 of 4",
+      "restartWithTableRemoved": "daemon answered after 2.3 s; table present and /state.guard verified at the first look",
+      "failingNft": "attempts 1..5 at 16:39:19, :29, :39, :49, :59; the api's process killed at :19.2 stayed Exited(137) 40 s; notStarted says the guard has not been verified in this boot",
+      "release": "failing nft removed 16:40:00.4, same daemon pid: attempt 6 verified 16:40:09.35, container Up 1 s later, notStarted empty",
+      "notMeasured": "the once-a-minute pace after the first minute"
+    },
+    "attachedHost": {
+      "result": "pass, one finding",
+      "apply": "`rlocal up --attach-private-network web` in the sandbox: exit 0 (51 s, 35 s); the table held two accept rules `attached: web`; 0 packets counted throughout",
+      "freezeSealUnseal": "table unchanged; a freeze unseal runs no guard step",
+      "stopSealUnseal": "ready's step 2 asked the guard from the daemon: table kept both rules, /state.guard 'except to web'",
+      "applyWithout": "both rules gone",
+      "finding": "/state.guard said the daemon's last own install, not the table: stale after each client apply (fixed: guard-state-reads-the-table)"
+    },
+    "killedWhileFrozen": {
+      "result": "pass",
+      "sealMs": 926,
+      "during": "Exited(137) within 1 s, stayed 8 s, lock sealed, notStarted 'the workspace is not open'",
+      "unsealMs": 14233,
+      "steps": "unfreeze 613 ms (not running afterwards: api-1), start services 13,615 ms",
+      "after": "api-1 Up 11 s healthy, the other four not recreated, marker row kept, check 12 of 12"
+    },
+    "fallback": {
+      "result": "pass",
+      "sealMs": 10516,
+      "fellBack": "not frozen: cache could not be made durable (AUTH failed: WRONGPASS …). The workload was stopped and removed instead",
+      "steps": "freeze attempt 1,180 ms; stop and remove 9,142 ms",
+      "unsealMs": 18330,
+      "after": "key and row read back, check 12 of 12",
+      "note": "run twice: the first run's line was dropped by my output filter"
+    },
+    "healthAfterThaw": {
+      "probes": "interval 10 s, timeout 5 s (storage 3 s), retries 30 or 12",
+      "frozenS": 120,
+      "duringFreeze": "all five 'paused unhealthy', failing streak 0",
+      "unsealAnsweredMs": 3343,
+      "unfreezeStepMs": 3321,
+      "waitAnsweredMs": 5659,
+      "atWait": "all five 'running unhealthy 0'",
+      "check": "12 of 12, begun 5.8 s, ended 13.6 s",
+      "dockerHealthyMs": 13869,
+      "probeLog": "no failed probe: exit 0 at 16:51:55, next 16:54:11 exit 0",
+      "reading": "ready after a thaw is the daemon's own probe (read: healthBack, ownCheckPasses); Docker's word lags up to one interval"
+    },
+    "overlap": {
+      "result": "pass",
+      "rows": [
+        "16:55:31.0 sealing",
+        "16:55:32.2 sealed, frozen, 5 paused, holders [fork:95fa9f46]",
+        "16:55:44.8 holders [fork:95fa9f46, named save:9df78bac]",
+        "16:56:24.6 holders [], 16:56:25.6 open, 0 paused"
+      ],
+      "fork": "exit 0, 130.6 s; /unseal stillSealed true, sealedMs 67,912",
+      "save": "exit 0, 72.7 s; sealMs 8,881, sealedMs 49,221, after-check ok",
+      "inFork": "marker rows kf1, fb1, fb2 each 1; no container paused",
+      "notMeasured": "a holder that dies"
+    },
+    "forkTeardownPrepareByHand": {
+      "result": "pass",
+      "sealMs": 1244,
+      "prepareMs": 8706,
+      "steps": {
+        "snapshot": 83,
+        "containers": 3259,
+        "sync": 84,
+        "whole": 4961
+      },
+      "manifest": "template-whole.capture.49177037faa341569126a4ce78c3338b, 215 lines, closed",
+      "limit": "run by hand from an exec, which has RAILWAY_SANDBOX_ID; the platform's run does not (see baseTeardown)"
+    },
+    "w7": {
+      "result": "pass",
+      "loop": "row n committed, then file n written; about 4 a second",
+      "fork": "296 rows, none missing, last 17:01:39.703; file 296",
+      "base": "0 failed inserts; one gap of 37.4 s (row 297 at the thaw); 661 rows, none missing",
+      "forkPostgres": "interrupted; automatic recovery; redo 0/11613088 to 0/11615C38 (11,184 bytes); ready 0.7 s later",
+      "seen": "the client named notes/w7-last.txt as changed while sealed (written between sealing and the freeze); after-check passed"
+    },
+    "runB": {
+      "checkAfterFork": {
+        "result": "3 of 3",
+        "zero": "the end of the fork's own up (17:20:29.56)",
+        "rows": [
+          "0 s: 23 of 23, took 16.2 s, load 7.8",
+          "30 s: 23 of 23, took 37.5 s, load 14.3",
+          "67.6 s: 23 of 23, took 13.3 s, load 12.5"
+        ],
+        "firstRunMistimed": "zero taken at lock open, 84 s before the up ended: 7 lines failed at +0 s, 4 of 23 at +30 s, 23 of 23 at +63.5 s; not the answer"
+      },
+      "cron": {
+        "sealed": "17:14:32.4",
+        "mark": "17:15:00",
+        "underSeal": "job never started, scheduler paused, at 17:15:45",
+        "unsealAsked": "17:15:45.15",
+        "jobStarted": "17:15:47.645",
+        "jobFinished": "17:15:53.165 exit 0",
+        "unsealAnswered": "17:15:53.209 (unfreeze 2,232 ms, health 5,807 ms)",
+        "answer": "not while sealed; at the thaw, when a mark was missed under the seal"
+      },
+      "earlyReady": {
+        "finding": "from lock open (17:19:36.6) to the end of the fork's up (17:20:30) /wait answered 200 'applied 663' and /state had no down, with 1 to 10 of 12 containers up; before that, preparing: 503 with the step, 4 of 4",
+        "fixed": "not-ready-until-the-callers-up-ends (unit)"
+      }
+    },
+    "baseTeardown": {
+      "sealMs": 2086,
+      "paused": 9,
+      "destroyed": "17:23:45, capture listed 17:24:10, the platform's listing: prepare failed",
+      "record": {
+        "snapshot": "ok 93 ms, wip 7d99af46632c",
+        "containers": "ok 7,917 ms, 11 removed",
+        "sync": "ok 82 ms",
+        "whole": "NOT ok 7,710 ms: exit 0 (waited_s=1, whole_ms=6396); the capture holds no manifest",
+        "sandboxId": "absent"
+      },
+      "onDisk": "template-whole.capture.8fc3a4b031ab4bdb8e570e6e35c8bb9b, 215 lines, closed",
+      "cause": "read: the prepare named its manifest from RAILWAY_SANDBOX_ID, which the platform's run does not set (912979b); fixed: the id rides in the installed file",
+      "resume": "exit 0 in 106 s; said both 'teardown step did not finish (failed)' and the vouching line; check 12 of 12; notes/w7-last.txt 661; data the environment's fork; came up as the api slice (the save's record on the disk), not the whole fixture last applied"
+    },
+    "notMeasured": [
+      "a seal holder that dies",
+      "a guard retry with an attached host",
+      "a stop seal under the W7 loop",
+      "a seal over no cron mark",
+      "a platform teardown of a fork",
+      "/seal{take} and /take-check",
+      "the last-check legs",
+      "the five fixes live"
+    ]
   }
 }

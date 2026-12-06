@@ -257,6 +257,16 @@ export async function ensureGuard(attached: Attached[] = [], resolvConf: string 
 }
 
 /**
+ * What the kernel's table holds NOW: read, nothing installed (decision guard-state-reads-the-table). The table is
+ * the fact, and any process may have written it since this daemon last installed it (an `rlocal up` run by a client
+ * in the sandbox installs the guard itself, with or without an attached host): /state's sentence is this reading.
+ */
+export async function readGuard(resolvConf: string | undefined = hostResolvConf(), run: GuardRun = runAwaited): Promise<GuardState> {
+  if (!privateNetwork(resolvConf)) return { state: "none", attached: [], detail: "not on a Railway private network" };
+  return guardRead(await run("nft", ["list", "table", "inet", GUARD_TABLE]));
+}
+
+/**
  * The gate for whatever starts a container that was found on the disk rather than made by an apply (the daemon's
  * restart supervisor): true only once the guard has been verified by THIS process, so in this boot and by this
  * daemon; until then, the reason. A disk copied from elsewhere holds containers created on its source, and one

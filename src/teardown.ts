@@ -88,19 +88,24 @@ export function readTeardown(root: string): TeardownRecord | undefined {
 }
 
 /** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
-export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers } = {}): TeardownRecord {
+export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers; sandboxId?: string } = {}): TeardownRecord {
   const startedMs = Date.now();
+  // Whose prepare this is. The platform runs the file with NO RAILWAY_SANDBOX_ID in its environment (found live: a
+  // real teardown looked for `template-whole.capture.unknown`, recorded a sound manifest as not written, and its
+  // removals aimed at a name nothing has): so the daemon writes the id into the file it installs, and that is what
+  // this is told. The environment's, where there is one (an exec), says the same of the same machine.
+  const sandboxId = process.env.RAILWAY_SANDBOX_ID || deps.sandboxId || "";
   // This take's own manifest from an earlier prepare is no longer what this disk is: a capture cut short must not
   // carry it. So is the one file there was before a take had its own (the old path, which a resume that predates
   // this still reads): it is nobody's take now. A save's or a fork's own file is another take's and is left.
-  const own = captureManifestFile(root, process.env.RAILWAY_SANDBOX_ID ?? "");
+  const own = captureManifestFile(root, sandboxId);
   for (const stale of [own, `${own}.at`, `${own}.mark`, `${own}.tmp`, savedManifestFile(root), `${savedManifestFile(root)}.at`, `${savedManifestFile(root)}.tmp`]) {
     try {
       rmSync(stale, { force: true });
     } catch {}
   }
   const stateDir = join(root, ".railway", "local", "workspace");
-  const record: TeardownRecord = { kind: "rlocal.teardown", startedAt: new Date().toISOString(), ...(process.env.RAILWAY_SANDBOX_ID ? { sandboxId: process.env.RAILWAY_SANDBOX_ID } : {}), steps: [] };
+  const record: TeardownRecord = { kind: "rlocal.teardown", startedAt: new Date().toISOString(), ...(sandboxId ? { sandboxId } : {}), steps: [] };
   const write = (durable = false) => {
     try {
       const file = teardownFile(root);
@@ -196,14 +201,15 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
 }
 
 /** The file the platform runs: this module as a script, on the workspace at `root`. `sh`, because that is all the caller promises. */
-export function preTeardownScript(root: string): string {
+export function preTeardownScript(root: string, sandboxId: string = process.env.RAILWAY_SANDBOX_ID ?? ""): string {
   const self = fileURLToPath(import.meta.url);
   return [
     "#!/bin/sh",
     "# Written by rlocal's daemon (src/teardown.ts). The platform runs this for at most 30 s before it captures the disk of a",
     "# sandbox it is about to delete: the work in progress is committed, workload containers are removed, the disk is synced.",
     "# Best effort; what was done is in the workspace's parent, .rlocal/teardown.json.",
-    `exec ${quote(process.execPath)} --experimental-strip-types --disable-warning=ExperimentalWarning ${quote(self)} ${quote(resolve(root))}`,
+    // The sandbox's id rides in the file: the platform's environment for this file does not hold it.
+    `exec ${quote(process.execPath)} --experimental-strip-types --disable-warning=ExperimentalWarning ${quote(self)} ${quote(resolve(root))}${sandboxId ? ` ${quote(sandboxId)}` : ""}`,
     "",
   ].join("\n");
 }
@@ -211,7 +217,7 @@ export function preTeardownScript(root: string): string {
 const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** Writes the platform's pre-teardown file for the workspace at `root`. Returns false (and changes nothing) where it cannot. */
-export function installTeardownPrepare(root: string, file = PRE_TEARDOWN_FILE, whole?: string): boolean {
+export function installTeardownPrepare(root: string, file = PRE_TEARDOWN_FILE, whole?: string, sandboxId: string = process.env.RAILWAY_SANDBOX_ID ?? ""): boolean {
   try {
     // Step 4's shell, when the caller has one (the daemon in a sandbox): beside the record, rewritten when it changed.
     if (whole !== undefined) {
@@ -226,7 +232,7 @@ export function installTeardownPrepare(root: string, file = PRE_TEARDOWN_FILE, w
         renameSync(`${shell}.tmp-${process.pid}`, shell);
       }
     }
-    const script = preTeardownScript(root);
+    const script = preTeardownScript(root, sandboxId);
     try {
       if (readFileSync(file, "utf8") === script) return true;
     } catch {}
@@ -244,7 +250,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const limits = (process.env.RLOCAL_TEARDOWN_LIMITS_MS ?? "").split(",").map(Number);
   // Whatever happens below, this process is gone inside the platform's limit.
   setTimeout(() => process.exit(1), 28_000).unref();
-  const record = teardownPrepare(process.argv[2] ?? process.cwd(), limits.length === 3 && limits.every(value => value > 0) ? { snapshot: limits[0]!, containers: limits[1]!, sync: limits[2]! } : TEARDOWN_LIMITS_MS);
+  const record = teardownPrepare(process.argv[2] ?? process.cwd(), limits.length === 3 && limits.every(value => value > 0) ? { snapshot: limits[0]!, containers: limits[1]!, sync: limits[2]! } : TEARDOWN_LIMITS_MS, process.argv[3] ? { sandboxId: process.argv[3] } : {});
   for (const each of record.steps) process.stdout.write(`${each.ok ? "ok" : "FAILED"} ${each.step} (${each.ms} ms): ${each.detail}\n`);
   process.exit(record.steps.every(each => each.ok) ? 0 : 1);
 }
@@ -268,6 +274,8 @@ export interface TakeWritten {
   wholeMs?: number;
   /** The length of one look for a still disk, in seconds (1, or the shorter one taken under a freeze). */
   stillLookS: number;
+  /** The shell's own split of `wholeMs`, when it prints one: every other `<name>_ms=<n>` line, by name. */
+  split?: Record<string, number>;
 }
 
 /** What the source's after-check of a take said: `whole=ok`, or `whole=<why>` (the client's words, unchanged). The take's file is removed either way. */
@@ -276,28 +284,6 @@ export interface TakeChecked {
   said: string;
   why?: string;
   ms: number;
-}
-
-/** One look for a still disk under a freeze, in seconds: see `shorterStill`. */
-export const TAKE_STILL_FROZEN_S = 0.2;
-
-/**
- * The client's manifest shell with a shorter look for a still disk. The shell touches a mark, waits ONE SECOND, and
- * asks whether anything vouched is newer than the mark; then the mark becomes `<manifest>.at`, and the after-check
- * refuses the take if anything vouched is newer than it. So what vouches is the after-check against a mark taken
- * BEFORE the wait: every write after the mark is caught there, however long the wait was. The wait only decides how
- * early a writer is noticed (before the capture instead of after it), and it must outlast the clock's tick so that
- * "newer than the mark" can be true of a write that follows it (the kernel's coarse clock: 10 ms at most).
- *
- * Under a freeze the stores have no writer at all (their containers are frozen), so the one thing the second waits
- * for there is somebody writing the workspace, the home or rlocal's own tree beside the daemon, which the
- * after-check catches all the same. The wait is cut to `seconds` under a freeze only; under a stop seal, and for a
- * take with no seal, it stays one second. Returns the shell unchanged when its wait is not found exactly once.
- */
-export function shorterStill(shell: string, seconds: number): { shell: string; changed: boolean } {
-  const wait = "sleep 1; moved=";
-  if (!(seconds > 0 && seconds < 1) || shell.split(wait).length !== 2) return { shell, changed: false };
-  return { shell: shell.replace(wait, "sleep " + seconds + "; moved="), changed: true };
 }
 
 /** Runs one shell, awaited (the daemon answers meanwhile), bounded: its exit, what it printed, how long it took. */
@@ -328,6 +314,9 @@ export function runTakeShell(script: string, timeoutMs: number): Promise<{ statu
 export function takeWritten(ran: { status: number; out: string; ms: number; timedOut?: boolean }, file: string, stillLookS: number): TakeWritten {
   const wholeMs = Number(/(?:^|\n)whole_ms=(\d+)/.exec(ran.out)?.[1]);
   const moving = /(?:^|\n)whole=moving (.*)/.exec(ran.out)?.[1];
+  // Whatever else the shell timed, by the name it gave it (`sync_first_ms=12`): passed on, never needed.
+  const split: Record<string, number> = {};
+  for (const [, name, ms] of ran.out.matchAll(/(?:^|\n)([a-z][a-z0-9_]*)_ms=(\d+)(?=\n|$)/g)) if (name !== "whole") split[name!] = Number(ms);
   let firstLine: string | undefined;
   try {
     firstLine = readFileSync(file, "utf8").split("\n")[0];
@@ -341,6 +330,7 @@ export function takeWritten(ran: { status: number; out: string; ms: number; time
     totalMs: ran.ms,
     ...(Number.isFinite(wholeMs) ? { wholeMs, stillMs: Math.max(0, ran.ms - wholeMs) } : {}),
     stillLookS,
+    ...(Object.keys(split).length ? { split } : {}),
   };
 }
 

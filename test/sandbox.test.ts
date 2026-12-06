@@ -870,8 +870,14 @@ test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; i
   assert.ok(at(/^echo "end /) < write.lastIndexOf("sync"), "and synced itself");
   assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "under its name only once closed");
   const body = write.join("\n");
-  assert.match(body, /for t in \/opt\/rlocal \/root\/\.profile .* \/work\/app; do echo "tree /, "each vouched tree is named with its count");
-  assert.match(body, /echo "images \$\(wimg \| wc -l/, "Docker's images by id");
+  assert.match(body, /for t in \/opt\/rlocal \/root\/\.profile .* \/work\/app; do wf "\$t" -printf '%s %T@ %p\\n' > "\$M\.w"; echo "tree \$\(wc -l < "\$M\.w" \| tr -d ' '\) \$t"/, "each vouched tree is named with its count, from the one walk that also lists its files");
+  assert.match(body, /\n  wimgline\n/, "Docker's images by id, from one call that also says whether Docker answers");
+  assert.match(body, /wimgline\(\) \{ i=\$\(docker images -q --no-trunc 2>\/dev\/null\) \|\| return 1;/);
+  // The 200 newest files are hashed by one process, not one a file; each step says what it cost.
+  assert.match(body, /sort -rn \| head -200 \| cut -d' ' -f2- \| whash; rm -f "\$M\.walk"/);
+  assert.match(body, /whash\(\) \{ tr '\\n' '\\0' \| xargs -0 -r sha256sum 2>\/dev\/null \| sed /);
+  assert.doesNotMatch(body, /while IFS= read -r p; do echo "hash \$\(sha256sum/);
+  for (const name of ["sync", "walk", "images", "hash", "sync2", "whole"]) assert.ok(body.includes(`echo "${name}_ms=$(wms `), `${name}_ms is printed`);
   assert.match(body, /for s in \/data\/db; do echo "store \$s"/);
   assert.match(body, /! -path '\*\/\.railway\/local\/\*'/, "rlocal's own state is nobody's work");
 });
@@ -905,8 +911,9 @@ test("save-vouched 4: a save with data is taken only under a seal; the after-che
   assert.match(after, /docker ps --filter status=running --filter label=com\.docker\.compose\.project=app .*grep -v -- '-railway-router-'/);
   assert.match(after, /why="the container \$ran was running while a disk with data was taken"/);
   assert.match(after, /find "\$s" \\\( -newer "\$M\.at" -o -cnewer "\$M\.at" \\\) -print -quit/);
-  assert.ok(after.indexOf("docker ps") < after.indexOf("why=$(whole)"));
-  assert.match(after, /\[ -n "\$why" \] \|\| \{ why=\$\(whole\)/, "a container that ran is the answer; the trees are not asked after it");
+  assert.ok(after.indexOf("docker ps") < after.indexOf("for s in closed trees hashes stores images"));
+  assert.match(after, /\[ -n "\$why" \] \|\| for s in closed trees hashes stores images; do T=\$\(wt\); if why=\$\(whole_\$s\); then/, "a container that ran is the answer; the trees are not asked after it");
+  assert.match(after, /whole\(\) \{ whole_closed && whole_trees && whole_hashes && whole_stores; \}/, "the steps the after-check times are those of the one test, in its order, and then the images");
 });
 
 test("save-vouched 5, 6: a start checks first; an automatic template or a named save that fails refuses; a capture without a good manifest is a crash image, said, with the workspace kept only if git finds it whole", async () => {
@@ -923,7 +930,7 @@ test("save-vouched 5, 6: a start checks first; an automatic template or a named 
   assert.equal(diskNotWhole("stale template"), undefined);
   assert.equal(diskNotWhole(undefined), undefined);
   const capture = captureCheckShell("app", "box-1");
-  assert.match(capture, /if why=\$\(whole_closed\) && \{ \[ "\$\(head -n 1 "\$M"\)" = 'save box-1 capture' \] \|\| .* && why=\$\(whole_copy\); then/);
+  assert.match(capture, /if \{ \[ -z "\$prep" \] \|\| \{ why="\$prep"; false; \}; \} && why=\$\(whole_closed\) && \{ \[ "\$\(head -n 1 "\$M"\)" = 'save box-1 capture' \] \|\| .* && why=\$\(whole_copy\); then/);
   assert.match(capture, /disk whole trees=/);
   assert.match(capture, /disk crash-image \$why.*; rm -rf \/opt\/rlocal\/\.rlocal-sync \/opt\/rlocal\/node_modules; fsck=1; fi/);
   assert.match(capture, /\[ "\$fsck" = 0 \] \|\| git -C \/work\/app fsck --connectivity-only .*stale workspace.*exit 46/);
@@ -1064,7 +1071,7 @@ test("a copy has booted before anything of ours runs in it: its check judges not
   assert.match(refused.stdout, /tool\/c is not what was saved, and nothing wrote it since the save/);
   // The source's after-check keeps the strict test, stores included.
   const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db"]));
-  assert.match(after, /why=\$\(whole\) && why=\$\(whole_images\)/);
+  assert.match(after, /for s in closed trees hashes stores images; do T=\$\(wt\); if why=\$\(whole_\$s\)/);
   assert.doesNotMatch(wholeCheckShell().split("\n").filter(line => line.startsWith("C0=")).join(""), /\$\(whole\)/);
   // A named save that is refused leaves no sandbox behind, and keeps the save.
   const said = notWholeSaid("mine", "x is not what was saved", "box-9", true);
@@ -1289,7 +1296,7 @@ test("fork-copies-together: the default order is every fork a copy of the one se
   assert.match(fork, /firstRuns\(undefined\);\n[^\n]*\n\s*firstVouch\(`the first fork/, "a first fork that fails never leaves its siblings waiting, nor vouched");
   // The first fork is asked for its trees alone, against the mark it inherited: it has booted, so its stores are not asked; its manifest stays for its own start.
   const trees = wholeTreesShell();
-  assert.match(trees, /why=\$\(whole_closed\) && why=\$\(whole_trees\) && echo "whole=ok" \|\| \{ echo "whole=\$why"; exit 48; \}$/);
+  assert.match(trees, /why=\$\(whole_closed\) && why=\$\(whole_trees\) && why=\$\(whole_hashes\) && echo "whole=ok" \|\| \{ echo "whole=\$why"; exit 48; \}$/);
   assert.doesNotMatch(trees.split("\n").at(-1)!, /whole_stores|rm -f/);
 });
 
@@ -1338,6 +1345,21 @@ test("capture-one-take: an after-check removes the manifest from the live source
   assert.equal(movedAfter.status, 48);
   assert.match(movedAfter.stdout, /^whole=.*cli\.ts was written after the disk was synced for the save/);
   assert.ok(!existsSync(manifest) && !existsSync(`${manifest}.at`));
+  // A listed file that cannot be read when the check hashes them all has no line from the one hashing: refused, by
+  // name (not passed for want of a line). Its mode was changed before the mark, so nothing is "newer": only the hash can tell (the mark is set again after the change).
+  git("checkout", "-q", "--", ".");
+  writeFileSync(join(tool, "cli.ts"), "rlocal\n");
+  write("save box-1 named");
+  spawnSync("chmod", ["000", join(tool, "cli.ts")]);
+  spawnSync("sleep", ["1.1"]);
+  writeFileSync(`${manifest}.at`, "");
+  spawnSync("sleep", ["1.1"]);
+  const unread = run(after);
+  spawnSync("chmod", ["644", join(tool, "cli.ts")]);
+  assert.equal(unread.status, 48, unread.stderr);
+  assert.match(unread.stdout, /^whole=.*cli\.ts is not what was saved$/m);
+  assert.match(unread.stderr, /hashes_ms=/, "it was the hashing step that refused");
+  assert.doesNotMatch(unread.stderr, /stores_ms=/);
   // The chain's check on the first fork, a booted copy: a store written by its boot is not asked, a tree is; the manifest stays.
   write("save box-1 fork", [store]);
   writeFileSync(join(store, "metadata.db"), "rewritten at boot");
@@ -1384,6 +1406,46 @@ test("capture-one-take: an after-check removes the manifest from the live source
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(signals(ran), [`disk whole trees=${trees.length} hashes=1`]);
   assert.ok(existsSync(marker) && existsSync(join(tool, "node_modules")));
+  // (ii-b) The teardown step's own record beside the manifest wins (docs/speed/loop.md, the third slot).
+  const record = join(root, "teardown.json");
+  const step = (name: string, ok: boolean) => ({ step: name, ok, ms: 12, detail: ok ? "done" : 'could not: "step":"sync","ok":true is only text here' });
+  const recorded = (steps: Array<{ step: string; ok: boolean }>, more: Record<string, unknown> = { finishedAt: "2026-12-06T17:00:09.000Z" }, sandboxId = "box-1") => writeFileSync(record, `${JSON.stringify({ kind: "rlocal.teardown", startedAt: "2026-12-06T17:00:00.000Z", ...more, sandboxId, steps }, null, 2)}\n`);
+  const four = ["snapshot", "containers", "sync", "whole"];
+  // Four good steps and a closed manifest of this sandbox: vouched, and not a word of failure, whatever the platform's listing calls the step.
+  recorded(four.map(name => step(name, true)));
+  ran = run(check);
+  assert.deepEqual(signals(ran), [`disk whole trees=${trees.length} hashes=1`]);
+  assert.doesNotMatch(captureDiskSaid(signals(ran)[0]!)!.say, /did not|fail|cut short/);
+  // A step that did not end well: not vouched, the step is named, though the very same sound manifest is on the disk.
+  for (const failed of four) {
+    reset();
+    recorded(four.slice(0, four.indexOf(failed) + 1).map(name => step(name, name !== failed)));
+    ran = run(check);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.deepEqual(signals(ran), [`disk crash-image its teardown step's own record says the ${failed} step did not end well, so nothing is vouched for whatever manifest is on the disk`]);
+    assert.ok(!existsSync(marker), "a crash image has every remedy");
+    assert.equal(captureDiskSaid(signals(ran)[0]!)!.whole, false);
+  }
+  // Cut short: begun and never finished. The record is the older and safer word.
+  reset();
+  recorded(four.slice(0, 2).map(name => step(name, true)), {});
+  assert.deepEqual(signals(run(check)), ["disk crash-image its teardown step's own record says it was cut short before its sync step ended, so nothing is vouched for whatever manifest is on the disk"]);
+  reset();
+  recorded(four.map(name => step(name, true)), {});
+  assert.match(signals(run(check))[0]!, /^disk crash-image its teardown step's own record says it was cut short after its last step, before it was closed/);
+  // A record of another sandbox (a sandbox resumed from a capture carries its earlier life's), or one that names none: not this capture's word; the manifest decides.
+  reset();
+  write("save box-1 capture");
+  recorded([step("snapshot", false)], {}, "box-0");
+  assert.deepEqual(signals(run(check)), ["prepare-record ignored", `disk whole trees=${trees.length} hashes=1`], "said once that a record was there and was not this capture's");
+  writeFileSync(record, "not json");
+  assert.deepEqual(signals(run(check)), ["prepare-record ignored", `disk whole trees=${trees.length} hashes=1`]);
+  assert.ok(readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8").includes('mark("resume:record-ignored", { box: box.id });'));
+  rmSync(record);
+  // The resume says it once: the opening line no longer repeats the platform's word for the step.
+  const resumeSource = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(resumeSource, /The sandbox's own teardown step did not finish/);
+  assert.ok(resumeSource.includes('if (resumed.prepare) mark("resume:platform-prepare", { said: resumed.prepare });'));
   // (iii) A file in rlocal's tree newer than the mark: a crash image for that tree alone.
   writeFileSync(join(tool, "late.ts"), "written after the prepare's mark\n");
   ran = run(check);
@@ -1805,6 +1867,56 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   // An old automatic template's refusal says why.
   assert.match(autoNotWholeSaid("auto-app-1-2", "the manifest of this take is not on the disk (template-whole.save.abc)"), /cannot be vouched for: its disk holds no manifest of its own save \(it was saved by an rlocal from before each save had its own manifest, or the manifest is gone\); it is deleted, this bring-up starts from nothing, and a new one is saved after it/);
   assert.match(autoNotWholeSaid("auto-app-1-2", "/opt/rlocal/x is not what was saved"), /is not whole \(\/opt\/rlocal\/x is not what was saved\); it is deleted/);
+});
+
+test("a resume brings back what was last applied in the sandbox, by its own state: saved as the api slice, applied as the whole project, resumed as the whole project; the save's record only when the disk says nothing was applied", async () => {
+  const { resumeUpArgs, sliceArgs, withoutSlice, appliedThereOf, appliedThereShell } = await import("../src/sandbox.ts");
+  // The save's record, written when the sandbox ran the api slice.
+  const record = ["--only", "api", "--truth", "environment", "--public-domain", "api=api.example.test"];
+  // Applied since as the whole project: the state holds no slice.
+  assert.deepEqual(resumeUpArgs(record, { applied: true }), ["--truth", "environment", "--public-domain", "api=api.example.test"], "resumed as the whole project: no slice named, the record's other arguments kept");
+  // Applied since as another slice.
+  assert.deepEqual(resumeUpArgs(record, { applied: true, slice: { only: ["web", "worker"], without: ["cron"], attach: ["search"], images: { web: "ghcr.io/x/web:1" }, tree: ["web"] } }), ["--truth", "environment", "--public-domain", "api=api.example.test", "--only", "web,worker", "--without", "cron", "--attach-private-network", "search", "--image", "web=ghcr.io/x/web:1", "--tree", "web"]);
+  // The same slice as the record's: the same arguments.
+  assert.deepEqual(resumeUpArgs(["--only", "api"], { applied: true, slice: { only: ["api"] } }), ["--only", "api"]);
+  // Nothing applied there (no state on the disk): the record as it is; neither: nothing.
+  assert.deepEqual(resumeUpArgs(record, undefined), record);
+  assert.equal(resumeUpArgs(undefined, undefined), undefined);
+  // A sandbox that was never saved has no record: its state alone says the slice.
+  assert.deepEqual(resumeUpArgs(undefined, { applied: true, slice: { only: ["api"] } }), ["--only", "api"]);
+  // A directory given with --tree is kept for a name still in the slice, and dropped with its name.
+  assert.deepEqual(resumeUpArgs(["--tree", "api=apps/api,web=apps/web"], { applied: true, slice: { tree: ["api"] } }), ["--tree", "api=apps/api"]);
+  // Every way a slice is named is taken out of the record, the mounts too (they are the new sandbox's own forks).
+  assert.deepEqual(withoutSlice(["--only=api", "--without", "x", "--all", "--mount", "db=/data/db", "--mount=a=/b", "--image=web=i", "--attach-private-network", "s", "--tree", "api", "--no-watch", "--start-timeout", "90"]), ["--no-watch", "--start-timeout", "90"]);
+  assert.deepEqual(sliceArgs(undefined), []);
+  assert.deepEqual(sliceArgs({ mounts: { db: "/data/db" } }), [], "mounts are not a slice's to carry");
+
+  // The read, run on this machine against a state file as src/state.ts writes it: only whether anything was applied and the slice leave the sandbox.
+  const root = mkdtempSync(join(tmpdir(), "rlocal-applied-"));
+  try {
+    const state = join(root, "state.json");
+    const read = () => appliedThereOf(spawnSync("sh", ["-c", appliedThereShell("app").replaceAll("/work/app/.railway/local/state.json", state)], { encoding: "utf8" }).stdout);
+    assert.equal(read(), undefined, "no state: nothing was applied there");
+    writeFileSync(state, JSON.stringify({ secrets: { DB_PASSWORD: "never-leaves" }, ports: {}, applied: { api: {}, web: {}, db: {} } }, null, 2));
+    assert.deepEqual(read(), { applied: true }, "applied as the whole project");
+    const whole = spawnSync("sh", ["-c", appliedThereShell("app").replaceAll("/work/app/.railway/local/state.json", state)], { encoding: "utf8" });
+    assert.doesNotMatch(whole.stdout + whole.stderr, /never-leaves|DB_PASSWORD/, "the state's secrets are not printed");
+    writeFileSync(state, JSON.stringify({ secrets: {}, ports: {}, applied: { api: {} }, slice: { only: ["api"], mounts: { db: "/data/db" } } }));
+    assert.deepEqual(read(), { applied: true, slice: { only: ["api"] } });
+    writeFileSync(state, JSON.stringify({ secrets: {}, ports: {}, slice: { only: ["api"] } }));
+    assert.equal(read(), undefined, "a slice with nothing applied is not what was last applied");
+    writeFileSync(state, "{ cut short");
+    assert.equal(read(), undefined);
+    // Saved as api, applied as whole, resumed as whole: end to end through the read.
+    writeFileSync(state, JSON.stringify({ secrets: {}, ports: {}, applied: { api: {}, web: {}, worker: {}, db: {} } }));
+    assert.deepEqual(resumeUpArgs(["--only", "api"], read()), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  // In the bring-up: only a resume asks the disk, and only when no slice was named.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('const there = fromCapture && rlocalArgs.every(arg => arg === "--no-watch") ? readAppliedThere(cwd, box, loaded.plan.slug) : undefined;'));
+  assert.ok(source.includes("const carried = fromCapture ? resumeUpArgs(restored?.upArgs, appliedThere) : restored?.upArgs;"));
 });
 
 test("take-steps-in-the-daemon: a sealing take's manifest is asked for with /seal and its after-check is /take-check; the shell runs through an exec only when the daemon says it cannot, or cannot be asked", async () => {
