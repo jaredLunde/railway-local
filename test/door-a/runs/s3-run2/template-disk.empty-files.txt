@@ -28,3 +28,17 @@ files: 3637; empty: 3637; empty package.json: 111 of 111
 drwxr-xr-x 3 root root 4096 2026-12-06 07:05:19.892637184 +0000 ..
 drwxr-xr-x 6 root root 4096 2026-12-06 07:05:28.944637184 +0000 0.1.13
 "}
+
+## added after the home was destroyed (read earlier in the same home, at 07:20Z, by hand)
+-rw-r--r-- 1 root root 0 2026-12-06 06:44:16.947894560 +0000 /opt/rlocal/node_modules/@modelcontextprotocol/sdk/package.json
+empty (0 bytes) as well, among the first eight found: node_modules/raw-body/package.json, etag/package.json, math-intrinsics/package.json, finalhandler/package.json, side-channel-weakmap/package.json, cross-spawn/package.json, once/package.json, eventsource/package.json
+(three separate ls -la lines were not taken before the home was destroyed; the counts above are of every file: 3637 of 3637 empty)
+
+## the times, side by side
+06:38:36Z  bring-up of the SOURCE sandbox 14e511ab starts (S3 run 1; test/door-a/runs/s3-run1/up.out)
+06:43:31Z  it is READY (295 s); the bring-up's last lines say the automatic template is being saved in the background
+06:43:45Z  the door starts on it; its first step is railway_open, which runs npm install in /opt/rlocal (door-base.out: "preparing the sandbox")
+06:44:13Z to 06:44:21Z  file times of all 3637 files under /opt/rlocal/node_modules on the template's disk, every one 0 bytes
+06:44:35.848Z  the template's own createdAt (listTemplates: {"name":"auto-launchpad-101c9109-173cc421","createdAt":"2026-12-06T06:44:35.848Z","volumeMountPaths":[]})
+07:03:17Z  a new home (ca7a8290) starts from that template: READY in 76 s; railway_open there says "__deps present" (mcp/open.ts:106 tests only that the directory exists)
+07:23:51Z  the template deleted by name (deleteTemplate: true), not listed after
