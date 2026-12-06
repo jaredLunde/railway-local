@@ -29,7 +29,7 @@ import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import { hashOf } from "../../src/workspace.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
 import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
-import { attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
+import { STEAL_SHELL, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
@@ -581,6 +581,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
 const EVIDENCE_SHELL = [
   `cd .railway/local 2>/dev/null`,
   `echo "== when $(date -u +%T) load $(cut -d' ' -f1-3 /proc/loadavg) cpu-pressure $(grep some /proc/pressure/cpu | cut -d' ' -f2-4) memory $(awk '/MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo) MB available"`,
+  `echo "== cpu: percent taken by the host (steal) over one second, then percent of ten seconds tasks waited: $({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
   `echo "== record"; cat apply-server.json 2>/dev/null; echo; echo "alive.pid $(cat alive.pid 2>/dev/null)"; cat daemon.starting.json 2>/dev/null`,
   `p=$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' apply-server.json 2>/dev/null | head -1)`,
   `echo "record-pid=$p is=$(ps -o lstart=,args= -p "$p" 2>/dev/null | cut -c1-160 | tr -s ' ')"`,

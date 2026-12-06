@@ -401,12 +401,22 @@ export function stepWatch(inputBytes: number, now: () => number = () => performa
 }
 
 /**
+ * Shell: two lines about the CPU a machine is really getting, beside its load average. The first is the percent of
+ * one second the hypervisor ran something else in place of this machine (steal, from /proc/stat); the second the
+ * percent of the last ten seconds some task here waited for a CPU (/proc/pressure/cpu, `some avg10`). Measured on
+ * one base within four minutes: steal 2% and then 24%, with the load average nearly the same. A time taken in a
+ * sandbox says little without them.
+ */
+export const STEAL_SHELL = `st() { awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $9}' /proc/stat; }; a=$(st); sleep 1; b=$(st); echo "$a $b" | awk '{ if ($3 > $1) printf "%d\\n", 100 * ($4 - $2) / ($3 - $1); else print -1 }'; sed -n 's/^some avg10=\\([0-9]*\\).*/\\1/p' /proc/pressure/cpu 2>/dev/null || echo -1`;
+
+/**
  * Shell: the few facts that explain a stall, for a machine that may barely be answering. Reads only; each line is
  * cheap, and Docker is asked last, under a bound of its own.
  */
 export const STALL_SHELL = [
   `awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/{printf "%s %d MB\\n", $1, $2/1024}' /proc/meminfo`,
   `echo "load $(cut -d' ' -f1-3 /proc/loadavg)"`,
+  `echo "cpu $({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
   `dmesg 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process' | tail -n 2 | sed 's/^/oom: /'`,
   `timeout 5 docker ps -a --format 'container {{.Names}} {{.State}}' 2>/dev/null | head -n 30`,
 ].join("\n");
@@ -419,6 +429,7 @@ export function stallFacts(output: string): { line: string; outOfMemory: boolean
   };
   const [total, available, swapTotal, swapFree] = [number("MemTotal"), number("MemAvailable"), number("SwapTotal"), number("SwapFree")];
   const load = /^load (.+)$/m.exec(output)?.[1];
+  const cpu = /^cpu (-?\d+) (-?\d+)/m.exec(output);
   const kills = [...output.matchAll(/^oom: (.+)$/gm)].map(match => match[1]!.replace(/^\[[^\]]*\]\s*/, "").trim());
   const states = new Map<string, string[]>();
   for (const match of output.matchAll(/^container (\S+) (\S+)$/gm)) states.set(match[2]!, [...(states.get(match[2]!) ?? []), match[1]!]);
@@ -427,6 +438,7 @@ export function stallFacts(output: string): { line: string; outOfMemory: boolean
     total !== undefined && available !== undefined ? `memory ${available} MB available of ${total} MB` : "memory unread",
     swapTotal !== undefined ? (swapTotal ? `swap ${swapFree ?? "?"} MB free of ${swapTotal} MB` : "no swap") : undefined,
     load ? `load ${load}` : undefined,
+    cpu ? `${cpu[1]}% of the CPU taken by the host (steal), tasks waiting for a CPU ${cpu[2]}% of the time` : undefined,
     kills.length ? `the kernel's last out-of-memory kills: ${kills.map(kill => kill.slice(0, 140)).join(" | ")}` : "no out-of-memory kill in the kernel's log",
     states.size ? `containers: ${[...states].map(([state, names]) => `${names.length} ${state}${state === "running" ? "" : ` (${names.slice(0, 4).join(", ")})`}`).join(", ")}` : "Docker did not answer in 5 s",
   ];
@@ -2342,9 +2354,9 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (!ws || !timingFile()) return;
     const [state, record] = await Promise.all([
       connectionTo(targetOf(source, slug)).request<{ lock?: string }>("/state", {}, { timeoutMs: 30_000 }).then(answer => answer.reply.lock ?? `status ${answer.status}`, () => "unreachable"),
-      execOnce({ sandboxId: source.id, environmentId: environment }, `sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${remoteProjectDir(slug)}/.railway/local/apply-server.json; cut -d' ' -f1 /proc/loadavg`, { timeoutSec: 30 }).then(ran => ran.output.trim().split("\n"), () => []),
+      execOnce({ sandboxId: source.id, environmentId: environment }, `sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${remoteProjectDir(slug)}/.railway/local/apply-server.json; cut -d' ' -f1 /proc/loadavg; ${STEAL_SHELL}`, { timeoutSec: 30 }).then(ran => ran.output.trim().split("\n"), () => []),
     ]);
-    mark("copy:base", { when, lock: state, daemon: Number(record[0] ?? 0), load: Number(record[1] ?? -1) });
+    mark("copy:base", { when, lock: state, daemon: Number(record[0] ?? 0), load: Number(record[1] ?? -1), stealPct: Number(record[2] ?? -1), cpuWaitPct: Number(record[3] ?? -1) });
   };
   void baseNow("sealed");
   let copies = labels.length;
