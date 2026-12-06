@@ -5,6 +5,7 @@
   "result": "PASS",
   "passed": 20,
   "total": 20,
+  "commit": "64bdce9c307e218377425c4790c26eb94a317be4",
   "model": "claude-haiku-4-5",
   "target": "raildev sandbox, in the real app's fixture environment",
   "workspace": "sandbox",
