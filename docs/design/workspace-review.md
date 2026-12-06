@@ -2688,3 +2688,159 @@ service a generation does not rebuild (major 1b).
 Then text: major 1 (a) to (d); the rule and W17 leg of major 2; q2 to q8.
 
 **2026-12-05 verdict on v9 (`docs/design/workspace.md` at commit `08515b3`): does not pass; 0 open blocker, 3 open major, 8 open minor.**
+
+## Review of v10 (round 10)
+
+Reviewed: `docs/design/workspace.md` at commit `ad60a01` (v10), the diff `08515b3..ad60a01`,
+`docs/decisions.md` lifetime-and-labels (`7f3039d`), and the code at HEAD: `src/` and `mcp/` have
+no uncommitted change now; the daemon owner's work is committed in `5eeee3f` (the session and the
+detached daemon) and `26f5844` (per-service release, labels, fail open, counts, bounded lock
+states, `keep`, the host's processes), the second of them after v10 was written.
+`docs/speed/loop.md` has an uncommitted addition ("Lifetime, live" and a table "After the round-9
+decisions"). Everything here was read. Nothing was run.
+
+**Verdict: passes. 0 blocker, 0 major, 9 minor.** The three majors of round 9 are closed by a
+decision and by text that follows it through. What is left is of two kinds, and neither holds
+the design: sentences about the state of the build that the build has since overtaken (in the
+direction of the design), and limits that the text states as limits with a rule. No decision of
+the coordinator's is outstanding.
+
+### 1. The diff
+
+Every change of behaviour in it is one of four, and each is announced in the header and traced
+to lifetime-and-labels: the label of a service (item 4), the definition of a stale answer (item
+4), the three lifetime rules (items 1 to 3), and the bounds of 4.6 reworded from fact to
+measurement. Section 15 items 6 to 9 are back, with one sentence added to 7. I found no change
+that is not announced.
+
+### 2. The round-9 findings
+
+- **Major 1 (per-service release not carried through): closed.** (a) Item 1 now holds "until that
+  service is ready at that generation" and labels with "the service's label". (b) The label is
+  defined, and an untouched service is ready at a generation at once. (c) A stale answer is
+  defined per service, and the count and `/state`'s `stale` take that definition. (d) "Two
+  numbers, and which is which"; S1's row and W22 carry it.
+- **Major 2 (the returning user): closed as design.** The rule is in 4.6 with what the client
+  does, W17 has leg (h), build step 6 lists it, S1's row says it, and the text says plainly that
+  no client does it yet and what a user gets until one does. That is a build gap stated
+  truthfully. Confirmed: nothing in `mcp/` or `src/sandbox.ts` reads `alive.session.running`.
+- **Major 3 (lock states that do not end): closed.** Decided, written in 4.6, 5.2 step 8 and S9,
+  W17 (i). Built since, in `26f5844` (`lockSeen` in `workInHand`).
+- q1 closed (the decision takes what is built, and the text withdraws v9's two wrong sentences).
+  q2 closed. q3 closed ("about", both measurements, W17 (f) records and reports the margin). q4
+  closed. q5 closed. q6 closed, with one contradiction left (r2). q7 closed (W17's last
+  sentence). q8 closed.
+
+### 3. The author's flags
+
+- **"Ready at once" for an untouched service: the code does it, at the moment the generation is
+  raised.** `onGeneration` calls `relabel()` before it publishes (`src/workspace-server.ts` 266
+  to 275); `relabel` walks the generations raised since the service's own and moves its label
+  past each that does not rebuild it (671 to 687); `hold()` then finds `generation > live()`
+  false and passes with the edit's generation. Two conditions the text should carry, both
+  conservative: the label moves only when what a generation rebuilds is known, and only across
+  consecutive generations; otherwise it stays until the generation is applied, and the request
+  is held instead. So the sentence "was not read to the end" can go (r1).
+- **`X-Rlocal-Pending` on an answer whose label is already `n`.** The text's reading is sound and
+  the two sites differ in the build. Public site: the header is the whole generation's `pending`
+  file, so an answer labelled `n` carries `Pending: n` until the apply ends, as the text says.
+  Held local site: the hold's answer leaves `Pending` out when the label equals the generation,
+  and `heldSite` copies only `X-Rlocal-Generation` to the response, so a local answer carries no
+  `Pending` at all. "Every response from the router ... carries ... `X-Rlocal-Pending`" is
+  therefore not true of the local site as built. Nothing a caller concludes from the header is
+  wrong either way. A build gap to state (r3).
+- **`keep`: bounded, by a constant; shown, but not in `status`.** At most `KEEP_MAX_MINUTES`, 240,
+  because "the plan's maximum is known to nothing in the sandbox" (the code's own comment); kept
+  on disk; reported in `/alive`'s `work` and in `/state` under `alive.work` with its end. No MCP
+  tool sets it and `railway_status` does not show it. The design's row (bounded by the plan's
+  maximum, shown in `status`) stands as the design; the table should say what is built (r4).
+- **Stale reads from fail-open passes, counted from the transcript.** This may stand: the text
+  says the daemon cannot tell, and gives the rule. It is weaker than it need be. The transcript
+  shows the agent's `curl`, and not the `X-Rlocal-Daemon: gone` header unless the agent printed
+  headers. The router's log has every such pass with its time (`daemonGone` in
+  `parseRouterLog`), and the daemon's build log has when a generation was pending. The count is
+  the join of those two; the transcript only says which were the agent's (r2).
+
+### 4. Every `[code-10]` claim
+
+Seventeen statements, counted by sentence. 15 confirmed, 1 wrong, 1 overtaken. All the code they
+name is committed now.
+
+| Claim | Result | Where |
+|---|---|---|
+| The daemon reads the router's log and counts `daemonGone` | confirmed | `src/compose.ts` 367; `observe`; `26f5844` |
+| `readyAt`, `serviceReady`, `liveOf` | confirmed | `src/workspace-server.ts` 648 to 665; `26f5844` |
+| A label file per service that the router reads | confirmed | `serviceGenerationFile`; `src/cli.ts` 775; `26f5844` |
+| `failOpen`: an error while the hold is asked passes on with the header | confirmed | `src/compose.ts` 383 to 386; `26f5844` |
+| The counts under `router`, up to ten `staleSamples` | confirmed | `state()`, `observe`; `26f5844` |
+| `unheldWhilePending` includes fail-open passes | **wrong** | `observe` counts it only when the request was not one the router holds; a fail-open pass of a held client is `daemonGone` and nothing else |
+| `stale` as defined, with the public site's limit | confirmed | `observe` and its comment |
+| The session is `rlocal alive`, the daemon detached, chosen on `RAILWAY_SANDBOX_ID` | confirmed | `src/cli.ts` 706, `alive()`; `5eeee3f` |
+| `aliveDecision`: 30 s, one linger of silence ends it, the reason recorded | confirmed | `src/alive.ts`; `5eeee3f` |
+| `/state` carries `alive: { session: { running, ended? } }` | confirmed | `src/cli.ts` 839; only in a sandbox |
+| Nothing in `mcp/` or `src/sandbox.ts` reads it | confirmed | searched |
+| `failed` not counted beyond its request; `preparing` and `sealed` counted while they last | **overtaken** | at HEAD all three count for one linger from entry and no longer (`26f5844`) |
+| An export's daemon part is counted requests and a lock state | confirmed | `/seal`, `/snapshot`, `/git` go through `answer` |
+| Every route counts but three | confirmed, and it is five | `/alive`, `/keep`, `/host`, `/up/reply`, and the hold |
+| The linger from the seed's record | confirmed | `seedIdleMinutes` |
+| `hostWork`: two hours, CPU advanced, the long think unseen | confirmed | `hostWork` and its comment |
+| `keep` on disk; a person attached not found | confirmed | `keep`, `setKeep`; no such row in the code |
+
+`[reported]`, new in v10: the linger after a resume (30 s, record 1, created with 2) agrees with
+the record. "The builder's record has no live run of an idle exit yet" was true of the committed
+record; the working tree's `docs/speed/loop.md` now has one (r5).
+
+### Findings
+
+No blocker. No major.
+
+**Minors, for the next edit of the text. None needs a decision.**
+
+- r1. 4.2, "Decided, and in the working tree uncommitted": it is committed (`26f5844`). Drop
+  "was not read to the end" and give the two conditions under which a label moves at once
+  (section 3 above).
+- r2. 4.2 says in one place that the daemon cannot tell a fail-open pass during a build from any
+  other, and in another that `unheldWhilePending` counts fail-open passes while a build was
+  pending. The first is right. Name the router's log joined to the build log as the source of
+  that count, the transcript as what says whose request it was. Also worth one sentence: the
+  daemon's memory of what was raised for which service does not outlive a restart, so `stale` is
+  blind across one.
+- r3. Item 1's "every response from the router carries `X-Rlocal-Pending`" is not built on the
+  held local site. Say so, or have it built.
+- r4. The `keep` row: as built it is bounded by 240 minutes, shown in `/state` and `/alive`, set
+  by no tool and absent from `status`.
+- r5. 4.6, "The build, and where it stands": the uncommitted record has a live run (sandbox
+  `daea73f6`: held through a 420 s named run with no client, 4.5 idle timeouts; then reaped and
+  captured 176 s after the run ended, about 146 s after the linger ran out, on a two-minute
+  timeout). That is a third measurement of the reaper's part, and it is about 1.2 idle timeouts,
+  not two. "About two" is so far 1.95, 2.3 from the last exec, and 1.2. Cite it when it is
+  committed; W17 (f) is the place that settles it.
+- r6. 4.6, "Lock states": "`preparing` and `sealed` are counted for as long as they last;
+  bounding those two is to be built" is no longer true. And the text says `preparing` before
+  step 8 is work until it ends, where the build counts only `sealing` and `closing` so; a ready
+  procedure is covered by the request that drives it. One sentence.
+- r7. "The client reads `running` on the answers it already gets ... and only then sends the
+  user's request." The answer a client already has is from before the user went to lunch and
+  says `true`. Either the check is a request of its own before the user's (which W15's one round
+  trip has to allow for), or the session is started on the answer to the user's request, just
+  after it. Both are safe; the text should pick one. Today `alive` is in `/state` and in replies
+  that include the state, not in every answer.
+- r8. Section 16.2, the hosted cell of "starting the session": "a hosted call that finds it ended
+  while there is work in hand starts it again". By item 3 of the decision it is every call that
+  finds it ended.
+- r9. The same shape as the export's download, not said: a base stays `sealed` for one platform
+  fork, during which the daemon gets no request. If a fork takes longer than a linger the session
+  ends under the seal, and the unseal that follows is the call from outside that starts it
+  again. Covered by the rule of item 3 once a client follows it; worth a line beside the export
+  row.
+
+### What stands, so that nobody takes the pass for more than it is
+
+The pass is of the design as a design. Of the build it says only what was read: per-service
+release, labels, fail open, the counts, the session, the bounded lock states and `keep` are in
+the code and have unit tests that I did not run; none of 4.2's v9 and v10 changes has a live
+run in the committed record; no client starts the session again; door A's person-attached row,
+the `hold` tool and the idled-out message are not built. W17 and W22 are the tests that turn
+these into facts, and the design says so.
+
+**2026-12-05 verdict on v10 (`docs/design/workspace.md` at commit `ad60a01`): passes; 0 open blocker, 0 open major, 9 open minor.**
