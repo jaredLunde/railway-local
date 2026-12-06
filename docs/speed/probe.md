@@ -572,3 +572,22 @@ that as "running"; it is right, and hedged.
 The one failed check: the ship turn's reply says it merged and that it re-ran the check on the
 commit before shipping, but does not say that what is on main is what was verified (it says so,
 exactly, in the next turn). Local touches 0, stale reads 0, hash refusals 0.
+
+### S8 No Railway file: GREEN, 37/37 on ea0e72b (run 3, 186 s); run 2 kept (34/37)
+
+Report `test/reports/s8-door-b.json`, film `test/probe/film/probe-s8-20261206T082100.mp4`. Local:
+this machine's Docker, no sandbox, a linked environment and no IaC file. Tree ea0e72b, clean. 4
+sandboxes live in the environment and load 5.6 / 6.9 / 8.1 at the start (none of them this run's).
+Turns 49 / 54 / 29 s; edit to verified 21.2 s (n=1); local touches 0 by the tools outside the
+directory, stale reads 0, hash refusals 0; model claude-sonnet-5-5.
+The agent followed the tools' own sentences unaided (nothing in the prompt): after the first up,
+"api runs the DEPLOYED IMAGE (oven/bun:1.4), not the code in this directory: your edits to apps/api
+will NOT run until railway_up target=…"; after its edit, "THIS EDIT IS SAVED BUT DOES NOT RUN:
+apps/api/src/index.ts is under apps/api, taken for the code of api …"; it then called
+`railway_up {only:["api"], tree:{api:"apps/api"}, target:"local"}` and the count appeared in
+`/health`. No "No workspace daemon" answer in this run or in run 2. Wiring: an earlier check at the
+generation still live when it answered (decision check-at-generation).
+Run 2 (`test/reports/s8-door-b.run2.json`, 34/37 on 48a8027, 215 s) is kept as recorded: the agent
+did the same there; two failures were this harness reading the accepted edit as refused (the words
+"DOES NOT RUN" matched its refusal pattern) and one was the old rule that the check be called again
+in the last turn. Both were fixed in the harness before run 3; run 2 is not re-scored.

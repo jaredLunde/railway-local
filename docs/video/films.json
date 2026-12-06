@@ -29,6 +29,11 @@
       "file": "docs/video/s6-door-a.mp4",
       "report": "test/reports/s6-door-a.json",
       "run": "s6-door-a-20261206T075829Z"
+    },
+    {
+      "file": "docs/video/s8-door-b.mp4",
+      "report": "test/reports/s8-door-b.json",
+      "run": "s8-door-b-20261206T082032Z"
     }
   ]
 }
