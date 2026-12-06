@@ -718,3 +718,10 @@ test("host-pace: the pace mark is a fixed computation timed (wall and CPU), and 
   assert.deepEqual(swapDelta(none, after), { read: false, seconds: 20, load: [1, 6.1] });
   assert.equal(typeof hostSwap().read, "boolean");
 });
+
+test("the daemon's own start after a seal is never refused as \"not running here any more\": that rule is for a follower's re-apply after down", async () => {
+  const { readFileSync } = await import("node:fs");
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /if \(flags\.reapply && atStart\.length === 0 && !\(served && process\.env\.RLOCAL_SAME_DATA\)\) throw new watching\.NotRunning\(plan\.project\);/);
+  assert.match(cli, /restartServices: \(\) => building\(\{ signal: new AbortController\(\)\.signal \}, \{ RLOCAL_SAME_DATA: "sealed and unsealed" \}\)/);
+});

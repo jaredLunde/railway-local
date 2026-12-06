@@ -1370,7 +1370,10 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // The follower's apply is for a project that is running: after `down` there is nothing to re-apply to.
   // One look at Docker serves everything up to the builds: this check, the feed's first document, the router's early start.
   const atStart = await compose.psAsync();
-  if (flags.reapply && atStart.length === 0) throw new watching.NotRunning(plan.project);
+  // Not for the daemon's own start after a seal (RLOCAL_SAME_DATA): a seal removes every workload container on
+  // purpose, and that start is what brings them back. (Found live: a base whose listing came back empty then was
+  // told "not running here any more", and stayed down after every fork until a file was edited.)
+  if (flags.reapply && atStart.length === 0 && !(served && process.env.RLOCAL_SAME_DATA)) throw new watching.NotRunning(plan.project);
   // With no --events, the events go where the state feed reads them (src/state-feed.ts).
   stages.openEvents(feed.eventsFile(state.dir));
   stages.beginRun(plan, feed.secretsOf(plan, state.state.secrets));

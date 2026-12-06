@@ -758,6 +758,63 @@ test("the hold over a capture (/hold, /release): it waits for the build in hand,
   }
 });
 
+test("an unseal's start is finished by somebody: one that fails is said in /state (startFailed) and tried again by itself; a failure on record does not keep an unseal or a new daemon from making the start", async () => {
+  const { START_AGAIN_MS } = await import("../src/workspace-server.ts");
+  assert.deepEqual(START_AGAIN_MS, [10_000, 60_000]);
+  let starts = 0;
+  let fail = true;
+  const { state, make } = await sealable({
+    restartServices: async () => ((starts += 1), fail ? { ok: false, lines: ["launchpad is not running here any more: not applying the change."] } : { ok: true }),
+  });
+  const daemon = make();
+  const said = () => daemon.state() as { down?: boolean; startFailed?: { generation: number; tries: number; lines: string[]; againInMs?: number } };
+  try {
+    await daemon.barrier(daemon.workspace.generation, 5000);
+    assert.equal((await daemon.seal()).ok, true);
+    // The caller does not wait (a fork's unseal): its answer says pending, and the daemon owns the end.
+    const lifted = await daemon.unseal({ wait: false });
+    assert.deepEqual(lifted.started, { ok: false, pending: true });
+    for (let tries = 0; !said().startFailed && tries < 100; tries += 1) await sleep(20);
+    assert.equal(starts, 1);
+    assert.equal(said().down, true);
+    assert.deepEqual([said().startFailed!.tries, said().startFailed!.againInMs, said().startFailed!.lines], [1, 10_000, ["launchpad is not running here any more: not applying the change."]]);
+    // The public hold says the same in words meanwhile.
+    assert.match((await daemon.hold("api", { boundMs: 50 })).body, /failed to build: launchpad is not running here any more/);
+    // The retry (its timer is asked for here rather than waited ten seconds for): the start is made again and succeeds.
+    fail = false;
+    (daemon as unknown as { startTimer: { _onTimeout(): void } }).startTimer._onTimeout();
+    for (let tries = 0; said().down && tries < 100; tries += 1) await sleep(20);
+    assert.equal(starts, 2);
+    assert.equal(said().down, undefined);
+    assert.equal(said().startFailed, undefined, "said only while it is down");
+    // A failure on record from a build before the seal: the unseal's start is made all the same.
+    daemon.settle(daemon.workspace.generation, { ok: false, lines: ["an earlier failure"] });
+    assert.equal((await daemon.seal()).ok, true);
+    const again = await daemon.unseal({ wait: true });
+    assert.equal(again.started?.ok, true);
+    assert.equal(starts, 3);
+    // A new daemon on a disk whose lock says open and down, with a failed start on record: it makes the start.
+    fail = true;
+    assert.equal((await daemon.seal()).ok, true);
+    await daemon.unseal({ wait: true });
+    assert.equal(said().down, true);
+    daemon.close();
+    fail = false;
+    const before = starts;
+    const successor = make();
+    try {
+      for (let tries = 0; (successor.state() as { down?: boolean }).down && tries < 150; tries += 1) await sleep(20);
+      assert.equal((successor.state() as { down?: boolean }).down, undefined, "the successor finished the start");
+      assert.equal(starts, before + 1);
+    } finally {
+      successor.close();
+    }
+  } finally {
+    daemon.close();
+  }
+  void state;
+});
+
 test("a seal that has to wait says what it waits for, while it waits (/state.sealing) and in its step; it is bounded by its caller, and a wait that runs out reopens with the reason", async () => {
   let release: (() => void) | undefined;
   // The first build is held until the test lets it go; every later one ends at once.

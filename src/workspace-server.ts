@@ -572,6 +572,10 @@ export class WorkspaceCore {
     // Down and open (an unseal's start, or an interrupted seal, that the daemon before this one did not finish): started again.
     if (this.down && this.lock === "open") {
       this.wanted = Math.max(this.wanted, this.workspace.generation);
+      // A failure the daemon before this one left on record does not keep this one from making the start: a
+      // workspace that is open and down with nobody starting it is a state nobody finishes. (Found live: a start
+      // that failed, then a new daemon, and the workload stayed down with nothing in hand.)
+      if (this.failure && this.failure.generation <= this.workspace.generation) this.failure = undefined;
       this.pump();
     }
     return this;
@@ -579,6 +583,8 @@ export class WorkspaceCore {
 
   /** Stops watching (the process is going). Not the lock's `closing`: see `closing()`. */
   close(): void {
+    clearTimeout(this.startTimer);
+    clearTimeout(this.holdTimer);
     clearInterval(this.lagTimer);
     clearInterval(this.sessionTimer);
     this.workspace.close();
@@ -641,6 +647,10 @@ export class WorkspaceCore {
   private readonly upAgain = new Set<string>();
   /** How the last start after a seal ended. */
   private restarted: BuildOutcome | undefined;
+  /** The start after a seal failed and the workload is down: what it failed on, for /state and whoever leads with it. */
+  private startFailed: { generation: number; at: string; tries: number; service?: string; lines: string[]; againInMs?: number } | undefined;
+  private startTries = 0;
+  private startTimer: NodeJS.Timeout | undefined;
 
   // ---- the hold over a capture: no build and no apply starts while a save of this machine is being taken ----
 
@@ -724,10 +734,33 @@ export class WorkspaceCore {
         this.thawed = false;
         // The health did not come back after a thaw: the services are started again, as for a seal that stopped them.
         if (healing && !outcome.ok) return this.pump();
-        if (this.down && !outcome.superseded) this.restarted = outcome;
-        if (outcome.ok) this.down = false;
+        const startAfterSeal = this.down && !outcome.superseded;
+        if (startAfterSeal) this.restarted = outcome;
+        if (outcome.ok) {
+          this.down = false;
+          this.startFailed = undefined;
+          this.startTries = 0;
+        }
         if (outcome.superseded) this.superseded += 1;
         else this.settle(generation, outcome);
+        // A start after a seal that failed: said in /state, and tried again by itself (a workspace an unseal opened
+        // is not left down for a reason that passes; found live: a base stayed down after every fork). After the
+        // last try it stays down with the reason, until something changes.
+        if (startAfterSeal && !outcome.ok) {
+          this.startTries += 1;
+          const again = START_AGAIN_MS[this.startTries - 1];
+          this.startFailed = { generation, at: new Date().toISOString(), tries: this.startTries, ...(outcome.service ? { service: outcome.service } : {}), lines: (outcome.lines ?? []).slice(-6), ...(again !== undefined ? { againInMs: again } : {}) };
+          if (again !== undefined) {
+            clearTimeout(this.startTimer);
+            this.startTimer = setTimeout(() => {
+              if (!this.down || this.lock !== "open" || this.building) return;
+              // The failure on record is this start's: cleared so that the pump tries again.
+              if (this.failure && this.failure.generation <= generation) this.failure = undefined;
+              this.pump();
+            }, again);
+            this.startTimer.unref();
+          }
+        }
         // Changes that arrived meanwhile are one more build, of the latest: never one per change.
         this.pump();
       });
@@ -929,7 +962,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1032,6 +1065,10 @@ export class WorkspaceCore {
     this.lock = "open";
     this.lastWork = Date.now();
     this.wanted = Math.max(this.wanted, this.workspace.generation);
+    this.startTries = 0;
+    this.startFailed = undefined;
+    // A failure on record from before the seal is not this start's: it must not keep the start from being made.
+    if (this.down && this.failure && this.failure.generation <= this.workspace.generation) this.failure = undefined;
     this.pump();
     for (const waiter of this.waiters.splice(0)) waiter();
     did("open");
@@ -2135,6 +2172,9 @@ export class WorkspaceCore {
   }
   private runCounter = 0;
 }
+
+/** After a start after a seal fails: when it is tried again by itself (ms after each failure); then it stays failed. */
+export const START_AGAIN_MS = [10_000, 60_000];
 
 /** The longest a hold over a capture lasts before it lifts by itself. */
 export const HOLD_MAX_MS = 60_000;

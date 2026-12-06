@@ -1501,3 +1501,48 @@ is applied. Two gaps read in the same code and closed: the build contexts were t
 with, and a change to the project's definition alone held no service (no context holds it). Now the contexts are
 those of the plan last applied, and a change to the definition holds every service (`rebuiltBy`, `src/watch.ts`);
 `/state.services` gives the generation each service's live replicas run.
+
+### The direct asking measured: it changed neither the up nor Docker's share (measured, 2026-12-06 09:34 to 09:59 UTC)
+
+One small base (1 vCPU, stop seal), nine forks of it. Found first: the direct asking of `43419cc` had never run in
+a sandbox. Compose's listing gives twelve-character ids and `docker inspect` answers with whole ones, so no address
+matched and every asking fell to the in-container check (`763931c`: the address is keyed by the id asked). Then,
+like for like by steal:
+
+| forks | asking | `rlocal up` inside | steal over the up | dockerd + containerd, share of the vCPU |
+|---|---|---|---|---|
+| one (section 14, `cc542e1`) | exec | 24.1 s | 27 % | 26 % |
+| one, alone (fork a) | exec (by the defect) | 29.2 s | 24 % | 22 % |
+| four at once (j, k, l, m) | direct | 27.5, 23.6, 23.9, 27.2 s | 27, 31, 30, 26 % | 29, 29, 29, 30 % |
+
+Two earlier fours with direct asking and no sampler: 20.3, 23.6, 22.6, 19.9 s and 29.1, 24.9, 25.8, 26.3 s (two of
+the second four sampled: steal 32 and 31 %, share 25 and 24 %). So what dockerd and containerd use while a slice
+starts is the starting of the containers, not the asking; section 14's reading of it was wrong. The direct asking
+stays (one process tree less per asking, and not slower); starting the services' containers without a second
+Compose process (d) is not built: its ceiling by the same marks is the 5.9 s of that `compose up`.
+
+The pace mark (`3e41720`, decision host-pace): ten million steps of a shift-and-xor, timed, at the up's start and
+end (`up:pace`), and in the sampler. In these four forks: 22.5 to 43.7 ms wall at the start (22 to 23 ms of CPU),
+25.7 to 29.2 ms at the end; an unloaded core here gives 20 ms. This machine over the run: 12 swap-ins, no
+swap-outs (`test/harness/host-swap.ts`). A sweep of another owner's the same hour had forks whose up took 196 to
+267 s with steal at 8 to 9 %: in its evidence every step was slower by about twenty times from the first line of
+the process on (9,983 ms to the up's first mark, 539 ms here), which no process of ours explains; it did not
+happen again in these nine forks, and the pace mark is there to say so the next time.
+
+Also seen in the first fork: the settle's home checks on a copy (a damaged database set aside and said,
+`.claude.json` replaced from its backup, a cut `.jsonl` line removed; a database whose table was only in its -wal
+whole after the check), Node v26.13.0 with node:sqlite and `/usr/bin/sqlite3` in the image, and `/state.services`.
+
+### A base stayed down after every fork (found live, fixed; 2026-12-06 10:00 to 10:30 UTC)
+
+Measured on two small bases that nobody had edited. After a fork's unseal (answered ok, start pending) only the
+router ran; the public address answered 503 at once with the reason: the daemon's own start after the seal had been
+told "not running here any more: not applying the change", the rule meant for a follower's re-apply after `down`.
+A seal removes every workload container on purpose. The base stayed down until a file was edited. A new daemon on
+such a disk did nothing either: the failed start was on record, and a failure on record kept it from trying.
+Fixed: that start is never refused that way; a start after a seal that fails is tried again by the daemon after
+10 s and 60 s and is said in `/state.startFailed`; an unseal and a starting daemon clear the old failure before
+they make the start. Seen live after the fix: a new daemon started the down workload by itself in about 30 s; seal,
+20 s, unseal without waiting at generation 1: started in 17.8 s, 200 at the public address. Not established: why
+the listing of containers was empty when the start was refused (the router was running), nor why a base whose
+daemon had built one generation itself did not show it.
