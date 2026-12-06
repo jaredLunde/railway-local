@@ -642,8 +642,62 @@ export class WorkspaceCore {
   /** How the last start after a seal ended. */
   private restarted: BuildOutcome | undefined;
 
+  // ---- the hold over a capture: no build and no apply starts while a save of this machine is being taken ----
+
+  /** The hold in force: until when, since when, and for whom. Not kept on disk: a daemon that starts holds nothing. */
+  private held: { until: number; since: number; by: string } | undefined;
+  private holdTimer: NodeJS.Timeout | undefined;
+  /** How the last hold ended ("released", or "its time ran out"). */
+  private lastHoldEnd: string | undefined;
+
+  /**
+   * Takes the hold (`POST /hold`), for an automatic save's capture. The daemon waits, at most `waitMs`, for the build
+   * in hand, a generation that is queued behind it and the edits in flight, so that what is held runs the tree as it
+   * is (a stream of edits that never pauses is answered `held: false` with what it waited for, and the save is put
+   * off by its caller); then nothing is built or applied until `/release`, or `forMs` have passed (it
+   * lifts by itself: a client that died must not leave a machine that builds nothing). Edits are accepted and
+   * answered at once throughout; their generation starts when the hold lifts. A `/run` is not refused: one that needs
+   * nothing built runs as usual, one that needs a generation not yet built waits behind the hold as it waits behind
+   * a build, and its answer says so. Refused on a daemon that is not open (sealed, sealing, preparing, failed,
+   * closing): a save never holds a copy that is not ready.
+   */
+  async takeHold(options: { waitMs?: number; forMs?: number; by?: string } = {}): Promise<Record<string, unknown>> {
+    const waitMs = Math.max(0, Math.min(options.waitMs ?? 20_000, 120_000));
+    const forMs = Math.max(1000, Math.min(options.forMs ?? 30_000, HOLD_MAX_MS));
+    const refusal = () => (this.lock === "open" ? undefined : `the workspace is ${this.lock}, not open`);
+    if (refusal()) return { held: false, waitingFor: [refusal()!] };
+    const queued = () => this.options.autoBuild !== false && !this.building && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0);
+    const inHand = () => [this.building ? `generation ${this.buildingGeneration} is being built and applied` : "", queued() ? `generation ${this.wanted} is about to be built` : "", this.inFlight - this.runsInFlight > 0 ? "an edit is being written" : ""].filter(Boolean);
+    // An edit on the disk that the watcher has not counted yet is counted first.
+    await this.workspace.flush();
+    const free = await this.until(() => inHand().length === 0 || refusal() !== undefined, waitMs);
+    if (!free || refusal()) return { held: false, waitingFor: refusal() ? [refusal()!] : inHand() };
+    const now = Date.now();
+    // Asked again while held: the same hold, with its time counted from now.
+    this.held = { until: now + forMs, since: this.held?.since ?? now, by: options.by ?? this.held?.by ?? "a save" };
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => this.release("its time ran out"), forMs);
+    this.holdTimer.unref();
+    return { held: true, until: new Date(this.held.until).toISOString(), forMs, generation: this.workspace.generation, applied: this.applied, ...(this.failure ? { buildFailed: this.failure.generation } : {}) };
+  }
+
+  /** Lifts the hold (`POST /release`, or its own time): the generations that waited are built now, as one. */
+  release(why = "released"): Record<string, unknown> {
+    if (this.held) this.lastHoldEnd = why;
+    const was = this.held;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.held = undefined;
+    const queued = this.wanted > Math.max(this.applied, this.failure?.generation ?? 0);
+    if (this.options.autoBuild !== false) this.pump();
+    for (const waiter of this.waiters.splice(0)) waiter();
+    return { released: was !== undefined, ...(was ? { heldMs: Date.now() - was.since } : this.lastHoldEnd === "its time ran out" && why === "released" ? { note: "no hold was in force: the last one lifted by itself when its time ran out" } : {}), queued };
+  }
+
   private pump(): void {
     if (this.lock !== "open" && this.lock !== "sealing") return;
+    // Held for a capture: nothing starts. The hold's lifting pumps.
+    if (this.held) return;
     // Down (sealed, then unsealed): the services are started again though no generation is new, once; a start that
     // failed is not tried again until something changes.
     const restart = this.down && !this.failure;
@@ -864,7 +918,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1128,17 +1182,22 @@ export class WorkspaceCore {
    * The flush barrier: resolves when what runs is at least the generation current after a flush (or `needs`), or
    * when that generation's build failed, which is returned and never papered over with an older result.
    */
-  async barrier(needs = 0, timeoutMs = 15 * 60_000): Promise<{ generation: number; applied: number; buildFailed?: { generation: number; service?: string; lines: string[] }; timedOut?: boolean }> {
+  async barrier(needs = 0, timeoutMs = 15 * 60_000): Promise<{ generation: number; applied: number; buildFailed?: { generation: number; service?: string; lines: string[] }; timedOut?: boolean; heldMs?: number }> {
     const generation = Math.max(await this.workspace.flush(), needs);
     this.wanted = Math.max(this.wanted, generation);
     if (this.options.autoBuild !== false) this.pump();
     const deadline = Date.now() + timeoutMs;
+    // How long of the wait the hold over a capture was in force: said to the caller, whose wait it lengthened.
+    let heldMs = 0;
+    const held = () => (heldMs > 0 ? { heldMs } : {});
     for (;;) {
       // Applied, and running: after a seal the services are down until their start has ended.
-      if (this.applied >= generation && !this.down) return { generation, applied: this.applied };
+      if (this.applied >= generation && !this.down) return { generation, applied: this.applied, ...held() };
       // A failure of this generation or a later one, with nothing newer being built: that is the answer.
-      if (this.failure && this.failure.generation >= generation && !this.building) return { generation, applied: this.applied, buildFailed: this.failure };
-      if (Date.now() >= deadline) return { generation, applied: this.applied, timedOut: true };
+      if (this.failure && this.failure.generation >= generation && !this.building) return { generation, applied: this.applied, buildFailed: this.failure, ...held() };
+      if (Date.now() >= deadline) return { generation, applied: this.applied, timedOut: true, ...held() };
+      const from = Date.now();
+      const wasHeld = this.held !== undefined && !this.building;
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, Math.min(1000, Math.max(1, deadline - Date.now())));
         this.waiters.push(() => {
@@ -1146,6 +1205,7 @@ export class WorkspaceCore {
           resolve();
         });
       });
+      if (wasHeld) heldMs += Date.now() - from;
     }
   }
 
@@ -1764,6 +1824,11 @@ export class WorkspaceCore {
     if (this.lock === "preparing" || this.lock === "failed") return { status: 503, reply: { where: this.where(), error: this.lock === "failed" ? `this sandbox failed to become ready at step ${this.step?.n} (${this.step?.what}): ${this.step?.reason}. It can only be destroyed.` : `not ready: step ${this.step?.n ?? 0} (${this.step?.what ?? "starting"})`, ...this.state() } };
     if (route === "/saved") return { status: 200, reply: { where: this.where(), ...this.saved() } };
     // `waitSec`: how long the caller will have what is in hand waited for (a build, a command); ten minutes when it does not say.
+    if (route === "/hold") {
+      const taken = await this.takeHold({ ...(Number(body.waitSec) >= 0 && body.waitSec !== undefined ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}), ...(typeof body.by === "string" ? { by: body.by.slice(0, 80) } : {}) });
+      return { status: taken.held ? 200 : 409, reply: { where: this.where(), ...taken } };
+    }
+    if (route === "/release") return { status: 200, reply: { where: this.where(), ...this.release() } };
     if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {})) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
@@ -2037,6 +2102,7 @@ export class WorkspaceCore {
     if (passed.buildFailed) return { where: this.where(), ...(edit ? { edit } : {}), output: "", buildFailed: passed.buildFailed };
     if (passed.timedOut) return { where: this.where(), ...(edit ? { edit } : {}), output: "", error: "the build of this generation is still running" };
     const ranOn = this.applied;
+    const waited = passed.heldMs ? { waitedBehindHold: { ms: passed.heldMs, why: "a save of this sandbox was being taken: the build this command needed started when it was done" } } : {};
     let result: ReturnType<WorkspaceCore["readRun"]> | undefined;
     if (request.command) {
       const started = this.startRun(name, request.command, request.in ?? { workspace: true }, ranOn);
@@ -2054,10 +2120,13 @@ export class WorkspaceCore {
       if (check.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation) this.recordVerified(at.generation);
     }
     const seen = await this.seen();
-    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };
+    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }
+
+/** The longest a hold over a capture lasts before it lifts by itself. */
+export const HOLD_MAX_MS = 60_000;
 
 /** A synchronous child process that held the event loop for 100 ms or more: how long, what, and from where. */
 export interface SyncBlock {

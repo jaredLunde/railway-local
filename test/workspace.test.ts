@@ -686,6 +686,78 @@ async function sealable(overrides: Record<string, unknown> = {}) {
   return { root, state, did, options, make: (more: Record<string, unknown> = {}) => new WorkspaceCore({ ...options, ...more } as never).start() };
 }
 
+test("the hold over a capture (/hold, /release): it waits for the build in hand, then nothing is built until it lifts; an edit is answered at once and its generation starts at the lift; a /run that needs it waits and says so; it lifts by itself; refused when not open", async () => {
+  let release: (() => void) | undefined;
+  let hold = true;
+  let built = 0;
+  const { root, make } = await sealable({ build: () => ((built += 1), hold ? new Promise<{ ok: boolean }>(resolve => (release = () => resolve({ ok: true }))) : Promise.resolve({ ok: true })) });
+  const daemon = make();
+  const state = () => daemon.state() as { hold?: { until: string; by: string; forMs: number; queued: boolean }; builds: { started: number; building?: number } };
+  try {
+    // A build in hand: the hold is not given while it runs, and what it waits for is said.
+    writeFileSync(join(root, "src", "f0.ts"), "export const edited = 1;\n");
+    for (let tries = 0; !release && tries < 200; tries += 1) await sleep(20);
+    assert.ok(release, "the build began");
+    const refused = await daemon.handle("/hold", { waitSec: 0.2 });
+    assert.equal(refused.status, 409);
+    assert.equal((refused.reply as { held: boolean }).held, false);
+    assert.match((refused.reply as { waitingFor: string[] }).waitingFor[0]!, /^generation \d+ is being built and applied$/);
+    assert.equal(state().hold, undefined);
+    // Asked again with time to wait: given as soon as the build ends.
+    const asking = daemon.handle("/hold", { waitSec: 10, forSec: 60, by: "an automatic save" });
+    await sleep(60);
+    hold = false;
+    release!();
+    const taken = await asking;
+    assert.equal(taken.status, 200);
+    const reply = taken.reply as { held: boolean; until: string; forMs: number; generation: number; applied: number };
+    assert.equal(reply.held, true);
+    assert.equal(reply.forMs, 60_000);
+    assert.equal(reply.applied, reply.generation, "what runs is the tree as it is");
+    assert.equal(state().hold!.by, "an automatic save");
+    assert.equal(state().hold!.queued, false);
+    // Held: an edit is accepted and answered at once, and nothing is built for it.
+    const before = built;
+    const started = Date.now();
+    const edit = await daemon.handle("/edit", { operations: [{ op: "write", path: "src/held.ts", content: "export const held = 1;\n" }] });
+    assert.equal(edit.status, 200);
+    assert.equal((edit.reply as { ok: boolean }).ok, true);
+    assert.ok(Date.now() - started < 2000);
+    await sleep(200);
+    assert.equal(built, before, "no build starts under the hold");
+    assert.equal(state().hold!.queued, true);
+    assert.equal(state().builds.building, undefined);
+    // A /run that needs nothing built would run; one that needs the queued generation waits behind the hold.
+    const running = daemon.handle("/run", { command: "echo ran", timeoutSec: 20 });
+    await sleep(300);
+    assert.equal(built, before);
+    const lifted = (await daemon.handle("/release", {})).reply as { released: boolean; queued: boolean; heldMs: number };
+    assert.deepEqual([lifted.released, lifted.queued], [true, true]);
+    const ran = (await running).reply as { output: string; waitedBehindHold?: { ms: number; why: string } };
+    assert.match(ran.output, /ran/);
+    assert.ok(ran.waitedBehindHold && ran.waitedBehindHold.ms >= 200, "the answer says the hold lengthened it");
+    assert.equal(built, before + 1, "the generations that waited are one build");
+    assert.equal(state().hold, undefined);
+    assert.deepEqual((await daemon.handle("/release", {})).reply.released, false);
+    // It lifts by itself.
+    const short = await daemon.takeHold({ forMs: 1000 });
+    assert.equal(short.held, true);
+    for (let tries = 0; state().hold && tries < 100; tries += 1) await sleep(30);
+    assert.equal(state().hold, undefined);
+    assert.match(String((daemon.release() as { note?: string }).note), /lifted by itself/);
+    // Not open: refused, nothing held.
+    assert.equal((await daemon.seal()).ok, true);
+    const sealed = await daemon.handle("/hold", { waitSec: 0 });
+    assert.equal(sealed.status, 409);
+    assert.deepEqual((sealed.reply as { waitingFor: string[] }).waitingFor, ["the workspace is sealed, not open"]);
+  } finally {
+    hold = false;
+    release?.();
+    daemon.release();
+    daemon.close();
+  }
+});
+
 test("a seal that has to wait says what it waits for, while it waits (/state.sealing) and in its step; it is bounded by its caller, and a wait that runs out reopens with the reason", async () => {
   let release: (() => void) | undefined;
   // The first build is held until the test lets it go; every later one ends at once.
