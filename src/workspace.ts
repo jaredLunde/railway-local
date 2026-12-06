@@ -566,6 +566,15 @@ export class Workspace {
     return this.generation;
   }
 
+  /**
+   * Counts the tree as it is now and returns the generation: for a caller that made its change itself, in this
+   * process, and knows it is complete. One stat per file; raises a generation if anything differs.
+   */
+  count(): number {
+    this.settle();
+    return this.generation;
+  }
+
   /** Where a path is, relative to the workspace: for callers that hold an absolute path. */
   relative(path: string): string {
     return relative(this.root, path).split(sep).join("/");

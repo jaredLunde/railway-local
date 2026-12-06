@@ -193,6 +193,12 @@ export interface CoreOptions {
   check?: () => Promise<{ passed: number; failed: number; failures?: string[] }>;
   /** Which services a set of changed paths rebuilds. */
   rebuilds?: (paths: string[]) => string[];
+  /**
+   * Whether a change to these paths can change what runs (a service's source, or the project's own definition). A
+   * generation whose every changed path cannot is applied by being counted: no apply is run for it. Absent: every
+   * generation is applied by a build.
+   */
+  affects?: (paths: string[]) => boolean;
   /** False: a new generation starts no build by itself (the old path's follower asks for applies). */
   autoBuild?: boolean;
   quietMs?: number;
@@ -275,6 +281,8 @@ export class WorkspaceCore {
   builds = 0;
   /** Builds abandoned for a newer generation. */
   superseded = 0;
+  /** Generations applied without a build: nothing that runs is made from what changed. */
+  unbuilt = 0;
   private abort: AbortController | undefined;
   /** What the router's hold answered (design 4.2, "counted"): `stale` is a request passed to a service whose pending generation was not applied, which the hold makes zero by construction. */
   readonly holds = { passed: 0, held: 0, refused: 0, stale: 0, public: 0 };
@@ -371,6 +379,13 @@ export class WorkspaceCore {
     if (this.building || this.wanted <= Math.max(this.applied, this.failure?.generation ?? 0)) return;
     // The build is of the tree as it is when it starts: the generation current then, whatever asked for it.
     const generation = this.workspace.generation;
+    // Everything changed since what is applied is known, and none of it is anything a service is made from: what
+    // runs is already this generation. (A generation whose changes are not known, such as one found at start, is built.)
+    if (this.options.affects && !this.failure && this.pendingPaths.size > 0 && !this.options.affects([...this.pendingPaths])) {
+      this.unbuilt += 1;
+      this.settle(generation, { ok: true });
+      return;
+    }
     this.buildingGeneration = generation;
     this.builds += 1;
     this.abort = new AbortController();
@@ -480,7 +495,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1304,9 +1319,10 @@ export class WorkspaceCore {
     const result = applyEdit(this.options.root, operations);
     did("check and write the files");
     if (!result.ok) return { ...result, steps } as EditResult;
-    // The generation the watcher raises for this edit: known once the daemon's own barrier has passed.
-    const generation = await this.workspace.flush();
-    did("count the change (flush)");
+    // The generation this edit is: the daemon wrote the files itself and they are whole, so the tree is counted now,
+    // with no wait for the watcher's event or for a burst to go quiet (those are for writers the daemon cannot see).
+    const generation = this.workspace.count();
+    did("count the change");
     const rebuilds = this.options.rebuilds?.(Object.keys(result.hashes ?? {})) ?? [];
     did("which services it rebuilds");
     return { ...result, generation, rebuilds, steps } as EditResult & { generation: number; rebuilds: string[] };

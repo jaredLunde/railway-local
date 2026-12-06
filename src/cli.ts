@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
@@ -857,6 +858,15 @@ async function serve(flags: Flags): Promise<void> {
       } catch (error) {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) };
       }
+    },
+    // Whether a change can change what runs: the follower's own rule (src/sync.ts), a service's source or anything
+    // beside the project's definition. A definition at the root of the tree has everything beside it: always yes.
+    affects: paths => {
+      const beside = relative(first.evaluated.root, dirname(first.evaluated.file)) || ".";
+      if (beside === "." || beside.startsWith("..")) return true;
+      // No file of its own (the definition is the environment's, kept in rlocal's state): `.railway`, as the follower has it.
+      const iac = beside.startsWith(".railway/") ? ".railway" : beside;
+      return affectsStack(classifyPaths(paths, { iac, contexts: watching.contextsOf(first.evaluated.root, first.plan.services) }));
     },
     // Which services are built from a directory that holds one of these paths (what the build then leaves out, such
     // as a file `.dockerignore` names, is decided by the build itself: src/build.ts).

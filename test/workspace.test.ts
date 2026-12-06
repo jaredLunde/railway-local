@@ -2243,3 +2243,54 @@ test("/edit says what would have matched: a replace whose old text is not there 
   assert.equal(both.ok, false);
   assert.equal(readFileSync(path, "utf8"), before);
 });
+
+test("an edit of a file no service is made from is counted at once and applied without a build; one of a service's source is built; changes not known (a generation found at start) are built", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  mkdirSync(join(root, "notes"), { recursive: true });
+  writeFileSync(join(root, "notes", "a.txt"), "one\n");
+  let builds = 0;
+  const options = { root, stateDir: state, quietMs: 20, build: async () => ((builds += 1), { ok: true }), rebuilds: (paths: string[]) => (paths.some(path => path.startsWith("src/")) ? ["api"] : []), affects: (paths: string[]) => paths.some(path => path.startsWith("src/") || path.startsWith(".railway/")) };
+  const daemon = new WorkspaceCore(options).start();
+  try {
+    await daemon.barrier();
+    const before = builds;
+    // Twenty edits in a row of a file nothing is built from: each is its own generation, applied, with no build.
+    let hash = (((await daemon.handle("/read", { files: [{ path: "notes/a.txt" }] })).reply as { files: Array<{ hash: string }> }).files[0]!).hash;
+    let last = 0;
+    for (let index = 0; index < 20; index += 1) {
+      const began = Date.now();
+      const reply = (await daemon.handle("/edit", { operations: [{ op: "write", path: "notes/a.txt", content: `edit ${index}\n`, hash }] })).reply as { ok: boolean; generation: number; rebuilds: string[]; hashes: Record<string, string>; steps: Array<{ step: string }>; where: { applied: number } };
+      assert.deepEqual([reply.ok, reply.rebuilds, reply.generation > last], [true, [], true]);
+      assert.ok(Date.now() - began < 1000, "no wait for a quiet period");
+      assert.deepEqual(reply.steps.map(row => row.step), ["check and write the files", "count the change", "which services it rebuilds"]);
+      last = reply.generation;
+      hash = reply.hashes["notes/a.txt"]!;
+    }
+    const passed = await daemon.barrier();
+    assert.deepEqual([passed.applied, passed.generation, builds - before], [last, last, 0]);
+    assert.equal((daemon.state() as { builds: { unbuilt: number } }).builds.unbuilt >= 1, true);
+    // A service's source: built.
+    const source = (await daemon.handle("/edit", { operations: [{ op: "write", path: "src/new.ts", content: "export const n = 1;\n" }] })).reply as { rebuilds: string[]; generation: number };
+    assert.deepEqual(source.rebuilds, ["api"]);
+    assert.equal((await daemon.barrier()).applied, source.generation);
+    assert.equal(builds - before, 1);
+    // Both kinds pending at once: built (the unknown is never assumed away).
+    writeFileSync(join(root, "notes", "b.txt"), "x\n");
+    writeFileSync(join(root, "src", "new.ts"), "export const n = 2;\n");
+    await daemon.barrier();
+    assert.equal(builds - before, 2);
+  } finally {
+    daemon.close();
+  }
+  // A change made while nobody watched: which paths is not known to the build's bookkeeping; it is built.
+  writeFileSync(join(root, "notes", "a.txt"), "while away\n");
+  const before = builds;
+  const again = new WorkspaceCore(options).start();
+  try {
+    await again.barrier();
+    assert.equal(builds - before, 1);
+  } finally {
+    again.close();
+  }
+});
