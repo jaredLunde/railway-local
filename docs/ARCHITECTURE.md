@@ -244,7 +244,7 @@ never do. "Runs" says where its processes execute.
     decision ready-says-data; `4b05450`, unit only); `POST /saved` has the daemon name its sandbox in its own
     manifest before an unsealed save. `POST /hold` and `/release` keep builds and applies from starting over an
     automatic save's capture (edits are answered at once, a `/run` is not refused, it lifts by itself in 60 s at
-    most; `9cb5b40`, unit only). A seal says what it waits for (`/state.sealing`) and its wait is bounded
+    most; asked again by its holder it is renewed whatever has queued; `9cb5b40`, `5243c5d`, unit only). A seal says what it waits for (`/state.sealing`) and its wait is bounded
     (`dd07fd2`, unit only). `/state.services` gives the generation each routed service's live replicas run; the
     router's hold judges a change by the build contexts of the plan last applied, and a change to the project's
     definition holds every service (`rebuiltBy`, `src/watch.ts`; unit only). The settle also checks a home's
@@ -321,8 +321,10 @@ never do. "Runs" says where its processes execute.
     another machine's process:* a daemon record is believed only when something answers on its socket as this
     daemon (`/identity`), and `alive.pid` names its sandbox. *In `ps`* the counted session is `rlocal-session …` and
     the daemon `rlocal-daemon …` (`serveTitle`, `src/alive.ts`). *`/state` also says:* `orphanedTurns` (a host's
-    turn in flight with no server of that host running: nothing carries it out), `homeFit` (a machine under 4 GB
-    with a host registered), `machine` while a build is in hand, and `loop.blocks` (each synchronous child process
+    turn in flight with no server of that host running: nothing carries it out; never a turn that was in flight
+    when the save this copy came from was taken: a seal and `/saved` record those in `turns-at-save.json`, and the
+    copy's settle says once that they ended on the source), `homeFit` (a machine under 3,000 MB with a host
+    registered, its size named from `/work/.rlocal/size.json` when that is there; `5243c5d`, unit only), `machine` while a build is in hand, and `loop.blocks` (each synchronous child process
     that held the daemon 100 ms or more). *At rest nothing of the daemon's starts a process on a short period:* the
     process table is read from `/proc`, Docker is asked for the project once a minute, and the state feed asks
     Docker and the kernel every 30 s and turns every 10 s.

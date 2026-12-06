@@ -1546,3 +1546,20 @@ they make the start. Seen live after the fix: a new daemon started the down work
 20 s, unseal without waiting at generation 1: started in 17.8 s, 200 at the public address. Not established: why
 the listing of containers was empty when the start was refused (the router was running), nor why a base whose
 daemon had built one generation itself did not show it.
+
+### Four findings from the inside door's resume story (`5243c5d`; unit only, nothing live run)
+
+- A save an agent asks for from inside catches its own turn in flight. A seal and `/saved` now record the turns in
+  flight at that moment (`turns-at-save.json`); a copy's settle says once that they ended on the source and
+  `/state.orphanedTurns` never lists them. A turn the save did not record, and a later turn of a recorded thread,
+  still is an orphan.
+- A host agent's stdio tool servers were read as "a command is running" when the agent started them again late in
+  its life. They are now equipment whenever they start, recognised by the command registered in `~/.claude.json`,
+  the project's `.mcp.json` or `~/.codex/config.toml`. A pipe to the agent was not used: a tool call's shell has
+  one too. Not covered: an agent running its own tool server's exact command as a tool call.
+- The home check said nothing when everything was whole, so silence could mean it had not run. It now says one
+  line whenever it ran ("checked, whole: …", or "checked, nothing there").
+- The small-machine floor is 3,000 MB (a resumed medium read 3,539 MB, a small 2,259); the size is named from
+  `/work/.rlocal/size.json` when it can be read.
+- `/hold` asked again by its holder is granted whatever has queued behind it (run 29 of the client owner's: it was
+  answered held:false after ten edits under the hold; the hold stood anyway).
