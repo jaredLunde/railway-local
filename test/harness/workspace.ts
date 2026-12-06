@@ -794,7 +794,9 @@ const QUIET_FILE = "/tmp/raildev-quiet";
  */
 async function forkByTool(staged: Stage, target: SandboxTarget, name: string, labels: string[], timing: string): Promise<{ status: number; output: string; seconds: number; swap: SwapDelta }> {
   const project = staged.copy.project;
-  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: staged.facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: staged.facts.environmentId, RAILWAY_MCP_CWD: project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "20", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RLOCAL_INSTANCE: "", NO_COLOR: "1" });
+  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: staged.facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: staged.facts.environmentId, RAILWAY_MCP_CWD: project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "20", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TARGET: "sandbox", RLOCAL_WORKSPACE: "1", RLOCAL_INSTANCE: "", NO_COLOR: "1" });
+  // RAILWAY_MCP_TARGET: this checkout's sandbox was started by the CLI, so the server has no target file for it, and
+  // railway_fork (which takes no target) would look on this machine and refuse (run 33-B's first try).
   const server = await import("../../mcp/server.ts");
   const remote = await import("../../mcp/remote.ts");
   const said = (result: unknown): string => (result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
