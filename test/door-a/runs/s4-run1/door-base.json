@@ -1,0 +1,63 @@
+{
+  "sandbox": "launchpad-b534",
+  "sandboxId": "40c6e2e8-8652-4b6a-9f98-268a226afd67",
+  "pid": 35107,
+  "localPort": 50940,
+  "remotePort": 3773,
+  "openedInMs": 88653,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 25119,
+      "detail": "Sandbox launchpad-b534 (40c6e2e8) is prepared to be opened as a remote environment (14.8 s). Nothing was copied or converted: it is the same sandbox, code and d"
+    },
+    {
+      "stage": "attached",
+      "ms": 0,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2235,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 39160,
+      "detail": "install cold 185312913 bytes 15459 ms; server started pid 4156 19113 ms; as root uid=0 home=/root; 4051 total 2507 available cpus 2; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "opened again",
+      "ms": 9163,
+      "detail": "  done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex |   done  the railway tools for the agent inside: this server starts th || daemon: __host {\"pid\":4156,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":2405,\"lingerMs\":600000} "
+    },
+    {
+      "stage": "project",
+      "ms": 4362,
+      "detail": "Added project f42158f7-dea2-4d81-9908-6e0d8a3fbd47 (launchpad) at /work/launchpad."
+    },
+    {
+      "stage": "forward",
+      "ms": 2467,
+      "detail": "127.0.0.1:50940 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 6145,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T12:52:24.516Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "cold 185312913 bytes 15459 ms",
+    "server": "started pid 4156 19113 ms",
+    "environmentId": "671230f9-01c1-4538-ac98-9939826002b7",
+    "memory": "4051 total 2507 available cpus 2",
+    "registered": "not by the door (left to railway_open)",
+    "keeper": "off (not started; one found running was stopped)",
+    "carried": "not judged by the door (its own settle is off)",
+    "settled": "",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

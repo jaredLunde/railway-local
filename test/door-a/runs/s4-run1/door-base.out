@@ -1,0 +1,26 @@
+[12:21:06Z +10.3s] preparing the sandbox
+[12:21:21Z +25.1s] prepared: Sandbox launchpad-b534 (40c6e2e8) is prepared to be opened as a remote environment (14.8 s). Nothing was copied or converted: it is the same sandbox, code and d (25.1 s)
+[12:21:21Z +25.1s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[12:21:23Z +27.4s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.2 s)
+[12:21:23Z +27.8s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[12:22:02Z +66.5s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[12:22:02Z +66.5s] host: install cold 185312913 bytes 15459 ms; server started pid 4156 19113 ms; as root uid=0 home=/root; 4051 total 2507 available cpus 2; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (39.2 s)
+[12:22:02Z +66.5s] carried state: not judged by the door (its own settle is off)
+[12:22:11Z +75.7s] opened again:   done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex |   done  the railway tools for the agent inside: this server starts th || daemon: __host {"pid":4156,"providers":["claude"]} __alive {"work":[],"idleMs":2405,"lingerMs":600000}  (9.2 s)
+[12:22:16Z +80.0s] project: Added project f42158f7-dea2-4d81-9908-6e0d8a3fbd47 (launchpad) at /work/launchpad. (4.4 s)
+[12:22:16Z +80.0s] forwarding
+[12:22:16Z +80.0s] Opened on local port 50940, a port no sandbox was opened on from this machine before.
+[12:22:18Z +82.5s] forward: 127.0.0.1:50940 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.5 s)
+[12:22:18Z +82.5s] pairing
+[12:22:24Z +88.7s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T12:52:24.516Z); the app link is in a file of mode 600 outside the repository (6.1 s)
+[12:22:24Z +88.7s] open: launchpad-b534 (88.7 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:50940?", one click on Confirm.
+[12:23:24Z +148.7s] holding: forward pid 36903 (restarted 0×), 0 tool call(s) from inside answered
+[12:24:24Z +208.7s] holding: forward pid 36903 (restarted 0×), 0 tool call(s) from inside answered
+[12:25:24Z +268.7s] holding: forward pid 36903 (restarted 0×), 2 tool call(s) from inside answered
+[12:26:24Z +328.7s] holding: forward pid 36903 (restarted 0×), 2 tool call(s) from inside answered
+[12:27:24Z +388.7s] holding: forward pid 36903 (restarted 0×), 2 tool call(s) from inside answered
+[12:28:24Z +448.7s] holding: forward pid 36903 (restarted 0×), 5 tool call(s) from inside answered
+[12:29:24Z +508.7s] holding: forward pid 36903 (restarted 0×), 7 tool call(s) from inside answered
+[12:30:24Z +568.7s] holding: forward pid 36903 (restarted 0×), 7 tool call(s) from inside answered
+[12:31:24Z +628.7s] holding: forward pid 36903 (restarted 0×), 7 tool call(s) from inside answered
+[12:32:18Z +682.1s] closing: SIGTERM. The forward and the relay go; the sandbox, its server and any turn in flight are not touched.

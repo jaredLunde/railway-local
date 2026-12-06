@@ -1,0 +1,100 @@
+{
+  "gate": "1",
+  "at": "2026-12-06T12:23:33.135Z",
+  "durationMs": 59871,
+  "result": "PASS",
+  "passed": 7,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "40c6e2e8-8652-4b6a-9f98-268a226afd67",
+    "name": "launchpad-b534",
+    "size": "medium"
+  },
+  "run": {
+    "commit": "5b9c190",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s4/",
+      "?? test/door-a/runs/s6/down.json"
+    ],
+    "now": {
+      "commit": "5b9c190",
+      "gitStatus": [
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s4/",
+        "?? test/door-a/runs/s6/down.json"
+      ]
+    }
+  },
+  "numbers": {
+    "openMs": {
+      "total": 88653,
+      "stages": {
+        "prepared": 25119,
+        "attached": 0,
+        "agent settings": 2235,
+        "host": 39160,
+        "opened again": 9163,
+        "project": 4362,
+        "forward": 2467,
+        "pairing": 6145
+      },
+      "measured": "the door process's own clock, from its start to the link being written; each stage from the end of the one before"
+    },
+    "desktopLaunchMs": {
+      "value": 2651,
+      "measured": "from spawning the app with the link as its argument to its first screen having text"
+    },
+    "clickToConnectedMs": {
+      "value": 31251,
+      "measured": "from the click on Confirm to the project's title being in the window's text, polled every 0.4 s"
+    }
+  },
+  "checks": [
+    {
+      "name": "the door process is up and holds the forward",
+      "result": "PASS",
+      "detail": "pid 35107, 127.0.0.1:50940 -> 3773 in sandbox launchpad-b534"
+    },
+    {
+      "name": "the installed T3 Code desktop app starts as an isolated second instance with a DevTools port",
+      "result": "PASS",
+      "detail": "pid 37671, 2651 ms to its first screen; app: 0.1.13"
+    },
+    {
+      "name": "given the t3code://pair link, the app asks one question naming the forwarded server",
+      "result": "PASS",
+      "detail": "\"Add the backend at http://127.0.0.1:50940?\" with buttons [\"Cancel\",\"Confirm\"]; 0 ms after the app's first screen"
+    },
+    {
+      "name": "after ONE click (Confirm) the sandbox's server is an environment of the app: its project is in the sidebar",
+      "result": "PASS",
+      "detail": "connected 31251 ms after the click (includes the first-run screen when there was one)"
+    },
+    {
+      "name": "the app lists the sandbox as an environment, by the name its server gives itself",
+      "result": "PASS",
+      "detail": "hostname in the sandbox: fvm-c86dc08f-da15-487c-b02b-e948eff63575-1-0"
+    },
+    {
+      "name": "the server in the sandbox lists the desktop app as a client that paired and connected",
+      "result": "PASS",
+      "detail": "[{\"label\":\"rlocal door: launchpad-b534\",\"browser\":\"Electron\",\"deviceType\":\"desktop\",\"connected\":false,\"lastConnectedAt\":\"2026-12-06T12:22:49.047Z\",\"method\":\"dpop-access-token\"}]"
+    },
+    {
+      "name": "nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were",
+      "result": "PASS",
+      "detail": "\"~/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
+    }
+  ],
+  "notes": {
+    "fresh profile": "the isolated profile was on T3's first-run screen; one click on 'Start without an agent' (a person's own app is past this)",
+    "Settings > Connections > Environments, as text": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\n<this Mac>\nLinked environments is off\nfvm-c86dc08f-da15-487c-b02b-e948eff63575-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "byHand": [
+      "Once per Railway account: nothing for this route (no SSH key of the person's is used by the pairing link; the door process holds the forward with its own).",
+      "One click: Confirm on 'Add the backend at http://127.0.0.1:<port>?'.",
+      "First use: sign the agent in where it runs (here the harness passed a login to the server's environment instead)."
+    ]
+  }
+}

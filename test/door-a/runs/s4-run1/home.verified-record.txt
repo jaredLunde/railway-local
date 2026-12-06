@@ -1,0 +1,11 @@
+applied.json began flush host.json manifest.json replies runs settled-for settled.json start-data.json workspace.json 
+--verified
+cat: .railway/local/workspace/verified.json: No such file or directory
+
+--applied
+{"applied":5}
+
+dd71792 Report how many accounts were renamed in GET /api/status
+9cd4b4b Turn handle renames on in the api; audit the invariant every ten minutes
+5612ff3 Say on a renamed account's profile what it was called; old spelling still finds it
+

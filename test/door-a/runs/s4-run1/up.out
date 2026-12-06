@@ -1,0 +1,6 @@
+[ 440s] holding /tmp/raildev-slot-1
+[ 451s] staged in the copy: feature/unique-handles at 9cd4b4b Turn handle renames on in the api; audit the invariant every ten minutes; origin test/.tmp/ship/launchpad.git
+[ 452s] railway_up: Started in the background (job 6049ed90): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace 
+[ 532s] railway_status: Your workspace is sandbox launchpad-b534: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | launchpad: READY. slice of 5 of 9 resources; off: worker, unfurl, trending, handle-audit.
+[ 532s] READY: sandbox launchpad-b534 (40c6e2e8-8652-4b6a-9f98-268a226afd67); domains {"web":"web-f6a3ade7aff63ccb.up.railway-develop.app@8101","api":"api-f6a3ade7aff63ccb.up.railway-develop.app@8102","unfurl":"unfurl-f6a3ade7aff63ccb.up.railway-develop.app@8103","canvas":"canvas-f6a3ade7aff63ccb.up.railway-develop.app@8104"}
+{"ok":true,"label":"s4","seconds":532,"sandbox":{"id":"40c6e2e8-8652-4b6a-9f98-268a226afd67","name":"launchpad-b534","size":"medium"},"created":["40c6e2e8-8652-4b6a-9f98-268a226afd67"],"state":"test/door-a/runs/s4/state.json"}
