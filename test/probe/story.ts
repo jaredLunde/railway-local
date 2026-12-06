@@ -411,12 +411,11 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   const project = copy.project;
   mkdirSync(join(project, ".claude"), { recursive: true });
   // The product's own server in workspace mode; the permissions are the S1 harness's own (Edit and Write allowed, nothing blocked).
-  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(process.env.STORY_AUTO_TEMPLATE === "on" ? {} : { RLOCAL_AUTO_TEMPLATE: "off" }), ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
+  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(process.env.STORY_AUTO_TEMPLATE === "off" ? { RLOCAL_AUTO_TEMPLATE: "off" } : {}), ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
   run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
-  // The coordinator's rule (an automatic template saved during a write gave copies empty files; fix 97e137e not yet proven
-  // live): every story's sandbox starts with the automatic template off, unless STORY_AUTO_TEMPLATE=on.
-  run.note("the automatic template", process.env.STORY_AUTO_TEMPLATE === "on" ? "on (the client's default)" : "OFF for this run (RLOCAL_AUTO_TEMPLATE=off in the server's environment): a first bring-up starts from nothing and saves none");
+  // Decision auto-template-on (trees at f194ed8 or later): the client's default applies; STORY_AUTO_TEMPLATE=off turns it off.
+  run.note("the automatic template", process.env.STORY_AUTO_TEMPLATE === "off" ? "OFF for this run (RLOCAL_AUTO_TEMPLATE=off in the server's environment)" : "on (the client's default); how each start began is noted at the end of the run");
   // What this run shares the machine and raildev with, read before the thread starts: every time in the report is beside these.
   const liveAtStart = await liveSandboxes(facts.environmentId).catch(() => []);
   const load = { runningSandboxesInTheEnvironment: liveAtStart.length, loadAverage: loadavg().map(value => Math.round(value * 100) / 100), cpus: cpus().length, at: new Date().toISOString() };
@@ -545,6 +544,20 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
         if (existsSync(copy.trace)) writeFileSync(join(REPO, "test", "probe", "runs", `${options.id}-door-b.mcp-trace.jsonl`), run.redact(readFileSync(copy.trace, "utf8")));
       } catch {
         // The report still stands.
+      }
+      // How each start of this checkout began, in the client's own lines (the up jobs' logs): from an automatic template
+      // (same build inputs, or the latest disk of the slice: the fallback), from a named save, or from nothing; and its time.
+      try {
+        const logs = join(project, ".railway", "local", "mcp");
+        const began = readdirSync(logs).filter(name => /^sandbox-up-.*\.log$/.test(name)).sort().map(name => {
+          const text = readFileSync(join(logs, name), "utf8").replace(/\u001b\[[0-9;]*m/g, "").replace(/\r/g, "\n");
+          const how = /started from the automatic template (\S+)[^\n]*latest disk of this slice/.exec(text) ? `the same-slice fallback (${/started from the automatic template (\S+)/.exec(text)![1]})` : /started from the automatic template (\S+)/.exec(text) ? `an automatic template (${/started from the automatic template (\S+)/.exec(text)![1]})` : /started from template (\S+)/.exec(text) ? `the named save ${/started from template (\S+)/.exec(text)![1]}` : /starting from nothing/.test(text) ? "nothing" : /reused/.test(text) ? "the same sandbox, reused" : "not said";
+          return `${name.replace(/^sandbox-up-|\.log$/g, "")}: from ${how}; ${/Ready in ([^\n]*)/.exec(text)?.[0]?.trim() ?? "no Ready line"}`;
+        });
+        run.note("how each start began (the client's own lines)", began);
+        run.numbers = { ...run.numbers, starts: began };
+      } catch {
+        // No up job in this checkout (a local story), or its logs are gone: the report still stands.
       }
       const film = filmOf(options.id);
       await cleanup(run, staged, session, [...story.sandboxes]);
