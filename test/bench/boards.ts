@@ -367,16 +367,14 @@ if (!argv.includes("--child")) {
 
 const BOARD = BOARDS.find(board => board.id === argv[argv.indexOf("--child") + 1])!;
 const OUT = option("--out", join(tmpdir(), `bench-board-${BOARD.id}.json`));
-// The door. B: the workspace model, both switches set here (before any module of the product is loaded), every edit
-// made through the workspace tools. S4 (no sandbox) and S8 (the no-IaC job on local Docker, which keeps its local
-// path) do not take the switches.
+// The door, said explicitly in both switches before any module of the product is loaded (after the flip of decision
+// workspace-is-the-only-path an unset switch means the workspace model, so the old path is asked for with "0").
+// B: the workspace model, every edit made through the workspace tools; S8 (the local job with no Railway file) runs
+// on the workspace daemon too and keeps its edits in the local directory, which is that job's workspace; S4 starts no
+// sandbox and no daemon, so the switches change nothing in it. old: the local-edit model, for a baseline.
 const DOOR: "B" | "old" = process.env.BENCH_DOOR === "old" ? "old" : "B";
-const WORKSPACE = DOOR === "B" && BOARD.id !== "S4" && BOARD.id !== "S8";
-if (WORKSPACE) Object.assign(process.env, { RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
-else {
-  delete process.env.RAILWAY_MCP_WORKSPACE;
-  delete process.env.RLOCAL_WORKSPACE;
-}
+const WORKSPACE = DOOR === "B";
+Object.assign(process.env, WORKSPACE ? { RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" } : { RAILWAY_MCP_WORKSPACE: "0", RLOCAL_WORKSPACE: "0" });
 
 let lockHeld = false;
 const lockBegan = Date.now();
