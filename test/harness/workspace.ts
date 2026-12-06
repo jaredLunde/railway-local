@@ -32,7 +32,7 @@ import { attachByName, farOf, remoteProjectDir } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
-const run = newRun("workspace");
+const run = newRun(option("--suite", "workspace"));
 const RLOCAL = join(REPO, "bin", "rlocal");
 const LOGS = join(REPO, "test", ".tmp", "workspace");
 const SIZE = option("--size", "small");
