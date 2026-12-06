@@ -1333,6 +1333,27 @@ test("guard-at-start: the guard is asked once as the record is made, the gate on
   assert.equal("guard" in new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }) }).state(), false);
 });
 
+test("a check's /run answer carries each check's row (group, what was asked of what, pass or fail, what was seen), bounded: the laptop's view is built from the daemon's own check", async () => {
+  const { checkRows } = await import("../src/check.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const rows = checkRows([
+    { group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200" },
+    { group: "Isolation", ok: false, subject: "this machine", what: "cannot reach", target: "10.0.0.7:5432", detail: "x".repeat(900), extra: "dropped" } as never,
+  ]);
+  assert.deepEqual(rows[0], { group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200" });
+  assert.deepEqual([rows[1]!.detail.length, "extra" in rows[1]!], [400, false]);
+  assert.equal(checkRows(Array.from({ length: 500 }, () => rows[0]!)).length, 400);
+  const core = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), check: async () => ({ passed: 1, failed: 1, failures: ["Isolation: …"], results: rows }) }).start();
+  try {
+    const reply = (await core.handle("/run", { check: true })).reply as { check: { passed: number; failed: number; results: typeof rows } };
+    assert.deepEqual([reply.check.passed, reply.check.failed, reply.check.results.map(row => `${row.group}:${row.ok}`)], [1, 1, ["Health:true", "Isolation:false"]]);
+  } finally {
+    core.close();
+  }
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("results: checkRows(results)"));
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);

@@ -24,6 +24,11 @@ export interface CheckResult {
   detail: string;
 }
 
+/** A check's results for a `/run` answer: every row, each text bounded (400 rows, 400 characters a detail). */
+export function checkRows(results: CheckResult[]): CheckResult[] {
+  return results.slice(0, 400).map(row => ({ group: row.group, ok: row.ok, subject: row.subject, what: row.what, target: row.target, detail: String(row.detail ?? "").slice(0, 400) }));
+}
+
 /** Every group a check has, in the order they are shown. */
 export const CHECK_GROUPS = ["Reference", "Route", "Health", "Isolation"] as const;
 

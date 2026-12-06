@@ -258,7 +258,7 @@ export interface CoreOptions {
   /** The command line that runs `sh -c <command>` where asked: in the workspace's directory (the default), or in a service's container. An `error` when it cannot. */
   runner?: (where: { workspace?: boolean; service?: string }) => { argv: string[] } | { error: string };
   /** Proves the wiring (`rlocal check`). */
-  check?: () => Promise<{ passed: number; failed: number; failures?: string[] }>;
+  check?: () => Promise<{ passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> }>;
   /** Which services a set of changed paths rebuilds. */
   rebuilds?: (paths: string[]) => string[];
   /**

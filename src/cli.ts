@@ -14,7 +14,7 @@ import { installTeardownPrepare, readTeardown, savedManifestFile } from "./teard
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
-import { check, parseGroups } from "./check.ts";
+import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
@@ -1005,7 +1005,9 @@ async function serve(flags: Flags): Promise<void> {
     check: async () => {
       const results = await check(await load(flags));
       const failures = results.filter(result => !result.ok).map(result => `${result.group}: ${result.subject} ${result.what} -> ${result.target}: ${result.detail}`);
-      return { passed: results.length - failures.length, failed: failures.length, ...(failures.length ? { failures } : {}) };
+      // Each check as `rlocal check` prints it (group, what was asked of what, pass or fail, what was seen), so a
+      // caller on the laptop builds its per-probe view from the daemon's own check instead of running a second one.
+      return { passed: results.length - failures.length, failed: failures.length, ...(failures.length ? { failures } : {}), results: checkRows(results) };
     },
   });
 
