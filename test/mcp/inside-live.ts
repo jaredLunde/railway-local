@@ -136,7 +136,7 @@ try {
   // ---- 3. the tools from inside --------------------------------------------------------------------------------------------
   const relay = server.relayOf(base.id);
   const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
-  run.check("tools from inside: this machine's server is the client attached to the sandbox's relay", attached === true, `relay ${relay ? relay.state() : "never started"}`);
+  run.check("tools from inside: this machine's server is the client attached to the sandbox's relay", attached === true, `relay ${relay ? "serving" : "never started"}`);
   const site = remote.siteFor({ cwd: home.project } as never);
   /** Runs tool calls through the MCP server started INSIDE the base sandbox, in one exec; one result per step. */
   const insideCalls = async (steps: Array<[string, string, Record<string, unknown>]>, seconds: number): Promise<Record<string, { ms: number; isError: boolean; text: string }>> => {
