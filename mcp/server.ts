@@ -59,7 +59,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -2553,6 +2553,45 @@ const progress = (message: string, done?: number, total?: number): void => calls
  * `caller` is set when the call was relayed from inside a sandbox (that sandbox's id): it is run here exactly as a
  * call made here would be, as another caller.
  */
+/** The tools whose result may come back while a generation is building: each then ENDS with which generation the addresses still answer. */
+const BUILD_SAID = new Set(["railway_up", "railway_status", "railway_edit", "railway_write", "railway_run"]);
+/** How long a waiting railway_status waits for a generation that is building, after its own wait has ended. */
+const BUILD_WAIT_MS = 300_000;
+
+/** A result with the building line last (text and summary alike), or as it was. Pure. */
+export function withBuildingLine(output: ToolResult, line: string): ToolResult {
+  if (!line || !output.content[0] || output.content[0].text.includes(line)) return output;
+  const body = `${output.content[0].text}\n${line}`;
+  return { ...output, content: [{ type: "text", text: body }, ...output.content.slice(1)], ...(output.structuredContent ? { structuredContent: { ...output.structuredContent, summary: body } } : {}) };
+}
+
+/**
+ * Seen in a real thread (door B, S3 run 2): edit, up and status came back while generation 4 was building, status said
+ * READY of the generation before, and the agent asked the public address with its own curl and read the old code.
+ * Nothing can stop a curl; so every such result ends with the fact. An edit, a write and a run carry where the
+ * workspace is; a start and a status ask its daemon (one request), and a status that waits waits for the build too.
+ */
+async function sayBuilding(name: string, args: Record<string, unknown>, output: ToolResult): Promise<ToolResult> {
+  let where = (output.structuredContent as { where?: Where } | undefined)?.where;
+  let waited = false;
+  if (!where && (name === "railway_up" || name === "railway_status")) {
+    const channel = channelFor(args);
+    if (!channel) return output;
+    const ask = async (): Promise<Where | undefined> => ((await channel.request("/state", {}, { timeoutMs: 3000 })) as { where?: Where } | undefined)?.where;
+    where = await ask();
+    if (name === "railway_status" && args.wait_seconds !== 0 && buildingLine(where)) {
+      const bound = Math.min(typeof args.wait_seconds === "number" && args.wait_seconds > 0 ? args.wait_seconds * 1000 : BUILD_WAIT_MS, BUILD_WAIT_MS);
+      progress(`generation ${where!.generation} is building: waiting for it`, 0, 1);
+      await channel.request("/wait", {}, { timeoutMs: bound }).catch(() => undefined);
+      const building = where!.generation;
+      where = await ask();
+      waited = !buildingLine(where) && (where?.applied ?? 0) >= building;
+      if (waited) return withBuildingLine(output, `Generation ${building} is live now (this call waited for its build): the addresses answer it.`);
+    }
+  }
+  return withBuildingLine(output, buildingLine(where));
+}
+
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void, caller?: string): Promise<ToolResult> {
   // Inside a sandbox (design 6.3): home stays here; a fork, another sandbox and the client's own work go to the attached client.
   const self = workspaceMode() && caller === undefined ? selfOf() : undefined;
@@ -2612,6 +2651,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     const alone = workspace || name === "railway_status" || name === "railway_sweep" || (CONCURRENT_IN_SANDBOX.has(name) && goesToSandbox(args));
     let output = await calls.run({ ...(notify ? { progress: notify } : {}), ...(caller ? { caller } : {}) }, () => (alone ? handler(args) : serial(() => handler(args))));
     output = remindOfSkill(name, args as Record<string, unknown>, output);
+    if (workspaceMode() && BUILD_SAID.has(name) && !output.isError && args.view !== true) output = await sayBuilding(name, args, output).catch(() => output);
     const canvas = output.structuredContent as Partial<Canvas> | undefined;
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: false, framed: framed(name), mode: canvas?.mode, phase: canvas?.phase, job: canvas?.job?.state, checks: canvas?.checks ? { passed: canvas.checks.passed, failed: canvas.checks.failed } : undefined, states: canvas?.nodes ? Object.fromEntries(canvas.nodes.map(node => [node.name, node.state])) : undefined, chars: JSON.stringify(output.structuredContent ?? output.content).length });
     return output;

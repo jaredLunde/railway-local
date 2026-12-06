@@ -1655,3 +1655,50 @@ test("live run 3: a listing whose bounded time runs out still gives the platform
   assert.doesNotMatch(said, /did not answer|not answering/);
   assert.match(server.lateListing(undefined, {}, 8000, false), /^The environment's sandboxes were not listed: asking took more than 8 s/);
 });
+
+test("door B S3 run 2: a result returned while a generation is building ENDS with which generation the addresses still answer and how to ask for the new one (edit, write, run, up, status); a waiting status waits for the build", async () => {
+  const { buildingLine } = await import("../../mcp/workspace.ts");
+  const server = await import("../../mcp/server.ts");
+  const sandbox = { id: "db374178-b1ef-4786-b138-44b764a8eb4b", name: "launchpad-ab55" };
+  const line = buildingLine({ sandbox, branch: "launchpad-ab55", generation: 4, applied: 3 });
+  assert.equal(line, "Generation 4 is building: the public addresses still answer generation 3 until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it.");
+  assert.equal(buildingLine({ sandbox, branch: "b", generation: 4, applied: 4 }), "", "live: nothing to say");
+  assert.equal(buildingLine({ sandbox, branch: "b", generation: 4, applied: 3, failed: { generation: 4 } } as never), "", "a failed build is said as the failure, not as building");
+  assert.equal(buildingLine(undefined), "");
+  assert.match(buildingLine({ branch: "main", generation: 2, applied: 1 }), /^Generation 2 is building: the addresses still answer generation 1/);
+  // It is the LAST line, of the text and of the summary, after however long a listing of files; and it is not said twice.
+  const long = { content: [{ type: "text" as const, text: ["In sandbox launchpad-ab55 (db374178), branch launchpad-ab55, generation 4 (generation 3 is live; 4 is building).", "Changed 4 files in the sandbox.", ...Array.from({ length: 200 }, (_, index) => `${index + 1}: code`)].join("\n") }], structuredContent: { summary: "x", where: { generation: 4, applied: 3 } } };
+  const ended = server.withBuildingLine(long, line);
+  assert.equal(ended.content[0]!.text.split("\n").at(-1), line);
+  assert.equal(String(ended.structuredContent!.summary).split("\n").at(-1), line);
+  assert.equal(server.withBuildingLine(ended, line), ended);
+  assert.equal(server.withBuildingLine(long, ""), long);
+
+  // Through the server: an edit, a write and a run that changes files, against a daemon whose builds take a while.
+  const { StandInDaemon } = await import("./daemon.ts");
+  const daemon = new StandInDaemon({ "apps/api/src/a.ts": "export const a = 1;\n" });
+  daemon.buildMs = 400;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  process.env.RAILWAY_MCP_SKILL = "0";
+  server.setWorkspaceChannels(() => daemon);
+  const say = async (tool: string, input: Record<string, unknown>) => ((await server.callTool(tool, input)) as { content: Array<{ text: string }>; isError?: boolean });
+  const last = (result: { content: Array<{ text: string }> }) => result.content[0]!.text.split("\n").at(-1)!;
+  try {
+    const edited = await say("railway_edit", { edits: [{ path: "apps/api/src/a.ts", old: "a = 1", new: "a = 2", hash: hashOf(daemon.files.get("apps/api/src/a.ts")!) }] });
+    assert.notEqual(edited.isError, true);
+    assert.match(last(edited), /^Generation 2 is building: the public addresses still answer generation 1 until it is live, so a request you make yourself now \(curl, a browser\) reads the OLD code\. Ask through railway_run \(it waits for the build\) or wait with railway_status, then look\. Any answer's X-Rlocal-Generation header \(curl -i\) says which generation gave it\.$/);
+    const written = await say("railway_write", { files: [{ path: "apps/api/src/new.ts", content: "export const n = 1;\n" }] });
+    assert.notEqual(written.isError, true);
+    assert.match(last(written), /^Generation 3 is building: the public addresses still answer generation \d until it is live/);
+    // A run waits behind the barrier, so its own answer is on the new generation and carries no such line.
+    const ran = await say("railway_run", { command: "true" });
+    assert.match(ran.content[0]!.text, /on generation 3/);
+    assert.doesNotMatch(ran.content[0]!.text, /is building: the public addresses/);
+    // Read, which changes nothing, never carries it either.
+    assert.doesNotMatch((await say("railway_read", { paths: ["apps/api/src/a.ts"] })).content[0]!.text, /still answer generation/);
+  } finally {
+    server.setWorkspaceChannels(undefined);
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    delete process.env.RAILWAY_MCP_SKILL;
+  }
+});

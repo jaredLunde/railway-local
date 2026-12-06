@@ -138,11 +138,12 @@ Start from one, don't rebuild. `references/templates.md`.
    a script, a query): run it inside the service; in a fork first when it
    could damage data.
 6. **Change, then verify.** Edit where status says the workspace is. The
-   edit's result names the generation it made and what is rebuilding. Do
-   not start the slice again and do not wait by hand: run or check next,
-   and it waits for that build. One call can carry the edit, the command
-   and the check together. Then repeat steps 4 and 5. A build that fails
-   comes back as the failure, with its lines: fix it and run again.
+   result names its generation. While it builds, the addresses still
+   answer the one before: your own curl reads OLD code. Do not restart
+   the slice: ask through run or check, which wait for it.
+   One call can carry the edit, the command and the check. Then repeat
+   steps 4 and 5. A failed build comes back with its lines: fix it and
+   run again.
 7. **Settle what is left running, last.** On this machine: stop the slice,
    keeping its data, unless the person asked to look at it. In a sandbox: leave
    it up and say so (it removes itself when idle): the person may look, fork

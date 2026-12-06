@@ -180,6 +180,18 @@ export function whereLine(where: Where): string {
   return `In ${place}, ${where.branch ? `branch ${where.branch}` : "no branch (this sandbox holds no git repository: its work is not being exported)"}, generation ${where.generation} (${live}).`;
 }
 
+/**
+ * The last line of a result returned while a generation is building or being applied: which generation the addresses
+ * still answer, and how to ask so that the answer is the new one. "" when the newest generation is live, or its build
+ * failed (that is said as the failure). Pure.
+ */
+export function buildingLine(where: Where | undefined): string {
+  if (!where || !(where.applied < where.generation)) return "";
+  const failed = (where as { failed?: { generation?: number } }).failed;
+  if (failed?.generation !== undefined && failed.generation >= where.generation) return "";
+  return `Generation ${where.generation} is building: the ${where.sandbox ? "public addresses" : "addresses"} still answer generation ${where.applied} until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it.`;
+}
+
 /** What the daemon's flush barrier (`/wait`) answers. */
 export interface Passed {
   where: Where;
