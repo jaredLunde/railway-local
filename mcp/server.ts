@@ -2176,7 +2176,18 @@ export function sharedAsking(key: string, ask: () => Promise<string>, forMs = 10
 /** How long a status's local look may go on before the environment's listing is started beside it (live run 4: the listing's 8 s began only after a 15 s look). */
 const LISTING_BESIDE_MS = 1500;
 
-const environmentListing = (options: Options): Promise<string> => sharedAsking(`${options.cwd}|${options.instance ?? ""}`, () => listEnvironment(options));
+/**
+ * A listing that ran out of its time said "railway_status again asks". The answer kept for sharing must then be the
+ * asking that is STILL GOING, not the late words (live run 6: the second status, asked at once, was handed the same
+ * late list from the share). The next asker waits for it, bounded again, and gets the late words only if it is late again.
+ */
+export function keepAsking(key: string, going: Promise<string>, late: string, limitMs: number, held = listingsAsked): void {
+  const answer = within(going.catch(() => late), limitMs, late);
+  held.set(key, { at: Date.now(), answer });
+}
+
+const listingKey = (options: Options): string => `${options.cwd}|${options.instance ?? ""}`;
+const environmentListing = (options: Options): Promise<string> => sharedAsking(listingKey(options), () => listEnvironment(options));
 
 async function listEnvironment(options: Options): Promise<string> {
   if (!workspaceMode() || remote.sandboxBackend() !== "raildev") return "";
@@ -2206,7 +2217,9 @@ async function listEnvironment(options: Options): Promise<string> {
     const got = await within(listed, Math.max(1000, LISTING_LIMIT_MS - (Date.now() - began)), late);
     if (got !== late) return got;
     // The platform's list came back and the sandboxes' own answers did not all: the list is given, with what was not asked said.
-    return lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined);
+    const said = lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined);
+    keepAsking(listingKey(options), listed, said, LISTING_LIMIT_MS);
+    return said;
   } catch (error) {
     return `The environment's sandboxes could not be listed: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240)}`;
   }

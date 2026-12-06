@@ -287,7 +287,7 @@ try {
   const thirdName = thirdBox?.name ?? thirdBox?.id.slice(0, 8) ?? "";
   // Started while the first checkout's save existed: the start says which saves it passed by, and that they are not this checkout's.
   await call("whose: the third checkout saves its sandbox under a near-identical name", "railway_save", { ...mine, name: saveB }, /saved as template "[^"]+"[\s\S]*on this checkout's record as its own/);
-  const notOurs = (asked: string) => new RegExp(`^${asked} was made from another checkout or machine, not by this one`);
+  const notOurs = (asked: string) => new RegExp(`^${asked}( \\([0-9a-f]{8}\\))? was made from another checkout or machine, not by this one`);
   await call("not ours: railway_status by name, from the first checkout, of the third checkout's sandbox says first that it is not this checkout's", "railway_status", { sandbox: thirdName }, notOurs(thirdName));
   await call("not ours: and from the third checkout, of the first checkout's sandbox, the same", "railway_status", { ...mine, sandbox: name }, notOurs(name));
   await call("ours: railway_status by name of its own sandbox does not say so", "railway_status", { ...mine, sandbox: thirdName }, new RegExp(`^(?![\\s\\S]*was made from another checkout)[\\s\\S]*${thirdName}`));

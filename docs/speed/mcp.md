@@ -803,6 +803,23 @@ listed now. Tell the person: saved and listed", and the platform's list read aft
 of a checkout with no record still gave its first answer at 23.2 s against the listing's 8 s bound (the listing itself
 was then given late and asked again); the time is in that status before the listing's clock starts, and is not found yet.
 
+**Run 6, the full run with a leg for whose save and whose sandbox (at `7cb4234`, automatic template off): 115 of 118
+in 2,191 s; six sandboxes, all destroyed by id, the three saves of the run deleted and none listed afterwards; slot
+released.** Machine load 6.3 before and 7.2 after, memory 57 to 62 % free; in the sandbox steal 2 to 38 %. The new leg
+(two checkouts, a sandbox and a save each, one environment), live: the save's result says it is on this checkout's
+record as its own; with its sandbox destroyed, the third checkout's status LEADS "YOUR WORK WAS SAVED as … from this
+checkout's sandbox launchpad-5fa4 (this checkout was on main at d10ec854): come back to it with railway_up …
+template=…"; its own save is listed first as "saved from THIS checkout's sandbox", the first checkout's after it as
+"saved from another checkout or machine", and the way back names its own; `railway_plan` lists the same. A status by
+name of the other checkout's sandbox begins "launchpad-5fa4 (d20fbc06) was made from another checkout or machine, not
+by this one", in both directions, and of its own sandbox does not. Three failures. Two are the harness's: its anchor
+for that sentence did not allow the id the tools print after the name (the words were right; anchor fixed after the
+run). One is the tools': the status of a checkout with no record now answers at 8.3 s (23.2 s in run 5: the 15 s was
+the building line's question waiting for a local daemon after the answer was written, removed in `699a780`), with the
+platform's list only and "railway_status again asks"; asked again at once it was handed the same late words, because
+the answer shared between askers for 10 s was the late one. Fixed after the run, unit only: the answer kept is the
+asking still going (`keepAsking`). The check from inside that failed in run 5 passed with the loosened anchor.
+
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.

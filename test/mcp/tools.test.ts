@@ -1959,3 +1959,27 @@ test("a copy whose data the daemon could not tell (decision ready-data-unknown) 
   assert.equal(describeHome(homeStateOf({ where: {}, data: { is: "fresh" } }), "open"), "");
   assert.equal(describeHome(homeStateOf({ where: {}, data: { is: "unknown" } }), "status", "launchpad-41c9"), "launchpad-41c9's data is unknown to its own daemon (whether it is its source's data or new): commands that ran once there keep their claims.");
 });
+
+test("a listing that came back late keeps asking: the status asked again is given the asking still going, not the same late words from the share (live run 6)", async () => {
+  const server = await import("../../mcp/server.ts");
+  const held = new Map<string, { at: number; answer: Promise<string> }>();
+  let asks = 0;
+  let land!: (full: string) => void;
+  const going = new Promise<string>(resolve => (land = resolve));
+  // The first asker's time ran out: it was given the late words, and the asking goes on.
+  const first = server.sharedAsking("k", () => (asks++, Promise.resolve("LATE")), 10_000, held);
+  assert.equal(await first, "LATE");
+  server.keepAsking("k", going, "LATE", 2000, held);
+  const second = server.sharedAsking("k", () => (asks++, Promise.resolve("ANEW")), 10_000, held);
+  setTimeout(() => land("FULL"), 50);
+  assert.equal(await second, "FULL", "the second asker waits for the asking that was still going");
+  assert.equal(asks, 1, "and nothing is asked a second time");
+  // Late again: the late words again, after the bound and no longer.
+  server.keepAsking("k2", new Promise<string>(() => {}), "LATE", 200, held);
+  const began = Date.now();
+  assert.equal(await server.sharedAsking("k2", () => Promise.resolve("ANEW"), 10_000, held), "LATE");
+  assert.ok(Date.now() - began < 1000);
+  // An asking that fails after its time is the late words, never a rejection.
+  server.keepAsking("k3", Promise.reject(new Error("gone")), "LATE", 200, held);
+  assert.equal(await server.sharedAsking("k3", () => Promise.resolve("ANEW"), 10_000, held), "LATE");
+});
