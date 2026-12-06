@@ -1273,6 +1273,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         const pct = stealOver(cpuBefore, now);
         if (pct !== undefined) mark("remote:cpu", { box: box.id, step, stealPct: pct, jiffies: now.all - cpuBefore!.all });
         cpuBefore = now;
+      } else if (line.startsWith("disk-checked ")) {
+        // What the check of a copy's disk against its save's manifest cost, inside the first exec.
+        mark("disk:checked", { box: box.id, ms: Number(line.slice("disk-checked ".length)) });
       } else if (line.startsWith("disk ")) {
         // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image (save-vouched, 6).
         const crash = line.startsWith("disk crash-image ") ? line.slice("disk crash-image ".length) : undefined;
@@ -1672,7 +1675,7 @@ export interface Vouched {
  * and a teardown capture also vouch for the workspace, which is the work, and for the data they carry. An automatic
  * template vouches for neither: its workspace is seeded again and its stores are emptied at the start.
  */
-export function vouchedFor(slug: string, kind: "automatic" | "named" | "capture", stores: string[] = []): Vouched {
+export function vouchedFor(slug: string, kind: "automatic" | "named" | "capture" | "fork", stores: string[] = []): Vouched {
   const own = kind !== "automatic";
   return { trees: [TOOL_DIR, HOME_DIR, ...(own ? [remoteProjectDir(slug)] : [])], stores: own ? stores : [] };
 }
@@ -1717,7 +1720,7 @@ const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(
  * it finds it frozen, and the guest runs on while the blocks are claimed. So the disk is made whole BEFORE and proven
  * unmoved AFTER (wholeAfterShell); a save that moved is deleted.
  */
-export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture", vouched: Vouched, waitS = 120): string {
+export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture" | "fork", vouched: Vouched, waitS = 120): string {
   const all = quoted([...vouched.trees, ...vouched.stores]);
   return [
     WHOLE_LIB,
@@ -1770,7 +1773,7 @@ export function wholeAfterShell(slug: string, vouched: Vouched): string {
  * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a disk with no manifest at all
  * is let through (a save a person named before there was one is never thrown away on that ground).
  */
-export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole() { :; }\n` : ""}why=$(whole) || { ${signal("stale disk $why")}; exit 45; }`;
+export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole() { :; }\n` : ""}C0=$(date +%s%N); why=$(whole) || { ${signal("stale disk $why")}; exit 45; }; ${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`;
 /** The same for Docker's images, once Docker answers (after the wait for it). */
 export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
 
@@ -2518,6 +2521,9 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       note(label, { step: "booting", id: created.id, acceptedAt: new Date().toISOString(), ...(busy ? { busy } : {}) });
       const facts = await waitRunning(created.id, environment, prefixes.length, 300_000);
       mark("fork:running", { label, box: created.id, volumes: facts.volumes.length });
+      // A copy of the base is handed over only if the base did not move while it was copied.
+      const moved = ws && from === source.id ? await baseVouched : undefined;
+      if (moved) throw Object.assign(new Error(`the base was written to while its disk was copied (${moved}); this fork was destroyed, not handed over`), { notVouched: true });
       if (chain && isFirst) {
         // Running, and nothing started in it: now the others are copied from it, and only then is it brought up.
         firstRuns(created.id);
@@ -2542,7 +2548,8 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         // Its data is a copy of the source's data: the same snapshot, from this checkout's record of what the source was handed.
         handedFrom: source.id,
         // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
-        before: { scripts: [`for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`, BOOT_STATE] },
+        // First of all the fork's own disk is checked against the manifest the base wrote under its seal (a copy of the first fork too).
+        before: { ...(ws ? { first: wholeCheckShell() } : {}), scripts: [`for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
@@ -2553,6 +2560,8 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
           mark("fork:reachable", { label, box: created!.id, ok: true });
         },
       });
+      const notWhole = diskNotWhole(up.refused);
+      if (notWhole) throw Object.assign(new Error(`its disk is not the one the base vouched for (${notWhole}); this fork was destroyed, not handed over`), { notVouched: true });
       const status = up.status;
       if (up.snapshot) record.snapshot = up.snapshot;
       updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).map(fork => (fork.id === record.id ? record : fork)) }));
@@ -2565,6 +2574,13 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       return status;
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
+      if ((error as { notVouched?: boolean }).notVouched && recorded) {
+        // Never handed over: destroyed (nothing of anyone's is on it yet), and dropped from the record.
+        const gone = recorded.id;
+        mark("fork:not-vouched", { label, box: gone, why: message.slice(0, 200) });
+        await destroySandbox(gone, environment, { discard: true }).catch(() => {});
+        updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).filter(fork => fork.id !== gone) }));
+      }
       if (chain && isFirst) firstRuns(undefined);
       sibling();
       if (!recorded) release(label);
@@ -2596,6 +2612,26 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (saved.ledger) markPending(saved.ledger, false);
     throw new Error(`Sandbox ${source.id} could not be prepared for copying (${ws ? "its workspace could not be sealed" : `its containers' restart policies could not be held, exit ${held.status}`}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
   }
+  // A fork owes what a save owes (save-vouched): under the seal the base's disk is made still, synced to the end and
+  // given its manifest before any copy is asked for; after the last copy of it is answered the same check runs there
+  // (`baseVouched`), and each fork checks its own disk first. A fork whose disk is not vouched is destroyed, not handed over.
+  const vouched = vouchedFor(slug, "fork", savedStores({ automatic: false, sealed: true, mounts: Object.values(saved.volumes ?? {}).map(mount => mount.mountPath) }).stores);
+  let vouch: (moved: string | undefined) => void = () => {};
+  const baseVouched = new Promise<string | undefined>(resolve => (vouch = resolve));
+  if (ws) {
+    const wholeAt = performance.now();
+    const whole = await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
+    mark("fork:whole", { box: source.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt) });
+    if (whole.status !== 0) {
+      await connectionTo(targetOf(source, slug)).request("/unseal", {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
+      for (const label of labels) {
+        release(label);
+        note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source was still being written to" });
+      }
+      if (saved.ledger) markPending(saved.ledger, false);
+      throw new Error(`Sandbox ${source.id} was still being written to after two minutes under its seal (${/^whole=moving (.*)$/m.exec(whole.output)?.[1]?.trim() ?? `exit ${whole.status}`}), so no fork was asked for: a copy taken now could hold names without their contents. Fork again when what is writing there has finished.`);
+    }
+  }
   // Instrumentation only (with marks on): what the base is while its copies are taken. Its lock by /state, and its
   // daemon's process by the record on its disk; read once the seal has answered and again when the last copy has
   // been answered, so a run can show the base was sealed, by one daemon, throughout.
@@ -2615,7 +2651,16 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (copies !== 0) return;
     if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
     // The one copy of the base is taken: its services come back. The others are copies of the first fork.
-    released = baseNow("copied").then(() => connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 })).then(
+    released = baseNow("copied")
+      .then(async () => {
+        // Before the seal is lifted: nothing vouched moved while the copies were taken, and no workload container ran.
+        const afterAt = performance.now();
+        const after = await execIn(cwd, source, wholeAfterShell(slug, vouched), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
+        const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
+        mark("fork:after", { box: source.id, ok: !moved, execMs: Math.round(performance.now() - afterAt), ...(moved ? { why: moved } : {}) });
+        vouch(moved);
+      })
+      .then(() => connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 })).then(
       answer => {
         // Open at once; its services start behind the reply (`started.pending`), as after a build: not a failure.
         const ok = answer.status === 200 && answer.reply.ok === true;

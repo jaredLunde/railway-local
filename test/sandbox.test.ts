@@ -943,3 +943,11 @@ test("the same-slice template fallback is on by default; RLOCAL_NEAREST_TEMPLATE
   assert.equal(nearestWanted({ RLOCAL_NEAREST_TEMPLATE: "1" }), true);
   assert.equal(nearestWanted({ RLOCAL_NEAREST_TEMPLATE: "off" }), false);
 });
+
+test("a fork owes what a save owes: the base's manifest under the seal vouches for the workspace and the data, and the fork's first exec checks its own disk and says what the check cost", async () => {
+  const { vouchedFor, wholeWriteShell, wholeCheckShell, savedStores, DOCKER_VOLUMES } = await import("../src/sandbox.ts");
+  const vouched = vouchedFor("app", "fork", savedStores({ automatic: false, sealed: true, mounts: ["/data/db"] }).stores);
+  assert.deepEqual(vouched, { trees: ["/opt/rlocal", "/root", "/work/app"], stores: ["/data/db", DOCKER_VOLUMES] });
+  assert.match(wholeWriteShell("base-id", "fork", vouched), /echo "save base-id fork"/);
+  assert.match(wholeCheckShell(), /disk-checked \$\(\( \(\$\(date \+%s%N\) - C0\) \/ 1000000 \)\)/);
+});
