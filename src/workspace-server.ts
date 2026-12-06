@@ -1044,7 +1044,8 @@ export class WorkspaceCore {
       this.writeManifest({ ...was, ...(id ? { sandboxId: id } : {}), branch, head: head.out, data, preparing: true });
       // Onto fresh data, whoever called: what ran once on the source's data has not run on this.
       if (data.is === "fresh") rmSync(join(this.options.stateDir, "runs"), { recursive: true, force: true });
-      did(`the data is ${data.is === "fresh" ? "fresh: once-claims are cleared" : data.is === "copy" ? "a copy of the source's: once-claims stand" : "the same: once-claims stand"} (${data.by === "caller" ? "said by the caller" : `read from the disk: ${data.why}`})`);
+// Said with the step: what the data was taken to be, and on whose word.
+      this.step = { n: 7, what: `write the manifest with this sandbox's id; the data is ${data.is === "fresh" ? "fresh: once-claims are cleared" : data.is === "copy" ? "a copy of the source's: once-claims stand" : "the same: once-claims stand"} (${data.by === "caller" ? "said by the caller" : `read from the disk: ${data.why}`})` };
     } catch (error) {
       return fail(7, this.step!.what, String(error));
     }

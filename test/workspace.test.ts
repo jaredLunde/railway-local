@@ -3657,6 +3657,8 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
       const made = (await copy.handle("/ready", { kind: "restore", start: false, id: me, ...said })).reply as { lock: string };
       assert.equal(made.lock, "open");
       const manifest = JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")) as { data?: { is: string; by: string } };
+      const steps = (made as unknown as { steps: Array<{ step: string }> }).steps.map(row => row.step);
+      assert.match(steps.find(step => step.startsWith("7."))!, onDisk === "fresh" && !("freshData" in said) && !("data" in said) ? /the data is fresh: once-claims are cleared \(read from the disk: the test's disk\)/ : /the data is (fresh|a copy of the source's): once-claims (are cleared|stand) \((said by the caller|read from the disk: the test's disk)\)/);
       return { kept: existsSync(join(base.state, "runs", "migrate.json")), data: `${manifest.data?.is} by ${manifest.data?.by}` };
     } finally {
       copy.close();
