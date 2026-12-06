@@ -286,6 +286,20 @@ export const SESSION_ROUTE = "/session";
 const SESSION_CHECK_MS = 5000;
 export const SESSION_ASK_EVERY_MS = 30_000;
 
+/**
+ * The lock a daemon left on this disk for this sandbox, if it is one that forbids starting the workload: for
+ * `rlocal up`, which runs in its own process. `stateDir` is the workspace's state directory.
+ */
+export function lockOnDisk(stateDir: string, sandboxId = ""): { lock: "sealing" | "sealed" | "closing"; at?: string } | undefined {
+  try {
+    const kept = JSON.parse(readFileSync(join(stateDir, "lock.json"), "utf8")) as { sandbox?: string; lock?: string; at?: string };
+    if ((kept.sandbox ?? "") !== sandboxId) return undefined;
+    return kept.lock === "sealing" || kept.lock === "sealed" || kept.lock === "closing" ? { lock: kept.lock, ...(kept.at ? { at: kept.at } : {}) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const safeId = (id: string): string | undefined => (/^[A-Za-z0-9._:-]{1,120}$/.test(id) ? id.replace(/[:.]/g, "_") : undefined);
 
 export class WorkspaceCore {

@@ -9,7 +9,7 @@ import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
-import { WorkspaceCore, answerHttp, processTable } from "./workspace-server.ts";
+import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
@@ -836,7 +836,7 @@ async function serve(flags: Flags): Promise<void> {
     teardown: () => readTeardown(first.evaluated.root),
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
-      const stopped = first.compose.removeAllBut(ROUTER_KEY);
+      const stopped = await first.compose.removeAllButAsync(ROUTER_KEY);
       return stopped.ok ? { ok: true } : { ok: false, container: stopped.container ?? "a container", ...(stopped.detail ? { detail: stopped.detail } : {}) };
     },
     // Ready, step 1: whatever workload container the copied disk holds is removed, never started.
@@ -919,6 +919,8 @@ async function serve(flags: Flags): Promise<void> {
       }
       response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
       response.flushHeaders();
+      // Nothing is applied under a seal or a close, whoever asks.
+      if (core.lock === "sealing" || core.lock === "sealed" || core.lock === "closing") return void response.end(`  the workspace is ${core.lock}: nothing is applied until it is open again\n${EXIT_MARK}1\n`);
       busy += 1;
       queue = queue.then(async () => {
         // What this apply is of: the generation current when it starts. How it ends is what `applied` goes by.
@@ -1193,6 +1195,13 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   const loaded = await load({ ...flags, retryImages: true, refresh: !flags.reapply });
   mark("up:loaded");
   const { plan, state, compose } = loaded;
+  // A sealed workspace has its services stopped on purpose (a fork or a save is being taken of the disk), and the
+  // seal is on disk so that it outlives the daemon. An `up` from outside the daemon would start the workload under
+  // it and leave the lock saying "sealed": refused, in words. (The daemon's own start after an unseal is `served`.)
+  if (!served) {
+    const held = lockOnDisk(join(state.dir, "workspace"), process.env.RAILWAY_SANDBOX_ID ?? "");
+    if (held) throw new Error(held.lock === "closing" ? "this workspace is being destroyed: nothing is started in it." : `this workspace is ${held.lock}${held.at ? ` (since ${held.at})` : ""}: its services are stopped on purpose while a fork or a save is taken, and rlocal up does not lift a seal. Whoever sealed it unseals it when it is done. If that client is gone, \`rlocal down\` and then \`rlocal up\` start it afresh and end the seal.`);
+  }
   // The follower's apply is for a project that is running: after `down` there is nothing to re-apply to.
   // One look at Docker serves everything up to the builds: this check, the feed's first document, the router's early start.
   const atStart = await compose.psAsync();
@@ -1914,6 +1923,8 @@ async function down(flags: Flags): Promise<void> {
   // First, so that nothing re-applies the project while it is being stopped.
   watching.stopFollowing(state.dir, undefined, "rlocal down");
   stopServer(state.dir);
+  // A person taking the stack down ends a seal with it: the next `up` starts from nothing. (Not `closing`: that never ends.)
+  if (lockOnDisk(join(state.dir, "workspace"), process.env.RAILWAY_SANDBOX_ID ?? "")?.lock !== "closing") rmSync(join(state.dir, "workspace", "lock.json"), { force: true });
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });

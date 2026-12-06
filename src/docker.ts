@@ -75,6 +75,25 @@ export class Compose {
     if (left.length === 0) return { ok: true, removed: before.map(row => row.name) };
     return { ok: false, removed: before.filter(row => !left.some(still => still.id === row.id)).map(row => row.name), container: left[0]!.name, detail: ran.stderr.trim().split("\n").pop() ?? "" };
   }
+
+  /**
+   * `removeAllBut` without holding this process: a seal's stop takes as long as the slowest container's grace period
+   * (seconds), and the daemon serves reads meanwhile. What is left after Compose is stopped and removed together.
+   */
+  async removeAllButAsync(keep: string): Promise<{ ok: boolean; removed: string[]; container?: string; detail?: string }> {
+    const workload = async () => (await this.psAsync()).filter(row => row.service !== keep);
+    const before = await workload();
+    if (before.length === 0) return { ok: true, removed: [] };
+    const ran = await this.start(["rm", "--stop", "--force", ...new Set(before.map(row => row.service))]);
+    const stragglers = await workload();
+    if (stragglers.length) {
+      await docker(["stop", ...stragglers.map(row => row.id)]);
+      await docker(["rm", ...stragglers.map(row => row.id)]);
+    }
+    const left = stragglers.length ? await workload() : [];
+    if (left.length === 0) return { ok: true, removed: before.map(row => row.name) };
+    return { ok: false, removed: before.filter(row => !left.some(still => still.id === row.id)).map(row => row.name), container: left[0]!.name, detail: ran.output.trim().split("\n").pop() ?? "" };
+  }
 }
 
 // Reads containers by Compose label rather than through `docker compose ps`,
