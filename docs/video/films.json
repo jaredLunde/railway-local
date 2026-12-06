@@ -15,6 +15,15 @@
       "report": "test/reports/s3-door-a.json",
       "run": "s3-door-a-20261206T073303Z"
     },
-    { "file": "docs/video/s5-door-b.mp4", "report": "test/reports/s5-door-b.json", "run": "s5-door-b-20261206T073202Z" }
+    {
+      "file": "docs/video/s5-door-b.mp4",
+      "report": "test/reports/s5-door-b.json",
+      "run": "s5-door-b-20261206T073202Z"
+    },
+    {
+      "file": "docs/video/s6-door-b.mp4",
+      "report": "test/reports/s6-door-b.json",
+      "run": "s6-door-b-20261206T061020Z"
+    }
   ]
 }
