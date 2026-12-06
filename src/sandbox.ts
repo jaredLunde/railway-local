@@ -2892,7 +2892,10 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   const takeToken = forkToken();
   const forkManifest = manifestFile("fork", takeToken);
   // The same token holds the base's seal for this take (the daemon counts holders: another take's unseal never opens it under this one).
-  const sealHolder = { token: takeToken, by: "fork" };
+  // Its time is said, not left to the daemon's default: the seal is held by this token and the daemon's clock, never by
+  // a stream (the stream may be one the MCP server lends, which outlives this command), so a command that dies leaves
+  // the base sealed for at most this long.
+  const sealHolder = { token: takeToken, by: "fork", forSec: FORK_SEAL_FOR_S };
   if (backend.target !== "raildev") throw new Error("Forking a sandbox with its volumes needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to fork. Create one with: rlocal sandbox up");
@@ -3452,6 +3455,8 @@ export async function takeAfter(channel: TakeChannel, take: TakeAsked, byExec: (
 
 /** How long a named save has what is in hand waited for before the seal is given up (the daemon's own default is ten minutes). */
 export const SEAL_WAIT_S = 300;
+/** How long a fork's holder keeps the base sealed if it is never heard of again: the wait for what was in hand, then the copies asked and the after-check, with room. The daemon's own default is fifteen minutes. */
+export const FORK_SEAL_FOR_S = 600;
 
 /** What a seal that is waiting says. Pure. Nothing when the daemon names nothing in hand. */
 export const sealingSaid = (sealing: { waitingFor?: string; forMs?: number } | undefined): string | undefined =>

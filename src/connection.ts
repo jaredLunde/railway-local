@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { chmodSync, rmSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mark } from "./timing.ts";
 
 // The held connection from this machine to a sandbox's workspace daemon.
@@ -549,8 +553,170 @@ export function connectionTo(target: SandboxTarget): Connection {
   const key = `${target.environmentId}/${target.sandboxId}`;
   let connection = connections.get(key);
   // Every caller gets the lifetime rule with the connection: a reply that says the counted session ended starts it.
-  if (!connection) connections.set(key, (connection = new Connection(sandboxStream(target), { startSession: () => startSession(target), tell: words => void process.stderr.write(`  ${words}\n`) })));
+  if (!connection) connections.set(key, (connection = new Connection(streamTo(target), { startSession: () => startSession(target), tell: words => void process.stderr.write(`  ${words}\n`) })));
   return connection;
+}
+
+// ---- a stream lent by a process that already holds one (decision borrowed-stream) ------------------------------------
+//
+// A command is a new process: its own stream to a sandbox costs the client's start, the exec, and the platform
+// starting the relay in the guest (3.4 and 3.5 s in run 32) before its first request is read. A long-lived process on
+// the same machine (the MCP server) already holds a stream to that sandbox. It LENDS it: a unix socket (`lentPathFor`),
+// speaking the stream's own lines (`{ id, route, body }` in, `{ id, status, reply }` out), each request
+// sent on up the held connection UNDER THE SAME ID. The command BORROWS it: `RLOCAL_VIA` names the socket and
+// `RLOCAL_VIA_SANDBOX` the one sandbox it reaches. Nothing is left running that was not running already.
+//
+//   - A socket that cannot be reached (no lender, a lender that died) is not a failure: the command opens its own
+//     stream as before, and stays on it. Requests in flight are sent again there under the same ids, and the daemon
+//     answers a request it has already run from the reply it kept, so nothing is done twice.
+//   - A borrower that dies takes nothing with it: what it asked is still carried out and answered to nobody. What it
+//     HELD in the sandbox (a seal) is held by the token and the clock it was asked with, never by this stream, which
+//     outlives the borrower by design.
+//   - Only requests DOWN are lent. What the daemon sends up the held stream stays the lender's to answer.
+
+/** How long the lender waits for the daemon's reply to a lent request: longer than any caller waits (an unseal: 20 minutes). */
+const LENT_TIMEOUT_MS = 30 * 60_000;
+
+/** The socket and the sandbox this process was told it may borrow a stream to, or undefined. */
+export function viaOf(env: NodeJS.ProcessEnv = process.env): { path: string; sandboxId: string } | undefined {
+  const path = (env.RLOCAL_VIA ?? "").trim();
+  const sandboxId = (env.RLOCAL_VIA_SANDBOX ?? "").trim();
+  return path && sandboxId ? { path, sandboxId } : undefined;
+}
+
+/**
+ * Where a process lends its stream to one sandbox: in the temporary directory, not beside the checkout, because a unix
+ * socket's path is at most about a hundred bytes. Named by the lender's pid and the sandbox, so two lenders never share one.
+ */
+export const lentPathFor = (sandboxId: string, pid: number = process.pid): string => join(tmpdir(), `rlocal-lent-${pid}-${sandboxId.replace(/[^0-9a-zA-Z]/g, "").slice(0, 12)}.sock`);
+
+/** A stream that is a lender's socket. Rejects when the socket cannot be connected to. */
+export function borrowedStream(path: string): (onText: (text: string) => void) => Promise<Stream> {
+  return onText =>
+    new Promise<Stream>((resolve, reject) => {
+      const socket = connect(path);
+      let why: string | undefined;
+      let finish: () => void = () => undefined;
+      const ended = new Promise<void>(done => (finish = done));
+      socket.setEncoding("utf8");
+      socket.once("connect", () =>
+        resolve({
+          write: line => new Promise<void>((written, failed) => socket.write(line, error => (error ? failed(error) : written()))),
+          ended,
+          close: () => socket.destroy(),
+          why: () => why,
+        }),
+      );
+      socket.on("data", text => onText(String(text)));
+      socket.on("error", error => {
+        why = `the lent stream's socket: ${error.message}`;
+        reject(error);
+      });
+      socket.on("close", () => finish());
+    });
+}
+
+/**
+ * How a stream to a sandbox is opened by this process: the lent one when one was named for this very sandbox and its
+ * socket answers, its own otherwise. Once its own, always its own: a lender that went away is not asked again.
+ */
+export function streamTo(target: SandboxTarget, own: (onText: (text: string) => void) => Promise<Stream> = sandboxStream(target), via = viaOf()): (onText: (text: string) => void) => Promise<Stream> {
+  if (!via || via.sandboxId !== target.sandboxId) return own;
+  let lent = true;
+  return async onText => {
+    if (lent) {
+      try {
+        const stream = await borrowedStream(via.path)(onText);
+        mark("stream:borrowed", { box: target.sandboxId });
+        return stream;
+      } catch (error) {
+        lent = false;
+        mark("stream:not-lent", { box: target.sandboxId, why: (error instanceof Error ? error.message : String(error)).split("\n")[0] });
+      }
+    }
+    return own(onText);
+  };
+}
+
+/** A stream being lent: its socket, and how many requests it has carried. */
+export interface Lending {
+  readonly path: string;
+  carried(): number;
+  /** Stops lending, ends the borrowers' sockets and removes the socket's file. Requests already sent up are still carried out; their borrowers get no answer here. */
+  close(): void;
+}
+
+/**
+ * Lends a held connection on a unix socket (mode 600: this user's processes only). Each line a borrower writes is one
+ * request, sent up the connection under the borrower's id and answered with one line. A line seen again under an id
+ * still in flight or lately answered (a borrower that reconnected) gets that one answer: the request is not sent
+ * twice from here. A request the connection could not get answered is said so as status 502 with the reason, never
+ * left unanswered.
+ */
+export function lendConnection(connection: Pick<Connection, "request">, path: string): Promise<Lending> {
+  const answers = new Map<string, Promise<string>>();
+  let carried = 0;
+  const answer = (id: string, route: string, body: unknown): Promise<string> => {
+    let known = answers.get(id);
+    if (!known) {
+      carried += 1;
+      known = connection.request(route, body, { id, timeoutMs: LENT_TIMEOUT_MS }).then(
+        reply => `${JSON.stringify({ id, status: reply.status, reply: reply.reply, lent: true })}\n`,
+        error => `${JSON.stringify({ id, status: 502, reply: { error: `the process lending its stream could not get ${route} answered: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}` }, lent: true })}\n`,
+      );
+      answers.set(id, known);
+      if (answers.size > 1024) answers.delete(answers.keys().next().value as string);
+    }
+    return known;
+  };
+  const borrowers = new Set<{ destroy(): unknown }>();
+  const server = createServer(socket => {
+    let buffer = "";
+    borrowers.add(socket);
+    socket.setEncoding("utf8");
+    socket.on("error", () => undefined);
+    socket.on("close", () => borrowers.delete(socket));
+    socket.on("data", text => {
+      buffer += String(text);
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end === -1) return;
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        let asked: { id?: unknown; route?: unknown; body?: unknown };
+        try {
+          asked = JSON.parse(line) as typeof asked;
+        } catch {
+          continue;
+        }
+        if (typeof asked.id !== "string" || typeof asked.route !== "string") continue;
+        void answer(asked.id, asked.route, asked.body).then(said => void (socket.destroyed || socket.write(said)));
+      }
+    });
+  });
+  return new Promise<Lending>((resolve, reject) => {
+    rmSync(path, { force: true });
+    server.once("error", reject);
+    server.listen(path, () => {
+      try {
+        chmodSync(path, 0o600);
+      } catch {
+        // The directory's own mode still applies.
+      }
+      // A lender does not stay alive to lend: the process that holds the stream decides when it ends.
+      server.unref();
+      resolve({
+        path,
+        carried: () => carried,
+        close() {
+          server.close();
+          // A borrower still connected is told at once, by its socket ending: it goes on over a stream of its own.
+          for (const borrower of borrowers) borrower.destroy();
+          rmSync(path, { force: true });
+        },
+      });
+    });
+  });
 }
 
 /** Closes and forgets the connection to a sandbox (it was destroyed, or this process is done with it). */

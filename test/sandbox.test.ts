@@ -1843,6 +1843,9 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   assert.match(source, /vouch\(moved \?\? ended\.lapsed\);/);
   assert.ok(source.indexOf('"/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);\n        const ended') < source.indexOf("vouch(moved ?? ended.lapsed);"), "the copies are vouched only after this take's hold has ended");
   assert.match(source, /"\/seal", \{ \.\.\.sealAsked\(\), \.\.\.sealHolder, take: takeAsked \}/);
+  // The holder's time is said with the token: a seal is held by token and clock, never by the stream that asked it.
+  assert.ok(source.includes('const sealHolder = { token: takeToken, by: "fork", forSec: FORK_SEAL_FOR_S };'));
+  assert.ok(source.includes("export const FORK_SEAL_FOR_S = 600;"));
   assert.match(baseNotVouchedSaid(sealEnded({ status: 200, reply: { ok: false, lapsed: true, reason: "ran out" } }).lapsed!), /^the base's disk is not vouched for: the seal this take held ran out before the take ended/);
   // A named save under the seal has its name only after its own /unseal answered not lapsed; lapsed, it goes by its
   // unchecked name and the name is never touched, so an earlier save of that name stands (named-save-never-neither).

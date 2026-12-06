@@ -441,3 +441,120 @@ test("the relay's marks beside a reply are read as numbers, with how long its co
   const sandbox = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.ok(sandbox.includes("if (options.ready && workspacePath()) connectionTo(targetOf(box, slug)).warm();"));
 });
+
+// ---- a stream lent by a process that already holds one (decision borrowed-stream) ----
+
+const lentTarget = { sandboxId: "base-1", environmentId: "env-1", projectDir: "/work/app" };
+const lentPath = async () => (await import("node:path")).join((await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "rlocal-lent-")), "s");
+const never = async (): Promise<Stream> => {
+  throw new Error("the command opened a stream of its own");
+};
+
+test("lent stream: a command's requests ride the stream another process holds, under their own ids; it opens none of its own", async () => {
+  const { lendConnection, streamTo, viaOf } = await import("../src/connection.ts");
+  const relay = daemon();
+  const holder = new Connection(relay.open);
+  await holder.request("/state", {}, { id: "held" });
+  const path = await lentPath();
+  const lending = await lendConnection(holder, path);
+  const via = viaOf({ RLOCAL_VIA: path, RLOCAL_VIA_SANDBOX: "base-1" });
+  assert.deepEqual(via, { path, sandboxId: "base-1" });
+  const command = new Connection(streamTo(lentTarget, never, via));
+  const [seal, state] = await Promise.all([command.request<{ echo: string }>("/seal", { text: "the seal" }, { id: "seal-1" }), command.request<{ route: string }>("/state", {}, { id: "state-1" })]);
+  assert.equal(seal.status, 200);
+  assert.equal(seal.reply.echo, "the seal");
+  assert.equal(state.reply.route, "/state");
+  assert.equal(relay.streams.length, 1, "a second stream to the sandbox was opened");
+  assert.deepEqual(relay.streams[0]!.lines.map(line => JSON.parse(line).id), ["held", "seal-1", "state-1"]);
+  assert.equal(lending.carried(), 2);
+  command.close();
+  lending.close();
+  holder.close();
+  assert.equal((await import("node:fs")).existsSync(path), false, "the socket was left behind");
+});
+
+test("lent stream: named for another sandbox, or not named, the command's stream is its own", async () => {
+  const { streamTo, viaOf } = await import("../src/connection.ts");
+  const own = daemon();
+  assert.equal(viaOf({}), undefined);
+  assert.equal(viaOf({ RLOCAL_VIA: "/tmp/x" }), undefined);
+  assert.equal(streamTo(lentTarget, own.open, undefined), own.open);
+  assert.equal(streamTo(lentTarget, own.open, { path: "/nowhere/s", sandboxId: "fork-9" }), own.open);
+});
+
+test("lent stream: no lender at the socket is not a failure: the command opens its own stream and stays on it", async () => {
+  const { streamTo } = await import("../src/connection.ts");
+  const own = daemon();
+  const open = streamTo(lentTarget, own.open, { path: await lentPath(), sandboxId: "base-1" });
+  const command = new Connection(open);
+  assert.equal((await command.request<{ echo: string }>("/seal", { text: "alone" }, { id: "s" })).reply.echo, "alone");
+  assert.equal(own.streams.length, 1);
+  own.streams[0]!.end();
+  assert.equal((await command.request<{ echo: string }>("/state", { text: "again" }, { id: "t" })).reply.echo, "again");
+  assert.equal(own.streams.length, 2);
+  command.close();
+});
+
+test("lent stream: the lender goes away with a request unanswered: the command sends it again on its own stream under the same id, and it runs once", async () => {
+  const { lendConnection, streamTo } = await import("../src/connection.ts");
+  // One daemon behind both streams: it keeps each reply under its id.
+  const relay = daemon();
+  relay.mute();
+  const holder = new Connection(relay.open);
+  const path = await lentPath();
+  const lending = await lendConnection(holder, path);
+  const command = new Connection(streamTo(lentTarget, relay.open, { path, sandboxId: "base-1" }));
+  const seal = command.request<{ echo: string }>("/seal", { text: "held" }, { id: "seal-9" });
+  for (let waited = 0; waited < 200 && !relay.ran.get("seal-9"); waited += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(relay.ran.get("seal-9"), 1, "the request did not reach the daemon over the lent stream");
+  // The lender stops (or dies): the borrower's socket ends with it, and the held stream too.
+  lending.close();
+  holder.close();
+  relay.unmute();
+  const reply = await seal;
+  assert.equal(reply.reply.echo, "held");
+  assert.equal(relay.ran.get("seal-9"), 1, "the seal was asked of the daemon twice");
+  assert.equal(JSON.parse(relay.streams.at(-1)!.lines[0]!).id, "seal-9");
+  command.close();
+});
+
+test("lent stream: a borrower that reconnects and asks again under the same id gets the one answer; one that dies leaves its request carried out", async () => {
+  const { lendConnection, borrowedStream } = await import("../src/connection.ts");
+  const relay = daemon();
+  relay.mute();
+  const holder = new Connection(relay.open);
+  const path = await lentPath();
+  const lending = await lendConnection(holder, path);
+  const said: string[] = [];
+  const first = await borrowedStream(path)(text => said.push(text));
+  await first.write(`${JSON.stringify({ id: "seal-2", route: "/seal", body: { text: "once" } })}\n`);
+  for (let waited = 0; waited < 200 && !relay.ran.get("seal-2"); waited += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  // The borrower dies before the answer.
+  first.close();
+  await first.ended;
+  assert.equal(relay.ran.get("seal-2"), 1, "the request was not carried out");
+  // Another comes and asks under the same id.
+  const second = await borrowedStream(path)(text => said.push(text));
+  await second.write(`${JSON.stringify({ id: "seal-2", route: "/seal", body: { text: "once" } })}\n`);
+  relay.streams[0]!.deliver(relay.kept.get("seal-2")!);
+  for (let waited = 0; waited < 200 && !said.length; waited += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  const answer = JSON.parse(said.join("")) as { id: string; status: number; reply: { echo: string }; lent: boolean };
+  assert.deepEqual([answer.id, answer.status, answer.reply.echo, answer.lent], ["seal-2", 200, "once", true]);
+  assert.equal(relay.streams[0]!.lines.length, 1, "the lender sent the request up twice");
+  assert.equal(lending.carried(), 1);
+  second.close();
+  lending.close();
+  holder.close();
+});
+
+test("lent stream: a request the lender's connection cannot get answered is said so, as 502 with the reason", async () => {
+  const { lendConnection, streamTo } = await import("../src/connection.ts");
+  const path = await lentPath();
+  const lending = await lendConnection({ request: async () => Promise.reject(new Error("The stream to the sandbox ended, and a new one could not be kept open.")) } as never, path);
+  const command = new Connection(streamTo(lentTarget, never, { path, sandboxId: "base-1" }));
+  const reply = await command.request<{ error: string }>("/seal", {}, { id: "x" });
+  assert.equal(reply.status, 502);
+  assert.match(reply.reply.error, /the process lending its stream could not get \/seal answered: The stream to the sandbox ended/);
+  command.close();
+  lending.close();
+});
