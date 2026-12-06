@@ -815,6 +815,50 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
   rmSync(join(other, ".."), { recursive: true, force: true });
 }
 
+/**
+ * Live test (a) of the same-slice fallback (decision template-per-slice, step 2): a checkout whose api has another
+ * dependency manifest finds no template of exactly its inputs, starts from the latest one of its slice (the base's,
+ * saved by this run), and the api is BUILT AGAIN there from this checkout's files: the image that runs holds the
+ * changed manifest, and nothing of the template's data is served.
+ */
+async function nearest(staged: Stage, target: SandboxTarget, where: string[], upArgs: string[]): Promise<void> {
+  const other = otherCheckout(staged.copy.project);
+  const manifest = join(other, "apps", "api", "package.json");
+  const marker = `nearest-${Date.now().toString(36)}`;
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/\}\s*$/, `, "x-harness": "${marker}" }\n`));
+  const wanted = autoTemplateName(loadForSandbox({ cwd: other }), ["--only", "api"], ["db"]);
+  const base = autoTemplateName(loadForSandbox({ cwd: staged.copy.project }), ["--only", "api"], ["db"]);
+  const timing = join(LOGS, "nearest-timing.jsonl");
+  rmSync(timing, { force: true });
+  await keepAlive(target, 900);
+  const up = await cli(other, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...upArgs.filter(arg => arg !== "--no-auto-template")], "9-nearest-up", 25 * 60_000, { RLOCAL_TIMING_FILE: timing, RLOCAL_NEAREST_TEMPLATE: "1" });
+  const saved = recordOf(other);
+  if (saved?.id) extraSandboxes.push(saved.id);
+  run.timings.nearestUpS = up.seconds;
+  const marks = marksOf(timing);
+  const said = up.output.split("\n").find(line => /started from the automatic template/.test(line)) ?? "";
+  const built = up.output.split("\n").filter(line => /^\s*\S+\s+api\s+railpack/.test(line.replace(/\u001b\[[0-9;]*m/g, ""))).map(line => line.trim());
+  run.note("nearest: the CPU the host took from the new sandbox (steal), by step of its bring-up", marks.filter(entry => entry.phase === "remote:cpu").map(entry => `${entry.step} ${entry.stealPct}%`).join(", ") || "not read");
+  if (!run.check(
+    "nearest: with no template of exactly its build inputs, a checkout starts from the latest template of its slice and ends ready",
+    up.status === 0 && Boolean(saved?.id) && wanted !== base && wanted.slice(0, -9) === base.slice(0, -9) && said.includes(base) && /latest disk of this slice/.test(said) && /Ready in/.test(up.output),
+    `exit ${up.status} in ${up.seconds} s (from nothing: ${run.timings.upS} s; from the exact template: ${run.timings.templateUpS ?? "?"} s); wanted ${wanted}, started from ${base}; ${run.oneLine(said).slice(0, 160)}; ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}`,
+  ) || !saved?.id) return void rmSync(join(other, ".."), { recursive: true, force: true });
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const seen = await execOnce(there, [`c=$(docker ps --format '{{.Names}}' | grep -E -- '-api-1$' | head -1)`, `echo "running=$(docker exec "$c" sh -c 'grep -c "${marker}" package.json' 2>/dev/null || echo 0)"`, `echo "image=$(docker inspect -f '{{.Image}}' "$c" | cut -c8-19) created=$(docker inspect -f '{{.Created}}' "$(docker inspect -f '{{.Image}}' "$c")")"`, `echo "now=$(date -u +%FT%TZ)"`, `echo "buildlog=$(ls -la --time-style=+%T .railway/local/build/ 2>/dev/null | grep -c api)"`].join("\n"), { cwd: there.projectDir });
+  const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  const cleared = marks.find(entry => entry.phase === "template:data-cleared");
+  run.check(
+    "nearest: the service whose build inputs differ was built again there from this checkout's files (the image that runs holds the changed manifest), and the template's data stores were emptied",
+    fact.running === "1" && built.some(line => /built in/.test(line)) && Number(cleared?.volumes ?? 0) > 0 && !marks.some(entry => entry.phase === "template:data-kept"),
+    `the changed manifest in the running api container: ${fact.running === "1" ? "present" : `absent (${fact.running})`}; the bring-up's build line: ${built.join(" | ") || "none"}; ${fact.image}; data stores emptied at the start: ${cleared?.volumes ?? "no mark"}`,
+  );
+  disconnect(there);
+  const gone = await cli(other, ["sandbox", "destroy", ...where], "9-nearest-destroy", 10 * 60_000);
+  run.note("nearest: its sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s`);
+  rmSync(join(other, ".."), { recursive: true, force: true });
+}
+
 /** A named save under the daemon's seal, the sandbox destroyed, and the save resumed by name in a new sandbox. */
 async function save(staged: Stage, target: SandboxTarget, where: string[], name: string, upArgs: string[]): Promise<SandboxTarget | undefined> {
   const project = staged.copy.project;
@@ -929,6 +973,7 @@ try {
       if (WITH.has("together")) await together(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
+      if (WITH.has("template") && WITH.has("nearest")) await nearest(staged, target, where, upArgs);
       if (WITH.has("save")) {
         const resumed = await save(staged, target, where, saved.name ?? "", upArgs);
         if (resumed && WITH.has("returning")) await returning(resumed, 2);
