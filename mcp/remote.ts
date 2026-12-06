@@ -761,14 +761,30 @@ export const QUIET_IN_BUILD_S = 600;
 const QUIET_LINE = /nothing from rlocal up in the sandbox for (\d+) s/;
 
 /**
- * When the start last printed a line of its own, from its log: the log's last write, less what the client's own
- * "nothing from rlocal up in the sandbox for N s" line says when that is the last line (the client writes one a
- * minute while the start is silent, so the file's age alone would never grow). Pure.
+ * When the start is known to have been silent since, from its log. The client writes a "nothing from rlocal up in the
+ * sandbox for N s" line a minute while it hears nothing, so the file's age alone never grows. Its N is NOT taken as
+ * the silence: the client counts from the last output it received, and it was seen live to write "for 301 s" straight
+ * after the start's own "built" and "Start" lines (which then cost a waiting status an early return, 120 s into
+ * nothing). What the file itself proves is used instead: the FIRST line of the trailing run of such lines was written
+ * after the start's last own line, so the start has been silent at least since then: the last write, less the
+ * difference between the run's last and first N. With no such line last, the last write. Never overstates. Pure.
  */
 export function heardAt(logTail: string, writtenAtMs: number): number {
-  const last = logTail.split("\n").filter(line => line.trim()).at(-1) ?? "";
-  const quiet = QUIET_LINE.exec(last);
-  return quiet ? writtenAtMs - Number(quiet[1]) * 1000 : writtenAtMs;
+  const lines = logTail.split("\n").filter(line => line.trim());
+  const run: number[] = [];
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const quiet = QUIET_LINE.exec(lines[index]!);
+    if (!quiet) break;
+    run.unshift(Number(quiet[1]));
+  }
+  return run.length ? writtenAtMs - Math.max(0, run.at(-1)! - run[0]!) * 1000 : writtenAtMs;
+}
+
+/** What the client last said the sandbox answered beside a silent start (its memory, swap and load), when it said so. Pure. */
+export function besideOf(logTail: string): string | undefined {
+  const last = logTail.split("\n").filter(line => QUIET_LINE.test(line)).at(-1) ?? "";
+  const said = /the sandbox answers beside it: (.+)$/.exec(last.trim())?.[1]?.replace(/[;\s]+$/, "");
+  return said ? maskUrlPasswords(said).slice(0, 300) : undefined;
 }
 
 /** The start's own last lines, without the client's "nothing from … for N s" lines. Pure. */
@@ -787,6 +803,8 @@ export function quietStep(given: { heardAt: number; now: number; building: boole
 
 /** A start that has gone quiet, as a wait returns it. */
 export interface Quiet {
+  /** What the sandbox answered beside the silent start, in the client's words (memory, swap, load). */
+  beside?: string;
   seconds: number;
   bound: number;
   step: string;
@@ -820,7 +838,8 @@ export function quietOf(site: Site, fork: string | undefined, toldAt?: number): 
   const tail = readTail(found.file.log, 32 * 1024);
   const step = found.job.progress.step;
   const said = quietStep({ heardAt: heardAt(tail, written), now: Date.now(), building: step === "build", ...(toldAt === undefined ? {} : { toldAt }) });
-  return said.quiet ? { seconds: said.seconds, bound: said.bound, step, lines: ownLines(tail) } : undefined;
+  const beside = besideOf(tail);
+  return said.quiet ? { seconds: said.seconds, bound: said.bound, step, lines: ownLines(tail), ...(beside ? { beside } : {}) } : undefined;
 }
 
 /**

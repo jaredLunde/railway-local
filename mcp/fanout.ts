@@ -497,12 +497,13 @@ export const HOME_NEEDS = "A sandbox that an agent runs inside (opened with rail
  * its last lines, which services are not up, and what to do. Never a verdict: the start is still running, and the same
  * call again keeps waiting (and returns after another bound of silence, or when the start ends). Pure.
  */
-export function quietWords(quiet: { seconds: number; bound: number; step: string; lines: string[] }, notReady: Array<{ name: string; state: string; detail?: string }>, size?: string): string {
+export function quietWords(quiet: { seconds: number; bound: number; step: string; lines: string[]; beside?: string }, notReady: Array<{ name: string; state: string; detail?: string }>, size?: string): string {
   const small = size ? /^1 vCPU/.test(size) : false;
   const first = notReady[0]?.name;
   return [
-    `RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for ${quiet.seconds} s (step: ${quiet.step}; a wait returns after ${quiet.bound} s of silence ${quiet.step === "build" ? "during a build" : "once the builds are over"}). The start is still running; this is what is known, not how it ends.`,
+    `RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for at least ${quiet.seconds} s (step: ${quiet.step}; a wait returns after ${quiet.bound} s of silence ${quiet.step === "build" ? "during a build" : "once the builds are over"}). The start is still running; this is what is known, not how it ends.`,
     notReady.length ? `Not up yet: ${notReady.map(node => `${node.name} (${node.state}${node.detail ? `: ${node.detail}` : ""})`).join("; ")}.` : "",
+    quiet.beside ? `The sandbox itself still answered beside it, as of the client's last look: ${quiet.beside}.` : "",
     quiet.lines.length ? ["Its last lines:", ...quiet.lines.map(line => `  ${line}`)].join("\n") : "It has printed no line of its own yet.",
     `Next: ${first ? `railway_logs service="${first}" shows what that service is doing (if the sandbox does not answer that either, the sandbox itself is in trouble, not one service). ` : ""}${small ? `This sandbox is small (${size}); ${SMALL_SEEN.charAt(0).toLowerCase()}${SMALL_SEEN.slice(1)}. If that is what this looks like, the remedy is a larger sandbox, not more waiting: tell the person. ` : size ? `The sandbox is ${size}. ` : ""}Calling railway_status again keeps waiting: it returns when the start ends, or after another ${quiet.bound} s without a new line.`,
   ].filter(Boolean).join("\n");

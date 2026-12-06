@@ -121,6 +121,8 @@ try {
     sampled = { at: Date.now(), said: { at: new Date().toISOString(), pressure, stealPercent }, steal, total };
   };
   // A step that fails: what the sandbox is, kept before anything is destroyed (the record, its daemon's /state as the by-name status prints it, docker ps -a).
+  const quietReturns: Record<string, number> = {};
+  numbers.quietReturns = quietReturns;
   const evidence: Record<string, unknown> = {};
   numbers.evidence = evidence;
   const keep = async (name: string): Promise<void> => {
@@ -132,7 +134,13 @@ try {
   };
   const call = async (name: string, tool: string, input: Record<string, unknown>, expect: RegExp): Promise<string> => {
     const began = Date.now();
-    const said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
+    let said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
+    // A waiting status may come back because the start has gone quiet (it says so, and that calling again keeps waiting): an agent calls again, and so does this. Counted.
+    for (let again = 0; tool === "railway_status" && said.includes("RETURNED BECAUSE THE START HAS GONE QUIET") && again < 10; again += 1) {
+      quietReturns[name] = (quietReturns[name] ?? 0) + 1;
+      console.log(`      quiet return ${quietReturns[name]} of "${name.slice(0, 60)}": ${run.oneLine(said.slice(said.indexOf("RETURNED BECAUSE")), 400)}`);
+      said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
+    }
     track();
     run.timings[name] = Date.now() - began;
     await sample().catch(() => {});
@@ -217,7 +225,7 @@ try {
   // ---- the end of a fork says where its work is (S1) ----
   const gone = await call("left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work", "railway_down", { fork: forkA }, /fork \S+ deleted[\s\S]*The work is in your repository as the branch rlocal-[0-9a-f]{8}\/\S+ \(fork /);
   const leftBranch = /as the branch (rlocal-[0-9a-f]{8}\/\S+) \(fork/.exec(gone)?.[1] ?? "";
-  run.check("left: that branch is in the checkout and holds the fork's edit (read with git)", Boolean(leftBranch) && spawnSync("git", ["grep", "-c", `${nonce}-way-a`, `refs/remotes/${leftBranch}`, "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, leftBranch || "(no branch named)");
+  run.check("left: that branch is in the checkout, and the fork's uncommitted edit is in the snapshot ref the result names beside it (read with git)", Boolean(leftBranch) && gone.includes(leftBranch.replace(/^rlocal-([0-9a-f]{8})\//, "refs/rlocal/$1/wip/")) && spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${leftBranch}`], { cwd: home.project }).status === 0 && spawnSync("git", ["grep", "-c", `${nonce}-way-a`, leftBranch.replace(/^rlocal-([0-9a-f]{8})\//, "refs/rlocal/$1/wip/"), "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, leftBranch || "(no branch named)");
   await call("left: the other fork is deleted too (room for what follows)", "railway_down", { fork: forkB }, /fork \S+ deleted/);
 
   // railway_check on home with pages (8.9): the per-probe check, then the pages a person would open, requested from this machine.
@@ -362,7 +370,7 @@ try {
   // ---- 4. the end of the session, and resume when the sandbox is gone (S1, S7 cases 2 and 3) ----------------------------------
   const ended = await call("left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work", "railway_down", { destroy: true }, /deleted[\s\S]*The work is in your repository as (the branch|branches) rlocal-[0-9a-f]{8}\/\S+/);
   const endBranch = /as (?:the branch|branches) (rlocal-[0-9a-f]{8}\/[^\s:,]+)/.exec(ended)?.[1] ?? "";
-  run.check("left: that branch is in the checkout and holds the session's last edit (read with git)", Boolean(endBranch) && spawnSync("git", ["grep", "-c", `${nonce}-shift logs`, `refs/remotes/${endBranch}`, "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, `${endBranch || "(no branch named)"}; refs: ${spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/remotes", "refs/rlocal"], { cwd: home.project, encoding: "utf8" }).stdout.trim().replaceAll("\n", " ").slice(0, 400)}`);
+  run.check("left: that branch is in the checkout, and the session's last uncommitted edit is in the snapshot ref the result names beside it (read with git)", Boolean(endBranch) && ended.includes(endBranch.replace(/^rlocal-([0-9a-f]{8})\//, "refs/rlocal/$1/wip/")) && spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${endBranch}`], { cwd: home.project }).status === 0 && spawnSync("git", ["grep", "-c", `${nonce}-shift logs`, endBranch.replace(/^rlocal-([0-9a-f]{8})\//, "refs/rlocal/$1/wip/"), "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, `${endBranch || "(no branch named)"}; refs: ${spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/remotes", "refs/rlocal"], { cwd: home.project, encoding: "utf8" }).stdout.trim().replaceAll("\n", " ").slice(0, 400)}`);
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const listed = await liveSandboxes(facts.environmentId).catch(() => undefined);
     if (listed && !listed.some(sandbox => created.includes(sandbox.id))) break;

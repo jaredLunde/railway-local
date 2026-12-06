@@ -631,6 +631,9 @@ export function exportsSaid(output: string, forks: Array<{ id: string; label: st
  * the person's repository when the client said it was exported, and plainly when it did not. Empty when nothing was
  * said of any of them (a sandbox made before the workspace path holds no repository). Pure.
  */
+/** Where the exporter puts the uncommitted work of a branch `rlocal-<id8>/<name>`: `refs/rlocal/<id8>/wip/<name>` (src/export.ts). Pure. */
+export const wipRef = (branch: string): string => branch.replace(/^rlocal-([0-9a-f]{8})\//, "refs/rlocal/$1/wip/");
+
 export function describeLeft(said: Array<{ label: string; branch?: string; exported?: boolean }>): string {
   const known = said.filter(each => each.branch);
   if (!known.length) return "";
@@ -638,7 +641,7 @@ export function describeLeft(said: Array<{ label: string; branch?: string; expor
   const not = known.filter(each => !each.exported);
   const which = (each: { label: string; branch?: string }) => (each.label === "base" ? each.branch! : `${each.branch} (fork ${each.label})`);
   return [
-    safe.length ? `The work is in your repository as ${safe.length === 1 ? "the branch" : "branches"} ${safe.map(which).join(", ")}: remote-tracking branches, exported before the delete (git log ${safe[0]!.branch}). Nothing was merged into your own branches or files.` : "",
+    safe.length ? `The work is in your repository as ${safe.length === 1 ? "the branch" : "branches"} ${safe.map(which).join(", ")}: remote-tracking branches, exported before the delete (git log ${safe[0]!.branch}). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, ${safe.map(each => wipRef(each.branch!)).join(", ")} (git diff ${safe[0]!.branch} ${wipRef(safe[0]!.branch!)} shows it; there is no such ref when nothing was uncommitted). Nothing was merged into your own branches or files.` : "",
     not.length ? `NOT everything of ${not.map(which).join(", ")} could be verified as exported before the delete: what is in your repository under ${not.length === 1 ? "that name" : "those names"} may be older than the sandbox was.` : "",
   ].filter(Boolean).join(" ");
 }

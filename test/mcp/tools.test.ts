@@ -435,7 +435,7 @@ test("S7 and S1 words: which of resume's three cases a start took (from the clie
   const fork = { id: "229a57a3-0000-0000-0000-000000000000", label: "try-2", name: "pinned-try-2" };
   const output = "✓ work of sandbox pinned is in this repository as of its generation 4: rlocal-052f4c33/pinned\n⚠ work of sandbox pinned-try-2 could NOT be brought into this repository (timeout)\n";
   const left = describeLeft(exportsSaid(output, [base, fork]));
-  assert.match(left, /^The work is in your repository as the branch rlocal-052f4c33\/pinned: remote-tracking branches, exported before the delete \(git log rlocal-052f4c33\/pinned\)\. Nothing was merged into your own branches or files\. NOT everything of rlocal-229a57a3\/pinned-try-2 \(fork try-2\) could be verified as exported/);
+  assert.match(left, /^The work is in your repository as the branch rlocal-052f4c33\/pinned: remote-tracking branches, exported before the delete \(git log rlocal-052f4c33\/pinned\)\. A branch holds the COMMITS made there;[^\n]*refs\/rlocal\/052f4c33\/wip\/pinned[^\n]*Nothing was merged into your own branches or files\. NOT everything of rlocal-229a57a3\/pinned-try-2 \(fork try-2\) could be verified as exported/);
   assert.equal(describeLeft(exportsSaid("nothing about anyone\n", [base])), "", "a sandbox the client said nothing of gets no claim");
 });
 
@@ -1267,7 +1267,20 @@ test("S3: a wait on a start that has gone quiet returns with what is known after
   const log = ["Build", "  ✓  web        railpack · node 26.13                           built in 12m20s", "Start", "  ✓  router     3 routes on port 80                             1m52s", "  nothing from rlocal up in the sandbox for 61 s (it is still running there; its own steps are bounded inside)", "  nothing from rlocal up in the sandbox for 121 s (it is still running there; its own steps are bounded inside)", ""].join("\n");
   const written = 1_000_000_000;
   // Silent since the last OWN line: the file was just written, but by the client's own minute line.
-  assert.equal(heardAt(log, written), written - 121_000);
+  // The client's N is not the silence (it was seen to write "for 301 s" right after the start's own lines); what the file proves is: silent at least since the FIRST line of the trailing run.
+  assert.equal(heardAt(log, written), written - 60_000);
+  // The first live run's own log: "built", "Start", then one such line saying 301 s. Nothing is known to have been silent: not quiet.
+  const live = ["Build", "  nothing from rlocal up in the sandbox for 241 s; the sandbox answers beside it: memory 1440 MB available of 2259 MB; swap 239 MB free of 255 MB; load 3.87 2.55 1.12;", "  ✓  api        railpack · bun 1.4, node 26.13                  built in 5m2s", "", "Start", "  nothing from rlocal up in the sandbox for 301 s; the sandbox answers beside it: memory 1460 MB available of 2259 MB; swap 214 MB free of 255 MB; load 5.45 3.26 1.46;", ""].join("\n");
+  assert.equal(heardAt(live, written), written);
+  assert.equal(quietStep({ heardAt: heardAt(live, written), now: written + 1000, building: false }).quiet, false);
+  // S3's log, as it was: after the router line, a line a minute from 782 s to 1142 s: silent at least 360 s.
+  const s3 = ["  ✓  router     3 routes on port 80                             1m52s", ...[782, 842, 902, 962, 1022, 1082, 1142].map(n => `  nothing from rlocal up in the sandbox for ${n} s (it is still running there; its own steps are bounded inside)`)].join("\n");
+  assert.equal(heardAt(s3, written), written - 360_000);
+  assert.equal(quietStep({ heardAt: heardAt(s3, written), now: written, building: false }).quiet, true);
+  const { besideOf } = await import("../../mcp/remote.ts");
+  assert.equal(besideOf(live), "memory 1460 MB available of 2259 MB; swap 214 MB free of 255 MB; load 5.45 3.26 1.46");
+  assert.equal(besideOf(s3), undefined);
+  assert.match(quietWords({ seconds: 360, bound: 120, step: "start", lines: [], beside: besideOf(live)! }, [], undefined), /The sandbox itself still answered beside it, as of the client's last look: memory 1460 MB available of 2259 MB/);
   assert.equal(heardAt("Start\n  ✓  router     3 routes on port 80\n", written), written);
   assert.deepEqual(ownLines(log, 2), ["Start", "  ✓  router     3 routes on port 80                             1m52s"]);
   // After the builds: not at 119 s, at 120 s.
@@ -1283,7 +1296,7 @@ test("S3: a wait on a start that has gone quiet returns with what is known after
   assert.equal(quietStep({ heardAt: 240_000, now: 250_000, building: false, toldAt: 130_000 }).quiet, false);
   // The words: not a verdict, the lines, what is not up, what to do, and what small is on a small sandbox.
   const said = quietWords({ seconds: 1142, bound: 120, step: "start", lines: ownLines(log, 2) }, [{ name: "web", state: "starting", detail: "waiting for /health" }], "1 vCPU / 2.2 GB");
-  assert.match(said, /^RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for 1142 s \(step: start/);
+  assert.match(said, /^RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for at least 1142 s \(step: start/);
   assert.match(said, /Not up yet: web \(starting: waiting for \/health\)\./);
   assert.match(said, /Its last lines:\n  Start\n {4}✓  router/);
   assert.match(said, /railway_logs service="web"/);
@@ -1436,4 +1449,15 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   const { failingStep } = await import("../../mcp/remote.ts");
   assert.equal(failingStep({ at: "2026-12-06T07:00:00Z", names: "api" }, { at: "2026-12-06T07:00:10Z", names: "api" }, undefined).report, true);
   assert.doesNotMatch(readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8"), /every\s+\*?\s*2\.5 s/);
+});
+
+test("railway_down says where the work is truthfully: commits on the branch, what was not committed in the snapshot ref beside it (seen live: the branch alone did not hold an uncommitted edit)", async () => {
+  const { describeLeft, wipRef } = await import("../../mcp/workspace.ts");
+  assert.equal(wipRef("rlocal-f83f5e95/launchpad-1aa5-sweep-1"), "refs/rlocal/f83f5e95/wip/launchpad-1aa5-sweep-1");
+  // The exporter's own layout.
+  assert.match(readFileSync(new URL("../../src/export.ts", import.meta.url), "utf8"), /refs\/rlocal\/<id8>\/wip\/<branch>\s+the work in progress on that branch/);
+  const said = describeLeft([{ label: "sweep-1", branch: "rlocal-f83f5e95/launchpad-1aa5-sweep-1", exported: true }]);
+  assert.match(said, /^The work is in your repository as the branch rlocal-f83f5e95\/launchpad-1aa5-sweep-1 \(fork sweep-1\): remote-tracking branches, exported before the delete/);
+  assert.match(said, /A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs\/rlocal\/f83f5e95\/wip\/launchpad-1aa5-sweep-1 \(git diff rlocal-f83f5e95\/launchpad-1aa5-sweep-1 refs\/rlocal\/f83f5e95\/wip\/launchpad-1aa5-sweep-1 shows it; there is no such ref when nothing was uncommitted\)\./);
+  assert.equal(describeLeft([{ label: "base" }]), "");
 });
