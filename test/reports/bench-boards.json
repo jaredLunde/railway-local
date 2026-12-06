@@ -1,8 +1,3402 @@
 {
  "suite": "bench-boards",
  "what": "Scripted replays of the nine storyboards, no model in the loop (test/bench/boards.ts). One history entry per invocation.",
- "history": [],
- "updatedAt": "2026-12-05T21:57:50.317Z",
+ "history": [
+  {
+   "id": "r2612062322",
+   "door": "B",
+   "startedAt": "2026-12-06T23:22:39.983Z",
+   "finishedAt": "2026-12-06T23:58:07.101Z",
+   "config": {
+    "only": [
+     "S1"
+    ],
+    "runs": 3
+   },
+   "note": "door B (workspace tools); first board of the door",
+   "commitsAtStart": {
+    "railwayLocal": {
+     "head": "385a5b8fd0",
+     "branch": "",
+     "subject": "bench: the state line is read after the workspace model's home line (the first door-B tria",
+     "dirtyFiles": 0,
+     "dirtyHash": ""
+    },
+    "monorepo": {
+     "head": "6f6c85bcf0",
+     "branch": "jared/road-to-glory",
+     "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+     "dirtyFiles": 1,
+     "dirtyHash": "92f77dbcf9"
+    }
+   },
+   "boards": {
+    "S1": {
+     "runs": [
+      {
+       "board": "S1",
+       "run": "bb1206233508",
+       "startedAt": "2026-12-06T23:35:08.184Z",
+       "finishedAt": "2026-12-06T23:41:57.912Z",
+       "wallMs": 409728,
+       "lockWaitMs": 747493,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "385a5b8fd0",
+         "branch": "",
+         "subject": "bench: the state line is read after the workspace model's home line (the first door-B tria",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 302248,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 283311,
+         "floorMs": 133131,
+         "residualMs": 150180,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 179517,
+         "floorMs": 91237,
+         "residualMs": 88280,
+         "steps": 37,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 47668,
+         "floorMs": 21061,
+         "residualMs": 26607,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 15578,
+         "floorMs": 7479,
+         "residualMs": 8099,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 15111,
+         "floorMs": 8497,
+         "residualMs": 6614,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 87592,
+         "floorMs": 41894,
+         "residualMs": 45698,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 64251,
+         "floorMs": 41894,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 18488,
+         "floorMs": 0,
+         "steps": 6
+        },
+        "verification": {
+         "ms": 42540,
+         "floorMs": 0,
+         "steps": 15
+        },
+        "edit→live": {
+         "ms": 158032,
+         "floorMs": 91237,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 18937,
+         "floorMs": 3793,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-2",
+        "paces": [
+         {
+          "id": "f37c25d1-04cc-495d-ac42-0aac91cc144d",
+          "cpus": 4,
+          "at": "start",
+          "ms": 24.7,
+          "first": true
+         },
+         {
+          "id": "f37c25d1-04cc-495d-ac42-0aac91cc144d",
+          "cpus": 4,
+          "at": "end",
+          "ms": 32.6,
+          "first": false
+         },
+         {
+          "id": "f37c25d1-04cc-495d-ac42-0aac91cc144d",
+          "cpus": 4,
+          "at": "start",
+          "ms": 21.1,
+          "first": false
+         },
+         {
+          "id": "f37c25d1-04cc-495d-ac42-0aac91cc144d",
+          "cpus": 4,
+          "at": "end",
+          "ms": 25.4,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 369.6,
+         "swapins": 26202,
+         "swapouts": 21207,
+         "swapinsPerSecond": 71,
+         "swapoutsPerSecond": 57,
+         "compressions": 655051,
+         "decompressions": 689842,
+         "swapUsedMb": 4986,
+         "load": [
+          7.58,
+          4.33
+         ]
+        },
+        "said": "/tmp/raildev-slot-2; quiet file this run's throughout; pace at each sandbox's first up's start 24.7 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 18421,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 4357,
+        "execFloorSamplesMs": [
+         4357,
+         3633,
+         5496
+        ],
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 47668,
+          "floorMs": 21061
+         },
+         {
+          "kind": "web",
+          "ms": 15578,
+          "floorMs": 7479
+         },
+         {
+          "kind": "migration",
+          "ms": 15111,
+          "floorMs": 8497
+         },
+         {
+          "kind": "api",
+          "ms": 14445,
+          "floorMs": 8113
+         },
+         {
+          "kind": "api",
+          "ms": 15212,
+          "floorMs": 9230
+         },
+         {
+          "kind": "web",
+          "ms": 11168,
+          "floorMs": 5050
+         },
+         {
+          "kind": "api",
+          "ms": 18911,
+          "floorMs": 10233
+         },
+         {
+          "kind": "migration",
+          "ms": 13452,
+          "floorMs": 7245
+         },
+         {
+          "kind": "api",
+          "ms": 13894,
+          "floorMs": 8077
+         },
+         {
+          "kind": "web",
+          "ms": 14078,
+          "floorMs": 6252
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 1502,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 2523,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 62749,
+         "floorMs": 41894,
+         "execs": 4,
+         "execMs": 54960,
+         "gqls": 15,
+         "gqlMs": 28038,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 26381,
+          "statusCalls": 3,
+          "buildMs": 0,
+          "preDeployMs": 15513
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 26.4 s; pre-deploy of api 15.5 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×3: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 7784,
+         "floorMs": 0,
+         "execs": 2,
+         "execMs": 13133,
+         "gqls": 1,
+         "gqlMs": 1430,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "3 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check",
+         "pole": "verification",
+         "ms": 14341,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4454,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1216,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 6,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 744,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 1 (live)."
+        },
+        {
+         "n": 7,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 508,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 8,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 36903,
+         "floorMs": 21061,
+         "execs": 2,
+         "execMs": 17369,
+         "gqls": 3,
+         "gqlMs": 3676,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 38190
+         },
+         "floor": "build of api 15.2 s, pre-deploy of api 5.9 s"
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_status ×2 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 8454,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 5203,
+         "gqls": 1,
+         "gqlMs": 1382,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 1059,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 11,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 670,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 2 (live)."
+        },
+        {
+         "n": 12,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 545,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 3 (generation 2 is live; 3 is building)."
+        },
+        {
+         "n": 13,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 13085,
+         "floorMs": 7479,
+         "execs": 1,
+         "execMs": 5465,
+         "gqls": 1,
+         "gqlMs": 1637,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 14338
+         },
+         "floor": "build of web 7.5 s"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1278,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 15,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 491,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 4 (generation 3 is live; 4 is building)."
+        },
+        {
+         "n": 16,
+         "name": "edit 3/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 13704,
+         "floorMs": 8497,
+         "execs": 1,
+         "execMs": 4455,
+         "gqls": 3,
+         "gqlMs": 2515,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_status",
+         "says": "generation 4",
+         "detail": {
+          "generation": 4
+         },
+         "floor": "build of api 4.9 s, pre-deploy of api 3.6 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 916,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 4 (live). exit 0, on generation 4. 1"
+        },
+        {
+         "n": 18,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 493,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 5 (generation 4 is live; 5 is building)."
+        },
+        {
+         "n": 19,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 12490,
+         "floorMs": 8113,
+         "execs": 1,
+         "execMs": 5068,
+         "gqls": 1,
+         "gqlMs": 747,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 12985
+         },
+         "floor": "build of api 5.9 s, pre-deploy of api 2.2 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 4/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 667,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 795,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 22,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 503,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 6 (generation 5 is live; 6 is building)."
+        },
+        {
+         "n": 23,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 13418,
+         "floorMs": 9230,
+         "execs": 1,
+         "execMs": 4214,
+         "gqls": 1,
+         "gqlMs": 753,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 13923
+         },
+         "floor": "build of api 7.0 s, pre-deploy of api 2.2 s"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 550,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 741,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 26,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 566,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 7 (generation 6 is live; 7 is building)."
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 9020,
+         "floorMs": 5050,
+         "execs": 1,
+         "execMs": 5149,
+         "gqls": 1,
+         "gqlMs": 1120,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 9588
+         },
+         "floor": "build of web 5.0 s"
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1582,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 29,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 656,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 8 (generation 7 is live; 8 is building)."
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 16797,
+         "floorMs": 10233,
+         "execs": 1,
+         "execMs": 6765,
+         "gqls": 3,
+         "gqlMs": 4762,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 17456
+         },
+         "floor": "build of api 7.1 s, pre-deploy of api 3.1 s"
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 494,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 964,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 577,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 9 (generation 8 is live; 9 is building)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 11991,
+         "floorMs": 7245,
+         "execs": 1,
+         "execMs": 5499,
+         "gqls": 1,
+         "gqlMs": 1039,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status",
+         "says": "generation 9",
+         "detail": {
+          "generation": 9
+         },
+         "floor": "build of api 5.3 s, pre-deploy of api 1.9 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 884,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 9 (live). exit 0, on generation 9. 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 908,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 10 (generation 9 is live; 10 is building)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11691,
+         "floorMs": 8077,
+         "execs": 1,
+         "execMs": 5294,
+         "gqls": 1,
+         "gqlMs": 1297,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 12601
+         },
+         "floor": "build of api 5.9 s, pre-deploy of api 2.2 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 539,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 39,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 756,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 474,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 11 (generation 10 is live; 11 is building)."
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11798,
+         "floorMs": 6252,
+         "execs": 1,
+         "execMs": 5151,
+         "gqls": 1,
+         "gqlMs": 1885,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 12275
+         },
+         "floor": "build of web 6.3 s"
+        },
+        {
+         "n": 42,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1806,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 43,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 969,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 3371,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 11 (live)."
+        },
+        {
+         "n": 44,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 1060,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3)",
+         "pole": "verification",
+         "ms": 14173,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4886,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-fbc7 (f37c25d1), branch launchpad-fbc7, generation 11 (live). The check below ran on generation 11."
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 15144,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 1724,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox f37c25d1-04cc-495d-ac42-0aac91cc144d deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 3793,
+         "floorMs": 3793,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S1",
+       "run": "bb1206234158",
+       "startedAt": "2026-12-06T23:41:58.453Z",
+       "finishedAt": "2026-12-06T23:48:44.981Z",
+       "wallMs": 406528,
+       "lockWaitMs": 3,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "385a5b8fd0",
+         "branch": "",
+         "subject": "bench: the state line is read after the workspace model's home line (the first door-B tria",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 296731,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 273310,
+         "floorMs": 136309,
+         "residualMs": 137001,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 179565,
+         "floorMs": 100132,
+         "residualMs": 79433,
+         "steps": 37,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 29835,
+         "floorMs": 21050,
+         "residualMs": 8785,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 17673,
+         "floorMs": 7323,
+         "residualMs": 10350,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 17829,
+         "floorMs": 9729,
+         "residualMs": 8100,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 75870,
+         "floorMs": 36177,
+         "residualMs": 39693,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 53775,
+         "floorMs": 36177,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 8806,
+         "floorMs": 0,
+         "steps": 6
+        },
+        "verification": {
+         "ms": 45265,
+         "floorMs": 0,
+         "steps": 15
+        },
+        "edit→live": {
+         "ms": 165464,
+         "floorMs": 100132,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 23421,
+         "floorMs": 4134,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-2",
+        "paces": [
+         {
+          "id": "3ad398e7-e18c-4520-a072-5da7f37e9eb6",
+          "cpus": 4,
+          "at": "start",
+          "ms": 24.7,
+          "first": true
+         },
+         {
+          "id": "3ad398e7-e18c-4520-a072-5da7f37e9eb6",
+          "cpus": 4,
+          "at": "end",
+          "ms": 32.6,
+          "first": false
+         },
+         {
+          "id": "3ad398e7-e18c-4520-a072-5da7f37e9eb6",
+          "cpus": 4,
+          "at": "start",
+          "ms": 21.7,
+          "first": false
+         },
+         {
+          "id": "3ad398e7-e18c-4520-a072-5da7f37e9eb6",
+          "cpus": 4,
+          "at": "end",
+          "ms": 33,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 366.9,
+         "swapins": 745,
+         "swapouts": 0,
+         "swapinsPerSecond": 2,
+         "swapoutsPerSecond": 0,
+         "compressions": 1221920,
+         "decompressions": 1313652,
+         "swapUsedMb": 4962,
+         "load": [
+          10.15,
+          5.73
+         ]
+        },
+        "said": "/tmp/raildev-slot-2; quiet file this run's throughout; pace at each sandbox's first up's start 24.7 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 18244,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 4533,
+        "execFloorSamplesMs": [
+         4533,
+         5690,
+         4327
+        ],
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 29835,
+          "floorMs": 21050
+         },
+         {
+          "kind": "web",
+          "ms": 17673,
+          "floorMs": 7323
+         },
+         {
+          "kind": "migration",
+          "ms": 17829,
+          "floorMs": 9729
+         },
+         {
+          "kind": "api",
+          "ms": 23492,
+          "floorMs": 17228
+         },
+         {
+          "kind": "api",
+          "ms": 13231,
+          "floorMs": 7771
+         },
+         {
+          "kind": "web",
+          "ms": 13472,
+          "floorMs": 6591
+         },
+         {
+          "kind": "api",
+          "ms": 13777,
+          "floorMs": 8011
+         },
+         {
+          "kind": "migration",
+          "ms": 15792,
+          "floorMs": 7852
+         },
+         {
+          "kind": "api",
+          "ms": 19243,
+          "floorMs": 6530
+         },
+         {
+          "kind": "web",
+          "ms": 15221,
+          "floorMs": 8047
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 2071,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 3667,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 51704,
+         "floorMs": 36177,
+         "execs": 4,
+         "execMs": 40211,
+         "gqls": 16,
+         "gqlMs": 29756,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 28900,
+          "statusCalls": 3,
+          "buildMs": 0,
+          "preDeployMs": 7277
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 28.9 s; pre-deploy of api 7.3 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×3: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 4719,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4482,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "3 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check",
+         "pole": "verification",
+         "ms": 15905,
+         "floorMs": 0,
+         "execs": 2,
+         "execMs": 10037,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1471,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 6,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 1036,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 1 (live)."
+        },
+        {
+         "n": 7,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 600,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 8,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 26768,
+         "floorMs": 21050,
+         "execs": 1,
+         "execMs": 6785,
+         "gqls": 3,
+         "gqlMs": 9049,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 28440
+         },
+         "floor": "build of api 17.8 s, pre-deploy of api 3.2 s"
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 676,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 755,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 11,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 644,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 2 (live)."
+        },
+        {
+         "n": 12,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 502,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 3 (generation 2 is live; 3 is building)."
+        },
+        {
+         "n": 13,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 15155,
+         "floorMs": 7323,
+         "execs": 1,
+         "execMs": 4773,
+         "gqls": 1,
+         "gqlMs": 1301,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 16335
+         },
+         "floor": "build of web 7.3 s"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1372,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 15,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 441,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 4 (generation 3 is live; 4 is building)."
+        },
+        {
+         "n": 16,
+         "name": "edit 3/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 16422,
+         "floorMs": 9729,
+         "execs": 1,
+         "execMs": 5147,
+         "gqls": 1,
+         "gqlMs": 1491,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_status",
+         "says": "generation 4",
+         "detail": {
+          "generation": 4
+         },
+         "floor": "build of api 7.7 s, pre-deploy of api 2.0 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 966,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 4 (live). exit 0, on generation 4. 1"
+        },
+        {
+         "n": 18,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 648,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 5 (generation 4 is live; 5 is building)."
+        },
+        {
+         "n": 19,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 21467,
+         "floorMs": 17228,
+         "execs": 1,
+         "execMs": 6136,
+         "gqls": 3,
+         "gqlMs": 2940,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 22118
+         },
+         "floor": "build of api 14.8 s, pre-deploy of api 2.4 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 4/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 571,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 806,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 22,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 477,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 6 (generation 5 is live; 6 is building)."
+        },
+        {
+         "n": 23,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11452,
+         "floorMs": 7771,
+         "execs": 1,
+         "execMs": 4788,
+         "gqls": 1,
+         "gqlMs": 1213,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 11932
+         },
+         "floor": "build of api 6.0 s, pre-deploy of api 1.8 s"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 547,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 755,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 26,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 584,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 7 (generation 6 is live; 7 is building)."
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11482,
+         "floorMs": 6591,
+         "execs": 1,
+         "execMs": 4602,
+         "gqls": 1,
+         "gqlMs": 749,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 12068
+         },
+         "floor": "build of web 6.6 s"
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1406,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 29,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 518,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 8 (generation 7 is live; 8 is building)."
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11778,
+         "floorMs": 8011,
+         "execs": 1,
+         "execMs": 4740,
+         "gqls": 3,
+         "gqlMs": 4299,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 12299
+         },
+         "floor": "build of api 6.0 s, pre-deploy of api 2.0 s"
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 586,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 895,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 507,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 9 (generation 8 is live; 9 is building)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 14325,
+         "floorMs": 7852,
+         "execs": 1,
+         "execMs": 4583,
+         "gqls": 1,
+         "gqlMs": 1291,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status",
+         "says": "generation 9",
+         "detail": {
+          "generation": 9
+         },
+         "floor": "build of api 5.8 s, pre-deploy of api 2.1 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 960,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 9 (live). exit 0, on generation 9. 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 509,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 10 (generation 9 is live; 10 is building)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 16210,
+         "floorMs": 6530,
+         "execs": 1,
+         "execMs": 6003,
+         "gqls": 1,
+         "gqlMs": 1292,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 16723
+         },
+         "floor": "build of api 4.7 s, pre-deploy of api 1.9 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 1707,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 39,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 817,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 517,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 11 (generation 10 is live; 11 is building)."
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 13422,
+         "floorMs": 8047,
+         "execs": 1,
+         "execMs": 4046,
+         "gqls": 3,
+         "gqlMs": 3601,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 13941
+         },
+         "floor": "build of web 8.0 s"
+        },
+        {
+         "n": 42,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1282,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 43,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 888,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4172,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 11 (live)."
+        },
+        {
+         "n": 44,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 1447,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3)",
+         "pole": "verification",
+         "ms": 15540,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4280,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-56d3 (3ad398e7), branch launchpad-56d3, generation 11 (live). The check below ran on generation 11."
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 19287,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 2283,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox 3ad398e7-e18c-4520-a072-5da7f37e9eb6 deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 4134,
+         "floorMs": 4134,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      },
+      {
+       "board": "S1",
+       "run": "bb1206234845",
+       "startedAt": "2026-12-06T23:48:45.561Z",
+       "finishedAt": "2026-12-06T23:58:07.082Z",
+       "wallMs": 561521,
+       "lockWaitMs": 2,
+       "ok": true,
+       "commits": {
+        "railwayLocal": {
+         "head": "385a5b8fd0",
+         "branch": "",
+         "subject": "bench: the state line is read after the workspace model's home line (the first door-B tria",
+         "dirtyFiles": 0,
+         "dirtyHash": "",
+         "snapshot": true
+        },
+        "monorepo": {
+         "head": "6f6c85bcf0",
+         "branch": "jared/road-to-glory",
+         "subject": "test(backboard): run 2 of the hosted sandbox tools' live validation",
+         "dirtyFiles": 1,
+         "dirtyHash": "92f77dbcf9"
+        }
+       },
+       "totalMs": 449474,
+       "measures": {
+        "s1.story": {
+         "label": "the whole story: ask → running on production's data → ten edits, each verified → pinned → wiring checked",
+         "ms": 431296,
+         "floorMs": 239759,
+         "residualMs": 191537,
+         "steps": 45,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ten": {
+         "label": "the loop: ten edits in a row, each verified (api ×5, web ×3, migration ×2); per turn = this ÷ 10",
+         "ms": 187208,
+         "floorMs": 82758,
+         "residualMs": 104450,
+         "steps": 37,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.api": {
+         "label": "save → verified, one api source edit",
+         "ms": 60433,
+         "floorMs": 19519,
+         "residualMs": 40914,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.web": {
+         "label": "save → verified, one web source edit",
+         "ms": 16566,
+         "floorMs": 5788,
+         "residualMs": 10778,
+         "steps": 4,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.edit.migration": {
+         "label": "save → verified, a new SQL migration",
+         "ms": 16356,
+         "floorMs": 9562,
+         "residualMs": 6794,
+         "steps": 3,
+         "recordedMs": 0,
+         "ok": true
+        },
+        "s1.ready": {
+         "label": "ask → running on forks of production and checked (context for the job)",
+         "ms": 228349,
+         "floorMs": 157001,
+         "residualMs": 71348,
+         "steps": 5,
+         "recordedMs": 0,
+         "ok": true
+        }
+       },
+       "poles": {
+        "first bring-up": {
+         "ms": 201596,
+         "floorMs": 157001,
+         "steps": 2
+        },
+        "waiting for ready": {
+         "ms": 16121,
+         "floorMs": 0,
+         "steps": 6
+        },
+        "verification": {
+         "ms": 44036,
+         "floorMs": 0,
+         "steps": 15
+        },
+        "edit→live": {
+         "ms": 169543,
+         "floorMs": 82758,
+         "steps": 22
+        },
+        "teardown": {
+         "ms": 18178,
+         "floorMs": 2956,
+         "steps": 2
+        }
+       },
+       "door": "B",
+       "switches": {
+        "RAILWAY_MCP_WORKSPACE": "1",
+        "RLOCAL_WORKSPACE": "1"
+       },
+       "host": {
+        "slot": "/tmp/raildev-slot-2",
+        "paces": [
+         {
+          "id": "43ed2560-d105-48b7-9a3b-a6970a2e8dbd",
+          "cpus": 4,
+          "at": "start",
+          "ms": 23.2,
+          "first": true
+         },
+         {
+          "id": "43ed2560-d105-48b7-9a3b-a6970a2e8dbd",
+          "cpus": 4,
+          "at": "end",
+          "ms": 35.8,
+          "first": false
+         }
+        ],
+        "quietWaitMs": 0,
+        "quietMine": true,
+        "swap": {
+         "read": true,
+         "seconds": 526.8,
+         "swapins": 302,
+         "swapouts": 0,
+         "swapinsPerSecond": 1,
+         "swapoutsPerSecond": 0,
+         "compressions": 762964,
+         "decompressions": 734301,
+         "swapUsedMb": 4954,
+         "load": [
+          5.29,
+          4.86
+         ]
+        },
+        "said": "/tmp/raildev-slot-2; quiet file this run's throughout; pace at each sandbox's first up's start 23.2 ms (4 vCPU)"
+       },
+       "facts": {
+        "tokenMintMs": 16578,
+        "tokenMint": "`raildev token`, once per MCP server process on raildev; in no job measure",
+        "execFloorMs": 6123,
+        "execFloorSamplesMs": [
+         6123,
+         5573,
+         6334
+        ],
+        "tenEdits": {
+         "mix": "api source ×5, web source ×3, new SQL migration ×2",
+         "order": "api, web, migration, api, api, web, api, migration, api, web"
+        },
+        "turns": [
+         {
+          "kind": "api",
+          "ms": 60433,
+          "floorMs": 19519
+         },
+         {
+          "kind": "web",
+          "ms": 16566,
+          "floorMs": 5788
+         },
+         {
+          "kind": "migration",
+          "ms": 16356,
+          "floorMs": 9562
+         },
+         {
+          "kind": "api",
+          "ms": 14135,
+          "floorMs": 8018
+         },
+         {
+          "kind": "api",
+          "ms": 13572,
+          "floorMs": 7447
+         },
+         {
+          "kind": "web",
+          "ms": 11433,
+          "floorMs": 4444
+         },
+         {
+          "kind": "api",
+          "ms": 13041,
+          "floorMs": 6883
+         },
+         {
+          "kind": "migration",
+          "ms": 13294,
+          "floorMs": 6777
+         },
+         {
+          "kind": "api",
+          "ms": 14609,
+          "floorMs": 8240
+         },
+         {
+          "kind": "web",
+          "ms": 13769,
+          "floorMs": 6080
+         }
+        ]
+       },
+       "notes": [],
+       "failedSteps": [],
+       "steps": [
+        {
+         "n": 1,
+         "name": "railway_plan",
+         "pole": "first bring-up",
+         "ms": 1107,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 2,
+         "gqlMs": 1755,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_plan",
+         "says": "launchpad: PLAN (nothing started by this call). slice of 5 of 8 resources; off: worker, unfurl, trending."
+        },
+        {
+         "n": 2,
+         "name": "railway_up → the start job is done",
+         "pole": "first bring-up",
+         "ms": 200489,
+         "floorMs": 157001,
+         "execs": 10,
+         "execMs": 228829,
+         "gqls": 26,
+         "gqlMs": 40460,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_up",
+         "says": "launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.",
+         "detail": {
+          "platformMs": 22634,
+          "statusCalls": 10,
+          "buildMs": 121121,
+          "preDeployMs": 13246
+         },
+         "floor": "platform (sandbox asked for → first exec answers) 22.6 s; build of web 115.8 s, build of api 121.1 s, pre-deploy of api 13.2 s"
+        },
+        {
+         "n": 3,
+         "name": "railway_status ×10: the answer after the job was done",
+         "pole": "waiting for ready",
+         "ms": 9258,
+         "floorMs": 0,
+         "execs": 4,
+         "execMs": 15172,
+         "gqls": 2,
+         "gqlMs": 2149,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_status",
+         "says": "10 call(s) with wait_seconds=15 over the whole start"
+        },
+        {
+         "n": 4,
+         "name": "railway_check",
+         "pole": "verification",
+         "ms": 15961,
+         "floorMs": 0,
+         "execs": 3,
+         "execMs": 15005,
+         "gqls": 1,
+         "gqlMs": 1176,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 1 (live). The check below ran on generation 1."
+        },
+        {
+         "n": 5,
+         "name": "curl the web's /health and home page",
+         "pole": "verification",
+         "ms": 1534,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.ready",
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 47512 bytes"
+        },
+        {
+         "n": 6,
+         "name": "edit 1/10, api source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 1159,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 1 (live)."
+        },
+        {
+         "n": 7,
+         "name": "edit 1/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 671,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 2 (generation 1 is live; 2 is building)."
+        },
+        {
+         "n": 8,
+         "name": "edit 1/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 53104,
+         "floorMs": 19519,
+         "execs": 4,
+         "execMs": 23850,
+         "gqls": 9,
+         "gqlMs": 65004,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "generation 2",
+         "detail": {
+          "generation": 2,
+          "fromFirstCallMs": 54973
+         },
+         "floor": "build of api 13.9 s, pre-deploy of api 5.6 s"
+        },
+        {
+         "n": 9,
+         "name": "edit 1/10, api source: railway_status ×3 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 4315,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 4271,
+         "gqls": 1,
+         "gqlMs": 1574,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 10,
+         "name": "edit 1/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 1184,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.api"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 11,
+         "name": "edit 2/10, web source: railway_read (the file's hash, once per file)",
+         "pole": "edit→live",
+         "ms": 896,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_read",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 2 (live)."
+        },
+        {
+         "n": 12,
+         "name": "edit 2/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 543,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 3 (generation 2 is live; 3 is building)."
+        },
+        {
+         "n": 13,
+         "name": "edit 2/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 13794,
+         "floorMs": 5788,
+         "execs": 1,
+         "execMs": 5769,
+         "gqls": 3,
+         "gqlMs": 3764,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "generation 3",
+         "detail": {
+          "generation": 3,
+          "fromFirstCallMs": 15269
+         },
+         "floor": "build of web 5.8 s"
+        },
+        {
+         "n": 14,
+         "name": "edit 2/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1333,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.web"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 15,
+         "name": "edit 3/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 499,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 4 (generation 3 is live; 4 is building)."
+        },
+        {
+         "n": 16,
+         "name": "edit 3/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 15016,
+         "floorMs": 9562,
+         "execs": 1,
+         "execMs": 6722,
+         "gqls": 1,
+         "gqlMs": 1104,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "tool": "railway_status",
+         "says": "generation 4",
+         "detail": {
+          "generation": 4
+         },
+         "floor": "build of api 6.3 s, pre-deploy of api 3.3 s"
+        },
+        {
+         "n": 17,
+         "name": "edit 3/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 841,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten",
+          "s1.edit.migration"
+         ],
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 4 (live). exit 0, on generation 4. 1"
+        },
+        {
+         "n": 18,
+         "name": "edit 4/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 547,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 5 (generation 4 is live; 5 is building)."
+        },
+        {
+         "n": 19,
+         "name": "edit 4/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 12052,
+         "floorMs": 8018,
+         "execs": 1,
+         "execMs": 4860,
+         "gqls": 1,
+         "gqlMs": 1733,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 5",
+         "detail": {
+          "generation": 5,
+          "fromFirstCallMs": 12603
+         },
+         "floor": "build of api 5.3 s, pre-deploy of api 2.7 s"
+        },
+        {
+         "n": 20,
+         "name": "edit 4/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 750,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 21,
+         "name": "edit 4/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 786,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 22,
+         "name": "edit 5/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 492,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 6 (generation 5 is live; 6 is building)."
+        },
+        {
+         "n": 23,
+         "name": "edit 5/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11641,
+         "floorMs": 7447,
+         "execs": 1,
+         "execMs": 5213,
+         "gqls": 1,
+         "gqlMs": 1978,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 6",
+         "detail": {
+          "generation": 6,
+          "fromFirstCallMs": 12136
+         },
+         "floor": "build of api 5.7 s, pre-deploy of api 1.8 s"
+        },
+        {
+         "n": 24,
+         "name": "edit 5/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 448,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 25,
+         "name": "edit 5/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 991,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 26,
+         "name": "edit 6/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 564,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 7 (generation 6 is live; 7 is building)."
+        },
+        {
+         "n": 27,
+         "name": "edit 6/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 9459,
+         "floorMs": 4444,
+         "execs": 1,
+         "execMs": 4231,
+         "gqls": 3,
+         "gqlMs": 3634,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 7",
+         "detail": {
+          "generation": 7,
+          "fromFirstCallMs": 10025
+         },
+         "floor": "build of web 4.4 s"
+        },
+        {
+         "n": 28,
+         "name": "edit 6/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1410,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 29,
+         "name": "edit 7/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 557,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 8 (generation 7 is live; 8 is building)."
+        },
+        {
+         "n": 30,
+         "name": "edit 7/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 10814,
+         "floorMs": 6883,
+         "execs": 1,
+         "execMs": 6740,
+         "gqls": 1,
+         "gqlMs": 866,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 8",
+         "detail": {
+          "generation": 8,
+          "fromFirstCallMs": 11375
+         },
+         "floor": "build of api 4.4 s, pre-deploy of api 2.5 s"
+        },
+        {
+         "n": 31,
+         "name": "edit 7/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 710,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 32,
+         "name": "edit 7/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 960,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 33,
+         "name": "edit 8/10, new SQL migration: railway_write",
+         "pole": "edit→live",
+         "ms": 454,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_write",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 9 (generation 8 is live; 9 is building)."
+        },
+        {
+         "n": 34,
+         "name": "edit 8/10, new SQL migration: railway_status ×1 says READY, nothing building (the generation is applied)",
+         "pole": "edit→live",
+         "ms": 11939,
+         "floorMs": 6777,
+         "execs": 1,
+         "execMs": 4709,
+         "gqls": 1,
+         "gqlMs": 957,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status",
+         "says": "generation 9",
+         "detail": {
+          "generation": 9
+         },
+         "floor": "build of api 4.8 s, pre-deploy of api 2.0 s"
+        },
+        {
+         "n": 35,
+         "name": "edit 8/10, new SQL migration: railway_run in db: the table is there",
+         "pole": "verification",
+         "ms": 901,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 9 (live). exit 0, on generation 9. 1"
+        },
+        {
+         "n": 36,
+         "name": "edit 9/10, api source: railway_edit",
+         "pole": "edit→live",
+         "ms": 470,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 10 (generation 9 is live; 10 is building)."
+        },
+        {
+         "n": 37,
+         "name": "edit 9/10, api source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 12507,
+         "floorMs": 8240,
+         "execs": 1,
+         "execMs": 4979,
+         "gqls": 1,
+         "gqlMs": 1841,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 10",
+         "detail": {
+          "generation": 10,
+          "fromFirstCallMs": 12980
+         },
+         "floor": "build of api 4.7 s, pre-deploy of api 3.5 s"
+        },
+        {
+         "n": 38,
+         "name": "edit 9/10, api source: railway_status ×1 says READY, nothing building",
+         "pole": "waiting for ready",
+         "ms": 640,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_status"
+        },
+        {
+         "n": 39,
+         "name": "edit 9/10, api source: curl the api: the new answer",
+         "pole": "verification",
+         "ms": 992,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new /health body"
+        },
+        {
+         "n": 40,
+         "name": "edit 10/10, web source: railway_edit",
+         "pole": "edit→live",
+         "ms": 462,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "tool": "railway_edit",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 11 (generation 10 is live; 11 is building)."
+        },
+        {
+         "n": 41,
+         "name": "edit 10/10, web source: edit made → live on the public address (150 ms poll)",
+         "pole": "edit→live",
+         "ms": 11903,
+         "floorMs": 6080,
+         "execs": 1,
+         "execMs": 5036,
+         "gqls": 3,
+         "gqlMs": 3041,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "generation 11",
+         "detail": {
+          "generation": 11,
+          "fromFirstCallMs": 12368
+         },
+         "floor": "build of web 6.1 s"
+        },
+        {
+         "n": 42,
+         "name": "edit 10/10, web source: curl the web: the new page",
+         "pole": "verification",
+         "ms": 1404,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story",
+          "s1.ten"
+         ],
+         "says": "the new home page"
+        },
+        {
+         "n": 43,
+         "name": "railway_run in db: one query (turn 2)",
+         "pole": "verification",
+         "ms": 898,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_run",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 11 (live)."
+        },
+        {
+         "n": 44,
+         "name": "curl the api: the profile carries it (turn 2)",
+         "pole": "verification",
+         "ms": 1019,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "curl",
+         "says": "HTTP 200, 896 bytes"
+        },
+        {
+         "n": 45,
+         "name": "railway_check (turn 3)",
+         "pole": "verification",
+         "ms": 13822,
+         "floorMs": 0,
+         "execs": 1,
+         "execMs": 3897,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [
+          "s1.story"
+         ],
+         "tool": "railway_check",
+         "says": "In sandbox launchpad-6fce (43ed2560), branch launchpad-6fce, generation 11 (live). The check below ran on generation 11."
+        },
+        {
+         "n": 46,
+         "name": "railway_down destroy=true (1 sandbox(es))",
+         "pole": "teardown",
+         "ms": 15222,
+         "floorMs": 0,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 1,
+         "gqlMs": 1214,
+         "ok": true,
+         "measures": [],
+         "tool": "railway_down",
+         "says": "launchpad: sandbox 43ed2560-d105-48b7-9a3b-a6970a2e8dbd deleted. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environmen"
+        },
+        {
+         "n": 47,
+         "name": "PLATFORM: the sandboxes leave the live list (1 s poll here)",
+         "pole": "teardown",
+         "ms": 2956,
+         "floorMs": 2956,
+         "execs": 0,
+         "execMs": 0,
+         "gqls": 0,
+         "gqlMs": 0,
+         "ok": true,
+         "measures": [],
+         "floor": "the platform's own removal"
+        }
+       ],
+       "cleanup": {
+        "sandboxesCreated": 1,
+        "stillLive": [],
+        "templatesDeleted": [],
+        "localDockerLeft": [],
+        "fixtureUnchanged": true,
+        "fixture": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "updatedAt": "2026-12-06T23:58:07.101Z",
  "specs": {
   "S1": {
    "id": "S1",
@@ -262,5 +3656,9 @@
    ]
   }
  },
- "note": "No round is recorded yet: the runs started on 12-05 were stopped before they produced a clean board."
+ "note": "No round is recorded yet: the runs started on 12-05 were stopped before they produced a clean board.",
+ "healthyPaceMs": {
+  "1": 22,
+  "4": 23.2
+ }
 }
