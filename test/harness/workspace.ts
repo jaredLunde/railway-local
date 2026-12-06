@@ -45,7 +45,18 @@ let slot: string | undefined;
 async function takeSlot(why: string): Promise<void> {
   const began = Date.now();
   for (;;) {
-    if (!existsSync("/tmp/t3-harness.lock")) {
+    // A functional run may go beside a real thread; it waits only for a timing run (the lock's owner file begins
+    // "timing") or a lock nobody has put their name in yet.
+    const exclusive = "/tmp/t3-harness.lock";
+    let timing = false;
+    if (existsSync(exclusive)) {
+      try {
+        timing = /^timing/i.test(readFileSync(join(exclusive, "owner"), "utf8"));
+      } catch {
+        timing = true;
+      }
+    }
+    if (!timing) {
       for (const candidate of ["/tmp/raildev-slot-1", "/tmp/raildev-slot-2"]) {
         try {
           mkdirSync(candidate);
@@ -74,11 +85,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => pr
 
 // ---- helpers --------------------------------------------------------------------------------------------------
 
-function cli(cwd: string, args: string[], name: string, timeoutMs = 20 * 60_000): Promise<{ status: number; output: string; seconds: number }> {
+function cli(cwd: string, args: string[], name: string, timeoutMs = 20 * 60_000, extra: Record<string, string> = {}): Promise<{ status: number; output: string; seconds: number }> {
   mkdirSync(LOGS, { recursive: true });
   const began = Date.now();
   return new Promise(resolve => {
-    const child = spawn(RLOCAL, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1" }).filter(([name]) => name !== "FORCE_COLOR")) });
+    const child = spawn(RLOCAL, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1", ...extra }).filter(([name]) => name !== "FORCE_COLOR")) });
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     child.stdout.on("data", chunk => (output += chunk));
@@ -255,7 +266,7 @@ async function forks(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const base = connectionTo(target);
   // Work in the base that is in no commit: both forks must have it.
   const marker = `at the seal ${Date.now().toString(36)}`;
-  await base.request("/edit", { operations: [{ op: "write", path: "apps/api/at-seal.harness.txt", content: `${marker}\n` }] });
+  await base.request("/edit", { operations: [{ op: "write", path: "at-seal.harness.txt", content: `${marker}\n` }] });
   const baseHead = (await execOnce(target, "git rev-parse HEAD", { cwd: target.projectDir })).output.trim();
   const timing = join(LOGS, "fork-timing.jsonl");
   rmSync(timing, { force: true });
@@ -279,7 +290,7 @@ async function forks(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const inForks = await Promise.all([one, two].map(async fork => {
     const there: SandboxTarget = { ...target, sandboxId: fork.id };
     const state = await connectionTo(there).request<{ lock?: string; manifest?: { sandboxId?: string } }>("/state", {});
-    const read = await connectionTo(there).request<ReadReply>("/read", { files: [{ path: "apps/api/at-seal.harness.txt" }] });
+    const read = await connectionTo(there).request<ReadReply>("/read", { files: [{ path: "at-seal.harness.txt" }] });
     const seen = await execOnce(there, `echo "head=$(git rev-parse HEAD)"; echo "branch=$(git symbolic-ref --short HEAD)"; echo "guard=$(nft list tables 2>/dev/null | grep -c rlocal_guard)"; echo "containers=$(docker ps -q | wc -l | tr -d ' ')"`, { cwd: target.projectDir });
     const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
     return { fork, there, lock: state.reply.lock, manifest: state.reply.manifest?.sandboxId, branch: read.reply.where?.branch, content: read.reply.files?.[0]?.content, fact };
@@ -306,7 +317,7 @@ async function forks(staged: Stage, target: SandboxTarget, where: string[]): Pro
   for (const each of inForks) disconnect(each.there);
 }
 
-async function lifetime(staged: Stage, target: SandboxTarget): Promise<void> {
+async function lifetime(staged: Stage, target: SandboxTarget): Promise<boolean> {
   // Work that is in no export: written straight to the disk, after the last one.
   await execOnce(target, `echo "on the disk only" > apps/api/unexported.harness.txt`, { cwd: target.projectDir });
   // Nothing of this process stays attached: the stream is closed. From here only the daemon's durable session exists.
@@ -323,7 +334,7 @@ async function lifetime(staged: Stage, target: SandboxTarget): Promise<void> {
   const heldFor = Math.round((Date.now() - began) / 1000);
   run.timings.heldWithoutClientS = heldFor;
   run.check(`lifetime: with an idle timeout of ${IDLE_MINUTES} minute, the sandbox outlives three idle timeouts with no client attached and no heartbeat, held by the daemon's durable session alone`, status === "RUNNING" && heldFor >= HOLD_S, `status ${status} after ${heldFor} s with nothing attached (the platform reaps an idle sandbox with this timeout at about 66 s: docs/speed/backboard.md)`);
-  if (status !== "RUNNING") return;
+  if (status !== "RUNNING") return false;
 
   // The work is over: the daemon leaves (rlocal down ends it). One exec, which is itself the last thing to extend the lifetime.
   const down = await inside(staged.copy.project, recordOf(staged.copy.project)!, staged.facts).sh(`cd ${target.projectDir} && NO_COLOR=1 /opt/rlocal/bin/rlocal down 2>&1 | tail -3; sleep 2; pgrep -f '[u]p --serve' >/dev/null && echo daemon=running || echo daemon=gone`, 120_000);
@@ -347,7 +358,25 @@ async function lifetime(staged: Stage, target: SandboxTarget): Promise<void> {
     if (!captured) await sleep(5000);
   }
   run.check("destroy with unpushed work on the disk and no client attached (the idle reap): the platform captures the disk first, so nothing is stranded", captured, `checkpoint ${capture} ${captured ? "exists" : "was not found"} in the environment (the file written after the last export is on it; booting it is resume's second case)`);
-  if (captured && !run.keep) await deleteTemplate(target.environmentId, capture).catch(() => {});
+  return captured;
+}
+
+/** Resume's second case: the sandbox is gone, its capture exists. A new sandbox of the same name from that disk. */
+async function resumed(staged: Stage, old: SandboxTarget, name: string, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", "--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"], "4-resume", 20 * 60_000, { RLOCAL_RESUME: name });
+  run.timings.resumeS = up.seconds;
+  const saved = recordOf(project);
+  const said = up.output.split("\n").find(line => /resuming/.test(line)) ?? "";
+  run.note("resume: what it said", said.trim());
+  if (!run.check("resume: by name, the sandbox being gone: a new sandbox is started from its capture, and the output says so and that the data is a fresh fork", up.status === 0 && Boolean(saved?.id) && saved!.id !== old.sandboxId && /from its capture/.test(said) && /fresh fork of the environment/.test(said), `exit ${up.status} in ${up.seconds} s; new sandbox ${String(saved?.id).slice(0, 8)} (was ${old.sandboxId.slice(0, 8)}), name ${saved?.name}`)) return;
+  const there: SandboxTarget = { ...old, sandboxId: saved!.id };
+  const seen = await execOnce(there, `echo "branch=$(git symbolic-ref --short HEAD)"; echo "disk=$(cat apps/api/unexported.harness.txt 2>/dev/null)"; echo "committed=$(git log --format=%s | grep -c 'a commit made in the sandbox')"; echo "status=$(git status --porcelain | wc -l | tr -d ' ')"`, { cwd: old.projectDir });
+  const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  const state = await connectionTo(there).request<{ lock?: string; manifest?: { sandboxId?: string }; where?: { branch?: string } }>("/state", {});
+  run.check("resume returns to the code as it was left: the same branch, the commit made in the sandbox, and the uncommitted file that was only ever on its disk; the workspace is open under the new sandbox's id", fact.branch === name && fact.disk === "on the disk only" && fact.committed === "1" && state.reply.lock === "open" && state.reply.manifest?.sandboxId === saved!.id && saved!.name === name, `branch ${fact.branch} (was ${name}); the file written after the last export, never exported: "${fact.disk}"; the sandbox's own commit in the log: ${fact.committed}; ${fact.status} uncommitted path(s); lock ${state.reply.lock}, manifest ${String(state.reply.manifest?.sandboxId).slice(0, 8)}`);
+  disconnect(there);
+  if (!run.keep) await deleteTemplate(old.environmentId, `teardown.${old.sandboxId}`).catch(() => {});
 }
 
 let staged: Stage | undefined;
@@ -370,7 +399,7 @@ try {
       await exported(staged, target, saved.name ?? "");
       await byName(target, saved.name ?? "");
       if (!SKIP.has("forks")) await forks(staged, target, where);
-      if (!SKIP.has("lifetime")) await lifetime(staged, target);
+      if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
       disconnect(target);
     }
   }

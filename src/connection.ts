@@ -392,6 +392,16 @@ export function disconnect(target: Pick<SandboxTarget, "sandboxId" | "environmen
   handles.delete(key);
 }
 
+/**
+ * Closes every held connection of this process. A command that is done calls it: an open stream is a live socket,
+ * and a process that holds one does not end by itself.
+ */
+export function disconnectAll(): void {
+  for (const connection of connections.values()) connection.close();
+  connections.clear();
+  handles.clear();
+}
+
 export interface SdkSandbox {
   exec(command: string, options: { stdin?: boolean; ephemeral?: boolean; captureOutput: boolean; cwd?: string; timeoutSec?: number; onStdout?: (chunk: string) => void; onStderr?: (chunk: string) => void }): PromiseLike<unknown> & { stdin: { write(data: string): Promise<void>; end(): Promise<void> }; detach(): Promise<string> };
   sessions(): Promise<Array<{ name: string; running: boolean; exitCode: number | null }> | null>;

@@ -9,7 +9,7 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
-import { connectionTo, disconnect, downloadFile, execOnce, startDurable, uploadFile } from "./connection.ts";
+import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, startDurable, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
 import type { Exported, Far } from "./export.ts";
@@ -1281,6 +1281,15 @@ function saveAutomaticLater(loaded: Loaded, name: string): void {
 }
 
 export async function sandboxUp(loaded: Loaded, flags: SandboxFlags, rlocalArgs: string[]): Promise<number> {
+  // A command that is done holds no stream to a sandbox: an open one would keep this process from ending.
+  try {
+    return await sandboxUpHeld(loaded, flags, rlocalArgs);
+  } finally {
+    disconnectAll();
+  }
+}
+
+async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: string[]): Promise<number> {
   const cwd = loaded.evaluated.root;
   let saved = readSaved(loaded);
   mark("sandbox-up:start");
@@ -1754,6 +1763,15 @@ const adopted = new Set<string>();
  * the others; the exit status says whether all came up.
  */
 export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<number> {
+  // A command that is done holds no stream to a sandbox: an open one would keep this process from ending.
+  try {
+    return await sandboxForkHeld(loaded, flags);
+  } finally {
+    disconnectAll();
+  }
+}
+
+async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<number> {
   if (backend.target !== "raildev") throw new Error("Forking a sandbox with its volumes needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to fork. Create one with: rlocal sandbox up");
@@ -2290,7 +2308,7 @@ export async function sandboxExport(loaded: Loaded, flags: Partial<SandboxFlags>
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
   const box = pickBox(saved, flags.box);
-  const exported = await exportOnce(farOf(box, loaded.plan.slug), loaded.evaluated.root);
+  const exported = await exportOnce(farOf(box, loaded.plan.slug), loaded.evaluated.root).finally(disconnectAll);
   for (const line of exportLines(box, exported)) out(line);
   return exported;
 }
@@ -2326,6 +2344,15 @@ async function destroyBox(loaded: Loaded, box: Pick<Box, "id" | "name" | "enviro
 }
 
 export async function sandboxDestroy(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<void> {
+  // A command that is done holds no stream to a sandbox: an open one would keep this process from ending.
+  try {
+    return await sandboxDestroyHeld(loaded, flags);
+  } finally {
+    disconnectAll();
+  }
+}
+
+async function sandboxDestroyHeld(loaded: Loaded, flags: Partial<SandboxFlags> = {}): Promise<void> {
   const saved = readSaved(loaded);
   if (!saved) {
     out(c.dim("No sandbox recorded for this project."));
