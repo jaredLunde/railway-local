@@ -2054,21 +2054,43 @@ window in which the platform copies it. The daemon writes when it is asked somet
 **Not quieted and not measured writing here:** the router (not paused; a request held at it is a log line, which
 dockerd writes to that container's `-json.log`), the platform's own agent, and the kernel's time stamps (relatime).
 
-### Seal-quiet, behind a switch (`0399346`; unit, then the loop below)
+### Seal-quiet (`0399346`, `af94e57`, `c368d78`; unit, and measured again below)
 
-The switch is the file `<workspace's parent>/.rlocal/seal-quiet` (in a sandbox `/work/.rlocal/seal-quiet`) or
-`RLOCAL_SEAL_QUIET=1`; off by default.
-
-- Unconditional: **the seal's `sync` is its last write.** The lock file that says "sealed", its kind and its
+- With no switch: **the seal's `sync` is its last write.** The lock file that says "sealed", its kind and its
   holder, and the check record, used to be written after the sync and reached the disk by whatever flushed next;
-  a copy's daemon reads exactly those files. They are now written before it.
-- With the switch, while the lock says sealing or sealed: the refresher reads nothing from Docker and writes
-  nothing (the documents stand as they were until the unseal); the daemon keeps the replies it would have written
-  in memory, answers a repeated id from there, and writes them at the unseal; a holder that joins or leaves a seal
-  still held is not written to the lock file until the lock next changes (a daemon that dies under such a seal
-  loses those, and its successor reads the lock as the first holder left it).
-- With the switch, the teardown prepare stops (SIGSTOP) the refresher and the daemon before its sync and says so
-  in its record (`quieted`). Like the engine stop, that is only right when the teardown is certain to follow.
+  a copy's daemon reads exactly those files. They are now written before it (a unit test reads the disk at the
+  moment the sync is called).
+- With no switch (the coordinator's ruling once it measured 0): **the status refresher writes nothing and asks
+  Docker nothing while the lock says sealing or sealed.** The documents stand as they were until the unseal.
+- With no switch, where `/dev/shm` exists: the daemon's flush sentinels (one created and removed for every read
+  that asks for the tree's state) are in `/dev/shm/rlocal-<slug>/flush`, not on the root.
+- Behind the switch (the file `<workspace's parent>/.rlocal/seal-quiet`, in a sandbox `/work/.rlocal/seal-quiet`,
+  or `RLOCAL_SEAL_QUIET=1`; off by default), while sealed: the replies the daemon would keep, and its lock file
+  when a holder joins, renews or leaves a seal still held, go to `/dev/shm/rlocal-<slug>` and to the disk at the
+  unseal. **What a daemon that dies under such a seal loses: nothing, where there is a tmpfs** (its successor
+  takes the newer lock from there, so every holder and its time is known and the lapse rule holds as without the
+  switch, and answers a repeated id from the replies there; unit: a successor daemon, a joiner that lapses in
+  it). With no tmpfs the same things are in memory only, and a successor knows the holders the disk named when
+  the seal was taken.
+
+**Measured again at `c368d78`, no switch, the same base** (sealed, nothing asked, 40 s; then three requests in
+10 s): **no file on the root newer than the mark in either window, and no process with disk bytes in the first**
+(the refresher: 0, against 3.7 MB before); in the second the daemon 4 KB and nothing else. Open, for contrast,
+unchanged: the refresher 1.4 MB in 20 s. One run with the switch on, taken 90 s after an `up` again, also showed
+a second `rlocal-session` starting under the seal and writing its platform session store and `state.json`
+(115 KB): that was the `up`'s own tail, it did not recur a minute later, and it is not explained further here.
+
+**Do the refresher's files need the root at all? No: proposed, not built.** `router/site/_rlocal/state.json`,
+`router/full/state.json`, `machine.json` and `probes.json` are a feed and the refresher's own caches, rewritten
+from Docker and the stack's records on every turn; nothing durable is in them. In a sandbox they could live on
+`/dev/shm` always, which takes about 1.4 to 2.2 MB per 20 s of renames off the root while it is open. What it
+costs: the two documents are served by the router from a directory bind-mounted into its container, so the
+mount's source must move with them (a change to how the router is created, and a re-create of running routers),
+and a local stack on a Mac has no tmpfs, so the path must stay a choice. The router's own log line for a held
+request (dockerd's `-json.log` on the root) is the other small writer a seal can still see: not measured.
+- Behind the same switch, the teardown prepare stops (SIGSTOP) the refresher and the daemon before its sync and
+  says so in its record (`quieted`). Like the engine stop, that is only right when the teardown is certain to
+  follow. Unit only.
 - **Not built: stopping the engine (SIGSTOP dockerd, containerd) over a seal.** It wrote 0 bytes in the sealed
   window measured, and it is needed inside the window: the take's manifest asks it for its images, the thaw is its
   call, and every `docker` call made while it is stopped hangs rather than fails (measured below for an engine
@@ -2119,3 +2141,50 @@ sizes (`PS_FORMAT`).
   The base's record lost its `check` field after a fork: that is `forgetCheck`, by design (a seal drops the
   check's answer and keeps what was verified), so the next plain check on the base is a real run. Seen beside
   it: a passing check's result still leads with the router's count of the 503 answered while the db was down.
+
+### The fork loop and the mark; a reproduction that was stopped
+
+- Through the normal fork (`rlocal sandbox fork`, freezing seal), the old refresher writing, five forks one at
+  a time: **5 of 5 clean** by the mark (errors_count 0, about 121,380 inodes walked, no words, the two no-journal
+  boot lines in each, `docker ps -a` answering).
+- A reproduction on purpose, begun for the coordinator and stopped on the owner's word: eight loops in the base
+  each writing a 4 KB temporary file, renaming it over a target and creating and unlinking another, no fsync
+  (about 6,500 rounds each in ten minutes), and bare platform forks (`sandboxCreate` with the source's id: no
+  seal of ours, no rlocal client) one at a time. **7 forks read, 0 harmed**: errors_count 0 before and after the
+  directory's removal, no walk errors, no EXT4 error words, removal exit 0. Each copy held the writer's files as
+  they were mid-flight (temporary files of 0 bytes beside the eight targets). No control run was made. Host
+  shared. Raw output: scratch `loop2/run51`.
+- So the damage of run 33-B2 stands at one sighting. What is proven is the condition for it (a root with no
+  journal, copied while written, the thaw before the copy is fixed); what is not is its rate.
+
+### The guard's retries: the pace, and an attached host (measured)
+
+- **The pace.** The daemon started with an `nft` that fails: attempts 1 to 7 at 22:26:35.9, :46.0, :56.3,
+  :27:06.8, :17.1, :27.2, :37.4 (ten seconds apart for the first minute), then 8, 9 and 10 at 22:28:37.7,
+  22:29:38.1 and 22:30:38.2 (once a minute). `/state.guard.nextAt` named each next one.
+- **With an attached host.** An apply with `--attach-private-network web`; the daemon started again with the
+  failing `nft` and the table removed (read: absent); attempt 2 failed, table still absent; the failing `nft`
+  removed at 22:33:06.4, the daemon not started again: attempt 3 at 22:33:07.8 verified "new connections to the
+  private network are rejected, except to web", and the table held `attached: web` twice (v6 and v4). The same
+  daemon pid throughout. An apply without the attachment then took it out again.
+
+### A stop seal under the W7 loop (measured)
+
+The loop of the third slot (row n committed, then file n written), a `/seal { kind: "stop" }` held by a token,
+one fork through the normal path (its seal joined: "the base stays sealed: another take of it is still being
+made"), the token's unseal, both read.
+
+- The seal: 9.7 s, of which stop and remove 9.5 s. The unseal: 33.6 s, all of it starting services.
+- The fork: 124 rows, none missing, file 124, 0 failed checks of the mark. Its Postgres said "database system was
+  shut down at 22:35:43" and nothing of recovery: under the stop there is nothing to replay, where the freeze's
+  fork replayed 11,184 bytes.
+- The base: one gap of 138.7 s at row 125, 532 inserts refused and tried again, then on to 547 with none missing.
+
+### What a passing check says of an earlier failure (`de6a404`; unit for the field's shape, read for the flag)
+
+Found by the tools owner in the last-check leg: a check that failed because the db was down drew a 503 through
+the router with its own probe, the router's count keeps it for the generation, and the next check, which passed,
+still led with "REQUESTS FAILED on generation 1". True of the generation, not of the workload as last checked.
+`seen.errors[]` now carries `lastAt` for each row and `beforeLastPass: true` when that was before this sandbox's
+last passing check; the words are the tools' to change (`mcp/workspace.ts`, `mcp/pages.ts`). The flag has no
+unit test of its own yet.
