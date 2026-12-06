@@ -339,7 +339,7 @@ sandboxes and, in the home, the three pressures, memory available and steal. All
 | S5 fix a bug | **30/30** (run 2) | 368 s | 154, 55, 36 | 5.8 to 10.3 | 5 | `test/reports/s5-door-a.json`, `docs/video/s5-door-a.mp4` |
 | S3 build and boot | **28/28** (run 3) | 544 s | 263, 129, 30 | 7.1 to 8.7 | 5 | `test/reports/s3-door-a.json`, `docs/video/s3-door-a.mp4` |
 | S6 review | **26/26** | 410 s | 136, 114, 40 | 6.4 to 11.9 | 6 | `test/reports/s6-door-a.json`, `docs/video/s6-door-a.mp4` |
-| S7 resume | **FAILED 15/17** (run 1) | 577 s | 80, 68, 308 | 4.8 to 11 | 4 | `test/reports/s7-door-a.run1.json`, `docs/video/s7-door-a.run1.mp4` |
+| S7 resume | **39/39** (run 4) | 381 s in two threads; 717 s with the night | 89, 69, 73; 61, 59, 30 | 5.2 to 8.3 | 3 | `test/reports/s7-door-a.json`, `docs/video/s7-door-a.mp4` |
 
 Bring-up of a medium home from nothing: 181 to 309 s; from an automatic template 76 s (once; that template was
 the poisoned one below); a small sandbox 476 to 546 s. The door: 75 to 152 s from the ask to the link.
@@ -426,6 +426,14 @@ report), films `docs/video/s7-door-a.run2-day1.mp4`, `.run2-night-day2.mp4`, evi
   of every account), `/api/renames` 200 on the new address, `/health` reporting `handles_unique` from outside the
   moment the turn ended, the wiring check called again on the live generation, production unchanged.
 
+**S7, run 3** (`s7-door-a.run3.json`) stopped at the save on the harness's fault: the prompt named two saves
+(door B's sentence had just gained door B's name, and this story appended its own). The agent saved nothing and
+asked which name was meant. **S7, run 4** (tree 405b2a1) is the whole story in one process, **39/39**: day 1's
+home from an automatic template in 71 s, the save from inside in 46 s under the name the person gave, the home
+again from the save in 54 s, the door in 54 s, 159 s from the door closing to the app holding the resumed home,
+ports 63588 then 52389, one click, the client asked for the ready procedure, code and data as left, yesterday's
+thread shown by the app.
+
 Found by run 2 and sent: the save's own turn reads as an orphan on the resumed home (`railway_up`,
 `railway_status` and `railway_open` all lead with "NOTHING IS CARRYING OUT A TURN … since 09:18:09Z": the turn
 that called `railway_save`, long finished on the source); a resumed medium reports MemTotal 3,539 MB (4,051
@@ -446,7 +454,7 @@ timed inside, under load): one `cat` and a comparison, never node.
 The stand-in's door now takes its local port from the product's rule (`chooseDoorPort`, the record at
 `~/.cache/railway-local/doors.json`). Seen live on every home since: "Opened on local port 56844, a port no
 sandbox was opened on from this machine before." The case it exists for (a resumed home on a NEW port, the dead
-entry beside it, the new link added with one click and no removal first) is inside S7 and not yet shown.
+entry beside it, the new link added with one click and no removal first) is shown twice by S7 (runs 2 and 4).
 
 ## 5. What a person does by hand, and what the product lacks
 
@@ -496,9 +504,9 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 10. **A home has a size floor, and a small is under it** (S5 run 1, 4a). The tools now say so (a554e1b: a small is
     warned, a medium is told nothing). When the platform restarts a home's workload, nothing of the home comes
     back by itself: daemon, session, host's server, containers.
-11. **A home cannot be saved from inside it** (S7 run 1, 4a): the save's stillness rule against the host's own
-    files, and `railway_save` reporting a failed save as one in progress. Until both are fixed, "save this for
-    another day" loses the work at door A.
+11. **A home could not be saved from inside it** (S7 run 1, 4a): the save's stillness rule against the host's own
+    files, and `railway_save` reporting a failed save as one in progress. Both fixed (ecc4e19, f194ed8); runs 2
+    and 4 saved from inside in 46 to 49 s. Left: the save's own turn reads as an orphan on the resumed home.
 12. **Coming back is a laptop step.** The agent goes with its home. After a night, `railway_up template=<name>`
     and the door are run by the person or by an agent on the laptop; nothing in the home can ask for them.
 13. **An agent with no railway tools works on, silently** (S3 run 2, 4a). `railway_open` now checks that the
@@ -538,7 +546,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | S4 ship | not run; one user of the ship copy at a time | the whole ship path from inside: which credentials the home has for the repository and the deploy is not known |
 | S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
 | S6 review | green, 26/26 (4a) | a sandbox that is not a fork of home was reached by name from inside |
-| S7 resume | run 1 failed at the save (4a); rerun on the fixes | by hand on day 2: `railway_up template=` and the door |
+| S7 resume | green, 39/39 (4a, run 4) | by hand on day 2: `railway_up template=` and the door |
 | S8 no Railway file | no run (decision `s8-inside-door`) | a home whose checkout has no Railway file is a product question |
 | S9 try it n ways | not run; waits for the coordinator's word | fan-out from inside; "keep one" moving HOME to a fork while the agent is in the base is undefined for door A |
 

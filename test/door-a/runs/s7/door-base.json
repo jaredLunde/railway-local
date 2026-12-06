@@ -1,0 +1,63 @@
+{
+  "sandbox": "launchpad-41c9",
+  "sandboxId": "74869ae6-bfc3-442d-a77b-86e9d971c3e2",
+  "pid": 45728,
+  "localPort": 52389,
+  "remotePort": 3773,
+  "openedInMs": 50997,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 13278,
+      "detail": "NOTHING IS CARRYING OUT A TURN: t3's state shows a turn in flight (thread 1c2bc010-d1b5-464f-8ece-6cda80e6916e, since 2026-12-06T10:15:14.346Z) and its server i"
+    },
+    {
+      "stage": "attached",
+      "ms": 0,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2586,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 11945,
+      "detail": "install warm; server started pid 3595 6481 ms; as root uid=0 home=/root; 4051 total 2604 available cpus 2; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "opened again",
+      "ms": 10986,
+      "detail": "  done  login shell: the lines the host's launcher needs (the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line) are already first in /root/.profile; `sh -l` runs; it finds claude and codex |   done  the railway tools for the agent inside: this server starts th || daemon: __host {\"pid\":3595,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":2615,\"lingerMs\":600000} "
+    },
+    {
+      "stage": "project",
+      "ms": 4998,
+      "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
+    },
+    {
+      "stage": "forward",
+      "ms": 2516,
+      "detail": "127.0.0.1:52389 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 4684,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T10:48:58.482Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "warm",
+    "server": "started pid 3595 6481 ms",
+    "environmentId": "ca13e776-ea70-49e6-9c8c-e8468eff17b9",
+    "memory": "4051 total 2604 available cpus 2",
+    "registered": "not by the door (left to railway_open)",
+    "keeper": "off (not started; one found running was stopped)",
+    "carried": "not judged by the door (its own settle is off)",
+    "settled": "",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

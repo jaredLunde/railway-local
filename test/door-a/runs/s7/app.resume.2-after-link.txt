@@ -1,0 +1,22 @@
+Add environment
+This app
+Environments
+This device
+This device
+This device
+This device
+<this Mac>
+Linked environments is off
+fvm-b35d045b-0b10-4459-bca1-dee946699de8-1-0
+Reconnecting…
+fvm-f11ae828-f197-40c9-ab64-4e589a885f8e-1-0
+Linked environments is off
+In use
+Standby
+Offline
+Link
+3 machines
+Load balancing
+Off
+Pull request sharing
+Off
