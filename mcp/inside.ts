@@ -7,13 +7,12 @@
 // from either home (the attached client runs the very same handler a door-B thread would), and the count is the
 // design's: one message up to the client, one from the client to the fork's daemon.
 //
-// This file is both ends of that, without the carrier:
-//   inside   `travels` (does this call stay home?), `sendUp` (hand it to the carrier, wait for the result)
-//   outside  `serveUp` (take calls off the carrier, run each with the handler given, answer)
-// The carrier today is mcp/uplink.ts on a stream of its own, a stand-in for the daemon's upward path (see there).
+// The carrier is the daemon's: `POST /up { route, body }` on the local daemon's socket goes up the stream the attached
+// client already holds, and that client's `Connection.serve` handler answers it (src/workspace-server.ts `up`,
+// src/connection.ts `serve`). This file is the two ends' words, without the transport:
+//   inside   `travels` (does this call stay home?), `sendUp` (ask the daemon to send it up, read the answer)
+//   outside  `answerUp` (the handler: route "/tool" runs the tool)
 import { existsSync, readFileSync } from "node:fs";
-import { createConnection } from "node:net";
-import { randomUUID } from "node:crypto";
 
 export type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
 export interface UpCall {
@@ -80,136 +79,55 @@ export function atHome(args: Record<string, unknown>): Record<string, unknown> {
 
 const failed = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+/** The route a relayed tool call travels on, and how long the daemon may wait for the client's answer (a sweep or a status that waits can take this long). */
+export const TOOL_ROUTE = "/tool";
+const UP_SECONDS = 3600;
+
+/** One request to the local daemon: its HTTP-like status and reply, or undefined when no daemon answers here. */
+export type AskDaemon = (route: string, body: Record<string, unknown>) => Promise<{ status: number; reply: unknown } | undefined>;
+
 /**
- * Hands one tool call to the carrier and resolves with the attached client's result. No carrier (no socket, or
- * nothing listening on it) is "no client attached", said in the design's words and never thrown: the agent's home
- * tools still work. A client that goes away mid-call leaves the outcome unknown, and that is what is said.
+ * Sends one tool call up to the attached client and resolves with its result. Never throws. No client attached
+ * (the daemon says so at once) is said in the design's words; a client that goes away before answering leaves the
+ * outcome unknown, and that is what is said.
  */
-export function sendUp(call: { tool: string; arguments: Record<string, unknown> }, options: { socket: string; timeoutMs?: number }): Promise<ToolResult> {
-  return new Promise(resolve => {
-    const id = randomUUID();
-    let buffer = "";
-    let settled = false;
-    const settle = (result: ToolResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.destroy();
-      resolve(result);
-    };
-    const unknown = (why: string) => failed(`${call.tool}: ${why} Whether it was carried out is not known: railway_status says what is true now, once a client is attached again.`);
-    const socket = createConnection(options.socket);
-    const timer = setTimeout(() => settle(unknown(`the client on your machine did not answer in ${Math.round((options.timeoutMs ?? 0) / 1000)} s.`)), options.timeoutMs ?? 2 ** 31 - 1);
-    socket.setEncoding("utf8");
-    socket.once("connect", () => socket.write(`${JSON.stringify({ id, tool: call.tool, arguments: call.arguments })}\n`));
-    socket.on("data", chunk => {
-      buffer += chunk;
-      const end = buffer.indexOf("\n");
-      if (end < 0) return;
-      try {
-        const answer = JSON.parse(buffer.slice(0, end)) as { result?: ToolResult; gone?: boolean; error?: string };
-        if (answer.gone) return settle(unknown("the client on your machine went away before it answered."));
-        if (answer.error || !answer.result || !Array.isArray(answer.result.content)) return settle(failed(`${call.tool}: the relay refused the call (${answer.error ?? "no result came back"}). Nothing was done.`));
-        settle(answer.result);
-      } catch {
-        settle(unknown("the answer that came back could not be read."));
-      }
-    });
-    // Before the call was written there is nothing to be unsure about: nobody is attached.
-    socket.once("error", () => settle(buffer || socket.bytesWritten > 0 ? unknown("the connection to the client on your machine broke.") : failed(`${call.tool}: ${NO_CLIENT}`)));
-    socket.once("close", () => settle(socket.bytesWritten > 0 ? unknown("the client on your machine went away before it answered.") : failed(`${call.tool}: ${NO_CLIENT}`)));
-  });
+export async function sendUp(call: { tool: string; arguments: Record<string, unknown> }, ask: AskDaemon): Promise<ToolResult> {
+  const unknown = (why: string): ToolResult => failed(`${call.tool}: ${why} Whether it was carried out is not known: railway_status says what is true now, once a client is attached again.`);
+  let answer: { status: number; reply: unknown } | undefined;
+  try {
+    answer = await ask("/up", { route: TOOL_ROUTE, body: { tool: call.tool, arguments: call.arguments }, timeoutSec: UP_SECONDS });
+  } catch (error) {
+    return unknown(`the request to this sandbox's daemon broke (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`);
+  }
+  if (!answer) return failed(`${call.tool}: this sandbox's workspace daemon is not answering, so the call could not be sent to your machine. Nothing was done.`);
+  const reply = answer.reply as { noClient?: boolean; gone?: boolean; error?: unknown; content?: unknown } | null;
+  // 503 from the daemon: nobody attached. 501 from a client: attached, but nothing there serves tool calls.
+  if (reply?.noClient || answer.status === 501) return failed(`${call.tool}: ${NO_CLIENT}`);
+  if (reply?.gone || answer.status === 502) return unknown("the client on your machine went away before it answered.");
+  if (answer.status !== 200 || !reply || !Array.isArray(reply.content)) return failed(`${call.tool}: the relay refused the call (${String(reply?.error ?? `status ${answer.status}`).slice(0, 300)}). Nothing was done.`);
+  return reply as unknown as ToolResult;
+}
+
+/** True when a client is attached to this sandbox's daemon (its `/state` counts the streams held to it). */
+export async function clientAttached(ask: AskDaemon): Promise<boolean> {
+  try {
+    return Number(((await ask("/state", {}))?.reply as { clients?: unknown } | null)?.clients) > 0;
+  } catch {
+    return false;
+  }
 }
 
 // ---- outside: the attached client answers ---------------------------------------------------------------------------
 
-/** One open stream to the carrier's sandbox end: lines go in, text comes out, and it ends. (The shape of src/connection.ts `Stream`.) */
-export interface UpStream {
-  write(line: string): Promise<void> | void;
-  readonly ended: Promise<void>;
-  close(): void;
-}
-
-export interface Serving {
-  /** Resolves once the sandbox end has said it is listening (true), or that another client already answers there (false). */
-  readonly attached: Promise<boolean>;
-  /** "connecting", "attached", "busy" (another client on this sandbox answers the relay), "stopped". */
-  state(): "connecting" | "attached" | "busy" | "stopped";
-  /** Calls answered so far. */
-  answered(): number;
-  stop(): void;
-}
-
-/**
- * The attached client's side of the relay: takes each call that comes up, runs it with `handler`, sends the result
- * down. Calls are answered as they finish, in any order. When the stream ends (the laptop slept, the gateway
- * restarted) a new one is opened, for as long as this is not stopped; when another client already answers for this
- * sandbox this one stands by and tries again, so one client answers and the other takes over if it leaves.
- */
-export function serveUp(open: (onText: (text: string) => void) => Promise<UpStream>, handler: (call: UpCall) => Promise<ToolResult>, options: { retryMs?: number; busyRetryMs?: number } = {}): Serving {
-  let state: ReturnType<Serving["state"]> = "connecting";
-  let stream: UpStream | undefined;
-  let count = 0;
-  let first: ((attached: boolean) => void) | undefined;
-  const attached = new Promise<boolean>(resolve => (first = resolve));
-  const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref());
-  void (async () => {
-    while (state !== "stopped") {
-      let buffer = "";
-      let busy = false;
-      let mine: UpStream | undefined;
-      const onLine = (line: string) => {
-        let message: { ready?: boolean; busy?: boolean; up?: UpCall };
-        try {
-          message = JSON.parse(line) as typeof message;
-        } catch {
-          return;
-        }
-        if (message.busy) {
-          busy = true;
-          if (state !== "stopped") state = "busy";
-          first?.(false);
-        } else if (message.ready) {
-          if (state !== "stopped") state = "attached";
-          first?.(true);
-        } else if (message.up && typeof message.up.id === "string" && typeof message.up.tool === "string") {
-          const call = message.up;
-          void handler({ id: call.id, tool: call.tool, arguments: call.arguments && typeof call.arguments === "object" ? call.arguments : {} })
-            .catch((error): ToolResult => failed(error instanceof Error ? error.message : String(error)))
-            .then(async result => {
-              count += 1;
-              // Answered on the stream it arrived on only: a caller on a stream that has ended was already told the client went away.
-              if (mine && stream === mine) await mine.write(`${JSON.stringify({ id: call.id, result })}\n`);
-            })
-            .catch(() => {});
-        }
-      };
-      try {
-        mine = stream = await open(text => {
-          buffer += text;
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) if (line.trim()) onLine(line);
-        });
-        if ((state as string) === "stopped") mine.close();
-        await mine.ended;
-      } catch {
-        // Could not be opened (the sandbox is gone, the platform is not answering): tried again below.
-      }
-      if (stream === mine) stream = undefined;
-      if (state === "stopped") break;
-      state = busy ? "busy" : "connecting";
-      await sleep(busy ? (options.busyRetryMs ?? 10_000) : (options.retryMs ?? 2000));
+/** The handler the attached client serves on its held connection: route "/tool" runs the tool as the caller inside; anything else is said not to be served. */
+export function answerUp(run: (tool: string, args: Record<string, unknown>) => Promise<ToolResult>): (route: string, body: unknown) => Promise<{ status: number; reply: unknown }> {
+  return async (route, body) => {
+    const call = body as { tool?: unknown; arguments?: unknown } | null;
+    if (route !== TOOL_ROUTE || typeof call?.tool !== "string") return { status: 404, reply: { error: `the client on this machine answers ${TOOL_ROUTE} { tool, arguments }, not ${route}` } };
+    try {
+      return { status: 200, reply: await run(call.tool, call.arguments && typeof call.arguments === "object" ? (call.arguments as Record<string, unknown>) : {}) };
+    } catch (error) {
+      return { status: 200, reply: failed(error instanceof Error ? error.message : String(error)) };
     }
-  })();
-  return {
-    attached,
-    state: () => state,
-    answered: () => count,
-    stop() {
-      state = "stopped";
-      first?.(false);
-      stream?.close();
-    },
   };
 }

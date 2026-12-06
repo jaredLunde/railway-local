@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changesScript, describeChanges, describeDiff, parseChanges, verifiedOf } from "../../mcp/changes.ts";
+import { changesOf, describeChanges, describeDiff, newestVerified, verifiedOf } from "../../mcp/changes.ts";
 import { HANDOVER_PATH, PROFILE_GUARD, describeOpen, handoverNote, insideServerConfig, parsePrepared, prepareScript } from "../../mcp/open.ts";
 import { notShippable } from "../../mcp/server.ts";
 import { describeEdit, nearest, occurrences, refusalHelp } from "../../mcp/workspace.ts";
@@ -48,32 +48,30 @@ test("a refused edit that differs only in indentation says so; one that matches 
   assert.equal(describeEdit({ where: WHERE, ok: false, refused: { index: 0, path: "a", reason: "missing" } }, [{ op: "delete", path: "a" }]).split("\n").length, 2);
 });
 
-const OUTPUT = ["__branch pinned-posts", "__head 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222", "__base 3333333333333333333333333333333333333333", "__commits", "aaaaaaa pin posts by id", "bbbbbbb rlocal: uncommitted at seed", "__status", " M apps/api/src/list.ts", "?? apps/api/migrations/004.sql", "__stat", " apps/api/src/list.ts | 4 ++--", " 1 file changed, 2 insertions(+), 2 deletions(-)", "__diff", "diff --git a/apps/api/src/list.ts b/apps/api/src/list.ts", "+new", "", "__end", ""].join("\n");
+const FACTS = { where: WHERE, branch: "pinned-posts", head: "1".repeat(40), tree: "2".repeat(40), base: "3".repeat(40), seededUncommitted: true, commits: ["aaaaaaa pin posts by id", "bbbbbbb rlocal: uncommitted at seed"], uncommitted: [{ code: " M", path: "apps/api/src/list.ts" }, { code: "??", path: "apps/api/migrations/004.sql" }], stat: " apps/api/src/list.ts | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)", diff: "diff --git a/apps/api/src/list.ts b/apps/api/src/list.ts\n+new" };
 
-test("what changed is read from the sandbox's own git through its daemon: branch, commit, base, commits since, uncommitted changes and the diff, in one request", () => {
-  const script = changesScript({ diff: true, paths: ["apps/api", "it's"] });
-  assert.match(script, /status --porcelain=v1/);
-  assert.match(script, /\/work\/\.rlocal\/seed\.json/);
-  assert.match(script, /'it'\\''s'/);
-  assert.doesNotMatch(script, /git (add|commit|checkout|reset|stash)/, "nothing is written");
-  const changes = parseChanges(OUTPUT, WHERE)!;
+test("what changed is read from the sandbox's own git by its daemon: branch, commit, base, commits since, uncommitted changes and the diff, in ONE request outside the build barrier", async () => {
+  const asked: Array<{ route: string; body: unknown }> = [];
+  const channel = { request: async (route: string, body: Record<string, unknown>) => (asked.push({ route, body }), { ...FACTS, verified: { generation: 3, head: FACTS.head, tree: FACTS.tree, clean: false, uncommitted: ["apps/api/src/list.ts"], at: "2026-12-05T23:30:00.000Z" } }) };
+  const changes = await changesOf(channel, { diff: true, paths: ["apps/api"] });
+  assert.deepEqual(asked, [{ route: "/git", body: { diff: true, paths: ["apps/api"] } }]);
   assert.deepEqual([changes.branch, changes.head.slice(0, 4), changes.tree.slice(0, 4), changes.base?.slice(0, 4)], ["pinned-posts", "1111", "2222", "3333"]);
-  assert.deepEqual(changes.commits, ["aaaaaaa pin posts by id", "bbbbbbb rlocal: uncommitted at seed"]);
-  assert.equal(changes.seededUncommitted, true);
-  assert.deepEqual(changes.uncommitted, [{ code: " M", path: "apps/api/src/list.ts" }, { code: "??", path: "apps/api/migrations/004.sql" }]);
-  assert.match(changes.stat, /1 file changed/);
-  assert.match(changes.diff!, /^diff --git a\/apps\/api\/src\/list\.ts/);
   const words = describeChanges(changes);
   assert.match(words, /^Changes: branch pinned-posts at 11111111, started from 33333333 plus the uncommitted work the checkout had then \(carried in as one commit\)\. 1 commit since: aaaaaaa pin posts by id\. 2 uncommitted changes: M apps\/api\/src\/list\.ts; \?\? apps\/api\/migrations\/004\.sql\.$/);
   assert.match(describeDiff(changes), /Against the base \(33333333\), working tree included:\n apps\/api\/src\/list\.ts \| 4/);
-  // Output that is not the script's (the command did not run) is not read as "no changes".
-  assert.equal(parseChanges("sh: git: not found", WHERE), undefined);
-  // A clean tree with no base: said plainly.
-  assert.equal(describeChanges(parseChanges("__branch main\n__head aaaaaaaaaaaa bbbb\n__base \n__commits\n__status\n__stat\n\n__end\n", WHERE)!), "Changes: branch main at aaaaaaaa. Nothing uncommitted.");
+  // A workspace with no repository is not "no changes".
+  await assert.rejects(changesOf({ request: async () => ({ where: WHERE, branch: "", head: "", tree: "", commits: [], uncommitted: [], stat: "", error: "this workspace holds no git repository" }) }), /holds no git repository/);
+  assert.equal(describeChanges({ where: WHERE, branch: "main", head: "a".repeat(40), tree: "b", commits: [], uncommitted: [], stat: "" }), "Changes: branch main at aaaaaaaa. Nothing uncommitted.");
+  // Ship goes by the newer record: the daemon's own when it ran the check, this server's when it ran it since.
+  const kept = verifiedOf(changes, WHERE.sandbox.id, new Date("2026-12-05T23:00:00Z"));
+  assert.equal(newestVerified(changes, WHERE.sandbox.id, kept)?.at, "2026-12-05T23:30:00.000Z");
+  assert.deepEqual(newestVerified(changes, WHERE.sandbox.id, kept)?.uncommitted, ["apps/api/src/list.ts"]);
+  assert.equal(newestVerified(changes, WHERE.sandbox.id, { ...kept, at: "2026-12-05T23:45:00.000Z" })?.at, "2026-12-05T23:45:00.000Z");
+  assert.equal(newestVerified({ ...changes, verified: undefined }, WHERE.sandbox.id, undefined), undefined);
 });
 
 test("ship ships only a commit a check proved, still where the workspace is: no record, a check of uncommitted work, and code that moved since are each refused with the way forward", () => {
-  const changes = parseChanges(OUTPUT, WHERE)!;
+  const changes = FACTS;
   const dirty = verifiedOf(changes, WHERE.sandbox.id, new Date("2026-12-05T23:00:00Z"));
   assert.deepEqual([dirty.commit, dirty.tree, dirty.base, dirty.generation, dirty.uncommitted.length], [changes.head, changes.tree, changes.base, 3, 2]);
   assert.match(notShippable(undefined, undefined, "sandbox x"), /No passing railway_check is on record for sandbox x/);
@@ -135,37 +133,6 @@ test("the app's sandbox strip shows what changed from the sandbox's own git (bra
   const design = readFileSync(join(import.meta.dirname, "..", "..", "mcp", "app", "DESIGN.md"), "utf8");
   assert.match(design, /read from the sandbox's own git through its daemon \(`mcp\/changes\.ts`/);
   assert.match(design, /never from a checkout on this machine/);
-});
-
-test("what changed: the script, run by a real git in a real repository, reads branch, commit, uncommitted changes and the diff, and writes nothing", async () => {
-  const { spawnSync } = await import("node:child_process");
-  const { mkdtempSync, rmSync, writeFileSync, readFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const repo = mkdtempSync(join(tmpdir(), "rlocal-changes-"));
-  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
-  try {
-    git("init", "-q", "-b", "pinned-posts");
-    writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
-    git("add", "-A");
-    git("commit", "-q", "-m", "first");
-    writeFileSync(join(repo, "a.ts"), "export const a = 2;\n");
-    writeFileSync(join(repo, "new file.sql"), "select 1;\n");
-    const index = readFileSync(join(repo, ".git", "index"));
-    const ran = spawnSync("sh", ["-c", changesScript({ diff: true })], { cwd: repo, encoding: "utf8" });
-    const changes = parseChanges(ran.stdout, { branch: "pinned-posts", generation: 2, applied: 2 })!;
-    assert.equal(changes.branch, "pinned-posts");
-    assert.equal(changes.head, git("rev-parse", "HEAD").stdout.trim());
-    assert.equal(changes.tree, git("rev-parse", "HEAD^{tree}").stdout.trim());
-    assert.equal(changes.base, undefined, "no seed record on this machine: no base is claimed");
-    assert.deepEqual(changes.uncommitted, [{ code: " M", path: "a.ts" }, { code: "??", path: "new file.sql" }]);
-    assert.match(changes.stat, /a\.ts \| 2 \+-/);
-    assert.match(changes.diff!, /-export const a = 1;\n\+export const a = 2;/);
-    assert.deepEqual(readFileSync(join(repo, ".git", "index")), index, "the index is untouched");
-    assert.equal(describeChanges(changes), `Changes: branch pinned-posts at ${changes.head.slice(0, 8)}. 2 uncommitted changes: M a.ts; ?? new file.sql.`);
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-  }
 });
 
 test("the seven edits a real thread had refused (old indented two spaces deeper than the file): six now land on the file's own text, in the one place they match, with new shifted the same way; the one whose lines are shifted unevenly is still refused", async () => {

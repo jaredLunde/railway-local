@@ -23,7 +23,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { requestServer } from "../src/apply-client.ts";
-import { connectionTo, sdkSandbox } from "../src/connection.ts";
+import { connectionTo } from "../src/connection.ts";
 import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
@@ -45,12 +45,11 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
-import { NO_CLIENT, atHome, selfOf, sendUp, serveUp, travels } from "./inside.ts";
-import type { Serving } from "./inside.ts";
+import { NO_CLIENT, answerUp, atHome, clientAttached, selfOf, sendUp, travels } from "./inside.ts";
+import type { AskDaemon } from "./inside.ts";
 import { NoSuchSandbox, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, pick, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { UPLINK_SOCKET } from "./uplink.ts";
-import { changesOf, describeChanges, verifiedOf } from "./changes.ts";
+import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
@@ -1800,35 +1799,40 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
 
 // ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------
 
+/** This server as the client attached to one sandbox: it serves the requests that sandbox's daemon sends up. */
+export interface Serving {
+  /** Resolves true once the daemon has answered on the held stream (so a relay is attached there), false if it could not be reached. */
+  readonly attached: Promise<boolean>;
+  /** Tool calls from inside answered so far. */
+  answered(): number;
+  stop(): void;
+}
 const relays = new Map<string, Serving>();
-const uplinkPath = (): string => process.env.RLOCAL_UPLINK || UPLINK_SOCKET;
 
 /**
- * Attaches this server to a sandbox as the client that answers its relay: a tool call made by an agent running in
- * that sandbox arrives here and is run here, as that caller. SEAM(daemon owner, sandbox-client owner): the carrier is
- * mcp/uplink.ts on a stream of its own until the daemon can send a request up the held stream.
+ * Attaches this server to a sandbox as the client that answers its relay (design 6.3): a tool call made by an agent
+ * running in that sandbox comes up the held connection (`Connection.serve`) and is run here, as that caller.
+ * The connection opens its stream only when it has something to send, and a daemon with no stream attached says "no
+ * client": so while this server serves, it asks the daemon's state every 15 s, which reopens a dropped stream within
+ * that time. (Asked of the client's owner: a connection that serves should keep its own stream open.)
  */
 function attachRelay(site: remote.Site, box: { id: string; environment?: string }): void {
   const environment = box.environment ?? remote.record(site)?.environment;
   if (relays.has(box.id) || !environment || selfOf() || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || process.env.RAILWAY_MCP_RELAY === "0") return;
-  // The designed carrier's client end, in place already: a request the daemon sends up the held stream as route "/tool"
-  // is this same handler (src/connection.ts `serve`). Nothing arrives on it until the daemon has `POST /up`.
-  connectionTo({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` }).serve(async (route, body) => {
-    const call = body as { tool?: unknown; arguments?: unknown } | null;
-    if (route !== "/tool" || typeof call?.tool !== "string") return { status: 404, reply: { error: `the client on this machine answers /tool { tool, arguments }, not ${route}` } };
-    return callTool(call.tool, { ...(call.arguments && typeof call.arguments === "object" ? (call.arguments as Record<string, unknown>) : {}), cwd: site.root, instance: site.instance }, undefined, box.id);
+  const connection = connectionTo({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` });
+  let count = 0;
+  connection.serve(answerUp((tool, args) => ((count += 1), callTool(tool, { ...args, cwd: site.root, instance: site.instance }, undefined, box.id))));
+  const touch = (): Promise<boolean> => connection.request("/state", {}, { timeoutMs: 12_000 }).then(answer => answer.status === 200, () => false);
+  const timer = setInterval(() => void touch(), 15_000);
+  timer.unref();
+  relays.set(box.id, {
+    attached: touch(),
+    answered: () => count,
+    stop() {
+      clearInterval(timer);
+      connection.serve(undefined);
+    },
   });
-  relays.set(
-    box.id,
-    serveUp(
-      async onText => {
-        const sandbox = await sdkSandbox({ sandboxId: box.id, environmentId: environment });
-        const handle = sandbox.exec("exec node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/mcp/uplink.ts", { stdin: true, ephemeral: true, captureOutput: false, onStdout: onText });
-        return { write: line => handle.stdin.write(line), ended: Promise.resolve(handle).then(() => {}, () => {}), close: () => void handle.stdin.end().catch(() => {}) };
-      },
-      call => callTool(call.tool, { ...call.arguments, cwd: site.root, ...(site.instance ? { instance: site.instance } : { instance: undefined }) }, undefined, box.id),
-    ),
-  );
 }
 /** The relay this server holds to a sandbox, for a harness and for railway_down. */
 export const relayOf = (sandboxId: string): Serving | undefined => relays.get(sandboxId);
@@ -1836,6 +1840,11 @@ function detachRelay(sandboxId: string): void {
   relays.get(sandboxId)?.stop();
   relays.delete(sandboxId);
 }
+
+/** Inside a sandbox: one request to the daemon beside this server, on its socket. A test hands in another. */
+let askHere: AskDaemon | undefined;
+export const setDaemonHere = (ask: AskDaemon | undefined): void => void (askHere = ask);
+const daemonHere: AskDaemon = (route, body) => (askHere ? askHere(route, body) : requestServer(stateDirOf(DEFAULTS.cwd), route, body, randomBytes(8).toString("hex")));
 
 /** The checkout as it is now: HEAD and the hash of every file git lists as changed. No process watches the tree. */
 function checkoutBaseline(cwd: string): Baseline | undefined {
@@ -1909,8 +1918,10 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
 // ---- ship (design 6.5; the git is mcp/ship.ts) ---------------------------------------------------------------------------
 
 /**
- * SEAM(daemon owner): what the last green check verified belongs with the sandbox (its daemon should record it when
- * it runs the check). Until it does, this server keeps it for the checkout the check was asked from.
+ * What the last green check verified belongs with the sandbox: its daemon records it when it runs the check itself
+ * (`/run` with `check`, as railway_check sandbox=<name> and railway_run check=true do) and `/git` returns it. A check
+ * this server runs the old way (`rlocal check` by exec, for the per-probe view) is not seen by the daemon, so for that
+ * one this server keeps the record for the checkout it was asked from; ship takes the newer of the two.
  */
 const verifiedPath = (cwd: string, sandbox: string): string => join(stateDirOf(cwd), "mcp", `verified-${sandbox.slice(0, 8)}.json`);
 function writeVerified(cwd: string, record: VerifiedRecord): void {
@@ -1945,8 +1956,9 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   const channel = reached?.channel ?? channelFor(input);
   if (!channel?.sandboxId) return { content: [{ type: "text", text: "railway_ship ships a sandbox's verified commit, and no sandbox is reachable for this call. Nothing was pushed or merged." }], isError: true };
   const who = `sandbox ${channel.sandboxId.slice(0, 8)}`;
-  const record = readVerified(cwd, channel.sandboxId);
-  const now = record ? await changesOf(channel).catch(() => undefined) : undefined;
+  // One request: where the workspace is now, and what its daemon recorded if it ran the passing check itself.
+  const now = await changesOf(channel).catch(() => undefined);
+  const record = now ? newestVerified(now, channel.sandboxId, readVerified(cwd, channel.sandboxId)) : readVerified(cwd, channel.sandboxId);
   const refusal = notShippable(record, now ? { head: now.head, uncommitted: now.uncommitted.map(entry => entry.path) } : undefined, who);
   if (refusal || !record) return { content: [{ type: "text", text: `${refusal} Nothing was pushed or merged.` }], isError: true };
   const site = remote.siteFor(toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS));
@@ -2009,7 +2021,7 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
   attachRelay(site, box);
   progress("prepared", 3, 3);
-  return text(describeOpen(target, prepared, { ms: Date.now() - started }), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.get(box.id)?.state() ?? "not attached" });
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }
 
 /** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */
@@ -2124,11 +2136,11 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     const args: Record<string, unknown> = input && typeof input === "object" ? { ...(input as Record<string, unknown>) } : {};
     const known = name in HANDLERS || WORKSPACE_TOOLS.some(tool => tool.name === name);
     // Status is how an agent waits for forks and a sweep, which only the client can see: with one attached it answers; without, home answers and says so.
-    const status = name === "railway_status" && args.view !== true && existsSync(uplinkPath());
+    const status = name === "railway_status" && args.view !== true && (await clientAttached(daemonHere));
     if (known && (status || travels(name, args, self))) {
       const started = Date.now();
       const { cwd: _here, ...sent } = args;
-      const result = await sendUp({ tool: name, arguments: sent }, { socket: uplinkPath() });
+      const result = await sendUp({ tool: name, arguments: sent }, daemonHere);
       trace({ tool: name, arguments: input, ms: Date.now() - started, relayed: true, isError: result.isError === true });
       if (!(status && result.isError && result.content[0]?.text.includes(NO_CLIENT))) {
         const note = name === "railway_status" && !result.isError ? handover() : "";

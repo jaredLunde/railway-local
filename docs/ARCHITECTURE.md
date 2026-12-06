@@ -325,21 +325,22 @@ never do. "Runs" says where its processes execute.
     running here lists them, each asked what it is doing (`/state` on its daemon).
   - **The same server inside a sandbox** (`mcp/inside.ts`; design 6.3): home is the sandbox it
     runs in (the local daemon); a call that names a fork or another sandbox, and the client's
-    own work (`railway_fork`, `_sweep`, `_save`, `_down`, `_up`, `_ship`, `_open`), is relayed
-    as `{ tool, arguments }` to the client attached on the person's machine, which runs the
-    same handler (`callTool` with the caller's sandbox id) and returns its result. The carrier
-    is `mcp/uplink.ts`, a process the attached client starts in the sandbox on a stream of its
-    own (`sdkSandbox`, `src/connection.ts`, pinned for this): a stand-in, out of place here,
-    for the daemon sending a request up the stream the client already holds (section 10).
+    own work (`railway_fork`, `_sweep`, `_save`, `_down`, `_up`, `_ship`, `_open`), is relayed:
+    one `POST /up { route: "/tool", body: { tool, arguments } }` to the local daemon, which
+    sends it up the stream the attached client already holds; that client's handler
+    (`connectionTo(…).serve`, set in `mcp/server.ts` `attachRelay`) runs the same `callTool`
+    with the caller's sandbox id and returns its result. `mcp/` holds no carrier of its own.
   - **`railway_ship`** (`mcp/ship.ts`): the person's own git on the person's repository, after
     one export by rlocal's exporter (`sandboxExport`, `loadForSandbox`: pinned). It ships the
-    commit the last passing `railway_check` recorded (`.railway/local/mcp/verified-<id8>.json`,
-    read from the sandbox's git; a record that belongs with the sandbox's daemon, section 10).
+    commit the last passing check recorded: the daemon's own record when the daemon ran the
+    check (`/git` returns it), else the one this server kept for a check it ran by exec
+    (`.railway/local/mcp/verified-<id8>.json`; section 10, M2).
   - **`railway_open`** (`mcp/open.ts`): one exec that prepares the sandbox for the host (the
     `.profile` guard, this server installed and registered for the agent inside, the hand-over
     note); adding the environment in the host is the person's step.
   - **What changed** (`mcp/changes.ts`): branch, commit, base and uncommitted changes read from
-    the workspace's own git by one `/run` on its daemon; no checkout on this machine is read.
+    the workspace's own git by one `/git` request to its daemon, outside the build barrier; no
+    checkout on this machine is read.
 - **Two wordings, one per path, until the old path is deleted.** In workspace mode the server's
   instructions, tool descriptions, status lines and skill (`mcp/skill/`) say the workspace
   model: the sandbox is the workspace and the code is edited there. With workspace mode off they
@@ -355,7 +356,7 @@ never do. "Runs" says where its processes execute.
   | `src/plan.ts`, `src/state.ts`, `src/ui.ts` | `CRON_KEY`, `ROUTER_KEY`, `STORAGE_KEY`, `StateDir`, `mask` |
   | `src/docker.ts` | `containerLogs`, `dockerAvailable`, `sleep` |
   | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
-  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `sdkSandbox`, `requestServer` |
+  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `requestServer` |
   | `src/raildev.ts` | `heldToken`, `listCaptures`, `listTemplates`, `liveSandboxes`, `mintToken`, `panelUrl`, `sandboxRoom`, `templateName` |
   | `src/watch.ts` | `editInFlight`, `following`, `followingLines`, `stopFollowing` |
 
@@ -767,10 +768,9 @@ fork and a checkpoint already copy the disk, so they would carry code that lived
 
 | # | What | Where | Belongs | Risk |
 |---|---|---|---|---|
-| M1 | The relay's carrier: a process on a second exec stream, opened by `mcp/` through the SDK handle | `mcp/uplink.ts`, `mcp/server.ts` `attachRelay` | The daemon sends a request up the held stream (`POST /up` on its socket, in-sandbox runtime) and `Connection` hands it to a handler (sandbox client) | Low: `sendUp` and `serveUp` keep their shape |
-| M2 | What a passing check verified is kept by the checkout the check was asked from | `mcp/server.ts` `writeVerified` | The sandbox's daemon, recorded when it runs the check (in-sandbox runtime) | Low |
-| M3 | Git facts are read by a `/run`, which waits behind the build barrier and has no answer while a build has failed | `mcp/changes.ts` `changesOf` | A read-only `/git` route on the daemon | Low |
-| M4 | A refused replacement reads the file again to show the nearest text (a second request on the refusal path) | `mcp/workspace.ts` `helpFor` | The daemon's refusal carries it | Low |
+| M2 | A check this server runs by exec (`rlocal check`, for the per-probe view) is not seen by the daemon, so what it verified is kept by the checkout it was asked from | `mcp/server.ts` `writeVerified` | The daemon runs every check and returns the probes (`/run` with `check` records it already) | Low |
+| M4 | A refused replacement reads the file again to show the nearest text, and to apply a whitespace-only match (a second and third request on the refusal path) | `mcp/workspace.ts` `settleEdit` | The daemon's `/edit` does both | Low |
+| M5 | A client that serves upward requests keeps its stream open by asking the daemon's state every 15 s | `mcp/server.ts` `attachRelay` | `Connection` keeps its stream open while a handler is set (sandbox client) | Low |
 
 ## 11. Known gaps and open decisions
 
