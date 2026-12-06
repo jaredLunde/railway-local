@@ -2033,3 +2033,38 @@ test("while this server is still obtaining its token, a listing that ran out of 
   // With the platform's list in hand the token is not the reason, whatever is passed.
   assert.match(lateListing([{ id: "aaaaaaaa-0000-4000-8000-000000000001", name: "launchpad-quick", status: "RUNNING" }] as never, {}, 8000, false, true), /This is the platform's list only/);
 });
+
+test("after a keep, to a caller inside the base \"home\" stays the one sandbox it runs in: the keep's result, the status that follows the keep, a status by name, and an open of the kept fork never call the kept fork home", async () => {
+  const { describeKeep, homeLine, namedHomeLine } = await import("../../mcp/workspace.ts");
+  const { describeOpen } = await import("../../mcp/open.ts");
+  const base = { id: "11111111-0000-4000-8000-000000000001", name: "launchpad-41c9" };
+  const kept = { id: "22222222-0000-4000-8000-000000000002", name: "launchpad-41c9-try-2", fork: "try-2" };
+  // No sentence may make the kept fork the home, in any of the ways it has been said.
+  const callsItHome = new RegExp(`Home is now|home is now|is now the home|(${kept.name}|${kept.fork})[^.\\n]*\\bis (now )?(your|the agent's|the) home\\b|your home workspace`);
+  // 1. The keep itself, asked from inside.
+  const keep = describeKeep({ fork: kept.fork, preview: "https://api-222.x" }, { name: base.name, preview: "https://api-111.x", idleMinutes: 120 }, [{ label: "try-1" }], true);
+  assert.match(keep, /try-2 is where the work continues/);
+  assert.match(keep, /You are still running in launchpad-41c9/);
+  // 2. railway_status with no fork, relayed from inside: at the client a call that names no fork now goes to the kept fork, and the lead says whose home is whose.
+  const followed = homeLine({ kind: "sandbox-inside-other", name: base.name, other: `${kept.name} (fork ${kept.fork})`, naming: `fork="${kept.fork}"`, kept: true });
+  assert.match(followed, /^Your workspace is still the sandbox you are in \(launchpad-41c9\): edit it with your own file tools and shell\. What follows is ANOTHER sandbox, launchpad-41c9-try-2 \(fork try-2\), the fork that was kept: it is where the work continues, and this status describes it because a call that names no fork now goes there: you are outside it/);
+  // 3. railway_status by name, from inside: the kept fork, then the base it runs in.
+  const namedKept = namedHomeLine({ name: `${kept.name} (22222222)`, id: kept.id, call: `sandbox="${kept.name}"` }, true, base);
+  assert.match(namedKept, /^Sandbox launchpad-41c9-try-2 \(22222222\) is the fork that was kept: it is where the work continues, .* It is not where you run \(that is launchpad-41c9\)/);
+  const namedBase = namedHomeLine({ name: `${base.name} (11111111)`, id: base.id, call: `sandbox="${base.name}"` }, false, base);
+  assert.equal(namedBase, "Sandbox launchpad-41c9 (11111111) is the sandbox you are running in: your home. Edit it with your own file tools and shell.");
+  assert.match(namedHomeLine({ name: "launchpad-else (33333333)", id: "33333333", call: 'sandbox="launchpad-else"' }, false, base), /is not the sandbox you run in \(that is launchpad-41c9\): you are outside it/);
+  // 4. railway_open of the kept fork, asked from inside: it is prepared as a sandbox to open, and is not called the caller's home.
+  const prepared = { guard: "present", agents: ["claude"], login: true, deps: "present", serverLoads: true, registered: "claude", note: true, warm: true, repo: true, hostState: ["t3"] } as never;
+  const opened = describeOpen({ sandboxId: kept.id, environmentId: "e", name: kept.name, projectDir: "/work/launchpad", fork: kept.fork } as never, prepared, { ms: 1200 });
+  for (const [what, said] of Object.entries({ keep, followed, namedKept, namedBase, opened })) assert.doesNotMatch(said, callsItHome, what);
+  // The person's machine (no caller inside) is told as before: there the kept fork IS home.
+  assert.match(describeKeep({ fork: kept.fork }, { name: base.name, idleMinutes: 120 }, [], false), /^Kept try-2\. Home is now try-2/);
+  assert.equal(namedHomeLine({ name: "launchpad-41c9-try-2 (22222222)", id: kept.id, call: "x" }, true), "Sandbox launchpad-41c9-try-2 (22222222) is your home workspace: calls that name no sandbox act there.");
+  assert.match(namedHomeLine({ name: "launchpad-41c9 (11111111)", id: base.id, call: 'sandbox="launchpad-41c9"' }, false), /^Sandbox launchpad-41c9 \(11111111\) is not your home: you are outside it\./);
+  // The server passes the caller and the keep to those lines, and gives the structured home flag by where the caller runs.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /namedHomeLine\(\{ name: nameOf\(facts\), id: facts\.id, call \}, reached\.home, caller \?/);
+  assert.match(server, /readTarget\(site\.stateDir, site\.instance\)\?\.home === fork \? \{ kept: true \}/);
+  assert.match(server, /home: caller \? caller === facts\.id : reached\.home/);
+});

@@ -59,7 +59,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, namedHomeLine, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1250,7 +1250,7 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const callerBox = caller && !inside ? [remote.record(site), ...(remote.record(site)?.forks ?? [])].find(each => each?.id === caller) : undefined;
     const otherName = described ? `${described.name ?? described.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` : "";
     const otherNaming = fork ? `fork="${fork}"` : `sandbox="${described?.name ?? described?.id.slice(0, 8) ?? ""}"`;
-    const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
+    const lead = inside ? [homeLine({ kind: "sandbox-inside", name: described.name ?? described.id.slice(0, 8) }), verifyInside(addressesInside(site))].join("\n") : caller && described ? [homeLine({ kind: "sandbox-inside-other", name: callerBox?.name ?? caller.slice(0, 8), other: otherName, naming: otherNaming, ...(fork && remote.readTarget(site.stateDir, site.instance)?.home === fork ? { kept: true } : {}) }), verifyInside(addressesInside(site), { name: otherName, naming: otherNaming })].join("\n") : [homeLine({ kind: "sandbox-outside", name: `${described?.name ?? canvas.sandbox.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}` }), localNote(site.root)].filter(Boolean).join("\n");
     answer.content[0].text = [homeSaid, lead, answer.content[0].text].filter(Boolean).join("\n");
     if (answer.structuredContent) answer.structuredContent.summary = [homeSaid, lead, String(answer.structuredContent.summary ?? "")].filter(Boolean).join("\n");
   }
@@ -2283,7 +2283,7 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
   const lines = [
     ours ? "" : remote.notOursLead(nameOf(facts)),
     homeSaid,
-    reached.home ? `Sandbox ${nameOf(facts)} is your home workspace: calls that name no sandbox act there.` : `Sandbox ${nameOf(facts)} is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${call}.`,
+    namedHomeLine({ name: nameOf(facts), id: facts.id, call }, reached.home, caller ? { id: caller, name: reached.live.find(each => each.id === caller)?.name ?? caller.slice(0, 8) } : undefined),
     doing.where ? whereLine(doing.where) : "",
     [lineageWords(reached.live, facts), doingWords({ status: facts.status, doing })].filter(Boolean).join("; ") + ".",
     changes ? describeChanges(changes) : "",
@@ -2291,7 +2291,7 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
     doing.where ? `railway_check ${call} proves its wiring on the generation that is live; railway_run ${call} runs a command there.` : "",
   ];
   const body = lines.filter(Boolean).join("\n");
-  return text(body, { sandbox: { id: facts.id, ...(facts.name ? { name: facts.name } : {}), status: facts.status, ...(facts.sourceSandboxId ? { sourceSandboxId: facts.sourceSandboxId } : {}) }, ...(doing.where ? { where: doing.where } : {}), ...(doing.lock ? { lock: doing.lock } : {}), home: reached.home, ours });
+  return text(body, { sandbox: { id: facts.id, ...(facts.name ? { name: facts.name } : {}), status: facts.status, ...(facts.sourceSandboxId ? { sourceSandboxId: facts.sourceSandboxId } : {}) }, ...(doing.where ? { where: doing.where } : {}), ...(doing.lock ? { lock: doing.lock } : {}), home: caller ? caller === facts.id : reached.home, ours });
 }
 
 // ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------

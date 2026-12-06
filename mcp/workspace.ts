@@ -250,12 +250,27 @@ export function verifyInside(addresses: InsideAddress[], other?: { name: string;
 }
 
 /** The one instruction about the agent's home, which every railway_status result begins with (design rule 9). Pure. */
-export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "sandbox-inside-other"; name: string; other: string; naming: string } | { kind: "local"; directory: string }): string {
+export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "sandbox-inside-other"; name: string; other: string; naming: string; kept?: boolean } | { kind: "local"; directory: string }): string {
   // Asked from inside one sandbox about another (a fork, usually): home has not moved, and the other is reached by name.
-  if (home.kind === "sandbox-inside-other") return `Your workspace is still the sandbox you are in (${home.name}): edit it with your own file tools and shell. What follows is ANOTHER sandbox, ${home.other}: you are outside it, and your own file tools and shell do not reach it. Read, edit and run in it with the workspace tools, naming it (${home.naming}).`;
+  // After a keep the other is the kept fork: where the work continues, and still not where the caller runs, so never "home".
+  if (home.kind === "sandbox-inside-other") return `Your workspace is still the sandbox you are in (${home.name}): edit it with your own file tools and shell. What follows is ANOTHER sandbox, ${home.other}${home.kept ? ", the fork that was kept: it is where the work continues, and this status describes it because a call that names no fork now goes there" : ""}: you are outside it, and your own file tools and shell do not reach it. Read, edit and run in it with the workspace tools, naming it (${home.naming}).`;
   if (home.kind === "sandbox-outside") return `Your workspace is sandbox ${home.name}: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.`;
   if (home.kind === "sandbox-inside") return `Your workspace is this sandbox (${home.name}): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.`;
   return `Your workspace is ${home.directory} on this machine: edit it with your own file tools.`;
+}
+
+/**
+ * The line of a status asked BY NAME about one of the environment's sandboxes: whether it is the asker's home. For a
+ * caller inside a sandbox (door A) home is the one sandbox it runs in, whatever a keep made of this checkout's record:
+ * its own sandbox named is its home; the kept fork is where the work continues, not its home. Pure.
+ */
+export function namedHomeLine(asked: { name: string; id: string; call: string }, home: boolean, caller?: { id: string; name: string }): string {
+  if (caller) {
+    if (caller.id === asked.id) return `Sandbox ${asked.name} is the sandbox you are running in: your home. Edit it with your own file tools and shell.`;
+    if (home) return `Sandbox ${asked.name} is the fork that was kept: it is where the work continues, and what a call from the person's machine that names no sandbox reaches. It is not where you run (that is ${caller.name}): read, edit and run in it with the workspace tools, naming it on each call: ${asked.call}.`;
+    return `Sandbox ${asked.name} is not the sandbox you run in (that is ${caller.name}): you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${asked.call}.`;
+  }
+  return home ? `Sandbox ${asked.name} is your home workspace: calls that name no sandbox act there.` : `Sandbox ${asked.name} is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${asked.call}.`;
 }
 
 // ---- the local-change note (7.3): information only ---------------------------------------------------------------
