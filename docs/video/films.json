@@ -1,0 +1,5 @@
+{
+  "films": [
+    { "file": "docs/video/s1-door-a.mp4", "report": "test/reports/s1-door-a.json", "run": "s1-door-a-20261206T052423Z" }
+  ]
+}

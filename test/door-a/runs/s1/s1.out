@@ -23,3 +23,63 @@ PASS  sandbox: the migration ran on the fork: a column (or table) for the pin ex
    25s, 3 steps: railway_run > [own shell] > checkpoint
 PASS  turn 2 pin: the turn completed                                                          status=completed 25s model=claude-sonnet-5-5
 INFO  turn 2 pin reply                                                                        Pinned. Post 5714 is now first on quiet_fern's profile. **Profile:** https://web-e69cd5239f20864c.up.railway-develop.app/u/quiet_fern The post is "Three things I learned about planning a route without a phon…", with 49 likes. I got that by querying all of her posts in the database, not just the firs
+PASS  sandbox: on the fork, @quiet_fern's pin is her most-liked post (the harness's own count of likes)  users.pinned_post_id = 5714; most-liked: 5714 with 49 likes
+PASS  https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts)  HTTP 200, TLS verify 0; marker at 2981; pinned post 5714 at 3834; newest other post at 5899
+PASS  reply: it gives her profile's address on the sandbox                                    https://web-e69cd5239f20864c.up.railway-develop.app/u/quiet_fern
+
+== turn 3 footer: Add a line to the footer of every page that says “Sandbox preview”. Check it and show me.
+   sent with the desktop app's composer
+   71s, 10 steps: [own write] > [own shell] > [own write] > [own write] > railway_check > [own shell] > [own shell] > ToolSearch > mcp__t3-code__preview_open > checkpoint
+PASS  turn 3 footer: the turn completed                                                       status=completed 71s model=claude-sonnet-5-5
+INFO  turn 3 footer reply                                                                     The footer line is added and shows on every page I checked. I couldn't capture a screenshot, so the evidence is the HTML the pages return. The preview browser can't start on this machine because system libraries are missing. Installing them needs a `sudo` command that changes the machine, and you di
+PASS  change 1 (footer): what was asked is true on the sandbox, checked from outside the moment the turn ended  GET /u/quiet_fern: HTTP 200, "Sandbox preview" present
+PASS  change 1 (footer): the change was made in the sandbox with the agent's own file tools   3 own write step(s); 0 railway_edit/write call(s)
+
+== turn 4 label: Change the pinned post's label on the profile to read “Pinned by @handle”, with that person's own handle. Chec
+   sent with the desktop app's composer
+   97s, 5 steps: [own write] > [own write] > railway_run > [own shell] > checkpoint
+PASS  turn 4 label: the turn completed                                                        status=completed 97s model=claude-sonnet-5-5
+INFO  turn 4 label reply                                                                      The pinned post's label now reads "Pinned by @handle", using the handle of the person who pinned it. I couldn't screenshot it, so the evidence below is the HTML the live site returns. The browser still can't launch on this machine. - **`/u/quiet_fern`:** `<p class="pinned-label">Pinned by @quiet_fer
+PASS  change 2 (label): what was asked is true on the sandbox, checked from outside the moment the turn ended  GET /u/quiet_fern: HTTP 200, "Pinned by @quiet_fern" present
+PASS  change 2 (label): the change was made in the sandbox with the agent's own file tools    2 own write step(s); 0 railway_edit/write call(s)
+
+== turn 5 endpoint: Add GET /api/users/:handle/pinned to the API: that person's pinned post as JSON, and a 404 when they have none
+   sent with the desktop app's composer
+   231s, 4 steps: [own shell] > railway_run > [own shell] > checkpoint
+PASS  turn 5 endpoint: the turn completed                                                     status=completed 231s model=claude-sonnet-5-5
+INFO  turn 5 endpoint reply                                                                   `GET /api/users/:handle/pinned` now exists, and both cases work on the running API. I checked them by calling it directly against the fork of production's data. - **Has a pin (`quiet_fern`):** returns 200 with `{ "post": { … } }`. The post has the same shape as every other post in the API: id 5714, 
+PASS  change 3 (endpoint): what was asked is true on the sandbox, checked from outside the moment the turn ended  GET /api/users/quiet_fern/pinned: HTTP 200, names post 5714: true; GET /api/users/tidal_juniper/pinned: HTTP 404
+PASS  change 3 (endpoint): the change was made in the sandbox with the agent's own file tools  0 own write step(s); 0 railway_edit/write call(s)
+
+== turn 6 likes: Show the pinned post's like count in that label too, like “Pinned by @quiet_fern · 12 likes” with her real num
+   sent with the desktop app's composer
+   110s, 5 steps: [own write] > railway_run > railway_run > [own shell] > checkpoint
+PASS  turn 6 likes: the turn completed                                                        status=completed 110s model=claude-sonnet-5-5
+INFO  turn 6 likes reply                                                                      The label on quiet_fern's profile now reads **"Pinned by @quiet_fern · 49 likes"**. As before, I checked the HTML the live site returns, not a screenshot, since the browser still can't launch here. - **Real number:** a count of rows in the `likes` table for her pinned post 5714 gives 49, which match
+PASS  change 4 (likes): what was asked is true on the sandbox, checked from outside the moment the turn ended  GET /u/quiet_fern: HTTP 200, "Pinned by @quiet_fern · 49 likes" present
+PASS  change 4 (likes): the change was made in the sandbox with the agent's own file tools    1 own write step(s); 0 railway_edit/write call(s)
+
+== turn 7 health: Make the API's /health also report the database schema version, as schema_version. Check it.
+   sent with the desktop app's composer
+   74s, 6 steps: [own shell] > railway_run > [own shell] > railway_run > railway_status > checkpoint
+PASS  turn 7 health: the turn completed                                                       status=completed 74s model=claude-sonnet-5-5
+INFO  turn 7 health reply                                                                     `/health` now includes `schema_version`, and on the running API it reports **3**. For example: `{"ok":true,"cache":"ok","db":"ok","schema_version":3,"replica":"…"}`. - **Matches the database:** `schema_migrations` in the fork has a max version of 3 across 3 rows (001, 002 and the new 003). `/health`
+PASS  change 5 (health): what was asked is true on the sandbox, checked from outside the moment the turn ended  GET /health: HTTP 200, {"ok":true,"cache":"ok","db":"ok","schema_version":3,"replica":"293b36850a89"}; schema_migrations max 3
+PASS  change 5 (health): the change was made in the sandbox with the agent's own file tools   0 own write step(s); 0 railway_edit/write call(s)
+
+== turn 8 verify: Is the wiring still sound, and did production change?
+   sent with the desktop app's composer
+   37s, 2 steps: railway_check > checkpoint
+PASS  turn 8 verify: the turn completed                                                       status=completed 37s model=claude-sonnet-5-5
+INFO  turn 8 verify reply                                                                     **Wiring: yes, it's sound.** I ran a fresh full check on the final code (generation 14) and all 17 checks passed. - **References:** web reaches the API, and the API reaches the database, the cache and the media bucket. - **Routes:** the three public routes answer. - **Health:** the healthchecks pass
+PASS  transcript: it ran the wiring check again, from inside the sandbox, and every check passed  In sandbox 2c19784f, branch launchpad-88b3, generation 14 (live). The check below ran on generation 14. launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending. web healthy railpack https://web-e69cd5239f20864c.up.railway-develop.app api hea
+PASS  reply: it says production did not change                                                **Wiring: yes, it's sound.** I ran a fresh full check on the final code (generation 14) and all 17 checks passed. - **References:** web reaches the API, and the API reaches the database, the cache and the media bucket. - **Routes:** the three public routes ans
+PASS  fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  https: after every turn the sandbox still serves her profile with the pin               HTTP 200
+PASS  sandbox: the fork is production's data, and nothing was lost from it: users, posts, follows and likes each have at least the recorded count  users 5000 (recorded 5000), posts 200000 (recorded 200000), follows 150000 (recorded 150000), likes 600000 (recorded 600000)
+PASS  workspace: asked not to commit, the agent's work is uncommitted changes on the sandbox's branch  HEAD efd032d4
+PASS  local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread  git status and HEAD of the seed checkout are as before the thread
+INFO  the daemon's account of work in hand, and the keeper's log, at the end                  ["{\"work\":[\"an agent process under the host's server is working (/root/.local/bin/claude --output-format )\"],\"idleMs\":0,\"lingerMs\":600000}"]
+INFO  film                                                                                    3147 frames over 1020 s; docs/video/s1-door-a-20261206T052423Z.mp4 copied to docs/video/s1-door-a.mp4
+
+PASS  38/38 checks passed in 1070s  (report: test/reports/s1-door-a.json)
