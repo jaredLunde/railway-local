@@ -16,7 +16,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -52,7 +52,8 @@ import { insideRewrite } from "./skill-inside.ts";
 export type { Serving } from "./inside.ts";
 import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, namedArguments, forkNamedRefusal, notInSandboxLine, pagesInSlice, pick, previewsOfDomains, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
-import { changesOf, describeChanges, fromFileSaid, verifiedForShip } from "./changes.ts";
+import { changesOf, describeChanges, fromFileSaid, lastCheckSaid, verifiedForShip } from "./changes.ts";
+import type { CheckStanding } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
 import { describeAddresses, describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import type { Address } from "./ship.ts";
@@ -1093,6 +1094,10 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
   }
   const edges = canvas.edges.filter(edge => !edge.dead).map(edge => `${edge.from} -> ${edge.to}`);
   if (edges.length) lines.push(`References: ${edges.join(", ")}.`);
+  // Where the sandbox's last check stands, when its daemon says it failed or was its source's (the same words as status and ship). Bounded: a plan does not wait for a sandbox.
+  const channel = workspaceMode() && saved?.id && !lost ? channelFor(input as Record<string, unknown>) : undefined;
+  const standing = channel ? lastCheckSaid(await Promise.race([changesOf(channel).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(resolve, 4000).unref())])) : "";
+  if (standing) lines.push(standing);
   lines.push('Start it with railway_up (same arguments, target="sandbox").');
   const shown = onScreen("railway_plan", canvas.mode);
   lines.push(shown);
@@ -2499,9 +2504,12 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   const note = remote_ ? localNote(cwd) : "";
   // What a passing check proved is a commit and a tree, on the daemon's record. This machine keeps a COPY of that
   // record, read only when the sandbox cannot be asked (and said as that); it is never written from anything else.
-  if (channel?.sandboxId && byDaemon && byDaemon.results.every(row => row.ok)) {
-    const copy = verifiedForShip(await changesOf(channel).catch(() => undefined), channel.sandboxId, undefined);
+  // The copy follows the LAST check (decision verified-is-the-last-check): a check that did not pass withdraws it.
+  if (channel?.sandboxId && byDaemon) {
+    const after = await changesOf(channel).catch(() => undefined);
+    const copy = verifiedForShip(after, channel.sandboxId, undefined);
     if (copy) writeVerified(cwd, copy);
+    else if (after) dropVerified(cwd, channel.sandboxId);
   }
   // The pages a person would open: each public service's root and the paths the caller named (mcp/pages.ts).
   const previews = remote_ && !answer.isError ? ((answer.structuredContent as { sandbox?: { previews?: Array<{ name: string; url: string }> } } | undefined)?.sandbox?.previews ?? []) : [];
@@ -2519,9 +2527,9 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
 
 /**
  * What the last green check verified belongs with the sandbox: its daemon records it when it runs the check itself
- * (`/run` with `check`, as railway_check sandbox=<name> and railway_run check=true do) and `/git` returns it. A check
- * this server runs the old way (`rlocal check` by exec, for the per-probe view) is not seen by the daemon, so for that
- * one this server keeps the record for the checkout it was asked from; ship takes the newer of the two.
+ * (`/run` with `check`, as railway_check sandbox=<name> and railway_run check=true do) and `/git` returns it. This
+ * machine's file is a copy of that record, written after a check, removed when the daemon answers that it has none
+ * (its last check failed), and read only when the sandbox cannot be asked.
  */
 const verifiedPath = (cwd: string, sandbox: string): string => join(stateDirOf(cwd), "mcp", `verified-${sandbox.slice(0, 8)}.json`);
 function writeVerified(cwd: string, record: VerifiedRecord): void {
@@ -2530,6 +2538,13 @@ function writeVerified(cwd: string, record: VerifiedRecord): void {
     writeFileSync(verifiedPath(cwd, record.sandbox), `${JSON.stringify(record, null, 2)}\n`);
   } catch {
     // Ship then says no check is on record, which is true for it.
+  }
+}
+function dropVerified(cwd: string, sandbox: string): void {
+  try {
+    rmSync(verifiedPath(cwd, sandbox), { force: true });
+  } catch {
+    // It is read only when the sandbox cannot be asked, and says so.
   }
 }
 function readVerified(cwd: string, sandbox: string): VerifiedRecord | undefined {
@@ -2542,7 +2557,9 @@ function readVerified(cwd: string, sandbox: string): VerifiedRecord | undefined 
 }
 
 /** Why the verified record cannot be shipped as it is, or "" when it can: only a commit the check proved, still where the workspace is. Pure. */
-export function notShippable(record: VerifiedRecord | undefined, now: { head: string; uncommitted: string[] } | undefined, who: string): string {
+export function notShippable(record: VerifiedRecord | undefined, now: ({ head: string; uncommitted: string[] } & CheckStanding) | undefined, who: string): string {
+  // The daemon's own word on why there is none: its last check failed, or this is a copy and the pass was its source's.
+  if (!record && lastCheckSaid(now, who)) return lastCheckSaid(now, who);
   if (!record) return `No passing railway_check is on record for ${who}, so there is no verified commit to ship. Run railway_check; when it passes, ship.`;
   if (record.uncommitted.length) return `The last passing check of ${who} proved a tree with ${record.uncommitted.length} uncommitted change${record.uncommitted.length === 1 ? "" : "s"} (${record.uncommitted.slice(0, 6).join(", ")}${record.uncommitted.length > 6 ? ", …" : ""}): that is not a commit, so it cannot be pushed as the verified commit. Commit in the sandbox (railway_run command="git add -A && git commit -m '<what changed>'"), railway_check again, then ship.`;
   if (now && (now.head !== record.commit || now.uncommitted.length)) return `The code in ${who} has moved since the check that passed (${record.commit.slice(0, 8)} was verified at ${record.at.slice(11, 19)} UTC; ${now.head !== record.commit ? `the branch is now at ${now.head.slice(0, 8)}` : `${now.uncommitted.length} file${now.uncommitted.length === 1 ? " has" : "s have"} changed since`}). What would ship is no longer what was verified: railway_check again, then ship.`;
@@ -2607,7 +2624,9 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   // The daemon's record first (every passing check is recorded there, whichever door asked it); this checkout's own file when the sandbox cannot be asked.
   const now = await changesOf(channel).catch(() => undefined);
   const record = verifiedForShip(now, channel.sandboxId, readVerified(cwd, channel.sandboxId));
-  const refusal = notShippable(record, now ? { head: now.head, uncommitted: now.uncommitted.map(entry => entry.path) } : undefined, who);
+  // The sandbox answered: this machine's copy follows its record (a failed check, or none, withdraws the copy too).
+  if (now && !record) dropVerified(cwd, channel.sandboxId);
+  const refusal = notShippable(record, now ? { head: now.head, uncommitted: now.uncommitted.map(entry => entry.path), ...(now.lastCheckFailed ? { lastCheckFailed: now.lastCheckFailed } : {}), ...(now.verifiedInSource ? { verifiedInSource: now.verifiedInSource } : {}) } : undefined, who);
   // Read from this machine's copy because the sandbox did not answer: said, whatever follows.
   const copySaid = fromFileSaid(record, `Sandbox ${channel.sandboxId.slice(0, 8)}`);
   if (refusal || !record) return { content: [{ type: "text", text: [copySaid, `${refusal} Nothing was pushed or merged.`].filter(Boolean).join("\n") }], isError: true };
@@ -2675,6 +2694,7 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
     sandbox: box.name ? `${box.name} (${box.id.slice(0, 8)})` : box.id.slice(0, 8),
     ...(typeof input.note === "string" ? { asked: input.note } : {}),
     ...(changes ? { changes: describeChanges(changes), running: `${whereLine(changes.where)} railway_status gives each service's state.` } : {}),
+    ...(!record && lastCheckSaid(changes) ? { check: lastCheckSaid(changes) } : {}),
     ...(record ? { check: `railway_check passed at ${record.at.slice(0, 19).replace("T", " ")} UTC on generation ${record.generation}: commit ${record.commit.slice(0, 8)}${record.uncommitted.length ? ` with ${record.uncommitted.length} uncommitted change(s)` : ""}.` } : {}),
     from: "the person's machine",
     at: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC",

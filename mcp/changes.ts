@@ -35,24 +35,64 @@ export interface DaemonVerified {
   at: string;
 }
 
+/** The sandbox's last real check failed (or passed while the build had failed or the tree moved): any earlier pass is withdrawn, and `verified` is absent. */
+export interface DaemonCheckFailed {
+  at: string;
+  generation: number;
+  head: string;
+  tree: string;
+  failures?: unknown[];
+}
+/** The record came with the disk: the check ran in the sandbox this one is a copy of (`sandbox`: its id, "" when an old record named none), and no check has run here. */
+export interface DaemonVerifiedInSource {
+  sandbox: string;
+  at: string;
+  generation: number;
+  head: string;
+  tree: string;
+}
+/** Exactly one of the three, or none when no check ever ran (decision verified-is-the-last-check). Only `verified` lets a ship go. */
+export interface CheckStanding {
+  verified?: DaemonVerified;
+  lastCheckFailed?: DaemonCheckFailed;
+  verifiedInSource?: DaemonVerifiedInSource;
+}
+
+const second = (iso: string): string => `${iso.slice(0, 19).replace("T", " ")} UTC`;
+
+/**
+ * Why a sandbox with no verified record has none, when its daemon says: its last check FAILED (an earlier pass does
+ * not count: the last check is the answer), or it is a COPY whose record is its source's (verified there, not here).
+ * "" when it has a verified record or no check ever ran. The same sentence in ship's refusal, status, plan and the
+ * hand-over note. Pure.
+ */
+export function lastCheckSaid(standing: CheckStanding | undefined, who = "this sandbox"): string {
+  if (!standing || standing.verified) return "";
+  const failed = standing.lastCheckFailed;
+  if (failed) return `The last check of ${who} FAILED at ${second(failed.at)} (generation ${failed.generation}, commit ${failed.head.slice(0, 8)}): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship.`;
+  const source = standing.verifiedInSource;
+  if (source) return `${who[0]!.toUpperCase()}${who.slice(1)} is a copy, and its record is its source's: verified in ${source.sandbox ? `sandbox ${source.sandbox.slice(0, 8)}` : "the sandbox it was copied from (the record names none)"} at ${second(source.at)} (generation ${source.generation}, commit ${source.head.slice(0, 8)}), not here. No check has run in this sandbox, on its own data: run railway_check in this sandbox first, then ship.`;
+  return "";
+}
+
 export class NoChanges extends Error {}
 
 /** Branch, commit, base, commits since, uncommitted changes and (asked for) the diff of one workspace: ONE request to its daemon. */
-export async function changesOf(channel: Channel, options: { diff?: boolean; diffBytes?: number; paths?: string[] } = {}): Promise<Changes & { verified?: DaemonVerified }> {
-  const reply = (await channel.request("/git", { ...(options.diff ? { diff: true } : {}), ...(options.paths?.length ? { paths: options.paths } : {}), ...(options.diffBytes ? { diffBytes: options.diffBytes } : {}) }, { timeoutMs: 30_000 })) as Partial<Changes> & { where: Where; error?: string; verified?: DaemonVerified };
+export async function changesOf(channel: Channel, options: { diff?: boolean; diffBytes?: number; paths?: string[] } = {}): Promise<Changes & CheckStanding> {
+  const reply = (await channel.request("/git", { ...(options.diff ? { diff: true } : {}), ...(options.paths?.length ? { paths: options.paths } : {}), ...(options.diffBytes ? { diffBytes: options.diffBytes } : {}) }, { timeoutMs: 30_000 })) as Partial<Changes> & { where: Where; error?: string } & CheckStanding;
   if (reply.error || !reply.head) throw new NoChanges(reply.error ? `${reply.error} (it was brought up before the workspace path), so it has no branch, commits or diff to show.` : "the workspace's repository has no commit yet.");
-  return { where: reply.where, branch: reply.branch ?? "", head: reply.head, tree: reply.tree ?? "", ...(reply.base ? { base: reply.base } : {}), ...(reply.seededUncommitted ? { seededUncommitted: true } : {}), commits: reply.commits ?? [], uncommitted: reply.uncommitted ?? [], stat: reply.stat ?? "", ...(reply.diff === undefined ? {} : { diff: reply.diff, ...(reply.diffCut ? { diffCut: true } : {}) }), ...(reply.verified ? { verified: reply.verified } : {}) };
+  return { where: reply.where, branch: reply.branch ?? "", head: reply.head, tree: reply.tree ?? "", ...(reply.base ? { base: reply.base } : {}), ...(reply.seededUncommitted ? { seededUncommitted: true } : {}), commits: reply.commits ?? [], uncommitted: reply.uncommitted ?? [], stat: reply.stat ?? "", ...(reply.diff === undefined ? {} : { diff: reply.diff, ...(reply.diffCut ? { diffCut: true } : {}) }), ...(reply.verified ? { verified: reply.verified } : !reply.verified && reply.lastCheckFailed ? { lastCheckFailed: reply.lastCheckFailed } : !reply.verified && reply.verifiedInSource ? { verifiedInSource: reply.verifiedInSource } : {}) };
 }
 
 /** Two or three lines for a status result: branch and commit, what is committed since the base, what is not. Pure. */
-export function describeChanges(changes: Changes): string {
+export function describeChanges(changes: Changes & CheckStanding): string {
   const real = changes.seededUncommitted ? changes.commits.slice(0, -1) : changes.commits;
   const listed = (rows: string[], most: number): string => `${rows.slice(0, most).join("; ")}${rows.length > most ? `; and ${rows.length - most} more` : ""}`;
   return [
     `Changes: branch ${changes.branch} at ${changes.head.slice(0, 8)}${changes.base ? `, started from ${changes.base.slice(0, 8)}${changes.seededUncommitted ? " plus the uncommitted work the checkout had then (carried in as one commit)" : ""}` : ""}.`,
     changes.base ? (real.length ? `${real.length} commit${real.length === 1 ? "" : "s"} since: ${listed(real, 5)}.` : "No commit since.") : "",
     changes.uncommitted.length ? `${changes.uncommitted.length} uncommitted change${changes.uncommitted.length === 1 ? "" : "s"}: ${listed(changes.uncommitted.map(entry => `${entry.code.trim() || "?"} ${entry.path}`), 8)}.` : "Nothing uncommitted.",
-  ].filter(Boolean).join(" ");
+  ].filter(Boolean).join(" ") + (lastCheckSaid(changes) ? `\n${lastCheckSaid(changes)}` : "");
 }
 
 /** The whole answer of the changes tool: the summary, the stat, and the diff when asked. Pure. */
@@ -84,7 +124,7 @@ export function verifiedOf(changes: Changes, sandbox: string, now = new Date()):
  * and none is none. This checkout's own file (a copy of the daemon's record, kept when a check passed) is read ONLY
  * when the sandbox cannot be asked (`changes` undefined); `fromFile` says so, and the caller says it to the person. Pure.
  */
-export function verifiedForShip(changes: (Changes & { verified?: DaemonVerified }) | undefined, sandbox: string, kept: VerifiedRecord | undefined): (VerifiedRecord & { fromFile?: true }) | undefined {
+export function verifiedForShip(changes: (Changes & CheckStanding) | undefined, sandbox: string, kept: VerifiedRecord | undefined): (VerifiedRecord & { fromFile?: true }) | undefined {
   if (!changes) return kept ? { ...kept, fromFile: true } : undefined;
   const own = changes.verified;
   return own ? { sandbox, branch: changes.branch, commit: own.head, tree: own.tree, base: changes.base ?? "", generation: own.generation, at: own.at, uncommitted: own.uncommitted } : undefined;

@@ -2153,7 +2153,7 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
     // this machine's file only as a copy of the daemon's record, and runs every check against a sandbox through the daemon.
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.doesNotMatch(source, /VERIFIED_ROUTE|"\/verified"|writeVerified\(cwd, verifiedOf\(|newestVerified/);
-    assert.match(source, /const copy = verifiedForShip\(await changesOf\(channel\)\.catch\(\(\) => undefined\), channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
+    assert.match(source, /const after = await changesOf\(channel\)\.catch\(\(\) => undefined\);\n    const copy = verifiedForShip\(after, channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
     assert.match(source, /if \(remote_ && channel\?\.sandboxId\) \{\n    const ran = await daemonCheck\(channel, input\.fresh === true\);/);
     // Asked again at the same generation and commit, the DAEMON answers from its record and the result says which it
     // was; `again` is sent only when the caller asked for a fresh run; no command ever rides with a check (it would force a run).
@@ -2259,4 +2259,48 @@ test("railway_sweep, from door B's try-n-ways run (20b4ae9): a measure that cann
   assert.match(body, /const first = await runPair\(take\(names\.slice\(0, 1\)\)\[0\]!\);\n    if \(ranNothing\(first\) && \/the measurement did not run\/\.test\(first\.result\.note \?\? ""\)\) \{/);
   assert.match(body, /await ensure\(names\.length - 1\);/);
   assert.doesNotMatch(source, /one per candidate that had none/);
+});
+
+test("verified-is-the-last-check: a failed last check withdraws the pass and ship says so; on a copy the pass is its source's and ship sends it to check there first; status, plan and the hand-over note say the same sentence; the copy file follows", async () => {
+  const { changesOf, describeChanges, lastCheckSaid, verifiedForShip } = await import("../../mcp/changes.ts");
+  const server = await import("../../mcp/server.ts");
+  const where = { generation: 3, applied: 3, state: "live" };
+  const head = "d".repeat(40);
+  const git = { where, branch: "launchpad-40c6", head, tree: "e".repeat(40), base: "b".repeat(40), commits: [], uncommitted: [], stat: "" };
+  const reply = (extra: Record<string, unknown>) => changesOf({ request: async () => ({ ...git, ...extra }) } as never);
+  const who = "sandbox 40c6e2e8";
+  // 1. The last check failed: no `verified`, and the fact of the failure.
+  const failed = await reply({ lastCheckFailed: { at: "2026-12-06T14:02:03.000Z", generation: 3, head, tree: "e".repeat(40), failures: ["Routes: web GET / -> http://web/: answered 500"] } });
+  assert.equal(verifiedForShip(failed, "40c6e2e8-x", undefined), undefined);
+  const failedSaid = "The last check of sandbox 40c6e2e8 FAILED at 2026-12-06 14:02:03 UTC (generation 3, commit dddddddd): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship.";
+  assert.equal(server.notShippable(undefined, { head, uncommitted: [], lastCheckFailed: failed.lastCheckFailed }, who), failedSaid);
+  // An earlier pass kept in this machine's file does not come back while the sandbox answers.
+  const stale = { sandbox: "40c6e2e8-x", branch: "b", commit: head, tree: "e".repeat(40), base: "b".repeat(40), generation: 2, at: "2026-12-06T13:00:00.000Z", uncommitted: [] };
+  assert.equal(verifiedForShip(failed, "40c6e2e8-x", stale), undefined);
+  // 2. A copy: the record came with the disk.
+  const copy = await reply({ verifiedInSource: { sandbox: "7e2d0001-aaaa-4bbb-8ccc-000000000001", at: "2026-12-06T12:52:19.000Z", generation: 2, head, tree: "e".repeat(40) } });
+  assert.equal(verifiedForShip(copy, "40c6e2e8-x", stale), undefined, "it never lets a ship go");
+  const copySaid = "Sandbox 40c6e2e8 is a copy, and its record is its source's: verified in sandbox 7e2d0001 at 2026-12-06 12:52:19 UTC (generation 2, commit dddddddd), not here. No check has run in this sandbox, on its own data: run railway_check in this sandbox first, then ship.";
+  assert.equal(server.notShippable(undefined, { head, uncommitted: [], verifiedInSource: copy.verifiedInSource }, who), copySaid);
+  assert.match(lastCheckSaid({ verifiedInSource: { ...copy.verifiedInSource!, sandbox: "" } }, who), /verified in the sandbox it was copied from \(the record names none\) at/);
+  // 3. Exactly one of the three: `verified` present wins and nothing is said; none at all is the plain refusal.
+  const passed = await reply({ verified: { generation: 3, head, tree: "e".repeat(40), clean: true, uncommitted: [], at: "2026-12-06T14:10:00.000Z" }, lastCheckFailed: failed.lastCheckFailed });
+  assert.equal(passed.lastCheckFailed, undefined);
+  assert.equal(lastCheckSaid(passed, who), "");
+  assert.equal(server.notShippable(verifiedForShip(passed, "40c6e2e8-x", undefined), { head, uncommitted: [] }, who), "");
+  assert.match(server.notShippable(undefined, { head, uncommitted: [] }, who), /^No passing railway_check is on record for sandbox 40c6e2e8/);
+  // Status (by name or not) and the hand-over note carry the same sentence, through describeChanges and lastCheckSaid.
+  assert.ok(describeChanges(failed).endsWith("\nThe last check of this sandbox FAILED at 2026-12-06 14:02:03 UTC (generation 3, commit dddddddd): not shippable until one passes. An earlier pass does not count: the last check is the answer. Fix what failed, railway_check, then ship."));
+  assert.ok(describeChanges(copy).endsWith("on its own data: run railway_check in this sandbox first, then ship."));
+  assert.doesNotMatch(describeChanges(passed), /FAILED|is a copy/);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /\.\.\.\(!record && lastCheckSaid\(changes\) \? \{ check: lastCheckSaid\(changes\) \} : \{\}\),/, "the hand-over note");
+  assert.match(source, /const standing = channel \? lastCheckSaid\(await Promise\.race\(\[changesOf\(channel\)/, "the plan");
+  // This machine's copy of the record follows the last check: written after a pass, removed when the daemon answers that it has none.
+  assert.match(source, /if \(copy\) writeVerified\(cwd, copy\);\n    else if \(after\) dropVerified\(cwd, channel\.sandboxId\);/);
+  assert.match(source, /if \(now && !record\) dropVerified\(cwd, channel\.sandboxId\);/);
+  // A check on a copy is a real run: only the daemon's own `fromRecord` makes the result say NOT RUN AGAIN, and a copy's daemon never sends it.
+  const { checkRanSaid } = await import("../../mcp/workspace.ts");
+  assert.match(checkRanSaid({ passed: 17, failed: 0 }, 2, false), /^Every probe was RUN NOW/);
+  assert.equal(source.match(/NOT RUN AGAIN/g)?.length ?? 0, 1, "only the schema's description of fresh names it; the words come from checkRanSaid, by fromRecord alone");
 });
