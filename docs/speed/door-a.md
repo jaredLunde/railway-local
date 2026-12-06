@@ -312,6 +312,100 @@ thread as T3 stored it: `test/door-a/runs/s1/s1.out`, `s1.thread`.
 - **Not shown by this run:** a second run (one sample); any turn with a fork; the door going away mid-story (that
   is gate 6a and 3.2); the model login expiring mid-story (the token was 115 minutes old at the start).
 
+## 4a. Stories S5, S3, S6 and S7 through door A; S8's decision
+
+Same shape as S1 for each: a fresh MEDIUM home (`up.ts`, the product's `railway_up`; the automatic template off
+from S3's run 3 on), the door (`door.ts`: the product's `railway_open`, then the stand-in), the isolated desktop
+app paired with one click (7/7 every time), door B's prompts word for word typed into the app's composer, Sonnet
+5.5, the window filmed, door B's own outcome checks. Door A's threads hold their own lock, so **a door B thread
+may have been running beside every run below**; each report's beats carry this Mac's load, the count of live
+sandboxes and, in the home, the three pressures, memory available and steal. All numbers are one run, measured.
+
+| story | result | thread | turns (s) | this Mac's load | live sandboxes | report, film |
+|---|---|---|---|---|---|---|
+| S5 fix a bug | **30/30** (run 2) | 368 s | 154, 55, 36 | 5.8 to 10.3 | 5 | `test/reports/s5-door-a.json`, `docs/video/s5-door-a.mp4` |
+| S3 build and boot | **28/28** (run 3) | 544 s | 263, 129, 30 | 7.1 to 8.7 | 5 | `test/reports/s3-door-a.json`, `docs/video/s3-door-a.mp4` |
+| S6 review | **26/26** | 410 s | 136, 114, 40 | 6.4 to 11.9 | 6 | `test/reports/s6-door-a.json`, `docs/video/s6-door-a.mp4` |
+| S7 resume | **FAILED 15/17** (run 1) | 577 s | 80, 68, 308 | 4.8 to 11 | 4 | `test/reports/s7-door-a.run1.json`, `docs/video/s7-door-a.run1.mp4` |
+
+Bring-up of a medium home from nothing: 181 to 309 s; from an automatic template 76 s (once; that template was
+the poisoned one below); a small sandbox 476 to 546 s. The door: 75 to 152 s from the ask to the link.
+
+**S5** (tree 08fcc4b). The bug was staged in the checkout before bring-up, as door B does. The agent reproduced
+the 500, fixed it with its own file tools at home (2 writes, 9 shells, 7 railway calls, no workspace edit call),
+the failing case went 500 to 200 from outside. *Run 1 on a SMALL home is the size finding*: 1 vCPU, 2,259 MB
+carrying T3's server, the agent and the slice; cpu pressure avg300 90 %, memory 84 %, io 74 %, load 52; the turn
+stalled at 06:08:32Z and the platform restarted the sandbox's workload at 06:15:22Z. Nothing of the home came
+back by itself: no daemon, no session, no T3 server, containers Exited 255, the thread's run row "running" for
+ever (`runs/s5-run1/after-restart.*.txt`).
+
+**S3** (tree 7cd8337), three runs. Run 1 (27/28, `s3-door-a.run1.json`): the agent answered the last question
+from the wiring check it had run at the end of the turn before, at the generation still live; door B's check
+wanted a call in the last turn. Decision `check-at-generation` since: the answer must rest on a passing check at
+the generation live when it answers; a second call is not required, and the report says which ("called again" or
+"rested on generation N, still live"). The crash check also passes only on a real crash result now; "prevented
+before it ran" is its own outcome. Run 2 (26/29): **the agent had no railway tools and nobody was told.** The
+home started from an automatic template whose save had captured the disk while `railway_open`'s `npm install`
+was writing: all 3,637 files under `/opt/rlocal/node_modules` were 0 bytes (file times 06:44:13 to 06:44:21Z,
+template created 06:44:35.848Z; `runs/s3-run2/template-disk.empty-files.txt`), `mcp/open.ts` tested only that
+the directory existed, the MCP server failed to connect, and the agent worked the whole story with its shell (38
+shells, 0 railway calls). Fixed in bc5cae6 (`railway_open` now starts the server and counts its tools: "19 tools,
+1.3 s for the asking"); the save's own fix is the client owner's. Run 3: green, the crash seen in a result and
+then fixed, two build failures fixed, the wiring check called again.
+
+**S6** (tree 43dd947). The reviewer's agent lives in the reviewer's home (on main, holding none of the change);
+the teammate's change runs in another sandbox, brought up by the CLI from their checkout (`teammate.ts`, small,
+546 s from nothing). **An agent at home reached a sandbox that is not its fork, by name, through the relay**:
+status, run, check, logs, read, search and one edit, 22 railway calls, no own write, no own shell; the review
+comment was applied there and the home left unchanged. `railway_check` on the teammate's sandbox led with "A PAGE
+A PERSON WOULD OPEN FAILS … unfurl … 502" for a service that is OFF in that slice (sent).
+
+**S8: no run through door A** (decision `s8-inside-door`). Door B's S8 starts from a checkout with no Railway
+file and plans from the linked environment. A home is a sandbox that was brought up from a plan, so the question
+has no meaning at home as posed. What it leaves open is a product question, not run: *a home whose checkout has
+no Railway file, planned from the linked environment*.
+
+**S7, run 1** (tree 94b8500, which has the client's reviewed save rule 0791db4). Day 1 at home went as asked:
+the migration applied (SQL `5000|1|1|little_willow_2`), `/api/renames` added with one own write and left
+uncommitted, HTTP 200 from outside the moment the turn ended. Then the agent called `railway_save` from inside
+its own home (relayed to the door) and **nothing was saved**:
+
+- The save rule deletes a save when anything in a vouched tree is newer than its sync mark, `/root` is a vouched
+  tree, and T3's server writes there even when idle. By hand, with no turn in flight
+  (`runs/s7-run1/save-by-hand.txt`): "Nothing was saved: files in sandbox e68bdf55 changed while the platform took
+  the disk (/root/.t3/userdata/logs/server.trace.ndjson was written after the disk was synced for the save) … it
+  was deleted." Under this rule a home with a host's server in it cannot be saved at all. The client owner is
+  moving the host's live files out of the stillness test.
+- **`railway_save` said the opposite.** The CLI under it did not exit after printing that error (by hand: still
+  running 1,039 s after its start, until signalled by PID), so the tool's 280 s limit killed it and it answered
+  "is being saved as template … (the platform is still copying it; railway_plan lists it once it is there)". The
+  agent told the person the save's name and how to come back to it. A person who believed that loses the day at
+  the night.
+- Each attempt took the workspace's seal and restarted every service container, though nothing was saved.
+- Known, fixed at a554e1b: this medium home (MemTotal 4,051 MB) was told "TOO SMALL TO BE AN AGENT'S HOME" (the
+  floor compared against 4,096), and the agent passed it on to the person.
+
+Not reached, and built for the rerun: the night (door closed, home destroyed by id), the home again **by hand**
+from the save (`up.ts --again --template <name>`: with door A the agent goes with its home, so nobody is there to
+ask; the person, or an agent on the laptop, runs `railway_up template=` and opens the door), the port rule on a
+resume, a new thread in the resumed home, which side asks for the ready procedure, and the separating run of
+gate 6c (`separation.ts`: the agent stopped before any shell, on a home with a 12-minute idle timeout).
+
+### The login line's three cases: PASS 7/7 (`runs/s3-run1/login-line.json`, `login-line.txt`)
+
+On S3 run 1's home, each login T3's own launcher line. The settle mark names this sandbox: a login runs nothing
+(mark and `settled.json` untouched, exports present). The mark set by hand to another id: the login settles, the
+mark names this sandbox again, `settled.json` is written (T3 "NOT settled: its server was already running").
+Cost with the mark matching: 13 to 15 ms a login against 2 ms for a shell that reads no profile (20 of each,
+timed inside, under load): one `cat` and a comparison, never node.
+
+### The port rule, wired (`mcp/open.ts` 965dd0b; `door.ts`)
+
+The stand-in's door now takes its local port from the product's rule (`chooseDoorPort`, the record at
+`~/.cache/railway-local/doors.json`). Seen live on every home since: "Opened on local port 56844, a port no
+sandbox was opened on from this machine before." The case it exists for (a resumed home on a NEW port, the dead
+entry beside it, the new link added with one click and no removal first) is inside S7 and not yet shown.
+
 ## 5. What a person does by hand, and what the product lacks
 
 ### By hand, at each step (measured unless marked)
@@ -353,10 +447,23 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 7. **The product holds no forward and opens no door** (`railway_open` says so itself under "Not built"). Every
    forward, pairing and link in this document is the stand-in's.
 8. **Which local port a copy gets.** A resumed sandbox or a fork opened on a port an earlier identity had cannot be
-   added in the app until the dead entry is removed by hand (3.5). The rule exists in mcp/open.ts (965dd0b, unit);
-   nothing in the product chooses a port, and the stand-in does not use the rule yet.
+   added in the app until the dead entry is removed by hand (3.5). The rule exists in mcp/open.ts (965dd0b, unit)
+   and the stand-in's door uses it (4a); nothing in the product opens a door, so nothing in the product applies it.
 9. **The agent at home has no browser.** T3's preview browser does not start in the sandbox image (missing system
    libraries), so the agent checks pages as HTML (section 4).
+10. **A home has a size floor, and a small is under it** (S5 run 1, 4a). The tools now say so (a554e1b: a small is
+    warned, a medium is told nothing). When the platform restarts a home's workload, nothing of the home comes
+    back by itself: daemon, session, host's server, containers.
+11. **A home cannot be saved from inside it** (S7 run 1, 4a): the save's stillness rule against the host's own
+    files, and `railway_save` reporting a failed save as one in progress. Until both are fixed, "save this for
+    another day" loses the work at door A.
+12. **Coming back is a laptop step.** The agent goes with its home. After a night, `railway_up template=<name>`
+    and the door are run by the person or by an agent on the laptop; nothing in the home can ask for them.
+13. **An agent with no railway tools works on, silently** (S3 run 2, 4a). `railway_open` now checks that the
+    server starts and counts its tools; a host that later loses them still tells the person nothing.
+14. **The api's public address answered 503 from outside while the old container still listened**, after an
+    apply (S3's staging): untraced.
+15. **A home whose checkout has no Railway file**, planned from the linked environment: not run (S8's decision).
 
 ### Defects and open items found by these runs, and where they went
 
@@ -365,7 +472,13 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | `/host` registered with only "claude" counted T3's own helpers as commands | fixed (9401bfa); 3.3 is the proof |
 | a fork taken mid-turn re-ran the turn (T3's restart-continuation) | fixed by the daemon's settle (dea8f64); 3.4 is the proof |
 | a hold with no counted session holds nothing; a think killed the sandbox | fixed (long-think, long-think-2); 3.2 passes, with its limit |
-| defunct children of a stopped agent counted as commands | sent to the daemon owner; the separating run waits for it |
+| defunct children of a stopped agent counted as commands | sent to the daemon owner; the separating run is built (`separation.ts`) and waits for S7's rerun |
+| an automatic template saved while `npm install` wrote: 3,637 empty files, no tools inside | `railway_open` fixed (bc5cae6); the save's sync is the client owner's; automatic template off for every home meanwhile |
+| `railway_check` leads with a failing page of a service that is off in the slice (S6) | sent to the tools owner |
+| a medium home told it is too small (floor 4,096 against MemTotal 4,051) | fixed (a554e1b) |
+| a named save from a home is deleted: T3's trace log under /root is newer than the sync mark (S7 run 1) | known; the client owner is fixing it |
+| `rlocal sandbox save` does not exit after it fails; `railway_save` words its own timeout as "still copying" | sent (S7 run 1); new |
+| a failed save still seals the workspace and restarts every service | sent (S7 run 1); new |
 | `railway_status fork=` from inside called the fork "your workspace" | fixed (cb457d6); confirmed in 3.4 |
 | the home status still says "read and edited there with the workspace tools" after its home line | sent to the tools owner |
 | `railway_open` failed twice in 2 to 4 s with "error decoding response body" (03:46Z), then passed | sent; cause untraced |
