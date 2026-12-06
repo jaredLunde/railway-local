@@ -49,6 +49,11 @@ export class Compose {
     return containers(this.project);
   }
 
+  /** The same, without holding this process while Docker answers: for a process that serves requests meanwhile (the daemon's apply). */
+  psAsync(): Promise<Container[]> {
+    return containersAsync(this.project);
+  }
+
   /**
    * Stops and removes every container of the project except the service `keep`: what a seal does to the workload.
    * Which services there are is asked of Docker, not taken from a plan: a plan made at another moment, or for another
@@ -75,14 +80,34 @@ export class Compose {
 // Reads containers by Compose label rather than through `docker compose ps`,
 // so it also works before the compose file has been written.
 export function containers(project: string): Container[] {
-  const result = spawnSync(
-    "docker",
-    ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{json .}}"],
-    { encoding: "utf8" },
-  );
-  if (result.status !== 0) return [];
+  const result = spawnSync("docker", psArgs(project), { encoding: "utf8" });
+  return result.status === 0 ? containerRows(result.stdout) : [];
+}
+
+/** `containers`, asked without blocking: a `docker ps` takes 60 to 300 ms here and more on one shared CPU, and an apply asks many times. */
+export async function containersAsync(project: string): Promise<Container[]> {
+  const result = await docker(psArgs(project));
+  return result.status === 0 ? containerRows(result.stdout) : [];
+}
+
+/** One `docker` command, not blocking this process. Never rejects: a command that cannot be started has status 127. */
+export function docker(args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise(resolve => {
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", chunk => (stdout += chunk));
+    child.stderr.on("data", chunk => (stderr += chunk));
+    child.on("error", error => resolve({ status: 127, stdout, stderr: error.message }));
+    child.on("close", code => resolve({ status: code ?? 1, stdout, stderr }));
+  });
+}
+
+const psArgs = (project: string): string[] => ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{json .}}"];
+
+function containerRows(stdout: string): Container[] {
   const rows: Container[] = [];
-  for (const line of result.stdout.split("\n")) {
+  for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
     try {
       const row = JSON.parse(line) as { ID: string; Names: string; State: string; Status: string; Labels: string };
@@ -98,6 +123,10 @@ export function containers(project: string): Container[] {
 export function dockerAvailable(): string | undefined {
   const result = spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+export async function restartCountAsync(name: string): Promise<number> {
+  return Number((await docker(["inspect", name, "--format", "{{.RestartCount}}"])).stdout.trim()) || 0;
 }
 
 export function restartCount(name: string): number {

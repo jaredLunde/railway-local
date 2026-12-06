@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { docker } from "./docker.ts";
 import { join } from "node:path";
 import type { LocalService } from "./plan.ts";
 import type { StateDir } from "./state.ts";
@@ -114,9 +115,9 @@ export async function buildService(service: LocalService, state: StateDir, railp
   const logFile = state.path("build", `${service.key}.log`);
   mkdirSync(join(logFile, ".."), { recursive: true });
   const log = createWriteStream(logFile);
-  const finish = (ok: boolean, extra: Partial<BuildResult> = {}): BuildResult => {
+  const finish = async (ok: boolean, extra: Partial<BuildResult> = {}): Promise<BuildResult> => {
     log.end();
-    const pinned = ok ? pin(build.tag, previousImage(service, state)) : undefined;
+    const pinned = ok ? await pinAsync(build.tag, previousImage(service, state)) : undefined;
     if (pinned) rememberBuild(service, state, pinned.image);
     return {
       key: service.key,
@@ -390,7 +391,7 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
     return undefined;
   }
   if (record.fingerprint !== inputs.fingerprint || !record.image) return undefined;
-  if (spawnSync("docker", ["image", "inspect", record.image, "--format", "{{.Id}}"], { stdio: "ignore" }).status !== 0) return undefined;
+  if ((await docker(["image", "inspect", record.image, "--format", "{{.Id}}"])).status !== 0) return undefined;
   const done = (image: string, extra: Partial<BuildResult> = {}): BuildResult => ({ key: service.key, ok: true, ms: performance.now() - started, log: state.path("build", `${service.key}.log`), cached: true, skipped: true, image, ...extra });
   if (build.builder !== "railpack" || (record.start ?? "") === (build.startCommand ?? "")) return done(record.image);
   // Railpack keeps the start command in the image's own configuration. A new
@@ -409,9 +410,27 @@ export async function reuseBuild(service: LocalService, state: StateDir): Promis
 // in it. Unchanged source resolves to the tag, and the image, that is already
 // running, and `up` leaves that container alone.
 function pin(tag: string, previous?: string): { image: string; existed: boolean } | undefined {
-  const inspect = spawnSync("docker", ["image", "inspect", tag, "--format", "{{json .RootFS.Layers}}\n{{json .Config}}"], { encoding: "utf8" });
+  const inspect = spawnSync("docker", ["image", "inspect", tag, "--format", PIN_FORMAT], { encoding: "utf8" });
   if (inspect.status !== 0) return undefined;
-  const [layers, rawConfig] = inspect.stdout.split("\n");
+  const pinned = pinnedTag(tag, inspect.stdout);
+  // Tagging is idempotent, so the tag is simply made; "identical to the previous one" is read from what the last build recorded.
+  if (spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
+  return { image: pinned, existed: previous === pinned };
+}
+
+/** `pin` for a build inside a process that serves requests meanwhile (the daemon): the same two commands, not blocking it. */
+async function pinAsync(tag: string, previous?: string): Promise<{ image: string; existed: boolean } | undefined> {
+  const inspect = await docker(["image", "inspect", tag, "--format", PIN_FORMAT]);
+  if (inspect.status !== 0) return undefined;
+  const pinned = pinnedTag(tag, inspect.stdout);
+  if ((await docker(["tag", tag, pinned])).status !== 0) return undefined;
+  return { image: pinned, existed: previous === pinned };
+}
+
+const PIN_FORMAT = "{{json .RootFS.Layers}}\n{{json .Config}}";
+
+function pinnedTag(tag: string, inspected: string): string {
+  const [layers, rawConfig] = inspected.split("\n");
   const config = JSON.parse(rawConfig ?? "{}") as { Env?: string[]; Entrypoint?: unknown; Cmd?: unknown; WorkingDir?: string; User?: string };
   // RAILPACK_BUILT_AT is the build time; everything else describes the image.
   const env = (config.Env ?? []).filter(entry => !entry.startsWith("RAILPACK_BUILT_AT="));
@@ -419,10 +438,15 @@ function pin(tag: string, previous?: string): { image: string; existed: boolean 
     .update(JSON.stringify([layers, env, config.Entrypoint, config.Cmd, config.WorkingDir, config.User]))
     .digest("hex")
     .slice(0, 12);
-  const pinned = `${tag.replace(/:[^:/]+$/, "")}:${fingerprint}`;
-  // Tagging is idempotent, so the tag is simply made; "identical to the previous one" is read from what the last build recorded.
-  if (spawnSync("docker", ["tag", tag, pinned]).status !== 0) return undefined;
-  return { image: pinned, existed: previous === pinned };
+  return `${tag.replace(/:[^:/]+$/, "")}:${fingerprint}`;
+}
+
+/** `pruneImages`, not blocking this process (an `rmi` of a large image takes seconds on a slow disk). */
+export async function pruneImagesAsync(repository: string, keep: string): Promise<void> {
+  const listed = await docker(["images", repository, "--format", "{{.Repository}}:{{.Tag}}"]);
+  for (const tag of listed.stdout.split("\n")) {
+    if (tag && tag !== keep && !tag.endsWith(":latest") && !tag.endsWith(":<none>")) await docker(["rmi", tag]);
+  }
 }
 
 /** Drops this service's image tags from earlier builds. */

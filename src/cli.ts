@@ -12,13 +12,13 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serve
 import { WorkspaceCore, answerHttp, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
-import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
+import { buildService, ensureRailpack, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, dockerAvailable, execOk, followLogs, restartCount } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, restartCountAsync } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -1020,7 +1020,7 @@ async function serve(flags: Flags): Promise<void> {
   let replacedAt = 0;
   let seenRunning = false;
   const bornAt = Date.now();
-  setInterval(() => {
+  setInterval(async () => {
     // Never in the middle of an apply: whoever asked is owed its answer.
     if (busy) return;
     if (!existsSync(stateDir) || !mine()) leave();
@@ -1039,8 +1039,10 @@ async function serve(flags: Flags): Promise<void> {
     }
     // Its socket's path is gone (something removed it): nobody can reach this daemon, so it makes room for one they can.
     if (!existsSync(socket)) leave(1);
-    const rows = spawnSync("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`], { encoding: "utf8" });
+    const rows = await docker(["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`]);
     const none = rows.status === 0 && rows.stdout.trim() === "";
+    // An apply that began while Docker was asked: this look is not acted on.
+    if (busy) return;
     if (!none) seenRunning = true;
     // A durable daemon may be started before the project is brought up: it waits for it (half an hour at most).
     if (flags.durable && !seenRunning && Date.now() - bornAt < 30 * 60_000) return;
@@ -1057,11 +1059,11 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
   if (!served) process.once("exit", code => mark("up:exit", { code }));
   // The moment the change is live (every wave settled): the events and the state feed say so before any housekeeping.
   let announced = false;
-  const live = (settled: Loaded) => {
+  const live = (settled: Loaded, containers?: Container[]) => {
     announced = true;
     stages.emit({ stage: "up-end", ok: true, ms: Math.round(performance.now() - began) });
     mark("up:applied", { ok: true });
-    feed.publish(settled, { phase: "up" });
+    feed.publish(settled, { phase: "up", ...(containers ? { containers } : {}) });
     mark("up:feed-published");
   };
   const loaded = await apply(flags, Boolean(flags.reapply), live, served).catch(error => {
@@ -1165,14 +1167,18 @@ const SUPERSEDED_EXIT = 77;
 class Superseded extends Error {}
 
 /** True when every one of these images is on this machine (one `docker image inspect`). */
-function imagesPresent(images: string[]): boolean {
+async function imagesPresent(images: string[]): Promise<boolean> {
   const wanted = [...new Set(images)];
-  return wanted.length === 0 || spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", ...wanted], { stdio: "ignore" }).status === 0;
+  return wanted.length === 0 || (await docker(["image", "inspect", "--format", "{{.Id}}", ...wanted])).status === 0;
 }
 
 // One pass of evaluate -> plan -> build -> compose up. `quiet` is the watch
 // form: it prints only what changed.
-async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => void, served = false): Promise<Loaded | undefined> {
+/** The last apply's image prune, in this process: the next apply's build waits for it (see `tidy` in `apply`). */
+let tidying: Promise<void> = Promise.resolve();
+
+async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, containers?: Container[]) => void, served = false): Promise<Loaded | undefined> {
+  await tidying;
   const started = performance.now();
   // Once per process: the apply server has looked already.
   // A copy of a machine where this slice was up (a fork: RLOCAL_COPY_OF names its source) has that machine's plugins.
@@ -1186,7 +1192,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   const { plan, state, compose } = loaded;
   // The follower's apply is for a project that is running: after `down` there is nothing to re-apply to.
   // One look at Docker serves everything up to the builds: this check, the feed's first document, the router's early start.
-  const atStart = compose.ps();
+  const atStart = await compose.psAsync();
   if (flags.reapply && atStart.length === 0) throw new watching.NotRunning(plan.project);
   // With no --events, the events go where the state feed reads them (src/state-feed.ts).
   stages.openEvents(feed.eventsFile(state.dir));
@@ -1240,7 +1246,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   // Services that run what their environment already built: prove each image can be had here, or say why not (src/images.ts).
   // In a copy they are on the disk already: one look says so, and only if one is missing are they proven the long way.
   // So does a re-apply: the stack is up on them.
-  const deployedHere = Boolean(copyOf || flags.reapply) && imagesPresent(plan.services.filter(service => !service.build).map(service => service.image));
+  const deployedHere = Boolean(copyOf || flags.reapply) && (await imagesPresent(plan.services.filter(service => !service.build).map(service => service.image)));
   if (!deployedHere && !(await reportDeployed(loaded, line, section))) return undefined;
   mark("up:deployed-images-checked", { copy: deployedHere });
 
@@ -1299,7 +1305,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   await feedServed;
   mark("up:router-served");
   const startedAt = performance.now();
-  const existing = compose.ps();
+  const existing = await compose.psAsync();
   feed.publish(loaded, { phase: "starting", containers: existing });
   const before = new Set(existing.map(container => container.id));
   const running = new Set(existing.filter(container => container.state === "running").map(container => container.service));
@@ -1375,11 +1381,17 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   state.save();
   mark("up:state-saved");
   // What is left is housekeeping: nothing below changes what serves.
-  const tidy = () => {
-    for (const service of toBuild) pruneImages(service.build!.tag.replace(/:[^:/]+$/, ""), service.image);
-    mark("up:images-pruned");
+  // The old image tags are dropped without holding this process, and in the daemon (`served`) without
+  // holding the apply either: the generation is live and said so before a single `rmi` runs. One invariant stands
+  // in the way of dropping them at any time whatever: a prune that lists a repository's tags AFTER the next build
+  // has pinned its new one would remove that tag before Compose has used it. So the next apply waits for this
+  // prune to end before it builds (`tidying`), and a prune never overlaps a build.
+  const tidy = async () => {
     feed.publishChanges(loaded);
     mark("up:changes-published");
+    const pruning = Promise.all(toBuild.map(service => pruneImagesAsync(service.build!.tag.replace(/:[^:/]+$/, ""), service.image))).then(() => mark("up:images-pruned"), () => undefined);
+    tidying = tidying.then(() => pruning);
+    if (!served) await pruning;
   };
 
   // On the workspace path the daemon is part of what "ready" means: the tools' first call goes to it. It is started
@@ -1400,13 +1412,13 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
     out(`  ${sym.ok}  ${summary ? `live in ${duration(performance.now() - started)}: ${summary}` : c.dim(`nothing to replace (${duration(performance.now() - started)})`)}`);
     // Let those two lines leave this process before the housekeeping (which blocks it) begins.
     await new Promise(resolve => setTimeout(resolve, 0));
-    live?.(loaded);
-    tidy();
+    live?.(loaded, await compose.psAsync());
+    await tidy();
     for (const note of plan.warnings) out(`  ${sym.warn}  ${c.bold(note.subject)}  ${note.message}`);
     return loaded;
   }
-  live?.(loaded);
-  tidy();
+  live?.(loaded, await compose.psAsync());
+  await tidy();
 
   heading(`Ready in ${duration(performance.now() - started)}`);
   const rows: string[][] = [];
@@ -1534,7 +1546,8 @@ async function follow(
       if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
     for (const id of retrying.run(now)) lastStart.set(id, now);
-    const rows = compose.ps();
+    // Asked without holding this process: the daemon answers reads and edits while a wave is followed.
+    const rows = await compose.psAsync();
     // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.
     const healthy = (row: Container) => row.health === "healthy" || probes.get(row.id)?.passed === true;
     track.observe(expected, rows.map(row => (row.health === "starting" && healthy(row) ? { ...row, health: "healthy" } : row)), Boolean(upResult));
@@ -1584,8 +1597,7 @@ async function follow(
         if (crashed >= crashLimit) return fail(key, mine.find(row => !before.has(row.id)) ?? mine[0], crashLimit === 1 ? "crashed on start" : `keeps crashing (exited ${crashed} times)`);
         // Without Docker's events (they could not be had), its restart count says the same, a little later.
         if (now - lastInspect > 1000) {
-          const looping = mine.find(row => restartCount(row.name) >= 3);
-          if (looping) return fail(key, looping, "keeps crashing (restarted 3 times)");
+          for (const row of mine) if ((await restartCountAsync(row.name)) >= 3) return fail(key, row, "keeps crashing (restarted 3 times)");
         }
         // Ask a new container's healthcheck ourselves while Docker still calls it starting.
         const test = service?.healthcheck?.test;
