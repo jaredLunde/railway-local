@@ -1,0 +1,56 @@
+{
+  "label": "s2",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-llVHiU",
+  "startedAt": "2026-12-06T10:30:38.235Z",
+  "commit": "299ff0c",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s2/",
+    "?? test/door-a/runs/s6/down.json"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "3be90d04-b2c7-4349-9624-d2dadb1251ec",
+    "fb2de5cf-8794-4810-a267-ba92b6eaba3b",
+    "a83b45cb-65fc-407a-8311-343ec6462422",
+    "c7bdb3f6-dc10-441d-9885-dded62086dfa"
+  ],
+  "doors": {
+    "base": {
+      "pid": 17151,
+      "localPort": 62436,
+      "remotePort": 3773,
+      "sandboxId": "3be90d04-b2c7-4349-9624-d2dadb1251ec",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-llVHiU/door-base.link",
+      "log": "test/door-a/runs/s2/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-HS0Nud",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-HS0Nud/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-HS0Nud/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-HS0Nud/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "3be90d04-b2c7-4349-9624-d2dadb1251ec",
+    "name": "launchpad-767b",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-llVHiU/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-llVHiU/known_hosts",
+    "keyId": "e70ca53d-8daf-4457-b3cd-f9a73f11c5ca"
+  },
+  "desktop": {
+    "pid": 47100,
+    "debugPort": 62577,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s2-llVHiU/desktop-home"
+  }
+}
