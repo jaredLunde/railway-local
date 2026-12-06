@@ -173,19 +173,23 @@ export async function freezeWorkload(project: string, keep: string, isStore: (se
   const stores = running.filter(row => isStore(row.service));
   const durable: string[] = [];
   const notDurable: string[] = [];
-  let detail = "";
-  if (apps.length) detail = (await docker(["pause", ...apps.map(row => row.id)])).stderr.trim();
-  for (const store of stores) {
-    const ran = await docker(["exec", store.id, "sh", "-c", DURABLE]);
+  // As few Docker calls as the order allows: one pause for every app, the stores' commands side by side (each store
+  // is its own process and none waits on another), one pause for every store. The list is read again only if a
+  // pause said it failed.
+  const paused = apps.length ? await docker(["pause", ...apps.map(row => row.id)]) : { status: 0, stderr: "" };
+  const made = await Promise.all(stores.map(store => docker(["exec", store.id, "sh", "-c", DURABLE])));
+  for (const [index, ran] of made.entries()) {
     const said = (ran.stdout.trim() || ran.stderr.trim()).split("\n").pop() ?? "";
-    if (ran.status === 0 && said) durable.push(`${store.service}: ${said}`);
-    else notDurable.push(`${store.service} could not be made durable (${said || `exit ${ran.status}`})`);
+    if (ran.status === 0 && said) durable.push(`${stores[index]!.service}: ${said}`);
+    else notDurable.push(`${stores[index]!.service} could not be made durable (${said || `exit ${ran.status}`})`);
   }
   if (notDurable.length) return { ok: false, frozen: [], durable, notDurable };
-  if (stores.length) detail = (await docker(["pause", ...stores.map(row => row.id)])).stderr.trim() || detail;
+  const pausedStores = stores.length ? await docker(["pause", ...stores.map(row => row.id)]) : { status: 0, stderr: "" };
+  if (paused.status === 0 && pausedStores.status === 0) return { ok: true, frozen: running.map(row => row.name), durable };
+  const detail = (pausedStores.stderr.trim() || paused.stderr.trim()).split("\n").pop() ?? "";
   const after = (await containersAsync(project)).filter(row => row.service !== keep);
   const left = after.find(row => row.state === "running" || row.state === "restarting");
-  return left ? { ok: false, frozen: [], durable, container: left.name, detail: detail.split("\n").pop() ?? "" } : { ok: true, frozen: after.filter(row => row.state === "paused").map(row => row.name), durable };
+  return left ? { ok: false, frozen: [], durable, container: left.name, detail } : { ok: true, frozen: after.filter(row => row.state === "paused").map(row => row.name), durable };
 }
 
 /**
