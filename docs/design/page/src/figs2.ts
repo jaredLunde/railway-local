@@ -332,7 +332,7 @@ figs.life = F("f-life", 960, 320, "What keeps a sandbox alive, on a timeline. Wh
 // ---- Prototype and production home, for both doors ---------------------------------------------
 // Four cells: rows are the doors, columns are what runs on raildev and where each piece would live in production.
 // Accent = the stand-in, and what replaces it. Dashed = does not exist today. Ghost = only when it is needed.
-figs.homes = F("f-homes", 980, 712, "Where each piece lives, in the prototype and in production, for both doors. Home outside, prototype: on the user's machine the host and agent, a local MCP server with the rlocal client (a stand-in), and the user's local repository; one held stream through the gateway to the daemon in the sandbox; git bundles between the workspace and the local repository. Home outside, production: on the user's machine only the host and agent, with the Railway CLI needed only for uncommitted work and local Docker; the agent reaches Railway's hosted MCP server over HTTPS with OAuth; the hosted server reaches the daemon with an exec per call, cost unmeasured; the workspace clones from and pushes to the user's remote; the local clone gets the work by git fetch. Home inside, prototype: a door process on the user's machine (a stand-in) holds the forward, answers the relay from the sandbox's MCP server and exports. Home inside, production: the host's own SSH forward reaches the host's server; the sandbox's MCP server dials the hosted MCP server itself, which cannot be run on raildev; the workspace pushes to the user's remote.", 880, () => {
+figs.homes = F("f-homes", 980, 712, "Where each piece lives, in the prototype and in production, for both doors. Home outside, prototype: on the user's machine the host and agent, a local MCP server with the rlocal client (a stand-in), and the user's local repository; one held stream through the gateway to the daemon in the sandbox; git bundles between the workspace and the local repository. Home outside, production, the hosted candidate, which is not decided: on the user's machine only the host and agent, with the Railway CLI needed only for uncommitted work and local Docker; the agent reaches Railway's hosted MCP server over HTTPS with OAuth; how the hosted server reaches the daemon is open, an exec per call or a held stream; the workspace clones from the user's remote and, as a proposal, pushes snapshots to a ref that is not a branch; only the verified commit reaches a branch, at ship; the local clone gets the work by git fetch. Home inside, prototype: a door process on the user's machine (a stand-in) holds the forward, answers the relay from the sandbox's MCP server and exports. Home inside, production: the Railway CLI holds the port forward to the host's server; the sandbox's MCP server dials the hosted MCP server itself, which cannot be run on raildev; export is as for home outside.", 880, () => {
   type Cell = { x: number; y: number; production: boolean; inside: boolean };
   const cell = ({ x, y, production, inside }: Cell) => {
     const ux = x + 10, rx = x + 172, vx = x + 314, mid = y + 120, low = y + 215;
@@ -357,14 +357,14 @@ figs.homes = F("f-homes", 980, 712, "Where each piece lives, in the prototype an
       else out.push(A([[x + 75, y + 70], [x + 75, y + 92]], "stdio", { lx: x + 96 }), N(x + 60, y + 81, 1));
     } else {
       out.push(
-        box(ux, y + 92, 130, 56, inside ? ["Railway CLI", "only if the host", "cannot forward"] : ["Railway CLI", "only for uncommitted", "work, local Docker"], "ghost"),
+        box(ux, y + 92, 130, 56, inside ? ["Railway CLI", "holds the forward", "(sandbox forward)"] : ["Railway CLI", "only for uncommitted", "work, local Docker"], "ghost"),
         box(rx, y + 100, 110, 40, ["Hosted MCP", "server (Backboard)"], "acc"),
         zone(x + 162, y + 162, 130, 88, "none", "Git host"), repo(rx, y + 190, 110, 50, ["Remote", "the user's"]),
         A([[x + 314, low], [x + 282, low]], "", { c: "acc", both: true, dash: true }), N(x + 298, low - 16, 3, "acc"),
         A([[x + 172, low], [x + 140, low]], ""), N(x + 156, low - 16, 4),
       );
       if (inside) out.push(
-        A([[x + 140, y + 50], [x + 314, y + 50]], "the host's own SSH forward"), N(x + 227, y + 66, 1),
+        A([[x + 140, y + 50], [x + 314, y + 50]], "port forward, held by the CLI"), N(x + 227, y + 66, 1),
         A([[x + 344, y + 70], [x + 344, y + 84], [x + 227, y + 84], [x + 227, y + 100]], "", { c: "acc", dash: true }), N(x + 300, y + 84, 2, "acc"),
       );
       else out.push(
@@ -376,16 +376,16 @@ figs.homes = F("f-homes", 980, 712, "Where each piece lives, in the prototype an
   };
   const notes = (x: number, y: number, lines: string[]) => TL(x, y + 268, lines, "s", "start", 14);
   return [
-    T(20, 18, "PROTOTYPE: WHAT RUNS ON RAILDEV", "zt"), T(496, 18, "PRODUCTION HOME: PROPOSED", "zt"),
+    T(20, 18, "PROTOTYPE: WHAT RUNS ON RAILDEV", "zt"), T(496, 18, "PRODUCTION: THE HOSTED CANDIDATE. NOT DECIDED", "zt"),
     T(20, 40, "HOME OUTSIDE (DOOR B)", "zt tx-acc"),
     cell({ x: 20, y: 48, production: false, inside: false }),
     notes(20, 48, ["1  MCP over stdio, to a server started from a checkout of this repository.", "2  One held exec stream. Create, fork and destroy by GraphQL, raildev token.", "3  Seed in and export out as git bundles, made and fetched by the client."]),
     cell({ x: 496, y: 48, production: true, inside: false }),
-    notes(496, 48, ["1  MCP over HTTPS, signed in with OAuth. Exists today.", "2  An exec per tool call: nothing is held between calls. Cost unmeasured.", "3  git clone at create, git push per snapshot. Today: a fork's sandbox only.", "4  The user's own git fetch."]),
+    notes(496, 48, ["1  MCP over HTTPS, signed in with OAuth. Exists today.", "2  Open: an exec per call, or a held stream. An experiment, behind a flag.", "3  Clone at create. Snapshots to a ref that is no branch: proposed, not run.", "4  The user's own git fetch. A branch gets only the verified commit, at ship."]),
     T(20, 378, "HOME INSIDE (DOOR A)", "zt tx-acc"),
     cell({ x: 20, y: 386, production: false, inside: true }),
     notes(20, 386, ["1  The port forward. Held by hand in the spike. Not built.", "2  The relay: a tool call goes up the held stream and runs on the user's machine.", "3  Export, as through door B."]),
     cell({ x: 496, y: 386, production: true, inside: true }),
-    notes(496, 386, ["1  T3 Code's launcher forwards the port itself. Nothing of Railway's holds it.", "2  The sandbox's MCP server dials the hosted server. Cannot be run on raildev.", "3, 4  As through door B."]),
+    notes(496, 386, ["1  railway sandbox forward: exists in the CLI. Not run for this.", "2  The sandbox's MCP server dials the hosted server. Cannot be run on raildev.", "3, 4  As through door B. No question shown to a person: no merge."]),
   ];
 });
