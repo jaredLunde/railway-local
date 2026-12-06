@@ -2064,14 +2064,15 @@ dockerd writes to that container's `-json.log`), the platform's own agent, and t
   Docker nothing while the lock says sealing or sealed.** The documents stand as they were until the unseal.
 - With no switch, where `/dev/shm` exists: the daemon's flush sentinels (one created and removed for every read
   that asks for the tree's state) are in `/dev/shm/rlocal-<slug>/flush`, not on the root.
-- Behind the switch (the file `<workspace's parent>/.rlocal/seal-quiet`, in a sandbox `/work/.rlocal/seal-quiet`,
-  or `RLOCAL_SEAL_QUIET=1`; off by default), while sealed: the replies the daemon would keep, and its lock file
-  when a holder joins, renews or leaves a seal still held, go to `/dev/shm/rlocal-<slug>` and to the disk at the
-  unseal. **What a daemon that dies under such a seal loses: nothing, where there is a tmpfs** (its successor
-  takes the newer lock from there, so every holder and its time is known and the lapse rule holds as without the
-  switch, and answers a repeated id from the replies there; unit: a successor daemon, a joiner that lapses in
-  it). With no tmpfs the same things are in memory only, and a successor knows the holders the disk named when
-  the seal was taken.
+- With no switch since `a4bb603` (the coordinator's ruling), wherever `/dev/shm` exists: while sealed, the replies
+  the daemon would keep, and its lock file when a holder joins, renews or leaves a seal still held, go to
+  `/dev/shm/rlocal-<slug>` and to the disk at the unseal. **What a daemon that dies under such a seal loses:
+  nothing** (its successor takes the newer lock from there, so every holder and its time is known and the lapse
+  rule holds, and it answers a repeated id from the replies there; unit: a successor daemon, a joiner that lapses
+  in it). On a machine with no `/dev/shm` everything is written to the disk as it always was; there is no
+  memory-only mode. Unit both ways; the default-on form has not been run live (the live runs above had it behind
+  the switch file, or off).
+- The one switch left (`/work/.rlocal/seal-quiet`, or `RLOCAL_SEAL_QUIET=1`) is the prepare's, below.
 
 **Measured again at `c368d78`, no switch, the same base** (sealed, nothing asked, 40 s; then three requests in
 10 s): **no file on the root newer than the mark in either window, and no process with disk bytes in the first**
@@ -2175,7 +2176,7 @@ one fork through the normal path (its seal joined: "the base stays sealed: anoth
 made"), the token's unseal, both read.
 
 - The seal: 9.7 s, of which stop and remove 9.5 s. The unseal: 33.6 s, all of it starting services.
-- The fork: 124 rows, none missing, file 124, 0 failed checks of the mark. Its Postgres said "database system was
+- The fork: 124 rows, none missing, file 124, the harm mark clean. Its Postgres said "database system was
   shut down at 22:35:43" and nothing of recovery: under the stop there is nothing to replay, where the freeze's
   fork replayed 11,184 bytes.
 - The base: one gap of 138.7 s at row 125, 532 inserts refused and tried again, then on to 547 with none missing.
@@ -2188,3 +2189,31 @@ still led with "REQUESTS FAILED on generation 1". True of the generation, not of
 `seen.errors[]` now carries `lastAt` for each row and `beforeLastPass: true` when that was before this sandbox's
 last passing check; the words are the tools' to change (`mcp/workspace.ts`, `mcp/pages.ts`). The flag has no
 unit test of its own yet.
+
+### A seal over no cron mark (measured; the whole fixture on the small base)
+
+The crontab's marks are every five minutes. A freezing seal from 22:47:08 to 22:47:53 (45 s; the marks before and
+after it 22:45:00 and 22:50:00): the scheduler's container paused, the job's container `created` throughout, and
+in the 50 s after the unseal (which ended 73 s before the next mark) the job did not start. Seal 1.9 s, unseal
+2.9 s. With the third slot's leg (a mark under the seal fires at the thaw) this is both halves: a thaw fires what
+a seal covered, and nothing when it covered nothing.
+
+### Left open at the end of the slot
+
+- **The refresher's files on tmpfs always: ruled to be built, NOT built.** At rest the refresher writes its two
+  documents every 10.5 s: 192 KB of disk in 30 s (measured on the base with the whole fixture, nothing going on),
+  so about 385 KB a minute on the root while open; in the 20 to 40 s after an `up`, an unseal or an exec it wrote
+  1.4 to 3.7 MB, several turns a second, which I did not trace to its cause. Why it is not built: the router
+  serves the two documents from one directory bind-mounted into its container, so they need mounts of their own
+  whose source is on the tmpfs; a tmpfs is empty at the boot of every copy, and Docker starts the router then,
+  before anything of ours runs, with a bind source that is not there. What Docker does with that (create it, or
+  refuse to start the router) decides whether every fork and resume comes up with a router: not tested, and not
+  something to find out by shipping it. The tools' reader also reads `router/full/state.json` by its path in the
+  sandbox (`mcp/remote.ts`). The safe order is a fork leg that boots with the source missing, then the change.
+- **A second `rlocal-session` under a seal, unexplained.** Seen once, at 22:17:04 UTC, 92 s after an `up` again
+  of the base and 1 s into a seal: a new `rlocal-session up --serve --durable` process (the daemon's own pid
+  unchanged), a new directory under `/var/lib/railway/session-store/sdk-…` with eight empty segment files and a
+  `meta.json`, `alive.pid`, the project's `state.json` and `workspace/lock.json` rewritten, 115 KB of disk from
+  that process. Not seen in the same measurement 90 s later, nor after the two later `up`s. Not looked into.
+- The harm mark is in the client owner's hands for its harness; the bare-fork reproduction stands at 7 read and
+  0 harmed with no control.
