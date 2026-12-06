@@ -3063,7 +3063,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     const target = targetOf(box, loaded.plan.slug);
     const hold = holdSaid(await connectionTo(target).request<{ held?: boolean; until?: string; generation?: number; waitingFor?: string[] }>("/hold", { waitSec: 20, forSec: 60, by: "automatic save" }, { timeoutMs: 45_000 }).then(answer => ({ status: answer.status, reply: answer.reply }), () => undefined));
     mark("save:hold", { box: box.id, round, how: hold.how, ...(hold.how === "busy" ? { waitingFor: hold.waitingFor.join(", ") } : {}), ...(hold.how === "held" && hold.generation !== undefined ? { generation: hold.generation } : {}) });
-    renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean }>("/hold", { waitSec: 0, forSec: 60, by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:hold-renewed", { box: box.id, held: answer.reply?.held === true }), () => mark("save:hold-renewed", { box: box.id, held: false })) : undefined;
+    renewHold = hold.how === "held" ? () => connectionTo(target).request<{ held?: boolean; renewed?: boolean; queued?: boolean }>("/hold", { waitSec: 0, forSec: 60, by: "automatic save" }, { timeoutMs: 30_000 }).then(answer => mark("save:hold-renewed", { box: box.id, held: answer.reply?.held === true || answer.reply?.renewed === true, ...(answer.reply?.queued ? { queued: true } : {}) }), () => mark("save:hold-renewed", { box: box.id, held: false })) : undefined;
     try {
       if (hold.how === "busy") {
         if (round < AUTO_ROUNDS) {
