@@ -1,0 +1,96 @@
+{
+  "suite": "workspace-proofs",
+  "startedAt": "2026-12-06T04:13:10.774Z",
+  "durationMs": 1067501,
+  "result": "PASS",
+  "passed": 14,
+  "total": 14,
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 434.7,
+    "saveS": 104.4,
+    "resumeSaveS": 99.7
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.6s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 434.7 s; Ready in 6m38s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "save: a named save on the workspace path is taken under the daemon's seal, and the workspace is open again after it",
+      "result": "PASS",
+      "detail": "exit 0 in 104.4 s (a save on the hold, before: 13.6 s, docs/speed/sandbox.md section 3); the seal itself 84712 ms; sealed for 100948 ms in all; the platform's checkpoint 15314 ms; lock after: open; ✓ saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed 1m41s, of which the seal itself 1m25s) ✓ template harness-mxbc31lf saved "
+    },
+    {
+      "name": "save: resumed by name in a new sandbox from the save",
+      "result": "PASS",
+      "detail": "exit 0 in 99.7 s; new sandbox bc8746fd (was 723b3b35); ✓ resuming launchpad-117c from its save of 2026-12-06 04:22 UTC (harness-mxbc31lf): code, uncommitted changes and build cache as they were on its disk. Its data is the data saved with it."
+    },
+    {
+      "name": "save: the resumed workspace is whole (git fsck --full), on the same branch, with the work that was uncommitted at the save still uncommitted; the sandbox's own record names the new sandbox and ITS idle timeout",
+      "result": "PASS",
+      "detail": "fsck --full exit 0; the file: \"uncommitted at the save mxbc2x1p\"; listed by git status: 1; branch launchpad-117c; seed.json: bc8746fd-8273-41a7-90db-6e310d983f66 2 (the new sandbox is bc8746fd, created with 2 idle minutes; the first had 1); lock open"
+    },
+    {
+      "name": "returning: with nothing attached and no work, the sandbox's counted session ends by itself (one linger after the last work); the sandbox is still running, for now",
+      "result": "PASS",
+      "detail": "no session running 75 s after this side let go (the linger is 60 s); sandbox RUNNING"
+    },
+    {
+      "name": "returning: one call from outside finds the session ended and starts it again, on the answer to that call (W17 h)",
+      "result": "PASS",
+      "detail": "the call (/run, a long command): answered in 5415 ms with running true; session starts asked by the connection: 1; sessions running 8 s later: 1; the call was made 1 s after the session was seen ended"
+    },
+    {
+      "name": "returning: two idle timeouts after its session had ended, the sandbox is still running (without the call the platform reaps it about one idle timeout after the session ends)",
+      "result": "PASS",
+      "detail": "status RUNNING 257 s after the session ended (idle timeout 120 s); sessions running: 1"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 19s: bc8746fd"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "save: the saved sandbox destroyed": "exit 0 in 11.2 s; DESTROYED; ✓ work of sandbox launchpad-117c is in this repository as of its generation 2: refs/rlocal/723b3b35/wip/launchpad-117c, refs/remotes/rlocal-723b3b35/launchpad-117c; 1 KB in 6.9s ✓ sandbox 723b3b35-17e",
+    "save: what the resume said": "✓ resuming launchpad-117c from its save of 2026-12-06 04:22 UTC (harness-mxbc31lf): code, uncommitted changes and build cache as they were on its disk. Its data is the data saved with it."
+  },
+  "screenshots": []
+}
