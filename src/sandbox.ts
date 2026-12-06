@@ -671,8 +671,35 @@ export function holdSaid(answer: { status: number; reply?: { held?: boolean; gen
   return { how: "none" };
 }
 
+/**
+ * What a copy's data is to the commands that ran once on the source's (decisions ready-says-data, ready-data-unknown):
+ * the same data, a copy of it, fresh, or unknown where neither the caller nor the disk can tell.
+ */
+export type DataWord = "same" | "copy" | "fresh" | "unknown";
+const DATA_WORDS: readonly string[] = ["same", "copy", "fresh", "unknown"];
+
 /** What a ready request says the data is: the caller's word, else the old flag's meaning (fresh, or a copy). */
-export const dataSaid = (ready: { data?: "same" | "copy" | "fresh"; freshData?: boolean }): "same" | "copy" | "fresh" => ready.data ?? (ready.freshData ? "fresh" : "copy");
+export const dataSaid = (ready: { data?: DataWord; freshData?: boolean }): DataWord => ready.data ?? (ready.freshData ? "fresh" : "copy");
+
+/**
+ * Whether what ran once on the source's data may run again on this data. Pure: the one place the client decides it.
+ * Only `fresh`. `unknown` is NOT fresh: a once command must not run twice on data it may already have run on.
+ */
+export const dataIsFresh = (data: string | undefined): boolean => data === "fresh";
+
+/**
+ * What the daemon took the data to be, from its answer to `/ready` or `/state` (`data: { is, by, why }`). Pure. A
+ * daemon that does not say (older code), or says a word this side does not know, is not guessed at: the word this
+ * side sent stands, marked as this side's own; and with neither, `unknown`.
+ */
+export function readyDataOf(reply: { data?: unknown } | null | undefined, said?: DataWord): { is: DataWord; by: "caller" | "disk" | "not said by the daemon"; why?: string } {
+  const data = reply?.data;
+  if (data && typeof data === "object") {
+    const { is, by, why } = data as { is?: unknown; by?: unknown; why?: unknown };
+    if (typeof is === "string" && DATA_WORDS.includes(is)) return { is: is as DataWord, by: by === "disk" ? "disk" : "caller", ...(typeof why === "string" && why ? { why } : {}) };
+  }
+  return { is: said ?? "unknown", by: "not said by the daemon" };
+}
 
 /**
  * What the data of a new sandbox is, by how it began. Pure: the rule, unit-tested (decision ready-says-data). A fork
@@ -688,14 +715,41 @@ export function dataAtStart(began: { path: "fork" | "template" | "capture" | "au
 }
 
 /** Shell that leaves the start's own record where the daemon reads it when its caller does not say (`rlocal up` completing a copy whose client died): temp, then rename. */
-export const startDataShell = (slug: string, sandboxId: string, data: "same" | "copy" | "fresh"): string =>
+export const startDataShell = (slug: string, sandboxId: string, data: DataWord): string =>
   `D=${remoteProjectDir(slug)}/.railway/local/workspace; mkdir -p "$D" && printf '%s' ${quote(JSON.stringify({ sandbox: sandboxId, data }))} > "$D/start-data.json.tmp" && mv "$D/start-data.json.tmp" "$D/start-data.json"`;
+
+/**
+ * Which seal the daemon is asked for, when this side asks for one by name: `RLOCAL_SEAL=stop` or `=freeze` in the
+ * client's environment is sent as `kind` with `/seal`; unset, nothing is sent and the daemon takes its own default
+ * (the freeze, decision seal-freeze-3). Pure.
+ */
+export const sealAsked = (env: NodeJS.ProcessEnv = process.env): { kind?: "stop" | "freeze" } => {
+  const asked = env.RLOCAL_SEAL?.trim();
+  return asked === "stop" || asked === "freeze" ? { kind: asked } : {};
+};
+
+/**
+ * Which seal the daemon says it TOOK, from its answer to `/seal`. Pure. `freeze`: it says what it froze (`frozen`).
+ * `stop`: the workload stopped and removed; with `fellBack`, a freeze was meant and the daemon says why it stopped
+ * instead. A time measured under a seal is of this kind, not of the kind that was asked for.
+ */
+export function sealTook(reply: { frozen?: unknown; fellBack?: unknown; sealFellBack?: unknown } | null | undefined): { seal: "freeze" | "stop"; fellBack?: string } {
+  const fellBack = reply?.fellBack ?? reply?.sealFellBack;
+  return { seal: reply?.frozen && !fellBack ? "freeze" : "stop", ...(typeof fellBack === "string" && fellBack ? { fellBack: fellBack.slice(0, 200) } : {}) };
+}
 
 /** The line a start prints when the disk check of a copy has passed. Pure. */
 export const diskCheckedSaid = (ms: number): string => `  disk check passed in ${ms} ms: this copy's disk is the one that was saved (the save's manifest is whole, and every file it hashed that this copy has not written since is unchanged)`;
 /** The line a start prints when a copy has been made ready, naming the side that asked. Pure. */
-export const madeReadySaid = (ready: { kind: string; data: string }, lockBefore: string | undefined, ms: number): string =>
-  `  made ready by this side's /ready (${ready.kind}, data ${ready.data}) in ${ms} ms; the daemon's lock before it was asked: ${lockBefore ?? "not read"}`;
+export const madeReadySaid = (ready: { kind: string; data: string; by?: string; why?: string }, lockBefore: string | undefined, ms: number): string =>
+  `  made ready by this side's /ready (${ready.kind}, data ${ready.data}) in ${ms} ms; the daemon's lock before it was asked: ${lockBefore ?? "not read"}${
+    // What the daemon itself took the data to be, when it read the disk for it or could not tell: never left as this side's word alone.
+    ready.data === "unknown"
+      ? `; the data is unknown${ready.why ? ` (${ready.by === "disk" ? "the daemon read the disk: " : ""}${ready.why})` : ""}: it is not taken as fresh, and what ran once on the source's data is not run again`
+      : ready.by === "disk"
+        ? `; the daemon read the data from the disk${ready.why ? `: ${ready.why}` : ""}`
+        : ""
+  }`;
 
 async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>, say: (text: string) => void = () => {}): Promise<void> {
   const began = performance.now();
@@ -712,10 +766,12 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
         found = state.reply?.lock ?? "no lock word";
         mark("copy:lock-before", { box: id, lock: found, ms: Math.round(performance.now() - began), attempt });
       }
-      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataSaid(ready) === "fresh" ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
+      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string; data?: unknown }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataIsFresh(dataSaid(ready)) ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
       if (answer.status === 200 && answer.reply.lock === "open") {
-        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
-        return void say(c.dim(madeReadySaid({ kind: ready.kind, data: dataSaid(ready) }, found, Math.round(performance.now() - began))));
+        // What the DAEMON took the data to be (it may have read the disk, and may answer `unknown`), beside what this side said.
+        const data = readyDataOf(answer.reply, dataSaid(ready));
+        mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
+        return void say((data.is === "unknown" ? (text: string) => `${sym.warn}${c.dim(text.slice(1))}` : c.dim)(madeReadySaid({ kind: ready.kind, data: data.is, by: data.by, ...(data.why ? { why: data.why } : {}) }, found, Math.round(performance.now() - began))));
       }
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
       last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
@@ -1119,7 +1175,7 @@ interface BringUpOptions {
    * and `rlocal up` inside does not begin until the daemon says the workspace is open: on its own branch, behind a
    * verified guard. `restore` keeps the branch (a disk booted from a save or a capture) and may be on fresh data.
    */
-  ready?: { kind: "fork" | "restore"; branch?: string; freshData?: boolean; /** What this copy's data is to the commands that ran once on the source's (decision ready-says-data); `freshData` is the same said the old way. */ data?: "same" | "copy" | "fresh" };
+  ready?: { kind: "fork" | "restore"; branch?: string; freshData?: boolean; /** What this copy's data is to the commands that ran once on the source's (decision ready-says-data); `freshData` is the same said the old way. */ data?: DataWord };
 }
 
 /** What a bring-up learned, beyond its exit status. */
@@ -2877,11 +2933,11 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
 
   // Nothing may run in a copy before the guard is in its kernel, so the source is not copied while its disk says
   // "restart these containers" (src/isolation.ts): held now, released when the last copy has been taken.
-  // On the workspace path the one mechanism is the daemon's seal: a sealed disk holds no workload container at all.
+  // On the workspace path the one mechanism is the daemon's seal: under it no workload container runs (frozen in place, the default since seal-freeze-3, or stopped and removed).
   const sealedAt = performance.now();
   const held = ws
-    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", {}, { timeoutMs: 11 * 60_000 }).then(
-        answer => (mark("seal:steps", { steps: stepsSaid(answer.reply.steps) }), { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
+    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked() }, { timeoutMs: 11 * 60_000 }).then(
+        answer => (mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) }), { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
       )
     : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
@@ -3037,7 +3093,7 @@ export function describeTemplate(record: Pick<TemplateRecord, "upArgs" | "volume
 
 /**
  * Takes a copy of a workspace's disk under the daemon's seal (design 4.4): the work in progress is committed, no git
- * process runs, the workload is stopped, the disk is synced; then `take`; then the seal is lifted, whatever `take`
+ * process runs, the workload is frozen (or stopped: the daemon's answer says which), the disk is synced; then `take`; then the seal is lifted, whatever `take`
  * did. A seal that is refused takes nothing and says why. A save uses it because the repository on the saved disk
  * IS the work that a later resume returns to: a copy caught mid-snapshot can hold a ref without its object.
  */
@@ -3066,9 +3122,9 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
       }
     }
   })();
-  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", options.waitSec ? { waitSec: options.waitSec } : {}, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
+  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...(options.waitSec ? { waitSec: options.waitSec } : {}), ...sealAsked() }, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
   await watching;
-  mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps) });
+  mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps), ...sealTook(sealed.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const sealMs = Math.round(performance.now() - began);
   let lifted: { status: number; reply: { ok?: boolean; changedWhileSealed?: string[] } } | undefined;
@@ -3291,13 +3347,13 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     // The platform answers (a save it cannot take is not found out under the seal).
     await listTemplates(saved.environment);
     // Waited for as long as the save itself would wait (two minutes of movement): nothing is stopped while it waits, so an install that is finishing costs the services nothing.
-    out(c.dim("  checking that nothing is writing beside the workspace (rlocal's own tree, the home's files) before anything is stopped"));
+    out(c.dim("  checking that nothing is writing beside the workspace (rlocal's own tree, the home's files) before the services are held"));
     const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees, 120), { timeoutMs: 240_000 });
     mark("save:precheck", { box: box.id, ok: pre.status === 0 });
-    if (pre.status !== 0) throw new Error(`Nothing was saved, and nothing was stopped: sandbox ${box.id} was still being written to after two minutes (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
+    if (pre.status !== 0) throw new Error(`Nothing was saved, and the services were not touched: sandbox ${box.id} was still being written to after two minutes (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
     const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)) }).catch(error => {
       // Refused after the seal: the services were stopped and started again, and the person is told so.
-      throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were stopped and are started again; nothing else changed.`);
+      throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were held (frozen, or stopped) for that time and are running again; nothing else changed.`);
     });
     mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed });
     out(`${sym.ok} ${c.dim(`saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed ${duration(sealed.sealedMs)}, of which the seal itself ${duration(sealed.sealMs)})`)}`);

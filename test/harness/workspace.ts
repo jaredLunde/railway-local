@@ -558,7 +558,8 @@ function forkTable(timing: string): { text: string; sealedThroughout: boolean } 
   const sealedThroughout = base.length === 2 && base.every(entry => entry.lock === "sealed") && Number(base[0]!.daemon) > 0 && base[0]!.daemon === base[1]!.daemon;
   const unsealed = all("copy:unsealed")[0];
   const text = [
-    `/seal replied ${at(all("copy:sealed")[0])}`,
+    // Which seal the daemon says it took (its answer to /seal), beside the kind this pass asked for by name, if any.
+    `/seal replied ${at(all("copy:sealed")[0])}: ${sealOf(marks)}`,
     `forks asked ${span("fork:request")}, answered ${span("fork:answered")}, RUNNING ${span("fork:running")}`,
     `exec reached ${span("fork:reachable")}, session asked ${span("session:early")}, Docker answered ${span("boot:state")}, /ready 200 at ${span("copy:ready")} (${all("copy:ready").map(entry => `${entry.ms} ms`).join(", ")})`,
     `rlocal up ended ${span("fork:up-end")}`,
@@ -584,6 +585,18 @@ async function again(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
 }
 
+/** Which seal a pass's base was under, by the daemon's own answer as the client marked it (`seal:steps`). */
+function sealOf(marks: Array<Record<string, unknown>>): string {
+  const step = marks.find(entry => entry.phase === "seal:steps");
+  if (!step || typeof step.seal !== "string") return "seal not said";
+  return `seal ${step.seal}${step.asked ? ` (asked for by name: ${String(step.asked)})` : " (the daemon's default)"}${step.fellBack ? `, fell back: ${String(step.fellBack)}` : ""}`;
+}
+
+/** A fourth pass on the same base, the default order under the STOP seal (RLOCAL_SEAL=stop sent with /seal), to set beside the freeze like for like. */
+async function stopped(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "stop", order: "together", seal: "stop", labels: ["m", "n", "o", "p"], before: ["i", "j", "k", "l"], env: { RLOCAL_SEAL: "stop" }, how: "every copy asked of the sealed base at once, the base sealed by the stop" });
+}
+
 /**
  * Whether the forks of a pass were copied in the order it asked for, by the checkout's record (a fork copied from
  * another fork carries `via`): together, none does; in the chain, every fork but the first names the first.
@@ -594,7 +607,7 @@ function lineage(order: "together" | "chain", made: Array<{ id: string; label: s
   return { ok, text: made.map(fork => (fork ? `${fork.label} <- ${fork.via ? `fork ${made.find(other => other?.id === fork.via)?.label ?? fork.via.slice(0, 8)}` : "base"}` : "not made")).join(", ") };
 }
 
-async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
+async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; seal?: "stop" | "freeze"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
   const project = staged.copy.project;
   const { name, labels } = options;
   // The forks of the pass before are destroyed first: never more than the base and four forks of this run alive.
@@ -636,6 +649,10 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   if (!made.every(fork => fork?.id)) return;
   const copiedAs = lineage(options.order, made);
   run.check(`${name}: the forks were copied in the order asked for (${options.order})`, copiedAs.ok, copiedAs.text);
+  const took = sealOf(marksOf(timing));
+  // A pass that asked for a seal by name is of that seal only if the daemon says it took it; otherwise its time is not that seal's.
+  if (options.seal) run.check(`${name}: the base was sealed by the ${options.seal}, by the daemon's own answer`, took.startsWith(`seal ${options.seal} `), took);
+  else run.note(`${name}: which seal the base was under`, took);
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
   run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
 }
@@ -789,6 +806,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   passDone("sweep", forked.seconds, stolen, forked.status === 0, pacesOfPass("sweep", labels), forked.swap);
   run.check("sweep: the base was sealed, by one daemon, while its copies were taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
+  run.note("sweep: which seal the base was under", sealOf(marksOf(timing)));
   const copiedAs = lineage("together", made);
   run.check("sweep: every fork is a copy of the sealed base, the default order (fork-copies-together)", copiedAs.ok, copiedAs.text);
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
@@ -1281,6 +1299,7 @@ try {
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
+      if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
       // Only when the template leg passed: the fallback's test rests on a start from a template being right.
       if (WITH.has("template") && WITH.has("nearest") && !run.checks.some(entry => entry.name.startsWith("template:") && !entry.ok)) await nearest(staged, target, where, upArgs);

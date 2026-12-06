@@ -1404,3 +1404,48 @@ test("capture-one-take: an after-check removes the manifest from the live source
   assert.match(source, /first: fromCapture \? captureCheckShell\(loaded\.plan\.slug, fromCapture\.from\) :/);
   rmSync(root, { recursive: true, force: true });
 });
+
+test("ready-data-unknown: the client reads the daemon's third word and prints it; unknown is never taken as fresh, by the flag it sends or by anything it reads", async () => {
+  const { dataSaid, dataIsFresh, readyDataOf, madeReadySaid, startDataShell } = await import("../src/sandbox.ts");
+  // The one rule: only fresh is fresh.
+  assert.deepEqual(["same", "copy", "fresh", "unknown", undefined, ""].map(word => dataIsFresh(word)), [false, false, true, false, false, false]);
+  assert.equal(dataSaid({ data: "unknown" }), "unknown");
+  assert.equal(dataSaid({ data: "unknown", freshData: true }), "unknown", "the word wins over the old flag");
+  // What the daemon answered: its word, on whose word, and why.
+  const why = "the disk is an automatic template's and no record of this sandbox's start says what postgres's mounted volume holds";
+  assert.deepEqual(readyDataOf({ data: { is: "unknown", by: "disk", why } }, "copy"), { is: "unknown", by: "disk", why });
+  assert.deepEqual(readyDataOf({ data: { is: "fresh", by: "caller", why: "the caller said so" } }, "fresh"), { is: "fresh", by: "caller", why: "the caller said so" });
+  // A daemon that does not say, or says a word this side does not know: not guessed at, and never fresh by default.
+  assert.deepEqual(readyDataOf({}, "copy"), { is: "copy", by: "not said by the daemon" });
+  assert.deepEqual(readyDataOf({ data: { is: "brand-new", by: "disk" } }, "copy"), { is: "copy", by: "not said by the daemon" });
+  assert.deepEqual(readyDataOf({ data: "fresh" }, undefined), { is: "unknown", by: "not said by the daemon" });
+  assert.deepEqual(readyDataOf(undefined), { is: "unknown", by: "not said by the daemon" });
+  // The printed line: the same beginning as before, and unknown said in words with what it means.
+  assert.equal(madeReadySaid({ kind: "restore", data: "fresh", by: "caller" }, "preparing", 6009), "  made ready by this side's /ready (restore, data fresh) in 6009 ms; the daemon's lock before it was asked: preparing");
+  const unknown = madeReadySaid({ kind: "restore", data: "unknown", by: "disk", why }, "preparing", 2000);
+  assert.ok(unknown.startsWith("  made ready by this side's /ready (restore, data unknown) in 2000 ms; the daemon's lock before it was asked: preparing; the data is unknown (the daemon read the disk: the disk is an automatic template's"));
+  assert.match(unknown, /it is not taken as fresh, and what ran once on the source's data is not run again$/);
+  assert.match(madeReadySaid({ kind: "fork", data: "copy", by: "disk", why: "every store holds the data the disk was copied with" }, "preparing", 5), /; the daemon read the data from the disk: every store holds the data the disk was copied with$/);
+  // The start's own record may carry the word; the request sends the fresh flag only for fresh.
+  assert.match(startDataShell("app", "box-1", "unknown"), /"data":"unknown"/);
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /\.\.\.\(dataIsFresh\(dataSaid\(ready\)\) \? \{ freshData: true \} : \{\}\), data: dataSaid\(ready\), start: false/);
+  assert.match(source, /const data = readyDataOf\(answer\.reply, dataSaid\(ready\)\);/);
+  assert.doesNotMatch(source, /freshData: true \} : \{\}\)[^\n]*!== "copy"|=== "unknown" \? "fresh"/, "nowhere is anything but fresh turned into fresh");
+});
+
+test("which seal a time was measured under is the daemon's own word: the client sends a kind only when asked by name, and records what the daemon says it took", async () => {
+  const { sealAsked, sealTook } = await import("../src/sandbox.ts");
+  assert.deepEqual(sealAsked({}), {});
+  assert.deepEqual(sealAsked({ RLOCAL_SEAL: "stop" }), { kind: "stop" });
+  assert.deepEqual(sealAsked({ RLOCAL_SEAL: " freeze " }), { kind: "freeze" });
+  assert.deepEqual(sealAsked({ RLOCAL_SEAL: "1" }), {}, "an unknown word asks for nothing: the daemon's default stands");
+  assert.deepEqual(sealTook({ frozen: { durable: ["postgres"] } }), { seal: "freeze" });
+  assert.deepEqual(sealTook({}), { seal: "stop" });
+  assert.deepEqual(sealTook(undefined), { seal: "stop" });
+  assert.deepEqual(sealTook({ fellBack: "web has a volume that is not a store" }), { seal: "stop", fellBack: "web has a volume that is not a store" });
+  assert.deepEqual(sealTook({ frozen: { durable: [] }, fellBack: "x" }), { seal: "stop", fellBack: "x" }, "a seal that fell back is a stop, whatever else the answer carries");
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.equal(source.split('mark("seal:steps", { steps: stepsSaid(').length - 1, 2);
+  assert.equal(source.split("...sealTook(").length - 1, 2, "both places a seal is asked for record which seal was taken");
+});
