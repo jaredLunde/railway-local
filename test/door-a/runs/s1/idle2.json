@@ -173,5 +173,114 @@
         "detail": "the asking thread there: status cancelled, 1 message(s)"
       }
     ]
+  },
+  "think": {
+    "threadId": "mcp:857176e5-28d3-4a8e-887c-9da19222a50d",
+    "nonce": "thinkmxbbkvi1",
+    "stoppedSeconds": 597,
+    "seen": [
+      "1m RUNNING",
+      "2m RUNNING",
+      "3m RUNNING",
+      "4m list failed",
+      "5m RUNNING",
+      "6m RUNNING",
+      "7m RUNNING",
+      "8m RUNNING",
+      "9m RUNNING"
+    ],
+    "reply": "The 40-second sleep finished, and I created `/work/launchpad/THINK.md` containing the single line `thinkmxbbkvi1`.\n\nThe harness blocked a plain foreground `sleep 40`, so I ran it as a background command and waited for it to exit.",
+    "settledAt": "2026-12-06T04:17:30.586Z"
+  },
+  "think2": {
+    "at": "2026-12-06T04:17:30.586Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the fork's door is open (the product's relay attached; no keeper)",
+        "result": "PASS",
+        "detail": "pid 80990"
+      },
+      {
+        "name": "left quiet with the door attached, the counted session ended by itself after one linger",
+        "result": "PASS",
+        "detail": "{\"at\":\"2026-12-06T04:06:42.548Z\",\"why\":\"no work in hand for 194 s (the linger is 180 s)\"}; waited 163 s (load 5.3 5.6 8.8)"
+      },
+      {
+        "name": "a turn is started on the fork's own server",
+        "result": "PASS",
+        "detail": "{\"threadId\":\"mcp:857176e5-28d3-4a8e-887c-9da19222a50d\",\"projectId\":\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\",\"runId\":\"run:thread:mcp%3A857176e5-28d3-4a8e-887c-9da19222a50d:ordinal:1\"}\n"
+      },
+      {
+        "name": "mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files",
+        "result": "PASS",
+        "detail": "26029 T at 04:07:22"
+      },
+      {
+        "name": "with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it",
+        "result": "PASS",
+        "detail": "pid file: 26084; running: yes; {\"clients\":1,\"sessionAsks\":{\"asked\":1,\"lastAt\":\"2026-12-06T04:06:57.358Z\",\"clients\":1,\"answers\":[200]},\"alive\":{\"session\":{\"running\":true},\"work\":[\"a request is being answered\",\"an agent process under the host's server is working (/root/.local/bin/claude --output-format )\",\"a turn is in flight in t3 (thread mcp:857176e5-28d3-4a8e-887c-9da19222a50d, since 2026-12-06T04:06:55.337Z; counts as work until 2026-12-06T06:06:55.337Z)\"],\"idleMs\":0,\"lingerMs\":180000}}; 37 s after the turn began (load 6.5 5.9 8.7)"
+      },
+      {
+        "name": "the laptop side is gone: the fork's door process has exited",
+        "result": "PASS",
+        "detail": "pid 80990; its log's last line: [04:06:51Z +395.3s] holding: forward pid 90325 (restarted 1×), 0 tool call(s) from inside answered"
+      },
+      {
+        "name": "after 9 minutes untouched (idle timeout 6 min, linger 3 min), agent stopped mid-turn, no laptop, no keeper: the sandbox is still there",
+        "result": "PASS",
+        "detail": "1m RUNNING, 2m RUNNING, 3m RUNNING, 4m list failed, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING"
+      },
+      {
+        "name": "what held it: the counted session still running, on the daemon's own count of a turn in flight (no hold, no keeper)",
+        "result": "PASS",
+        "detail": "pid file: 26084; running: yes; ended:; /alive {\"work\":[\"2 commands are running under the host's server ([bash] <defunct>; [bash] <defunct>)\",\"a turn is in flight in t3 (thread mcp:857176e5-28d3-4a8e-887c-9da19222a50d, since 2026-12-06T04:06:55.337Z; counts as work until 2026-12-06T06:06:55.337Z)\"],\"idleMs\":0,\"lingerMs\":180000}; keep.json \"\"; keeper processes 0"
+      },
+      {
+        "name": "the daemon's own count of attached clients at the end of the wait is zero",
+        "result": "PASS",
+        "detail": "{\"carried\":{\"from\":\"2c19784f-43c7-45b2-82e1-8248f8d05408\",\"cleared\":[\"the registered host\",\"t3: the source's server record (server-runtime.json)\",\"t3: its identity (environment-id)\",\"t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)\",\"t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest\"],\"at\":\"2026-12-06T03:57:48.577Z\",\"hosts\":[],\"restored\":; idle timeout in force: 6 min; during the wait this harness read only the platform's list of sandboxes"
+      },
+      {
+        "name": "continued, the turn completed and did its work",
+        "result": "PASS",
+        "detail": "status completed; THINK.md: thinkmxbbkvi1"
+      }
+    ]
+  },
+  "pair": {
+    "hostname": "fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0",
+    "localPort": 59220,
+    "environmentId": "b29c7855-e4d5-467a-96a8-b825084f7f88",
+    "environments": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff"
+  },
+  "pair2": {
+    "at": "2026-12-06T04:21:47.984Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the fork is added to the app as an environment with one click",
+        "result": "PASS",
+        "detail": "Add the backend at http://127.0.0.1:59220?; connected true; Connections lists it: by hostname true, by port false"
+      }
+    ]
   }
 }

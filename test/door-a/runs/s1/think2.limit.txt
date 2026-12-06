@@ -1,0 +1,8 @@
+Gate 6c rerun (think2.out, 10/10): the honest limit.
+At the end of the 9-minute wait the daemon's /alive listed TWO things as work in hand:
+  "a turn is in flight in t3 (thread …, since 04:06:55.337Z; counts as work until 06:06:55.337Z)"
+  "2 commands are running under the host's server ([bash] <defunct>; [bash] <defunct>)"
+The second is the stopped agent's finished shell children, left as zombies because the agent (SIGSTOPped) could not
+reap them. A real long think has none. So this run shows the turn-in-flight line PRESENT while the sandbox was held,
+not that it alone is sufficient. A run with the agent stopped before it starts any shell separates the two; it is
+to be made on a tree where the daemon no longer counts a defunct process as a command.

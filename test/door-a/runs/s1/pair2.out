@@ -1,0 +1,3 @@
+PASS  the fork is added to the app as an environment with one click  ::  Add the backend at http://127.0.0.1:59220?; connected true; Connections lists it: by hostname true, by port false
+
+PASS  idle pair2: 1/1

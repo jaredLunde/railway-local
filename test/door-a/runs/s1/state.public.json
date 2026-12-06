@@ -23,7 +23,7 @@
       "log": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s1/door-base.log"
     },
     "in-1": {
-      "pid": 80990,
+      "pid": 246,
       "localPort": 59220,
       "remotePort": 3773,
       "sandboxId": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
@@ -51,5 +51,10 @@
     "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/id_door_a",
     "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/known_hosts",
     "keyId": "5d328e03-70e2-4581-b6f9-db54bd6f65ff"
+  },
+  "desktop": {
+    "pid": 11525,
+    "debugPort": 49394,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/desktop-home"
   }
 }

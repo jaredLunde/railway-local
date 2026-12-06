@@ -425,6 +425,106 @@ if (stage === "think") {
   finish();
 }
 
+// pair2: the fork's door is open; the isolated app is given its link and one click adds it (the lock is held by the caller).
+if (stage === "pair2") {
+  const { confirmBackend, deliverLink, environmentsText, openDesktop } = await import("./desktop.ts");
+  const door = state.doors[fork.label]!;
+  const opened = await openDesktop(state);
+  const page = opened.page;
+  const hostname = (await execInSandbox(state, "hostname", 30_000, fork.id)).output.trim().split("\n").at(-1)!;
+  deliverLink(state, readFileSync(door.linkFile, "utf8").trim());
+  const asked = await confirmBackend(page, `http://127.0.0.1:${door.localPort}`, state.slug!);
+  await sleep(6000);
+  const environments = await environmentsText(page);
+  writeFileSync(join(dir, `app.${fork.label}.paired.txt`), redact(environments));
+  check("the fork is added to the app as an environment with one click", /Add the backend at/.test(asked.question) && asked.connected && (environments.includes(hostname) || environments.includes(String(door.localPort))), `${asked.question}; connected ${asked.connected}; Connections lists it: by hostname ${environments.includes(hostname)}, by port ${environments.includes(String(door.localPort))}`);
+  facts.pair = { hostname, localPort: door.localPort, environmentId: JSON.parse(readFileSync(join(dir, `door-${fork.label}.json`), "utf8")).host.environmentId, environments: environments.slice(0, 900) };
+  page.close();
+  finish();
+}
+
+// resume2: railway_up resume=<name> from a fresh checkout, then the disk as the product left it, before any door.
+if (stage === "resume2") {
+  const copy = facts.resume?.copy ?? prepareCopy(`door-a-${label}-resume`);
+  facts.resume = { copy };
+  writeFileSync(factsFile, `${JSON.stringify(facts, null, 2)}\n`);
+  serverEnv(copy.project, join(dir, "idle-resume.mcp-trace.jsonl"));
+  process.env.RAILWAY_MCP_SANDBOX_IDLE_MINUTES = "60";
+  const server = await import("../../mcp/server.ts");
+  const began = Date.now();
+  const up = words(await server.callTool("railway_up", { target: "sandbox", resume: fork.name }));
+  say(up.split("\n")[0]!.slice(0, 400));
+  let status = "";
+  let ready = false;
+  for (let attempt = 0; attempt < 8 && !ready; attempt += 1) {
+    status = words(await server.callTool("railway_status", {}));
+    const record = recordOf(copy.project);
+    if (record?.id && !state.created.includes(record.id)) state.created.push(record.id);
+    saveState(state);
+    ready = /: READY/.test(status);
+  }
+  const record = recordOf(copy.project);
+  writeFileSync(join(dir, "resume.status.txt"), redact(`${up}\n----\n${status}\n`));
+  check(`railway_up resume="${fork.name}" from a fresh checkout brings a sandbox up`, ready && Boolean(record?.id), `${record?.id} (${record?.name}) in ${Math.round((Date.now() - began) / 1000)} s (${load()}); ${status.split("\n").slice(0, 3).join(" | ").slice(0, 500)}`);
+  if (!record?.id) finish();
+  const read = await execInSandbox(state, `${diskRead(true)}; echo "__think $(cat /work/${state.slug}/THINK.md 2>/dev/null)"; echo "__git $(cd /work/${state.slug} && git status --porcelain | tr '\n' ' ')"; echo "__versions $(ls /root/.t3/runtime/versions 2>/dev/null | tr '\n' ' ')"; echo "__threads $(${T3DB("select thread_id, status from orchestration_v2_projection_runs order by requested_at")})"`, 90_000, record.id);
+  writeFileSync(join(dir, "resume.disk.txt"), redact(read.output));
+  console.log(redact(read.output).trim());
+  const said = saidIn(read.output);
+  const settled = (() => { try { return JSON.parse(said("settled")); } catch { return undefined; } })();
+  check("the resumed disk has the workspace as the turn left it: the uncommitted file the stopped-then-continued turn wrote", said("think") === facts.think?.nonce, `THINK.md "${said("think")}"; git status: ${said("git")}`);
+  check("the daemon treated the resume as a copy: marked for the new sandbox, from the one that idled out, and the host's identity cleared (a resume gets a new one)", said("mark") === record.id && settled?.copy === true && settled?.from === fork.id && said("env") === "", `settled-for ${said("mark")}; from ${settled?.from}; cleared: ${(settled?.cleared ?? []).join("; ").slice(0, 400)}; environment-id "${said("env")}" (before: ${facts.pair?.environmentId ?? facts.settled2?.environmentId})`);
+  check("the resumed disk has T3's home: its installed server and the threads with their runs", said("versions") !== "" && said("threads").includes(facts.think?.threadId ?? "\u0000"), `runtime ${said("versions")}; runs ${said("threads").slice(0, 400)}`);
+  facts.resume = { copy, id: record.id, name: record.name, seconds: Math.round((Date.now() - began) / 1000), status: status.slice(0, 1500), stateBeforeDoor: said("state").slice(0, 900) };
+  finish();
+}
+
+// resumed-app2: the resumed sandbox's door is open on the SAME local port the idled-out fork's door had. What the
+// person sees: the old entry, the new link, the carried threads under the new environment, removing the old entry.
+if (stage === "resumed-app2") {
+  const { confirmBackend, deliverLink, environmentsText, openDesktop } = await import("./desktop.ts");
+  const door = state.doors.resumed!;
+  const page = (await openDesktop(state)).page;
+  const settle = async (name: string): Promise<string> => {
+    const text = await environmentsText(page);
+    writeFileSync(join(dir, `app.resumed.${name}.txt`), redact(text));
+    await page.screenshot(join(dir, `app.resumed.${name}.png`)).catch(() => {});
+    return text;
+  };
+  const hostRead = await execInSandbox(state, `echo "__hostfile $(cat ${W}/workspace/host.json 2>/dev/null)"; echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"; hostname`, 30_000, facts.resume.id);
+  const newEnvironment = saidIn(hostRead.output)("env");
+  const hostname = hostRead.output.trim().split("\n").at(-1)!;
+  check("the daemon registered the host's server on the resumed sandbox by itself (the door called neither /host nor railway_open after the server was up)", /"pid":\d+/.test(saidIn(hostRead.output)("hostfile")), saidIn(hostRead.output)("hostfile"));
+  check("the resumed sandbox has a NEW host identity", newEnvironment !== "" && newEnvironment !== facts.pair.environmentId, `before the idle-out ${facts.pair.environmentId}; resumed ${newEnvironment}`);
+  await sleep(20_000);
+  const before = await settle("1-old-entry-same-port");
+  console.log(`INFO  Settings > Connections, door reopened on the old port ${door.localPort}, before any link :: ${before.replace(/\n/g, " | ").slice(0, 700)}`);
+  const window1 = (await page.text()).replace(/\s+/g, " ");
+  const oldSays = /different T3 Code install[^.]*\.[^.]*\./.exec(`${before} ${window1}`)?.[0] ?? (/Reconnecting[^|\n]{0,80}/.exec(before)?.[0] ?? "");
+  check("the app does NOT take the resumed sandbox for the environment it had saved: the old entry is not connected", !new RegExp(`${facts.pair.hostname}\\s*\\n\\s*Connected`).test(before) || /different T3 Code install|Reconnecting|Offline|Retry/i.test(before), `what the old entry shows: ${oldSays || before.replace(/\n/g, " | ").slice(0, 300)}`);
+  deliverLink(state, readFileSync(door.linkFile, "utf8").trim());
+  const asked = await confirmBackend(page, `http://127.0.0.1:${door.localPort}`, state.slug!).catch(error => ({ question: String(error), buttons: [] as string[], askedMs: -1, connectedMs: -1, connected: false, welcomed: false }));
+  await sleep(8000);
+  const after = await settle("2-after-new-link");
+  console.log(`INFO  after the new link and one click :: ${after.replace(/\n/g, " | ").slice(0, 700)}`);
+  check("given the resumed sandbox's link, one click adds it as a NEW environment", /Add the backend at/.test(asked.question) && (after.includes(hostname) || after !== before), `${asked.question}; buttons ${JSON.stringify(asked.buttons)}; hostname ${hostname} listed: ${after.includes(hostname)}`);
+  await page.evaluate(`location.hash = ${JSON.stringify(`#/${newEnvironment}/${facts.think.threadId}`)}`);
+  await sleep(7000);
+  const thread = (await page.text()).replace(/\s+/g, " ");
+  await page.screenshot(join(dir, "app.resumed.3-carried-thread.png")).catch(() => {});
+  check("under the new environment the app shows the thread from before the idle-out, served from the resumed disk", thread.includes("THINK.md"), thread.slice(0, 300));
+  // Can the dead entry be removed? The controls the Connections page offers, then the one that removes.
+  await page.evaluate(`location.hash = '#/settings/connections'`);
+  await sleep(2500);
+  const controls = await page.evaluate<string[]>(`[...document.querySelectorAll('button,[role=button],[role=menuitem]')].filter(e => e.getBoundingClientRect().width > 0).map(e => ((e.getAttribute('aria-label') || '') + '|' + (e.innerText || '').trim()).slice(0, 70)).filter(t => t !== '|')`);
+  writeFileSync(join(dir, "app.resumed.4-controls.txt"), redact(controls.join("\n")));
+  console.log(`INFO  controls on the Connections page :: ${controls.join(" ; ").slice(0, 900)}`);
+  facts.resumedApp = { oldSays, newEnvironment, hostname, controls: controls.slice(0, 80) };
+  await page.evaluate("history.back()");
+  page.close();
+  finish();
+}
+
 if (stage === "idleout") {
   // Nothing is asked of the sandbox from here: only the platform's list is read.
   const began = Date.parse(facts.think?.settledAt ?? new Date().toISOString());

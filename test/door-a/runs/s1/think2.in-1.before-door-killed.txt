@@ -1,0 +1,3 @@
+pid file: 26084; running: yes
+__state {"clients":1,"sessionAsks":{"asked":1,"lastAt":"2026-12-06T04:06:57.358Z","clients":1,"answers":[200]},"alive":{"session":{"running":true},"work":["a request is being answered","an agent process under the host's server is working (/root/.local/bin/claude --output-format )","a turn is in flight in t3 (thread mcp:857176e5-28d3-4a8e-887c-9da19222a50d, since 2026-12-06T04:06:55.337Z; counts as work until 2026-12-06T06:06:55.337Z)"],"idleMs":0,"lingerMs":180000}}
+
