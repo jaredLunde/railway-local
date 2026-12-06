@@ -20,7 +20,7 @@
 // A functional run: it takes one of the two raildev slots (docs/DIRECTIVES.md, "Running on raildev") and releases it.
 // Creates one small sandbox and destroys it. Never writes to the fixture project.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connection.ts";
@@ -802,12 +802,21 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
   // Asked until it has: an attach is skipped while the server's own connection to the platform is not up yet, and
   // only the next status tries again (the tools owner's word, mcp/server.ts attachRelay).
   let status = "";
+  let calls = 0;
+  const attachBegan = Date.now();
   for (let attempt = 0; attempt < 6 && !server.relayOf(target.sandboxId); attempt += 1) {
     if (attempt) await sleep(3000);
+    calls += 1;
     status = said(await server.callTool("railway_status", { cwd: project, target: "sandbox", wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] })));
   }
   const relay = server.relayOf(target.sandboxId);
   const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
+  // How many statuses it took: more than one means a fork asked right after a first status would have used its own stream.
+  const attachS = Math.round((Date.now() - attachBegan) / 100) / 10;
+  appendFileSync(timing, `${JSON.stringify({ ts: Date.now(), pid: 0, phase: "doorb:attached", calls, s: attachS, attached })}\n`);
+  run.timings[`${name}AttachCalls`] = calls;
+  run.timings[`${name}AttachS`] = attachS;
+  run.note(`${name}: railway_status calls until the server was attached to the base`, `${calls} call(s), ${attachS} s to relayOf(base) attached ${attached}${calls > 1 ? "; the FIRST status did not attach: a fork asked right after it would have opened its own stream" : ""}`);
   let before: number | undefined;
   for (let waited = 0; waited < 10_000 && (before = await server.lentCarried(target.sandboxId)) === undefined; waited += 250) await sleep(250);
   // The held stream answers now, before the clock starts: what is timed is a fork asked of a server already attached.
