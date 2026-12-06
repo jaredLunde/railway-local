@@ -2,8 +2,7 @@
 <h2><span class="n">9</span>Key flows</h2>
 <p class="lead">Seven flows carry the nine stories. Each is drawn with the participants named as in the architecture.</p>
 
-<h3>9.1 Create and seed</h3>
-<p>The first beat of S1, S2, S3, S5 and S9. The guard is installed and verified before any service starts.</p>
+<h3>Create and seed</h3>
 <figure id="fig-seq-create"><pre class="mermaid">
 sequenceDiagram
     actor U as User
@@ -27,10 +26,10 @@ sequenceDiagram
         C->>D: start the host's server, forward its port, pair
         C-->>U: the environment appears in the host
     end
-</pre><figcaption><b>Figure {{n:fig-seq-create}}. Create and seed.</b> The user waits for the VM boot, the seed and the real builds. The seed needs nothing set up in the sandbox for git.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-create}}. Create and seed.</b> The user waits for the VM boot, the seed and the real builds.</figcaption></figure>
 
-<h3>9.2 Edit, rebuild, verified</h3>
-<p>The loop of S1, S3 and S5. The two homes differ only in the first step.</p>
+<h3>Edit, rebuild, verified</h3>
+<p>The two homes differ only in the first step.</p>
 <figure id="fig-seq-edit"><pre class="mermaid">
 sequenceDiagram
     participant A as Agent
@@ -57,11 +56,11 @@ sequenceDiagram
     D->>S: run the command
     S-->>D: exit code and output
     D-->>A: result at generation 42, applied
-</pre><figcaption><b>Figure {{n:fig-seq-edit}}. Edit to verified.</b> The run is accepted at once and answered only when the build it depends on is applied. If the build fails, the reply is the failure. The optional block is the inside agent verifying from its own shell: the router does the waiting.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-edit}}. Edit to verified.</b> The run is answered only when the build it depends on is applied. If the build fails, the reply is the failure.</figcaption></figure>
 
-<h3>9.3 Try n ways: fork, work per fork, compare, keep one</h3>
-<p>S2 and S9. {{ref:fig-forktree}} shows what a fork is: code and data forking together, each fork on its own branch, one kept. {{ref:fig-seq-forks}} shows the order of events.</p>
-<figure id="fig-forktree">{{fig:forktree}}<figcaption><b>Figure {{n:fig-forktree}}. A fork tree.</b> Production's volumes are forked into the base. The base is sealed once, and every fork is a copy of the sealed base. The kept fork is in accent and becomes home. The losers are destroyed only after their export is verified, so all n branches remain in the user's repository.</figcaption></figure>
+<h3>Try n ways: fork, work per fork, compare, keep one</h3>
+<p>Code and data fork together, each fork on its own branch, and one is kept.</p>
+<figure id="fig-forktree">{{fig:forktree}}<figcaption><b>Figure {{n:fig-forktree}}. A fork tree.</b> Every fork is a copy of the sealed base. The losers are destroyed only after their export is verified, so all n branches remain in the user's repository.</figcaption></figure>
 <figure id="fig-seq-forks"><pre class="mermaid">
 sequenceDiagram
     participant A as Agent
@@ -88,10 +87,10 @@ sequenceDiagram
     C->>F: verify each loser's export is complete
     C->>B: sandboxDestroy with discard, for each loser
     C-->>A: kept, home is now the kept fork
-</pre><figcaption><b>Figure {{n:fig-seq-forks}}. Try n ways.</b> The base is sealed for all n copies: its services are frozen by default, and are not restarted. Each fork is handed over only when the base's disk has passed its check after the last copy; the n ready procedures run side by side. Keep-one takes no captures. From outside, home moves to the kept fork; from inside, home stays where the agent runs.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-forks}}. Try n ways.</b> The n ready procedures run side by side. Keep-one takes no captures.</figcaption></figure>
 
-<h3>9.4 Export and teardown</h3>
-<p>Export is continuous. Destroy only checks that it is complete; it is never the first export.</p>
+<h3>Export and teardown</h3>
+<p>Export is continuous. Destroy only checks that it is complete. With no client attached, the idle timer ends the sandbox, and Backboard captures the disk first.</p>
 <figure id="fig-seq-export"><pre class="mermaid">
 sequenceDiagram
     participant D as Daemon
@@ -113,8 +112,7 @@ sequenceDiagram
         C->>B: sandboxDestroy
         B->>D: run the pre-teardown file, then capture the disk
     end
-</pre><figcaption><b>Figure {{n:fig-seq-export}}. Export, then destroy.</b> A destroy through rlocal passes <code>discard</code> only after it has verified the export. Anything else is captured by Backboard first.</figcaption></figure>
-<p>With no client attached, the idle timer ends the sandbox. Backboard captures the disk first, and the next call tells the user what happened.</p>
+</pre><figcaption><b>Figure {{n:fig-seq-export}}. Export, then destroy.</b> A destroy passes <code>discard</code> only after it has verified the export. Anything else is captured first.</figcaption></figure>
 <figure id="fig-seq-idle"><pre class="mermaid">
 sequenceDiagram
     actor U as User
@@ -130,10 +128,10 @@ sequenceDiagram
     U->>C: the next call that names the sandbox
     C-->>U: idled out, disk captured, work in your repository up to generation n, data gone
     U->>C: railway_up resume
-</pre><figcaption><b>Figure {{n:fig-seq-idle}}. Idle reap.</b> The prepare step decides nothing: the capture is taken whether it finished or not, and is flagged with any step that was skipped. Capture on teardown does not exist in Backboard today.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-idle}}. Idle reap.</b> The capture is taken whether the prepare step finished or not. Capture on teardown does not exist in Backboard today.</figcaption></figure>
 
-<h3>9.5 Ship</h3>
-<p>One operation, on the user's machine, from either home.</p>
+<h3>Ship</h3>
+<p>One operation, on the user's machine, from either home (<a href="#ship">the rules</a>).</p>
 <figure id="fig-seq-ship"><pre class="mermaid">
 sequenceDiagram
     actor U as User
@@ -160,10 +158,10 @@ sequenceDiagram
             C-->>A: refused, the base moved, with the paths that differ
         end
     end
-</pre><figcaption><b>Figure {{n:fig-seq-ship}}. Ship.</b> The push uses the user's own git and puts exactly the verified commit on the remote. Nothing merges on an unverified tree: the comparison comes before the merge. The confirmation is the person's approval of the tool call in their own agent host, through either door; the client asks no second question. Ship refuses when the last check failed, and on a copy whose record is its source's.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-ship}}. Ship.</b> The comparison comes before the merge.</figcaption></figure>
 
-<h3>9.6 Resume: three cases</h3>
-<p>Tried in order. The result says which applied, or what it looked for.</p>
+<h3>Resume: three cases</h3>
+<p>Tried in order. In cases 2 and 3 the data is a fresh fork of the environment as it is now, unless the save was taken with data.</p>
 <figure id="fig-seq-resume"><pre class="mermaid">
 sequenceDiagram
     actor U as User
@@ -187,9 +185,9 @@ sequenceDiagram
         C->>D: seed, restore the WIP tree as uncommitted changes, rebuild
     end
     C-->>U: which case applied, or what it looked for
-</pre><figcaption><b>Figure {{n:fig-seq-resume}}. Resume.</b> Case 2 works from any machine with access to the environment. Case 3 needs a machine that holds the refs. In cases 2 and 3 the data is a fresh fork of the environment as it is now, unless the save was taken with data; on fresh data the once-claims are cleared, so a migration is run again. A start from a named save keeps the workspace its disk carries, uncommitted work included <i class="k m">seen live</i>. A saved or captured disk is checked before it is used: a named save that fails is refused and kept, and a teardown capture that is not vouched is read as a crash image, tree by tree <i class="k">unit</i>.</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-resume}}. Resume.</b> Case 3 needs a machine that holds the refs. A start from a named save keeps the workspace its disk carries, uncommitted work included <i class="k m">seen live</i>. A teardown capture that is not vouched is read as a crash image, tree by tree <i class="k">unit</i>.</figcaption></figure>
 
-<h3>9.7 Review</h3>
+<h3>Review</h3>
 <figure id="fig-seq-review"><pre class="mermaid">
 sequenceDiagram
     actor P as Person
@@ -206,7 +204,7 @@ sequenceDiagram
     A->>S: edits, a new generation, a new commit
     P->>P: approval is the person's own merge
     Note over N,S: after the sandbox is gone the panel shows it destroyed and the exported commit remains
-</pre><figcaption><b>Figure {{n:fig-seq-review}}. Review.</b> The panel reads and never writes. How the panel obtains the stack's token is open (section 14).</figcaption></figure>
+</pre><figcaption><b>Figure {{n:fig-seq-review}}. Review.</b> The panel reads and never writes. How it obtains the stack's token is <a href="#open">open</a>.</figcaption></figure>
 </section>
 
 <section id="always">
@@ -216,324 +214,324 @@ sequenceDiagram
 <div class="scroll"><table class="w6 plain">
 <thead><tr><th>Always true</th><th>How</th><th>Today</th></tr></thead>
 <tbody>
-<tr><td>Production is never written.</td><td>Environments are read with queries; volumes are forked copy-on-write; mutations go only to raildev, for sandboxes and checkpoints.</td><td>Holds. Enforced by a host allow-list and a static test <i class="k">code</i></td></tr>
-<tr><td>A sandbox's data is a fork, and the guard is verified before any workload container starts, on every boot.</td><td>The guard is a rule set in the guest's kernel, not a platform property. The daemon installs it and reads it back at its own start, before anything found on the disk is started, and asks again until it holds <i class="k">unit</i> <i class="k u">not seen live</i>. Every copy comes up <code>preparing</code>; the ready procedure removes any carried container and verifies the guard before it starts one. A copy of a frozen disk does hold containers, exited; Docker starts none of them, because their own restart policy is <code>no</code>.</td><td>Holds on bring-up <i class="k">code</i>. For a copied disk, rlocal now holds every container's restart policy across the copy <i class="k">reported</i>. The design goes further: workload containers get restart policy <code>no</code> and the daemon applies each service's own policy, so Docker starts none by itself at boot.</td></tr>
-<tr><td>The public feed serves no source and no logs.</td><td>The public documents are status projections; full documents need the stack's token.</td><td>Holds since commit <code>75706c2</code> <i class="k">code</i></td></tr>
-<tr><td>An untracked secret-named file is not turned into a commit.</td><td>Seed and work-in-progress snapshots leave it out and name it.</td><td>The filter exists for the old upload <i class="k">code</i>; snapshots are not built.</td></tr>
+<tr><td>Production is never written.</td><td>Environments are read with queries. Volumes are forked copy-on-write. Mutations go only to raildev.</td><td>Holds. Enforced by a host allow-list and a static test <i class="k">code</i></td></tr>
+<tr><td>The guard is verified before any workload container starts, on every boot.</td><td>The guard is a rule set in the guest's kernel. The daemon installs it at its own start (<a href="#copies">copies</a>).</td><td>Holds on bring-up <i class="k">code</i>. At the daemon's start: <i class="k">unit</i> <i class="k u">not seen live</i></td></tr>
+<tr><td>The public feed serves no source and no logs.</td><td>Full documents need the stack's token.</td><td>Holds since commit <code>75706c2</code> <i class="k">code</i></td></tr>
+<tr><td>An untracked secret-named file is not turned into a commit.</td><td>Seed and snapshots leave it out and name it.</td><td>The filter exists for the old upload <i class="k">code</i>. Snapshots are not built.</td></tr>
 </tbody></table></div>
 </section>
 
 <section id="failures">
 <h2><span class="n">11</span>When things go wrong</h2>
 <p class="lead">Each failure is described by what the user sees, what they lose, and how they carry on. Nothing is lost silently.</p>
-<p>{{ref:fig-failures}} marks eight points on the path of the work. The numbers are the rows of the table below.</p>
-<figure id="fig-failures">{{fig:failures}}<figcaption><b>Figure {{n:fig-failures}}. Where the work can be interrupted.</b> Everything the daemon must keep is on the sandbox's disk and everything exported is in the user's repository, so each failure resolves to one of those two copies.</figcaption></figure>
-<div class="scroll"><table class="w10">
-<thead><tr><th class="n">#</th><th>Failure</th><th>What happens</th><th>What the user sees</th><th>What is lost</th><th>How they carry on</th></tr></thead>
+<p>Everything the daemon must keep is on the sandbox's disk, and everything exported is in the user's repository. So each failure resolves to one of those two copies.</p>
+<figure id="fig-failures">{{fig:failures}}<figcaption><b>Figure {{n:fig-failures}}. Where the work can be interrupted.</b> The numbers are the first eight rows of the table below.</figcaption></figure>
+<p><strong>The one loss to remember is the data.</strong> On any idle-out or destroy, the sandbox's volumes are discarded with it. A capture is of the disk only. A kept winner's migrated data is gone at the first idle-out. To keep data: <code>railway_save data=true</code>, offered in the result of every keep, or <code>hold</code>.</p>
+<details class="more"><summary>Every failure: what happens, what is lost, how the user carries on</summary><div class="in">
+<div class="scroll"><table class="w8">
+<thead><tr><th class="n">#</th><th>Failure</th><th>What happens</th><th>Lost</th></tr></thead>
 <tbody>
-<tr><td class="n">1</td><td>The client crashes during an export</td><td>The hash or the fetch rejects an incomplete bundle; an atomic fetch updates all refs or none <i class="k">ran</i>.</td><td>Their repository at a complete earlier state.</td><td>Nothing: the sandbox still holds everything.</td><td>The next export starts from the target's tips.</td></tr>
-<tr><td class="n">2</td><td>The connection drops, or the gateway restarts</td><td>A new connector to the same daemon; unanswered requests are resent by id; stored replies are returned.</td><td>A pause. A drop and reattach on the held stream has not been run <i class="k u">unknown</i>.</td><td>Nothing.</td><td>The call completes.</td></tr>
-<tr><td class="n">3</td><td>The daemon crashes or is replaced by new code</td><td>The next caller starts it. Generation, lock and claims are on disk. An interrupted build runs again. An <code>edit</code> either renamed its files or did not.</td><td>One slower call.</td><td>Nothing.</td><td>Nothing to do.</td></tr>
-<tr><td class="n">4</td><td>The door-A process on the user's machine exits, or the laptop sleeps mid-turn</td><td>No export and no relay until it is back. The agent's turn, the host's server and <code>rlocal alive</code> are in the VM and carry on; the sandbox lives while there is work in hand.</td><td>From inside: fork tools and ship answer “no client is attached on your machine; this needs it”. Home keeps working. On waking, the door reconnects to the same thread.</td><td>Nothing. Export catches up.</td><td>Wake the laptop, or open the door again.</td></tr>
-<tr><td class="n">5</td><td>The host sits open and idle</td><td>No work in hand: <code>rlocal alive</code> exits after one linger. The sandbox idles out; Backboard prepares, captures, destroys.</td><td>On the next call: “idled out at …; its disk was captured; your repository has its work up to generation n. Its data is gone.”</td><td>Running services and the sandbox's data. No code.</td><td><code>railway_up resume=&lt;name&gt;</code>. Data is a fresh fork.</td></tr>
-<tr><td class="n">6</td><td>Two writers touch one file</td><td>The later <code>edit</code> carries a stale hash and is refused with the current one. True of an edit that carries the hash its caller read, which every edit of an existing file must; built, not run live.</td><td>A refusal naming the file and its current hash.</td><td>Nothing: no merge, no overwrite.</td><td>Read again, edit again.</td></tr>
-<tr><td class="n">7</td><td>The connection drops during a migration</td><td>The durable session keeps running. A retry reattaches or returns the recorded result.</td><td>The same rows. After a machine death: “started, outcome unknown”.</td><td>Nothing. It is never run twice unasked.</td><td>Retry by name, or <code>rerun=&lt;name&gt;</code> deliberately.</td></tr>
-<tr><td class="n">8</td><td>A fork's ready step cannot be completed</td><td>The fork is <code>failed</code>: listed, serving nothing, running nothing.</td><td>The fork marked failed, with the step and the reason.</td><td>That fork. The source is unaffected.</td><td>Destroy it and fork again.</td></tr>
-<tr><td class="n"></td><td>A branch is deleted or renamed in the sandbox</td><td>Its exported ref is moved aside before the fetch; export carries on <i class="k">ran</i>.</td><td>Status: “deleted in the sandbox at generation n; its last exported tip is kept”.</td><td>Nothing.</td><td>Nothing to do.</td></tr>
-<tr><td class="n"></td><td>The base moved between verification and “merge it”</td><td>The merge is refused before it happens.</td><td>The paths that differ, and the offer to import the new base, merge in the sandbox and verify again.</td><td>Nothing. Production is unchanged.</td><td>Verify again and ship that.</td></tr>
-<tr><td class="n"></td><td>Two clients on one machine attach to one sandbox</td><td>One holds the target's export lock, exports and answers relayed requests. The other does neither.</td><td>Nothing different.</td><td>Nothing.</td><td>If the holder exits, the other takes the lock.</td></tr>
-<tr><td class="n"></td><td>A fork is requested mid-write, mid-commit or mid-build</td><td>The seal waits, bounded, and says for what; then it freezes the workload, or stops it. If it cannot, no fork is made. A fork whose disk is not vouched after the copy is destroyed, not handed over.</td><td>Either a ready fork, or a refusal with the reason, naming a container that would not stop. A native write during the capture is listed.</td><td>Nothing.</td><td>Retry.</td></tr>
-<tr><td class="n"></td><td>A check fails after an earlier pass</td><td>The daemon's record is the last check's answer: the failure withdraws the pass <i class="k">unit</i> <i class="k u">not seen live</i>.</td><td>Ship refuses: “The last check FAILED at … An earlier pass does not count”.</td><td>Nothing. Nothing is pushed or merged.</td><td>Fix, check again, ship.</td></tr>
-<tr><td class="n"></td><td>Ship is asked on a copy: a fork, a start from a save, a resume</td><td>The record on the disk names its source, so it answers no check here and lets no ship go <i class="k">unit</i> <i class="k u">not seen live</i>.</td><td>“… is a copy, and its record is its source's … run railway_check in this sandbox first”.</td><td>Nothing.</td><td>Check in the copy, then ship.</td></tr>
-<tr><td class="n"></td><td>A save's disk moved while the platform took it</td><td>The check after the take fails. The save was taken under an unchecked name and never gets the name asked for. An automatic save is taken again, four rounds at most; a named one is refused.</td><td>“Nothing was saved”, with what moved. An earlier save of that name still stands.</td><td>Nothing: the sandbox is as it was.</td><td>Save again.</td></tr>
-<tr><td class="n"></td><td>The guard cannot be installed when the daemon starts</td><td>Nothing found on the disk is started. The daemon asks again, 10 s apart for a minute and then once a minute; the first asking that holds releases what was held <i class="k">unit</i> <i class="k u">not seen live</i>.</td><td><code>/state</code> says the guard is not verified, the attempts, the last error, and which containers were not started and why.</td><td>Nothing. The services are late.</td><td>Nothing to do.</td></tr>
-<tr><td class="n"></td><td>Destroy races an edit</td><td><code>closing</code> is set first: an earlier request is in the final export, a later one is refused.</td><td>“This sandbox is being destroyed”.</td><td>Nothing: a native write after the final snapshot means no <code>discard</code>, so the disk is captured.</td><td>Resume from the capture.</td></tr>
+<tr><td class="n">1</td><td>The client crashes during an export</td><td>An atomic fetch updates all refs or none <i class="k">ran</i>. The next export starts from the target's tips.</td><td>Nothing</td></tr>
+<tr><td class="n">2</td><td>The connection drops, or the gateway restarts</td><td>A new connector to the same daemon. Unanswered requests are resent by id. A drop and reattach on the held stream has not been run <i class="k u">unknown</i>.</td><td>Nothing</td></tr>
+<tr><td class="n">3</td><td>The daemon crashes or is replaced by new code</td><td>The next caller starts it. Generation, lock and claims are on disk. An interrupted build runs again.</td><td>Nothing</td></tr>
+<tr><td class="n">4</td><td>The door-A process exits, or the laptop sleeps mid-turn</td><td>No export and no relay until it is back. The agent's turn carries on in the VM. Fork tools and ship answer that no client is attached.</td><td>Nothing. Export catches up.</td></tr>
+<tr><td class="n">5</td><td>The host sits open and idle</td><td>The sandbox idles out. Backboard prepares, captures, destroys. The next call says so. The user resumes by name.</td><td>Running services and the data. No code.</td></tr>
+<tr><td class="n">6</td><td>Two writers touch one file</td><td>The later <code>edit</code> carries a stale hash and is refused. Built, not run live. Read again, edit again.</td><td>Nothing</td></tr>
+<tr><td class="n">7</td><td>The connection drops during a migration</td><td>The durable session keeps running. A retry reattaches or returns the recorded result. After a machine death: “started, outcome unknown”.</td><td>Nothing. It is never run twice unasked.</td></tr>
+<tr><td class="n">8</td><td>A fork's ready step cannot be completed</td><td>The fork is <code>failed</code>, with the step and the reason. Destroy it and fork again.</td><td>That fork</td></tr>
+<tr><td class="n"></td><td>A branch is deleted or renamed in the sandbox</td><td>Its exported ref is moved aside before the fetch, and export carries on <i class="k">ran</i>.</td><td>Nothing</td></tr>
+<tr><td class="n"></td><td>Two clients on one machine attach to one sandbox</td><td>One holds the target's export lock, exports and answers relayed requests. If it exits, the other takes the lock.</td><td>Nothing</td></tr>
+<tr><td class="n"></td><td>A fork is requested mid-write, mid-commit or mid-build</td><td>The seal waits, bounded, and says for what. If it cannot seal, no fork is made, and the refusal names a container that would not stop.</td><td>Nothing</td></tr>
+<tr><td class="n"></td><td>A save's disk moved while the platform took it</td><td>The check after the take fails. An automatic save is taken again, four rounds at most. A named one is refused: “Nothing was saved”. An earlier save of that name still stands.</td><td>Nothing</td></tr>
+<tr><td class="n"></td><td>Destroy races an edit</td><td><code>closing</code> is set first. A later request is refused. A native write after the final snapshot means no <code>discard</code>, so the disk is captured.</td><td>Nothing</td></tr>
 </tbody></table></div>
-
-<h3>What can be lost, exactly</h3>
-<div class="scroll"><table class="w6 plain">
-<thead><tr><th>Event</th><th>Lost</th></tr></thead>
-<tbody>
-<tr><td>Destroy through rlocal, export verified, no file changed since the final snapshot</td><td>No code. Destroyed with <code>discard</code>.</td></tr>
-<tr><td>Destroy through rlocal when a file changed after the final snapshot, or export could not be verified</td><td>No code from the disk: Backboard captures first. The files are listed.</td></tr>
-<tr><td>No client attached; idle reap, or destroy from the dashboard, CLI, API or SDK</td><td>No code from the disk when the capture succeeds (kept 7 days). In the user's repository: up to the last finished export.</td></tr>
-<tr><td><strong>Any idle-out or destroy: the data</strong></td><td><strong>The sandbox's volumes are discarded with it.</strong> A capture is of the disk only. A kept winner's migrated data, or the state a debug session reproduced, is gone at the first idle-out. To keep data: <code>railway_save data=true</code>, offered in the result of every keep, or <code>hold</code>.</td></tr>
-<tr><td>The teardown prepare did not finish</td><td>The capture is still taken, flagged with the skipped steps; uncommitted files are on it as files.</td></tr>
-<tr><td>No capture: the machine was not running; the capture failed or passed its limit; the checkpoint lock was not free in 60 s; it was evicted or expired; <code>discard</code> without verification</td><td>Changes after the last finished export.</td></tr>
-<tr><td>Work that began inside the VM with no session and no client, and the sandbox was reaped at its idle timeout</td><td>The running process. Its files are in the capture.</td></tr>
-<tr><td>Environment deleted</td><td>The capture too: checkpoints are deleted with their environment <i class="k">code</i>. What was exported remains.</td></tr>
-<tr><td>Any case</td><td>Ignored files; untracked secret-named files (named in every export result); a door-A thread history when the disk is not what is resumed.</td></tr>
-</tbody></table></div>
+<p>A refused merge, a withdrawn pass, a ship asked on a copy and a guard that cannot be installed lose nothing either. Each is stated with its rule (<a href="#ship">ship</a>, <a href="#copies">copies</a>).</p>
+<p><strong>What can be lost, exactly.</strong></p>
+<ul class="t">
+  <li><strong>Destroy through rlocal, export verified:</strong> no code. If a file changed after the final snapshot, Backboard captures first and the files are listed.</li>
+  <li><strong>No client attached, then an idle reap or a destroy from the dashboard, CLI, API or SDK:</strong> no code from the disk when the capture succeeds (kept 7 days). In the user's repository: up to the last finished export.</li>
+  <li><strong>The teardown prepare did not finish:</strong> the capture is still taken, flagged with the skipped steps.</li>
+  <li><strong>No capture:</strong> changes after the last finished export. That is when the machine was not running, the capture failed or passed its limit, the checkpoint lock was not free in 60 s, the capture was evicted or expired, or <code>discard</code> was passed without verification.</li>
+  <li><strong>Work that began inside the VM with no session and no client:</strong> the running process. Its files are in the capture.</li>
+  <li><strong>Environment deleted:</strong> the capture too <i class="k">code</i>. What was exported remains.</li>
+  <li><strong>Any case:</strong> ignored files, untracked secret-named files (named in every export result), and a door-A thread history when the disk is not what is resumed.</li>
+</ul>
+</div></details>
 </section>
 
 <section id="performance">
 <h2><span class="n">12</span>Performance model</h2>
 <p class="lead">Transport time of a tool call is round trips × R. The design fixes the first factor at one. R is geography.</p>
-<p>R is the round-trip time of one message from where the agent's tools run to the sandbox's daemon: the caller's round trip to the gateway plus the gateway's to the VM. {{ref:fig-geo}} shows the two legs. On this raildev one message on a held exec stream costs 316 ms at the median, and a WebSocket ping between client and gateway on the same socket costs 159 ms <i class="k m">measured</i>. The cost is distance, split about evenly over the two legs.</p>
-<figure id="fig-geo">{{fig:geo}}<figcaption><b>Figure {{n:fig-geo}}. The geography of one round trip.</b> Top, measured on this raildev: the gateway VM is in Amsterdam behind a relay <i class="k">reported</i>, so both legs are long. Bottom, reasoned and not measured: with the gateway and the VM in one region, a round trip would cost about the user's own ping to the gateway. The design claims no production figure.</figcaption></figure>
-
-<h3>What is measured</h3>
-<p>{{ref:fig-bars}} puts the measurements on one scale. Three things stand out. A file operation at home inside the VM is five orders of magnitude cheaper than one from outside. One round trip on the held stream (accent) is about a seventh of what each call costs today. Requests sent without waiting for replies cost 21.7 ms each, so twelve edits in twelve forks cost about one R in all, not twelve.</p>
-<figure id="fig-bars">{{fig:bars}}<figcaption><b>Figure {{n:fig-bars}}. Measured times on one logarithmic scale.</b> A dot is a median; a bar is a range. The last column is the source, keyed below. All on raildev; none says anything about production.</figcaption></figure>
-<div class="scroll"><table class="w8">
-<thead><tr><th>Key</th><th>Measured by</th><th>How</th><th>Recorded in</th></tr></thead>
-<tbody>
-<tr><td>H</td><td>The Backboard speed agent</td><td>One held-open <code>/ws/exec</code> stream to a helper process in a raildev sandbox, n = 200</td><td>Reported through the coordinator; to be recorded in <code>docs/speed/backboard.md</code></td></tr>
-<tr><td>S</td><td>The spike agent</td><td>One plain raildev sandbox as a T3 Code SSH host; n = 20 to 200 per row; no provider signed in; the desktop app not driven</td><td><code>docs/design/t3-remote-spike.md</code></td></tr>
-<tr><td>V</td><td>The authors of v1 of the design</td><td>An outside client against one warm raildev sandbox, medians, n = 20</td><td><code>docs/design/workspace.md</code>, section 1</td></tr>
-<tr><td>B</td><td>The scoreboard bench</td><td>MCP tool handlers called directly on raildev, no model; medians of three runs unless one run is stated</td><td><code>test/reports/bench-speed.json</code>, run <code>bench-1205192226</code></td></tr>
-</tbody></table></div>
-
-<h3>Per-tool budgets</h3>
-<div class="scroll"><table class="w8">
+<p>R is the round-trip time of one message from where the agent's tools run to the sandbox's daemon. On this raildev it is 316 ms at the median <i class="k m">measured</i>. The cost is distance, split about evenly over two legs. The design claims no production figure.</p>
+<figure id="fig-geo">{{fig:geo}}<figcaption><b>Figure {{n:fig-geo}}. The geography of one round trip.</b> Top, measured: the gateway VM is in Amsterdam behind a relay <i class="k">reported</i>. Bottom, reasoned and not measured: the gateway and the VM in one region.</figcaption></figure>
+<p>A file operation at home inside the VM is five orders of magnitude cheaper than one from outside. Requests sent without waiting for replies cost 21.7 ms each, so twelve edits in twelve forks cost about one R in all.</p>
+<figure id="fig-bars">{{fig:bars}}<figcaption><b>Figure {{n:fig-bars}}. Measured times on one logarithmic scale.</b> A dot is a median; a bar is a range. The last column is the source, keyed in the fold below. All on raildev.</figcaption></figure>
+<p><strong>What a turn costs on the prototype's stream.</strong> One edit and one verified run is 2R of transport. Ten in a row is 20R, 6.3 s on this raildev. With the daemon's 1.5 s per edit these are about 2.1 s and about 21 s. A tool call that needs more than one round trip is a defect in the tool.</p>
+<p><strong>The stream gate</strong> passed on the round trip, and four legs are open. The connection is not built until each passes.</p>
+<details class="more"><summary>Budgets per tool, the four open legs, who measured what</summary><div class="in">
+<div class="scroll"><table class="w6">
 <thead><tr><th>Beat</th><th>Transport cost</th><th>On this raildev</th></tr></thead>
 <tbody>
-<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: target 30 ms <i class="k">budget</i>. Measured for an edit: about 1.5 s in the daemon, with no network <i class="k m">measured</i>; being cut, target under 200 ms for an edit that rebuilds nothing.</td></tr>
-<tr><td><code>run</code>, <code>check</code>, <code>logs</code></td><td>R + the barrier's wait (the real build) + the command</td><td>Check itself: 16.5 s of probes inside the sandbox today <i class="k m">measured</i></td></tr>
-<tr><td>k independent calls</td><td>Pipelined: about R in all, not k × R</td><td>21.7 ms per extra request <i class="k m">measured</i></td></tr>
-<tr><td>A tool call on a fork from inside the base sandbox</td><td>Two messages by the relay: about 2R, independent calls pipelined</td><td><i class="k u">unknown</i></td></tr>
-<tr><td>A file operation at home, through door A</td><td>None</td><td>0.004 to 2 ms <i class="k m">measured</i></td></tr>
+<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: target 30 ms <i class="k">budget</i></td></tr>
+<tr><td><code>run</code>, <code>check</code>, <code>logs</code></td><td>R + the real build + the command</td><td>Check itself: 16.5 s of probes today <i class="k m">measured</i></td></tr>
+<tr><td>k independent calls</td><td>About R in all</td><td>21.7 ms per extra request <i class="k m">measured</i></td></tr>
+<tr><td>A tool call on a fork from inside</td><td>About 2R</td><td><i class="k u">unknown</i></td></tr>
+<tr><td>A file operation at home, door A</td><td>None</td><td>0.004 to 2 ms <i class="k m">measured</i></td></tr>
 <tr><td>The same tools on the local target</td><td>None</td><td>Under 20 ms <i class="k">budget</i></td></tr>
 <tr><td>Opening the stream</td><td>Once per sandbox per session</td><td>1,282 ms to first reply <i class="k m">measured</i></td></tr>
-<tr><td>Export after a change</td><td>Off the reply path, through the Files API</td><td>Within 5 s <i class="k">budget</i></td></tr>
+<tr><td>Export after a change</td><td>Off the reply path</td><td>Within 5 s <i class="k">budget</i></td></tr>
 </tbody></table></div>
-<p><strong>What a turn costs: transport only, on the prototype's stream.</strong> One edit and one verified run: 2R on transport. Ten verified edits in a row: 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s. With the daemon's 1.5 s per edit these are about 2.1 s and about 21 s. Through the hosted route they are 3.2 s and 32 s on raildev, summed from medians (section 5). A model call takes seconds. A tool call that needs more than one round trip is a defect in the tool.</p>
-
-<h3>What is an artefact of this raildev</h3>
-<div class="scroll"><table class="w6 plain">
-<thead><tr><th>Observation</th><th>Reading</th></tr></thead>
-<tbody>
-<tr><td>R is 316 ms.</td><td>Distance to and from a gateway VM in another country. Not a property of the design.</td></tr>
-<tr><td>Several commands on one <code>/ws/exec</code> socket did not work; <code>/http/exec</code> answered 404.</td><td>raildev's gateway and guest runtime are older builds than the source tree <i class="k">reported</i>. The design needs neither: one held stream needs no socket reuse.</td></tr>
-<tr><td>A dependency hop from a dev Backboard costs 30 to 75 ms.</td><td>About 1 ms in production <i class="k">reported</i>. Backboard is not on the per-message path.</td></tr>
-<tr><td>About 1 SSH connection in 15 failed transiently.</td><td>Seen in the spike <i class="k m">measured</i>. Cause not known.</td></tr>
-</tbody></table></div>
-
-<h3>Gates</h3>
-<p><strong>The stream gate: passed on the round trip; four legs open.</strong> Measured: one message on a held stream costs one round trip and nothing else; the stream holds without socket reuse; Backboard is not on the path. Four legs are still to run before the connection is built: two clients on one sandbox; a drop and the time until requests are served again; 330 s with no traffic; a request sent up the stream by the daemon. If a leg fails, the fix is in the client's reconnect or keep-alive, and the connection is not built until the leg passes.</p>
-<p><strong>The story gate:</strong> time per turn and per story, three runs per door, on the scoreboard with its floor, for all nine stories.</p>
+<p>A ping between client and gateway on the held socket costs 159 ms <i class="k m">measured</i>, half of R. <strong>The four open legs</strong>: two clients on one sandbox; a drop and the time until requests are served again; 330 s with no traffic; a request sent up the stream by the daemon. <strong>The story gate</strong> is time per turn and per story, three runs per door, on the scoreboard with its floor.</p>
+<p><strong>Sources in Figure {{n:fig-bars}}.</strong> H: the Backboard speed agent, one held-open <code>/ws/exec</code> stream, n = 200. S: the spike agent, one plain raildev sandbox as a T3 Code SSH host, n = 20 to 200 per row (<code>docs/design/t3-remote-spike.md</code>). V: the authors of v1 of the design, medians, n = 20. B: the scoreboard bench, MCP tool handlers called directly, no model (<code>test/reports/bench-speed.json</code>, run <code>bench-1205192226</code>).</p>
+<p><strong>Artefacts of this raildev.</strong> R is 316 ms because the gateway VM is in another country. Several commands on one <code>/ws/exec</code> socket did not work, because raildev's gateway is an older build than the source tree <i class="k">reported</i>. The design does not need it. About 1 SSH connection in 15 failed transiently in the spike <i class="k m">measured</i>, cause not known.</p>
+</div></details>
 </section>
 
 <section id="alternatives">
 <h2><span class="n">13</span>Alternatives considered</h2>
-<p class="lead">The first build put the workspace on the user's machine. {{ref:fig-models}} shows that model and the corrected one as the same picture.</p>
-<figure id="fig-models"><div class="pair">{{fig:modelBefore}}{{fig:modelAfter}}</div><figcaption><b>Figure {{n:fig-models}}. The first build and the corrected model.</b> Left: the checkout is the truth, files flow one way, the sandbox has no git, and a fork differs from its base only by the command run in it. Right: the sandbox's repository is the truth, work flows back as git, and a fork has its own branch and its own data.</figcaption></figure>
-<div class="scroll"><table class="w8">
-<thead><tr><th>Alternative</th><th>What it is</th><th>Why not</th></tr></thead>
-<tbody>
-<tr><td>Local checkout, synced in (the first build)</td><td>The agent edits a checkout on the user's machine; a follower sends changed files into the sandbox.</td><td>The sandbox has no git, so no tool can commit, branch or diff there. Forks carry no code alternatives: n ways is n commands on the same code. A sandbox is tied to one laptop folder. A whole-tree sync deletes anything changed inside. It is the pattern for a person who wants their editor while the app runs elsewhere, not for an agent.</td></tr>
-<tr><td>Agent inside only</td><td>Only door A: every session is a remote environment.</td><td>The thread lives in the sandbox and goes when it idles out. Opening cost 99 s the first time, in one run. It needs a host that supports remote environments. The owner's direction is both doors, seamlessly.</td></tr>
-<tr><td>Agent outside only</td><td>Only door B: every file operation is a tool call.</td><td>Every operation pays R. The host's own file tools still point at local files. The product's own quick start runs the agent inside. The owner's direction is both doors.</td></tr>
-<tr><td>A session inside Backboard</td><td>Backboard holds an open connection to the sandbox per client, or batches execs.</td><td>It would be per-pod memory behind a load balancer, lost on every deploy, against the controller's rule that sandbox APIs are a pass-through <i class="k">code</i>. One held stream through the gateway does the job in the prototype, and it survived a Backboard reload <i class="k m">measured</i>. Still ruled out. What was decided since is different in kind: a Backboard process may hold a stream as a cache, with nothing kept that a call depends on (section 5).</td></tr>
-<tr><td>A blocking hook</td><td>Deny the host's native Write and Edit under the project path while a sandbox session is bound.</td><td>Declined by the owner: a developer tool does not block, intercept or restrict the host's tools or the user's files. The design makes the right place the natural one and measures the result.</td></tr>
-<tr><td>A new socket per tool call</td><td>Use the platform's exec as it is used today.</td><td>1.08 s per call and a limit of 120 socket opens a minute per principal <i class="k">code</i>. It does not carry ten verified edits in a row.</td></tr>
-<tr><td>A direct stream from inside a sandbox to a fork</td><td>The MCP server in the sandbox opens its own stream: sandbox to gateway to fork.</td><td>It needs a second Railway sign-in inside the sandbox. It cannot work on raildev, where the gateway's address resolves to the developer's own machine <i class="k m">measured</i>. Export and ship need the client on the user's machine anyway. The relay is the one route built.</td></tr>
-<tr><td>A shallow seed</td><td>Send only recent history to speed up cold start.</td><td>A bundle from a shallow clone fails to fetch <i class="k">ran</i>. The remedy for a large repository is a template that already holds the history.</td></tr>
-</tbody></table></div>
+<p class="lead">The first build put the workspace on the user's machine. The corrected model puts it in the sandbox.</p>
+<figure id="fig-models"><div class="pair">{{fig:modelBefore}}{{fig:modelAfter}}</div><figcaption><b>Figure {{n:fig-models}}. The first build and the corrected model.</b> Left: the checkout is the truth, files flow one way, and the sandbox has no git. Right: the sandbox's repository is the truth, work flows back as git, and a fork has its own branch and its own data.</figcaption></figure>
+<details class="more"><summary>Eight alternatives, and why not each</summary><div class="in">
+<ul class="t">
+  <li><strong>Local checkout, synced in (the first build).</strong> The sandbox has no git, so no tool can commit, branch or diff there. Forks carry no code alternatives. A whole-tree sync deletes anything changed inside.</li>
+  <li><strong>Agent inside only.</strong> The thread lives in the sandbox and goes when it idles out. It needs a host that supports remote environments. The owner's direction is both doors.</li>
+  <li><strong>Agent outside only.</strong> Every operation pays R. The host's own file tools still point at local files.</li>
+  <li><strong>A session inside Backboard.</strong> It would be per-pod memory behind a load balancer, lost on every deploy, against the controller's rule that sandbox APIs are a pass-through <i class="k">code</i>. Still ruled out. A stream held as a cache is different in kind.</li>
+  <li><strong>A blocking hook</strong> on the host's native Write and Edit. Declined by the owner: a developer tool does not block the host's tools or the user's files.</li>
+  <li><strong>A new socket per tool call.</strong> 1.08 s per call and a limit of 120 socket opens a minute per principal <i class="k">code</i>.</li>
+  <li><strong>A direct stream from inside a sandbox to a fork.</strong> It needs a second Railway sign-in inside the sandbox. It cannot work on raildev, where the gateway's address resolves to the developer's own machine <i class="k m">measured</i>.</li>
+  <li><strong>A shallow seed.</strong> A bundle from a shallow clone fails to fetch <i class="k">ran</i>.</li>
+</ul>
+</div></details>
 </section>
 
 <section id="open">
 <h2><span class="n">14</span>Open questions and decision rules</h2>
 <p class="lead">Each unknown has a rule that says what each result leads to, so the design does not wait on the experiments to be complete.</p>
-<p>{{ref:fig-decide}} draws three rules whose outcome the user would feel. The rest decide a number or confirm a behaviour.</p>
-<figure id="fig-decide">{{fig:decide}}<figcaption><b>Figure {{n:fig-decide}}. Three decision rules.</b> Each tree ends in something that is built. The second is decided since v16: copies of the one sealed base. The chain stays behind a switch only so the two can be measured.</figcaption></figure>
+<figure id="fig-decide">{{fig:decide}}<figcaption><b>Figure {{n:fig-decide}}. Three decision rules.</b> Each tree ends in something that is built. The second is decided: copies of the one sealed base.</figcaption></figure>
+<p>The ones to know first:</p>
+<ul class="t">
+  <li><strong>The freeze as the default seal.</strong> Decided, not shown. If a fork is refused, a store is unequal or the base's processes changed, the default goes back to the stop.</li>
+  <li><strong>The last-check rule, live.</strong> Not seen live in any part. A ship let go on a copy, or after a failure, reopens a major.</li>
+  <li><strong>Which fork order is faster.</strong> Not measured. Speed is reported; it is not traded against the one check.</li>
+  <li><strong>Production's milliseconds, and export in production.</strong> Neither can be answered on raildev.</li>
+</ul>
+<details class="more"><summary>Every open question, how it is settled, and its rule</summary><div class="in">
 <div class="scroll"><table class="w8">
 <thead><tr><th>Open</th><th>How it is settled</th><th>Rule</th></tr></thead>
 <tbody>
-<tr><td>The held stream's remaining legs: two clients on one sandbox; a drop and reattach; 330 s with no traffic; a request sent up the stream by the daemon</td><td>Run on raildev, build step 1</td><td>A failing leg is fixed in the client's reconnect or keep-alive. The connection is not built until all pass.</td></tr>
+<tr><td>The held stream's four remaining legs</td><td>Run on raildev, build step 1</td><td>A failing leg is fixed in the client's reconnect or keep-alive.</td></tr>
 <tr><td>Whether the SDK's public surface holds the stream against raildev</td><td>Build step 3</td><td>If it cannot, the SDK is changed. rlocal grows no second client.</td></tr>
-<tr><td>Whether a detached durable exec session holds the reaper off past the idle timeout</td><td>Measured once: alive through a 150 s command on a one-minute idle timeout, destroyed 117 s after it exited. W17 repeats it for three idle timeouts.</td><td>Settled.</td></tr>
-<tr><td>Whether a process in the VM can outlive the exec that started it without being a session the reaper counts</td><td>Run once on raildev: yes. The reap took about 2.3 idle timeouts against the design's 2; the session's shell was still present 40 s after its command exited.</td><td>Settled: the daemon runs detached, <code>rlocal alive</code> is the one counted session.</td></tr>
 <tr><td>The edge's timeout for a request to a sandbox's public address</td><td>Measured on raildev: no cut within 310 s. Production's is unmeasured.</td><td>The bound is 60 s, by decision.</td></tr>
 <tr><td>The per-service release of the hold, the router failing open, the daemon's counts</td><td>Decided, being built, not run.</td><td>W22 has a leg for each.</td></tr>
-<tr><td>The local-touch and stale-read counts of real threads</td><td>The probe: a prototype of the six tools and of the router's wait in <code>test/</code>; real threads in both hosts, three runs each: S1 from the user's machine; S8 then S1 in one thread; S1 with the agent inside</td><td>A run with a non-zero count is not green. The response is a change to tool design or wording, tracked with the count before and after.</td></tr>
-<tr><td>Whether the router can hold a request on the daemon's answer</td><td>Built on the router's own forward-auth; run on local Docker, and once live through raildev's edge (reported).</td><td>Settled.</td></tr>
-<tr><td>The order of copies for n forks</td><td>Decided on correctness: n copies of the one sealed base. Which order is faster is not measured; one run tried both on a host too slow to compare.</td><td>The headline sweep runs both orders, and the freeze against the stop, on one base in a quiet window, every pass at a healthy pace. Speed is reported; it is not traded against the one check.</td></tr>
-<tr><td>The freeze as the default seal</td><td>Decided, not shown. Three hand-driven runs behind the old switch passed.</td><td>Shown when one sweep's report holds <a href="#freeze-ten">the ten conditions</a>. If a fork is refused, a store is unequal or the base's processes changed, the default goes back to the stop.</td></tr>
-<tr><td>The last-check rule, live: a pass withdrawn, a ship refused on every kind of copy, a real run forced, one answer from the record</td><td>Built, unit. Not seen live in any part.</td><td>A ship let go on a copy, or after a failure, reopens round 19's major.</td></tr>
-<tr><td>A named save taking its name by the new path; the guard at the daemon's start and its retry; the data read as <code>unknown</code>; a capture read as a crash image</td><td>Built, unit. None seen live.</td><td>Each is a condition on the pass or a leg the review of round 18 asked for (<a href="#conditions">the table</a>).</td></tr>
-<tr><td>That the platform claims a disk's blocks while the guest goes on writing</td><td>Reported. Read by nobody on this side at first hand; the effect was seen once.</td><td>The save rule assumes it: nothing is believed that was not still after the platform's answer.</td></tr>
+<tr><td>The local-touch and stale-read counts of real threads</td><td>The probe: real threads in both hosts, three runs each</td><td>A run with a non-zero count is not green. The response is a change to tool design or wording.</td></tr>
+<tr><td>The order of copies for n forks</td><td>Decided on correctness. Which order is faster is not measured.</td><td>The headline sweep runs both orders, and the freeze against the stop, on one base in a quiet window.</td></tr>
+<tr><td>The freeze as the default seal</td><td>Decided, not shown. Three hand-driven runs behind the old switch passed.</td><td>Shown when one sweep's report holds <a href="#freeze-ten">the ten conditions</a>.</td></tr>
+<tr><td>The last-check rule, live</td><td>Built, unit. Not seen live in any part.</td><td>A ship let go on a copy, or after a failure, reopens round 19's major.</td></tr>
+<tr><td>A named save taking its name by the new path; the guard at the daemon's start; the data read as <code>unknown</code>; a capture read as a crash image</td><td>Built, unit. None seen live.</td><td>Each is a condition on the pass or a leg the review of round 18 asked for.</td></tr>
+<tr><td>That the platform claims a disk's blocks while the guest goes on writing</td><td>Reported. Read by nobody on this side at first hand.</td><td>The save rule assumes it.</td></tr>
 <tr><td>Whether a sweep makes the forks it lacks or asks for them; four sandbox ids in the checkout's record and in no tool result</td><td>Two findings of one green run, open with the tools' owner.</td><td>Not stated as a rule anywhere yet.</td></tr>
-<tr><td>Whether the watcher orders events across two directories; whether an exec has <code>RAILWAY_SANDBOX_ID</code></td><td>Build step 1, and the barrier's test</td><td>The barrier's test fails if ordering does not hold. Without the id in the environment, the client supplies it.</td></tr>
-<tr><td>Whether Docker on the image leaves a <code>restart: no</code> container stopped after a boot from a checkpoint</td><td>The guard-order test runs exactly that case. Seen twice on a frozen disk's copy: nothing of the workload ran before the guard <i class="k m">measured</i>.</td><td>The ready procedure removes any container it finds before the guard is verified.</td></tr>
-<tr><td>Git LFS end to end; whether the image has git-lfs; nested submodules</td><td>Build step 8, on fixtures</td><td>If the image lacks git-lfs the daemon installs it at seed. If that cannot be done, a project with LFS is refused at create with the reason and the finding goes to the owner.</td></tr>
+<tr><td>Whether the watcher orders events across two directories; whether an exec has <code>RAILWAY_SANDBOX_ID</code></td><td>Build step 1, and the barrier's test</td><td>The barrier's test fails if ordering does not hold. Without the id, the client supplies it.</td></tr>
+<tr><td>Whether Docker leaves a <code>restart: no</code> container stopped after a boot from a checkpoint</td><td>Seen twice on a frozen disk's copy: nothing of the workload ran before the guard <i class="k m">measured</i>.</td><td>The ready procedure removes any container it finds before the guard is verified.</td></tr>
+<tr><td>Git LFS end to end; nested submodules</td><td>Build step 8, on fixtures</td><td>If the image lacks git-lfs the daemon installs it at seed. If that cannot be done, a project with LFS is refused at create.</td></tr>
 <tr><td>Seal, unseal, capture, ready, seed and export times</td><td>Build step 1</td><td>Each is put in the story numbers of S2, S7 and S9. Export has a budget of 5 s.</td></tr>
-<tr><td>How editors and hosting sites show branches under a remote name with no remote; how the panel gets the stack's token</td><td>Looked at; one exec with the panel's shell token tried</td><td>If the panel cannot exec, a Backboard query performs that exec under the environment's access.</td></tr>
-<tr><td>Door A: a real agent session in the sandbox (sign-in, a turn) on the default size and a larger one; which observable tells a turn in flight from an idle provider process</td><td>Run, per provider</td><td>The default size is 1 vCPU, and the T3 server took about 280 MB before any build <i class="k m">measured</i>. The signal the daemon uses for a turn in flight is set from the result.</td></tr>
-<tr><td>Door A: the desktop app adding the sandbox end to end, by pairing link and by the SSH dialog with a user name containing colons</td><td>Run with the desktop app</td><td>If the link does not complete, <code>railway_open</code> prints the values for the one dialog; that dialog is the hand work.</td></tr>
-<tr><td>Door A: the relay answered by the client; the MCP server starting in the sandbox image; the host's agent seeing its tools; T3's server as root</td><td>Run</td><td>The tools are registered the way the provider CLI in the sandbox reads them.</td></tr>
-<tr><td>Door A: the kept fork as home: a fork's copied host state, its own environment identity, <code>railway_open</code> on it, what threads show</td><td>Run once: what a copy carries and what the host does with it are known; a carried in-flight turn is run again by the host unasked</td><td>Decided: one settle step at the daemon's start, first in ready and from the login profile, claimed per host with three cases not claimed. Built inside ready only; seen to hold once from outside by a stand-in. Until the legs pass, keep-one tells an inside user that home is still the base and the agent carries on in the kept fork through the tools.</td></tr>
-<tr><td>Door A: what the host shows when its environment vanishes, when the laptop wakes, and when a resumed sandbox returns; the transient SSH failure</td><td>Run</td><td>Decided: a resumed sandbox is a new environment and the old entry stays dead. Left to run: whether the carried threads show in it.</td></tr>
+<tr><td>How editors show branches under a remote name with no remote; how the panel gets the stack's token</td><td>Looked at; one exec with the panel's shell token tried</td><td>If the panel cannot exec, a Backboard query performs that exec under the environment's access.</td></tr>
+<tr><td>Door A: a real agent session on the default size; which observable tells a turn in flight from an idle provider process</td><td>Run, per provider</td><td>The default size is 1 vCPU, and the T3 server took about 280 MB before any build <i class="k m">measured</i>.</td></tr>
+<tr><td>Door A: the desktop app adding the sandbox end to end; the host's agent seeing its tools</td><td>Run with the desktop app</td><td>If the link does not complete, <code>railway_open</code> prints the values for the one dialog.</td></tr>
+<tr><td>Door A: the kept fork as home; what the host shows when a resumed sandbox returns</td><td>Run once: what a copy carries is known.</td><td>Decided: the settle, and a resumed sandbox is a new environment. Left to run: whether the carried threads show.</td></tr>
 </tbody></table></div>
+<p>Settled since they were asked: a detached durable exec session holds the reaper off past the idle timeout; a process in the VM can outlive the exec that started it without being a session the reaper counts; the router can hold a request on the daemon's answer.</p>
+</div></details>
+</section>
+
+<section id="now">
+<h2>Where the design stands: v21</h2>
+<p class="lead">This section and the two after it are the record of the review. v21 passed independent review on 2026-12-06, round 20: no blocker, no major, four minors open. The pass is of the design. The live runs it still owes are conditions.</p>
+<p>The reviewer ran nothing: no test, no sandbox. It found that every owed run is marked as not run where it is claimed, and that no sentence rounds a unit test up to a sighting. The review is <code>docs/design/workspace-review.md</code>, “Review of v21 (round 20)”, commit <code>99fea77</code>.</p>
+
+<h3 id="conditions">The four minors and the conditions</h3>
+<p>In the reviewer's words, none of the four minors lets a tree merge that the sandbox's own daemon did not verify by a real run.</p>
+<ul class="t">
+  <li><strong>e1.</strong> A withdrawn pass can still ship from the copy of the record on the user's machine.</li>
+  <li><strong>e2.</strong> The stated limit of the record is wider than its sentence, by three cases.</li>
+  <li><strong>e3.</strong> A failure that cannot be written leaves the earlier pass standing.</li>
+  <li><strong>e4.</strong> “The harness records and checks its six” is more than was read.</li>
+</ul>
+<p><strong>Which runs the pass waits for: none.</strong> Six live runs are owed as conditions. A failure in any is a defect in what is built, not a decision the design left unmade. Five of the six reopen a major if they fail.</p>
+<details class="more"><summary>e1 to e4 in full, and what closes each</summary><div class="in">
+<p><strong>e1.</strong> The copy on the user's machine is written and removed only by a check or a ship asked from that machine. A check that fails when asked from inside does not touch it. If the sandbox then does not answer within 30 s at the ship, ship reads the file and goes on, a merge included. The result says the record was read from this machine's copy. What merges is still a tree a daemon-run check passed. <em>Closes when</em> a ship that reads the file does not merge (it pushes, opens the pull request and says why), or the sentence is cut to what holds.</p>
+<p><strong>e2.</strong> The record also answers a repeated check after three things v21 does not name: an agent host that was there and is gone; a request through the sandbox's address that writes or deletes rows, which is no command; a container removed while no daemon watched. <em>Closes when</em> the three are named in the limit, or the first is closed cheaply. The second is the product's normal use: state it, do not chase it.</p>
+<p><strong>e3.</strong> A failed check whose record cannot be written, on a full disk for one, leaves the earlier pass standing, and ship goes. <em>Closes when</em> a failure that cannot be written removes the record. If that fails too, <code>/state</code> says so.</p>
+<p><strong>e4.</strong> The redo is recorded and not judged, where condition 3 asks that it was empty. The marker the reviewer found at the seal is a file, where condition 3 says a row. <em>Closes when</em> whoever calls the freeze shown reads the redo field and the marker in the report themselves, and the design says “records” where the harness does not judge.</p>
+</div></details>
+<details class="more"><summary>The six owed runs, and what each reopens if it fails</summary><div class="in">
+<div class="scroll"><table class="w8">
+<thead><tr><th>Owed run</th><th>If it fails</th></tr></thead>
+<tbody>
+<tr><td>The first sweep with the freeze as the default: conditions 1, 2, 3, 5, 6 and 7 of <a href="#freeze-ten">the ten</a>. This is the headline sweep, running at the time of the review.</td><td>The default goes back to the stop, and the freeze leg of W7 is a <span class="sev major">major</span> until it does. Until the six are in, the headline number is a number under a default that is decided and not shown, and must be published as that.</td></tr>
+<tr><td>Conditions 4, 8, 9 and 10, in the daemon owner's live slot.</td><td>9 failing is a <span class="sev major">major</span> on the freeze as the default. 4, 8 and 10 failing are minors unless data differs.</td></tr>
+<tr><td>The last-check rule, live: a pass withdrawn by a failure; a ship refused on a fork, on a start from a save and on a resume; a real run forced by a command, a death, an unhealthy container and a registered host; one answer from the record.</td><td>A ship let go on a copy, or after a failure, is c1 open again: <span class="sev major">major</span>. The copy legs rest on the sandbox's id differing on every kind of copy, which only a live run shows for a resume.</td></tr>
+<tr><td>A check asked from the user's machine and run by the daemon.</td><td>Minor, unless the record is not written.</td></tr>
+<tr><td>The first live success of a named save taking its name (<code>nameChecked</code>).</td><td>A first save of a new name failing is a <span class="sev major">major</span> on named saves: every named save goes through it.</td></tr>
+<tr><td>The guard at the daemon's start and its retry; a host attached by an edit let through after a restart; <code>manifestUnnamed</code> said and cleared.</td><td>A container started before the guard is verified is W6 open: <span class="sev major">major</span>.</td></tr>
+</tbody></table></div>
+<p>These are round 19's legs less two that were seen once since: a merge by a ship relayed from inside, and a check run by the sandbox's own daemon, asked from inside <i class="k m">seen live</i> (door A, the ship story, run 3, 44 of 44).</p>
+</div></details>
+
+<h3 id="new">What is new since v16</h3>
+<p>For a reader who knew v16. Each rule is stated in full where its link goes.</p>
+<details class="more"><summary>The ten changes, each with where it is stated and how it is known</summary><div class="in">
+<ul class="t">
+  <li>Eight are stated, with how each is known, where these links go: <a href="#save-rule">the save rule</a>; <a href="#preparing">every copy comes up preparing</a>; <a href="#fork">forks are copies of the one sealed base</a>; <a href="#lock">the freeze is the default seal</a>; <a href="#guard-start">the guard at the daemon's start</a>; <a href="#verified">“verified” has one authority</a>; <a href="#ship-confirm">ship's confirmation is one rule</a>; <a href="#keep-one">home is where you run</a>.</li>
+  <li><strong>The data line says as of when.</strong> A forked volume's line never says “real rows” alone. From the environment: as of the time this sandbox forked it. From a save: the save's name, when it was taken, and that these are not the environment's rows now. A ship says what rows the verified check ran on <i class="k">code</i> <i class="k">unit</i> <i class="k u">not seen live</i>.</li>
+  <li><strong>Whose save is whose.</strong> The tools list this checkout's own saves first and say the others are another checkout's or machine's. <i class="k m">seen live</i> (the tools' run 6, 115 of 118). The three failures were two of the harness and one late listing, fixed since, <i class="k">unit</i> only. A save taken by another caller: <i class="k u">not seen live</i>. A second machine of the same person still has no record of its own.</li>
+</ul>
+<p><strong>Also.</strong> A sweep tries its measure once in the base before any fork is made, and takes forks left unused by an earlier sweep: <i class="k m">seen live</i> once, with two findings open with the tools' owner. A save records the turns in flight when it is taken: <i class="k">unit</i> <i class="k u">not seen live</i>. The automatic template is on again, and a start after a seal is finished by the daemon: <i class="k m">seen live</i> once each.</p>
+</div></details>
+
+<h3 id="freeze-ten">The freeze: ten conditions</h3>
+<p>Three live runs decided the freeze as the default. They were driven by hand with the old switch set, and they do not meet the earlier decision's conditions to the letter. So the default is <strong>decided, not shown</strong>. It is called shown when the first sweep under the default has ten things in its report. <strong>None of the ten has run.</strong></p>
+<details class="more"><summary>The ten conditions, who runs each, and what the three runs missed</summary><div class="in">
+<p>What the three runs missed: <code>git fsck</code> is not in the record of the first. The platform would not restart a machine's processes for the second, which leaves unshown a container dead while the lock says frozen. And the default with no switch has not run.</p>
+<div class="scroll"><table class="w8">
+<thead><tr><th class="n">#</th><th>What must be in the report</th><th>Who runs it</th></tr></thead>
+<tbody>
+<tr><td class="n">1</td><td>No <code>RLOCAL_SEAL</code> in the daemon's or the client's environment, and the seal's reply says frozen and not fallen back, each pass.</td><td>The sweep harness</td></tr>
+<tr><td class="n">2</td><td>The base's after-check ok with the workload paused, and no fork refused.</td><td>The sweep harness</td></tr>
+<tr><td class="n">3</td><td>In every fork: Postgres's log says it recovered and the redo was empty; a marker row written just before the seal is there; rows and checksums equal the base's at the seal; the Redis key and the bucket's object equal; <code>rlocal check</code> n of n.</td><td>The sweep harness</td></tr>
+<tr><td class="n">4</td><td>A loop writing rows and files until the seal, and the fork's last row matches its last file.</td><td>The daemon owner's live slot</td></tr>
+<tr><td class="n">5</td><td><code>git fsck --full</code> and <code>git status</code> in the base afterwards and in each fork.</td><td>The sweep harness</td></tr>
+<tr><td class="n">6</td><td>The base after the unseal: the same container processes (start times unchanged), 200 at its address, the time from unseal to the barrier, and how long it was sealed for n forks, with pace and steal.</td><td>The sweep harness</td></tr>
+<tr><td class="n">7</td><td>The stop pass on the same base, at like pace, for the comparison.</td><td>The sweep harness</td></tr>
+<tr><td class="n">8</td><td>At the end a teardown of a fork and of the base: the prepare's container step timed and its manifest written.</td><td>The daemon owner's live slot</td></tr>
+<tr><td class="n">9</td><td>Once: a container killed while frozen, then the unseal: services started and data equal.</td><td>The daemon owner's live slot</td></tr>
+<tr><td class="n">10</td><td>Once: a service with a volume that is not a store, and the reply says it fell back.</td><td>The daemon owner's live slot</td></tr>
+</tbody></table></div>
+<p>The harness records its six and counts sandboxes left behind <i class="k">unit</i>. Stop against freeze has one sample each at like pace, from the hand-driven runs: the seal answered in 5.5 s against 1.4 s, and the services were back 15.9 s against 1.5 s after the unseal <i class="k m">measured</i>. A direction, not a distribution. The headline sweep is owed, and this page states no number from it.</p>
+</div></details>
+
+<h3 id="evidence">The evidence as it stands</h3>
+<p>v21's word: <strong>every story is green through both doors</strong>, by the owners' reports <i class="k">reported</i>. The filmed story runs are 17, not 18: the local story has one door.</p>
+<ul class="t">
+  <li><strong>Each green is one sample</strong>, read from its owner's report and not re-run.</li>
+  <li><strong>Some ran on a slow host</strong>, so no two fork times here are like for like.</li>
+  <li><strong>The green runs are on trees older than the last-check rule.</strong> Nothing of that rule has been seen live.</li>
+  <li><strong>No story has been run through the hosted route.</strong> All of this is the prototype, on raildev.</li>
+  <li><strong>The whole save rule stands on a report</strong> nobody on this side has read at first hand <i class="k">reported</i>. What was seen is its effect, once.</li>
+</ul>
+<details class="more"><summary>Evidence, story by story and run by run</summary><div class="in">
+<p>Where no run is named below, the story is green by its owner's report <i class="k">reported</i> and no more is said: S1, S3, S5 and S6 through both doors, and S7 and S8 through door B. S8 is not run through door A and is not to be. The reviewer of round 20 did not check the count: “17 of 17” is the coordinator's word.</p>
+<div class="scroll"><table class="w8">
+<thead><tr><th>Story</th><th>Home inside (door A)</th><th>Home outside (door B)</th></tr></thead>
+<tbody>
+<tr><td>Verify a migration (S2)</td><td>Run 2, 37 of 37 <i class="k m">seen live</i>. Three forks from inside. A slow host: the home was sealed 60.7 s.</td><td>57 of 57 <i class="k m">seen live</i>. Three forks from outside, the base answering 200 afterwards.</td></tr>
+<tr><td>Build (S3)</td><td>No green run is named. Its second run is where the template with the empty files was found.</td><td>No run is named.</td></tr>
+<tr><td>Ship (S4)</td><td>Run 3, 44 of 44 <i class="k m">seen live</i>. One <code>railway_ship</code> from inside merged the verified tree. Runs 1 and 2 were red (30 and 32 of 44).</td><td>52 of 52 <i class="k m">seen live</i>. The merge went on the host's approval.</td></tr>
+<tr><td>Resume (S7)</td><td>Run 4, 39 of 39 <i class="k m">seen live</i>. The agent saved its own home from inside in 46 s. The home came back from the save in 54 s, code and data as left.</td><td>No count is given. An earlier run, 53 of 54, resumed from another checkout's save.</td></tr>
+<tr><td>Try it several ways (S9)</td><td>35 of 35 <i class="k m">seen live</i>. Four forks from inside, the home sealed 37.4 s on a healthy host.</td><td>Run 2, 51 of 51 <i class="k m">seen live</i>. The sweep reused four forks and made none. Run 1 was not green (46 of 50).</td></tr>
+</tbody></table></div>
+<p><strong>The slow host.</strong> Two timed runs are compared only when the host's steal is within five points, a pace mark is within 1.5 times, and neither side swapped heavily. In the client's run 27 two of three fork passes were host slow, and the same order of copies took 468.7 s and 89.9 s <i class="k m">measured</i>.</p>
+<p><strong>Also not shown.</strong> Both green stories that keep a fork from inside ran before the home wording was fixed. <strong>Unit only</strong>: the guard at the daemon's start and its retry; the data read as <code>unknown</code>; the first-start naming of a manifest; a named save taking its name, on every path; every crash-image case of a capture; the chain's second check and the destroy of an unvouched fork; the refusal of a save with data and no seal; the data line that says when; the freeze taken as the default with no switch.</p>
+</div></details>
 </section>
 
 <section id="review">
 <h2><span class="n">15</span>Review state</h2>
 <p class="lead">An independent reviewer has reviewed the design in twenty rounds. Its verdict on v21, 2026-12-06: passes; no blocker, no major, 4 minors open.</p>
-<p>Passing review means this is the design to build on, on the evidence of the runs that are owed. It does not mean all of it works: the reviewer ran no test and no sandbox in round 20, and the owed live runs are conditions on the pass. The four minors and the conditions are in <a href="#conditions">the first section</a>. Three versions have passed: v5, v10 and v16 before this one. {{ref:fig-tally}} shows the first five rounds.</p>
-<figure id="fig-tally">{{fig:tally}}<figcaption><b>Figure {{n:fig-tally}}. Objections, round by round.</b> The first five rounds only. Grey squares are resolved. One square was open after round five: r1, a minor, raised against v5; its sentence was corrected in v8. The second round's verdict counted nine minors and named seven, N3 to N9.</figcaption></figure>
-<h3>What round 20 found</h3>
-<p>Round 19 failed v20 on one major, c1, and four minors, d1 to d4. Round 20 read the code for each <i class="k">code</i>.</p>
-<div class="scroll"><table class="w8">
-<thead><tr><th>Id</th><th>State</th><th>The finding of round 19, in one line</th><th>Closed in v21 by</th></tr></thead>
-<tbody>
-<tr><td>c1 (a)</td><td><span class="sev ok">closed</span></td><td>A pass survived a later failed check of the same tree, and ship could merge on it.</td><td>Every real run writes the record, pass or fail. A failed record gives no “verified”, and ship returns before any export or push.</td></tr>
-<tr><td>c1 (b)</td><td><span class="sev ok">closed</span></td><td>A repeated check was answered from the record after a command or a crash.</td><td>The record answers only while nothing happened that the daemon can know of: no command, no container change, every container well, no agent host. Closed “as far as the daemon can know”; the rest is the stated limit and minor e2.</td></tr>
-<tr><td>c1 (c)</td><td><span class="sev ok">closed</span></td><td>Every copy carried its source's record with no name on it.</td><td>The record carries its sandbox's id. On any other sandbox it verifies nothing and ship refuses. The file on the user's machine is keyed by the sandbox too.</td></tr>
-<tr><td>d1</td><td><span class="sev ok">closed</span></td><td>The design said three runs had met the conditions for the freeze as the default.</td><td>It now says which conditions they missed, calls the default decided and not shown, and names the ten things and who runs each.</td></tr>
-<tr><td>d2</td><td><span class="sev ok">closed</span></td><td>A named save decided “nothing under this name” by the words of an error.</td><td>It asks the platform's list first. Not knowing renames nothing and says so. Its first live success is owed.</td></tr>
-<tr><td>d3</td><td><span class="sev ok">closed</span></td><td>What gates a hosted ship's merge was open.</td><td>It takes Backboard's gate for a destructive tool, with no rule of its own: decided, not built.</td></tr>
-<tr><td>d4</td><td><span class="sev ok">closed</span></td><td>Two defects v20 called “being fixed”.</td><td>The guard is asked for the plan last applied. A failed first write of the daemon's id is said in <code>/state</code> and tried again. Neither fix has been seen live.</td></tr>
-</tbody></table></div>
-<p>Open after round 20: e1 to e4, all minor (<a href="#conditions">the table</a>). r1, the minor open on v5, was about a merge pinned to the pull request's head and not its base; the sentence was corrected in v8, and the window it names is reported, not prevented (section 7).</p>
-<h3>What round 5 resolved</h3>
-<div class="scroll"><table class="w8">
-<thead><tr><th>Id</th><th>Severity</th><th>The objection to v4, in one line</th><th>Resolved in v5 by</th></tr></thead>
-<tbody>
-<tr><td>Q1</td><td><span class="sev ok">resolved</span></td><td>A branch deleted or renamed in the sandbox could stop all export: its old ref in the user's repository collided with the new name.</td><td>A vanished branch's ref is moved under <code>old/</code> before the fetch, in one transaction. The reviewer ran four cases: each fails without the move and succeeds with it <i class="k">ran</i>.</td></tr>
-<tr><td>Q2</td><td><span class="sev ok">resolved</span></td><td>A merge through <code>railway_ship</code> learned that the wrong thing merged after production had changed.</td><td>The merged tree is predicted and compared before merging; a difference is refused <i class="k">ran</i>. The merge was then confirmed on the user's machine; since v20 the confirmation is the approval of the tool call in the person's own host, through either door.</td></tr>
-<tr><td>n1</td><td><span class="sev ok">resolved</span></td><td>What the router holds.</td><td>Only requests from the agent's shell, only to a service being rebuilt; <code>Retry-After</code>; <code>X-Rlocal-Wait: 0</code>.</td></tr>
-<tr><td>n2</td><td><span class="sev ok">resolved</span></td><td>The stale-read count missed an outside agent's request to the public preview.</td><td>Counted; every response carries the live generation.</td></tr>
-<tr><td>n3</td><td><span class="sev ok">resolved</span></td><td>The linger against the plan's idle limit.</td><td>The smaller of 10 minutes and half the idle timeout: at most 2.5 idle timeouts in all, checked against the reaper's code <i class="k">code</i>.</td></tr>
-<tr><td>n4</td><td><span class="sev ok">resolved</span></td><td>Restart policy <code>no</code>.</td><td>The daemon applies each service's configured policy and reconciles on start.</td></tr>
-<tr><td>n5</td><td><span class="sev ok">resolved</span></td><td>After keep, the addresses change.</td><td>The keep result gives the kept fork's address.</td></tr>
-<tr><td>n6</td><td><span class="sev ok">resolved</span></td><td>Work that begins inside the VM with no client attached.</td><td>Reported by status; a row in the loss table.</td></tr>
-<tr><td>n7</td><td><span class="sev ok">resolved</span></td><td>The base after keep.</td><td>Said in the keep result, with the call that removes it.</td></tr>
-</tbody></table></div>
-<h3>What each build step waits for</h3>
-<p>This is the list of round 5: the runs that remained then and the step each gated. A step starts when its runs are recorded with their outcome. What the pass of round 20 waits on is the table of conditions in the first section.</p>
-<div class="scroll"><table class="w6 plain">
-<thead><tr><th>Step</th><th>Starts when these are run</th></tr></thead>
-<tbody>
-<tr><td>3, the connection</td><td>The held stream's remaining legs; the SDK holding one open exec against raildev.</td></tr>
-<tr><td>5, the daemon</td><td>Watcher event order across two directories; Docker after a boot from a checkpoint; seal, capture and fork timings.</td></tr>
-<tr><td>6, lifetime</td><td>Whether a process in the VM can outlive the exec that started it without being a session the reaper counts: run once, yes.</td></tr>
-<tr><td>7, the workspace path</td><td>The probe's counts from real threads; bundle, seed and export times; how editors show the refs.</td></tr>
-<tr><td>8, submodules and LFS</td><td>Git LFS end to end in the image; nested submodules.</td></tr>
-<tr><td>9, the remaining jobs</td><td><code>railway_ship</code> against a real hosting repository.</td></tr>
-<tr><td>10, door A</td><td>Whether the router can hold a request; the six door-A runs of section 14.</td></tr>
-<tr><td>12, the deletion</td><td>Step 11 green.</td></tr>
-</tbody></table></div>
-<h3>Earlier rounds</h3>
-<div class="scroll"><table class="w6 plain">
-<thead><tr><th>Round</th><th>Verdict</th><th>What it changed</th></tr></thead>
-<tbody>
-<tr><td>1, on v1</td><td>Build after the listed changes. 5 blockers, 12 major, 6 minor.</td><td>Eager export and capture on teardown; the generation and the barrier; the fork as a procedure with a ready state; one tool set for every target; the held stream.</td></tr>
-<tr><td>2, on v2</td><td>Do not build past measurement. 5 major open.</td><td>A probe before the switch; a teardown prepare that cannot refuse; submodules and LFS in the seed; heartbeat only with work in hand; refs with no remote.</td></tr>
-<tr><td>3, on v3</td><td>Not yet. 6 major, 8 minor open.</td><td>Snapshots outside the branch namespace; lifetime owned from inside; the router's wait; one ship operation; the kept fork as home; the old path deleted last.</td></tr>
-<tr><td>4, on v4</td><td>Two design changes short. 2 major, 7 minor open. Steps 1 and 2 can start.</td><td>The nine changes above, in v5.</td></tr>
-<tr><td>5, on v5</td><td><strong>Passes.</strong> 1 minor open.</td><td>r1: what a pinned merge does and does not stop.</td></tr>
-<tr><td>6 to 9, on v6 to v9</td><td>Did not pass. Round 6: 6 major, all in the part v6 added. Round 9: 3 major.</td><td>Where each piece would live in production (section 5).</td></tr>
-<tr><td>10, on v10</td><td><strong>Passes.</strong> 9 minor open.</td><td>What the label on an answer means now that the wait is released per service; three rules of lifetime.</td></tr>
-<tr><td>11, on v11</td><td>Does not pass. 1 major, 11 minor.</td><td>The major: a repeated edit was said to be refused by its hash, and an edit could carry none. v12: an edit of a file that exists must carry its hash.</td></tr>
-<tr><td>12, on v12</td><td>Does not pass. 2 major, 9 minor.</td><td>Both majors were sentences that promised more than the mechanism under them. v13: the hash on an edit is the agent's own in both homes; what a copy carries of a host is cleared.</td></tr>
-<tr><td>13, on v13</td><td>Does not pass. 1 major, 8 minor.</td><td>The ready procedure does not stand between a copy and a host's server. v14: the settle is one repeatable step at the daemon's own start, first in ready, and from the login profile; what that cannot cover is listed as not claimed.</td></tr>
-<tr><td>14, on v14</td><td>Does not pass. 1 major, 6 minor.</td><td>A long think held a sandbox without bound. v15: a turn in flight is work for two hours from its request and no longer; an open host with nothing in flight is no work.</td></tr>
-<tr><td>15, on v15</td><td>Does not pass. 1 major, 6 minor.</td><td>A resumed sandbox keeping its host identity could put one identity on two live sandboxes. v16 withdraws it: every copy gets a new identity, a resume included.</td></tr>
-<tr><td>16, on v16</td><td><strong>Passes.</strong> 3 minor open.</td><td>v17 then brought the text to what was decided, built and measured since, the freezing seal among it.</td></tr>
-<tr><td>17, on v17</td><td>Does not pass. 3 major, 4 minor.</td><td>All three majors were about what a copied disk is when it was not taken of a stopped, sealed disk. v18, not sent to review, and v19: a save is believed only for what it vouches for; every copy comes up preparing; the freeze becomes the default on live runs, not on a review.</td></tr>
-<tr><td>18, on v19</td><td>Does not pass. 2 major, 7 minor.</td><td>v20: a manifest vouches for one take; n forks are n copies of the one sealed base; where the disk cannot tell, the data is unknown; three classes of tree; a named save never leaves neither.</td></tr>
-<tr><td>19, on v20</td><td>Does not pass. 1 major, 4 minor.</td><td>The major: three ways a ship could merge on a record that should not count. v21: verified is the last check's answer, names its sandbox, and answers a repeat only under stated conditions.</td></tr>
-<tr><td>20, on v21</td><td><strong>Passes.</strong> 4 minor open. The owed live runs are conditions.</td><td>Nothing yet: the four minors are open.</td></tr>
-</tbody></table></div>
+<p>Passing review means this is the design to build on. It does not mean all of it works. Three versions passed before this one: v5, v10 and v16.</p>
+<figure id="fig-tally">{{fig:tally}}<figcaption><b>Figure {{n:fig-tally}}. Objections, round by round.</b> The first five rounds only. Grey squares are resolved. One square was open after round five: r1, a minor. Its sentence was corrected in v8.</figcaption></figure>
 <p>Three changes of direction came from the owner between rounds and are in force: both doors, seamlessly; forks are always reached through the tools; this is a user-experience design, so no objection rests on where a credential lives.</p>
+<details class="more"><summary>What round 20 found, and the twenty rounds in brief</summary><div class="in">
+<p>Round 19 failed v20 on one major, c1, and four minors, d1 to d4. Round 20 read the code for each and found each closed <i class="k">code</i>.</p>
+<ul class="t">
+  <li><strong>c1 (a).</strong> A pass survived a later failed check, and ship could merge on it. Now every real run writes the record, pass or fail.</li>
+  <li><strong>c1 (b).</strong> A repeated check was answered from the record after a command or a crash. Closed “as far as the daemon can know”. The rest is the stated limit and minor e2.</li>
+  <li><strong>c1 (c).</strong> Every copy carried its source's record with no name on it. Now the record carries its sandbox's id.</li>
+  <li><strong>d1.</strong> The design said three runs had met the conditions for the freeze. It now calls the default decided and not shown.</li>
+  <li><strong>d2.</strong> A named save decided “nothing under this name” by the words of an error. It now asks the platform's list first. Its first live success is owed.</li>
+  <li><strong>d3.</strong> What gates a hosted ship's merge was open. It takes Backboard's gate for a destructive tool: decided, not built.</li>
+  <li><strong>d4.</strong> Two defects v20 called “being fixed”: the plan the guard asks for, and a failed first write of the daemon's id. Neither fix has been seen live.</li>
+</ul>
+<p><strong>The rounds.</strong> Rounds 1 to 4 did not pass. Round 5 passed v5 with 1 minor open, r1: a merge pinned to the pull request's head and not its base. Rounds 6 to 9 did not pass, on where each piece would live in production. Round 10 passed v10 with 9 minor open. Rounds 11 to 15 did not pass, each on one or two majors: the edit hash, what a copy carries of a host, a long think without bound, a resumed sandbox's identity. Round 16 passed v16 with 3 minor open. Rounds 17 to 19 did not pass, on what a copied disk may be trusted for and on what “verified” means. v18 was not sent to review. Round 20 passed v21.</p>
+</div></details>
 </section>
 
 <section id="plan">
 <h2><span class="n">16</span>Build plan</h2>
-<p class="lead">Thirteen steps. Each leaves the system working and has its own tests. The new path is built beside the old one; nothing is deleted until every story passes on the new path through both doors.</p>
-<figure id="fig-roadmap">{{fig:roadmap}}<figcaption><b>Figure {{n:fig-roadmap}}. The build plan.</b> Steps 1 and 2 change no product path and have started <i class="k">reported</i>. Steps 7 to 11 build the workspace path beside the old one. Step 12, in accent, deletes the old path, and only after step 11 is green.</figcaption></figure>
-<h3>What is deleted</h3>
-<div class="scroll"><table class="w6 plain">
-<thead><tr><th>At step</th><th>Deleted</th></tr></thead>
+<p class="lead">Thirteen steps. Each leaves the system working and has its own tests. The new path is built beside the old one. Nothing is deleted until every story passes on the new path through both doors.</p>
+<figure id="fig-roadmap">{{fig:roadmap}}<figcaption><b>Figure {{n:fig-roadmap}}. The build plan.</b> Steps 1 and 2 change no product path and have started <i class="k">reported</i>. Step 12, in accent, deletes the old path, and only after step 11 is green.</figcaption></figure>
+<p><strong>How done is proven.</strong> Each story runs through both doors against the same fixtures, and is green only when both runs are, with local-touch and stale-read counts of zero. A ledger row is closed only by an independent verifier that runs the evidence, never by whoever did the work.</p>
+<p>Each invariant has a test that fails when it is broken. Many now exist as unit tests <i class="k">unit</i>. No live leg is recorded as passed, beyond the single sightings this page names.</p>
+<details class="more"><summary>The 23 invariants, and where each test stands</summary><div class="in">
+<p>Every core test makes its change three ways: through <code>edit</code>, by writing the file directly as an inside agent does, and both at once. The results must be the same.</p>
+<div class="scroll"><table class="w8">
+<thead><tr><th>#</th><th>Invariant</th><th>Where its test stands</th><th>Step</th></tr></thead>
 <tbody>
-<tr><td>4</td><td>The uncommitted <code>sandboxExecBatch</code> in Backboard is reverted. Nothing calls it.</td></tr>
-<tr><td>5</td><td>The local follower, replaced in the same step by the daemon's watcher, which S8 proves.</td></tr>
-<tr><td>12, and not before</td><td>The sandbox follower; whole-tree upload, sync manifests and tree comparison; the shipped changes document; every spawn of <code>railway sandbox exec</code>; use of the deprecated <code>sandboxExec</code>; the checkout's sandbox, sync and template records; “edit in your own checkout” in every instruction, result and skill file. Every harness is run again after it.</td></tr>
+<tr><td>W1</td><td>After creation nothing outside overwrites the working tree.</td><td></td><td>7</td></tr>
+<tr><td>W2</td><td>No result reflects code older than the generation current when asked. Every result states its generation.</td><td></td><td>5</td></tr>
+<tr><td>W3</td><td>Work up to the last finished export is in the target. <code>discard</code> is passed only after verifying.</td><td></td><td>7</td></tr>
+<tr><td>W4</td><td>A destroy without <code>discard</code> captures the disk first, whatever the prepare does.</td><td></td><td>4</td></tr>
+<tr><td>W5</td><td>An untracked secret-named file is in no snapshot and no exported object, and is named.</td><td></td><td>7</td></tr>
+<tr><td>W6</td><td>A copied disk serves nothing and runs nothing until it is ready. An impossible step ends in <code>failed</code>.</td><td><code>preparing</code> before <code>/ready</code>: seen live on a start from a template and from a named save. The guard at a daemon's start in a real sandbox, and a disk that comes up open: not run.</td><td>5</td></tr>
+<tr><td>W7</td><td>A fork's data matches the code applied at the seal.</td><td>Not run as written. Seen by hand behind the old switch, three runs. The freeze as the default is decided, not shown.</td><td>5</td></tr>
+<tr><td>W8</td><td>A stale <code>edit</code> is refused, never merged. No reader sees half a file.</td><td>An edit with no hash refused, and one edit sent twice changing the file once: built, not run live.</td><td>5</td></tr>
+<tr><td>W9</td><td>A <code>once</code> command runs at most once per data.</td><td>Fresh data clears the claims, and unknown data keeps them: unit only, not run.</td><td>9</td></tr>
+<tr><td>W12</td><td>No workload container starts before the guard is verified.</td><td>A resume from a prepared teardown capture read as vouched, seen live twice. The crash-image cases: unit only.</td><td>5</td></tr>
+<tr><td>W13</td><td>No sandbox fact is owned by a checkout. The user's git configuration is untouched.</td><td></td><td>7</td></tr>
+<tr><td>W14</td><td>The public feed serves no source or logs.</td><td></td><td>7</td></tr>
+<tr><td>W15</td><td>Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox.</td><td></td><td>7</td></tr>
+<tr><td>W16</td><td>A story run is green only with local-touch and stale-read counts of zero.</td><td></td><td>2, 7</td></tr>
+<tr><td>W17</td><td>Work in hand keeps a sandbox alive without the user's machine, where an outside client has started the counted session. Nothing else does, and no single turn or command for more than two hours.</td><td>Run once for a long think and FAILED. The build says six hours where two is decided: fails on the number. A client told when there is work and no session cannot pass as built: nothing sends the notice.</td><td>6</td></tr>
+<tr><td>W18</td><td>Submodules and LFS files arrive as they are in the checkout.</td><td></td><td>8</td></tr>
+<tr><td>W19</td><td>The core cannot tell the doors apart.</td><td></td><td>11</td></tr>
+<tr><td>W20</td><td>A sandbox can be handed between doors.</td><td></td><td>10</td></tr>
+<tr><td>W21</td><td>The tools work from inside a sandbox.</td><td></td><td>10</td></tr>
+<tr><td>W22</td><td>A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told.</td><td></td><td>10</td></tr>
+<tr><td>W23</td><td>Ship means one thing from either home.</td><td>The one confirmation: seen live once from inside. What ships is the last check's answer: none of that run live.</td><td>9</td></tr>
+<tr><td>W24</td><td>After keep-one, “carry on” works from either home. No turn runs in a copy unasked, claimed per host, with cases not claimed.</td><td>A fork made from inside by a turn, with the host's server then started on it: fails today.</td><td>10</td></tr>
+<tr><td>W25</td><td>Backboard holds no session; it may hold a stream.</td><td>Known not to hold: a repeated command that is not <code>once</code>; a daemon restarted inside a request. No test exists yet.</td><td>none yet</td></tr>
 </tbody></table></div>
-<h3>How each invariant gets its test</h3>
-<p>Through v10 none of these tests existed. Many now exist as unit tests, found by name in the repository's tests <i class="k">unit</i>; a name is not proof that every leg in a row is covered. The live legs are a separate matter: none is recorded as passed, beyond the single sightings this page names. Every core test makes its change three ways: through <code>edit</code>, by writing the file directly as an inside agent does, and both at once. The results must be the same.</p>
-<div class="scroll"><table class="w10">
-<thead><tr><th>#</th><th>Invariant</th><th>The test that fails when it is broken</th><th>Step</th></tr></thead>
-<tbody>
-<tr><td>W1</td><td>After creation nothing outside overwrites the working tree.</td><td>Import a bundle whose branch conflicts with uncommitted work: tree and index byte-identical before and after.</td><td>7</td></tr>
-<tr><td>W2</td><td>No result reflects code older than the generation current when asked; every result states its generation.</td><td>A run sent immediately after a change with builds slowed, 1,000 times; ten changes in a row build the tenth; a failed build returns the failure; a flush raises no generation.</td><td>5</td></tr>
-<tr><td>W3</td><td>Work up to the last finished export is in the target; <code>discard</code> is passed only after verifying.</td><td>Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. Branches deleted and renamed between exports: each next export succeeds.</td><td>7</td></tr>
-<tr><td>W4</td><td>A destroy without <code>discard</code> captures the disk first, whatever the prepare does.</td><td>Idle path, explicit destroy, prepare failing, hanging and absent, capture failure, expiry, cap; live: kill the client, let the timer fire, boot the capture, find the uncommitted file.</td><td>4</td></tr>
-<tr><td>W5</td><td>An untracked secret-named file is in no snapshot and no exported object, and is named.</td><td>An untracked <code>.env</code> at seed and one created in the sandbox: no exported ref reaches either.</td><td>7</td></tr>
-<tr><td>W6</td><td>A copied disk serves nothing and runs nothing until it is ready; an impossible step ends in <code>failed</code>.</td><td>Client withheld: no container, all requests refused. Kill after each step: the next caller completes. Every copy of a disk a daemon ran on reads <code>preparing</code> before <code>/ready</code>: seen live on a start from a template and from a named save; for a never-saved sandbox's capture, unit only. The guard at a daemon's start in a real sandbox, its own retry, and a disk that comes up open: not run. Seen live on the gate as built before: a killed service restarted with the guard in place; held with the reason while the guard could not be installed.</td><td>5</td></tr>
-<tr><td>W7</td><td>A fork's data matches the code applied at the seal. Under the stopping seal the database starts from a clean shutdown; under the freezing seal it starts by recovery with nothing to replay.</td><td>Write database and workspace in a loop, fork, compare the fork's last row with its last file: not run as written. By the freeze: every row committed before the seal's reply is in the fork, the store's log says it recovered and the redo was empty, rows and checksums equal the base's; the same for five forks. Seen by hand behind the old switch, three runs. The freeze as the default is decided, not shown, until the ten conditions are in one report.</td><td>5</td></tr>
-<tr><td>W8</td><td>A stale <code>edit</code> is refused, never merged; no reader sees half a file.</td><td>Two clients on one hash: one succeeds. 1,000 edits under a looping reader. Line endings, modes, symlinks, paths outside the workspace, case-only renames. In both homes alike: an edit of an existing file with no hash is refused with no read made inside the call, and one edit sent twice with the hash the caller read changes the file once (built, not run live). A refusal gives no hash (built in all three, not run live); its sentence is the daemon's, printed by each home unchanged (decided, not built). A sweep's edit carries the base's hash as read.</td><td>5</td></tr>
-<tr><td>W9</td><td>A <code>once</code> command runs at most once per data.</td><td>Kill the client mid-migration and retry: one run, one result, not reaped meanwhile. Fresh data clears the claims whoever made the copy ready; where the disk cannot tell, the data reads <code>unknown</code>, the claims stand and the command does not run again. Both legs unit only, not run.</td><td>9</td></tr>
-<tr><td>W12</td><td>No workload container starts before the guard is verified.</td><td>Boot a fork, a save and a capture with the client withheld 60 s: no workload container runs. A capture as a crash image: a resume from a prepared teardown capture read as vouched, seen live twice; a capture with no manifest of its own, a file newer than the prepare's mark, and a prepare whose container step failed each read as a crash image, unit only.</td><td>5</td></tr>
-<tr><td>W13</td><td>No sandbox fact is owned by a checkout; the user's git configuration is untouched.</td><td>Create from one directory; attach, edit, export and destroy from an empty one by name.</td><td>7</td></tr>
-<tr><td>W14</td><td>The public feed serves no source or logs.</td><td>Walk every public path: no diff, file content or log line.</td><td>7</td></tr>
-<tr><td>W15</td><td>Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox.</td><td>Count frames per tool call in the story harness.</td><td>7</td></tr>
-<tr><td>W16</td><td>A story run is green only with local-touch and stale-read counts of zero.</td><td>Recorded per run, per door; first measured by the probe.</td><td>2, 7</td></tr>
-<tr><td>W17</td><td>Work in hand keeps a sandbox alive without the user's machine, where an outside client has started the counted session; nothing else does, and no single turn or command for more than two hours.</td><td>A detached <code>rlocal alive</code> session alone holds the reaper off for three idle timeouts. Client killed, agent mid-turn: not reaped (run once for a long think and FAILED; failed as built until run again). On the new code: the opener starts the session on a fork; a stopped agent with no keeper is held, for two hours from the turn's request and not after (the build says six: fails on the number); a client whose stream is open is told when there is work and no session, and starts it (cannot pass as built: nothing sends the notice); an open host with nothing in flight is told nothing and is reaped; a carried run on a copy with no host's server holds nothing. Then no work: reaped, captured, and the next call says so. An open host with an idle thread: reaped. The time from last work to the reap is recorded and asserted against 2.5 idle timeouts plus the measured margin. A call from outside after an idle exit is told the session has ended on its own answer, and the connection starts it with no round trip added. A fork nobody visits idles out one linger after it began to wait. A killed daemon is started again within 30 s.</td><td>6</td></tr>
-<tr><td>W18</td><td>Submodules and LFS files arrive as they are in the checkout.</td><td>A fixture with a nested submodule and an LFS file, their servers blocked.</td><td>8</td></tr>
-<tr><td>W19</td><td>The core cannot tell the doors apart.</td><td>Each of the nine stories through both doors on the same fixture: the same generations, builds, check results, fork states and exported tree.</td><td>11</td></tr>
-<tr><td>W20</td><td>A sandbox can be handed between doors.</td><td>Start outside, edit, open inside, edit natively, close, read that edit from outside: one branch, consecutive generations.</td><td>10</td></tr>
-<tr><td>W21</td><td>The tools work from inside a sandbox.</td><td>From an agent at home in the base: fork, edit and run in each fork, sweep, keep one.</td><td>10</td></tr>
-<tr><td>W22</td><td>A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told.</td><td>Edit natively and <code>curl</code> at once with builds slowed: the new behaviour and the edit's generation in the header. A build past 60 s, or failing: 503 naming the generation. The same from outside at the public address, with <code>curl</code>, node's <code>fetch</code> and no User-Agent. A build longer than the bound answers the words, never the old version or a 502. A sibling called by its internal name, a service the build does not touch, and a browser are not held; a sibling called by its public address is. With the daemon stopped the request passes with <code>X-Rlocal-Daemon: gone</code> and no label.</td><td>10</td></tr>
-<tr><td>W23</td><td>Ship means one thing from either home.</td><td>From outside and from inside: the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after. A base that moved before a merge: refused, nothing merged, the paths named. The confirmation is one rule: a merge asked from outside and one asked from inside and relayed both go on the approval of the tool call, and neither is asked a second question; seen live once from inside. What ships is the last check's answer: after a failed check ship refuses; after a command or a killed container every probe runs; on a fork, a start from a save and a resume ship refuses until a check passes there. None of that run live.</td><td>9</td></tr>
-<tr><td>W24</td><td>After keep-one, “carry on” works from either home. No turn runs in a copy unasked, claimed per host; not claimed for a host started through no login shell before any daemon, a sandbox rlocal did not make, or a host with no entry.</td><td>From outside: a tool call with no name acts in the kept fork. From inside: the kept fork opens as a distinct environment with the hand-over note; until that is built, the stated interim result. A fork made from inside by a turn, the host's server then started on it each way it can be: its own identity, no run started until someone asks, the setting put back (fails today). The same with the server started while the copy is preparing, on a copy failed at each step, on a copy the platform made, with no registration from any tool, with an override set, on a second restart, and for a template start and a resume, each with an identity of its own; a save resumed while its source runs and one capture resumed twice give distinct identities; a host already running at the first settle is left alone and said to be. One owner of the identity; home read right in a launcher-started server.</td><td>10</td></tr>
-<tr><td>W25</td><td>Backboard holds no session; it may hold a stream.</td><td>Kill any Backboard process or close any stream between two calls: the next answers the same. Close the stream under a call: answered from the kept reply, carried out once. Kill the process after an edit was applied and repeat the call: the file is changed once. Known not to hold: a repeated command that is not <code>once</code>; a daemon restarted inside a request. No test exists yet.</td><td>none yet</td></tr>
-</tbody></table></div>
-<p>W10 and W11 of v2 are withdrawn and their numbers are not reused.</p>
-<h3>How done is proven</h3>
-<ul class="t">
-  <li><strong>Both doors, every story.</strong> The storyboard harnesses run each of the nine stories through door A and through door B against the same fixtures and compare them (W19). A story is green only when both runs are, with local-touch and stale-read counts of zero.</li>
-  <li><strong>Films.</strong> Each story is filmed twice, once per door, as a real thread on the real app reaching the same outcome.</li>
-  <li><strong>Numbers.</strong> Time per turn and per story, three runs per door, on the scoreboard with floors.</li>
-  <li><strong>The ledger.</strong> Every request has a row with the evidence required. A row is closed only by an independent verifier that runs the evidence, never by whoever did the work.</li>
-  <li><strong>The architecture document</strong> is updated in the same commit as each step.</li>
-</ul>
+<p>W10 and W11 of v2 are withdrawn and their numbers are not reused. The test for each invariant is written out in <code>docs/design/workspace.md</code>.</p>
+<p><strong>What is deleted.</strong> At step 4, the uncommitted <code>sandboxExecBatch</code> in Backboard is reverted. At step 5, the local follower is replaced by the daemon's watcher. At step 12, and not before: the sandbox follower, whole-tree upload and sync, every spawn of <code>railway sandbox exec</code>, the checkout's sandbox records, and “edit in your own checkout” in every instruction and skill file. Every harness is run again after it.</p>
+</div></details>
 </section>
 
 <section id="glossary">
 <h2><span class="n">17</span>Glossary</h2>
+<p class="lead">The terms this page uses in a fixed sense.</p>
+<details class="more"><summary>The terms not defined where they are first used</summary><div class="in">
 <div class="scroll"><table class="w6">
 <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td>Workspace</td><td>The git repository the work happens in: <code>/work/&lt;project&gt;</code> on a sandbox's disk, or the user's directory for the local target.</td></tr>
-<tr><td>Core</td><td>Everything that is true of a workspace whoever edits it. It lives with the workspace.</td></tr>
 <tr><td>Daemon</td><td>The one rlocal process per workspace that runs the core. Today it exists as the apply server.</td></tr>
 <tr><td>Home</td><td>The workspace the agent is running beside. An agent has exactly one.</td></tr>
-<tr><td>Door</td><td>Where the agent's home is. Door A: home is the sandbox. Door B: home is the user's machine. A door owns nothing.</td></tr>
+<tr><td>Door</td><td>Where the agent's home is. Door A: the sandbox. Door B: the user's machine.</td></tr>
 <tr><td>Workspace tools</td><td><code>read</code>, <code>write</code>, <code>edit</code>, <code>search</code>, <code>list</code>, <code>run</code>. How any agent reaches any sandbox it is not running in.</td></tr>
-<tr><td>Attached client</td><td>One loop of rlocal's code on the user's machine: connect, export on notification, relay, ship. A stand-in.</td></tr>
-<tr><td>Stand-in</td><td>A piece of the prototype that would not exist in a product, built because it is what can be run on raildev. Section 5 names the production home of each.</td></tr>
-<tr><td>Relay</td><td>How a tool call from inside a sandbox reaches Backboard or another sandbox: up the held stream to the attached client, and on from there.</td></tr>
-<tr><td>Work in hand</td><td>What the daemon counts as a reason to stay alive: a build, a run, a recent request or file change, an agent turn in flight, a connected person, an explicit hold.</td></tr>
-<tr><td>Hand-over note</td><td>What an agent arriving in a sandbox is shown first: what was asked, what has been done, what is running, the last check.</td></tr>
-<tr><td>Connector</td><td>The process in the sandbox that relays the held stream's JSON lines to the daemon's socket.</td></tr>
+<tr><td>Attached client</td><td>One loop of rlocal's code on the user's machine: connect, export, relay, ship. A stand-in.</td></tr>
+<tr><td>Stand-in</td><td>A piece of the prototype that would not exist in a product, built because it is what can be run on raildev.</td></tr>
+<tr><td>Relay</td><td>How a tool call from inside a sandbox reaches Backboard or another sandbox: up the held stream to the attached client.</td></tr>
+<tr><td>Linger</td><td>How long <code>rlocal alive</code> waits after the last work before exiting: the smaller of 10 minutes and half the sandbox's idle timeout.</td></tr>
 <tr><td>Generation</td><td>A counter the daemon raises for every change to the workspace. It only increases.</td></tr>
 <tr><td>Applied</td><td>The newest generation whose build finished and whose containers run.</td></tr>
-<tr><td>Barrier</td><td>The wait in front of every operation that reads running code: the watcher has flushed and <code>applied</code> has caught up.</td></tr>
-<tr><td>Seal</td><td>Quiescing a workspace before a copy: requests drained, work-in-progress commit built, the workload frozen (the default: decided, not shown) or stopped and removed, disk synced.</td></tr>
-<tr><td>Freeze</td><td>The default kind of seal: apps paused, each store made durable by its own command, stores paused. Nothing is restarted at the unseal. A copy's database starts by recovery.</td></tr>
-<tr><td>Manifest</td><td>The record a save or a seal writes last on the disk: whose disk it is, the trees it vouches for, what is checked at the start. It vouches for one take and is then removed from the live disk.</td></tr>
-<tr><td>Vouched</td><td>Of a tree on a saved disk: proven not to have changed between the save's mark and the platform's answer. There are three classes: vouched, checked at start, and not trusted.</td></tr>
-<tr><td>Verified</td><td>The answer of the last check the sandbox's own daemon ran, when that check passed. The record names its sandbox; a copy has none of its own until it checks.</td></tr>
-<tr><td>Fork</td><td>Of a volume: a copy-on-write clone, independent of its source. Of a sandbox: a new sandbox from the sealed source's disk with its own fork of each volume, restarted, on its own branch.</td></tr>
-<tr><td>Ready procedure</td><td>What the daemon runs on a copied disk before serving anything: the settle, no containers, guard verified, own branch, manifest with what the data is, services. Every copy comes up needing it.</td></tr>
+<tr><td>Seal</td><td>Quiescing a workspace before a copy: requests drained, work-in-progress commit built, the workload frozen or stopped, disk synced.</td></tr>
+<tr><td>Freeze</td><td>The default kind of seal: apps paused, each store made durable by its own command, stores paused.</td></tr>
+<tr><td>Manifest</td><td>The record a save or a seal writes last on the disk: whose disk it is and the trees it vouches for. It vouches for one take.</td></tr>
+<tr><td>Vouched</td><td>Of a tree on a saved disk: proven not to have changed between the save's mark and the platform's answer.</td></tr>
+<tr><td>Verified</td><td>The answer of the last check the sandbox's own daemon ran, when that check passed.</td></tr>
+<tr><td>Fork</td><td>Of a volume: a copy-on-write clone. Of a sandbox: a new sandbox from the sealed source's disk with its own fork of each volume, on its own branch.</td></tr>
 <tr><td>Snapshot</td><td>The work-in-progress commit the daemon builds on every generation change, without moving HEAD, the index or the tree.</td></tr>
-<tr><td>Export</td><td>Moving new commits and the snapshot into the export target as git refs.</td></tr>
-<tr><td>Export target</td><td>Where exported work goes: the user's repository, or a bare repository under the rlocal home.</td></tr>
-<tr><td>Seed</td><td>The one bundle that brings code into a new sandbox at create.</td></tr>
-<tr><td>Import</td><td>A later bundle that adds refs to the workspace and never touches its working tree.</td></tr>
-<tr><td>Save</td><td>A disk-only checkpoint of a sealed sandbox, taken on request. It is taken under an unchecked name and gets the name asked for only after its check.</td></tr>
+<tr><td>Export</td><td>Moving new commits and the snapshot into the export target as git refs. The target is the user's repository, or a bare repository under the rlocal home.</td></tr>
+<tr><td>Seed, import</td><td>The seed is the one bundle that brings code into a new sandbox. An import is a later bundle that adds refs and never touches the working tree.</td></tr>
+<tr><td>Save</td><td>A disk-only checkpoint of a sealed sandbox, taken on request.</td></tr>
 <tr><td>Capture</td><td>A disk-only checkpoint Backboard takes before a teardown that no client declared safe. Kept 7 days.</td></tr>
-<tr><td>Once</td><td>A named run that is never started twice on the same data.</td></tr>
 <tr><td>R</td><td>The round-trip time of one message from where the agent's tools run to a sandbox's daemon.</td></tr>
-<tr><td>Stale-read count</td><td>Requests by the agent that reached a service while a build was pending: from its own shell past the router, or from outside to the public preview. The target is zero.</td></tr>
-<tr><td>Linger</td><td>How long <code>rlocal alive</code> waits after the last work before exiting: the smaller of 10 minutes and half the sandbox's idle timeout.</td></tr>
+<tr><td>Stale-read count</td><td>Requests by the agent that reached a service while a build was pending. The target is zero.</td></tr>
 <tr><td>Local-touch count</td><td>Project files modified locally, and native file-tool calls on project paths, during a sandbox session from outside. The target is zero.</td></tr>
 <tr><td>Guard</td><td>The rule set in the sandbox's kernel that refuses new connections to the environment's private network.</td></tr>
-<tr><td>Slice</td><td>The subset of a project's services that runs in a sandbox.</td></tr>
 <tr><td>raildev</td><td>Railway's development environment. All live work for this design happens there.</td></tr>
 </tbody></table></div>
+</div></details>
 </section>
 </main>
 </div>

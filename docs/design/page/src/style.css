@@ -120,3 +120,15 @@ svg.dg .grid { stroke: var(--line); stroke-width: 1; } svg.dg .fillsoft { fill: 
 .key { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; max-width: 60rem; }
 .key span { display: inline-flex; align-items: center; gap: 8px; } .key svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* Folded detail: exact conditions, long tables and run-by-run evidence sit behind a summary that says what is inside. */
+details.more { border: 1px solid var(--line); border-radius: 6px; background: var(--fig); margin: 12px 0 16px; max-width: 60rem; }
+details.more > summary { cursor: pointer; padding: 8px 14px; font-weight: 500; font-size: 15px; color: var(--accent); }
+details.more > summary span { font-weight: 400; color: var(--muted); }
+details.more[open] > summary { border-bottom: 1px solid var(--line); }
+details.more > .in { padding: 2px 14px 8px; font-size: 15px; }
+details.more > .in > .scroll { background: var(--bg); }
+details.more > .in figure:first-child { margin-top: 14px; }
+.statusbox { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--fig); font-size: 14.5px; line-height: 1.5; }
+.statusbox p { margin: 3px 0; max-width: none; } .statusbox b { font-weight: 600; }
+ul.rules { max-width: 44rem; margin: 10px 0; padding-left: 1.25em; } ul.rules li { margin: 6px 0; }
