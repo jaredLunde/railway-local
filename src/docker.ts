@@ -207,21 +207,52 @@ export async function thawWorkload(project: string, keep: string): Promise<{ ok:
 }
 
 /**
- * After a thaw: waits until no workload container is `unhealthy` or `health: starting`. A probe that ran while its
- * container was frozen failed, and Docker says `unhealthy` until the next one passes (one probe interval at most).
- * Not ok: a container stopped running, or the health did not come back in `timeoutMs`.
+ * Runs a container's own health check now, as Docker would at its next tick: the test of its config, in the
+ * container. True when it passes; false when it fails or the container has no shell test.
  */
-export async function healthBack(project: string, keep: string, timeoutMs = 60_000, everyMs = 250): Promise<{ ok: boolean; ms: number; lines?: string[] }> {
+export async function ownCheckPasses(name: string): Promise<boolean> {
+  const found = await docker(["inspect", name, "--format", "{{json .Config.Healthcheck.Test}}"]);
+  let test: unknown;
+  try {
+    test = JSON.parse(found.stdout.trim());
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(test) || test.length < 2) return false;
+  const argv = test[0] === "CMD-SHELL" ? ["sh", "-c", String(test[1])] : test[0] === "CMD" ? test.slice(1).map(String) : undefined;
+  if (!argv) return false;
+  return (await docker(["exec", name, ...argv])).status === 0;
+}
+
+/**
+ * After a thaw: waits until every workload container's health check passes. A probe that ran while its container
+ * was frozen failed, and Docker says `unhealthy` until its next one passes: a whole interval (10 s) at worst. So
+ * this does not wait for Docker's tick: a container Docker does not call healthy has its own check run here, at
+ * once, and a pass is the answer (Docker's word follows at its next tick). Each check is a process in the
+ * container, so one is not repeated sooner than four times what the last round took.
+ * Not ok: a container stopped running, or the checks did not pass in `timeoutMs`.
+ */
+export async function healthBack(
+  project: string,
+  keep: string,
+  timeoutMs = 60_000,
+  everyMs = 250,
+  deps: { rows: (project: string) => Promise<Container[]>; check: (name: string) => Promise<boolean> } = { rows: containersAsync, check: ownCheckPasses },
+): Promise<{ ok: boolean; ms: number; lines?: string[]; checked?: string[] }> {
   const started = performance.now();
+  const passed = new Set<string>();
   for (;;) {
-    const rows = (await containersAsync(project)).filter(row => row.service !== keep);
+    const rows = (await deps.rows(project)).filter(row => row.service !== keep);
     const gone = rows.find(row => row.state !== "running" && !(row.state === "exited" && row.exitCode === 0) && row.state !== "created");
+    if (gone) return { ok: false, ms: Math.round(performance.now() - started), lines: [`${gone.name} is ${gone.state} after the thaw`] };
+    const waiting = rows.filter(row => row.state === "running" && row.health !== "" && row.health !== "healthy" && !passed.has(row.name));
+    const asked = performance.now();
+    await Promise.all(waiting.map(async row => ((await deps.check(row.name).catch(() => false)) ? passed.add(row.name) : undefined)));
+    const still = waiting.filter(row => !passed.has(row.name));
     const ms = Math.round(performance.now() - started);
-    if (gone) return { ok: false, ms, lines: [`${gone.name} is ${gone.state} after the thaw`] };
-    const waiting = rows.filter(row => row.state === "running" && row.health !== "" && row.health !== "healthy");
-    if (!waiting.length) return { ok: true, ms };
-    if (ms >= timeoutMs) return { ok: false, ms, lines: [`not healthy ${Math.round(ms / 1000)} s after the thaw: ${waiting.map(row => `${row.name} (${row.health})`).join(", ")}`] };
-    await new Promise(resolve => setTimeout(resolve, everyMs));
+    if (!still.length) return { ok: true, ms, ...(passed.size ? { checked: [...passed] } : {}) };
+    if (ms >= timeoutMs) return { ok: false, ms, lines: [`not healthy ${Math.round(ms / 1000)} s after the thaw: ${still.map(row => `${row.name} (${row.health})`).join(", ")}`] };
+    await new Promise(resolve => setTimeout(resolve, Math.max(everyMs, 4 * (performance.now() - asked))));
   }
 }
 

@@ -3308,3 +3308,61 @@ test("the process table is read from /proc with no child process: parent, age, C
   // No /proc (macOS): undefined, and the caller asks ps.
   assert.equal(procTable(() => { throw new Error("ENOENT"); }, () => []), undefined);
 });
+
+test("the counted session and the daemon show different titles in ps, both still found by `up --serve`; a session whose pid file names another session ends at its next look, 15 s at most, without asking the daemon", async () => {
+  const { aliveSession, serveRole, serveTitle, lingerMs } = await import("../src/alive.ts");
+  const session = serveTitle("session", ["up", "--serve", "--durable"]);
+  const daemon = serveTitle("daemon", ["up", "--serve", "--durable"]);
+  assert.deepEqual([session, daemon], ["rlocal-session up --serve --durable", "rlocal-daemon up --serve --durable"]);
+  assert.deepEqual([serveRole(session), serveRole(`${daemon}\n`), serveRole("node /opt/rlocal/src/cli.ts up --serve --durable")], ["session", "daemon", undefined]);
+  for (const title of [session, daemon]) assert.match(title, /\bup\b.*--serve\b/);
+  // The file is looked at on every tick, before the daemon is asked; the tick is never longer than 15 s, whatever the linger.
+  for (const idleMinutes of [undefined, 30, 240, 1]) {
+    const slept: number[] = [];
+    let asked = 0;
+    let replaced = false;
+    const why = await aliveSession({
+      fallbackLingerMs: lingerMs(idleMinutes),
+      startDaemon: () => {},
+      ask: async () => {
+        asked += 1;
+        // Another session writes its pid while this one is between two looks.
+        replaced = true;
+        return { work: ["a terminal is open"], idleMs: 0, lingerMs: 600_000 };
+      },
+      stopped: () => replaced,
+      now: () => 0,
+      sleep: async ms => void slept.push(ms),
+    });
+    assert.equal(why, "another session took its place");
+    assert.equal(asked, 1, "it was asked once, on the look before the other session came; not on the look that found it");
+    assert.equal(slept.length, 2);
+    assert.ok(slept.every(ms => ms <= 15_000 && ms >= 1000), `ticks of ${slept.join(", ")} ms`);
+  }
+});
+
+test("after a thaw the health hold runs each container's own check at once and does not wait for Docker's next tick; a container that is gone, or a check that never passes, is said", async () => {
+  const { healthBack } = await import("../src/docker.ts");
+  const row = (service: string, health: string, state = "running") => ({ name: `p-${service}-1`, service, state, health, exitCode: 0 }) as never;
+  // Docker says unhealthy for the api for as long as it is asked (its tick is 10 s away); the api's own check passes at once.
+  const checked: string[] = [];
+  const quick = await healthBack("p", "router", 60_000, 1, {
+    rows: async () => [row("router", "unhealthy"), row("api", "unhealthy"), row("db", "healthy"), row("worker", ""), row("migrate", "", "exited")],
+    check: async name => (checked.push(name), true),
+  });
+  assert.equal(quick.ok, true);
+  assert.deepEqual([checked, quick.checked], [["p-api-1"], ["p-api-1"]], "only what Docker does not call healthy is checked; the router is not the workload's");
+  // A check that passes on its third run; one that passed is not run again.
+  const runs: Record<string, number> = {};
+  const later = await healthBack("p", "router", 60_000, 1, {
+    rows: async () => [row("api", "starting"), row("db", "unhealthy")],
+    check: async name => ((runs[name] = (runs[name] ?? 0) + 1), name === "p-db-1" || runs[name]! >= 3),
+  });
+  assert.deepEqual([later.ok, runs], [true, { "p-api-1": 3, "p-db-1": 1 }]);
+  // Never passes: not ok, and named. Gone: not ok at once.
+  const never = await healthBack("p", "router", 20, 1, { rows: async () => [row("api", "unhealthy")], check: async () => false });
+  assert.equal(never.ok, false);
+  assert.match(never.lines![0]!, /p-api-1 \(unhealthy\)/);
+  const gone = await healthBack("p", "router", 60_000, 1, { rows: async () => [row("api", "", "exited")].map(r => ({ ...(r as object), exitCode: 1 }) as never), check: async () => true });
+  assert.deepEqual([gone.ok, gone.lines], [false, ["p-api-1 is exited after the thaw"]]);
+});

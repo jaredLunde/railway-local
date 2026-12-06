@@ -68,6 +68,16 @@ export function aliveRunning(stateDir: string, here: string = process.env.RAILWA
   return Boolean(found) && !aliveCarried(found, here) && pidRuns(found!.pid);
 }
 
+/**
+ * The title a process of `rlocal up --serve` shows in `ps`. The counted session and the daemon it starts are given
+ * the same arguments, so by their command lines alone five lines of `up --serve --durable` could be five daemons or
+ * one daemon and four sessions. The title says which, and keeps the arguments (what finds them by `up --serve` still does).
+ */
+export const serveTitle = (role: "session" | "daemon", args: string[]): string => `rlocal-${role} ${args.join(" ")}`;
+
+/** Which of the two a `ps` command line is, by its title; undefined for a process of older code (no title). */
+export const serveRole = (commandLine: string): "session" | "daemon" | undefined => /^\s*rlocal-(session|daemon)\b/.exec(commandLine)?.[1] as "session" | "daemon" | undefined;
+
 /** What the daemon answers on `/alive`. */
 export interface AliveAnswer {
   work: string[];

@@ -6,7 +6,7 @@ import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
-import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes } from "./alive.ts";
+import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
@@ -606,6 +606,9 @@ const isDaemon = (pid: number): boolean => {
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
   if (listed.status !== 0) return true;
   if (!/\bup\b.*--serve\b/.test(listed.stdout ?? "")) return false;
+  // Code that titles its processes says which it is.
+  const role = serveRole(listed.stdout ?? "");
+  if (role) return role === "daemon";
   if (!/--durable\b/.test(listed.stdout ?? "")) return true;
   try {
     const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
@@ -677,6 +680,7 @@ const aliveEnded = (stateDir: string): { at: string; why: string } | undefined =
  * the session can end while the daemon and the services go on until the platform takes the sandbox (design 4.6).
  */
 async function alive(flags: Flags): Promise<void> {
+  process.title = serveTitle("session", process.argv.slice(2));
   const root = resolve(flags.cwd);
   const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
   mkdirSync(stateDir, { recursive: true });
@@ -725,6 +729,7 @@ async function alive(flags: Flags): Promise<void> {
 
 async function serve(flags: Flags): Promise<void> {
   if (flags.durable && process.env.RAILWAY_SANDBOX_ID && serverMode() && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
+  process.title = serveTitle("daemon", process.argv.slice(2));
   const first = await load(flags);
   const stateDir = first.state.dir;
   const slug = first.plan.slug;

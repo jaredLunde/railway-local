@@ -1636,6 +1636,14 @@ const REST_EVERY_MS = 30_000;
  * How long since the last asking before Docker (or the kernel) is asked again with nothing reported: `busyMs` while
  * something is going on (an `up` at work, or an event in the last `REST_AFTER_MS`), `REST_EVERY_MS` at rest. Pure.
  */
+/**
+ * How long the refresher's loop waits when nothing wakes it. Each turn reads the stack's records and writes the
+ * documents again (measured on a one-CPU sandbox at rest: a tenth of the CPU at a turn every 2.5 s). At rest a turn
+ * every ten seconds keeps the document's time moving; anything that happens still wakes the loop at once.
+ */
+export const REST_TICK_MS = 10_000;
+export const restTick = (quietForMs: number, working: boolean): number => (working || quietForMs < REST_AFTER_MS ? INTERVAL_MS : REST_TICK_MS);
+
 export function askEvery(busyMs: number, quietForMs: number, working: boolean): number {
   return working || quietForMs < REST_AFTER_MS ? busyMs : REST_EVERY_MS;
 }
@@ -1861,11 +1869,13 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   let askedDocker = 0;
   // When Docker last reported anything: at rest it is asked far less often.
   let lastEventAt = Date.now();
+  // How long the loop waits when nothing wakes it (a Docker event and a file of `up`'s always do, at once).
+  let tick = INTERVAL_MS;
   for (;;) {
     // At most four documents a second, however fast things happen (a container event still gets its document within 250 ms).
     const since = Date.now() - last;
     if (since < RENDER_GAP_MS) await new Promise(resolve => setTimeout(resolve, RENDER_GAP_MS - since));
-    else if (!dirty) await Promise.race([events.wait(INTERVAL_MS), new Promise<void>(resolve => (wake = resolve))]);
+    else if (!dirty) await Promise.race([events.wait(tick), new Promise<void>(resolve => (wake = resolve))]);
     wake = undefined;
     dirty = false;
     last = Date.now();
@@ -1889,6 +1899,7 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     const moved = firstLook || happened.some(event => event.action === "start" || event.action === "destroy" || event.action === "die");
     if (happened.length) lastEventAt = Date.now();
     const working = saved.phase === "building" || saved.phase === "starting";
+    tick = restTick(Date.now() - lastEventAt, working);
     const guardDue = Date.now() - guardReadAt >= askEvery(GUARD_EVERY_MS, Date.now() - lastEventAt, working);
     if (moved || guardDue) {
       readMachine(stateDir, slug, { mounts: moved, guard: guardDue });

@@ -474,4 +474,7 @@ test("the state feed asks Docker and the kernel rarely when the stack is at rest
   assert.equal(askEvery(2500, 60_000, true), 2500, "an up is at work");
   assert.equal(askEvery(5000, 19_999, false), 5000);
   assert.equal(askEvery(5000, 20_000, false), 30_000);
+  // The loop's own turn (every turn reads the records and writes the documents again): 2.5 s while anything goes on, 10 s at rest.
+  const { restTick } = await import("../src/state-feed.ts");
+  assert.deepEqual([restTick(60_000, false), restTick(5_000, false), restTick(60_000, true), restTick(20_000, false)], [10_000, 2500, 2500, 10_000]);
 });
