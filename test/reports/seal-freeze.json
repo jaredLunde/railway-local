@@ -1,0 +1,695 @@
+{
+  "what": "The freezing seal (RLOCAL_SEAL=freeze) against the stopping seal of the design: one fork of a frozen base read before /ready, the data in the fork, both ways side by side, the health hold after a thaw, the fallback, and the synchronous calls of a fresh daemon under edits. docs/decisions.md 'seal-freeze'.",
+  "run": {
+    "date": "2026-12-06, 04:41 to 05:12 UTC",
+    "target": "raildev",
+    "slot": 3,
+    "tree": "ed5a37d (the synced src/ may also have held 78f47f4's edit, which changes no behaviour)",
+    "base": "7cc6465b-19c7-4ba5-a10c-67274cb98d88 launchpad-c077, small (1 vCPU / 2 GB), --volume db=fork --only api: api x2, db (Postgres, on a fork of the fixture's platform volume), cache (Redis), railway-storage (versitygw), router",
+    "loadAverage": "6 to 18 during the run",
+    "how": "rlocal sandbox fork, one fork at a time; the copy read by a second exec racing the product's first one, sampled every 300 ms for 90 s; every sandbox destroyed with no capture kept"
+  },
+  "invalid": [
+    "freezeFork2: 'fork ready' and the copy's and base's `rlocal check`. The run's own stall bench, run before it, had overwritten apps/api/src/index.ts in the base with test text, so the base's api had exited (1) before the seal and the fork built the same broken source. Its seal, copy, boot state, samples up to the data wave, and data checks do not depend on the api and stand.",
+    "No e2fsck was run (the filesystems are mounted): 'fsck' is what dmesg says about the mounts.",
+    "The bucket's object was written and read as a file in the store's directory, not through S3."
+  ],
+  "table": {
+    "columns": [
+      "stop",
+      "freeze #1",
+      "freeze #2"
+    ],
+    "sealAnsweredMs": [
+      13886,
+      8244,
+      6757
+    ],
+    "copyAnsweredAfterRequestMs": [
+      7000,
+      17900,
+      7400
+    ],
+    "baseSealedMs": [
+      24247,
+      30108,
+      17446
+    ],
+    "copyReadyProcedureMs": [
+      2288,
+      7608,
+      3620
+    ],
+    "forkReadySecondsAfterStart": [
+      196.7,
+      139.7,
+      "invalid"
+    ],
+    "baseServicesBackAfterUnsealMs": {
+      "stop": 36447,
+      "freeze": [
+        4908,
+        5492
+      ]
+    }
+  },
+  "stopFork": {
+    "mode": "stop",
+    "sandbox": "3362029d-9911-427a-8abd-c94a32e83b32",
+    "sealSteps": "requests in flight and the build in hand 0; flush 12; snapshot 181; stop and remove the workload containers 10614; manifest 15; sync 73",
+    "sealAnsweredMs": 13886,
+    "copyAnsweredAfterRequestMs": 7000,
+    "baseSealedMs": 24247,
+    "bootState": {
+      "guard": "off",
+      "running": 0,
+      "stopped": 0,
+      "router": 1
+    },
+    "copyReadyProcedureMs": 2288,
+    "forkUpEnd": {
+      "secondsAfterStart": 196.7,
+      "status": 0
+    },
+    "copyBeforeReady": {
+      "firstReadAt": "2026-12-06T04:57:45.027Z",
+      "containersAsDockerHasThem": [
+        "/launchpad-railway-router-1 state=running paused=false running=true exit=0 started=2026-12-06T04:57:41.016817905Z finished=2026-12-06T04:57:39.895423146Z restart=on-failure health="
+      ],
+      "dockerEventsSinceEngineStart": [
+        "1796533062 start launchpad-railway-router-1"
+      ],
+      "workloadProcesses": [],
+      "lockFileCarried": "{\"sandbox\":\"7cc6465b-19c7-4ba5-a10c-67274cb98d88\",\"lock\":\"sealed\",\"down\":true,\"sinceSeal\":[],\"at\":\"2026-12-06T04:57:22.098Z\"}"
+    },
+    "samples": [
+      "04:57:45.552 guard=off router-1=running",
+      "04:57:49.287 guard=on router-1=running",
+      "04:57:53.330 guard=on router-1=running storage-1=created",
+      "04:57:54.250 guard=on cache-1=created db-1=created router-1=running storage-1=created",
+      "04:57:55.536 guard=on cache-1=created db-1=created router-1=running storage-1=running",
+      "04:58:01.873 guard=on cache-1=running db-1=created router-1=running storage-1=running",
+      "04:58:05.011 guard=on cache-1=running db-1=running router-1=running storage-1=running",
+      "04:58:11.740 guard=on api-1=created api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "04:58:13.056 guard=on api-1=created api-2=created api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "04:58:28.065 guard=on api-1=running api-2=created api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "04:58:30.024 guard=on api-1=running api-2=running api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running"
+    ],
+    "startedAt": [
+      "/launchpad-api-1 running started=2026-12-06T04:58:13.435986434Z restart=no",
+      "/launchpad-api-2 running started=2026-12-06T04:58:19.416299121Z restart=no",
+      "/launchpad-api-predeploy-1 created started=0001-01-01T00:00:00Z restart=no",
+      "/launchpad-db-1 running started=2026-12-06T04:58:00.233820309Z restart=no",
+      "/launchpad-cache-1 running started=2026-12-06T04:57:57.128438566Z restart=no",
+      "/launchpad-railway-storage-1 running started=2026-12-06T04:57:53.870064808Z restart=no",
+      "/launchpad-railway-router-1 running started=2026-12-06T04:57:41.016817905Z restart=on-failure"
+    ],
+    "data": {
+      "rowWrittenBeforeSeal": "1|sb",
+      "usersAndPosts": "5000|200000",
+      "redisKey": "written-just-before-the-seal",
+      "bucketObjectFile": "written-just-before-the-seal",
+      "postgresLog": [
+        "2026-12-06 04:58:11.417 UTC [222] LOG:  database system was shut down at 2026-12-06 04:57:17 UTC",
+        "2026-12-06 04:58:11.526 UTC [223] FATAL:  the database system is starting up",
+        "2026-12-06 04:58:11.527 UTC [169] LOG:  database system is ready to accept connections"
+      ],
+      "redisLog": [
+        "7:M 06 Dec 2026 04:58:01.718 * RDB age 54 seconds",
+        "7:M 06 Dec 2026 04:58:01.718 * RDB memory usage when created 1.12 Mb",
+        "7:M 06 Dec 2026 04:58:01.718 * Done loading RDB, keys loaded: 2, keys expired: 0.",
+        "7:M 06 Dec 2026 04:58:01.718 * <search> Loading event ends",
+        "7:M 06 Dec 2026 04:58:01.719 * DB loaded from disk: 0.003 seconds",
+        "7:M 06 Dec 2026 04:58:01.719 * Ready to accept connections tcp"
+      ],
+      "dmesg": [
+        "[    0.173104] EXT4-fs (vda): mounted filesystem 31fc59fb-cef5-4ec6-9a9f-ee153d1f06bc ro with ordered data mode. Quota mode: disabled.",
+        "[    0.173118] VFS: Mounted root (ext4 filesystem) readonly on device 254:0.",
+        "[199407.434632] EXT4-fs (vdc): warning: mounting unchecked fs, running e2fsck is recommended",
+        "[199407.442742] EXT4-fs (vdc): mounting with \"discard\" option, but the device does not support discard",
+        "[199407.442789] EXT4-fs (vdc): mounted filesystem 00000000-0000-0000-0000-000000000000 r/w without journal. Quota mode: disabled.",
+        "[199407.725963] EXT4-fs (vde): mounted filesystem 7126ffe5-2488-4ccf-bed3-cf8a8f68cff2 r/w with ordered data mode. Quota mode: disabled."
+      ],
+      "check": [
+        "Healthchecks",
+        "  12 of 12 checks passed"
+      ]
+    },
+    "baseAfterwards": [
+      "launchpad-api-1=Up 2 minutes (healthy);launchpad-api-2=Up 2 minutes (healthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 3 minutes (healthy);launchpad-db-1=Up 3 minutes (healthy);launchpad-railway-router-1=Up 17 minutes;launchpad-railway-storage-1=",
+      "",
+      "Healthchecks",
+      "  12 of 12 checks passed"
+    ]
+  },
+  "freezeFork1": {
+    "mode": "freeze",
+    "sandbox": "3c57728b-0d70-49a8-a3fe-d8aed6484841",
+    "sealSteps": "requests in flight and the build in hand 0; flush 9; snapshot 89; freeze the workload containers (the stores made durable first: cache: redis: SAVE; db: postgres: CHECKPOINT; railway-storage: versitygw (files only): sync) 4918; manifest 13; sync 53",
+    "sealAnsweredMs": 8244,
+    "copyAnsweredAfterRequestMs": 17900,
+    "baseSealedMs": 30108,
+    "bootState": {
+      "guard": "off",
+      "running": 0,
+      "stopped": 0,
+      "router": 1
+    },
+    "copyReadyProcedureMs": 7608,
+    "forkUpEnd": {
+      "secondsAfterStart": 139.7,
+      "status": 0
+    },
+    "copyBeforeReady": {
+      "firstReadAt": "2026-12-06T04:52:38.644Z",
+      "containersAsDockerHasThem": [
+        "/launchpad-api-1 state=exited paused=false running=false exit=255 started=2026-12-06T04:50:17.107259513Z finished=2026-12-06T04:52:31.158270224Z restart=no health=unhealthy",
+        "/launchpad-api-2 state=exited paused=false running=false exit=255 started=2026-12-06T04:50:20.687185994Z finished=2026-12-06T04:52:31.157906629Z restart=no health=unhealthy",
+        "/launchpad-api-predeploy-1 state=exited paused=false running=false exit=0 started=2026-12-06T04:50:05.165916713Z finished=2026-12-06T04:50:13.159257416Z restart=no health=",
+        "/launchpad-cache-1 state=exited paused=false running=false exit=255 started=2026-12-06T04:49:39.186617691Z finished=2026-12-06T04:52:31.158186048Z restart=no health=unhealthy",
+        "/launchpad-db-1 state=exited paused=false running=false exit=255 started=2026-12-06T04:49:43.929120663Z finished=2026-12-06T04:52:31.158016073Z restart=no health=unhealthy",
+        "/launchpad-railway-storage-1 state=exited paused=false running=false exit=255 started=2026-12-06T04:49:36.186056055Z finished=2026-12-06T04:52:31.158117534Z restart=no health=unhealthy",
+        "/launchpad-railway-router-1 state=running paused=false running=true exit=0 started=2026-12-06T04:52:35.900432565Z finished=2026-12-06T04:52:31.125442447Z restart=on-failure health="
+      ],
+      "dockerEventsSinceEngineStart": [
+        "1796532756 start launchpad-railway-router-1"
+      ],
+      "workloadProcesses": [],
+      "lockFileCarried": "{\"sandbox\":\"7cc6465b-19c7-4ba5-a10c-67274cb98d88\",\"lock\":\"sealed\",\"down\":false,\"kind\":\"freeze\",\"frozen\":true,\"sinceSeal\":[],\"at\":\"2026-12-06T04:52:03.619Z\"}"
+    },
+    "samples": [
+      "04:52:42.364 guard=off api-1=exited api-2=exited api-predeploy-1=exited cache-1=exited db-1=exited router-1=running storage-1=exited",
+      "04:52:45.723 guard=off api-1=dead api-2=dead api-predeploy-1=dead cache-1=dead db-1=dead router-1=running storage-1=dead",
+      "04:52:48.298 guard=on router-1=running",
+      "04:52:51.532 guard=on router-1=running storage-1=created",
+      "04:52:52.448 guard=on cache-1=created db-1=created router-1=running storage-1=created",
+      "04:52:55.971 guard=on cache-1=created db-1=created router-1=running storage-1=running",
+      "04:53:00.693 guard=on cache-1=running db-1=created router-1=running storage-1=running",
+      "04:53:03.791 guard=on cache-1=running db-1=running router-1=running storage-1=running",
+      "04:53:20.965 guard=on api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "04:53:23.086 guard=on api-1=created api-2=created api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "04:53:57.562 guard=on api-1=running api-2=running api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running"
+    ],
+    "startedAt": [
+      "/launchpad-api-1 running started=2026-12-06T04:53:22.667858755Z restart=no",
+      "/launchpad-api-2 running started=2026-12-06T04:53:42.907112589Z restart=no",
+      "/launchpad-api-predeploy-1 created started=0001-01-01T00:00:00Z restart=no",
+      "/launchpad-db-1 running started=2026-12-06T04:52:59.025480651Z restart=no",
+      "/launchpad-cache-1 running started=2026-12-06T04:52:55.119718022Z restart=no",
+      "/launchpad-railway-storage-1 running started=2026-12-06T04:52:51.931746418Z restart=no",
+      "/launchpad-railway-router-1 running started=2026-12-06T04:52:35.900432565Z restart=on-failure"
+    ],
+    "data": {
+      "rowWrittenBeforeSeal": "1|fa",
+      "usersAndPosts": "5000|200000",
+      "redisKey": "written-just-before-the-seal",
+      "bucketObjectFile": "written-just-before-the-seal",
+      "postgresLog": [
+        "2026-12-06 04:53:09.862 UTC [203] LOG:  database system was interrupted; last known up at 2026-12-06 04:52:01 UTC",
+        "2026-12-06 04:53:10.455 UTC [203] LOG:  database system was not properly shut down; automatic recovery in progress",
+        "2026-12-06 04:53:10.643 UTC [203] LOG:  redo starts at 0/115D60C8",
+        "2026-12-06 04:53:10.645 UTC [203] LOG:  redo done at 0/115D6120 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s",
+        "2026-12-06 04:53:10.682 UTC [201] LOG:  checkpoint starting: end-of-recovery immediate wait",
+        "2026-12-06 04:53:10.872 UTC [201] LOG:  checkpoint complete: wrote 0 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.020 s, sync=0.040 s, total=0.214 s; sync files=2, longest=0.023 s, average=0.020 s; distance=0 kB, es",
+        "2026-12-06 04:53:11.032 UTC [164] LOG:  database system is ready to accept connections"
+      ],
+      "redisLog": [
+        "7:M 06 Dec 2026 04:52:59.537 * RDB age 59 seconds",
+        "7:M 06 Dec 2026 04:52:59.537 * RDB memory usage when created 1.12 Mb",
+        "7:M 06 Dec 2026 04:52:59.537 * Done loading RDB, keys loaded: 1, keys expired: 0.",
+        "7:M 06 Dec 2026 04:52:59.538 * <search> Loading event ends",
+        "7:M 06 Dec 2026 04:52:59.538 * DB loaded from disk: 0.002 seconds",
+        "7:M 06 Dec 2026 04:52:59.538 * Ready to accept connections tcp"
+      ],
+      "dmesg": [
+        "[    0.173104] EXT4-fs (vda): mounted filesystem 31fc59fb-cef5-4ec6-9a9f-ee153d1f06bc ro with ordered data mode. Quota mode: disabled.",
+        "[    0.173118] VFS: Mounted root (ext4 filesystem) readonly on device 254:0.",
+        "[199100.133245] EXT4-fs (vdc): warning: mounting unchecked fs, running e2fsck is recommended",
+        "[199100.140458] EXT4-fs (vdc): mounting with \"discard\" option, but the device does not support discard",
+        "[199100.140507] EXT4-fs (vdc): mounted filesystem 00000000-0000-0000-0000-000000000000 r/w without journal. Quota mode: disabled.",
+        "[199100.501045] EXT4-fs (vde): mounted filesystem c26dc759-8c02-4f48-a297-c7abd021dba1 r/w with ordered data mode. Quota mode: disabled."
+      ],
+      "check": [
+        "Healthchecks",
+        "  12 of 12 checks passed"
+      ]
+    },
+    "baseAfterwards": [
+      "launchpad-api-1=Up 5 minutes (healthy);launchpad-api-2=Up 4 minutes (healthy);launchpad-api-predeploy-1=Exited (0) 5 minutes ago;launchpad-cache-1=Up 5 minutes (healthy);launchpad-db-1=Up 5 minutes (healthy);launchpad-railway-router-1=Up 12 minutes;launchpad-r",
+      "",
+      "Healthchecks",
+      "  12 of 12 checks passed"
+    ]
+  },
+  "freezeFork2": {
+    "mode": "freeze",
+    "sandbox": "f7a4cfab-35c9-478a-ba7f-3d6507335c55",
+    "sealSteps": "requests in flight and the build in hand 0; flush 7; snapshot 82; freeze the workload containers (the stores made durable first: db: postgres: CHECKPOINT; cache: redis: SAVE; railway-storage: versitygw (files only): sync) 3615; manifest 21; sync 34",
+    "sealAnsweredMs": 6757,
+    "copyAnsweredAfterRequestMs": 7400,
+    "baseSealedMs": 17446,
+    "bootState": {
+      "guard": "off",
+      "running": 0,
+      "stopped": 0,
+      "router": 1
+    },
+    "copyReadyProcedureMs": 3620,
+    "forkUpEnd": {
+      "secondsAfterStart": 179.1,
+      "status": 1
+    },
+    "copyBeforeReady": {
+      "firstReadAt": "2026-12-06T05:07:47.561Z",
+      "containersAsDockerHasThem": [
+        "/launchpad-api-1 state=exited paused=false running=false exit=1 started=2026-12-06T05:07:04.673597911Z finished=2026-12-06T05:07:06.465356864Z restart=no health=unhealthy",
+        "/launchpad-api-2 state=exited paused=false running=false exit=1 started=2026-12-06T05:07:06.634723261Z finished=2026-12-06T05:07:08.237391725Z restart=no health=unhealthy",
+        "/launchpad-api-predeploy-1 state=exited paused=false running=false exit=0 started=2026-12-06T05:06:55.054785988Z finished=2026-12-06T05:06:58.389610056Z restart=no health=",
+        "/launchpad-db-1 state=exited paused=false running=false exit=255 started=2026-12-06T05:04:02.639349208Z finished=2026-12-06T05:07:41.018160195Z restart=no health=unhealthy",
+        "/launchpad-cache-1 state=exited paused=false running=false exit=255 started=2026-12-06T05:04:00.980942442Z finished=2026-12-06T05:07:40.984135624Z restart=no health=unhealthy",
+        "/launchpad-railway-storage-1 state=exited paused=false running=false exit=255 started=2026-12-06T05:03:59.511465083Z finished=2026-12-06T05:07:41.113077143Z restart=no health=unhealthy",
+        "/launchpad-railway-router-1 state=running paused=false running=true exit=0 started=2026-12-06T05:07:43.881269121Z finished=2026-12-06T05:07:40.98002833Z restart=on-failure health="
+      ],
+      "dockerEventsSinceEngineStart": [
+        "1796533664 start launchpad-railway-router-1"
+      ],
+      "workloadProcesses": [],
+      "lockFileCarried": "{\"sandbox\":\"7cc6465b-19c7-4ba5-a10c-67274cb98d88\",\"lock\":\"sealed\",\"down\":false,\"kind\":\"freeze\",\"frozen\":true,\"sinceSeal\":[],\"at\":\"2026-12-06T05:07:21.997Z\"}"
+    },
+    "samples": [
+      "05:07:48.064 guard=off api-1=exited api-2=exited api-predeploy-1=exited cache-1=exited db-1=exited router-1=running storage-1=exited",
+      "05:07:50.224 guard=off api-1=dead api-2=dead api-predeploy-1=dead cache-1=dead db-1=dead router-1=running storage-1=dead",
+      "05:07:51.727 guard=on router-1=running",
+      "05:07:56.338 guard=on cache-1=created router-1=running storage-1=created",
+      "05:07:56.875 guard=on cache-1=created db-1=created router-1=running storage-1=created",
+      "05:07:57.369 guard=on cache-1=created db-1=created router-1=running storage-1=running",
+      "05:08:03.062 guard=on cache-1=running db-1=created router-1=running storage-1=running",
+      "05:08:07.990 guard=on cache-1=running db-1=running router-1=running storage-1=running",
+      "05:08:17.132 guard=on api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "05:08:23.872 guard=on api-1=created api-2=created api-predeploy-1=created cache-1=running db-1=running router-1=running storage-1=running",
+      "05:08:37.882 guard=on api-1=created api-2=created api-predeploy-1=running cache-1=running db-1=running router-1=running storage-1=running",
+      "05:08:40.646 guard=on api-1=created api-2=created api-predeploy-1=exited cache-1=running db-1=running router-1=running storage-1=running"
+    ],
+    "startedAt": [
+      "/launchpad-api-1 exited started=2026-12-06T05:09:19.012894031Z restart=no",
+      "/launchpad-api-2 running started=2026-12-06T05:09:26.408687788Z restart=no",
+      "/launchpad-api-predeploy-1 exited started=2026-12-06T05:08:25.341043667Z restart=no",
+      "/launchpad-db-1 running started=2026-12-06T05:08:01.144064125Z restart=no",
+      "/launchpad-cache-1 running started=2026-12-06T05:07:59.582264131Z restart=no",
+      "/launchpad-railway-storage-1 running started=2026-12-06T05:07:56.189155008Z restart=no",
+      "/launchpad-railway-router-1 running started=2026-12-06T05:07:43.881269121Z restart=on-failure"
+    ],
+    "data": {
+      "rowWrittenBeforeSeal": "1|fg",
+      "usersAndPosts": "5000|200000",
+      "redisKey": "written-just-before-the-seal",
+      "bucketObjectFile": "written-just-before-the-seal",
+      "postgresLog": [
+        "2026-12-06 05:08:12.936 UTC [219] LOG:  database system was interrupted; last known up at 2026-12-06 05:07:20 UTC",
+        "2026-12-06 05:08:13.450 UTC [221] FATAL:  the database system is starting up",
+        "2026-12-06 05:08:13.910 UTC [226] FATAL:  the database system is starting up",
+        "2026-12-06 05:08:13.940 UTC [219] LOG:  database system was not properly shut down; automatic recovery in progress",
+        "2026-12-06 05:08:14.037 UTC [219] LOG:  redo starts at 0/115D9D10",
+        "2026-12-06 05:08:14.038 UTC [219] LOG:  redo done at 0/115D9D68 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s",
+        "2026-12-06 05:08:14.051 UTC [217] LOG:  checkpoint starting: end-of-recovery immediate wait",
+        "2026-12-06 05:08:14.117 UTC [217] LOG:  checkpoint complete: wrote 0 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.019 s, sync=0.022 s, total=0.072 s; sync files=2, longest=0.017 s, average=0.011 s; distance=0 kB, es",
+        "2026-12-06 05:08:14.130 UTC [178] LOG:  database system is ready to accept connections"
+      ],
+      "redisLog": [
+        "7:M 06 Dec 2026 05:08:02.437 * RDB age 42 seconds",
+        "7:M 06 Dec 2026 05:08:02.438 * RDB memory usage when created 1.13 Mb",
+        "7:M 06 Dec 2026 05:08:02.438 * Done loading RDB, keys loaded: 6, keys expired: 0.",
+        "7:M 06 Dec 2026 05:08:02.438 * <search> Loading event ends",
+        "7:M 06 Dec 2026 05:08:02.438 * DB loaded from disk: 0.011 seconds",
+        "7:M 06 Dec 2026 05:08:02.438 * Ready to accept connections tcp"
+      ],
+      "dmesg": [
+        "[    0.173104] EXT4-fs (vda): mounted filesystem 31fc59fb-cef5-4ec6-9a9f-ee153d1f06bc ro with ordered data mode. Quota mode: disabled.",
+        "[    0.173118] VFS: Mounted root (ext4 filesystem) readonly on device 254:0.",
+        "[200007.773737] EXT4-fs (vdc): warning: mounting unchecked fs, running e2fsck is recommended",
+        "[200007.779176] EXT4-fs (vdc): mounting with \"discard\" option, but the device does not support discard",
+        "[200007.779222] EXT4-fs (vdc): mounted filesystem 00000000-0000-0000-0000-000000000000 r/w without journal. Quota mode: disabled.",
+        "[200008.036461] EXT4-fs (vde): mounted filesystem 16d27b4d-c851-486a-9d29-a009bcf926cc r/w with ordered data mode. Quota mode: disabled."
+      ],
+      "check": [
+        "✗  api  DATABASE_URL         →  db.railway.internal:5432       Error response from daemon: cannot join network namespace of a non running container: container launchpad-api-1 is exited",
+        "  ✗  api  REDIS_URL            →  cache.railway.internal:6379    Error response from daemon: cannot join network namespace of a non running container: container launchpad-api-1 is exited",
+        "  ✗  api  BUCKET_NAME +4 more  →  storage.railway.internal:7070  Error response from daemon: cannot join network namespace of a non running container: container launchpad-api-1 is exited",
+        "  ✗  api    GET /health  →  https://api-b48e15c598c14bfa.up.railway-develop.app  HTTP 502 in 6214ms",
+        "Healthchecks",
+        "  ✗  api    GET /health  →  launchpad-api-1 ×2  0/2 healthy",
+        "  ✗  production  8 private addresses                          →  refuse a connection from here  could not be tried from inside the slice's network",
+        "  ✗  production  private names of services off in this slice  →  do not resolve here            could not be tried from inside the slice's network",
+        "  7 of 12 checks failed"
+      ]
+    },
+    "baseAfterwards": [
+      "launchpad-api-1=Exited (1) 3 minutes ago;launchpad-api-2=Exited (1) 3 minutes ago;launchpad-api-predeploy-1=Exited (0) 3 minutes ago;launchpad-cache-1=Up 6 minutes (healthy);launchpad-db-1=Up 6 minutes (healthy);launchpad-railway-router-1=Up 27 minutes;launchp",
+      "{\"sandbox\":\"7cc6465b-19c7-4ba5-a10c-67274cb98d88\",\"lock\":\"open\",\"down\":true,\"sinceSeal\":[],\"at\":\"2026-12-06T05:07:32.683Z\"}",
+      "",
+      "  ✗  api    GET /health  →  https://api-bc7eced718073e96.up.railway-develop.app  HTTP 503 in 669ms",
+      "  ✗  media  GET /        →  http://storage.launchpad.localhost                   HTTP 503 in 621ms",
+      "Healthchecks",
+      "  ✗  api    GET /health  →  launchpad-api-1 ×2  0/2 healthy",
+      "  3 of 12 checks failed"
+    ]
+  },
+  "healthHoldAfterThaw": [
+    {
+      "sealMs": 2326,
+      "sealSteps": [
+        {
+          "step": "requests in flight and the build in hand",
+          "ms": 0
+        },
+        {
+          "step": "flush",
+          "ms": 8
+        },
+        {
+          "step": "snapshot",
+          "ms": 267
+        },
+        {
+          "step": "freeze the workload containers (the stores made durable first: db: postgres: CHECKPOINT; cache: redis: SAVE; railway-storage: versitygw (files only): sync)",
+          "ms": 1962
+        },
+        {
+          "step": "manifest",
+          "ms": 13
+        },
+        {
+          "step": "sync",
+          "ms": 37
+        }
+      ],
+      "sealed": "launchpad-api-1=Up 4 minutes (Paused);launchpad-api-2=Up 4 minutes (Paused);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 4 minutes (Paused);launchpad-db-1=Up 4 minutes (Paused);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 4 minutes (Paused);",
+      "unsealAnsweredMs": 736,
+      "unsealSteps": [
+        {
+          "step": "unfreeze the workload containers",
+          "ms": 680
+        },
+        {
+          "step": "open",
+          "ms": 8
+        }
+      ],
+      "atTheAnswer": "launchpad-api-1=Up 4 minutes (unhealthy);launchpad-api-2=Up 4 minutes (unhealthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 4 minutes (unhealthy);launchpad-db-1=Up 4 minutes (unhealthy);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 4 minutes (unhealthy);",
+      "barrierPassedMsAfterUnsealSent": 4908,
+      "atTheBarrier": "launchpad-api-1=Up 4 minutes (healthy);launchpad-api-2=Up 4 minutes (healthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 4 minutes (healthy);launchpad-db-1=Up 4 minutes (healthy);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 4 minutes (healthy);",
+      "check": "Healthchecks\n  12 of 12 checks passed",
+      "end": {
+        "lock": "open"
+      }
+    },
+    {
+      "sealMs": 2714,
+      "sealSteps": [
+        {
+          "step": "requests in flight and the build in hand",
+          "ms": 0
+        },
+        {
+          "step": "flush",
+          "ms": 5
+        },
+        {
+          "step": "snapshot",
+          "ms": 245
+        },
+        {
+          "step": "freeze the workload containers (the stores made durable first: db: postgres: CHECKPOINT; cache: redis: SAVE; railway-storage: versitygw (files only): sync)",
+          "ms": 2402
+        },
+        {
+          "step": "manifest",
+          "ms": 12
+        },
+        {
+          "step": "sync",
+          "ms": 35
+        }
+      ],
+      "sealed": "launchpad-api-1=Up 4 minutes (Paused);launchpad-api-2=Up 4 minutes (Paused);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 5 minutes (Paused);launchpad-db-1=Up 5 minutes (Paused);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 5 minutes (Paused);",
+      "unsealAnsweredMs": 1121,
+      "unsealSteps": [
+        {
+          "step": "unfreeze the workload containers",
+          "ms": 1036
+        },
+        {
+          "step": "open",
+          "ms": 16
+        }
+      ],
+      "atTheAnswer": "launchpad-api-1=Up 4 minutes (unhealthy);launchpad-api-2=Up 4 minutes (unhealthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 5 minutes (unhealthy);launchpad-db-1=Up 5 minutes (unhealthy);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 5 minutes (unhealthy);",
+      "barrierPassedMsAfterUnsealSent": 5492,
+      "atTheBarrier": "launchpad-api-1=Up 4 minutes (healthy);launchpad-api-2=Up 4 minutes (healthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 5 minutes (healthy);launchpad-db-1=Up 5 minutes (healthy);launchpad-railway-router-1=Up 19 minutes;launchpad-railway-storage-1=Up 5 minutes (healthy);",
+      "check": "Healthchecks\n  12 of 12 checks passed",
+      "end": {
+        "lock": "open"
+      }
+    }
+  ],
+  "fallback": {
+    "how": "Redis given a password the daemon does not know (config set requirepass), so its SAVE fails",
+    "before": "launchpad-api-1=Up 5 minutes (healthy);launchpad-api-2=Up 5 minutes (healthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 6 minutes (healthy);launchpad-db-1=Up 5 minutes (healthy);launchpad-railway-router-1=Up 20 minutes;launchpad-railway-storage-1=Up 6 minutes (healthy);",
+    "seal": {
+      "ms": 14012,
+      "ok": true,
+      "fellBack": "not frozen: cache could not be made durable (AUTH failed: WRONGPASS invalid username-password pair or user is disabled.). The workload was stopped and removed instead, as a seal without the experiment does",
+      "steps": [
+        {
+          "step": "requests in flight and the build in hand",
+          "ms": 0
+        },
+        {
+          "step": "flush",
+          "ms": 5
+        },
+        {
+          "step": "snapshot",
+          "ms": 59
+        },
+        {
+          "step": "freeze: not frozen: cache could not be made durable (AUTH failed: WRONGPASS invalid username-password pair or user is disabled.). The workload was stopped and removed instead, as a seal without the experiment does",
+          "ms": 1002
+        },
+        {
+          "step": "stop and remove the workload containers",
+          "ms": 12671
+        },
+        {
+          "step": "manifest",
+          "ms": 11
+        },
+        {
+          "step": "sync",
+          "ms": 213
+        }
+      ]
+    },
+    "sealed": "launchpad-railway-router-1=Up 20 minutes;",
+    "lockFile": "{\"sandbox\":\"7cc6465b-19c7-4ba5-a10c-67274cb98d88\",\"lock\":\"sealed\",\"down\":true,\"sinceSeal\":[],\"at\":\"2026-12-06T05:03:54.902Z\"}",
+    "state": {
+      "lock": "sealed",
+      "down": true,
+      "sealFellBack": "not frozen: cache could not be made durable (AUTH failed: WRONGPASS invalid username-password pair or user is disabled.). The workload was stopped and removed instead, as a seal without the experiment does"
+    },
+    "unseal": {
+      "ms": 36447,
+      "ok": true,
+      "started": {
+        "ok": true
+      },
+      "steps": [
+        {
+          "step": "open",
+          "ms": 2
+        },
+        {
+          "step": "start services",
+          "ms": 36423
+        }
+      ]
+    },
+    "after": "launchpad-api-1=Up 19 seconds (healthy);launchpad-api-2=Up 14 seconds (healthy);launchpad-api-predeploy-1=Created;launchpad-cache-1=Up 30 seconds (healthy);launchpad-db-1=Up 29 seconds (healthy);launchpad-railway-router-1=Up 21 minutes;launchpad-railway-storage-1=Up 32 seconds (healthy);",
+    "key": "written-just-before-the-seal",
+    "row": "1",
+    "check": "Healthchecks\n  12 of 12 checks passed",
+    "end": {
+      "lock": "open"
+    }
+  },
+  "syncCallsOfAFreshDaemon": {
+    "how": "daemon restarted with a preload that times every synchronous child process; then 20 edits of an api source file 500 ms apart",
+    "bench": {
+      "path": "apps/api/src/index.ts",
+      "gap": 500,
+      "read": {
+        "n": 10,
+        "min": 7,
+        "median": 9,
+        "p95": 42,
+        "max": 42
+      },
+      "edit": {
+        "n": 20,
+        "min": 17,
+        "median": 105,
+        "p95": 2060,
+        "max": 2060
+      },
+      "refusal": {
+        "n": 10,
+        "min": 11,
+        "median": 21,
+        "p95": 250,
+        "max": 250
+      },
+      "steps": {
+        "check and write the files": {
+          "n": 20,
+          "min": 1,
+          "median": 3,
+          "p95": 14,
+          "max": 14
+        },
+        "count the change": {
+          "n": 20,
+          "min": 2,
+          "median": 8,
+          "p95": 111,
+          "max": 111
+        },
+        "which services it rebuilds": {
+          "n": 20,
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        }
+      },
+      "rebuilds": [
+        "api"
+      ],
+      "ok": true,
+      "failed": 0,
+      "generation": 21,
+      "loop": {
+        "worstMs": 2150,
+        "worstWhileBuildingMs": 2150,
+        "samples": 276,
+        "snapshotMs": 132
+      },
+      "builds": {
+        "started": 7,
+        "superseded": 6,
+        "unbuilt": 0,
+        "building": 21
+      },
+      "lock": "open"
+    },
+    "calls": 25,
+    "totalMs": 9941,
+    "worst": [
+      {
+        "at": "05:05:46.418",
+        "ms": 1483,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:51.530",
+        "ms": 1335,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:54.241",
+        "ms": 1274,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:06:01.445",
+        "ms": 829,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:49.922",
+        "ms": 525,
+        "command": "docker info --format {{.DriverStatus}}",
+        "where": "railpackBuilder (src/build.ts:74:18) < argsWith (src/build.ts:182:29)"
+      },
+      {
+        "at": "05:05:41.003",
+        "ms": 467,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:56.074",
+        "ms": 462,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:59.711",
+        "ms": 397,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:05:55.603",
+        "ms": 335,
+        "command": "/root/.local/share/mise/installs/node/26.13.0/bin/node --experimental-",
+        "where": "evaluate (src/evaluate.ts:88:18) < load (src/load.ts:118:27)"
+      },
+      {
+        "at": "05:05:40.223",
+        "ms": 328,
+        "command": "docker version --format {{.Server.Version}}",
+        "where": "dockerAvailable (src/docker.ts:225:18) < requireDocker (src/cli.ts:408:8)"
+      },
+      {
+        "at": "05:05:52.949",
+        "ms": 298,
+        "command": "/root/.local/share/mise/installs/node/26.13.0/bin/node --experimental-",
+        "where": "evaluate (src/evaluate.ts:88:18) < load (src/load.ts:118:27)"
+      },
+      {
+        "at": "05:05:40.507",
+        "ms": 280,
+        "command": "/root/.local/share/mise/installs/node/26.13.0/bin/node --experimental-",
+        "where": "evaluate (src/evaluate.ts:88:18) < load (src/load.ts:118:27)"
+      },
+      {
+        "at": "05:05:50.189",
+        "ms": 253,
+        "command": "/root/.local/share/mise/installs/node/26.13.0/bin/node --experimental-",
+        "where": "evaluate (src/evaluate.ts:88:18) < load (src/load.ts:118:27)"
+      },
+      {
+        "at": "05:05:44.629",
+        "ms": 221,
+        "command": "docker compose version",
+        "where": "ensureDockerPlugins (src/bootstrap.ts:36:9) < apply (src/cli.ts:1197:57)"
+      },
+      {
+        "at": "05:06:04.276",
+        "ms": 217,
+        "command": "docker ps -a --filter label=com.docker.compose.project=launchpad --for",
+        "where": "containers (src/docker.ts:102:18) < load (src/load.ts:215:20)"
+      },
+      {
+        "at": "05:06:03.770",
+        "ms": 208,
+        "command": "git -C /work/launchpad rev-parse --abbrev-ref HEAD",
+        "where": "WorkspaceCore.where (src/workspace-server.ts:1131:18) < WorkspaceCore.route (src/workspace-server.ts:1532:54)"
+      }
+    ]
+  }
+}
