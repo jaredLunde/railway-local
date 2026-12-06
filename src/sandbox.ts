@@ -1332,17 +1332,31 @@ export type Began =
   | { path: "reused" }
   | { path: "capture"; template: string; kind: "teardown" | "save" }
   | { path: "cold"; reason?: string; saves?: string }
-  | { path: "automatic-template"; template: string; data: "environment" | "template" | "none" }
+  | { path: "automatic-template"; template: string; data: "environment" | "template" | "none"; nearest?: true }
   | { path: "template"; template: string };
 
 /**
  * Whether a first bring-up starts from the environment's automatic template. Pure: the rule, unit-tested.
  * A template that carries data is started from only when the caller explicitly asked for the template's data.
  */
-export function chooseStart(input: { automatic?: string | undefined; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths">>; wantsVolumes: boolean; templateData: boolean }): Began {
+export function chooseStart(input: { automatic?: string | undefined; listed: Array<Pick<TemplateFacts, "name" | "volumeMountPaths"> & { createdAt?: string }>; wantsVolumes: boolean; templateData: boolean; nearest?: boolean; now?: Date }): Began {
   if (!input.automatic) return { path: "cold" };
   const match = input.listed.find(entry => entry.name === input.automatic);
-  if (!match) return { path: "cold", reason: "nothing built for this slice and these build inputs is saved yet", saves: input.automatic };
+  if (!match) {
+    // No disk with exactly these build inputs: the latest one of the SAME SLICE that holds no data, if it is not too
+    // old. Its images were built from other dependency files or recipes; the apply inside compares each service's
+    // whole build context with the record of its image (src/build.ts, reuseBuild) and rebuilds the ones that differ,
+    // on that disk's build cache. What is built there is then saved under this bring-up's own name.
+    const slice = /^(.*-[0-9a-f]{8}-)[0-9a-f]{8}$/.exec(input.automatic)?.[1];
+    const oldest = (input.now ?? new Date()).getTime() - AUTO_TEMPLATE_DAYS * 24 * 3600_000;
+    const near = slice && input.nearest
+      ? input.listed
+        .filter(entry => entry.name.startsWith(slice) && /^[0-9a-f]{8}$/.test(entry.name.slice(slice.length)) && entry.volumeMountPaths.length === 0 && Date.parse(entry.createdAt ?? "") >= oldest)
+        .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]
+      : undefined;
+    if (near) return { path: "automatic-template", template: near.name, data: input.wantsVolumes ? "environment" : "none", nearest: true };
+    return { path: "cold", reason: input.nearest ? "nothing built for this slice is saved yet" : "nothing built for this slice and these build inputs is saved yet", saves: input.automatic };
+  }
   if (match.volumeMountPaths.length > 0) {
     if (input.templateData) return { path: "automatic-template", template: match.name, data: "template" };
     return { path: "cold", reason: `the automatic template ${match.name} carries a copy of the data as it was when it was saved, and a sandbox starts on the environment's data as it is now (--template-data starts on the template's)`, saves: input.automatic };
@@ -1373,7 +1387,9 @@ function beganLines(began: Began, restored: TemplateInside | undefined, mounted:
   }
   if (began.path === "automatic-template") {
     return [
-      `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the disk of an earlier bring-up with the same build inputs, its images already built; the working tree is synced as it is now and only the difference applied (--no-auto-template starts from nothing)`)}`,
+      began.nearest
+        ? `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the latest disk of this slice. Its build inputs are not this checkout's: each service whose build context differs from what its image was built from is built again, on that disk's build cache, and the others are kept (--no-auto-template starts from nothing)`)}`
+        : `${sym.ok} started from the automatic template ${c.bold(began.template)} ${c.dim(`${when ? `(${when})` : ""}: the disk of an earlier bring-up with the same build inputs, its images already built; the working tree is synced as it is now and only the difference applied (--no-auto-template starts from nothing)`)}`,
       ...volumes.map(([name, fork]) => (began.data === "template"
         ? `${sym.warn} volume ${c.bold(name)} ${c.dim(`forked from the TEMPLATE's copy of the data (--template-data), mounted at ${fork.mountPath}; not the environment's data as it is now`)}`
         : `${sym.ok} volume ${c.bold(name)} ${c.dim(`forked from the environment as it is now, mounted at ${fork.mountPath}; nothing of the data is the template's; writes stay in the sandbox`)}`)),
@@ -1655,7 +1671,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         automatic ? listTemplates(environment).catch(() => [] as TemplateFacts[]) : Promise.resolve([] as TemplateFacts[]),
       ]);
       mark("volumes:resolved", { count: volumes.length });
-      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData) });
+      // The same-slice fallback is behind a switch until its live test has passed (decision template-per-slice, step 2).
+      const choice = chooseStart({ automatic, listed, wantsVolumes: volumes.length > 0, templateData: Boolean(flags.templateData), nearest: process.env.RLOCAL_NEAREST_TEMPLATE === "1" });
       if (named) began = { path: "template", template: named };
       else if (fromCapture) began = { path: "capture", template: fromCapture.key, kind: fromCapture.kind };
       else began = choice;

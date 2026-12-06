@@ -114,6 +114,23 @@ test("an automatic template's name says its slice apart from its inputs", () => 
   assert.deepEqual([parts(name())[0], parts(name())[1] === inputs], [slice, false]);
 });
 
+test("with no template of exactly these inputs, the latest data-less one of the same slice is started from; never another slice's, another project's, or an old one", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  const at = (name: string, daysAgo: number, volumeMountPaths: string[] = []) => ({ name, createdAt: new Date(now.getTime() - daysAgo * 24 * 3600_000).toISOString(), volumeMountPaths });
+  const automatic = "auto-launchpad-aaaaaaaa-11111111";
+  const choose = (listed: ReturnType<typeof at>[]) => chooseStart({ automatic, listed, wantsVolumes: true, templateData: false, nearest: true, now });
+  // Without the switch: exact or nothing.
+  assert.equal(chooseStart({ automatic, listed: [at("auto-launchpad-aaaaaaaa-22222222", 0)], wantsVolumes: true, templateData: false, now }).path, "cold");
+  // Exact wins and is not called nearest.
+  assert.deepEqual(choose([at("auto-launchpad-aaaaaaaa-22222222", 0), at(automatic, 3)]), { path: "automatic-template", template: automatic, data: "environment" });
+  // Else the latest of the slice.
+  assert.deepEqual(choose([at("auto-launchpad-aaaaaaaa-22222222", 2), at("auto-launchpad-aaaaaaaa-33333333", 1)]), { path: "automatic-template", template: "auto-launchpad-aaaaaaaa-33333333", data: "environment", nearest: true });
+  // Not another slice, another project whose name begins the same, a person's template, a one-part name, one with data, or one past the age.
+  for (const other of [at("auto-launchpad-bbbbbbbb-11111111", 0), at("auto-launchpad-app-aaaaaaaa-22222222", 0), at("pinned-posts", 0), at("auto-launchpad-aaaaaaaa11111111", 0), at("auto-launchpad-aaaaaaaa-22222222", 0, ["/data/db"]), at("auto-launchpad-aaaaaaaa-22222222", 15)]) {
+    assert.deepEqual(choose([other]), { path: "cold", reason: "nothing built for this slice is saved yet", saves: automatic }, other.name);
+  }
+});
+
 test("a new automatic template replaces the others of its slice; each other slice keeps its latest, within a cap and an age", () => {
   const now = new Date("2026-12-06T12:00:00Z");
   const at = (name: string, daysAgo: number) => ({ name, createdAt: new Date(now.getTime() - daysAgo * 24 * 3600_000).toISOString() });
