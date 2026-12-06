@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareCopy, recordOf } from "../loops/lib.ts";
-import { aimAtRaildev, alive, evidenceDir, execInSandbox, killPid, loadState, option, quote, repliesOf, saveState, sleep, sshScript, threadSettle, threadShow, threadStart, treeFacts, redact } from "./lib.ts";
+import { aimAtRaildev, alive, evidenceDir, execInSandbox, killPid, loadState, option, quote, repliesOf, saveState, sleep, sshScript, threadSettle, threadShow, threadStart, threadSteps, treeFacts, redact, inputText } from "./lib.ts";
 
 process.env.T3_RECORD = "0";
 const stage = process.argv[2] ?? "";
@@ -96,11 +96,184 @@ if (stage === "adopt") {
   finish();
 }
 
+// ---- the stages for a daemon that settles a copy, counts a turn in flight and asks for its session itself (dea8f64) ----
+
+/** What the Mac is doing: said beside every time, because the machine is shared and loaded. */
+const os = await import("node:os");
+const load = (): string => `load ${os.loadavg().map(value => value.toFixed(1)).join(" ")}`;
+const W = `/work/${state.slug}/.railway/local`;
+const askDaemon = (route: string, pick: string): string => `(cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "${route}", {}, "idle-" + Date.now()); const r = a?.reply ?? {}; console.log(JSON.stringify(${pick}));' 2>&1 | tail -n 1)`;
+const T3DB = (sql: string, ...params: string[]): string => `node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare(${JSON.stringify(sql)}).all(...${JSON.stringify(params)})))}catch(e){console.log("unreadable: "+e.message)}' 2>&1 | tail -n 1`;
+/** One reading of everything a copy's settle and a session concern, with no request to the daemon unless asked. */
+const diskRead = (withDaemon: boolean): string => [
+  `echo "__at $(date -u +%FT%TZ)"`,
+  `echo "__mark $(cat ${W}/workspace/settled-for 2>/dev/null)"`,
+  `echo "__settled $(cat ${W}/workspace/settled.json 2>/dev/null | tr -d '\n')"`,
+  `echo "__keep $(cat ${W}/workspace/keep.json 2>/dev/null)"`,
+  `echo "__hostfile $(cat ${W}/workspace/host.json 2>/dev/null)"`,
+  `echo "__session pid file: $(cat ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(cat ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no); ended: $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\n' || true)"`,
+  `echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"`,
+  `echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"`,
+  `echo "__t3 $(ps -eo args | grep -c '[t]3 serve')"`,
+  `echo "__claude $(ps -eo args | grep -c '[c]laude --output-format')"`,
+  `echo "__keeper $(ps -eo args | grep -c '[k]eeper.mjs')"`,
+  `echo "__runs $(${T3DB("select status,requested_at,completed_at from orchestration_v2_projection_runs order by requested_at")})"`,
+  `echo "__notices $(${T3DB("select substr(turn_item_id,-44) id, updated_at from orchestration_v2_projection_turn_items where turn_item_id like ? or turn_item_id like ?", "%server-recovery%", "%restart-continuation%")})"`,
+  `echo "__home $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/root/.claude.json","utf8")).mcpServers["railway-dev"].env.RAILWAY_MCP_INSIDE)}catch{console.log("")}')"`,
+  `echo "__seed $(cat /work/.rlocal/seed.json 2>/dev/null | tr -d '\n' | cut -c1-300)"`,
+  ...(withDaemon ? [`echo "__state $(${askDaemon("/state", "{ carried: r.carried ?? null, clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, `echo "__host $(${askDaemon("/host", "r.host ?? null")})"`] : []),
+].join("; ");
+const saidIn = (output: string) => (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
+
+// inside-fork: the agent, at home in the base, is asked for a fork. The fork is therefore taken mid-turn (the asking
+// turn). Before it is taken the base's T3 settings get a per-project "continue" override set to true, so that the
+// settle has both the server's setting and an override to deal with. Run with the base's door open.
+if (stage === "inside-fork") {
+  const { liveSandboxes: live } = await import("../../src/raildev.ts");
+  const before = new Set((await live(state.environmentId!)).map(sandbox => sandbox.id));
+  const prompt = `Make one small fork of this sandbox called ${forkLabel} and wait until it is ready. Then run this in your own shell here and show me exactly what it printed: curl -s http://api.localhost/health . Last, in one sentence: which sandbox is your workspace now, this one or the fork?`;
+  const started = await threadStart(state, model, prompt);
+  if (!check("the asking turn is started on the base's own server", Boolean(started.threadId), started.raw.slice(0, 200))) finish();
+  const projectId = /"projectId":"([^"]+)"/.exec(started.raw)?.[1] ?? "";
+  const wrote = await sshScript(state, `S=/root/.t3/userdata/settings.json; cp -p $S /root/.t3/door-a/settings.base-before 2>/dev/null; echo "__before $(cat $S 2>/dev/null | tr -d '\\n ')"; node -e 'const fs=require("fs");const f=process.argv[1];let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};j.projectSettingsOverrides={...(j.projectSettingsOverrides||{}),[process.argv[2]]:{...((j.projectSettingsOverrides||{})[process.argv[2]]||{}),continueThreadsAfterServerUpdate:true}};fs.writeFileSync(f,JSON.stringify(j,null,2)+"\\n")' $S ${quote(projectId)}; echo "__after $(cat $S | tr -d '\\n ')"\n`, { timeoutMs: 30_000 });
+  writeFileSync(join(dir, `inside-fork.${forkLabel}.base-settings.txt`), wrote.stdout);
+  check("the base's T3 settings carry a per-project override that says continue (written before the fork is taken)", Boolean(projectId) && new RegExp(`"${projectId}":\\{"continueThreadsAfterServerUpdate":true`).test(saidIn(wrote.stdout)("after")), `project ${projectId}; ${saidIn(wrote.stdout)("after").slice(0, 300)}`);
+  const settled = await threadSettle(state, started.threadId, 25);
+  const steps = await threadSteps(state, started.threadId);
+  const made = (await live(state.environmentId!)).filter(sandbox => !before.has(sandbox.id) && sandbox.sourceSandboxId === state.sandbox!.id);
+  for (const each of made) if (!state.created.includes(each.id)) state.created.push(each.id);
+  saveState(state);
+  const reply = (repliesOf(settled.shown).at(-1) ?? "").replace(/\s+/g, " ");
+  check("the turn completed and the platform lists one new fork of the base", settled.settled && settled.shown?.thread?.status === "completed" && made.length === 1, `${settled.seconds} s (${load()}); status ${settled.shown?.thread?.status}; forks: ${made.map(each => `${each.id} ${(each as any).name ?? ""} ${each.status}`).join(", ") || "none"}; steps: ${steps.map(step => step.tool).join(" > ").slice(0, 500)}`);
+  const forkStatus = steps.find(step => step.tool === "railway_status" && /fork/.test(inputText(step)));
+  check("railway_status {fork} from inside says the workspace is still the sandbox the agent is in, and that what follows is ANOTHER sandbox", Boolean(forkStatus) && /Your workspace is still the sandbox you are in/.test(forkStatus!.output) && /ANOTHER sandbox/.test(forkStatus!.output), (forkStatus?.output ?? "no railway_status {fork} step").replace(/\\n/g, " | ").slice(0, 420));
+  const curl = steps.find(step => /api\.localhost\/health/.test(inputText(step)));
+  check("from the agent's own shell, http://api.localhost/health answers (the router's loopback name)", Boolean(curl) && /"?ok"?|status|health|\{/.test(curl!.output) && !/Could not resolve|Connection refused|exit code [1-9]/i.test(curl!.output), (curl?.output ?? "no such command in the thread").replace(/\s+/g, " ").slice(0, 300));
+  check("the agent says its workspace is this sandbox, not the fork", /this (one|sandbox)|still|launchpad-[0-9a-f]{4}\b(?!-)/i.test(reply.slice(-400)), reply.slice(-400));
+  writeFileSync(join(dir, `inside-fork.${forkLabel}.reply.txt`), `${redact(repliesOf(settled.shown).at(-1) ?? "")}\n`);
+  const baseEnvironmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1);
+  facts.fork = { id: made[0]?.id, name: (made[0] as any)?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, madeFromInside: true, baseEnvironmentId, projectId, askingThread: started.threadId };
+  finish();
+}
 const fork = facts.fork as { id: string; name: string; label: string };
 if (!fork?.id) {
-  console.log("no fork on record: run the fork stage first");
+  console.log("no fork on record: run the fork or inside-fork stage first");
   process.exit(2);
 }
+
+// carried: the fork as the product left it (READY: its daemon has settled the copy), read BEFORE any door opens it.
+if (stage === "carried") {
+  const read = await execInSandbox(state, diskRead(true), 90_000, fork.id);
+  writeFileSync(join(dir, `fork-carried.${fork.label}.txt`), redact(read.output));
+  console.log(redact(read.output).trim());
+  const said = saidIn(read.output);
+  const settled = (() => { try { return JSON.parse(said("settled")); } catch { return undefined; } })();
+  check("the daemon's mark names this fork, and its record says the disk came from the base", said("mark") === fork.id && settled?.copy === true && settled?.from === state.sandbox!.id, `settled-for ${said("mark")}; settled.json from ${settled?.from} cleared: ${(settled?.cleared ?? []).join("; ").slice(0, 500)}`);
+  check("no host's server runs on the fork, and the carried host identity is gone (T3 will mint one)", said("t3") === "0" && said("env") === "", `t3 serve processes ${said("t3")}; environment-id "${said("env")}" (the base's: ${facts.fork.baseEnvironmentId})`);
+  const settings = said("settings");
+  const stripped = settings.replace(/"projectSettingsOverrides":\{.*\}\}/, "");
+  check("T3's leave to continue turns is off on the fork: the server's setting AND the per-project override", /"continueThreadsAfterServerUpdate":false/.test(stripped) && !/"continueThreadsAfterServerUpdate":true/.test(settings), settings.slice(0, 400));
+  check("T3's own state still holds the run that was in flight when the disk was copied (it is T3's recovery that ends it, when its server starts)", /"status":"running"[^}]*"completed_at":null/.test(said("runs")), said("runs").slice(-400));
+  check("no hold and no host registration were carried", said("keep") === "" && said("hostfile") === "", `keep.json "${said("keep")}"; host.json "${said("hostfile")}"`);
+  console.log(`INFO  the daemon's /state on the fork, before any door :: ${said("state").slice(0, 900)}`);
+  console.log(`INFO  the carried MCP registration's home :: ${said("home")} (the fork is ${fork.id})`);
+  facts.carried = { mark: said("mark"), settled, settings, state: said("state"), session: said("session"), home: said("home") };
+  finish();
+}
+
+// settled2: after the fork's door was opened with --no-settle --no-keeper --register none (the stand-in only starts
+// T3's server): what the daemon's settle and T3's own recovery did between them.
+if (stage === "settled2") {
+  const door = JSON.parse(readFileSync(join(dir, `door-${fork.label}.json`), "utf8"));
+  check("the door did not judge or settle anything itself and started no keeper", /not judged by the door/.test(door.host.carried ?? "") && /off/.test(door.host.keeper ?? ""), `carried: ${door.host.carried}; keeper: ${door.host.keeper}; registered: ${door.host.registered}`);
+  await sleep(Number(option("--after", "75")) * 1000);
+  const read = await execInSandbox(state, diskRead(true), 90_000, fork.id);
+  writeFileSync(join(dir, `fork-open.${fork.label}.settled.txt`), redact(read.output));
+  console.log(redact(read.output).trim());
+  const said = saidIn(read.output);
+  const runs = (() => { try { return JSON.parse(said("runs")) as Array<{ status: string; requested_at: string; completed_at: string | null }>; } catch { return []; } })();
+  const cancelled = runs.filter(run => run.status === "cancelled").at(-1);
+  check("T3's recovery ended the carried run, and NO run was started after it", runs.length > 0 && runs.every(run => run.completed_at !== null) && Boolean(cancelled) && !runs.some(run => run.requested_at > cancelled!.requested_at), said("runs").slice(-500));
+  check("T3 wrote its 'Server restarted' notice and no restart-continuation", /server-recovery/.test(said("notices")) && !/restart-continuation/.test(said("notices")), said("notices").slice(0, 400));
+  check("no agent process was started on the fork (no model call), and no keeper runs", said("claude") === "0" && said("keeper") === "0", `claude ${said("claude")}; keeper ${said("keeper")}`);
+  check("the fork has a host identity of its own", said("env") !== "" && said("env") !== facts.fork.baseEnvironmentId, `environment-id ${said("env")} (the base's: ${facts.fork.baseEnvironmentId})`);
+  const settings = said("settings");
+  check("T3's settings are back as the base had them: the per-project override says continue again, the server's setting is not forced off", new RegExp(`"${facts.fork.projectId}":\\{"continueThreadsAfterServerUpdate":true`).test(settings) && !/"continueThreadsAfterServerUpdate":false/.test(settings), settings.slice(0, 400));
+  const stateSaid = said("state");
+  check("the daemon's own record says who put them back", /"restored":\[[^\]]*"by":"(recovery|bound)"/.test(stateSaid), stateSaid.slice(0, 700));
+  check("the daemon registered the host's server by itself (nobody called /host)", /"pid":\d+/.test(said("host")), `${said("host")}; the door's own registration: ${door.host.registered}`);
+  const shown = facts.fork.askingThread ? await threadShow(state, facts.fork.askingThread, fork.id) : undefined;
+  check("the carried threads are listed and readable on the fork", Boolean(shown?.thread) && (shown?.messages?.length ?? 0) > 0, `the asking thread there: status ${shown?.thread?.status}, ${shown?.messages?.length} message(s)`);
+  facts.settled2 = { environmentId: said("env"), state: stateSaid, settings };
+  finish();
+}
+
+// think2: gate 6c with no keeper. A quiet stretch with the door attached until the counted session has ended by
+// linger; then a turn (the daemon sees it in T3's own state, asks its attached client for a session, the client
+// starts one); the agent is stopped mid-turn, the door is killed, and nothing touches the sandbox for the wait.
+if (stage === "think2") {
+  const door = state.doors[fork.label];
+  if (!check("the fork's door is open (the product's relay attached; no keeper)", Boolean(door) && alive(door!.pid), door ? `pid ${door.pid}` : "none")) finish();
+  // 1. Quiet until the session has ended. Reading a file through the platform's exec asks the daemon nothing.
+  let ended = "";
+  const quietBegan = Date.now();
+  while (!ended && Date.now() - quietBegan < (idleMinutes / 2 + 4) * 60_000) {
+    await sleep(30_000);
+    const read = await execInSandbox(state, `echo "__ended $(cat ${W}/alive.ended.json 2>/dev/null | tr -d '\\n')"; echo "__pid $(cat ${W}/alive.pid 2>/dev/null)"`, 30_000, fork.id);
+    ended = saidIn(read.output)("pid") === "" ? saidIn(read.output)("ended") : "";
+  }
+  if (!check("left quiet with the door attached, the counted session ended by itself after one linger", /no work in hand/.test(ended), `${ended || "it did not end"}; waited ${Math.round((Date.now() - quietBegan) / 1000)} s (${load()})`)) finish();
+  // 2. A turn; the daemon's ask; the session again.
+  const nonce = `think${Date.now().toString(36)}`;
+  const started = await threadStart(state, model, `Run "sleep 40" in your shell. When it has finished, create the file THINK.md at the top of the repository containing exactly the line: ${nonce}`, fork.id);
+  if (!check("a turn is started on the fork's own server", Boolean(started.threadId), started.raw.slice(0, 200))) finish();
+  const turnAt = Date.now();
+  facts.think = { threadId: started.threadId, nonce };
+  let stopped = "";
+  for (let attempt = 0; attempt < 40 && !stopped; attempt += 1) {
+    await sleep(3000);
+    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f '^sleep 40' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
+    stopped = /^__stopped (.*)$/m.exec(ran.stdout)?.[1] ?? "";
+  }
+  if (!check("mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see in CPU or files", /^\d+ T /.test(stopped), stopped || "the agent's sleep was never seen")) finish();
+  // The session must be back BEFORE the door goes: wait for it (the daemon asks at most every 30 s), reading the file only.
+  let back = "";
+  for (let attempt = 0; attempt < 16 && !/running: yes/.test(back); attempt += 1) {
+    await sleep(5000);
+    back = saidIn((await execInSandbox(state, `echo "__session pid file: $(cat ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(cat ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no)"`, 30_000, fork.id)).output)("session");
+  }
+  const doorLog = existsSync(door!.log) ? readFileSync(door!.log, "utf8") : "";
+  const before = await execInSandbox(state, `echo "__state $(${askDaemon("/state", "{ clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, 60_000, fork.id);
+  writeFileSync(join(dir, `think2.${fork.label}.before-door-killed.txt`), redact(`${back}\n${before.output}\n`));
+  check("with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it", /running: yes/.test(back) && /"asked":[1-9]/.test(before.output), `${back}; ${saidIn(before.output)("state").slice(0, 600)}; ${Math.round((Date.now() - turnAt) / 1000)} s after the turn began (${load()})`);
+  const stoppedAt = Date.now();
+  const doorPid = door!.pid;
+  killPid(doorPid, "SIGTERM");
+  await sleep(2000);
+  check("the laptop side is gone: the fork's door process has exited", !alive(doorPid), `pid ${doorPid}; its log's last line: ${doorLog.trim().split("\n").at(-1)?.slice(0, 160) ?? ""}`);
+  const waitMinutes = Number(option("--wait", String(Math.ceil(idleMinutes * 1.5))));
+  const seen: string[] = [];
+  for (let minute = 1; minute <= waitMinutes; minute += 1) {
+    await sleep(60_000);
+    const status = await listed(fork.id).catch(() => "list failed");
+    seen.push(`${minute}m ${status}`);
+    say(`untouched for ${minute} min: ${status} (${load()})`);
+  }
+  const still = await listed(fork.id);
+  check(`after ${waitMinutes} minutes untouched (idle timeout ${idleMinutes} min, linger ${idleMinutes / 2} min), agent stopped mid-turn, no laptop, no keeper: the sandbox is still there`, still === "RUNNING", seen.join(", "));
+  // Read only now, at the end of the wait: the first thing asked of the sandbox since the door went.
+  const after = await execInSandbox(state, `${diskRead(true)}; echo "__alive $(${askDaemon("/alive", "r")})"; C=$(pgrep -f 'claude --output-format' | head -1); echo "__proc $C $(awk '{print $3}' /proc/$C/stat 2>/dev/null)"; kill -CONT $C 2>/dev/null; echo "__continued $C at $(date -u +%T)"`, 90_000, fork.id).catch(error => ({ status: 1, output: String(error) }));
+  writeFileSync(join(dir, `think2.${fork.label}.after-wait.txt`), redact(after.output));
+  const said = saidIn(after.output);
+  check("what held it: the counted session still running, on the daemon's own count of a turn in flight (no hold, no keeper)", /running: yes/.test(said("session")) && /"work":\[[^\]]*\S/.test(said("alive")) && said("keep") === "" && said("keeper") === "0", `${said("session")}; /alive ${said("alive").slice(0, 300)}; keep.json "${said("keep")}"; keeper processes ${said("keeper")}`);
+  check("the daemon's own count of attached clients at the end of the wait is zero", /"clients":0\b/.test(said("state")) || /"clients":\[\]/.test(said("state")), `${said("state").slice(0, 500)}; idle timeout in force: ${/"idleTimeoutMinutes":\s*([0-9.]+)/.exec(said("seed"))?.[1] ?? "?"} min; during the wait this harness read only the platform's list of sandboxes`);
+  const settledTurn = await threadSettle(state, started.threadId, 6, fork.id);
+  const file = await execInSandbox(state, `cat /work/${state.slug}/THINK.md 2>&1 | head -2`, 60_000, fork.id);
+  check("continued, the turn completed and did its work", settledTurn.settled && settledTurn.shown?.thread?.status === "completed" && file.output.includes(nonce), `status ${settledTurn.shown?.thread?.status}; THINK.md: ${file.output.trim().slice(0, 80)}`);
+  facts.think = { ...facts.think, stoppedSeconds: Math.round((Date.now() - stoppedAt) / 1000), seen, reply: (repliesOf(settledTurn.shown).at(-1) ?? "").slice(0, 300), settledAt: new Date().toISOString() };
+  finish();
+}
+
 
 if (stage === "settled") {
   // The fork was taken while a turn was in flight in its source; its door has been opened (the host script settles the carried state).

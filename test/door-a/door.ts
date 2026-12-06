@@ -44,7 +44,7 @@ const done = (stage: string, detail: string): void => {
 
 await aimAtRaildev();
 const copy = state.copy!;
-Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: state.projectId, RLOCAL_RAILWAY_ENVIRONMENT: state.environmentId, RAILWAY_MCP_CWD: copy.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RAILWAY_MCP_TRACE: join(evidenceDir(state), `door-${key}.mcp-trace.jsonl`) });
+Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: state.projectId, RLOCAL_RAILWAY_ENVIRONMENT: state.environmentId, RAILWAY_MCP_CWD: copy.project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: option("--fork-idle", "90"), RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RAILWAY_MCP_TRACE: join(evidenceDir(state), `door-${key}.mcp-trace.jsonl`) });
 const server = await import("../../mcp/server.ts");
 const words = (result: any): string => (result.content ?? []).map((part: any) => part.text).join("\n");
 
