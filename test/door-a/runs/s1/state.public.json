@@ -1,0 +1,55 @@
+{
+  "label": "s1",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw",
+  "startedAt": "2026-12-06T03:39:21.444Z",
+  "commit": "74f4f3d",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "2c19784f-43c7-45b2-82e1-8248f8d05408",
+    "96f5615e-e86d-4b1b-940b-ca1b82c70e7d"
+  ],
+  "doors": {
+    "base": {
+      "pid": 37954,
+      "localPort": 54710,
+      "remotePort": 3773,
+      "sandboxId": "2c19784f-43c7-45b2-82e1-8248f8d05408",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/door-base.link",
+      "log": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s1/door-base.log"
+    },
+    "in-1": {
+      "pid": 80990,
+      "localPort": 59220,
+      "remotePort": 3773,
+      "sandboxId": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/door-in-1.link",
+      "log": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s1/door-in-1.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "2c19784f-43c7-45b2-82e1-8248f8d05408",
+    "name": "launchpad-88b3",
+    "size": "large"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/known_hosts",
+    "keyId": "5d328e03-70e2-4581-b6f9-db54bd6f65ff"
+  }
+}

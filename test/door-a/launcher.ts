@@ -21,6 +21,8 @@ const REMOTE = ["sh", "-c", `'case "\${SHELL##*/}" in bash|zsh|ksh|fish|nu) exec
 const probe = [
   `echo "__shell SHELL=$SHELL; this script runs in: $(readlink /proc/$$/exe); parent: $(tr '\\0' ' ' < /proc/$PPID/cmdline 2>/dev/null)"`,
   `echo "__env IS_SANDBOX=\${IS_SANDBOX-unset} T3CODE_SERVER_BROWSER_SANDBOX=\${T3CODE_SERVER_BROWSER_SANDBOX-unset}"`,
+  `echo "__sandbox RAILWAY_SANDBOX_ID=\${RAILWAY_SANDBOX_ID-unset}; /etc/environment has it: $(grep -c '^RAILWAY_SANDBOX_ID=' /etc/environment 2>/dev/null); the disk's record (/work/.rlocal/seed.json): $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/work/.rlocal/seed.json","utf8")).sandbox)}catch{console.log("unreadable")}' 2>&1)"`,
+  `echo "__mark $(cat /work/*/.railway/local/workspace/settled-for 2>/dev/null)"`,
   `for F in /root/.bash_profile /root/.bash_login /root/.profile /etc/profile; do [ -f "$F" ] && echo "__file $F exists ($(wc -l < "$F") lines)" || echo "__file $F absent"; done`,
   `echo "__profile_head"; head -n 14 /root/.profile 2>&1 | cut -c1-200; echo "__profile_head_end"`,
   `echo "__path node=$(command -v node || echo none) claude=$(command -v claude || echo none)"`,

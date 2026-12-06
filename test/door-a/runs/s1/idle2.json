@@ -1,0 +1,177 @@
+{
+  "fork": {
+    "id": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
+    "name": "launchpad-88b3-in-1",
+    "label": "in-1",
+    "madeFromInside": true,
+    "baseEnvironmentId": "be1c66f2-9828-4e2e-868c-ba18f07efec7",
+    "projectId": "e69ade9c-bf64-400d-b1c5-1cf9530986b9",
+    "askingThread": "mcp:e4336fb1-6ee4-4864-8cb1-f4f5a8242cda"
+  },
+  "inside-fork": {
+    "at": "2026-12-06T03:59:35.007Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "M  test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the asking turn is started on the base's own server",
+        "result": "PASS",
+        "detail": "{\"threadId\":\"mcp:e4336fb1-6ee4-4864-8cb1-f4f5a8242cda\",\"projectId\":\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\",\"runId\":\"run:thread:mcp%3Ae4336fb1-6ee4-4864-8cb1-f4f5a8242cda:ordinal:1\"}\n"
+      },
+      {
+        "name": "the base's T3 settings carry a per-project override that says continue (written before the fork is taken)",
+        "result": "PASS",
+        "detail": "project e69ade9c-bf64-400d-b1c5-1cf9530986b9; {\"projectSettingsOverrides\":{\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\":{\"continueThreadsAfterServerUpdate\":true}}}"
+      },
+      {
+        "name": "the turn completed and the platform lists one new fork of the base",
+        "result": "PASS",
+        "detail": "165 s (load 6.7 6.5 11.2); status completed; forks: 96f5615e-e86d-4b1b-940b-ca1b82c70e7d launchpad-88b3-in-1 RUNNING; steps: shell > ToolSearch > ReadMcpResourceTool > railway_status > railway_fork > railway_status > shell > checkpoint"
+      },
+      {
+        "name": "railway_status {fork} from inside says the workspace is still the sandbox the agent is in, and that what follows is ANOTHER sandbox",
+        "result": "FAIL",
+        "detail": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is this sandbox (launchpad-88b3): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\\ | To verify from your shell here, use the in-VM addresses: web http://web.localhost, api http://api.localhost (for example curl -s http://web.localhost/<path>; a request there waits for a build in flight). The public h"
+      },
+      {
+        "name": "from the agent's own shell, http://api.localhost/health answers (the router's loopback name)",
+        "result": "PASS",
+        "detail": "{\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"35e4824aaad1\"}[exit=0]"
+      },
+      {
+        "name": "the agent says its workspace is this sandbox, not the fork",
+        "result": "PASS",
+        "detail": "and this is exactly what it printed: ``` {\"ok\":true,\"db\":\"ok\",\"cache\":\"ok\",\"replica\":\"35e4824aaad1\"} ``` The `[exit=0]` after it was added by my `echo`, not by the curl. My workspace is still this sandbox (`launchpad-88b3`), not the fork. `in-1` is a separate copy that I can only reach by naming it with `fork=in-1`. I didn't run the curl in the fork, so that response comes from this sandbox's api."
+      }
+    ]
+  },
+  "carried": {
+    "mark": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
+    "settled": {
+      "sandbox": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
+      "copy": true,
+      "from": "2c19784f-43c7-45b2-82e1-8248f8d05408",
+      "cleared": [
+        "the registered host",
+        "t3: the source's server record (server-runtime.json)",
+        "t3: its identity (environment-id)",
+        "t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)",
+        "t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"
+      ],
+      "at": "2026-12-06T03:57:48.577Z"
+    },
+    "settings": "{\"projectSettingsOverrides\":{\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\":{\"continueThreadsAfterServerUpdate\":false}},\"projectSettingsFolded\":true,\"idleCompaction\":\"onReturn\",\"continueThreadsAfterServerUpdate\":false}",
+    "state": "",
+    "session": "pid file: 137; running: yes; ended:",
+    "home": "2c19784f-43c7-45b2-82e1-8248f8d05408",
+    "at": "2026-12-06T04:00:06.796Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "M  test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the daemon's mark names this fork, and its record says the disk came from the base",
+        "result": "PASS",
+        "detail": "settled-for 96f5615e-e86d-4b1b-940b-ca1b82c70e7d; settled.json from 2c19784f-43c7-45b2-82e1-8248f8d05408 cleared: the registered host; t3: the source's server record (server-runtime.json); t3: its identity (environment-id); t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it); t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"
+      },
+      {
+        "name": "no host's server runs on the fork, and the carried host identity is gone (T3 will mint one)",
+        "result": "PASS",
+        "detail": "t3 serve processes 0; environment-id \"\" (the base's: be1c66f2-9828-4e2e-868c-ba18f07efec7)"
+      },
+      {
+        "name": "T3's leave to continue turns is off on the fork: the server's setting AND the per-project override",
+        "result": "PASS",
+        "detail": "{\"projectSettingsOverrides\":{\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\":{\"continueThreadsAfterServerUpdate\":false}},\"projectSettingsFolded\":true,\"idleCompaction\":\"onReturn\",\"continueThreadsAfterServerUpdate\":false}"
+      },
+      {
+        "name": "T3's own state still holds the run that was in flight when the disk was copied (it is T3's recovery that ends it, when its server starts)",
+        "result": "PASS",
+        "detail": "[{\"status\":\"running\",\"requested_at\":\"2026-12-06T03:56:38.139Z\",\"completed_at\":null}]"
+      },
+      {
+        "name": "no hold and no host registration were carried",
+        "result": "PASS",
+        "detail": "keep.json \"\"; host.json \"\""
+      }
+    ]
+  },
+  "settled2": {
+    "environmentId": "b29c7855-e4d5-467a-96a8-b825084f7f88",
+    "state": "{\"carried\":{\"from\":\"2c19784f-43c7-45b2-82e1-8248f8d05408\",\"cleared\":[\"the registered host\",\"t3: the source's server record (server-runtime.json)\",\"t3: its identity (environment-id)\",\"t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)\",\"t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest\"],\"at\":\"2026-12-06T03:57:48.577Z\",\"hosts\":[],\"restored\":[{\"host\":\"t3\",\"at\":\"2026-12-06T04:02:06.151Z\",\"by\":\"recovery\",\"what\":\"t3: continueThreadsAfterServerUpdate as it was (absent, 1 project override); its startup recovery was seen finished (no run left open)\"}]},\"clients\":1,\"sessionAsks\":null,\"alive\":{\"session\":{\"running\":true},\"work\":[\"a request is being answered\"],\"idleMs\":0,\"lingerMs\":180000}}",
+    "settings": "{\"projectSettingsOverrides\":{\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\":{\"continueThreadsAfterServerUpdate\":true}},\"projectSettingsFolded\":true,\"idleCompaction\":\"onReturn\"}",
+    "at": "2026-12-06T04:03:36.641Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the door did not judge or settle anything itself and started no keeper",
+        "result": "PASS",
+        "detail": "carried: not judged by the door (its own settle is off); keeper: off (not started; one found running was stopped); registered: not by the door (left to railway_open)"
+      },
+      {
+        "name": "T3's recovery ended the carried run, and NO run was started after it",
+        "result": "PASS",
+        "detail": "[{\"status\":\"cancelled\",\"requested_at\":\"2026-12-06T03:56:38.139Z\",\"completed_at\":\"2026-12-06T04:01:22.160Z\"}]"
+      },
+      {
+        "name": "T3 wrote its 'Server restarted' notice and no restart-continuation",
+        "result": "PASS",
+        "detail": "[{\"id\":\"8242cda%3Aordinal%3A1:signal:server-recovery\",\"updated_at\":\"2026-12-06T04:01:22.160Z\"}]"
+      },
+      {
+        "name": "no agent process was started on the fork (no model call), and no keeper runs",
+        "result": "PASS",
+        "detail": "claude 0; keeper 0"
+      },
+      {
+        "name": "the fork has a host identity of its own",
+        "result": "PASS",
+        "detail": "environment-id b29c7855-e4d5-467a-96a8-b825084f7f88 (the base's: be1c66f2-9828-4e2e-868c-ba18f07efec7)"
+      },
+      {
+        "name": "T3's settings are back as the base had them: the per-project override says continue again, the server's setting is not forced off",
+        "result": "PASS",
+        "detail": "{\"projectSettingsOverrides\":{\"e69ade9c-bf64-400d-b1c5-1cf9530986b9\":{\"continueThreadsAfterServerUpdate\":true}},\"projectSettingsFolded\":true,\"idleCompaction\":\"onReturn\"}"
+      },
+      {
+        "name": "the daemon's own record says who put them back",
+        "result": "PASS",
+        "detail": "{\"carried\":{\"from\":\"2c19784f-43c7-45b2-82e1-8248f8d05408\",\"cleared\":[\"the registered host\",\"t3: the source's server record (server-runtime.json)\",\"t3: its identity (environment-id)\",\"t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)\",\"t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest\"],\"at\":\"2026-12-06T03:57:48.577Z\",\"hosts\":[],\"restored\":[{\"host\":\"t3\",\"at\":\"2026-12-06T04:02:06.151Z\",\"by\":\"recovery\",\"what\":\"t3: continueThreadsAfterServerUpdate as it was (absent, 1 project override); its startup recovery was seen finished (no run left o"
+      },
+      {
+        "name": "the daemon registered the host's server by itself (nobody called /host)",
+        "result": "PASS",
+        "detail": "file {\"pid\":7892,\"providers\":[\"claude\"]}; the door's own registration: not by the door (left to railway_open)"
+      },
+      {
+        "name": "the carried threads are listed and readable on the fork",
+        "result": "PASS",
+        "detail": "the asking thread there: status cancelled, 1 message(s)"
+      }
+    ]
+  }
+}

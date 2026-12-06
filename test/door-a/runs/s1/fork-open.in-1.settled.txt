@@ -1,0 +1,17 @@
+__at 2026-12-06T04:03:27Z
+__mark 96f5615e-e86d-4b1b-940b-ca1b82c70e7d
+__settled {  "sandbox": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",  "copy": true,  "from": "2c19784f-43c7-45b2-82e1-8248f8d05408",  "cleared": [    "the registered host",    "t3: the source's server record (server-runtime.json)",    "t3: its identity (environment-id)",    "t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)",    "t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"  ],  "at": "2026-12-06T03:57:48.577Z",  "restored": [    {      "host": "t3",      "at": "2026-12-06T04:02:06.151Z",      "by": "recovery",      "what": "t3: continueThreadsAfterServerUpdate as it was (absent, 1 project override); its startup recovery was seen finished (no run left open)"    }  ]}
+__keep 
+__hostfile {"pid":7892,"providers":["claude"]}
+__session pid file: 137; running: yes; ended: 
+__env b29c7855-e4d5-467a-96a8-b825084f7f88
+__settings {"projectSettingsOverrides":{"e69ade9c-bf64-400d-b1c5-1cf9530986b9":{"continueThreadsAfterServerUpdate":true}},"projectSettingsFolded":true,"idleCompaction":"onReturn"}
+__t3 1
+__claude 0
+__keeper 0
+__runs [{"status":"cancelled","requested_at":"2026-12-06T03:56:38.139Z","completed_at":"2026-12-06T04:01:22.160Z"}]
+__notices [{"id":"8242cda%3Aordinal%3A1:signal:server-recovery","updated_at":"2026-12-06T04:01:22.160Z"}]
+__home 96f5615e-e86d-4b1b-940b-ca1b82c70e7d
+__seed {"kind":"rlocal.seed","sandbox":"96f5615e-e86d-4b1b-940b-ca1b82c70e7d","name":"launchpad-88b3-in-1","branch":"launchpad-88b3-in-1","projectDir":"/work/launchpad","idleTimeoutMinutes":6,"head":"efd032d486c2702773ea5d23dfe553be0f674fdf","start":"efd032d486c2702773ea5d23dfe553be0f674fdf","uncommitted":
+__state {"carried":{"from":"2c19784f-43c7-45b2-82e1-8248f8d05408","cleared":["the registered host","t3: the source's server record (server-runtime.json)","t3: its identity (environment-id)","t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)","t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"],"at":"2026-12-06T03:57:48.577Z","hosts":[],"restored":[{"host":"t3","at":"2026-12-06T04:02:06.151Z","by":"recovery","what":"t3: continueThreadsAfterServerUpdate as it was (absent, 1 project override); its startup recovery was seen finished (no run left open)"}]},"clients":1,"sessionAsks":null,"alive":{"session":{"running":true},"work":["a request is being answered"],"idleMs":0,"lingerMs":180000}}
+__host {"pid":7892,"providers":["claude"]}

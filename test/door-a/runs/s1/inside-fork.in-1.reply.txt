@@ -1,0 +1,9 @@
+The fork `in-1` (small, 1 vCPU / 2 GB) is ready. I ran the curl in my own shell here, and this is exactly what it printed:
+
+```
+{"ok":true,"db":"ok","cache":"ok","replica":"35e4824aaad1"}
+```
+
+The `[exit=0]` after it was added by my `echo`, not by the curl.
+
+My workspace is still this sandbox (`launchpad-88b3`), not the fork. `in-1` is a separate copy that I can only reach by naming it with `fork=in-1`. I didn't run the curl in the fork, so that response comes from this sandbox's api.

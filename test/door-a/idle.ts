@@ -121,7 +121,7 @@ const diskRead = (withDaemon: boolean): string => [
   `echo "__notices $(${T3DB("select substr(turn_item_id,-44) id, updated_at from orchestration_v2_projection_turn_items where turn_item_id like ? or turn_item_id like ?", "%server-recovery%", "%restart-continuation%")})"`,
   `echo "__home $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/root/.claude.json","utf8")).mcpServers["railway-dev"].env.RAILWAY_MCP_INSIDE)}catch{console.log("")}')"`,
   `echo "__seed $(cat /work/.rlocal/seed.json 2>/dev/null | tr -d '\n' | cut -c1-300)"`,
-  ...(withDaemon ? [`echo "__state $(${askDaemon("/state", "{ carried: r.carried ?? null, clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, `echo "__host $(${askDaemon("/host", "r.host ?? null")})"`] : []),
+  ...(withDaemon ? [`echo "__state $( ${askDaemon("/state", "{ carried: r.carried ?? null, clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, `echo "__host $( ${askDaemon("/host", "r.host ?? null")})"`] : []),
 ].join("; ");
 const saidIn = (output: string) => (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
 
@@ -243,7 +243,7 @@ if (stage === "think2") {
     back = saidIn((await execInSandbox(state, `echo "__session pid file: $(cat ${W}/alive.pid 2>/dev/null || echo none); running: $(P=$(cat ${W}/alive.pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo yes || echo no)"`, 30_000, fork.id)).output)("session");
   }
   const doorLog = existsSync(door!.log) ? readFileSync(door!.log, "utf8") : "";
-  const before = await execInSandbox(state, `echo "__state $(${askDaemon("/state", "{ clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, 60_000, fork.id);
+  const before = await execInSandbox(state, `echo "__state $( ${askDaemon("/state", "{ clients: r.clients ?? null, sessionAsks: r.sessionAsks ?? null, alive: r.alive ?? null }")})"`, 60_000, fork.id);
   writeFileSync(join(dir, `think2.${fork.label}.before-door-killed.txt`), redact(`${back}\n${before.output}\n`));
   check("with a turn in flight and no session, the daemon asked its attached client and the session runs again: nobody else started it", /running: yes/.test(back) && /"asked":[1-9]/.test(before.output), `${back}; ${saidIn(before.output)("state").slice(0, 600)}; ${Math.round((Date.now() - turnAt) / 1000)} s after the turn began (${load()})`);
   const stoppedAt = Date.now();
@@ -262,7 +262,7 @@ if (stage === "think2") {
   const still = await listed(fork.id);
   check(`after ${waitMinutes} minutes untouched (idle timeout ${idleMinutes} min, linger ${idleMinutes / 2} min), agent stopped mid-turn, no laptop, no keeper: the sandbox is still there`, still === "RUNNING", seen.join(", "));
   // Read only now, at the end of the wait: the first thing asked of the sandbox since the door went.
-  const after = await execInSandbox(state, `${diskRead(true)}; echo "__alive $(${askDaemon("/alive", "r")})"; C=$(pgrep -f 'claude --output-format' | head -1); echo "__proc $C $(awk '{print $3}' /proc/$C/stat 2>/dev/null)"; kill -CONT $C 2>/dev/null; echo "__continued $C at $(date -u +%T)"`, 90_000, fork.id).catch(error => ({ status: 1, output: String(error) }));
+  const after = await execInSandbox(state, `${diskRead(true)}; echo "__alive $( ${askDaemon("/alive", "r")})"; C=$(pgrep -f 'claude --output-format' | head -1); echo "__proc $C $(awk '{print $3}' /proc/$C/stat 2>/dev/null)"; kill -CONT $C 2>/dev/null; echo "__continued $C at $(date -u +%T)"`, 90_000, fork.id).catch(error => ({ status: 1, output: String(error) }));
   writeFileSync(join(dir, `think2.${fork.label}.after-wait.txt`), redact(after.output));
   const said = saidIn(after.output);
   check("what held it: the counted session still running, on the daemon's own count of a turn in flight (no hold, no keeper)", /running: yes/.test(said("session")) && /"work":\[[^\]]*\S/.test(said("alive")) && said("keep") === "" && said("keeper") === "0", `${said("session")}; /alive ${said("alive").slice(0, 300)}; keep.json "${said("keep")}"; keeper processes ${said("keeper")}`);

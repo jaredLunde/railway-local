@@ -1,0 +1,28 @@
+# 2026-12-06T03:51:03.816Z sandbox 2c19784f-43c7-45b2-82e1-8248f8d05408; idle host: T3's server up (registered once, by railway_open, providers [claude]), no turn, no app paired yet; every 20 s for 200 s; Mac load 6.3 8.5 15.5
+reading 1, +4 s: __at 03:51:06
+  __alive {"work":[],"idleMs":97768,"lingerMs":600000}
+  __host {"pid":24646,"providers":["claude"]}
+  __state {"clients":1,"sessionAsks":null,"session":{"running":true}}
+  __tree under T3's server (pid 24646), as ps -o pid,ppid,etime,command:
+      PID    PPID     ELAPSED COMMAND
+    24646       1       02:00 /root/.t3/runtime/versions/0.1.13/t3 serve --host 127.0.0.1 --port 3773 --base-dir /root/.t3 /work/launchpad
+    24854   24646       01:57 /root/.t3/runtime/versions/0.1.13/t3 __process-launcher
+reading 2, +23 s: __at 03:51:26 | __alive {"work":[],"idleMs":19201,"lingerMs":600000}
+reading 3, +43 s: __at 03:51:45 | __alive {"work":[],"idleMs":39078,"lingerMs":600000}
+reading 4, +63 s: __at 03:52:06 | __alive {"work":[],"idleMs":59253,"lingerMs":600000}
+reading 5, +83 s: __at 03:52:26 | __alive {"work":[],"idleMs":79828,"lingerMs":600000}
+reading 6, +103 s: __at 03:52:46 | __alive {"work":[],"idleMs":99275,"lingerMs":600000}
+reading 7, +123 s: __at 03:53:06 | __alive {"work":[],"idleMs":119344,"lingerMs":600000}
+reading 8, +143 s: __at 03:53:26 | __alive {"work":[],"idleMs":139421,"lingerMs":600000}
+reading 9, +163 s: __at 03:53:46 | __alive {"work":[],"idleMs":159530,"lingerMs":600000}
+reading 10, +183 s: __at 03:54:06 | __alive {"work":[],"idleMs":179295,"lingerMs":600000}
+reading 11, +203 s: __at 03:54:25 | __alive {"work":[],"idleMs":198995,"lingerMs":600000}
+last, +223 s:
+  __at 03:54:46
+  __alive {"work":[],"idleMs":219290,"lingerMs":600000}
+  __host {"pid":24646,"providers":["claude"]}
+  __state {"clients":1,"sessionAsks":null,"session":{"running":true}}
+  __tree under T3's server (pid 24646), as ps -o pid,ppid,etime,command:
+      PID    PPID     ELAPSED COMMAND
+    24646       1       05:40 /root/.t3/runtime/versions/0.1.13/t3 serve --host 127.0.0.1 --port 3773 --base-dir /root/.t3 /work/launchpad
+    24854   24646       05:37 /root/.t3/runtime/versions/0.1.13/t3 __process-launcher
