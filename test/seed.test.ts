@@ -250,3 +250,76 @@ test("resume from exported refs alone: the branch's commit is seeded and the wor
   assert.equal(g(root, "for-each-ref", "--format=%(refname)", "refs/rlocal/"), `refs/rlocal/${id8(SANDBOX)}/seed`);
   seed.dispose();
 });
+
+// ---- a disk that came with another sandbox's repository (a template's), sound or not --------------------------
+
+/** A workspace as sandbox A left it on a disk a template was taken from: seeded, a branch of A's name, a snapshot ref, A's mark. */
+function templateDisk(): { projectDir: string; first: string } {
+  const first = checkout();
+  const projectDir = join(scratch("disk"), "work", "app");
+  const seed = makeSeed(first);
+  const A = "aaaaaaaa-1111-2222-3333-444455556666";
+  assert.equal(sh(seedScript({ projectDir, sandboxId: A, branch: "app-a4a1", say, seed, bundlePath: seed.file })).status, 0);
+  seed.dispose();
+  writeFileSync(join(projectDir, "only-in-a.js"), "work of the earlier sandbox\n");
+  g(projectDir, "add", "-A");
+  g(projectDir, "commit", "-q", "-m", "a's own commit");
+  g(projectDir, "update-ref", "refs/rlocal/wip/app-a4a1", "HEAD");
+  mkdirSync(join(projectDir, "node_modules"), { recursive: true });
+  writeFileSync(join(projectDir, "node_modules", "cache.js"), "what a template is for\n");
+  return { projectDir, first };
+}
+/** Another checkout of the same project, further on, seeding a NEW sandbox onto that disk. */
+function seedOnto(projectDir: string, first: string) {
+  const second = scratch("second");
+  spawnSync("git", ["clone", "-q", first, second]);
+  writeFileSync(join(second, "later.js"), "a later commit\n");
+  g(second, "add", "-A");
+  g(second, "commit", "-q", "-m", "third");
+  const seed = makeSeed(second);
+  const ran = sh(seedScript({ projectDir, sandboxId: SANDBOX, branch: "app-1f2e", say, seed, bundlePath: seed.file }));
+  seed.dispose();
+  return { ran, head: g(second, "rev-parse", "HEAD") };
+}
+const refsOf = (dir: string): string[] => g(dir, "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean).sort();
+
+test("a template's disk, taken while the earlier sandbox wrote a snapshot (a ref whose object the copy does not hold): the seed applies, and nothing of the earlier sandbox's refs is kept", () => {
+  const { projectDir, first } = templateDisk();
+  // The state found live on raildev: refs/rlocal/wip/<old name> names an object that is not on the disk.
+  writeFileSync(join(projectDir, ".git", "refs", "rlocal", "wip", "app-a4a1"), "0123456789abcdef0123456789abcdef01234567\n");
+  // What git does with that, untouched: every fetch is refused (this is the failure that was seen).
+  const plain = spawnSync("git", ["-C", projectDir, "fetch", "-q", first, "+refs/heads/main:refs/remotes/host/probe"], { encoding: "utf8" });
+  assert.notEqual(plain.status, 0);
+  assert.match(plain.stderr, /bad object refs\/rlocal\/wip\/app-a4a1/);
+  const { ran, head } = seedOnto(projectDir, first);
+  assert.equal(ran.status, 0, ran.out);
+  assert.match(ran.out, /SAY seed done /);
+  assert.doesNotMatch(ran.out, /seed anew/, "the earlier repository's objects were sound: it is kept as a cache");
+  assert.equal(g(projectDir, "rev-parse", "HEAD"), head);
+  assert.equal(g(projectDir, "symbolic-ref", "--short", "HEAD"), "app-1f2e");
+  assert.deepEqual(refsOf(projectDir), ["refs/heads/app-1f2e", "refs/remotes/host/main", seededRef(SANDBOX)].sort());
+  assert.equal(existsSync(join(projectDir, "only-in-a.js")), false, "the earlier sandbox's file is not in this one's tree");
+  assert.equal(existsSync(join(projectDir, "node_modules", "cache.js")), true, "what is ignored (the template's caches) stays");
+  assert.equal(g(projectDir, "status", "--porcelain"), "");
+  assert.equal(spawnSync("git", ["-C", projectDir, "fsck", "--connectivity-only"], { encoding: "utf8" }).status, 0);
+});
+
+test("a template's disk whose objects are not sound (empty files where the copy caught a write): the seed goes into a repository made new, complete from the bundle alone", () => {
+  const { projectDir, first } = templateDisk();
+  // An object the bundle also holds (the first checkout's HEAD commit), present on the disk as an empty file.
+  const commit = g(first, "rev-parse", "HEAD");
+  const loose = join(projectDir, ".git", "objects", commit.slice(0, 2), commit.slice(2));
+  spawnSync("git", ["-C", projectDir, "unpack-objects"], { input: spawnSync("git", ["-C", projectDir, "pack-objects", "--stdout", "--all"], { input: `${commit}\n` }).stdout });
+  for (const pack of spawnSync("sh", ["-c", `ls ${join(projectDir, ".git", "objects", "pack")}/* 2>/dev/null`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean)) rmSync(pack, { force: true });
+  mkdirSync(join(loose, ".."), { recursive: true });
+  rmSync(loose, { force: true });
+  writeFileSync(loose, "");
+  const { ran, head } = seedOnto(projectDir, first);
+  assert.equal(ran.status, 0, ran.out);
+  assert.match(ran.out, /SAY seed anew/);
+  assert.match(ran.out, /SAY seed done /);
+  assert.equal(g(projectDir, "rev-parse", "HEAD"), head);
+  assert.deepEqual(refsOf(projectDir), ["refs/heads/app-1f2e", "refs/remotes/host/main", seededRef(SANDBOX)].sort());
+  assert.equal(spawnSync("git", ["-C", projectDir, "fsck", "--full"], { encoding: "utf8" }).status, 0);
+  assert.equal(existsSync(join(projectDir, "node_modules", "cache.js")), true);
+});

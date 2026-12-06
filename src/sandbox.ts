@@ -1043,6 +1043,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         say(framing.length ? `${sym.ok} preview ${c.dim(`framing allowed for the Railway dashboard (${framing.join(", ")}) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers`)}` : `${sym.ok} preview ${c.dim("each app's own frame headers are served, as in production (--preview-headers app); --preview-headers dashboard lets the dashboard frame them")}`);
         say(c.dim(`  running rlocal up inside the sandbox`));
         say();
+      } else if (line === "seed anew") {
+        // The repository the disk came with (a template's) could not take the seed; it was replaced by a new one.
+        mark("seed:anew", { box: box.id });
       } else if (line.startsWith("seed ")) {
         const [, how = "", head = ""] = line.split(" ");
         result.workspace = { head, seeded: how === "done", leftOut: seed?.leftOut ?? [] };

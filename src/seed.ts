@@ -241,19 +241,28 @@ export function seedScript(input: { projectDir: string; sandboxId: string; branc
   const bundle = input.bundlePath ?? seedPath(seed.nonce);
   const hostBranch = seed.branch || "HEAD";
   const fail = (words: string): string => `{ ${say(`failed ${words}`)}; exit 47; }`;
+  const fetched = `${quote(`+${seed.refs.base}:refs/remotes/host/${hostBranch}`)} ${quote(`+${seed.refs.work}:${marker}.incoming`)}${seed.refs.restore ? ` ${quote(`+${seed.refs.restore}:${marker}.restore`)}` : ""}`;
   return [
     `if ${held}; then ${say(`seed held $(git -C ${projectDir} rev-parse HEAD)`)}; else`,
     `  i=0; while [ ! -f ${bundle} ] && [ $i -lt 480 ]; do sleep 0.25; i=$((i+1)); done`,
     `  [ -f ${bundle} ] || { ${say("stale seed")}; exit 46; }`,
     `  [ "$(sha256sum < ${bundle} | cut -d' ' -f1)" = "${seed.sha256}" ] || ${fail("the seed bundle that arrived is not the one that was sent (SHA-256 differs)")}`,
     `  mkdir -p ${projectDir} && cd ${projectDir} || ${fail("the workspace directory could not be made")}`,
-    `  [ -d .git ] || git init -q -b ${quote(branch)} . || ${fail("git init failed in the workspace")}`,
+    // A repository already here is not this sandbox's (its mark is not held): the disk is a template's, taken from
+    // another sandbox under another name, perhaps while that one was writing. Its objects are kept as a cache and
+    // nothing more: none of its refs is this sandbox's (its branch, its snapshots, its seed mark), and one that
+    // points at an object the copy does not hold makes git refuse every fetch. The bundle is whole (never thin), so
+    // it needs nothing of what is here.
+    `  if [ -d .git ]; then rm -rf .git/refs .git/packed-refs .git/logs .git/shallow .git/index.lock && mkdir -p .git/refs/heads .git/refs/tags && git symbolic-ref HEAD ${quote(`refs/heads/${branch}`)}; else git init -q -b ${quote(branch)} .; fi || ${fail("the workspace's repository could not be prepared")}`,
     `  git bundle verify -q ${bundle} >/dev/null 2>&1 || ${fail("git refused the seed bundle (bundle verify)")}`,
-    `  git fetch -q --no-tags ${bundle} ${quote(`+${seed.refs.base}:refs/remotes/host/${hostBranch}`)} ${quote(`+${seed.refs.work}:${marker}.incoming`)}${seed.refs.restore ? ` ${quote(`+${seed.refs.restore}:${marker}.restore`)}` : ""} || ${fail("git could not fetch from the seed bundle")}`,
+    `  seed_in() { git fetch -q --no-tags ${bundle} ${fetched} && git checkout -q -f -B ${quote(branch)} ${marker}.incoming; }`,
+    // Objects that are present but not sound (a disk copied mid-write holds empty ones) fail the fetch or the
+    // checkout: then the seed goes into a repository made new, which holds only what the bundle brought.
+    `  seed_in 2>/dev/null || { ${say("seed anew")}; rm -rf .git && git init -q -b ${quote(branch)} . && seed_in; } || ${fail("git could not fetch or check out the seed bundle, even into a new repository")}`,
     // A commit made in the sandbox needs an author; the machine has none of its own. Never over one that is set.
     `  git config user.name >/dev/null || git config user.name rlocal; git config user.email >/dev/null || git config user.email rlocal@sandbox.invalid`,
     `  mkdir -p .git/info && printf '%s\\n' ${WORKSPACE_EXCLUDES.map(quote).join(" ")} > .git/info/exclude`,
-    `  git checkout -q -f -B ${quote(branch)} ${marker}.incoming && git clean -q -fd || ${fail("git could not check the seed out")}`,
+    `  git clean -q -fd || ${fail("git could not clean the workspace")}`,
     // Carrying on from an export: the work that was in progress comes back as uncommitted changes (modified, deleted and new files).
     ...(seed.refs.restore ? [`  git restore --source=${marker}.restore --worktree -- . && git update-ref -d ${marker}.restore || ${fail("the work in progress could not be put back")}`] : []),
     // Last: the mark that this sandbox is seeded exists only once its tree is the seed's.
