@@ -413,3 +413,19 @@ test("W13: a sandbox's identity is the platform's: it is created with a name, as
   assert.equal(workBranch({ id: "0a1b2c3d-1111", name }), name);
   assert.equal(workBranch({ id: "0a1b2c3d-1111" }), "rlocal-0a1b2c3d");
 });
+
+test("attachById: a caller that holds the sandbox's id attaches with one read of the sandbox's own record and no query of the platform", async () => {
+  const { attachById } = await import("../src/sandbox.ts");
+  const reads: string[] = [];
+  const record = (body: Record<string, unknown>) => async (target: { sandboxId: string; environmentId: string }, path: string) => {
+    reads.push(`${target.environmentId}/${target.sandboxId}:${path}`);
+    return Buffer.from(JSON.stringify(body));
+  };
+  // No token is held and nothing is mocked but the read: a query of the platform would throw here.
+  const attached = await attachById("env-1", "aaaaaaaa-0000-0000-0000-000000000001", "app-1f2e", record({ projectDir: "/work/app", branch: "app-1f2e", target: { host: "laptop", path: "/code/app" } }));
+  assert.deepEqual(attached, { target: { sandboxId: "aaaaaaaa-0000-0000-0000-000000000001", environmentId: "env-1", projectDir: "/work/app" }, name: "app-1f2e", branch: "app-1f2e", seededFrom: { host: "laptop", path: "/code/app" } });
+  assert.deepEqual(reads, ["env-1/aaaaaaaa-0000-0000-0000-000000000001:/work/.rlocal/seed.json"]);
+  // With no name, the id names it; a sandbox that was not seeded on this path is refused by that name.
+  assert.equal((await attachById("env-1", "bbbb", undefined, record({ projectDir: "/work/app" }))).name, "bbbb");
+  await assert.rejects(attachById("env-1", "bbbb", "old-way", record({})), /Sandbox old-way does not say where its workspace is/);
+});

@@ -2294,13 +2294,29 @@ export function farOf(box: Pick<Box, "id" | "environment">, slug: string): Far &
  * A sandbox reached by its name alone (W13): no fact about it is read from a checkout. The platform says which
  * sandbox has the name; the sandbox's own seed record says where its workspace is. From any directory.
  */
-export async function attachByName(environmentId: string, wanted: string): Promise<{ target: SandboxTarget; name: string; branch?: string; seededFrom?: { host: string; path: string } }> {
+export async function attachByName(environmentId: string, wanted: string): Promise<Attached> {
   const found = (await liveSandboxes(environmentId)).filter(box => box.name === wanted || box.id === wanted);
   if (found.length !== 1) throw new Error(found.length ? `More than one live sandbox answers to ${wanted}.` : `No sandbox named ${wanted} is running in this environment.`);
-  const box = found[0]!;
-  const record = JSON.parse((await downloadFile({ sandboxId: box.id, environmentId }, `${WORK_DIR}/.rlocal/seed.json`)).toString("utf8")) as { projectDir?: string; branch?: string; target?: { host: string; path: string } };
-  if (!record.projectDir) throw new Error(`Sandbox ${wanted} does not say where its workspace is (it was not seeded on the workspace path).`);
-  return { target: { sandboxId: box.id, environmentId, projectDir: record.projectDir }, name: box.name ?? wanted, ...(record.branch ? { branch: record.branch } : {}), ...(record.target ? { seededFrom: record.target } : {}) };
+  return attachById(environmentId, found[0]!.id, found[0]!.name ?? wanted);
+}
+
+/** What attaching to a sandbox finds: where its workspace is, and what its seed recorded. */
+export interface Attached {
+  target: SandboxTarget;
+  name: string;
+  branch?: string;
+  seededFrom?: { host: string; path: string };
+}
+
+/**
+ * `attachByName` for a caller that already holds the sandbox's id (it has just listed the environment's sandboxes,
+ * or was handed one): no query of the platform, only the one read of the sandbox's own record through the Files API.
+ * `name` is what to call it in the answer and in an error; the id when none is given.
+ */
+export async function attachById(environmentId: string, sandboxId: string, name: string = sandboxId, read: typeof downloadFile = downloadFile): Promise<Attached> {
+  const record = JSON.parse((await read({ sandboxId, environmentId }, `${WORK_DIR}/.rlocal/seed.json`)).toString("utf8")) as { projectDir?: string; branch?: string; target?: { host: string; path: string } };
+  if (!record.projectDir) throw new Error(`Sandbox ${name} does not say where its workspace is (it was not seeded on the workspace path).`);
+  return { target: { sandboxId, environmentId, projectDir: record.projectDir }, name, ...(record.branch ? { branch: record.branch } : {}), ...(record.target ? { seededFrom: record.target } : {}) };
 }
 
 /**
