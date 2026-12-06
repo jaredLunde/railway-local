@@ -131,12 +131,12 @@ Start from one, don't rebuild. `references/templates.md`.
    each service, requests every public route and reads every healthcheck. Run
    it before you claim anything works: READY means the processes are up, not
    that they can reach each other.
-5. **Exercise what you changed.** The check proves wiring, not your code. If
-   you changed a route, request that route at the service's URL (status gives
-   it) and read the answer. If you changed a migration, look at the result.
-   For something the slice does not run by itself (a pending migration, a
-   script, a query), run the command inside the service; in a fork first when
-   it could damage data.
+5. **Exercise what you changed.** The check proves wiring, not your code.
+   Verify the page a person would open, not only the API behind it: give
+   `railway_check` its path in `pages` and read the answer. For a migration,
+   look at the result. What the slice does not run by itself (a migration,
+   a script, a query): run it inside the service; in a fork first when it
+   could damage data.
 6. **Change, then verify.** Edit where status says the workspace is. The
    edit's result names the generation it made and what is rebuilding. Do
    not start the slice again and do not wait by hand: run or check next,

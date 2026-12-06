@@ -450,9 +450,12 @@ replace it:
   `{ "up": { id, tool, arguments } }` by the relay, answered when the client writes `{ id, result }`; 503 with
   `{ noClient: true }` when no stream is attached; `{ gone: true }` when the stream ends first. Then `sendUp` in
   `mcp/inside.ts` becomes one `requestServer` call.
-- **Sandbox client owner:** `Connection` hands lines that carry `up` to a handler given at attach
-  (`connectionTo(target).serve(handler)`), and writes the handler's answer back. Then `attachRelay` in
-  `mcp/server.ts` is that one call and `mcp/` stops importing `sdkSandbox`.
+- **Sandbox client owner:** done (`Connection.serve`, commit `9d56a83`). `attachRelay` already registers the
+  handler on the held connection: route `/tool`, body `{ tool, arguments }`, reply the tool's result (**read**; nothing
+  has arrived on it, because the daemon has no `/up` yet). So what the daemon's `POST /up` should carry for the
+  tools is `{ route: "/tool", body: { tool, arguments } }`, answering with the client's `{ status, reply }`, and 501
+  when no client serves. When it exists, `sendUp` becomes one `requestServer(stateDir, "/up", …)` and `mcp/uplink.ts`,
+  `serveUp` and the `sdkSandbox` import are deleted.
 
 ### 8.3 `railway_open` (`mcp/open.ts`)
 

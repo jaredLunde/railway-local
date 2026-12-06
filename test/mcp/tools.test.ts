@@ -167,3 +167,117 @@ test("what changed: the script, run by a real git in a real repository, reads br
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("the seven edits a real thread had refused (old indented two spaces deeper than the file): six now land on the file's own text, in the one place they match, with new shifted the same way; the one whose lines are shifted unevenly is still refused", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { whitespaceMatch } = await import("../../mcp/workspace.ts");
+  const root = join(import.meta.dirname, "..", "..");
+  const file = readFileSync(join(root, "launchpad", "apps", "api", "src", "index.ts"), "utf8");
+  const refused = readFileSync(join(root, "test", "probe", "runs", "haiku-local-r1-1.trace.jsonl"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { refused?: boolean; arguments?: { edits?: Array<{ path: string; old: string; new: string }> } }).filter(row => row.refused && row.arguments?.edits?.length).map(row => row.arguments!.edits![0]!);
+  assert.equal(refused.length, 7, "the trace's seven refused edits");
+  const outcomes = refused.map(edit => {
+    assert.equal(file.includes(edit.old), false, "each was refused because old is not in the file as typed");
+    return whitespaceMatch(file, edit.old, edit.new);
+  });
+  assert.deepEqual(outcomes.map(Boolean), [true, true, true, true, true, false, true]);
+  for (const fixed of outcomes.filter(Boolean)) {
+    assert.equal(file.split(fixed!.old).length, 2, "the corrected old is in the file exactly once");
+    assert.match(fixed!.how, /^old was indented 2 spaces deeper than the file; new was shifted by the same$/);
+    const after = file.replace(fixed!.old, fixed!.new);
+    // The lines the model added sit at the file's own indentation, not two spaces deeper.
+    assert.match(after, /\n    if \(b && c === "pin" && method === "POST"\) return pinPost|\n    if \(method === "GET" && c === "pinned"\) \{/);
+    assert.doesNotMatch(after, /\n      if \(b && c === "pin" && method === "POST"\)/);
+  }
+  assert.deepEqual([outcomes[0]!.from, outcomes[0]!.to], [540, 545]);
+});
+
+test("a whitespace-only mismatch is tolerated only when it is certain: one place, whole lines, one constant shift; and the edit stays compare-and-replace, all or none, and says what it did", async () => {
+  const { whitespaceMatch } = await import("../../mcp/workspace.ts");
+  const file = "function a() {\n\treturn 1;\n}\n\nfunction b() {\n\treturn 1;\n}\n";
+  assert.equal(whitespaceMatch(file, "  return 1;", "  return 2;"), undefined, "two places: never guessed");
+  assert.deepEqual(whitespaceMatch("if (x) {\n    y();\n}\n", "if (x) {\n    y();   \n}", "if (x) {\n    z();\n}"), { old: "if (x) {\n    y();\n}", new: "if (x) {\n    z();\n}", from: 1, to: 3, how: "old differed from the file only in whitespace at line ends" });
+  assert.equal(whitespaceMatch("  a();\n  b();\n", "a();\nb();", "a();\nc();")?.new, "  a();\n  c();", "shallower than the file: new is indented to match");
+  assert.equal(whitespaceMatch("\ta();\n", "    a();", "    b();"), undefined, "tabs against spaces is not a constant shift");
+  assert.equal(whitespaceMatch("  a();\n", "    a();", "b();"), undefined, "a new that cannot be shifted back is not guessed");
+  assert.equal(whitespaceMatch("const total = a + b;\n", "a + b", "a - b"), undefined, "a fragment of a line is not a whitespace difference");
+  assert.equal(whitespaceMatch("x\n", "\n\n", "y"), undefined);
+
+  // Through the tools: one corrected, one exact, applied together; a second operation that fails still fails the whole call.
+  const { StandInDaemon } = await import("./daemon.ts");
+  const server = await import("../../mcp/server.ts");
+  const daemon = new StandInDaemon({ "apps/api/src/a.ts": "export function a() {\n  if (x) {\n    return 1;\n  }\n}\n", "apps/web/b.ts": "export const b = 1;\n" });
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  process.env.RAILWAY_MCP_SKILL = "0";
+  server.setWorkspaceChannels(() => daemon);
+  const say = async (tool: string, input: Record<string, unknown>) => ((await server.callTool(tool, input)) as { content: Array<{ text: string }>; isError?: boolean });
+  try {
+    const failed = await say("railway_edit", { edits: [{ path: "apps/api/src/a.ts", old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }" }, { path: "apps/web/b.ts", old: "not there at all", new: "x" }] });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0]!.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/b\.ts\) was refused/);
+    assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 1;/, "the corrected first operation was not applied on its own");
+    const landed = await say("railway_edit", { edits: [{ path: "apps/api/src/a.ts", old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }" }, { path: "apps/web/b.ts", old: "b = 1", new: "b = 2" }] });
+    assert.notEqual(landed.isError, true);
+    assert.match(landed.content[0]!.text, /Changed 2 files/);
+    assert.match(landed.content[0]!.text, /Operation 1 \(apps\/api\/src\/a\.ts\): old matched lines 2-4 once whitespace was set aside, in that one place only \(old was indented 4 spaces deeper than the file; new was shifted by the same\)\. It was applied to the file's own text there\./);
+    assert.equal(daemon.files.get("apps/api/src/a.ts"), "export function a() {\n  if (x) {\n    return 2;\n  }\n}\n");
+    assert.equal(daemon.files.get("apps/web/b.ts"), "export const b = 2;\n");
+    // The same inside railway_run: the corrected edit goes first, the command runs once.
+    const ran = await say("railway_run", { command: "true", edits: [{ path: "apps/api/src/a.ts", old: "        return 2;", new: "        return 3;" }] });
+    assert.match(ran.content[0]!.text, /exit 0[\s\S]*Operation 1 \(apps\/api\/src\/a\.ts\): old matched lines 3 once whitespace was set aside/);
+    assert.match(daemon.files.get("apps/api/src/a.ts")!, /\n    return 3;\n/);
+    assert.equal(daemon.requests.filter(request => request.route === "/run" && !request.body.edit?.operations?.some?.((op: { hash?: string }) => !op.hash)).length >= 1, true);
+    // The file changed between the refusal's read and the retry: the retry carries that read's hash and is refused as stale, not applied blindly.
+    const original = daemon.request.bind(daemon);
+    daemon.request = async (route: string, body: Record<string, unknown>) => {
+      const reply = await original(route, body);
+      if (route === "/read") daemon.nativeWrite("apps/api/src/a.ts", "export function a() {\n  if (x) {\n    return 3;\n  }\n}\n// someone else\n");
+      return reply;
+    };
+    const raced = await say("railway_edit", { path: "apps/api/src/a.ts", old: "        return 3;", new: "        return 4;" });
+    assert.equal(raced.isError, true);
+    assert.match(raced.content[0]!.text, /changed since you last read it/);
+    assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 3;[\s\S]*someone else/);
+  } finally {
+    server.setWorkspaceChannels(undefined);
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    delete process.env.RAILWAY_MCP_SKILL;
+  }
+});
+
+test("verify the page a person would open, not only the API behind it: the check requests each public service's root and the named pages, and a page that answers 5xx leads the result and fails it", async () => {
+  const { describePages, describeSeen, pagesFor, requestPages } = await import("../../mcp/pages.ts");
+  const previews = [{ name: "web", url: "https://web-x.example" }, { name: "api", url: "https://api-x.example/" }];
+  assert.deepEqual(pagesFor(previews, undefined).map(page => page.url), ["https://web-x.example/", "https://api-x.example/"]);
+  assert.deepEqual(pagesFor(previews, ["/u/ada", "web:/settings", "not a path", "/"]).map(page => `${page.service} ${page.url}`), ["web https://web-x.example/", "api https://api-x.example/", "web https://web-x.example/u/ada", "api https://api-x.example/u/ada", "web https://web-x.example/settings"]);
+  // The real case: the profile page answers 500 while the API and the roots answer 200.
+  const asked: string[] = [];
+  const fetcher = (async (url: string, init: { redirect?: string }) => {
+    asked.push(`${init.redirect} ${url}`);
+    if (url.endsWith("timeout")) throw new Error("The operation was aborted due to timeout");
+    return new Response("x", { status: url.startsWith("https://web-x.example/u/") ? 500 : url.includes("api-x") && url.endsWith("/u/ada") ? 404 : 200, headers: { "X-Rlocal-Generation": "7" } });
+  }) as unknown as typeof fetch;
+  const results = await requestPages(pagesFor(previews, ["/u/ada"]), { fetcher });
+  assert.deepEqual(results.map(result => [result.service, result.status, result.generation]), [["web", 200, "7"], ["api", 200, "7"], ["web", 500, "7"], ["api", 404, "7"]]);
+  assert.ok(asked.every(line => line.startsWith("manual ")), "no redirect is followed: the status is the page's own");
+  const said = describePages(results);
+  assert.equal(said.failed, true);
+  assert.match(said.text, /^A PAGE A PERSON WOULD OPEN FAILS: https:\/\/web-x\.example\/u\/ada answered 500\. The wiring passing does not make that page work, and neither does the API behind it answering: read railway_logs for web/);
+  assert.match(said.text, /\n {2}500 web https:\/\/web-x\.example\/u\/ada\n {2}404 api https:\/\/api-x\.example\/u\/ada/);
+  const fine = describePages(await requestPages(pagesFor(previews, undefined), { fetcher }));
+  assert.equal(fine.failed, false);
+  assert.match(fine.text, /^Pages requested as a browser would \(none answered 5xx\):/);
+  assert.match(fine.text, /Only each service's root was requested\. If your change shows on another page, name it: railway_check pages=\["\/the\/path"\]\./);
+  const silent = describePages(await requestPages([{ service: "web", url: "https://web-x.example/timeout" }], { fetcher }));
+  assert.deepEqual([silent.failed, /NO ANSWER web https:\/\/web-x\.example\/timeout/.test(silent.text)], [true, true]);
+  assert.deepEqual(describePages([]), { text: "", failed: false });
+  // What the router itself counted on the live generation, when the daemon reports it; nothing is said when it does not.
+  assert.equal(describeSeen(undefined), "");
+  assert.equal(describeSeen({ generation: 7, errors: [{ path: "/health", status: 404, count: 2 }] }), "");
+  assert.match(describeSeen({ generation: 7, errors: [{ service: "web", method: "GET", path: "/u/ada", status: 500, count: 3 }] }), /^REQUESTS FAILED on generation 7, by the sandbox's own router's count: GET web \/u\/ada answered 500 \(3 times\)\./);
+  const { describeRun } = await import("../../mcp/workspace.ts");
+  assert.match(describeRun({ where: { branch: "b", generation: 7, applied: 7 }, exitCode: 0, output: "ok", ranOn: 7, seen: { generation: 7, errors: [{ service: "web", path: "/u/ada", status: 500, count: 1 }] } }), /exit 0, on generation 7\.\nok\nREQUESTS FAILED on generation 7, by the sandbox's own router's count: GET web \/u\/ada answered 500 \(1 time\)\. Look before you report\./);
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  assert.match(readFileSync(join(import.meta.dirname, "..", "..", "mcp", "skill", "railway", "SKILL.md"), "utf8"), /Verify the page a person would open, not only the API behind it/);
+});

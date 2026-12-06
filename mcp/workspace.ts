@@ -106,6 +106,8 @@ export interface RunReply {
   /** The build of the generation the command needed failed: nothing was run, and this is why. */
   buildFailed?: { generation: number; service: string; lines: string[] };
   check?: CheckSummary;
+  /** What the sandbox's router answered on the generation that is live, when the daemon counts it (mcp/pages.ts `Seen`). */
+  seen?: { generation: number; errors: Array<{ service?: string; method?: string; path: string; status: number; count: number }> };
 }
 
 // ---- what the server remembers per workspace ---------------------------------------------------------------------
@@ -280,6 +282,56 @@ export function nearest(content: string, old: string): Near | undefined {
   return { from: best.at + 1, lines, whitespaceOnly, ...(offset >= 0 ? { differs: { line: best.at + 1 + offset, has: lines[offset]!, wanted: wanted[offset] ?? "" } } : {}) };
 }
 
+/**
+ * An old text that is in the file except for its whitespace: every line equal once leading and trailing whitespace
+ * is ignored, in exactly ONE place, and indented by one constant amount more or less than the file (or differing
+ * only at line ends). Returns the file's own text for that place and `new` shifted by the same amount, so the edit
+ * can be applied to what is really there. Anything less certain (two places, a fragment of a line, an indentation
+ * that differs line by line, a `new` that cannot be shifted) is undefined: the refusal stands. Pure.
+ *
+ * Seen in a real thread (Haiku): seven edits in a row refused because old was indented two spaces deeper than the
+ * file, after which the model stopped using the edit tool.
+ */
+export function whitespaceMatch(content: string, old: string, replacement: string): { old: string; new: string; from: number; to: number; how: string } | undefined {
+  const file = content.split("\n");
+  const closed = old.endsWith("\n");
+  const wanted = (closed ? old.slice(0, -1) : old).split("\n");
+  if (!wanted.some(line => line.trim())) return undefined;
+  const places: number[] = [];
+  for (let at = 0; at + wanted.length <= file.length; at += 1) if (wanted.every((line, offset) => file[at + offset]!.trim() === line.trim())) places.push(at);
+  if (places.length !== 1) return undefined;
+  const at = places[0]!;
+  const lead = (line: string): string => /^[ \t]*/.exec(line)![0];
+  // One shift for every line that has text: old deeper than the file by `extra`, or shallower by it.
+  let shift: { deeper: boolean; extra: string } | undefined;
+  for (const [offset, line] of wanted.entries()) {
+    if (!line.trim()) continue;
+    const has = lead(file[at + offset]!);
+    const asked = lead(line);
+    const here = asked.endsWith(has) ? { deeper: true, extra: asked.slice(0, asked.length - has.length) } : has.endsWith(asked) ? { deeper: false, extra: has.slice(0, has.length - asked.length) } : undefined;
+    if (!here) return undefined;
+    if (shift && here.extra && (shift.deeper !== here.deeper || shift.extra !== here.extra)) return undefined;
+    if (shift && !here.extra && shift.extra) return undefined;
+    shift ??= here;
+  }
+  const extra = shift?.extra ?? "";
+  const shifted: string[] = [];
+  for (const line of replacement.split("\n")) {
+    if (!line.trim() || !extra) shifted.push(line);
+    else if (!shift!.deeper) shifted.push(extra + line);
+    else if (line.startsWith(extra)) shifted.push(line.slice(extra.length));
+    else return undefined;
+  }
+  const amount = extra ? `${extra.length} ${/^\t+$/.test(extra) ? "tab" : /^ +$/.test(extra) ? "space" : "whitespace character"}${extra.length === 1 ? "" : "s"}` : "";
+  return {
+    old: file.slice(at, at + wanted.length).join("\n") + (closed && at + wanted.length < file.length ? "\n" : ""),
+    new: shifted.join("\n"),
+    from: at + 1,
+    to: at + wanted.length,
+    how: extra ? `old was indented ${amount} ${shift!.deeper ? "deeper" : "less"} than the file; new was shifted by the same` : "old differed from the file only in whitespace at line ends",
+  };
+}
+
 /** The lines (1-based) at which a text occurs in a file. Pure. */
 export function occurrences(content: string, old: string): number[] {
   const lines: number[] = [];
@@ -354,6 +406,9 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
   lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? ` (your edit made it; the build was waited for)` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
   lines.push(tail(reply.output) || "(no output)");
+  // Counted by the sandbox's router, when its daemon reports it: a 5xx on the live generation is said with the result.
+  const failing = (reply.seen?.errors ?? []).filter(entry => entry.status >= 500);
+  if (reply.seen && failing.length) lines.push(`REQUESTS FAILED on generation ${reply.seen.generation}, by the sandbox's own router's count: ${failing.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}. Look before you report.`);
   if (reply.check) {
     lines.push(reply.check.failed ? `Check: ${reply.check.failed} of ${reply.check.passed + reply.check.failed} FAILED.` : `Check: all ${reply.check.passed} passed, on the same generation.`);
     for (const failure of reply.check.failures ?? []) lines.push(`  FAIL ${failure.group.toLowerCase()} ${failure.subject} ${failure.what} -> ${failure.target}: ${failure.detail}`);
@@ -455,28 +510,41 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
   }
   if (name === "railway_edit" || name === "railway_write") {
     const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, edits: input.edits }, seen, key);
-    const reply = (await channel.request("/edit", { operations })) as EditReply;
+    const settled = await settleEdit(operations, channel, async sent => {
+      const answer = (await channel.request("/edit", { operations: sent })) as EditReply;
+      return { edit: answer, whole: answer };
+    });
+    const reply = settled.whole;
     noteEdit(seen, key, reply);
-    return { text: describeEdit(reply, operations, await helpFor(reply, operations, channel)), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
 }
 
 /**
- * A replacement whose old text was not found (or was found several times) is answered with what the file really has
- * there, so the next try lands: seen in a real thread, an agent needed two refusals before a multi-file edit went in.
- * This reads the file: a second request, on the refusal path only. SEAM(daemon owner): the refusal itself could carry
- * the nearest text (`refused.near`), and then this is no request at all.
+ * Sends an edit and, when a replacement is refused only because of its whitespace (`whitespaceMatch`), sends it
+ * again against the file's own text, carrying the hash of the file as it was just read: still compare-and-replace,
+ * still all or none, still one place only. Each such correction is said in the result. `send` is the request that
+ * carries the operations (an `/edit`, or a `/run` with its edit); it returns the edit's reply and its own.
  */
-async function helpFor(reply: EditReply, operations: Operation[], channel: Channel): Promise<string> {
-  const refused = reply.refused;
-  if (reply.ok || !refused || (refused.reason !== "no-match" && refused.reason !== "many-matches")) return "";
-  try {
-    const read = (await channel.request("/read", { files: [{ path: refused.path }] })) as { files: FileRead[] };
-    // Shown a few lines, the agent has not read the file: nothing is remembered of it, so a whole-file write is still refused.
-    return refusalHelp(refused, operations[refused.index], read.files[0]?.content);
-  } catch {
-    return "";
+export async function settleEdit<T>(operations: Operation[], channel: Channel, send: (operations: Operation[]) => Promise<{ edit: EditReply | undefined; whole: T }>): Promise<{ whole: T; edit: EditReply | undefined; operations: Operation[]; notes: string[]; help: string }> {
+  const notes: string[] = [];
+  let current = operations;
+  for (let round = 0; ; round += 1) {
+    const { edit, whole } = await send(current);
+    const refused = edit?.refused;
+    const operation = refused ? current[refused.index] : undefined;
+    if (!edit || edit.ok || !refused || (refused.reason !== "no-match" && refused.reason !== "many-matches")) return { whole, edit, operations: current, notes, help: "" };
+    let file: FileRead | undefined;
+    try {
+      file = ((await channel.request("/read", { files: [{ path: refused.path }] })) as { files: FileRead[] }).files[0];
+    } catch {
+      return { whole, edit, operations: current, notes, help: "" };
+    }
+    const fixed = refused.reason === "no-match" && operation?.op === "replace" && !operation.all && file?.content !== undefined && round < 8 ? whitespaceMatch(file.content, operation.old, operation.new) : undefined;
+    if (!fixed || !file?.hash) return { whole, edit, operations: current, notes, help: refusalHelp(refused, operation, file?.content) };
+    notes.push(`Operation ${refused.index + 1} (${refused.path}): old matched lines ${fixed.from}${fixed.to > fixed.from ? `-${fixed.to}` : ""} once whitespace was set aside, in that one place only (${fixed.how}). It was applied to the file's own text there.`);
+    current = current.map((entry, index) => (index === refused.index ? { op: "replace", path: entry.path, old: fixed.old, new: fixed.new, hash: file!.hash! } : entry));
   }
 }
 
@@ -495,15 +563,19 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   const where = text(input.where).trim() || service || "workspace";
   const operations = Array.isArray(input.edits) && input.edits.length ? editOperations({ edits: input.edits }, seen, key) : undefined;
   const seconds = Math.max(1, Math.min(600, typeof input.timeout_seconds === "number" ? Math.round(input.timeout_seconds) : 120));
-  const reply = (await channel.request(
+  const ask = (sent: Operation[] | undefined): Promise<RunReply> => channel.request(
     "/run",
-    { ...(command ? { command } : {}), in: where === "workspace" ? { workspace: true } : { service: where }, ...(operations ? { edit: { operations } } : {}), ...(input.check === true ? { check: true } : {}), ...(text(input.once).trim() ? { once: text(input.once).trim() } : {}), ...(text(input.rerun).trim() ? { rerun: text(input.rerun).trim() } : {}), ...(named ? { name: named } : {}), timeoutSec: seconds },
+    { ...(command ? { command } : {}), in: where === "workspace" ? { workspace: true } : { service: where }, ...(sent ? { edit: { operations: sent } } : {}), ...(input.check === true ? { check: true } : {}), ...(text(input.once).trim() ? { once: text(input.once).trim() } : {}), ...(text(input.rerun).trim() ? { rerun: text(input.rerun).trim() } : {}), ...(named ? { name: named } : {}), timeoutSec: seconds },
     { timeoutMs: (seconds + 30) * 1000 },
-  )) as RunReply;
+  ) as Promise<RunReply>;
+  // A refused edit runs nothing, so sending it again corrected (whitespace only, one place) runs the command once.
+  const settled = operations ? await settleEdit(operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
+  const reply = settled?.whole ?? (await ask(undefined));
   if (reply.edit) noteEdit(seen, key, reply.edit);
   const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
+  const refusedEdit = reply.edit && !reply.edit.ok;
   return {
-    text: describeRun(reply, tail),
+    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? [])].join("\n"),
     structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };

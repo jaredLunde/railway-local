@@ -31,9 +31,12 @@ function releaseSlot(): void {
   slot = undefined;
 }
 process.on("exit", releaseSlot);
-process.on("SIGTERM", () => process.exit(143));
+process.on("SIGTERM", () => stopped());
+let stopped: () => void = () => process.exit(143);
 for (const began = Date.now(); !slot; ) {
-  if (!existsSync("/tmp/t3-harness.lock")) {
+  // Functional runs go beside a real thread; only a timing run (or a lock nobody has signed yet) is waited for (docs/DIRECTIVES.md).
+  const exclusive = existsSync("/tmp/t3-harness.lock") && (!existsSync("/tmp/t3-harness.lock/owner") || readFileSync("/tmp/t3-harness.lock/owner", "utf8").split("\n")[0]!.trim() === "timing");
+  if (!exclusive) {
     for (const candidate of ["/tmp/raildev-slot-1", "/tmp/raildev-slot-2"]) {
       try {
         mkdirSync(candidate);
@@ -55,6 +58,14 @@ const facts = fixture();
 let created: string[] = [];
 let crashed: string | undefined;
 const numbers: Record<string, unknown> = {};
+// Stopped from outside: what this run created is still destroyed, by id, before it leaves.
+stopped = () => {
+  void (async () => {
+    for (const id of created) await destroySandbox(id, facts.environmentId).catch(() => {});
+    console.log(`STOPPED: asked the platform to destroy ${created.join(", ") || "nothing (none created)"}`);
+    process.exit(143);
+  })();
+};
 const words = (result: { content?: Array<{ text: string }> }): string => (result.content ?? []).map(part => part.text).join("\n");
 
 try {
@@ -98,8 +109,14 @@ try {
   await call("any sandbox: railway_read by name from the second checkout", "railway_read", { ...there, sandbox: name, paths: ["apps/api/src/index.ts"] }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}[\\s\\S]*--- apps/api/src/index\\.ts`));
   await call("any sandbox: railway_edit by id prefix from the second checkout", "railway_edit", { ...there, sandbox: base.id.slice(0, 8), path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // ${nonce}` }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
   await call("any sandbox: railway_run by name sees that edit, on its generation", "railway_run", { ...there, sandbox: name, where: "workspace", command: `grep -c ${nonce} apps/api/src/index.ts` }, /exit 0, on generation \d+\.\n1/);
-  await call("hand-over: the first checkout's thread, which read nothing since, is refused when it edits the file the other changed (never overwritten)", "railway_write", { path: "apps/api/src/index.ts", content: "clobbered\n" }, /NOTHING WAS CHANGED[\s\S]*changed since you last read it/);
-  await call("hand-over: the first checkout's thread reads the other's edit on its next read", "railway_search", { pattern: nonce, globs: ["apps/api/src/**"] }, /1 match/);
+  // Hand-over between doors on one sandbox: a NATIVE write in the sandbox (what an agent or a person inside does with
+  // their own tools) between this thread's read and its edit. (One server process has one memory of what it read, so
+  // the "other thread" here is the other door itself, not the second checkout above.)
+  await call("hand-over: the thread on this machine reads the file", "railway_read", { paths: ["apps/api/src/index.ts"] }, new RegExp(nonce));
+  const native = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never))!, `cd /work/launchpad && sed -i 's|// ${nonce}|// ${nonce}-native|' apps/api/src/index.ts && grep -c '${nonce}-native' apps/api/src/index.ts`, 60_000);
+  run.check("hand-over: a native write is made inside the sandbox, as through door A", /^1$/m.test(native.output), native.output.trim().slice(-200));
+  await call("hand-over: door B's edit from what it read before the native write is refused, never merged over it", "railway_edit", { path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // overwritten` }, /NOTHING WAS CHANGED[\s\S]*changed since you last read it/);
+  await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
   await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
   run.check("any sandbox: nothing was written in either checkout by any of it", !readFileSync(join(home.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && !readFileSync(join(other.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && recordOf(other.project) === undefined, "the nonce is in neither local file; the second checkout still has no sandbox record");
@@ -149,7 +166,7 @@ try {
       ["fork", "railway_fork", { labels, size: "small" }],
       ["wait", "railway_status", {}],
       ["fork-read", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
-      ["fork-edit", "railway_edit", { fork: "in-1", path: "apps/api/src/index.ts", old: `// ${nonce}`, new: `// ${nonce}-fork` }],
+      ["fork-edit", "railway_edit", { fork: "in-1", path: "apps/api/src/index.ts", old: `// ${nonce}-native`, new: `// ${nonce}-fork` }],
       ["fork-run", "railway_run", { fork: "in-1", where: "workspace", command: `grep -c ${nonce}-fork apps/api/src/index.ts` }],
       ["other-fork-read", "railway_search", { fork: "in-2", pattern: `${nonce}-fork` }],
       ["home-after", "railway_search", { pattern: `${nonce}-fork` }],
