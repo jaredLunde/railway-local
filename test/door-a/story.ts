@@ -16,6 +16,7 @@ import { Page, sleep, waitFor } from "./cdp.ts";
 import { newThreadButtons, newThreadInApp, openDesktop, sendInApp } from "./desktop.ts";
 import { REPO, TOKEN_FILE, aimAtRaildev, alive, evidenceDir, execInSandbox, flag, inputText, loadState, option, repliesOf, threadSend, threadSettle, threadShow, threadStart, threadSteps, treeFacts } from "./lib.ts";
 import type { DoorState, Step } from "./lib.ts";
+import { hostSwap, swapDelta } from "../harness/host-swap.ts";
 
 /** What kind of step of the agent's OWN tools this is (not a railway tool, not the host's bookkeeping). */
 export const ownKind = (step: Step): "write" | "read" | "shell" | "" => {
@@ -103,8 +104,9 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const headBefore = await repoHead();
   /** Inside the home: the three pressures (/proc/pressure, the "some" line), memory available, steal and load. Run 1 of S5 lost a small home to CPU and memory pressure. */
   const cpuInside = async (): Promise<string> => {
-    const read = await box.sh(`for k in cpu memory io; do printf "%s %s; " "$k" "$(grep some /proc/pressure/$k 2>/dev/null | cut -d' ' -f2-4)"; done; awk '/MemAvailable/ {a=$2} /MemTotal/ {t=$2} END {printf "memory available %d of %d MB; ", a/1024, t/1024}' /proc/meminfo; awk '/^cpu / {printf "steal %.1f%% of all jiffies since boot; load ", 100*$9/($2+$3+$4+$5+$6+$7+$8+$9)}' /proc/stat; cut -d' ' -f1-3 /proc/loadavg`, 30_000).catch(() => ({ output: "" }));
-    return read.output.trim().split("\n").at(-1) ?? "";
+    const read = await box.sh(`for k in cpu memory io; do printf "%s %s; " "$k" "$(grep some /proc/pressure/$k 2>/dev/null | cut -d' ' -f2-4)"; done; awk '/MemAvailable/ {a=$2} /MemTotal/ {t=$2} END {printf "memory available %d of %d MB; ", a/1024, t/1024}' /proc/meminfo; awk '/^cpu / {printf "steal %.1f%% of all jiffies since boot; load ", 100*$9/($2+$3+$4+$5+$6+$7+$8+$9)}' /proc/stat; cut -d' ' -f1-3 /proc/loadavg; s=$(date +%s%N); i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; echo "; pace $(( ($(date +%s%N) - s) / 1000000 )) ms"`, 30_000).catch(() => ({ output: "" }));
+    // The pace mark (decision host-pace) is this harness's own until the shared helper exists: 20,000 iterations of an empty dash loop, in the home.
+    return read.output.trim().split("\n").slice(-2).join("").replace(/\s+;/, ";");
   };
   const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);
   const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(size.output) ?? [];
@@ -138,6 +140,8 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     const last = before.at(-1)?.ordinal ?? -1;
     const sentAt = Date.now();
     const loadAtStart = loadavg()[0]!;
+    const swapAtStart = hostSwap();
+    const paceAtStart = Number(/pace (\d+) ms/.exec(await cpuInside())?.[1] ?? NaN);
     // Sent the way a person sends it: typed into the desktop app's composer and submitted with its button. If the
     // window cannot be driven, T3's own CLI on the server in the sandbox sends it, and the beat says so.
     let sentWith = "the desktop app's composer";
@@ -185,7 +189,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     const ok = settled.settled && thread?.status === "completed";
     const reply = repliesOf(settled.shown).at(-1) ?? "";
     const kinds = steps.map(ownKind);
-    const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), load: [Number(loadAtStart.toFixed(1)), Number(loadavg()[0]!.toFixed(1))], liveSandboxes: await live(), cpuInTheSandbox: await cpuInside(), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
+    const beat = { turn: name, wallSeconds: Math.round((endedAt - sentAt) / 1000), load: [Number(loadAtStart.toFixed(1)), Number(loadavg()[0]!.toFixed(1))], liveSandboxes: await live(), cpuInTheSandbox: await cpuInside(), paceMsAtStart: paceAtStart, hostSwap: swapDelta(swapAtStart, hostSwap()), steps: steps.length, ownWrites: kinds.filter(kind => kind === "write").length, ownReads: kinds.filter(kind => kind === "read").length, ownShells: kinds.filter(kind => kind === "shell").length, railwayCalls: steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool), sequence: sequenceOf(steps).slice(0, 900) };
     beats.push(beat);
     counts.ownWrites += beat.ownWrites;
     counts.ownReads += beat.ownReads;
