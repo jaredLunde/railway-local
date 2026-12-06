@@ -1781,9 +1781,21 @@ export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
 export const manifestFile = (kind: "save" | "fork", token: string): string => `${WHOLE_FILE}.${kind}.${token.replace(/[^A-Za-z0-9]/g, "")}`;
 /** Why a base's copies are not handed over, in the true words: a write seen, or the take's own manifest gone (which says nothing of a write). */
 export const baseNotVouchedSaid = (moved: string): string =>
-  moved.startsWith("the manifest of this take is not on the disk") ? `the base's disk could not be vouched for after it was copied: ${moved}. Nothing says the base was written to; nothing says it was not` : `the base was written to while its disk was copied (${moved})`;
+  moved.startsWith("the seal this take held ran out") ? `the base's disk is not vouched for: ${moved}` : moved.startsWith("the manifest of this take is not on the disk") ? `the base's disk could not be vouched for after it was copied: ${moved}. Nothing says the base was written to; nothing says it was not` : `the base was written to while its disk was copied (${moved})`;
 /** A save's token: of the name it will be started from by (a save renamed on the platform by other means has none that fits). */
 export const saveToken = (name: string): string => createHash("sha256").update(name).digest("hex").slice(0, 12);
+/**
+ * What a seal holder's `/unseal` answer means for its take (decision `holds-and-seals-apart`). The daemon counts seal
+ * holders by token: `lapsed` says this holder's time ran out and it was released then, so the base may have been
+ * opened under the take, which is then NEVER vouched (its copies are destroyed, its save is not kept), whatever the
+ * after-check said. `stillSealed` only says another take holds the base still. Pure.
+ */
+export function sealEnded(answer: { status: number; reply: { ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean } | null | undefined } | undefined): { ok: boolean; lapsed?: string; stillSealed: boolean } {
+  const reply = answer?.reply ?? undefined;
+  if (reply?.lapsed === true) return { ok: false, lapsed: `the seal this take held ran out before the take ended, so the base may have been opened under the copy (the daemon: ${(reply.reason ?? "it gave no more").slice(0, 200)})`, stillSealed: false };
+  return { ok: answer?.status === 200 && reply?.ok === true, stillSealed: reply?.stillSealed === true };
+}
+
 /** A fork command's token: its own, new each time. */
 export const forkToken = (): string => randomBytes(6).toString("hex");
 /** Where an agent's home keeps its host state. */
@@ -2772,7 +2784,10 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
 
 async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<number> {
   // This command's take of the base's disk has its own manifest (one-manifest-per-take): every fork of it carries it.
-  const forkManifest = manifestFile("fork", forkToken());
+  const takeToken = forkToken();
+  const forkManifest = manifestFile("fork", takeToken);
+  // The same token holds the base's seal for this take (the daemon counts holders: another take's unseal never opens it under this one).
+  const sealHolder = { token: takeToken, by: "fork" };
   if (backend.target !== "raildev") throw new Error("Forking a sandbox with its volumes needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to fork. Create one with: rlocal sandbox up");
@@ -2990,7 +3005,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   // On the workspace path the one mechanism is the daemon's seal: under it no workload container runs (frozen in place, the default since seal-freeze-3, or stopped and removed).
   const sealedAt = performance.now();
   const held = ws
-    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked() }, { timeoutMs: 11 * 60_000 }).then(
+    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...sealAsked(), ...sealHolder }, { timeoutMs: 11 * 60_000 }).then(
         answer => (mark("seal:steps", { steps: stepsSaid(answer.reply.steps), ...sealTook(answer.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) }), { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
       )
@@ -3015,7 +3030,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     const whole = await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched, 120, forkManifest), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
     mark("fork:whole", { box: source.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt) });
     if (whole.status !== 0) {
-      await connectionTo(targetOf(source, slug)).request("/unseal", {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
+      await connectionTo(targetOf(source, slug)).request("/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
       for (const label of labels) {
         release(label);
         note(label, { step: "failed", endedAt: new Date().toISOString(), error: "the source was still being written to" });
@@ -3050,18 +3065,22 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         const after = await execIn(cwd, source, wholeAfterShell(slug, vouched, forkManifest), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
         const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
         mark("fork:after", { box: source.id, ok: !moved, execMs: Math.round(performance.now() - afterAt), ...(moved ? { why: moved } : {}) });
-        vouch(moved);
+        return moved;
       })
-      .then(() => connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 })).then(
-      answer => {
+      .then(async moved => {
+        // The copies are vouched only once this take's hold of the seal has ended well: a holder whose time ran out was
+        // released then, and the base may have been opened under the copies whatever the after-check found.
+        const answer = await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
+        const ended = sealEnded(answer);
+        vouch(moved ?? ended.lapsed);
+        if (!answer) return void mark("copy:unsealed", { box: source.id, ok: false });
         // Open at once; its services start behind the reply (`started.pending`), as after a build: not a failure.
-        const ok = answer.status === 200 && answer.reply.ok === true;
-        mark("copy:unsealed", { box: source.id, ok, pending: answer.reply.started?.pending === true, ...(ok ? {} : { status: answer.status, reason: (answer.reply.reason ?? "").slice(0, 120) }), sealedMs: Math.round(performance.now() - sealedAt) });
-        if (!ok) out(`${sym.warn} ${c.dim(`the base's workspace did not say it is open again after the copy (${answer.reply.reason ?? `the daemon answered ${answer.status}`}); rlocal sandbox exec status shows it`)}`);
+        mark("copy:unsealed", { box: source.id, ok: ended.ok, pending: answer.reply.started?.pending === true, ...(ended.stillSealed ? { stillSealed: true } : {}), ...(ended.lapsed ? { lapsed: true } : {}), ...(ended.ok ? {} : { status: answer.status, reason: (answer.reply.reason ?? "").slice(0, 120) }), sealedMs: Math.round(performance.now() - sealedAt) });
+        if (ended.stillSealed) out(c.dim("  the base stays sealed: another take of it is still being made, and its services come back when that one ends"));
+        else if (!ended.ok) out(`${sym.warn} ${c.dim(`the base's workspace did not say it is open again after the copy (${answer.reply.reason ?? `the daemon answered ${answer.status}`}); rlocal sandbox exec status shows it`)}`);
         if (answer.reply.changedWhileSealed?.length) out(`${sym.warn} ${c.dim(`files changed in the base while it was sealed for the fork (written straight to its disk): ${answer.reply.changedWhileSealed.join(", ")}`)}`);
-      },
-      () => void mark("copy:unsealed", { box: source.id, ok: false }),
-    );
+      })
+      .catch(() => (vouch("the base's check did not run"), void mark("copy:unsealed", { box: source.id, ok: false })));
   };
   // In the chain only the first fork is a copy of the base.
   if (chain) copies = 1;
@@ -3158,7 +3177,9 @@ export const SEAL_WAIT_S = 300;
 export const sealingSaid = (sealing: { waitingFor?: string; forMs?: number } | undefined): string | undefined =>
   sealing?.waitingFor ? `  sealing: waiting for ${sealing.waitingFor}${typeof sealing.forMs === "number" ? ` (${Math.round(sealing.forMs / 1000)} s so far)` : ""}` : undefined;
 
-export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>, options: { waitSec?: number; said?: (line: string) => void } = {}): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[] }> {
+export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>, options: { waitSec?: number; said?: (line: string) => void; token?: string; by?: string } = {}): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[]; lapsed?: string; stillSealed?: boolean }> {
+  // This take's own hold of the seal, when it names one (the daemon counts holders; without a token, the old shared seal).
+  const holder = options.token ? { token: options.token, ...(options.by ? { by: options.by } : {}) } : {};
   const began = performance.now();
   // A seal finishes what is in hand first (a build, a command): after three seconds of that, what it waits for is said, and said again when it changes.
   let sealing = true;
@@ -3176,13 +3197,13 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
       }
     }
   })();
-  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...(options.waitSec ? { waitSec: options.waitSec } : {}), ...sealAsked() }, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
+  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }>; frozen?: unknown; fellBack?: unknown }>("/seal", { ...(options.waitSec ? { waitSec: options.waitSec } : {}), ...sealAsked(), ...holder }, { timeoutMs: 11 * 60_000 }).finally(() => void (sealing = false));
   await watching;
   mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps), ...sealTook(sealed.reply), ...(sealAsked().kind ? { asked: sealAsked().kind } : {}) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const sealMs = Math.round(performance.now() - began);
-  let lifted: { status: number; reply: { ok?: boolean; changedWhileSealed?: string[] } } | undefined;
-  const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));
+  let lifted: { status: number; reply: { ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] } } | undefined;
+  const lift = async (): Promise<void> => void (lifted = await channel.request<{ ok?: boolean; reason?: string; lapsed?: boolean; stillSealed?: boolean; changedWhileSealed?: string[] }>("/unseal", options.token ? { token: options.token } : {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined));
   let taken: T;
   try {
     taken = await take();
@@ -3191,7 +3212,8 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
     throw error;
   }
   await lift();
-  return { taken, sealMs, sealedMs: Math.round(performance.now() - began), unsealed: lifted?.status === 200 && lifted.reply.ok === true, changedWhileSealed: lifted?.reply.changedWhileSealed ?? [] };
+  const ended = sealEnded(lifted);
+  return { taken, sealMs, sealedMs: Math.round(performance.now() - began), unsealed: ended.ok, changedWhileSealed: lifted?.reply?.changedWhileSealed ?? [], ...(ended.lapsed ? { lapsed: ended.lapsed } : {}), ...(ended.stillSealed ? { stillSealed: true } : {}) };
 }
 
 /**
@@ -3405,13 +3427,19 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
     const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees, 120), { timeoutMs: 240_000 });
     mark("save:precheck", { box: box.id, ok: pre.status === 0 });
     if (pre.status !== 0) throw new Error(`Nothing was saved, and the services were not touched: sandbox ${box.id} was still being written to after two minutes (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
-    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)) }).catch(error => {
+    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy, { waitSec: SEAL_WAIT_S, said: line => out(c.dim(line)), token: forkToken(), by: "named save" }).catch(error => {
       // Refused after the seal: the services were stopped and started again, and the person is told so.
       throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were held (frozen, or stopped) for that time and are running again; nothing else changed.`);
     });
-    mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed });
+    mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed, ...(sealed.lapsed ? { lapsed: true } : {}), ...(sealed.stillSealed ? { stillSealed: true } : {}) });
+    if (sealed.lapsed) {
+      // Never vouched (holds-and-seals-apart): the save taken under a seal that ran out is not kept under the name.
+      const gone = await deleteTemplate(saved.environment!, name).catch(() => false);
+      throw new Error(`Nothing was kept under ${name}: ${sealed.lapsed}. ${gone ? `The save was deleted.` : `The save could not be deleted: delete it by name (rlocal sandbox templates --delete ${name}), it is not vouched for.`} If an earlier save had this name it was replaced before this was known, and is gone too.`);
+    }
     out(`${sym.ok} ${c.dim(`saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed ${duration(sealed.sealedMs)}, of which the seal itself ${duration(sealed.sealMs)})`)}`);
-    if (!sealed.unsealed) out(`${sym.warn} ${c.dim("the seal could not be lifted; the next rlocal sandbox up there starts the services again")}`);
+    if (sealed.stillSealed) out(c.dim("  the sandbox stays sealed: another take of it is still being made, and its services come back when that one ends"));
+    else if (!sealed.unsealed) out(`${sym.warn} ${c.dim("the seal could not be lifted; the next rlocal sandbox up there starts the services again")}`);
     if (sealed.changedWhileSealed.length) out(`${sym.warn} ${c.dim(`files changed in the sandbox while it was sealed (written straight to its disk) and may not be in the save: ${sealed.changedWhileSealed.join(", ")}`)}`);
     // This call's own use of the held connection is over; a command line that ends here must not be kept open by it.
     disconnect(targetOf(box, loaded.plan.slug));

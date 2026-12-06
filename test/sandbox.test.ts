@@ -1712,3 +1712,40 @@ test("one-manifest-per-take: a save and a fork of one base overlap (run 30-D): e
   assert.match(baseNotVouchedSaid("the manifest of this take is not on the disk (template-whole.fork.abc123)"), /^the base's disk could not be vouched for after it was copied: .*Nothing says the base was written to; nothing says it was not$/);
   rmSync(root, { recursive: true, force: true });
 });
+
+test("holds-and-seals-apart: a sealing take sends its own token to /seal and /unseal; a holder told `lapsed` is never vouched; `stillSealed` is another take's, not a failure", async () => {
+  const { underSeal, sealEnded, baseNotVouchedSaid } = await import("../src/sandbox.ts");
+  const channel = (answers: Record<string, { status: number; reply: Record<string, unknown> }>) => {
+    const asked: Array<{ route: string; body: Record<string, unknown> }> = [];
+    return { asked, request: async <R>(route: string, body: Record<string, unknown>) => (asked.push({ route, body }), answers[route] as { status: number; reply: R }) };
+  };
+  // The token goes with both; a take that names none asks as before (the old shared seal).
+  const fine = channel({ "/seal": { status: 200, reply: { ok: true, joined: true } }, "/unseal": { status: 200, reply: { ok: true } } });
+  const done = await underSeal(fine, async () => "taken", { token: "abc123", by: "named save" });
+  assert.deepEqual(fine.asked.map(each => [each.route, each.body.token, each.body.by]), [["/seal", "abc123", "named save"], ["/unseal", "abc123", undefined]]);
+  assert.equal(done.unsealed, true);
+  assert.equal(done.lapsed, undefined);
+  const bare = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: true } } });
+  await underSeal(bare, async () => 1);
+  assert.deepEqual(bare.asked.map(each => "token" in each.body), [false, false]);
+  // Lapsed: the take ran to its end and its after-check may have passed; it is still not vouched.
+  const lapsed = channel({ "/seal": { status: 200, reply: { ok: true } }, "/unseal": { status: 200, reply: { ok: false, lapsed: true, reason: "this holder's time ran out at 2026-12-06T15:30:00.000Z and it was released then" } } });
+  const ran = await underSeal(lapsed, async () => "taken, and its check passed", { token: "abc123", by: "named save" });
+  assert.equal(ran.unsealed, false);
+  assert.match(ran.lapsed!, /^the seal this take held ran out before the take ended, so the base may have been opened under the copy \(the daemon: this holder's time ran out at 2026-12-06T15:30/);
+  // The rule itself.
+  assert.deepEqual(sealEnded({ status: 200, reply: { ok: true } }), { ok: true, stillSealed: false });
+  assert.deepEqual(sealEnded({ status: 200, reply: { ok: true, stillSealed: true } }), { ok: true, stillSealed: true });
+  assert.equal(sealEnded({ status: 200, reply: { ok: false, reason: "the workspace is open, not sealed" } }).lapsed, undefined, "a refusal that is not a lapse is not called one");
+  assert.equal(sealEnded({ status: 200, reply: { ok: false, reason: "the workspace is open, not sealed" } }).ok, false);
+  assert.equal(sealEnded(undefined).ok, false);
+  assert.ok(sealEnded({ status: 200, reply: { ok: true, lapsed: true } }).lapsed, "lapsed wins over ok");
+  // A fork's copies: the after-check's answer first, else the lapse; either destroys them, in its own words.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /vouch\(moved \?\? ended\.lapsed\);/);
+  assert.ok(source.indexOf('"/unseal", { token: sealHolder.token }, { timeoutMs: 20 * 60_000 }).catch(() => undefined);\n        const ended') < source.indexOf("vouch(moved ?? ended.lapsed);"), "the copies are vouched only after this take's hold has ended");
+  assert.match(source, /"\/seal", \{ \.\.\.sealAsked\(\), \.\.\.sealHolder \}/);
+  assert.match(baseNotVouchedSaid(sealEnded({ status: 200, reply: { ok: false, lapsed: true, reason: "ran out" } }).lapsed!), /^the base's disk is not vouched for: the seal this take held ran out before the take ended/);
+  // A named save under a lapsed seal is not kept under its name.
+  assert.match(source, /if \(sealed\.lapsed\) \{[\s\S]{0,300}deleteTemplate\(saved\.environment!, name\)/);
+});
