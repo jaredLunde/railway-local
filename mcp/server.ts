@@ -1196,9 +1196,10 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const idle = !input.view && !fork && canvas.job?.state !== "running";
   const answered = Boolean(canvas.sandbox?.id) && canvas.nodes.some(node => !node.off && !["stopped", "planned"].includes(node.state));
   const gone = idle && Boolean(canvas.sandbox?.id) && !answered && (await remote.isGone(site));
+  const savesNow = idle && (gone || !canvas.sandbox?.id) ? await remote.templates(site) : [];
   const comeBack = [
     gone ? `Sandbox ${canvas.sandbox!.id} no longer exists: a sandbox removes itself after ${canvas.sandbox!.idleMinutes ?? 120} idle minutes, with the data forks it held. Nothing is running. railway_up target="sandbox" makes a new one.` : "",
-    idle && (gone || !canvas.sandbox?.id) ? savedTemplates(await remote.templates(site)) : "",
+    savedTemplates(savesNow),
     idle && (gone || !canvas.sandbox?.id) && workspaceMode() ? await environmentListing(options) : "",
   ].filter(Boolean).join("\n");
   const failedEarly = early ? failingNow(early, settled.seenAt, maskUrlPasswords) : "";
@@ -1245,6 +1246,12 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
+  }
+  // Its sandbox is gone (or it has none) and it saved its work: that leads, before the state and before any list of other checkouts' saves.
+  const lead = input.view ? "" : remote.ownSaveLead(savesNow);
+  if (lead && answer.content[0]) {
+    answer.content[0].text = `${lead}\n${answer.content[0].text}`;
+    if (answer.structuredContent) answer.structuredContent.summary = `${lead}\n${String(answer.structuredContent.summary ?? "")}`;
   }
   return answer;
 }
@@ -2204,9 +2211,12 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
   const { facts } = reached;
   let doing: Doing;
   let homeSaid = "";
+  // Made by this checkout (its record, a fork of it, the caller's own home or a fork of that), or not: a sandbox that is not says so first.
+  const caller = calls.getStore()?.caller ?? selfOf()?.id;
+  const ours = remote.isOurs(facts, new Set([...remote.madeHere(reached.site), ...(caller ? [caller] : [])]), reached.home);
   try {
     const state = (await reached.channel.request("/state", {}, { timeoutMs: 20_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
-    homeSaid = describeHome(homeStateOf(state), "status");
+    homeSaid = describeHome(homeStateOf(state), "status", ours ? undefined : nameOf(facts));
     doing = { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) };
   } catch (error) {
     doing = { error: error instanceof Error ? error.message : String(error) };
@@ -2215,6 +2225,7 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
   const call = `sandbox="${facts.name ?? facts.id.slice(0, 8)}"`;
   const previews = (facts.domains ?? []).map(domain => `https://${domain.domain}`);
   const lines = [
+    ours ? "" : remote.notOursLead(nameOf(facts)),
     homeSaid,
     reached.home ? `Sandbox ${nameOf(facts)} is your home workspace: calls that name no sandbox act there.` : `Sandbox ${nameOf(facts)} is not your home: you are outside it. Read, edit and run in it with the workspace tools, naming it on each call: ${call}.`,
     doing.where ? whereLine(doing.where) : "",
@@ -2224,7 +2235,7 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
     doing.where ? `railway_check ${call} proves its wiring on the generation that is live; railway_run ${call} runs a command there.` : "",
   ];
   const body = lines.filter(Boolean).join("\n");
-  return text(body, { sandbox: { id: facts.id, ...(facts.name ? { name: facts.name } : {}), status: facts.status, ...(facts.sourceSandboxId ? { sourceSandboxId: facts.sourceSandboxId } : {}) }, ...(doing.where ? { where: doing.where } : {}), ...(doing.lock ? { lock: doing.lock } : {}), home: reached.home });
+  return text(body, { sandbox: { id: facts.id, ...(facts.name ? { name: facts.name } : {}), status: facts.status, ...(facts.sourceSandboxId ? { sourceSandboxId: facts.sourceSandboxId } : {}) }, ...(doing.where ? { where: doing.where } : {}), ...(doing.lock ? { lock: doing.lock } : {}), home: reached.home, ours });
 }
 
 // ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------

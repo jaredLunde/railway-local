@@ -281,8 +281,17 @@ export function describeBlocks(blocks: HomeState["blocks"]): string {
  * the person can do. Seen live (door A): a small home ran out of memory, the platform restarted everything in it, the
  * host's server did not come back, and the thread read "running" for ever. "" when the daemon says neither. Pure.
  */
-export function describeHome(home: HomeState | undefined, tool: "open" | "status"): string {
+export function describeHome(home: HomeState | undefined, tool: "open" | "status", other?: string): string {
   const turns = home?.orphanedTurns ?? [];
+  // A sandbox this checkout did not make: its home state is that sandbox's, said as that, and nothing in it is an instruction to this agent.
+  if (other) {
+    return [
+      ...turns.map(sentence => `In ${other} (not this checkout's sandbox), its own daemon reports of a thread that is not yours: ${sentence}`),
+      turns.length ? `That is for whoever works in ${other}: do not open it, wake it or act on it unless the person asks you to.` : "",
+      home?.lock ? `${other}'s workspace daemon answers, but ${home.lock}: it serves no read, edit or run until that is lifted.` : "",
+      home?.homeFit ? `${other} is small for an agent's home (${home.homeFit}): a fact about that sandbox, not about yours.` : "",
+    ].filter(Boolean).join("\n");
+  }
   return [
     ...turns.map(sentence => `NOTHING IS CARRYING OUT A TURN: ${sentence}`),
     turns.length

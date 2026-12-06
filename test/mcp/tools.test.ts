@@ -1442,7 +1442,7 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.ok(server.indexOf("const registered = await registerHost(") < server.indexOf("const asHome: HomeState = channel ? homeStateOf("));
   assert.match(server, /answer\.content\[0\]\.text = \[homeSaid, lead, answer\.content\[0\]\.text\]\.filter\(Boolean\)\.join\("\\n"\);/);
-  assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status"\);/);
+  assert.match(server, /homeSaid = describeHome\(homeStateOf\(state\), "status", ours \? undefined : nameOf\(facts\)\);/);
   // Before a home exists, where the size is chosen: one clause, said as seen once.
   assert.match(HOME_NEEDS, /^A sandbox that an agent runs inside \(opened with railway_open\) needs medium or more: seen once, 1 vCPU \/ 2\.2 GB with T3's server, the agent and a five-service slice ran out of memory and CPU/);
   assert.match(server, /\$\{SMALL_SEEN\}\. \$\{HOME_NEEDS\}\. A size cannot be changed afterwards/);
@@ -1844,4 +1844,29 @@ test("saves say whose they are: this checkout's own by its own record, first; an
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test("a gone sandbox with a save of this checkout's own: status leads with it; a status by name of a sandbox this checkout did not make says so first, and its home state is reported as that sandbox's, not as something to act on", async () => {
+  const remote = await import("../../mcp/remote.ts");
+  const { describeHome } = await import("../../mcp/open.ts");
+  const mine = { name: "resume-day1", savedAt: "2026-12-06T09:00:00.000Z", from: "sbx-1111aaaa", fromName: "outside-story", environment: "env", slug: "launchpad", upArgs: ["api"] };
+  const own = remote.ownedView({ name: "resume-day1", createdAt: "2026-12-06T09:02:10.000Z", volumeMountPaths: [] }, mine, { savedAt: "2026-12-06T09:01:00.000Z", branch: "feature/pins", commit: "a".repeat(40) });
+  // The run's trap: another checkout's save with a later time in its name, holding the db data.
+  const theirs = remote.ownedView({ name: "resume-day1-a", createdAt: "2026-12-06T09:10:00.000Z", volumeMountPaths: ["/data/db"] }, undefined, undefined);
+  assert.equal(remote.ownSaveLead([theirs, own]), `YOUR WORK WAS SAVED as "resume-day1" at 2026-12-06 09:02 UTC from this checkout's sandbox outside-story (this checkout was on feature/pins at aaaaaaaa): come back to it with railway_up target="sandbox" template="resume-day1". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`);
+  assert.equal(remote.ownSaveLead([theirs]), "", "nothing leads when this checkout saved nothing");
+  // Ours: made here, a fork of one made here, or home. Anything else is not.
+  const ours = new Set(["sbx-1111aaaa"]);
+  assert.equal(remote.isOurs({ id: "sbx-1111aaaa" }, ours, false), true);
+  assert.equal(remote.isOurs({ id: "sbx-fork", sourceSandboxId: "sbx-1111aaaa" }, ours, false), true);
+  assert.equal(remote.isOurs({ id: "sbx-else" }, ours, true), true);
+  assert.equal(remote.isOurs({ id: "sbx-else", sourceSandboxId: "sbx-other" }, ours, false), false);
+  assert.match(remote.notOursLead("launchpad-41c9"), /^launchpad-41c9 was made from another checkout or machine, not by this one: .* nothing below is yours to act on unless the person asks\.$/);
+  const home = { orphanedTurns: ["t3's state shows a turn in flight on thread \"Pins\" and no server process is running"], homeFit: "this small sandbox has 2,259 MB and an agent lives in it" };
+  const said = describeHome(home, "status", "launchpad-41c9");
+  assert.doesNotMatch(said, /NOTHING IS CARRYING OUT A TURN|What to do|TOO SMALL|Tell the person/, "another's home state is never said as this agent's alarm or instruction");
+  assert.match(said, /^In launchpad-41c9 \(not this checkout's sandbox\), its own daemon reports of a thread that is not yours: t3's state shows a turn in flight/);
+  assert.match(said, /\nThat is for whoever works in launchpad-41c9: do not open it, wake it or act on it unless the person asks you to\./);
+  assert.match(said, /a fact about that sandbox, not about yours\.$/);
+  assert.match(describeHome(home, "status"), /^NOTHING IS CARRYING OUT A TURN/, "its own sandbox still leads with it");
 });

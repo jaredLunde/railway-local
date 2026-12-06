@@ -960,6 +960,32 @@ export function ownedView(listed: { name: string; createdAt: string; volumeMount
   return { name: listed.name, savedAt: listed.createdAt, what: describeTemplate(mine), record: mine, whose: "this", from: mine.from, ...(mine.fromName ? { fromName: mine.fromName } : {}), ...(note?.branch ? { branch: note.branch } : {}), ...(note?.commit ? { commit: note.commit } : {}) };
 }
 
+/**
+ * The first line of a status when this checkout's sandbox is gone (or it has none) and it has a save of its own: the
+ * way back to the person's work, before anything else is listed. "" when it has none. Pure.
+ */
+export function ownSaveLead(list: TemplateView[]): string {
+  const own = ownFirst(list).find(entry => entry.whose === "this");
+  if (!own) return "";
+  return `YOUR WORK WAS SAVED as "${own.name}" at ${own.savedAt.slice(0, 16).replace("T", " ")} UTC from this checkout's sandbox ${own.fromName ?? own.from?.slice(0, 8) ?? "(name not recorded)"}${own.branch ? ` (this checkout was on ${own.branch}${own.commit ? ` at ${own.commit.slice(0, 8)}` : ""})` : ""}: come back to it with railway_up target="sandbox" template="${own.name}". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`;
+}
+
+/** The sandboxes this checkout made, as far as its own records say: the recorded one, its forks, and the ones its saves were taken from. */
+export function madeHere(site: Site): Set<string> {
+  const saved = record(site);
+  return new Set([saved?.id, ...(saved?.forks ?? []).map(fork => fork.id), ...Object.values(readTemplateRecords(site.stateDir, sandboxBackend())).map(entry => entry.from)].filter((id): id is string => Boolean(id)));
+}
+
+/** Is a sandbox named on a call one of this checkout's: made here, or forked from (or the source of) one made here or the caller's own. Pure. */
+export function isOurs(facts: { id: string; sourceSandboxId?: string | null }, ours: Set<string>, home: boolean): boolean {
+  return home || ours.has(facts.id) || Boolean(facts.sourceSandboxId && ours.has(facts.sourceSandboxId));
+}
+
+/** What a status by name says FIRST of a sandbox this checkout did not make. Pure. */
+export function notOursLead(name: string): string {
+  return `${name} was made from another checkout or machine, not by this one: what follows is that sandbox's own state, given for information. Its work is someone else's; nothing below is yours to act on unless the person asks.`;
+}
+
 /** This checkout's own first, then the others; newest first within each. Pure. */
 export function ownFirst(list: TemplateView[]): TemplateView[] {
   const newest = (a: TemplateView, b: TemplateView) => b.savedAt.localeCompare(a.savedAt);
