@@ -943,6 +943,8 @@ const EVIDENCE_SHELL = [
   `for c in $(timeout 10 docker ps -a --format '{{.Names}}' | grep -E -- '-(api|web)-' | head -3); do echo "== inspect $c"; docker inspect -f 'started {{.State.StartedAt}} status {{.State.Status}} health {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts {{.RestartCount}} exit {{.State.ExitCode}}' $c; docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}} {{.Output}}{{end}}{{end}}' $c | cut -c1-1500; echo "== logs $c (last 200)"; docker logs --timestamps --tail 200 $c 2>&1 | cut -c1-300; done`,
   `echo "== timing"; cut -c1-400 /work/.rlocal-timing.jsonl 2>/dev/null`,
   // Whatever the daemon and the session keep as logs beside their records (the daemon itself runs with no stdio): names, then the end of each.
+  // The daemon's kept replies that carry steps (a seal, an unseal, a ready): the last twelve, each cut to 3000 characters.
+  `echo "== replies"; ls -t workspace/replies 2>/dev/null | wc -l; for f in $(grep -l '"steps"' workspace/replies/*.json 2>/dev/null | xargs -r ls -t 2>/dev/null | head -12); do echo "== reply $f"; cut -c1-3000 "$f"; echo; done`,
   `echo "== logs"; ls -la . 2>/dev/null | cut -c1-200; for f in *.log; do [ -f "$f" ] && { echo "== log $f"; tail -c 20000 "$f"; }; done`,
 ].join("\n");
 

@@ -234,7 +234,7 @@ export function forkSplit(marks: Mark[], insideOf: (label: string) => string | u
   if (parts && sealedAt !== undefined) {
     const [whole, still, durable, freeze] = [ms("wholeMs"), ms("stillMs"), ms("durableMs"), ms("freezeMs")];
     sealRows.push(
-      { step: "seal: the request reaches the daemon, what was in hand ends, the snapshot", owner: "ours", end: sealedAt - whole - still - durable - freeze },
+      { step: "seal: the relay loads, the request reaches the daemon, what was in hand ends, the snapshot", owner: "ours", end: sealedAt - whole - still - durable - freeze },
       { step: "freeze: the containers listed and paused", owner: "ours", end: sealedAt - whole - still - durable },
       { step: "durable: the stores' data made durable before they are paused", owner: "ours", end: sealedAt - whole - still },
       { step: "manifest: the look for a still disk", owner: "ours", end: sealedAt - whole },
@@ -248,8 +248,14 @@ export function forkSplit(marks: Mark[], insideOf: (label: string) => string | u
       { step: "the base's manifest: the wait for a still disk, two syncs, the manifest (one exec)", owner: "ours", end: first("fork:whole") },
     );
   }
+  const relayMark = marks.find(mark => mark.phase === "stream:relay" && mark.route === "/seal" && typeof mark.startedAt === "number");
+  const relayBegan = relayMark && sealedAt !== undefined && (Number(relayMark.startedAt) - zero) / 1000 <= sealedAt ? (Number(relayMark.startedAt) - zero) / 1000 : undefined;
   const bounds: Array<{ step: string; owner: Owner; end: number | undefined }> = [
-    { step: "the client starts and reaches the base's daemon", owner: "ours", end: first("stream:open") },
+    { step: "the client starts and opens its stream to the base", owner: "ours", end: first("stream:open") },
+    // Decision exec-start-is-the-platforms: the stream is open, and the process it was opened to run (the relay) has
+    // not begun in the guest. By the relay's own mark of when its process began (the sandbox's clock, which the
+    // marks show agreeing with this machine's to about a tenth of a second). Without that mark the stretch stays in the seal's first row.
+    { step: "platform: starting our process (the stream is open; the relay's process has not begun in the guest)", owner: "platform", end: relayBegan },
     ...sealRows,
     { step: "in the chain only: the first fork is copied and runs before this one is asked for", owner: "platform", end: first("fork:request", mark => mark.label === label) },
     { step: "the platform copies the disk: copy asked to answered", owner: "platform", end: first("fork:answered", mark => mark.label === label) },
