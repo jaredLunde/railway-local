@@ -20,7 +20,7 @@ import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE, dashboardOrigins } from "./preview-headers.ts";
 import type { LocalPlan, Slice } from "./plan.ts";
-import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, isUnchecked, leftoverUnchecked, listCaptures, listTemplates, listUnchecked, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, renameTemplate, sandboxRoom, saveTemplate, templateName, uncheckedName } from "./raildev.ts";
+import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, isUnchecked, leftoverUnchecked, listCaptures, listTemplates, listUnchecked, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, renameTemplate, sandboxRoom, saveTemplate, templateExists, templateName, uncheckedName } from "./raildev.ts";
 import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
 import { StateDir, readOverrides } from "./state.ts";
 import { mark, remoteTimingEnv, shellMark, timingFile } from "./timing.ts";
@@ -2038,7 +2038,9 @@ export const replacedName = (name: string, now = Date.now()): string => `replace
 
 /** What `nameChecked` asks of the platform. */
 export interface NamingOps {
-  /** Renames a save; rejects when the platform refuses (its word for "no such save" holds "not found"). */
+  /** Whether a save stands under this name now, by the platform's own list (never by the words of an error). */
+  exists(name: string): Promise<boolean>;
+  /** Renames a save; rejects when the platform refuses. */
   rename(from: string, to: string): Promise<TemplateFacts>;
   remove(name: string): Promise<boolean>;
 }
@@ -2051,16 +2053,29 @@ const firstLine = (error: unknown): string => (error instanceof Error ? error.me
  * deleted; a new one that cannot be renamed puts the earlier one back. So at every point a save a person can start
  * from stands under the name or under the aside name, and the error says which. The platform's calls are passed in:
  * the order is unit-tested.
+ *
+ * "Nothing under the name" is decided by the platform's LIST, not by the words of a refused rename (review round 19,
+ * d2): raildev's Backboard answers a rename of a missing save with a NotFoundError whose message is `Sandbox
+ * checkpoint not found` and whose response carries no code or type to match on (read: packages/backboard/src/
+ * controllers/sandboxes/checkpoint.ts renameCheckpoint, constants/errors.ts; a delete of a missing save answers
+ * false, no error). So a first save under a new name makes no rename that can be refused that way. One case is left
+ * to those words, and it is harmless either way: a save that was listed and is gone by the time it is renamed
+ * aside (somebody deleted it in between) reads as "nothing to replace" only on that message.
  */
 export async function nameChecked(ops: NamingOps, taken: string, name: string, aside: string = replacedName(name)): Promise<{ facts: TemplateFacts; replaced: boolean; asideLeft?: string }> {
   const held = `it is held as ${taken}, which cannot be started from and is deleted at the next save`;
-  let replaced = true;
-  try {
-    await ops.rename(name, aside);
-  } catch (error) {
-    // Nothing under the name: nothing to keep. Anything else: the earlier save was not moved and still stands.
-    if (!/not found/i.test(String(error))) throw new Error(`The save was taken and checked, but the earlier save named ${name} could not be moved aside for it (${firstLine(error)}), so nothing was replaced: ${name} is still the earlier save. The new one was not given the name; ${held}. Save again.`);
-    replaced = false;
+  // Asked first: is there an earlier save under the name at all? Not knowing is not "no": nothing is renamed on a guess.
+  let replaced = await ops.exists(name).catch(error => {
+    throw new Error(`The save was taken and checked, but the platform could not say whether a save named ${name} already exists (${firstLine(error)}), so nothing was renamed: an earlier save under that name, if there is one, stands as it was. The new one was not given the name; ${held}. Save again.`);
+  });
+  if (replaced) {
+    try {
+      await ops.rename(name, aside);
+    } catch (error) {
+      // Listed a moment ago and gone now (deleted in between): nothing to keep. Anything else: the earlier save was not moved and still stands.
+      if (!/\bSandbox checkpoint not found\b/i.test(String(error))) throw new Error(`The save was taken and checked, but the earlier save named ${name} could not be moved aside for it (${firstLine(error)}), so nothing was replaced: ${name} is still the earlier save. The new one was not given the name; ${held}. Save again.`);
+      replaced = false;
+    }
   }
   let facts: TemplateFacts;
   try {
@@ -3319,7 +3334,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       }
       // Checked: now it takes its name. An earlier save under it is moved aside first and deleted last (nameChecked).
       const naming = performance.now();
-      const named = await nameChecked({ rename: (from, to) => renameTemplate(saved.environment!, from, to), remove: gone => deleteTemplate(saved.environment!, gone) }, taken.name, name);
+      const named = await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to), remove: gone => deleteTemplate(saved.environment!, gone) }, taken.name, name);
       facts = named.facts;
       if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
       mark("save:named", { box: box.id, from: taken.name, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });

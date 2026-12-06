@@ -8,6 +8,7 @@ import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts"
 import { sandboxCreateInput } from "../src/raildev.ts";
 import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
+import { checkCount, factsOf, gitSound, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./harness/sweep-facts.ts";
 
 // Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
 // its one exec runs, run here against directories on this machine.
@@ -1093,7 +1094,7 @@ test("a save has its name only once it has been checked: it is taken under an un
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
   // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
-  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
+  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
   assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
   assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
@@ -1179,13 +1180,20 @@ test("named-save-never-neither: the earlier save is renamed aside first, the new
   const { templateName } = await import("../src/raildev.ts");
   const facts = (name: string) => ({ name, createdAt: "2026-12-06T00:00:00Z", volumeMountPaths: [] });
   // A platform of names: rename refuses a name that is not there ("not found") or one that is taken, as Backboard does.
-  const platform = (names: string[], fail: { rename?: (from: string, to: string) => string | undefined; remove?: boolean } = {}) => {
+  const platform = (names: string[], fail: { rename?: (from: string, to: string) => string | undefined; remove?: boolean; exists?: string; goneBeforeRename?: boolean } = {}) => {
     const held = new Set(names);
     const calls: string[] = [];
     return {
       held,
       calls,
       ops: {
+        exists: async (name: string) => {
+          calls.push(`exists ${name}`);
+          if (fail.exists) throw new Error(fail.exists);
+          const there = held.has(name);
+          if (fail.goneBeforeRename) held.delete(name);
+          return there;
+        },
         rename: async (from: string, to: string) => {
           calls.push(`rename ${from} -> ${to}`);
           const refused = fail.rename?.(from, to);
@@ -1208,17 +1216,17 @@ test("named-save-never-neither: the earlier save is renamed aside first, the new
   // No earlier save: one rename, nothing deleted.
   const fresh = platform(["unchecked.1"]);
   assert.deepEqual(await nameChecked(fresh.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: false });
-  assert.deepEqual(fresh.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine"]);
+  assert.deepEqual(fresh.calls, ["exists mine", "rename unchecked.1 -> mine"], "a first save under a new name asks the list and makes ONE rename: nothing rests on the words of a refusal (d2)");
   assert.deepEqual([...fresh.held], ["mine"]);
   // An earlier save: aside, then the name, then the delete; never a moment with neither.
   const over = platform(["mine", "unchecked.1"]);
   assert.deepEqual(await nameChecked(over.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: true });
-  assert.deepEqual(over.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "delete replaced.x.mine"]);
+  assert.deepEqual(over.calls, ["exists mine", "rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "delete replaced.x.mine"]);
   assert.deepEqual([...over.held], ["mine"]);
   // The new one cannot be renamed: the earlier one is put back under the name, nothing is deleted.
   const failed = platform(["mine", "unchecked.1"], { rename: from => (from === "unchecked.1" ? "raildev GraphQL: timeout" : undefined) });
   await assert.rejects(nameChecked(failed.ops, "unchecked.1", "mine", aside), /could not be given the name mine \(raildev GraphQL: timeout\)\. The earlier save was put back: mine is the earlier save, as before\. .*held as unchecked\.1/);
-  assert.deepEqual(failed.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "rename replaced.x.mine -> mine"]);
+  assert.deepEqual(failed.calls, ["exists mine", "rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "rename replaced.x.mine -> mine"]);
   assert.deepEqual([...failed.held].sort(), ["mine", "unchecked.1"], "the person still has the earlier save under its name; the new one is a leftover");
   // Nor can the earlier one be put back: it stands under the aside name, startable, and the error names it.
   const twice = platform(["mine", "unchecked.1"], { rename: (from, to) => (to === "mine" ? "raildev GraphQL: timeout" : undefined) });
@@ -1228,7 +1236,20 @@ test("named-save-never-neither: the earlier save is renamed aside first, the new
   // The earlier one cannot be moved aside (not "not found"): nothing is touched.
   const stuck = platform(["mine", "unchecked.1"], { rename: from => (from === "mine" ? "raildev GraphQL: timeout" : undefined) });
   await assert.rejects(nameChecked(stuck.ops, "unchecked.1", "mine", aside), /could not be moved aside for it \(raildev GraphQL: timeout\), so nothing was replaced: mine is still the earlier save/);
-  assert.deepEqual(stuck.calls, ["rename mine -> replaced.x.mine"]);
+  assert.deepEqual(stuck.calls, ["exists mine", "rename mine -> replaced.x.mine"]);
+  // The platform cannot say whether the name is taken: nothing is renamed on a guess.
+  const blind = platform(["mine", "unchecked.1"], { exists: "raildev GraphQL (502): no data" });
+  await assert.rejects(nameChecked(blind.ops, "unchecked.1", "mine", aside), /could not say whether a save named mine already exists \(raildev GraphQL \(502\): no data\), so nothing was renamed/);
+  assert.deepEqual(blind.calls, ["exists mine"]);
+  assert.deepEqual([...blind.held].sort(), ["mine", "unchecked.1"]);
+  // Listed, and deleted by somebody before it could be moved aside: Backboard's own message for it, and only that, reads as nothing to replace.
+  const gone = platform(["mine", "unchecked.1"], { goneBeforeRename: true });
+  assert.deepEqual(await nameChecked(gone.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: false });
+  assert.deepEqual(gone.calls, ["exists mine", "rename mine -> replaced.x.mine", "rename unchecked.1 -> mine"]);
+  // Any other refusal that happens to say "not found" (the environment, say) is NOT read as "no earlier save".
+  const other = platform(["mine", "unchecked.1"], { rename: from => (from === "mine" ? "raildev GraphQL (200): Environment not found" : undefined) });
+  await assert.rejects(nameChecked(other.ops, "unchecked.1", "mine", aside), /could not be moved aside for it \(raildev GraphQL \(200\): Environment not found\)/);
+  assert.deepEqual([...other.held].sort(), ["mine", "unchecked.1"]);
   assert.deepEqual([...stuck.held].sort(), ["mine", "unchecked.1"]);
   // Named, and the earlier one could not be deleted: it is said, under its aside name.
   const kept = platform(["mine", "unchecked.1"], { remove: true });
@@ -1448,4 +1469,112 @@ test("which seal a time was measured under is the daemon's own word: the client 
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.equal(source.split('mark("seal:steps", { steps: stepsSaid(').length - 1, 2);
   assert.equal(source.split("...sealTook(").length - 1, 2, "both places a seal is asked for record which seal was taken");
+});
+
+// ---- what the sweep harness makes of what it reads (test/harness/sweep-facts.ts) ----
+
+const sweepBase = { db: { marker: "1", dump: "aaaa inserts=10" }, cache: { marker: "written-just-before-the-seal", sum: "cccc" }, bucket: { marker: "1", sum: "bbbb" } };
+
+test("sweep facts: a fork's stores are the base's only when the marker is in each and every sum is equal; a value that could not be read is never equal", () => {
+  assert.equal(sameStores(sweepBase, structuredClone(sweepBase)).ok, true);
+  assert.match(sameStores(sweepBase, structuredClone(sweepBase)).text, /marker row there; dump aaaa inserts=10; cache key there, sum cccc; bucket object there, sum bbbb/);
+  assert.equal(sameStores(sweepBase, { ...sweepBase, db: { marker: "0", dump: "aaaa inserts=10" } }).ok, false, "the marker row is missing");
+  assert.equal(sameStores(sweepBase, { ...sweepBase, db: { marker: "1", dump: "aaaa inserts=9" } }).ok, false, "one insert fewer");
+  assert.equal(sameStores(sweepBase, { ...sweepBase, cache: { marker: "", sum: "cccc" } }).ok, false);
+  assert.equal(sameStores(sweepBase, { ...sweepBase, bucket: { marker: "1", sum: "dddd" } }).ok, false);
+  const unread = { ...sweepBase, db: { marker: "1", dump: "FAILED: timeout" } };
+  assert.equal(sameStores(unread, structuredClone(unread)).ok, false, "two failures to read are not two equal dumps");
+  const nothing = { ...sweepBase, cache: { marker: "written-just-before-the-seal", sum: "e3b0c44298fc1c14" } };
+  assert.equal(sameStores(nothing, structuredClone(nothing)).ok, false, "the sum of no keys on both sides is a scan that read nothing, not two equal caches");
+  const light = { ...sweepBase, db: { marker: "1", dump: "not read (light)" } };
+  assert.equal(sameStores(light, structuredClone(light)).ok, false);
+  assert.equal(sameStores(undefined, sweepBase).ok, false);
+  assert.equal(sameStores(sweepBase, undefined).ok, false);
+  // A slice without a cache or a bucket: absent on both sides is equal, and said; absent on one side is not.
+  const apiOnly = { db: sweepBase.db, cache: { absent: true }, bucket: { absent: true } };
+  assert.equal(sameStores(apiOnly, structuredClone(apiOnly)).ok, true);
+  assert.match(sameStores(apiOnly, structuredClone(apiOnly)).text, /no cache in the slice; no bucket in the slice/);
+  assert.equal(sameStores(apiOnly, sweepBase).ok, false);
+  assert.equal(sameStores(sweepBase, apiOnly).ok, false, "the base has a cache and the fork has none");
+});
+
+test("sweep facts: after a freeze a copy's Postgres must say it recovered and accepts connections; the redo is recorded, not judged", () => {
+  const frozen = "LOG:  database system was interrupted; last known up at 2026-12-06 10:57:56 UTC\nLOG:  database system was not properly shut down; automatic recovery in progress\nLOG:  redo starts at 0/1A2B3C\nLOG:  redo done at 0/1A2B40\nLOG:  database system is ready to accept connections";
+  assert.deepEqual(startedSaid(frozen, "freeze"), { ok: true, recovered: true, redo: "ran and ended", text: "recovered, accepting connections, redo ran and ended" });
+  const clean = "LOG:  database system was shut down at 2026-12-06 10:57:56 UTC\nLOG:  database system is ready to accept connections";
+  assert.equal(startedSaid(clean, "freeze").ok, false, "a clean start is not what a frozen copy's database does: the copy is not of a frozen store");
+  assert.equal(startedSaid(clean, "stop").ok, true);
+  assert.equal(startedSaid(frozen, "stop").ok, true, "a stop that recovered is said, not failed");
+  assert.equal(startedSaid(frozen, "stop").recovered, true);
+  assert.equal(startedSaid("LOG:  database system was interrupted", "freeze").ok, false, "never became ready");
+  assert.equal(startedSaid("FAILED: no such container", "freeze").ok, false);
+  assert.equal(startedSaid(undefined, "stop").ok, false);
+  assert.equal(startedSaid("redo is not required\nready to accept connections\nnot properly shut down", "freeze").redo, "not required");
+});
+
+test("sweep facts: git is sound when fsck --full exits 0 and status can be read", () => {
+  assert.equal(gitSound({ fsck: "0", status: "0\n3\nabcd", head: "1234567", branch: "b" }).ok, true);
+  assert.match(gitSound({ fsck: "0", status: "0\n3\nabcd", head: "1234567", branch: "b" }).text, /fsck --full exit 0; status exit 0, 3 line\(s\), sum abcd; b at 1234567/);
+  assert.equal(gitSound({ fsck: "1\nerror: object file .git/objects/ab/cd is empty", status: "0\n0\nx" }).ok, false);
+  assert.equal(gitSound({ fsck: "0", status: "128\n1\nx" }).ok, false);
+  assert.equal(gitSound(undefined).ok, false);
+  assert.equal(gitSound({ fsck: "FAILED: timeout", status: "0\n0\nx" }).ok, false);
+});
+
+test("sweep facts: the base's workload is the same processes after a freeze (start time and pid unchanged); a restarted or missing container is named", () => {
+  const before = "/app-api-1 running 2026-12-06T10:00:00Z 411;/app-db-1 running 2026-12-06T10:00:01Z 380;";
+  assert.deepEqual(sameProcesses(before, before), { same: true, count: 2, changed: [] });
+  const restarted = "/app-api-1 running 2026-12-06T10:09:00Z 911;/app-db-1 running 2026-12-06T10:00:01Z 380;";
+  const said = sameProcesses(before, restarted);
+  assert.equal(said.same, false);
+  assert.deepEqual(said.changed, ["app-api-1: running since 2026-12-06T10:00:00Z pid 411 -> running since 2026-12-06T10:09:00Z pid 911"]);
+  assert.equal(sameProcesses(before, "/app-db-1 running 2026-12-06T10:00:01Z 380;").same, false);
+  assert.match(sameProcesses(before, "/app-db-1 running 2026-12-06T10:00:01Z 380;").changed[0]!, /app-api-1: .* -> gone/);
+  assert.equal(sameProcesses(before, before.replace("running 2026-12-06T10:00:01Z 380", "paused 2026-12-06T10:00:01Z 380")).same, false, "still paused is not the same as running");
+  assert.equal(sameProcesses("", "").same, false, "nothing read is not 'the same'");
+  assert.equal(sameProcesses(undefined, before).same, false);
+});
+
+test("sweep facts: rlocal check's own count is n of n, or it is not a pass", () => {
+  assert.deepEqual(checkCount("  7 of 7 checks passed"), { ok: true, text: "check 7 of 7" });
+  assert.equal(checkCount("  ✗ api health\n  1 of 7 checks failed").ok, false);
+  assert.match(checkCount("  1 of 7 checks failed").text, /1 of 7 FAILED/);
+  assert.equal(checkCount("").ok, false);
+  assert.equal(checkCount(undefined).ok, false);
+  assert.equal(checkCount("0 of 0 checks passed").ok, false, "no check is not every check");
+  assert.equal(checkCount("FAILED: timeout").ok, false);
+});
+
+test("sweep facts: a sandbox the platform made from this run's base or forks that no record names is counted as left behind; others' sandboxes are not", () => {
+  const live = [
+    { id: "base", status: "RUNNING", sourceSandboxId: null },
+    { id: "f1", status: "RUNNING", sourceSandboxId: "base" },
+    { id: "f2", status: "RUNNING", sourceSandboxId: "f1" },
+    { id: "stray", status: "CREATING", sourceSandboxId: "base" },
+    { id: "stray2", status: "RUNNING", sourceSandboxId: "f1" },
+    { id: "other", status: "RUNNING", sourceSandboxId: "someone-elses" },
+    { id: "plain", status: "RUNNING", sourceSandboxId: null },
+  ];
+  assert.deepEqual(leftBehind(live, "base", ["f1", "f2"]), [{ id: "stray", status: "CREATING", from: "base" }, { id: "stray2", status: "RUNNING", from: "f1" }]);
+  assert.deepEqual(leftBehind(live.filter(sandbox => !sandbox.id.startsWith("stray")), "base", ["f1", "f2"]), []);
+});
+
+test("sweep facts: a default pass is the freeze only with no RLOCAL_SEAL anywhere and the daemon's own word; a pass that names a seal must have been answered with it", () => {
+  const frozen = { seal: "freeze" };
+  assert.equal(sealShown({ clientEnv: undefined, daemonEnv: [], mark: frozen }).ok, true);
+  assert.equal(sealShown({ clientEnv: "freeze", daemonEnv: [], mark: { seal: "freeze", asked: "freeze" } }).ok, false, "a freeze asked for by name is not the default shown");
+  assert.equal(sealShown({ clientEnv: undefined, daemonEnv: ["freeze"], mark: frozen }).ok, false, "nor one forced on the daemon");
+  assert.equal(sealShown({ clientEnv: undefined, daemonEnv: undefined, mark: frozen }).ok, false, "the daemon's environment not read is not 'unset'");
+  assert.equal(sealShown({ clientEnv: undefined, daemonEnv: [], mark: { seal: "stop", fellBack: "web has a volume that is not a store" } }).ok, false);
+  assert.match(sealShown({ clientEnv: undefined, daemonEnv: [], mark: { seal: "stop", fellBack: "web has a volume" } }).text, /took: stop \(fell back: web has a volume\)/);
+  assert.equal(sealShown({ clientEnv: undefined, daemonEnv: [], mark: undefined }).ok, false);
+  assert.equal(sealShown({ asked: "stop", clientEnv: "stop", daemonEnv: [], mark: { seal: "stop", asked: "stop" } }).ok, true);
+  assert.equal(sealShown({ asked: "stop", clientEnv: "stop", daemonEnv: [], mark: { seal: "freeze", asked: "stop" } }).ok, false, "the daemon ignored the kind: this pass is not the stop's");
+  assert.equal(sealShown({ asked: "stop", clientEnv: undefined, daemonEnv: [], mark: { seal: "stop" } }).ok, false);
+});
+
+test("sweep facts: the script's one JSON line is read from among whatever else the exec printed", () => {
+  assert.deepEqual(factsOf('warning: x\n{"db":{"absent":true}}\n'), { db: { absent: true } });
+  assert.equal(factsOf("no json here"), undefined);
+  assert.equal(factsOf("{broken"), undefined);
 });

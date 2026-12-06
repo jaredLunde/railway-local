@@ -28,12 +28,14 @@ import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import { hashOf } from "../../src/workspace.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
-import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
+import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox, sandboxRoom } from "../../src/raildev.ts";
 import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 import { hostSwap, swapDelta } from "./host-swap.ts";
 import type { SwapDelta } from "./host-swap.ts";
+import { checkCount, factsOf, gitSound, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./sweep-facts.ts";
+import type { StoreFacts } from "./sweep-facts.ts";
 
 const run = newRun(option("--suite", "workspace"));
 const RLOCAL = join(REPO, "bin", "rlocal");
@@ -585,6 +587,85 @@ async function again(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
 }
 
+/** The script run inside a sandbox for a pass's store, git and process facts (test/harness/store-facts.mjs). */
+const STORE_FACTS = readFileSync(new URL("./store-facts.mjs", import.meta.url), "utf8");
+
+/** Runs the facts script in one sandbox: sent whole in the one exec, its JSON line read, its output kept in the logs. Never fails a run by itself. */
+async function storeFacts(at: SandboxTarget, file: string, mode: "mark" | "read", tag: string, extra: "" | "check" | "light" = ""): Promise<StoreFacts | undefined> {
+  const ran = await execOnce(at, `cat > /tmp/.store-facts.mjs <<'RLOCAL_STORE_FACTS_END'\n${STORE_FACTS}\nRLOCAL_STORE_FACTS_END\nnode /tmp/.store-facts.mjs ${mode} ${tag} ${extra}`, { cwd: at.projectDir, timeoutSec: extra === "check" ? 900 : 600 }).catch(error => ({ status: 1, output: String(error) }));
+  writeFileSync(join(LOGS, `facts-${file}.txt`), `${run.redact(ran.output)}\n`);
+  return factsOf(ran.output);
+}
+
+/**
+ * Before a pass's fork command: a marker is written into every store of the base (a row, a key, an object), and the
+ * base's workload processes and its daemon's environment are read. Nothing heavy: the timed command follows at once.
+ */
+async function beforeSeal(name: string, target: SandboxTarget): Promise<{ tag: string; before: StoreFacts | undefined }> {
+  const tag = `${name}-${Date.now().toString(36)}`;
+  const marked = await storeFacts(target, `${name}-mark`, "mark", tag);
+  const before = await storeFacts(target, `${name}-base-before`, "read", tag, "light");
+  run.note(`${name}: a marker written into each of the base's stores just before the fork command`, `tag ${tag}: ${JSON.stringify(marked ?? "not written").slice(0, 300)}`);
+  return { tag, before };
+}
+
+/**
+ * What review round 19 says a sweep under the default seal must show, per pass, read after the pass's times are
+ * taken (so none of this is inside a time): which seal, by the daemon's own word and with RLOCAL_SEAL nowhere; the
+ * base's after-check and no fork refused; every fork's stores against the base's, its Postgres's own account of its
+ * start, `rlocal check`; git in the base and in each fork; the base's workload processes before and after; and any
+ * sandbox the platform made that no record names.
+ */
+async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: string; asked?: "stop" | "freeze"; clientSeal: string | undefined; timing: string; tag: string; before: StoreFacts | undefined; made: Array<{ id: string; label: string } | undefined> }): Promise<void> {
+  const { name, tag } = pass;
+  const marks = marksOf(pass.timing);
+  const all = (phase: string) => marks.filter(entry => entry.phase === phase);
+  const sealMark = all("seal:steps")[0] as { seal?: unknown; asked?: unknown; fellBack?: unknown } | undefined;
+  const took: "freeze" | "stop" = sealMark?.seal === "freeze" ? "freeze" : "stop";
+  // (i) Which seal, and that nothing forced it.
+  const shown = sealShown({ ...(pass.asked ? { asked: pass.asked } : {}), clientEnv: pass.clientSeal, daemonEnv: pass.before?.daemon?.sealInEnv, mark: sealMark });
+  run.check(pass.asked ? `${name}: the base was sealed by the ${pass.asked}, asked for by name, by the daemon's own answer` : `${name}: the default seal is the freeze: RLOCAL_SEAL is set nowhere (this process, the daemon's own environment) and the daemon's answer says frozen, not fell back`, shown.ok, shown.text);
+  // (ii) The base's after-check, with the workload as the seal left it; no fork refused.
+  const after = all("fork:after");
+  const forks = pass.made.filter((fork): fork is { id: string; label: string } => Boolean(fork?.id));
+  run.check(
+    `${name}: the base's after-check passed under the ${took} and no fork was refused`,
+    after.length === 1 && after[0]!.ok === true && all("fork:not-vouched").length === 0 && all("disk:checked").length === forks.length && forks.length === pass.made.length,
+    `after-check: ${after.map(entry => `ok ${entry.ok} in ${entry.execMs} ms${entry.why ? ` (${entry.why})` : ""}`).join(", ") || "no mark"}; forks destroyed as not vouched: ${all("fork:not-vouched").length}; forks whose own disk check passed: ${all("disk:checked").length} of ${pass.made.length}`,
+  );
+  // The base after the unseal, and every fork, read together (a dump and a check in each: nothing is timed from here on).
+  const [base, ...inForks] = await Promise.all([storeFacts(target, `${name}-base-after`, "read", tag), ...forks.map(fork => storeFacts({ ...target, sandboxId: fork.id }, `${name}-${fork.label}`, "read", tag, "check"))]);
+  for (const fork of forks) disconnect({ ...target, sandboxId: fork.id });
+  // (iii) Every fork's data is the base's at the seal, by the marker and the sums; its Postgres says how it started; check n of n.
+  const data = forks.map((fork, index) => {
+    const facts = inForks[index];
+    const stores = sameStores(base, facts);
+    const started = facts?.db?.absent ? { ok: true, text: "no database" } : startedSaid(facts?.db?.started, took);
+    const checked = checkCount(facts?.check);
+    return { ok: stores.ok && started.ok && checked.ok, text: `${fork.label}: ${stores.text}; Postgres ${started.text}; ${checked.text}` };
+  });
+  run.check(
+    `${name}: in every fork the marker written just before the seal is in each store, the dump and the sums equal the base's, Postgres ${took === "freeze" ? "recovered and" : ""} accepts connections, and rlocal check passes n of n`,
+    data.length === pass.made.length && data.every(each => each.ok),
+    `base: dump ${base?.db?.absent ? "no database" : base?.db?.dump}, marker rows ${base?.db?.proofRows ?? "-"}, cache ${base?.cache?.absent ? "absent" : `${base?.cache?.sum} (${base?.cache?.keys} keys)`}, bucket ${base?.bucket?.absent ? "absent" : `${base?.bucket?.sum} (${base?.bucket?.files} marker files)`} | ${data.map(each => each.text).join(" | ")}`,
+  );
+  run.note(`${name}: what each fork's Postgres log said of its start (the redo is recorded, not judged)`, forks.map((fork, index) => `${fork.label}: ${run.oneLine(inForks[index]?.db?.started ?? "not read", 400)}`).join(" | "));
+  // (v) git, whole, in the base and in each fork.
+  const gits = [{ label: "base", facts: base }, ...forks.map((fork, index) => ({ label: fork.label, facts: inForks[index] }))].map(each => ({ label: each.label, ...gitSound(each.facts?.git) }));
+  run.check(`${name}: git fsck --full passes and git status reads, in the base after the unseal and in each fork`, gits.length === pass.made.length + 1 && gits.every(each => each.ok), gits.map(each => `${each.label}: ${each.text}`).join(" | "));
+  // (vi) The base's workload after the unseal: the same processes after a freeze; under a stop they are new, which is said.
+  const processes = sameProcesses(pass.before?.containers, base?.containers);
+  const unsealed = all("copy:unsealed")[0] as { sealedMs?: number; ok?: boolean } | undefined;
+  const sealedSaid = `the base was sealed ${unsealed?.sealedMs !== undefined ? (unsealed.sealedMs / 1000).toFixed(1) : "?"} s for ${pass.made.length} forks`;
+  if (took === "freeze") run.check(`${name}: after the unseal the base's workload is the same processes as before the seal (start times and pids unchanged)`, processes.same, `${processes.count} container(s) before; ${processes.changed.length ? `changed: ${processes.changed.join("; ")}` : "none changed"}; ${sealedSaid}`);
+  else run.note(`${name}: the base's workload after a stop (new processes are what a stop is)`, `${processes.count} container(s) before; ${processes.changed.length} changed; ${sealedSaid}`);
+  // Sandboxes nobody received: made from this run's base or forks, and named by no record.
+  const received = (recordOf(staged.copy.project)?.forks ?? []).map(fork => fork.id);
+  const live = await sandboxRoom(target.environmentId).then(room => room.live, () => undefined);
+  const strays = live ? leftBehind(live, target.sandboxId, received) : undefined;
+  run.check(`${name}: the platform holds no sandbox copied from this run's base or forks that nobody received`, strays !== undefined && strays.length === 0, strays === undefined ? "the environment's sandboxes could not be listed" : strays.length ? `LEFT BEHIND: ${strays.map(stray => `${stray.id} (${stray.status ?? "?"}, copied from ${stray.from.slice(0, 8)})`).join(", ")}` : `${live!.length} live in the environment, ${live!.filter(sandbox => received.includes(sandbox.id)).length} of them this run's forks, none unrecorded`);
+}
+
 /** Which seal a pass's base was under, by the daemon's own answer as the client marked it (`seal:steps`). */
 function sealOf(marks: Array<Record<string, unknown>>): string {
   const step = marks.find(entry => entry.phase === "seal:steps");
@@ -635,6 +716,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   await room(staged, 2, `before the four forks (${name})`);
   const timing = join(LOGS, `${name}-timing.jsonl`);
   rmSync(timing, { force: true });
+  const sealing = await beforeSeal(name, target);
   const watching = stealWatch(target, name);
   const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
   run.timings[`${name}ForkS`] = forked.seconds;
@@ -649,10 +731,9 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   if (!made.every(fork => fork?.id)) return;
   const copiedAs = lineage(options.order, made);
   run.check(`${name}: the forks were copied in the order asked for (${options.order})`, copiedAs.ok, copiedAs.text);
-  const took = sealOf(marksOf(timing));
-  // A pass that asked for a seal by name is of that seal only if the daemon says it took it; otherwise its time is not that seal's.
-  if (options.seal) run.check(`${name}: the base was sealed by the ${options.seal}, by the daemon's own answer`, took.startsWith(`seal ${options.seal} `), took);
-  else run.note(`${name}: which seal the base was under`, took);
+  run.note(`${name}: which seal the base was under`, sealOf(marksOf(timing)));
+  // A pass that asked for a seal by name is of that seal only if the daemon says it took it; a default pass is the freeze only with RLOCAL_SEAL nowhere.
+  await sealFacts(staged, target, { name, ...(options.seal ? { asked: options.seal } : {}), clientSeal: options.env.RLOCAL_SEAL ?? process.env.RLOCAL_SEAL, timing, tag: sealing.tag, before: sealing.before, made });
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
   run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
 }
@@ -791,6 +872,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await keepAlive(target, 1500);
   // Four more small sandboxes beside the base: at most two that are not this run's may be live.
   await room(staged, 2, "before the four forks");
+  const sealing = await beforeSeal("sweep", target);
   process.env.RLOCAL_TIMING_FILE = timing;
   const watching = stealWatch(target, "sweep");
   const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "7-sweep-fork", 30 * 60_000);
@@ -807,6 +889,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   run.check("sweep: the base was sealed, by one daemon, while its copies were taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
   run.note("sweep: which seal the base was under", sealOf(marksOf(timing)));
+  await sealFacts(staged, target, { name: "sweep", clientSeal: process.env.RLOCAL_SEAL, timing, tag: sealing.tag, before: sealing.before, made });
   const copiedAs = lineage("together", made);
   run.check("sweep: every fork is a copy of the sealed base, the default order (fork-copies-together)", copiedAs.ok, copiedAs.text);
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;

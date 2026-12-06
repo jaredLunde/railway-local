@@ -493,6 +493,12 @@ export async function renameTemplate(environmentId: string, from: string, to: st
   return templateOf(sandboxCheckpointRename);
 }
 
+/** Whether a save stands under exactly this name now, by the platform's own list of the environment's checkpoints (every key: nothing is filtered). */
+export async function templateExists(environmentId: string, name: string): Promise<boolean> {
+  const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: Array<{ key: string }> }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { key } }`, { e: environmentId });
+  return sandboxCheckpoints.some(row => row.key === name);
+}
+
 /** The unchecked saves of an environment (never listed as templates or captures). */
 export async function listUnchecked(environmentId: string): Promise<Array<{ key: string; createdAt: string }>> {
   const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: Array<{ key: string; createdAt: string }> }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { key createdAt } }`, { e: environmentId });
