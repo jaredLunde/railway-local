@@ -158,3 +158,15 @@ seconds (measured on 2026-12-06: three saves killed two live runs). So: edit Bac
 git worktree outside that path, and move changes into the checkout in one step only while holding
 `/tmp/t3-harness.lock` as `timing` with every functional slot free. `tests/` and `scripts/` are
 not watched. A run that sees "fetch failed" from 127.0.0.1:8082 is not evidence about the product.
+
+## Never run `node --test` without naming files
+
+A bare `node --test` (no file paths) makes node run EVERY file under `test/` as a test. In this
+repository that starts every live harness at once (loops, bench, door-a, isolation, ship,
+template, workspace): on 2026-12-06 at 03:14Z it started eleven, overloaded the dev Stacker, took
+the thread lock and a slot under other agents' names, and shipped into the ship-copy fixture
+three times before it was found and stopped by PID. Run `npm test`, or name the files:
+`node --experimental-strip-types --test test/<file>.test.ts`. Check that a variable holding the
+file list is not empty before the command runs. A harness's entry file should exit at once when
+it finds itself under the test runner (`process.env.NODE_TEST_CONTEXT` is set): owners add that
+line to their own entry files.
