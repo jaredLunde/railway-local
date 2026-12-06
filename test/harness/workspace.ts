@@ -566,10 +566,43 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const saved = recordOf(project)!;
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   const table = forkTable(timing);
+  await evidence(target, name, made);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
   if (!made.every(fork => fork?.id)) return;
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
   run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
+}
+
+/**
+ * What a fork holds, kept in the run's logs before anything destroys it: the daemon's record, the pid it names and
+ * what that pid is, rlocal's processes, the lock, every container's state, each api container's health log and last
+ * 200 lines, the machine's load and pressure, and the fork's own timing file. One exec per fork; never fails a run.
+ */
+const EVIDENCE_SHELL = [
+  `cd .railway/local 2>/dev/null`,
+  `echo "== when $(date -u +%T) load $(cut -d' ' -f1-3 /proc/loadavg) cpu-pressure $(grep some /proc/pressure/cpu | cut -d' ' -f2-4) memory $(awk '/MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo) MB available"`,
+  `echo "== record"; cat apply-server.json 2>/dev/null; echo; echo "alive.pid $(cat alive.pid 2>/dev/null)"; cat daemon.starting.json 2>/dev/null`,
+  `p=$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' apply-server.json 2>/dev/null | head -1)`,
+  `echo "record-pid=$p is=$(ps -o lstart=,args= -p "$p" 2>/dev/null | cut -c1-160 | tr -s ' ')"`,
+  `echo "== rlocal processes"; ps -eo pid,ppid,lstart,stat,pcpu,args | grep -E 'cli.ts|apply-client' | grep -v grep | cut -c1-230`,
+  `echo "== lock"; cat workspace/lock.json 2>/dev/null; echo`,
+  `echo "== docker ps -a"; timeout 10 docker ps -a --format '{{.Names}} | {{.Status}} | created {{.CreatedAt}}'`,
+  `for c in $(timeout 10 docker ps -a --format '{{.Names}}' | grep -E -- '-(api|web)-' | head -3); do echo "== inspect $c"; docker inspect -f 'started {{.State.StartedAt}} status {{.State.Status}} health {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts {{.RestartCount}} exit {{.State.ExitCode}}' $c; docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}} {{.Output}}{{end}}{{end}}' $c | cut -c1-1500; echo "== logs $c (last 200)"; docker logs --timestamps --tail 200 $c 2>&1 | cut -c1-300; done`,
+  `echo "== timing"; cut -c1-400 /work/.rlocal-timing.jsonl 2>/dev/null`,
+].join("\n");
+
+async function evidence(target: SandboxTarget, name: string, forks: Array<{ id: string; label: string } | undefined>): Promise<void> {
+  const said = await Promise.all(forks.filter(fork => fork?.id).map(async fork => {
+    const there: SandboxTarget = { ...target, sandboxId: fork!.id };
+    const [seen, state] = await Promise.all([
+      execOnce(there, EVIDENCE_SHELL, { cwd: there.projectDir, timeoutSec: 60 }).catch(error => ({ status: 1, output: String(error) })),
+      connectionTo(there).request("/state", {}, { timeoutMs: 8000 }).then(answer => JSON.stringify(answer.reply)).catch(error => `no answer: ${error instanceof Error ? error.message : String(error)}`),
+    ]);
+    disconnect(there);
+    writeFileSync(join(LOGS, `evidence-${name}-${fork!.label}.txt`), `${run.redact(seen.output)}\n== /state\n${run.redact(state)}\n`);
+    return `${fork!.label}: ${/^record-pid=.*$/m.exec(seen.output)?.[0] ?? `no answer (exit ${seen.status})`}; ${/^== when .*$/m.exec(seen.output)?.[0].slice(3) ?? ""}`;
+  }));
+  run.note(`${name}: each fork's daemon record and the pid it names (the rest is in evidence-${name}-<label>.txt)`, said.join(" | "));
 }
 
 /** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
@@ -589,6 +622,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
   const table = forkTable(timing);
+  await evidence(target, "sweep", made);
   run.check("sweep: the base was sealed, by one daemon, while its copy was taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
@@ -678,6 +712,7 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
   const other = otherCheckout(project);
   const timing = join(LOGS, "template-timing.jsonl");
   rmSync(timing, { force: true });
+  const upBegan = Date.now();
   const up = await cli(other, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...upArgs.filter(arg => arg !== "--no-auto-template")], "8-template-up", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
   const saved = recordOf(other);
   if (saved?.id) extraSandboxes.push(saved.id);
@@ -702,16 +737,18 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
   );
   // The data: a start from a template gives what a start from nothing gives. Every Docker volume of the project in the
   // new sandbox was made there, after it booted; none is the one the template's disk carried.
-  const volumesOf = (at: SandboxTarget) => execOnce(at, `echo "boot=$(date -d "$(uptime -s)" +%s 2>/dev/null || echo 0)"; for v in $(docker volume ls -q --filter label=com.docker.compose.project=$(basename "$PWD")); do echo "volume=$v $(date -d "$(docker volume inspect -f '{{.CreatedAt}}' "$v")" +%s)"; done`, { cwd: at.projectDir });
+  const volumesOf = (at: SandboxTarget) => execOnce(at, `echo "now=$(date +%s)"; for v in $(docker volume ls -q --filter label=com.docker.compose.project=$(basename "$PWD")); do echo "volume=$v $(date -d "$(docker volume inspect -f '{{.CreatedAt}}' "$v")" +%s)"; done`, { cwd: at.projectDir });
   const [inBase, inCopy] = await Promise.all([volumesOf(target), volumesOf(there)]);
   const listOf = (output: string) => [...output.matchAll(/^volume=(\S+) (\d+)$/gm)].map(match => ({ name: match[1]!, made: Number(match[2]) }));
-  const booted = Number(/^boot=(\d+)$/m.exec(inCopy.output)?.[1] ?? 0);
+  // Not from the copy's uptime: a booted copy reports its source's boot time. The sandbox's own clock now, less the
+  // seconds since this side asked for the bring-up, is before the machine existed.
+  const booted = Number(/^now=(\d+)$/m.exec(inCopy.output)?.[1] ?? 0) - Math.ceil((Date.now() - upBegan) / 1000);
   const cleared = marks.find(entry => entry.phase === "template:data-cleared");
   const kept = marks.filter(entry => entry.phase === "template:data-kept");
   run.check(
-    "template: no data store on the template's disk is served: every Docker volume of the project in the new sandbox was made after it booted",
+    "template: no data store on the template's disk is served: every Docker volume of the project in the new sandbox was made after it was asked for",
     booted > 0 && listOf(inBase.output).length > 0 && Number(cleared?.volumes ?? 0) >= listOf(inBase.output).length && kept.length === 0 && listOf(inCopy.output).every(volume => volume.made >= booted),
-    `the base holds ${listOf(inBase.output).map(volume => volume.name).join(", ") || "none"}; removed at the start from the template: ${cleared?.volumes ?? "no mark"}; could not be removed: ${kept.length}; in the new sandbox (booted ${booted}): ${listOf(inCopy.output).map(volume => `${volume.name} made ${volume.made - booted} s after boot`).join(", ") || "none"}`,
+    `the base holds ${listOf(inBase.output).map(volume => volume.name).join(", ") || "none"}; removed at the start from the template: ${cleared?.volumes ?? "no mark"}; could not be removed: ${kept.length}; in the new sandbox (asked for at ${booted}): ${listOf(inCopy.output).map(volume => `${volume.name} made ${volume.made - booted} s after that`).join(", ") || "none"}`,
   );
   disconnect(there);
   const gone = await cli(other, ["sandbox", "destroy", ...where], "8-template-destroy", 10 * 60_000);
