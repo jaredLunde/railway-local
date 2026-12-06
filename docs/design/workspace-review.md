@@ -3094,3 +3094,242 @@ withheld is withheld for one thing: an edit can be applied twice in the producti
 16.0 says it cannot.
 
 **2026-12-05 verdict on v11 (`docs/design/workspace.md` at commit `8737eb7`): does not pass; 0 open blocker, 1 open major, 11 open minor.**
+
+## Review of v12 (round 12)
+
+Reviewed: `docs/design/workspace.md` at commit `5b73e65` (v12, as amended before review), the
+diff `8737eb7..5b73e65`, `docs/decisions.md` edit-hash-required (`d9dd595`) and
+fork-open-for-host (`02097c6`), and by commit: door A's evidence under `test/door-a/runs/gate/`
+at `33ff39b` (every gate file, `gate-2.addendum.json`, `gate-5.fork-rerun.txt`, the door logs'
+JSON) and `test/door-a/gate.ts` there; this repository's `src/workspace.ts`,
+`src/workspace-server.ts`, `mcp/workspace.ts`, `mcp/open.ts`, `mcp/inside.ts`,
+`test/door-a/keeper.mjs` at `5b73e65` and at HEAD `cb457d6`; the monorepo's branch at
+`96122e539c` and the hosted-tools owner's worktree (tip `04c57fe1c2`, on no branch:
+`c3553e93c6`, `f33b97b5bb`, `04c57fe1c2`). Commits made after `5b73e65` (`ae2957e`, `cb457d6`)
+are named where they bear on a finding and are not part of what v12 is judged on. Read, with one
+thing run: the prototype's `fileTool` of `cb457d6` called twice with one edit against
+`applyEdit` in a scratch directory (major 2). No raildev, no sandbox, no `npm test`.
+
+**Verdict: does not pass. 0 blocker, 2 major, 9 minor.** The major of round 11 is closed as
+written, and s1 to s11 are closed. Both new majors are places where a guarantee is worded wider
+than the mechanism under it: "no turn ever runs in a fork unasked", and "the hash makes a
+repeated edit harmless, for every caller in every home". The second one corrects a sentence of
+mine in round 11 that was wrong, and that the decision and v12 took from me.
+
+### 1. The round-11 findings
+
+- **Major 1 (16.0, the hash does not decide for an edit that carries none): closed as design.**
+  Decided (edit-hash-required); 7.2 states the rule and withdraws the old sentence; 16.0's
+  reason 1 and "what the id does not cover" are conditioned and say in bold what is true today;
+  6.4 and 16.1 lose "never" and "any caller" until it is built; the give-up words are decided;
+  W8 has the legs; 15 item 9a has the run. What it leaves open in the stand-in is major 2.
+- s1 **closed** ("slowest of 20"; the reason qualified). s2 **closed** (all three sums). s3
+  **closed** (16.0 says it as it is; 9.1 item 8, W17 (h-hosted) and 9a list it; the worktree
+  commit `f33b97b5bb` exists, with `startSessionIfEnded`, `SESSION_RESTART_MS` of 30 s and the
+  five test titles quoted). s4 **closed**. s5 **closed** (the decision is amended in `d9dd595`,
+  and the text is right that the amendment's reason is true of a hosted call only). s6, s7
+  **closed** as stated limits, by the decision's own last sentence. s8 **closed** as text
+  (heading, section 14, W25; `docs/ARCHITECTURE.md` itself is still to gain it, as 9.1 now
+  says). s9 **closed**. s10 **closed**. s11 **closed** as a stated lack; there is still no
+  record.
+
+### 2. The hash rule: decided, and what is built where
+
+| Where | State | Evidence |
+|---|---|---|
+| The daemon (`src/workspace.ts`) | **not built** | `git log -- src/workspace.ts` has no commit for it (the newest, `2c47e4c`, is about counting an edit); `applyEdit` at `cb457d6` still checks a replace and a rename only `if (operation.hash !== undefined)`; the file has no uncommitted change |
+| The hosted tools | built **in a worktree, on no branch, not on raildev**: `04c57fe1c2` | `editOperations` throws before asking the sandbox when a replace, rename or delete has no hash; `NOT_KNOWN` and `WorkspaceGaveUp` replace "nothing was read or changed"; tests "refuses a replace, a delete and a rename with no hash, before asking the sandbox", "an edit sent twice with the hash it was made against applies once: the second is stale", "an edit says it is not known whether it was carried out, never that nothing changed". The monorepo's branch is still `96122e539c` |
+| The prototype's MCP server | built **differently from the design**: `7d0a000` | major 2 |
+
+Is the text honest about decided against built? For the daemon and the hosted tools, yes, in
+every place I found: the header, 6.4, 7.2, 16.0 reason 1, 16.0's "an edit", 16.1, W8 ("not
+built: these legs fail today"). Two places still say it flat: section 10's row "the later `edit`
+carries a stale hash and is refused", and W20's last leg (t3). For the prototype it is not:
+major 2.
+
+### 3. Door A's numbers against the committed evidence
+
+Every figure of 6.7 items 1 to 8 is in a file at `33ff39b` as quoted: 90 s; 36.7 s
+(02:06:25.413Z to 02:07:02.091Z, one reading, labelled as an interval between two records);
+210 s and 326 s; 114 s with 53 s for the host's stage; the three rows of the fork's runs and
+their times; `curl` exit 7 after 32 ms; 122 s and 7 of 7. Item 9's figures (36.9 s and its six
+stages; attempts 3, 7, 9, 27, 54, 68 and 153 s apart; 02:32:58Z to 02:35:16Z) are in the copy
+that was uncommitted when v12 was written, as v12 says; the committed copy at `33ff39b` is the
+FAIL of 2 of 4, as v12 says. That reading is committed since (`ae2957e`, with the early one kept
+as `gate-6a2.too-early.json`). No number of 6.7 lacks a record. What is read as more than it
+shows, and what committed evidence the text does not use, are t4 to t6.
+
+### Findings
+
+No blocker.
+
+**Major 1. 6.6 step 2, W24, section 10's new row: the rule as decided does not deliver "no turn
+ever runs in a fork unasked".** The text says the unproven part plainly (the settle rests on one
+setting read in one version's bundle, "not yet proven by a run", a "stated hazard" until built).
+That part is honest and is not the finding. The finding is that, proven or not, the mechanism is
+narrower than the sentence in four ways, and one of them contradicts the evidence the text
+cites.
+
+- (a) **It binds the remedy to an opener that, in the product's own tool, does not start the
+  server.** The rule is "opening a fork for the host ... before the host's server starts there".
+  In the gates the server was started by the test harness's door (`test/door-a/door.ts`).
+  `railway_open` as built does not start it: "NOT done here ... starting the host's server (T3's
+  own launcher does that when the person adds the environment; it is the app's script, not ours
+  to copy)" (`mcp/open.ts` 13 to 15, at `5b73e65`). 6.1 item 4 keeps that route as the fallback
+  (the "add SSH environment" dialog). A server started by T3's launcher passes through nothing
+  of ours at start. So the guarantee holds only where our process is the one that starts the
+  server, and 6.1 step 2 (which says `railway_open` starts it) and the tool disagree on whether
+  that is the case. The commit after v12 says so itself in the tool's result: the carried turn
+  "is NOT settled by this tool" (`cb457d6`, `describeCarried`).
+- (b) **The setting has a per-project override, and the text leaves it out.** The file the text
+  cites: "when the server setting `continueThreadsAfterServerUpdate` is true (its default;
+  settings.json in the state directory, **also a per-project override**)"
+  (`gate-5.fork-rerun.txt`, item 4). 6.6 gives "two writes on the fork", one key in
+  `userdata/settings.json`. Whether a project's override set true defeats that write is not
+  known and not asked.
+- (c) **Through door A the hazard is the ordinary case, and the text words it as the
+  exception.** The fork in the evidence was made by the turn that was in flight: "forked ... by
+  gate 3's turn at 02:10:52Z while that turn ... was in flight" (the same file, its head). A
+  fork asked for from inside is always taken mid-turn, by the turn that asks. So "a fork taken
+  while a turn is in flight" is every fork of S2 and S9 through door A, and what each carries is
+  the instruction that made it, which may itself say fork, ship or keep. In the one run the
+  continued turn produced model output, a `railway-dev` tool call and a shell command in the
+  fork. 5.1, 6.7 item 4, section 10's row and "a fork's result says when the base had a turn in
+  flight" should say always, from inside.
+- (d) **W24 states it of every host and every copy; the mechanism is T3 0.1.13's and a fork's.**
+  `railway_open --terminal` and any other host have no settle and none is asked of them. A
+  sandbox started from the automatic template "saved after the first open" (6.1), and a resume
+  from a save, carry the same `~/.t3`; by the mark a resume is "own" and is not settled, so a
+  save taken mid-turn continues that turn on reopening after a resume. Whether that is "asked"
+  is not said.
+- (e) **A third carried thing acts in the fork and is not in the rule.** The fork's copy of the
+  agent's tool registration names the base as home (`gate-5.json`, check 3:
+  `RAILWAY_MCP_INSIDE=<the base's id>`), and `mcp/inside.ts` 41 takes that before the VM's own
+  id. 6.1 lists configuring the agent's tools as step 5, after the server starts in step 2. Any
+  turn in a fork before that is rewritten, asked or not, runs tools that believe they are in the
+  base.
+
+Why major: W24 now carries an invariant in the design's name, section 10 answers the case with
+"so nothing runs", and what runs unasked is an agent with a shell, on the fork's data, holding
+the instruction that made the fork. What closes it needs the coordinator: (1) **where the settle
+lives**: in the one place every copy passes before anything can start a host's server (the ready
+procedure of 5.2, which W6 already describes as "a copied disk ... runs nothing until"; the cost
+is that the core then knows of a host's files, against W19's spirit), or in `railway_open`'s
+prepare with the tool's result saying that a server started any other way is not covered; (2)
+**the scope of the invariant**: per host, with the rule that a host for which no settle is known
+is not opened on a copy, and a sentence for template and resume; (3) the override of (b)
+established; the registration of (e) added as the third reset; (c) reworded. And the proof the
+decision already asks for: a fork taken mid-turn, opened, nothing run.
+
+**Major 2. 7.2, 6.4, W8, and the decision's "the prototype's server already attaches it": in the
+stand-in the hash is the server's and not the caller's, so a repeated edit is applied twice with
+a hash on both, and `7d0a000` made the stand-in do the opposite of W8's new leg.**
+
+- (a) **Run.** `fileTool("railway_edit", { path: "f.ts", old: "import a", new: "import a\nimport
+  b" })` of `cb457d6`, called twice on one `Seen`, against `applyEdit` and `readFiles` of the
+  same commit on a file holding `import a`. The requests sent: `/read`; `/edit` with hash
+  `06b24095782b0c47`; `/edit` with hash `1973c77b0f22d3d1`. Both answered ok. The file:
+  `import a\nimport b\nimport b`. The server notes the hash each edit returns (`noteEdit`) and
+  attaches its own newest to the next (`hashed`), so the second sending carries the hash of the
+  file as the first left it and is never stale. What the model saw plays no part.
+- (b) **I said otherwise in round 11** ("the prototype does not have this hole", major 1 (c)).
+  That is true only of a reply lost between the daemon and the server; for the same call sent
+  twice by the model it was wrong then and is wrong now. The decision's reason ("the prototype's
+  server already attaches it"; "the stand-in must not be stronger than the production home") and
+  v12's 6.4 ("until the daemon enforces it, it holds through the prototype's server") and 7.2
+  rest on it and are marked `[reviewer]`. The rule as 7.2 words it, "the hash of the file as the
+  caller last read it", is met in the hosted tools (the caller sends it) and is not what the
+  stand-in does: there the daemon's check, once built, will pass every repeat.
+- (c) **`7d0a000`, committed four minutes before the amended v12, is not in the text and
+  contradicts it.** For a replace, rename or delete of a file the thread has not read, the
+  server now reads the file inside the call and attaches the hash of that moment
+  (`attachHashes`). 7.2 says of the prototype "for a file it has not, it too sends none" (false
+  at `5b73e65`); says "decided ... not built at any commit this document cites" (so by citing
+  none newer); gives the cost as "one read before a first edit, which the tools' descriptions
+  already ask for" (the stand-in asks for none and reads for the model); and W8's leg wants "the
+  same through ... the prototype's server on a file it never read": refused with "read the file
+  first", and the repeat changed once. Against `7d0a000` both halves of that leg fail by
+  construction, daemon built or not. It is also a second request in one call, which W15 ("every
+  workspace tool call is one round trip") does not allow for.
+- (d) **So the two homes now differ on the same call in both directions.** A model that edits a
+  file it has not read: applied by the stand-in with a note, refused by the hosted tools
+  (`04c57fe1c2`). A model that sends one edit twice: applied twice by the stand-in, refused by
+  the hosted tools. The nine stories are run and filmed on the stand-in.
+
+Why major: production-home-2 item 2 holds every invariant of section 11 for the stand-ins, and
+W8's own new leg names the stand-in; the decision that closed round 11's major says "every
+caller in every home"; and what is built for one home cannot pass the test the design wrote for
+it. What closes it, and it is the coordinator's: **either** the stand-in's edit tools take the
+hash from the model as the hosted ones do (`Seen` then goes, or only checks; the in-call read
+goes; the two homes behave alike and W8's leg can pass), **or** the stand-in is excepted in so
+many words (a hash attached by the server protects against another writer and not against a
+repeat; W8's repeat leg is the hosted tools' and the daemon's; 6.4 and 7.2 say which "caller"
+they mean; W15 gains the in-call read) and the decision's reason is corrected. Either way 7.2's
+"what the code does today" is brought to `7d0a000` and `04c57fe1c2`.
+
+**Minors.**
+
+- t1. What a copy carries besides `~/.t3`, as far as I could read it, and what acts by itself.
+  The daemon's explicit hold (`keep.json`, an absolute end time, up to 240 minutes) and the
+  host's registered pid (`host.json`) are in the state directory on the disk, and `ready`
+  removes neither (`src/workspace-server.ts` at `cb457d6`: it removes git locks and, with fresh
+  data, `runs`): a fork inherits its base's hold and stays up without work until it ends, twelve
+  forks alike; and a carried pid names whatever process has that number on the fork. The counted
+  session's pid file is carried too (`aliveRunning` answers for any process with that number).
+  Carried and inert, or already designed: `once` claims (inherited by 4.5), named runs with no
+  process (answered "unknown", not run again), kept replies, the hand-over note. Carried and
+  worth a sentence: the host's pairings (the fork's server listed two clients paired through the
+  base's door, `gate-5c.json`, check 4) and the provider's sign-in. 5.2 should list what a
+  copy's ready procedure resets, with the hold and the two pids on it.
+- t2. 6.6 keys "carried or own" on the sandbox's **name**. Names are unique among live sandboxes
+  only (9.1 item 2), so a new sandbox that takes a destroyed one's name reads a carried identity
+  as its own. The code written since uses the id in one place (`HOST_OPENED_FOR` in
+  `mcp/open.ts`, `cb457d6`) and the name in another (`hostScript`, `ae2957e`); by id a resume is
+  "carried" and by name it is "own". Pick one and say what a resume is. With it: 16.7 still says
+  how carried runs are settled "is `[unknown]`" beside 6.6's "how, as now understood"; and
+  whether the setting is put back is left open in 6.6 and is built since (`ae2957e`).
+- t3. Section 10, "the later `edit` carries a stale hash and is refused", and W20's "a stale
+  `edit` is refused": the two places left that state the hash flat. Same qualification as 6.4.
+- t4. 6.7 item 8 reads gate 6a as "a turn does not need the user's machine" and "the daemon saw
+  it with no client attached". The gate shows that the turn does not need **the door's
+  process**. Throughout it, the harness on the same machine was running execs into the sandbox
+  ("watched through the client's exec, which needs no door", `test/door-a/gate.ts` 385 to 395:
+  `threadSettle`, then `daemonState` by exec every 5 s), each of which is a call from outside
+  and resets the idle timer; and no check reads the daemon's count of attached clients. The
+  text's own caveat (not W17 (b), nothing about the reaper) is right and should carry these two.
+- t5. 6.7 item 9: "the wait is T3's own backoff, and it grows with how long the door was shut"
+  is one sequence of eight attempts in one run; say so. Cite `ae2957e` now that the reading is
+  committed.
+- t6. Committed evidence the text does not use, and which contradicts 6.1. `gate-1.json` and
+  `door-base.first-open.json` (`33ff39b`): the first open took 99 s by the door's clock (prepare
+  41.5 s, host 36.7 s with a cold install), and after one click the app was connected 31 s
+  later. 6.1 still gives 43 s for a first open and 9 to 14 s after, from the spike; the door's
+  own reopen with the server already running was 36.9 s and a warm open on a fork 114 s. 6.1
+  item 4 still says "that the link completes is `[unverified]`" and 15 item 11 still lists the
+  pairing link as not run; gate 1 ran it. 6.6 step 3 still says "on a fork unmeasured" two pages
+  above 6.7's 114 s.
+- t7. Gate 3, left out of 6.7 item 2: the agent's reply says one of the 17 wiring checks failed;
+  and `railway_status` about the fork, asked from inside the base, began "Your workspace is
+  sandbox launchpad-69e6-try-1 ... not with your own file tools" (`gate-3.json`, notes), a
+  second and contradictory home line in the same turn as the one the text quotes as passing.
+  Changed since (`cb457d6`); the measurement should say what was seen.
+- t8. s7, partly answered by the build and not yet by the text: in the worktree a run whose call
+  gives up now names the run to ask about (`04c57fe1c2`). The case of the Backboard process
+  dying is as 16.0 states it.
+- t9. Small. `[code-12]` is defined as the monorepo's `f33b97b5bb` and is used for
+  `test/door-a/keeper.mjs` in 6.7 item 7. W24's row in section 11 has five cells in a table of
+  four, so its older legs fall off the end. `[measured-D]` says "gates 2 to 6a2" and the
+  evidence directory also holds gates `login` and 1.
+
+### What stands
+
+Door A is no longer a design on paper: a real turn in the sandbox with the agent's own tools
+and the daemon seeing the write, a fork made from inside through the relay, the fork's carried
+state and what the host does with it, and a turn outliving the door's process were each run
+once, and their figures are in committed files. The finding that a carried turn runs again was
+found by that work and written down at once, with a decision. The hash rule is decided, built
+for the hosted home in a worktree, and not built in the daemon, which is the part that makes it
+true of every caller. Neither major is a reason to stop building either thing; each is a
+sentence that promises more than what is being built can keep.
+
+**2026-12-05 verdict on v12 (`docs/design/workspace.md` at commit `5b73e65`): does not pass; 0 open blocker, 2 open major, 9 open minor.**
