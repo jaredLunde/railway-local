@@ -60,8 +60,8 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, buildingLine, checkRanSaid, checkVerdict, describeRun, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, mountedForks, namedHomeLine, probesOf, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, CheckSummary, ImageRun, RunReply, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -170,7 +170,7 @@ const TOOLS = [
     title: "Prove the wiring",
     description:
       "Proves the running slice is wired correctly, independent of the application code: for every variable that references another resource it connects from inside the consuming service's own container (and logs in, for Postgres and Redis URLs), requests every public route through the local router, and reads every healthcheck. Use it after railway_status reports READY, and again after a change, to verify rather than assume. Returns each check as passed or failed with the reason. The user is shown the result as evidence: a one-line verdict, then every check with what was tested, from where, and the answer, failures first. Give them the verdict; do not list the checks again.",
-    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, fresh: { type: "boolean", description: "Sandbox only. Run every probe again. Left out, a probe whose inputs have not changed since it last passed may be answered \"verified at <time>, not re-run\"; the isolation probes, the data and the guard are read fresh on every call." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { ...cwdProperty, ...instanceProperty, ...followsTarget, ...forkProperty, fresh: { type: "boolean", description: "Sandbox only. Run every probe again. Left out, the sandbox's daemon answers from its own record when the generation and the commit are the ones it already verified, and the result says so (\"NOT RUN AGAIN: ... verified at <time>\"); after any edit, commit or apply it runs them all." } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: withApp,
   },
@@ -1308,7 +1308,7 @@ function requireSandbox(site: remote.Site, fork?: string) {
   return box;
 }
 
-async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Options, byDaemon?: { results: CheckResult[] }): Promise<ToolResult> {
+async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Options, byDaemon?: { results: CheckResult[]; said: string }): Promise<ToolResult> {
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
   const box = requireSandbox(site, fork);
@@ -1361,7 +1361,7 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   const caller = calls.getStore()?.caller;
   const fromInside = caller ? verifyInside(addressesInside(site), caller === box.id ? undefined : { name: `${box.name ?? box.id.slice(0, 8)}${fork ? ` (fork ${fork})` : ""}`, naming: fork ? `fork="${fork}"` : `sandbox="${box.name ?? box.id.slice(0, 8)}"` }) : "";
   const exercise = canvas.checks?.failed === 0 && address ? (caller ? `This proves the wiring, not your change. If you changed a route, request it yourself now and read the answer before you report. ${fromInside}` : `This proves the wiring, not your change. If you changed a route, request it yourself now (for example curl ${address}/<the route>) and read the answer before you report.`) : fromInside;
-  return text([remote.staleCodeNote(site, fork), waited, describeCanvas(canvas), byDaemon ? "Run by the sandbox's own workspace daemon, which records what passed (the generation, the commit and the tree): that record is what railway_ship goes by, from any door." : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
+  return text([remote.staleCodeNote(site, fork), waited, describeCanvas(canvas), byDaemon ? byDaemon.said : "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
 }
 
 /**
@@ -2384,21 +2384,30 @@ const behindOf = (root: string): string[] => [...(behindHere.get(root) ?? [])].s
 
 /**
  * railway_check of a sandbox reached by name, put together: a page that fails leads (as on the other paths) and makes
- * the answer an error; pages asked for that could not be requested are said, never dropped; `fresh` is said to change
- * nothing there. Pure.
+ * the answer an error; pages asked for that could not be requested are said, never dropped; whether the daemon ran
+ * the probes for this call or answered from its record is said last. Pure.
  */
-export function namedCheckResult(given: { lead: string; body: string; pages: { text: string; failed: boolean }; structured: Record<string, unknown>; failed: boolean; askedPages: boolean; askedFresh: boolean; hadAddresses: boolean }): ToolResult {
+export function namedCheckResult(given: { lead: string; body: string; pages: { text: string; failed: boolean }; structured: Record<string, unknown>; failed: boolean; askedPages: boolean; ranSaid: string; hadAddresses: boolean }): ToolResult {
   const noPages = !given.hadAddresses && given.askedPages ? (given.failed ? "The pages named were NOT requested: the check did not pass." : "The pages named were NOT requested: the platform lists no public address for this sandbox. Request them from inside it (railway_run where=\"workspace\" with curl) and read the answers.") : "";
-  const freshSaid = given.askedFresh ? "fresh has no effect on a sandbox reached by name: its own daemon runs every probe each time, so this was a full check either way." : "";
-  const body = [given.pages.failed ? given.pages.text : "", given.lead, given.body, given.pages.failed ? "" : given.pages.text, noPages, freshSaid].filter(Boolean).join("\n");
+  const body = [given.pages.failed ? given.pages.text : "", given.lead, given.body, given.pages.failed ? "" : given.pages.text, noPages, given.ranSaid].filter(Boolean).join("\n");
   return { ...text(body, given.structured), ...(given.failed || given.pages.failed ? { isError: true } : {}) };
 }
 
-/** One check run by a sandbox's own daemon (`/run` with `check`): the only way a check becomes a record. `summary` is undefined when the daemon gave no verdict (the build failed, the command did not run). */
-export async function daemonCheck(channel: Channel): Promise<{ ran: Awaited<ReturnType<typeof runTool>>; summary?: CheckSummary; text: string }> {
-  const ran = await runTool({ command: "true", check: true, timeout_seconds: 600 }, channel, seenNow());
-  const summary = ran.structured.check as CheckSummary | undefined;
-  return { ran, ...(summary ? { summary } : {}), text: ran.text };
+/**
+ * One check asked of a sandbox's own daemon (`/run` with `check` and NO command): the only way a check becomes a
+ * record. The daemon decides whether to run the probes: at a generation and commit it has already verified it answers
+ * from its record (`fromRecord`, `verifiedAt`), unless `again` is sent, which is sent only when the caller asked for a
+ * fresh run. A command in the same request would make it a run every time, so none is sent. `summary` is undefined
+ * when the daemon gave no verdict (the build failed).
+ */
+export async function daemonCheck(channel: Channel, again = false): Promise<{ ran: { text: string; structured: Record<string, unknown>; isError?: boolean }; summary?: CheckSummary; text: string; said: string }> {
+  const reply = (await channel.request("/run", { in: { workspace: true }, check: true, ...(again ? { again: true } : {}), timeoutSec: 600 }, { timeoutMs: 630_000 })) as RunReply;
+  const summary = reply.check;
+  const said = summary ? checkRanSaid(summary, reply.where?.applied, again) : "";
+  const said_ = summary ? [whereLine(reply.where), checkVerdict(summary), said].join("\n") : describeRun(reply);
+  const notRun = Boolean(reply.buildFailed || reply.unknown || !summary);
+  const structured = { where: reply.where, ...(summary ? { check: { passed: summary.passed, failed: summary.failed, ...(summary.failures?.length ? { failures: summary.failures } : {}), ran: summary.fromRecord ? "from-record" : "now", ...(summary.verifiedAt ? { verifiedAt: summary.verifiedAt } : {}) } } : { ran: false }) };
+  return { ran: { text: said_, structured, ...(notRun ? { isError: true } : {}) }, ...(summary ? { summary } : {}), text: said_, said };
 }
 
 async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResult> {
@@ -2417,7 +2426,7 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
     // (in this server's own process) a passing check was on nobody's record, and ship refused four times.
     const insideHome = !named(input) && Boolean(selfOf()) && !(typeof input.fork === "string" && input.fork.trim());
     if (named(input) || insideHome) {
-      const { ran, summary } = await daemonCheck(channel);
+      const { ran, summary, said } = await daemonCheck(channel, input.fresh === true);
       // The verdict in the same words as every other path of the check ("Wiring: all N checks passed."); when the daemon gave no verdict, what it did say.
       const body = summary ? checkVerdict(summary) : ran.text;
       // The pages a person would open, as on every other path of the check. This directory has no record of the sandbox,
@@ -2429,9 +2438,9 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
       const inSlice = pagesInSlice(listed, feed);
       const previews = inSlice.previews;
       const requested = previews.length ? describePages(await requestPages(pagesFor(previews, input.pages)), inSlice.known ? {} : { unjudged: "which services this sandbox runs could not be read from its state document, so a page that does not answer may belong to a service left out of its slice by design. Read railway_status for what runs there before calling it broken." }) : { text: "", failed: false };
-      const recorded = insideHome && summary && !failed ? `This check was run and recorded by this sandbox's own daemon (generation ${waited.where.applied}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
+      const recorded = insideHome && summary && !failed ? `This check is on this sandbox's own daemon's record (generation ${waited.where.applied}, the commit and tree the repository is at now): railway_ship ships exactly that, from here or from the person's machine. Commit first if anything is uncommitted: only a commit can be shipped.` : "";
       const pages = { ...requested, text: [requested.text, notInSandboxLine(inSlice.out), recorded].filter(Boolean).join("\n") };
-      return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, askedFresh: insideHome ? false : input.fresh !== undefined, hadAddresses: previews.length > 0 });
+      return namedCheckResult({ lead, body, pages, structured: ran.structured, failed, askedPages: input.pages !== undefined, ranSaid: said, hadAddresses: previews.length > 0 });
     }
   }
   const remote_ = goesToSandbox(input);
@@ -2439,11 +2448,11 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
   // Against a sandbox the check is run by THAT SANDBOX'S DAEMON, whoever asks and from wherever: the authority for
   // "verified" must have run it, so nothing run by this server's own exec is ever a record (and no client tells the
   // daemon "this passed"). The per-probe view is drawn from what the daemon returns.
-  let byDaemon: { results: CheckResult[] } | undefined;
+  let byDaemon: { results: CheckResult[]; said: string } | undefined;
   if (remote_ && channel?.sandboxId) {
-    const ran = await daemonCheck(channel);
+    const ran = await daemonCheck(channel, input.fresh === true);
     if (!ran.summary) return { content: [{ type: "text", text: [lead, ran.text].filter(Boolean).join("\n") }], isError: true };
-    byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[] };
+    byDaemon = { results: probesOf(ran.summary).map(row => ({ ...row, detail: maskUrlPasswords(row.detail), target: maskUrlPasswords(row.target) })) as CheckResult[], said: ran.said };
   }
   const answer = remote_ ? (byDaemon ? await sandboxCheck(checkInput as SliceInput, toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS), byDaemon) : await toolCheck(checkInput as SliceInput)) : await serial(() => toolCheck(checkInput as SliceInput));
   const note = remote_ ? localNote(cwd) : "";

@@ -89,6 +89,23 @@ export interface CheckSummary {
   results?: Array<{ group: string; subject: string; what: string; target: string; ok: boolean; detail: string }>;
   /** The sandbox's daemon sends each failure as ONE STRING ("group: subject what -> target: detail", src/cli.ts); an object is taken too. */
   failures?: Array<string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }>;
+  /** The daemon answered from its record (the same generation and commit it had already verified): no probe was run for this call. */
+  fromRecord?: boolean;
+  /** When the record it answered from was made. */
+  verifiedAt?: string;
+}
+
+/**
+ * Which it was, in words: the sandbox's daemon ran every probe for this call, or it answered from its own record of
+ * the same generation and commit (and how to have them run again). The daemon is the one that decides. Pure.
+ */
+export function checkRanSaid(summary: CheckSummary, generation: number | undefined, again: boolean): string {
+  const on = generation === undefined ? "" : ` at generation ${generation}`;
+  if (summary.fromRecord) {
+    const at = summary.verifiedAt ? `${summary.verifiedAt.slice(0, 19).replace("T", " ")} UTC` : "an earlier time";
+    return `NOT RUN AGAIN: the sandbox's daemon answered from its own record, verified at ${at}${on}. Nothing has changed there since (no edit, no commit, no apply), so the rows are that check's. railway_check fresh=true runs every probe again.`;
+  }
+  return `Every probe was RUN NOW by the sandbox's own daemon${on}${again ? " (fresh=true asked for it)" : ""}, which records what passed (the generation, the commit and the tree): that record is what railway_ship goes by, from any door.`;
 }
 
 /**

@@ -1234,24 +1234,24 @@ test("S6 follow-ups: railway_fork with sandbox= refuses in words; a check by nam
   try {
     // A page that fails under a passing check leads the answer and makes it an error, as on the other paths.
     const lead = "In sandbox x. The check below ran on generation 3.";
-    const bad = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: requested, structured: {}, failed: false, askedPages: true, askedFresh: false, hadAddresses: true });
+    const bad = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: requested, structured: {}, failed: false, askedPages: true, ranSaid: "", hadAddresses: true });
     assert.equal(bad.isError, true);
     assert.ok(bad.content[0]!.text.startsWith(requested.text), "the failing page leads");
     assert.match(bad.content[0]!.text, /Wiring: all 17 checks passed\./);
     assert.doesNotMatch(bad.content[0]!.text, /NOT requested|fresh has no effect/);
-    const good = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: { text: "Pages: 3 answered.", failed: false }, structured: {}, failed: false, askedPages: false, askedFresh: true, hadAddresses: true });
+    const good = server.namedCheckResult({ lead, body: "Wiring: all 17 checks passed.", pages: { text: "Pages: 3 answered.", failed: false }, structured: {}, failed: false, askedPages: false, ranSaid: "RANSAID", hadAddresses: true });
     assert.notEqual(good.isError, true);
-    assert.match(good.content[0]!.text, /Wiring: all 17 checks passed\.\nPages: 3 answered\.\nfresh has no effect on a sandbox reached by name/);
+    assert.match(good.content[0]!.text, /Wiring: all 17 checks passed\.\nPages: 3 answered\.\nRANSAID$/);
     // No address listed, or the check failed: the pages asked for are said to be not requested, with which of the two.
-    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: false, askedPages: true, askedFresh: false, hadAddresses: false }).content[0]!.text, /NOT requested: the platform lists no public address/);
-    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: true, askedPages: true, askedFresh: false, hadAddresses: false }).content[0]!.text, /NOT requested: the check did not pass/);
+    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: false, askedPages: true, ranSaid: "", hadAddresses: false }).content[0]!.text, /NOT requested: the platform lists no public address/);
+    assert.match(server.namedCheckResult({ lead, body: "b", pages: { text: "", failed: false }, structured: {}, failed: true, askedPages: true, ranSaid: "", hadAddresses: false }).content[0]!.text, /NOT requested: the check did not pass/);
     // Through the tools: the fork refuses, and fresh is answered.
     const forked = (await server.callTool("railway_fork", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }>; isError?: boolean };
     assert.equal(forked.isError, true);
     assert.match(forked.content[0]!.text, /^Nothing was forked\. You named sandbox "launchpad-7e2d"/);
     const checked = (await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d", fresh: true })) as { content: Array<{ text: string }> };
-    assert.match(checked.content[0]!.text, /Wiring: all 17 checks passed\.\nfresh has no effect on a sandbox reached by name/);
-    assert.doesNotMatch(((await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }> }).content[0]!.text, /fresh has no effect/);
+    assert.match(checked.content[0]!.text, /Wiring: all 17 checks passed\.\nEvery probe was RUN NOW by the sandbox's own daemon at generation \d+ \(fresh=true asked for it\)/);
+    assert.doesNotMatch(((await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }> }).content[0]!.text, /fresh=true asked for it/);
     // The by-name check asks the platform's listing for the addresses and requests the pages there.
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.match(source, /previewsOfDomains\(\(await reach\(input\)\.catch\(\(\) => undefined\)\)\?\.facts\.domains\)/);
@@ -1610,7 +1610,7 @@ test("door A S6: a page belongs to a check by name only if its service is in the
   // What the agent is told: the wiring's verdict, the pages of what runs, the one line; no error and no FAILS.
   const server = await import("../../mcp/server.ts");
   const answered = describePages([{ service: "web", url: "https://web-abc.example.dev/", status: 200, ms: 5 }, { service: "api", url: "https://api-abc.example.dev/", status: 200, ms: 5 }]);
-  const result = server.namedCheckResult({ lead: "In sandbox launchpad-7e2d.", body: "Wiring: all 17 checks passed.", pages: { ...answered, text: [answered.text, notInSandboxLine(["unfurl"])].join("\n") }, structured: {}, failed: false, askedPages: false, askedFresh: false, hadAddresses: true });
+  const result = server.namedCheckResult({ lead: "In sandbox launchpad-7e2d.", body: "Wiring: all 17 checks passed.", pages: { ...answered, text: [answered.text, notInSandboxLine(["unfurl"])].join("\n") }, structured: {}, failed: false, askedPages: false, ranSaid: "", hadAddresses: true });
   assert.equal(result.isError, undefined);
   const said = result.content[0]!.text;
   assert.doesNotMatch(said, /A PAGE A PERSON WOULD OPEN FAILS|502|unfurl-abc/);
@@ -2094,12 +2094,16 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
   const tree = "e".repeat(40);
   let verified: Record<string, unknown> | undefined;
   const routes: string[] = [];
+  const bodies: Array<Record<string, unknown>> = [];
   const channel = {
     sandboxId: HOME,
     request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => {
       routes.push(route);
+      if (route === "/run") bodies.push(body);
       if (route === "/git") return { where: (await daemon.request("/state", {} as never)).where, branch: "launchpad-40c6", head, tree, base: "b".repeat(40), commits: [], uncommitted: [], stat: "", ...(verified ? { verified } : {}) };
-      const reply = (await daemon.request(route, body as never, options)) as { where: { applied: number } };
+      const reply = (await daemon.request(route, body as never, options)) as { where: { applied: number }; check?: Record<string, unknown> };
+      // As the daemon does (2f2f619): a check at a generation it has already verified, with no command and no `again`, is answered from its record.
+      if (route === "/run" && body.check && !body.again && !body.command && verified && verified.generation === reply.where.applied) return { ...reply, check: { ...reply.check, fromRecord: true, verifiedAt: "2026-12-06T10:11:12.000Z" } };
       if (route === "/run" && body.check) verified = { generation: reply.where.applied, head, tree, clean: true, uncommitted: [], at: new Date().toISOString() };
       return reply;
     },
@@ -2121,7 +2125,7 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
     assert.notEqual(checked.isError, true, checked.content[0]!.text.slice(0, 300));
     assert.doesNotMatch(checked.content[0]!.text, /There is no sandbox for this project/);
     assert.match(checked.content[0]!.text, /^Wiring: all 17 checks passed\.$/m);
-    assert.match(checked.content[0]!.text, /This check was run and recorded by this sandbox's own daemon \(generation \d+, the commit and tree the repository is at now\): railway_ship ships exactly that, from here or from the person's machine\./);
+    assert.match(checked.content[0]!.text, /This check is on this sandbox's own daemon's record \(generation \d+, the commit and tree the repository is at now\): railway_ship ships exactly that, from here or from the person's machine\./);
     assert.ok(routes.includes("/run"), "the daemon ran the check itself: that is what records it");
     assert.ok(verified, "and it is on the daemon's record");
     // With no sandbox named at all, the same.
@@ -2150,7 +2154,27 @@ test("from inside the home: railway_check (naming its own sandbox, target sandbo
     const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
     assert.doesNotMatch(source, /VERIFIED_ROUTE|"\/verified"|writeVerified\(cwd, verifiedOf\(|newestVerified/);
     assert.match(source, /const copy = verifiedForShip\(await changesOf\(channel\)\.catch\(\(\) => undefined\), channel\.sandboxId, undefined\);\n    if \(copy\) writeVerified\(cwd, copy\);/);
-    assert.match(source, /if \(remote_ && channel\?\.sandboxId\) \{\n    const ran = await daemonCheck\(channel\);/);
+    assert.match(source, /if \(remote_ && channel\?\.sandboxId\) \{\n    const ran = await daemonCheck\(channel, input\.fresh === true\);/);
+    // Asked again at the same generation and commit, the DAEMON answers from its record and the result says which it
+    // was; `again` is sent only when the caller asked for a fresh run; no command ever rides with a check (it would force a run).
+    const second = await server.daemonCheck(channel as never);
+    assert.equal(second.summary?.fromRecord, true);
+    assert.match(second.said, /^NOT RUN AGAIN: the sandbox's daemon answered from its own record, verified at 2026-12-06 10:11:12 UTC at generation \d+\. .* railway_check fresh=true runs every probe again\.$/);
+    assert.deepEqual((second.ran.structured.check as { ran: string; verifiedAt: string }).ran, "from-record");
+    assert.equal(bodies.at(-1)!.again, undefined);
+    const third = await server.daemonCheck(channel as never, true);
+    assert.equal(bodies.at(-1)!.again, true);
+    assert.equal(third.summary?.fromRecord, undefined);
+    assert.match(third.said, /^Every probe was RUN NOW by the sandbox's own daemon at generation \d+ \(fresh=true asked for it\), which records what passed/);
+    assert.equal((third.ran.structured.check as { ran: string }).ran, "now");
+    assert.ok(bodies.filter(body => body.check).every(body => body.command === undefined), "a check carries no command");
+    // Through the tool, by name from the laptop: left out, the record answers; fresh=true runs.
+    const byName = (await server.callTool("railway_check", { cwd: root, sandbox: HOME })) as { content: Array<{ text: string }> };
+    assert.match(byName.content[0]!.text, /Wiring: all 17 checks passed\.[\s\S]*NOT RUN AGAIN: /);
+    assert.equal(bodies.at(-1)!.again, undefined);
+    const byNameFresh = (await server.callTool("railway_check", { cwd: root, sandbox: HOME, fresh: true })) as { content: Array<{ text: string }> };
+    assert.match(byNameFresh.content[0]!.text, /Every probe was RUN NOW by the sandbox's own daemon/);
+    assert.equal(bodies.at(-1)!.again, true);
     assert.equal(source.match(/verifiedForShip\(/g)?.length, 4, "the status's production line, the copy kept after a check, ship, and the hand-over note");
   } finally {
     server.setWorkspaceChannels(undefined);

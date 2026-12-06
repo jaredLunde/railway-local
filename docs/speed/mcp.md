@@ -488,6 +488,10 @@ inside finding the registered server.
   inside, and the daemon records what passed: commit, tree, generation, and the uncommitted paths (`/git` returns it).
   This server tells the daemon nothing about what passed. `.railway/local/mcp/verified-<id8>.json` is a copy of the
   daemon's record, read only when the sandbox cannot be asked, and the answer then says so (884e9f9). **unit**.
+- Whether the probes run is the daemon's decision (2f2f619): asked again at a generation and commit it has verified,
+  it answers from its record, and the result says which it was ("NOT RUN AGAIN: ... verified at <time> at generation
+  N", or "Every probe was RUN NOW"). `again: true` is sent only when the caller passed `fresh=true`. The check request
+  carries no command, since a command in the same request makes the daemon run every probe. **unit**; not yet live.
 - `railway_ship` refuses, with the way forward, when there is no such record, when the check proved uncommitted work
   (not a commit), when the code moved since, or when the base is unknown. **unit**.
 - Then one export by rlocal's own exporter (`sandboxExport`), then the person's git (`mcp/ship.ts`, 30 tests named
