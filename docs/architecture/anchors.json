@@ -32,7 +32,7 @@
  [
   "mcp/fanout.ts",
   "export const MOUNTED_COMMAND",
-  32
+  41
  ],
  [
   "mcp/model.ts",
@@ -77,27 +77,27 @@
  [
   "mcp/remote.ts",
   "\"Sync working tree\"",
-  1202
+  1209
  ],
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  445
+  452
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  664
+  671
  ],
  [
   "mcp/remote.ts",
   "export const staleCodeNote",
-  540
+  547
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1461
+  1468
  ],
  [
   "mcp/remote.ts",
@@ -112,7 +112,7 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1332
+  1339
  ],
  [
   "mcp/remote.ts",
@@ -152,12 +152,12 @@
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1127
+  1168
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1851
+  1892
  ],
  [
   "mcp/server.ts",
@@ -182,17 +182,17 @@
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1138
+  1179
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  3107
+  3150
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3125
+  3168
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2928
+  2971
  ],
  [
   "mcp/server.ts",
@@ -212,7 +212,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1663
+  1704
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",

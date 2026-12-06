@@ -467,7 +467,13 @@ test("lent stream: a command's requests ride the stream another process holds, u
   assert.equal(relay.streams.length, 1, "a second stream to the sandbox was opened");
   assert.deepEqual(relay.streams[0]!.lines.map(line => JSON.parse(line).id), ["held", "seal-1", "state-1"]);
   assert.equal(lending.carried(), 2);
+  // A command that is done closes its stream: that is not a lender going away, and is not marked as one (run 33-B2).
+  const timing = `${path}.marks`;
+  process.env.RLOCAL_TIMING_FILE = timing;
   command.close();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  delete process.env.RLOCAL_TIMING_FILE;
+  assert.equal((await import("node:fs")).existsSync(timing) ? (await import("node:fs")).readFileSync(timing, "utf8").includes("stream:not-lent") : false, false);
   lending.close();
   holder.close();
   assert.equal((await import("node:fs")).existsSync(path), false, "the socket was left behind");

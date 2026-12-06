@@ -630,12 +630,14 @@ export function streamTo(target: SandboxTarget, own: (onText: (text: string) => 
         mark("stream:borrowed", { box: target.sandboxId });
         // A lent stream that ends (the lender stopped, died, or could not get a request answered) is not asked for
         // again: the next stream is this process's own.
+        // (Closed by this process, a command that is done, is neither: nothing is said.)
+        let closedHere = false;
         void stream.ended.then(() => {
-          if (!lent) return;
+          if (!lent || closedHere) return;
           lent = false;
           mark("stream:not-lent", { box: target.sandboxId, why: stream.why?.() ?? "the lent stream ended" });
         });
-        return stream;
+        return { ...stream, close: () => ((closedHere = true), stream.close()) };
       } catch (error) {
         lent = false;
         mark("stream:not-lent", { box: target.sandboxId, why: (error instanceof Error ? error.message : String(error)).split("\n")[0] });
