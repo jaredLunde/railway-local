@@ -236,6 +236,11 @@ async function sandbox(argv: string[]): Promise<void> {
   let target = process.env.RLOCAL_SANDBOX_TARGET || "railway";
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
+    // `sandbox run`: what follows -- is the command's, word for word; none of it is an option of this verb.
+    if (arg === "--" && sub === "run") {
+      inner.push(...rest.slice(index));
+      break;
+    }
     if (arg === "--target") target = rest[(index += 1)] ?? "";
     else if (arg === "--railway-project") own.project = rest[(index += 1)];
     else if (arg === "--railway-environment") own.environment = rest[(index += 1)];

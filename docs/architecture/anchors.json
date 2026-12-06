@@ -222,22 +222,22 @@
  [
   "src/cli.ts",
   "\"sandbox-apply\"",
-  293
+  298
  ],
  [
   "src/cli.ts",
   "\"the sandbox was forked",
-  319
+  324
  ],
  [
   "src/cli.ts",
   "// Three waves",
-  1251
+  1261
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1117
+  1127
  ],
  [
   "src/cli.ts",
@@ -247,12 +247,12 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  705
+  710
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1153
+  1163
  ],
  [
   "src/cli.ts",
@@ -262,7 +262,7 @@
  [
   "src/cli.ts",
   "watching.startFollowing({ root: loaded.evaluated.root, ...(instance",
-  307
+  312
  ],
  [
   "src/compose.ts",
@@ -272,7 +272,7 @@
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  448
+  480
  ],
  [
   "src/environment.ts",

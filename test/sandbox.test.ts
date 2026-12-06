@@ -493,3 +493,17 @@ test("sandbox run: the arguments the CLI hands over become the daemon's run requ
   assert.throws(() => parseRunArgs(["--timeout", "0", "--", "x"]), /1 to 3600/);
   assert.throws(() => parseRunArgs(["--onse", "a", "--", "x"]), /Unknown option "--onse"/);
 });
+
+test("sandbox run: what follows -- belongs to the command, even words that are options of the sandbox verb", () => {
+  // `--target bogus` before -- is the verb's and is refused; after --, it is the command's, and the verb goes on to
+  // look for a project (there is none in an empty directory).
+  const empty = temp("rlocal-run-args");
+  const rlocal = (...args: string[]) => {
+    const ran = spawnSync(join(REPO, "bin", "rlocal"), ["sandbox", "run", ...args], { cwd: empty, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "" } });
+    return `${ran.stdout}${ran.stderr}`;
+  };
+  assert.match(rlocal("--target", "bogus", "--", "npm", "test"), /Unknown sandbox target "bogus"/);
+  const after = rlocal("--", "npm", "test", "--target", "bogus", "--size", "huge", "--box", "nope");
+  assert.doesNotMatch(after, /Unknown sandbox target/);
+  assert.match(after, /No \.railway\/railway\.ts found/);
+});
