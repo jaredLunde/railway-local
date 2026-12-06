@@ -77,7 +77,7 @@
  [
   "mcp/remote.ts",
   "\"Sync working tree\"",
-  962
+  981
  ],
  [
   "mcp/remote.ts",
@@ -97,7 +97,7 @@
  [
   "mcp/remote.ts",
   "export function runCli",
-  1192
+  1211
  ],
  [
   "mcp/remote.ts",
@@ -112,7 +112,7 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1092
+  1111
  ],
  [
   "mcp/remote.ts",
@@ -262,12 +262,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1405
+  1420
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1248
+  1253
  ],
  [
   "src/cli.ts",
@@ -282,7 +282,7 @@
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1292
+  1300
  ],
  [
   "src/cli.ts",
@@ -427,7 +427,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1967
+  1984
  ],
  [
   "src/sandbox.ts",
@@ -467,7 +467,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2564
+  2589
  ],
  [
   "src/sandbox.ts",
@@ -487,7 +487,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  3039
+  3064
  ],
  [
   "src/sandbox.ts",
@@ -507,17 +507,17 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2442
+  2467
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2523
+  2548
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1688
+  1705
  ],
  [
   "src/sandbox.ts",
@@ -542,7 +542,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2029
+  2054
  ],
  [
   "src/sandbox.ts",
@@ -582,7 +582,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2995
+  3020
  ],
  [
   "src/sandbox.ts",
@@ -592,7 +592,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2462
+  2487
  ],
  [
   "src/sandbox.ts",
@@ -607,12 +607,12 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  3027
+  3052
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  2314
+  2339
  ],
  [
   "src/sandbox.ts",
@@ -622,7 +622,7 @@
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1728
+  1745
  ],
  [
   "src/state-feed.ts",

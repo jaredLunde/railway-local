@@ -1503,6 +1503,23 @@ export function chooseStart(input: { automatic?: string | undefined; listed: Arr
 }
 
 /**
+ * What becomes of the workspace on the disk a sandbox is started from. Pure: the rule, unit-tested.
+ *
+ * A start from a NAMED save (a template a person saved, a capture, a resume) never writes over the workspace the
+ * disk carries: that repository IS the work that was saved, uncommitted changes included, and it is inherited as
+ * it lies (`inherit`). The checkout's code goes in only when the disk holds no workspace at all (`seedIfNone`: a
+ * template saved before this path, or not by rlocal). An AUTOMATIC template is a disk taken for its built images:
+ * its repository is another sandbox's and the checkout's seed replaces it (`seed`), as does a start from nothing.
+ */
+export function workspaceOnStart(start: { workspace: boolean; named: boolean; capture: boolean }): "inherit" | "seed" | "none" {
+  if (!start.workspace) return "none";
+  return start.named || start.capture ? "inherit" : "seed";
+}
+
+/** The disk of a named save held no workspace to inherit (what `inheritSeedScript` says): the one case its start is seeded. Pure. */
+export const seedIfNone = (refused: string | undefined): boolean => /this copy holds no seeded workspace/.test(refused ?? "");
+
+/**
  * The create request of a sandbox started from a template. Pure: the hard rule, unit-tested. From an AUTOMATIC
  * template the volumes are the ones a start from nothing would fork (`base.volumes`: the environment's volume
  * instances, read just now), unless the template's own data was explicitly asked for. A template named by the
@@ -1868,7 +1885,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
       };
       let facts: SandboxFacts;
       // Workspace path: the seed is made while the platform makes the machine (the request is on its way by then).
-      if (workspacePath() && !fromCapture) {
+      if (workspaceOnStart({ workspace: workspacePath(), named: Boolean(named), capture: Boolean(fromCapture) }) === "seed") {
         seedMaking = new Promise<Seed>((resolve, reject) => setTimeout(() => {
           try {
             resolve(makeSeed(cwd, fromRefs ? { commit: fromRefs.commit, branch: fromRefs.branch, ...(fromRefs.wip ? { wip: fromRefs.wip } : {}) } : undefined));
@@ -1999,7 +2016,15 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     // Booted from a capture or a save: a copy of that disk. Its workspace is kept as it lay, on its branch; what ran once on the old data has not run on this data.
     // A resume: the sandbox this disk was captured from is gone (a live one of that name is attached to instead), and this one carries it on.
     ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
+    // Started just now from a template a person named: the same, on the template's own data. Its workspace is the work that was saved (workspaceOnStart).
+    ...(!fromCapture && named && began.path === "template" && workspacePath() ? { copy: true, ready: { kind: "restore" as const, freshData: false } } : {}),
   });
+  if (named && began.path === "template" && seedIfNone(up.refused)) {
+    // The named template's disk holds no workspace (saved before this path, or not by rlocal): the one case the checkout's code goes in.
+    out(c.dim("  the template's disk holds no workspace; sending this repository as a git bundle"));
+    mark("template:no-workspace", { box: record.id });
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, handedFrom: restored && !environmentFacts ? templateSyncKey(restored.name, restored.savedAt) : undefined, before, onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd)), idleMinutes: flags.idleMinutes });
+  }
   if (up.refused === "stale template" && record.template) {
     // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.
     restored = await readTemplateInside(cwd, record);

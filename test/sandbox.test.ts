@@ -148,6 +148,22 @@ test("a new automatic template replaces the others of its slice; each other slic
   assert.deepEqual(gone([at("auto-launchpad-ffffffffffffffff", 0)]), ["auto-launchpad-ffffffffffffffff"]);
 });
 
+test("a start from a named save never writes over the workspace its disk carries; the checkout's code goes in only when the disk has none", async () => {
+  const { workspaceOnStart, seedIfNone } = await import("../src/sandbox.ts");
+  // A template a person named, a capture, a resume: the workspace is inherited as it lies, uncommitted work included.
+  assert.equal(workspaceOnStart({ workspace: true, named: true, capture: false }), "inherit");
+  assert.equal(workspaceOnStart({ workspace: true, named: false, capture: true }), "inherit");
+  // From nothing, or from an automatic template (a disk taken for its images): the checkout's seed.
+  assert.equal(workspaceOnStart({ workspace: true, named: false, capture: false }), "seed");
+  // Off the workspace path there is no repository in the sandbox to speak of.
+  assert.equal(workspaceOnStart({ workspace: false, named: true, capture: false }), "none");
+  // Seeded after all only on the disk's own word that it holds no workspace; no other refusal does it.
+  assert.equal(seedIfNone("failed this copy holds no seeded workspace"), true);
+  assert.equal(seedIfNone("stale template"), false);
+  assert.equal(seedIfNone("failed the copy could not be made ready (its daemon says which step)"), false);
+  assert.equal(seedIfNone(undefined), false);
+});
+
 test("a start from an automatic template empties the data stores its disk carries, before anything starts", () => {
   const shell = templateDataShell("launchpad");
   assert.match(shell, /docker volume ls -q --filter '?label=com\.docker\.compose\.project=launchpad'? /);
