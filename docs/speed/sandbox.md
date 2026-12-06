@@ -1737,3 +1737,44 @@ fix.**
 - Not shown: a second cold and door-B pair with both passes under the pace line (to be run after the server's
   4.1 s is cut); a lender that goes away mid-fork, live; the damaged-disk words, live.
 
+## The terminal and door B twice on one base, with the harm mark (run 34: P; 2026-12-06 22:00 to 22:31 UTC)
+
+Clean worktree at `680d347` (the tools owner's `14dd999` and `b27fdb8` in it; no target named for the server).
+One base, api slice, small: a warming pass, then terminal, door B, terminal, door B, four forks each. Two other
+agents ran untimed legs in other slots through it. Evidence: the scratchpad's `evidence/run-34-P`.
+
+| | terminal `again` | door B `doorb` | terminal `again2` | door B `doorb2` |
+|---|---|---|---|---|
+| the command, as the person waits | 195.1 | 73.9 | 69.0 | 71.3 |
+| the split's total (from the job's start) | 194.9 | 70.4 | 68.8 | 68.5 |
+| ours | 13.3 | 9.4 | 8.8 | 7.2 |
+| platform | 37.4 | 34.3 | 35.5 | 36.5 |
+| workload | 144.1 | 26.7 | 24.5 | 24.7 |
+| the client starts and opens its stream | 1.8 | 0.6 | 1.9 | 0.2 |
+| platform: starting our process | 2.7 | none | 2.3 | none |
+| copy asked, after the job's start | 7.5 | 3.0 | 6.6 | 2.7 |
+| the tool call to the job's start | | 3.2 | | 2.6 |
+| paces at an up's start, ms | 21.6, 31.1, 22.5, 21.4 | 21.7, 22.0, 42.4, 22.1 | 22.2, 21.5, 21.6, 22.0 | 23.2, 22.4, 22.0, 24.1 |
+| quoted | no | no | yes | yes |
+
+- **The pair that may be quoted is the second: both passes under the pace line.** Door B's ours is 7.2 s against
+  the terminal's 8.8 s, and on the base's side the job asks for its copies 3.9 s sooner (2.7 s against 6.6 s after
+  its start). **As the person waits, door B was not faster: 71.3 s against 69.0 s**, because the server spent 2.6 s
+  between the tool call and the job's start, which is outside the split.
+- That wait was meant to be cut by `14dd999` (the job started beside the room check when a recent count shows
+  room). It was not taken here: the server's trace says `room: "asked first"` both times (2.9 and 2.3 s in the
+  check), although a `railway_status` had been asked seconds before. Why is the tools owner's to say; its own
+  harness measured 0.22 to 0.23 s.
+- The first pair is not quoted: `doorb` is host slow (a pace of 42.4 ms); `again` is under the line, but one
+  fork's containers took 144 s to come up with this machine's load at 13.
+- Lent both times: one `stream:borrowed`, no `stream:not-lent`, the lender's count 0 to 5 and 5 to 10, no relay
+  started by the job. One `railway_status` attached the relay each time (6.6 and 5.6 s).
+- **The quiet file was this run's throughout each of the four timed commands** (it now carries the agent's id and a
+  time, is made only when absent, and is removed only when still its own; a pass that lost it would be marked
+  HOST SHARED).
+- **The harm mark: 0 damaged of 16 copies** (test/harness/fsmark.sh, the daemon owner's: the root ext4's error and
+  warning counts 0, about 121,300 inodes walked without a word, no EXT4 line beyond the two that stand at every
+  boot, Docker listing 7 containers, in every copy); the daemon's `seal-quiet` switch off in the base.
+- One check failed (68 of 69): after `again2`, fork r's api did not answer at its public address from this machine
+  (`/health`: 000; the other three 200). The fork had ended ready and its mark was clean. Not looked into.
+
