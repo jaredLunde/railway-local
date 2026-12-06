@@ -1,20 +1,43 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v7, proposed 2026-12-05. Replaces v6.
+Status: v8, proposed 2026-12-05. Replaces v7.
 
-**What changed in v7.** No mechanism of sections 1 to 15 changed and nothing that is built changed.
-v7 answers the review of v6 (`docs/design/workspace-review.md`, "Review of v6 (round 6)": 6 majors,
-7 minors, all in section 16 and in the sentences v6 added) and r1 of the review of v5, and carries
-the two decisions that followed v6 (`docs/decisions.md`: production-home and its correction
-production-home-2, both dated 2026-12-06 in UTC). Section 16 is rewritten: where the six tools live
-in production is open and is said to be open in every place; the classification of what each tool
-reads on the user's machine is redone from the code, call path included; the production export is
-a proposal with its unknowns named, and in no home is work in progress pushed to a branch; every
-duty of the attached client has a production home or an honest "none today"; the Railway CLI's
-source was read at its current release; and no merge happens where no question can be shown, in
-any home. Outside section 16, four sentences are corrected: 3.2 ("Who exports"), 6.5's opening,
-6.5 item 4's last point and item 5 (r1). v7 has not been reviewed; the verdict at the bottom is on
-v5 for the mechanism and on v6 for section 16.
+**What changed in v8.** v8 changes one mechanism, states one that the build has to conform to, and
+answers the review of v7 (`docs/design/workspace-review.md`, "Review of v7 (round 7)": 1 major,
+9 minors).
+
+- **One mechanism changes: 4.2, requests to a sandbox's public address** (`docs/decisions.md`,
+  public-hold; decided by the coordinator, built now, reviewed here for the first time). Through
+  v7 no request from outside the VM was held. From v8 a request to the public address from a
+  client that is not a browser is held like one from the VM's own shell while a generation that
+  rebuilds its service is pending; a browser never is. Why: in the first filmed thread on the
+  product's tools the agent verified with its own `curl` of the public address in 4 of 5 change
+  turns, twice as a 60-try polling loop, and a poller there saw old code for 30 s, then 11 s of
+  502, then new code under the old header for 3.5 s `[reported]`. The agent's natural move has to
+  be right by itself (directive 7a). What depended on public requests not being held is updated:
+  4.2's stale-read count, the story table of section 8, W22, 9.3, and section 15.
+- **What keeps a sandbox alive (4.6): the rule is unchanged, and the design now says the build
+  does not follow it yet.** As built the daemon itself is the durable session and never leaves
+  while services are up, so such a sandbox is never reaped for idleness. That is the interim state
+  of build steps 3 to 5. Step 6 makes the build conform to 4.6. One run gates it, and the fallback
+  if that run fails is written out in full in 4.6. 4.6 and section 15 item 4 take the measurement
+  that 16.1 already cited; the row in 16.2 names one session, not two.
+- **6.5 item 4 gained two steps in v7 that the build already had**: the target is read once more
+  just before the merge, and with no `gh` or no pull request the client merges by a pinned push to
+  the target. v7's header said "no mechanism changed"; that was wrong for those two. v8 describes
+  the pinned push as the code does (n3) and says what the question is through door B (n7).
+- Known and not built, recorded in 4.2: replicas of a service are replaced together, which leaves
+  a window of 502 on the public address that a browser sees.
+- Section 16: n1, n2, n5, n6, n8 and n9 of the review, each one sentence or one row.
+
+v8 has not been reviewed; the verdict at the bottom is on v5 for the mechanism of sections 1 to 15
+other than 4.2's public hold, and on v7 for section 16.
+
+**What changed in v7.** v7 answered the review of v6 ("Review of v6 (round 6)": 6 majors, 7 minors,
+all in section 16 and in the sentences v6 added) and r1 of the review of v5, and carried the two
+decisions that followed v6 (`docs/decisions.md`: production-home and its correction
+production-home-2, both dated 2026-12-06 in UTC). Section 16 was rewritten. Outside it, 3.2 ("Who
+exports"), 6.5's opening, 6.5 item 4's last point and item 5 were corrected.
 
 **What changed in v6.** No mechanism changed and nothing that is built changed. v6 said where each
 piece would live in production, which v5 did not: "rlocal" and its client on the user's machine are
@@ -58,7 +81,7 @@ mark is a proposal.
 - `[reported]`: told to the writer by another agent; checked by nobody the writer knows of.
 - `[unverified]`: nobody has run or read it. A decision that depends on it is written as a rule.
 
-Section 16 was written for v6 and v7 by a different writer and uses four marks of its own, so that its
+Section 16 was written for v6, v7 and v8 by a different writer and uses five marks of its own, so that its
 facts are not mistaken for the earlier writer's:
 
 - `[code-6]`: read first-hand on 2026-12-05 by the writer of v6, at the file and lines named:
@@ -70,8 +93,9 @@ facts are not mistaken for the earlier writer's:
   source (`https://github.com/railwayapp/cli`) at tag v5.77.2, commit `1a71951`, cited as `cli:`;
   the monorepo's commit `7121419547`; the monorepo at `343d3765cc` where v6 had not read; and this
   repository's `mcp/` and `src/` in the working tree, by function name. Nothing was run.
-- `[unknown]`: the writer of v6 and v7 looked and could not establish it. In v7 each carries a
-  rule or is listed in 16.7.
+- `[code-8]`: the same, read on 2026-12-05 for v8, in this repository's working tree.
+- `[unknown]`: the writer of v6, v7 and v8 looked and could not establish it. Each carries a rule or is listed
+  in 16.7.
 
 Words:
 
@@ -435,16 +459,56 @@ make that right without the agent remembering anything:
    `Retry-After` and the same words. **A caller with a short timeout** has two outcomes, neither a
    silent stale answer: if it sends `X-Rlocal-Wait: 0` (the skill gives test suites
    `RLOCAL_WAIT=0` and `rlocal wait` to run first) it gets the 503 at once; if it does not and its
-   own timeout is shorter than the hold, it gets its own client's timeout error. Requests from
-   outside the VM (the person's preview, a door-B agent's `curl` of the public address) are not
-   held; they see the running version, and every response from the router, public ones included,
-   carries `X-Rlocal-Generation: <applied>` and, while a newer generation is building,
-   `X-Rlocal-Pending: <n>`.
+   own timeout is shorter than the hold, it gets its own client's timeout error. Every response from the router, held or
+   not, public ones included, carries `X-Rlocal-Generation: <applied>` and, while a newer
+   generation is building, `X-Rlocal-Pending: <n>`.
    The router is rlocal's (`src/compose.ts` `[code]`), so nothing of the host's is touched. That
-   the router (Caddy) can hold a request on an answer from the daemon is `[unverified]`; rule: if
-   it cannot, a small rlocal proxy in front of it does the holding.
+   the router (Caddy) can hold a request on an answer from the daemon was `[unverified]` through
+   v7; it is built with `forward_auth` and was run on local Docker (`docs/speed/loop.md`, "The
+   router's hold") `[reported]`.
 2. **`railway_run`, `railway_check`, `railway_logs`** pass the barrier, as through door B, and
    `rlocal wait` is the barrier alone.
+
+**The same for an agent's own `curl` of the public address (door B). New in v8**
+(`docs/decisions.md`, public-hold). A door-B agent's reflex after an `edit` is the same `curl`,
+aimed at the sandbox's public address. Through v7 that request was not held and saw the running
+version. In the first filmed thread on the product's tools the agent verified that way in 4 of 5
+change turns, twice as a 60-try polling loop (`docs/speed/probe.md`), and a poller at the public
+address, measured live once, saw old code for 30 s, then 11 s of 502, then new code under the old
+generation's header for 3.5 s `[reported]`. So:
+
+- **A request to the public address from a client that is not a browser is held exactly as one
+  from the VM's own shell is**: only while a generation that rebuilds its service is pending; the
+  same header on the answer; the same 503 with `Retry-After` and the same words when the build
+  failed or the bound passed; `X-Rlocal-Wait: 0` gets the 503 at once.
+- **A browser is never held.** It sees the running version, with the two headers. A person's
+  preview must not hang on a build. A client is taken for a browser if it sends `Sec-Fetch-Mode`
+  or its `User-Agent` begins `Mozilla/`. As built the router tests the `User-Agent` only
+  (`PUBLIC_UNHELD` in `src/compose.ts`) `[code-8]`; the `Sec-Fetch-Mode` test is still to be
+  added.
+- **The platform's own probe of the address is exempt.** rlocal's feed probes the route under its
+  own `User-Agent` and is not held `[code-8]`. Whether Railway's edge or anything else of the
+  platform requests a sandbox's public address by itself is `[unknown]`. Rule: whatever is found
+  doing so is exempted by name; a platform probe that hangs on a build is a defect of this rule,
+  not of the platform.
+- **The bound has to be shorter than the edge's own timeout.** A public request passes through
+  Railway's edge before it reaches the router. If the edge gives up first, the caller gets the
+  edge's error and not the 503 with its words. The edge's timeout for a request to a sandbox's
+  public address **has not been measured**. Rule: the bound on a public hold is the smaller of
+  60 s and that timeout less a margin, once it is measured; until then it is 60 s as inside, and
+  it is not known that a build longer than the edge waits is answered in rlocal's words. W22 has
+  the leg, and section 15 the item.
+- Still not held: a request from one workload container to another, and a request to a service
+  the pending generation does not rebuild.
+
+**Known and not built: a window of 502 that a browser sees.** Replicas of a service are replaced
+together (`docs/speed/loop.md`: "Both replicas are replaced at once") `[reported]`. Between the old
+containers stopping and the new ones passing their healthcheck the public address answers 502:
+11 s, measured once, with two replicas `[reported]`. A held client waits through it and never sees
+it. A browser, which is never held, does. Replacing replicas one at a time would close it; that is
+not designed here and not built. The same measurement showed new code answering under the old
+generation's header for 3.5 s; why is `[unknown]`, and the header erred toward the older number,
+never the newer.
 
 **Not covered, said plainly:** a command that bypasses the router: `docker exec` into a container,
 a container's own address, a direct database connection, a process the agent started itself. Those
@@ -453,8 +517,11 @@ see whatever is running.
 **Counted.** Every story run records a **stale-read count**: requests that reached a service from
 inside the VM while `applied` was behind `generation` (zero by construction through the router;
 the router's log proves it); own-shell commands that bypassed the router while a build was
-pending; and, through door B, the agent's own requests to the public preview while a build was
-pending (both from the transcript against the daemon's build log). Every tool result names the
+pending (from the transcript against the daemon's build log); and, through door B, the agent's
+own requests to the public address that were not held while a build was pending, which from v8
+are only those sent as a browser (a browser tool, or a `curl` given a browser's `User-Agent`),
+counted from the router's log. A request to the public address from a client that is not a
+browser is zero by construction, as inside. Every tool result names the
 generation that is live, so the agent can tell. What cannot be counted: requests from a person's
 browser, and anything the agent does that is not in the transcript. A run with a non-zero count is not
 green. First measured by the probe (7.3).
@@ -516,11 +583,87 @@ sandbox's own idle timeout.** A durable session outlives the client that started
 guest reports a command session whose process is running, attached or not
 (`sandbox-lifecycle/activities.ts`, `sessionRunningNow`; the workflow's comment names "a detached
 long-running exec whose client disconnected" as the case `[code]`). The spike saw every exec
-listed as a session `[measured-S]`. That a detached durable session holds the reaper off for
-longer than the idle timeout has not been run; it is the first leg of W17. Rule: if it does not,
-the same `rlocal alive` decision drives `sandboxHeartbeat` from the attached client instead, and
-door A then needs the user's machine awake; that outcome goes to the owner, because it breaks the
-experience below.
+listed as a session `[measured-S]`. **That a detached durable session holds the reaper off past
+the idle timeout is measured**: on a sandbox with a one-minute idle timeout, a durable exec
+running `sleep 150`, its client's socket ended 2 s after start, kept the sandbox alive while the
+command ran, and the sandbox was destroyed 117 s after the command exited; a held ephemeral
+stream and a held files socket did not hold it (`docs/speed/backboard.md`, "What keeps a sandbox
+alive") `[measured-B]`. One run; the first leg of W17 repeats it for three idle timeouts. The
+rule v5 kept for the other outcome (drive `sandboxHeartbeat` from the attached client) is no
+longer needed.
+
+**As built, and until build step 6, the build does not follow this rule.** The durable session a
+client starts today is the daemon itself (`daemonCommand`, started by `startDurable` in the
+bring-up, `src/sandbox.ts`; the header of `src/connection.ts` says "the daemon itself is started
+as one") `[code-7]`. That process leaves only when its project's containers are gone, its state
+directory is gone, or newer code has replaced it (the interval at the end of `serve`,
+`src/cli.ts`) `[code-8]`. It has no linger and no notion of work in hand; the idle timeout is
+written into `seed.json` for a linger that nothing reads `[reviewer]`. Two facts then give the
+cost: a durable session with a running process holds the sandbox, client or no client
+`[measured-B]`; and this one does not exit while services are up `[code-8]`. **So a sandbox whose
+services are up is never reaped for being idle, as built.** That was not run; it follows from the
+two facts. It is the interim state of build steps 3 to 5 and nothing later may rest on it: W17
+(c), (d) and (f), 6.6's "the base is gone within the bound of 4.6", S9's "the base idles out by
+itself" and the idled-out message are all untrue of the build until step 6, and W17 cannot pass
+before it. Until then an abandoned sandbox with services up is removed only by a call
+(`railway_down`) or by hand.
+
+**Step 6 makes the build conform to the rule above, and one run gates it.** In 4.6 as written two
+processes outlive the client: `rlocal-alive`, which is the one session the reaper counts, and the
+daemon, which must keep running and must not be counted, or the sandbox would never idle out. So
+the daemon can no longer be a durable session, and a process whose stream drops is ended (the
+header of `src/connection.ts` `[code-7]`). **The run: can a process in the VM outlive the exec
+that started it without being a session the reaper counts?** On a sandbox with the shortest idle
+timeout: start a process detached from its exec (its own session and process group, no stdin),
+(a) from an ephemeral exec, (b) from a durable exec whose command then exits; observe whether the
+process is still running after the exec has ended, and whether the sandbox is reaped at its idle
+timeout while it runs. It has not been run (section 15, item 4a). If the process survives and the
+sandbox is reaped on time, 4.6 stands as written: the daemon is started that way, and
+`rlocal-alive` is the only counted session.
+
+**If it cannot: the daemon is the session and exits by the work-in-hand rule.** This is the
+fallback, in full. There is then no `rlocal-alive`, and 4.6 reads as follows.
+
+1. The daemon is started as the one durable named session, as it is today, and it applies the
+   work-in-hand table below itself.
+2. With no work in hand for one linger it leaves on purpose: it takes the final snapshot, writes
+   "idle exit at `<time>`, generation `<n>`" into the manifest, and exits. Services keep running:
+   containers are not sessions. The bound is the same: the reaper takes the sandbox within two
+   idle timeouts of the session ending, so 2.5 times the idle timeout after the last work.
+3. **The window.** From that exit until the sandbox is reaped or the daemon is started again, the
+   workspace has no daemon: nothing watches, builds, snapshots, or answers a tool. This is the
+   difference from 4.6 as written, where the daemon is there until the sandbox goes.
+4. **The restart path.** Only a caller outside can create a session. A tool call from the user's
+   machine (door B), or the door's process when it attaches or reconnects (door A), that finds no
+   daemon answering starts it again as the durable session, by the same `startDurable` that
+   create uses, and then sends its request under the same id. The cost is one exec opened (2.3 to
+   3.4 s on raildev, the header of `src/connection.ts` `[reported]`) and the daemon's start
+   (unmeasured). On starting, the daemon reads the manifest and the persisted generation;
+   reconciles services by their restart policy (5.2); compares the working tree with the last
+   snapshot and raises the generation if they differ, because no watcher ran in the window;
+   records "started again at `<time>` after an idle exit"; and then serves. The request that
+   started it is work in hand.
+5. **Inside the VM during the window.** The MCP server in the sandbox answers a home tool with
+   "the daemon exited idle at `<time>`; it starts again with the next call from your machine, or
+   when the door reconnects". The router, asking a daemon that does not answer, passes the
+   request on unheld with `X-Rlocal-Daemon: gone` and no generation header: no build can be
+   pending when nothing builds, and it never invents a generation.
+6. **Work that starts inside during the window** is the case of "no session and no client"
+   below, and worse than there: it does not hold the sandbox, and it is not snapshotted until a
+   restart. The files are in the capture, because the teardown prepare is a script on the disk
+   that Backboard runs with or without the daemon (5.4). An agent turn through door A is not this
+   case: the daemon sees it as work in hand and does not exit.
+7. **A crash of the daemon is then also the end of the session.** The restart path is the same,
+   and from the crash to the next call from outside nothing holds the sandbox. A daemon replaced
+   by newer code is started as a durable session by the client that put the code there, before
+   the old one leaves.
+8. W17's legs (c) and (f) read "the daemon exits" for "`rlocal alive` exits", and W17 gains a
+   leg: after an idle exit, a call from outside starts the daemon again, the generation is right,
+   and a file changed in the window is in the next snapshot.
+
+Which of the two step 6 builds is decided by the run and recorded in `docs/decisions.md`. The
+paragraphs that follow describe 4.6 as written; under the fallback read "the daemon" for
+"`rlocal alive`".
 
 **So the user's laptop sleeping does not destroy a working agent's sandbox.** Through door A the
 agent, the host's server and `rlocal alive` are all in the VM. The tunnel drops, the turn carries
@@ -794,9 +937,13 @@ relayed (6.3). The agent calls it when the user says "ship it". Running it there
 for** a push from the sandbox and a pull request opened through the hosting site's API, neither of
 which needs the user's machine (section 16, "Ship").
 
-**The same in every home**: only the verified commit is pushed to a branch (item 2); nothing merges
-on an unverified tree (item 4); where no question can be shown to a person, nothing merges and the
-pull request's address is returned; the statement of item 5. **Different in a home with no process
+**The same in every home**: the tools push only the verified commit to a branch (item 2; on item
+4's pinned push the commit that reaches the target can be a merge commit whose tree is the
+verified tree; and what an agent with a shell can push by itself where its repository has a
+remote is 16.4 (c), on which this rule then depends); nothing merges on an unverified tree (item
+4); a merge needs a question put to a person, which through door B is the host's approval of the
+tool call (item 4), and where neither that nor any other question can be shown, nothing merges
+and the pull request's address is returned; the statement of item 5. **Different in a home with no process
 on the user's machine** (16.2, "Ship"; none of it is built): whose identity pushes and opens the
 pull request (here the user's own git and `gh`; there a credential Backboard issues, Railway's
 GitHub app or the owner's own token, and who then authors the pull request is `[unknown]`); where
@@ -828,7 +975,12 @@ describe the prototype.
      the same line `merge-tree` exited 1; the user's branch and files were untouched by the
      computation in every case `[ran]`.
    - **The merge is confirmed on the user's machine.** Through door B the host's own approval of
-     the tool call is that confirmation. Through door A the call arrives by relay, and the door's
+     the tool call is the question, and the client asks no second one (as built: a call that did
+     not come by relay is taken as confirmed, `toolShip` in `mcp/server.ts` `[reviewer]`). A host
+     that the user has set to approve tool calls without showing them shows no question. That is
+     the user's own setting, and it is named, not hidden: the result of a merge through door B
+     says "merged on your host's approval of this call; if your host approves tool calls without
+     showing them, that setting is what confirmed it". Through door A the call arrives by relay, and the door's
      process on the user's machine asks. Where the client cannot ask (no terminal, no host
      prompt), it does not merge: it stops at printing the pull request's address.
    - The merge is requested for the verified commit only (the hosting site's "merge if head is
@@ -838,10 +990,15 @@ describe the prototype.
      refuses if it moved, and a push that lands in the window after that read is merged onto by
      the site. It is not prevented; it is reported, by the record of item 5. What the site does in
      that window has not been run against a real hosting repository. Where the
-     target is not protected there is an exact alternative for the unmoved base: a plain,
-     non-forced `git push <remote> <verified sha>:refs/heads/<target>`, which git rejects when the
-     target has moved, so the comparison and the update are one act; the client uses it when
-     there is no `gh` or no pull request (`mcp/ship.ts` `[code-7]`).
+     target is not protected there is an exact alternative for that window, and the client uses
+     it when there is no `gh` or no pull request (`push` and the merge path of `mcp/ship.ts`
+     `[code-7]`, corrected in v8 after the reviewer's reading): it pushes to the target itself
+     with `--force-with-lease=refs/heads/<target>:<the head it read at the prediction>`, so the
+     remote refuses the push if the target moved, and the comparison and the update are one act.
+     What it pushes is the verified commit when the target's head is its ancestor; otherwise a
+     merge commit it makes with `git commit-tree` over the verified tree, with the target's head
+     and the verified commit as parents. The target's head is an ancestor of what is pushed in
+     both cases, so the lease overwrites nothing.
 5. It returns one statement: "pushed `<sha>` to `<branch>`: this is the verified commit"; and,
    after a merge by this tool or by the person on the site, the record: "merged tree equals the
    verified tree", "squashed: a different commit, the same tree", or "not what was verified: the
@@ -1055,7 +1212,7 @@ the wording of `railway_*` results.
 | The agent reads the code | `search`, `read`: R each | its own tools: milliseconds |
 | The agent edits | `edit`: R; the reply says "generation n" | a native write; the watcher makes it generation n |
 | The edit is built | the same build of the touched service: real | the same |
-| The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied" | the same tools, local; or its own `curl` or test, which the router holds for the build's remaining time and answers with `X-Rlocal-Generation: n`, or with "still building" after 60 s |
+| The agent verifies | `railway_run` or `railway_check`: R + the build's remaining time; the result says "generation n, applied"; or its own `curl` of the public address, which the router holds the same way (4.2, from v8) | the same tools, local; or its own `curl` or test, which the router holds for the build's remaining time and answers with `X-Rlocal-Generation: n`, or with "still building" after 60 s |
 | The user closes the laptop mid-turn | the thread is on the laptop: the turn pauses with it; the sandbox lives one linger past the last call, then at most two idle timeouts (4.6) | the turn carries on in the sandbox; the sandbox stays while it does; on waking, the door reconnects to the same thread |
 | The user sees it | the preview updates when the build finishes | the same |
 | Per turn, on top of the model and the build | about 2R to 4R | about nothing |
@@ -1228,8 +1385,10 @@ upload, sync manifests, `treeDifference` (`src/sandbox.ts`); `shipChanges`; ever
 
 Added to the apply server: watcher, generation, barrier, lock with `failed`, work-in-progress
 commits, bundles, once-claims, manifest, `edit`; the connector with upstream requests; seal and
-unseal; the ready procedure; `rlocal wait`; `rlocal alive` and the work-in-hand table; the router's
-wait for requests from inside the VM; workload containers with restart policy `no`, restarted by
+unseal; the ready procedure; `rlocal wait`; `rlocal alive` and the work-in-hand table (step 6; until then the daemon is the
+durable session and does not idle out, 4.6); the router's
+wait for requests from inside the VM and, from v8, for requests to the public address from a
+client that is not a browser (4.2); workload containers with restart policy `no`, restarted by
 the daemon; the hand-over note; `/etc/sandbox/pre-teardown`; the `/root/.profile` guard at create. `rlocal up` builds from the workspace instead of receiving a tree. The local
 follower is replaced by the daemon's watcher. The changes document is computed from the sandbox's
 git.
@@ -1308,7 +1467,7 @@ at once; the results must be the same.
 | W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. |
 | W19 | **The core cannot tell the doors apart.** | harness | Each of the nine stories is run through both doors against the same fixture. Compared: the sequence of generations and builds per logical edit, the check results, the fork states, the branch and tree exported to the user's repository. They must match; what may differ is listed per story (timings, thread location). |
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused. |
-| W22 | A request from inside the VM never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. A request from outside the VM is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`. A request from one workload container to another during a build is not held. A request to a service the pending generation does not rebuild is not held. `X-Rlocal-Wait: 0` gets the 503 at once. The stale-read count of every story run is recorded and zero. |
+| W22 | A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. The same three legs with `curl` at the public address from outside the VM: held, then the new behaviour; 503 with the words; and, with the build made longer than the edge's timeout, what the caller gets is recorded (the edge's timeout is unmeasured, 4.2). A request to the public address with a browser's `User-Agent`, or with `Sec-Fetch-Mode`, is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`. The feed's own probe is not held. A request from one workload container to another during a build is not held. A request to a service the pending generation does not rebuild is not held. `X-Rlocal-Wait: 0` gets the 503 at once. The stale-read count of every story run is recorded and zero. |
 | W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. A client that cannot ask: the pull request's address is printed and nothing merges. With no client attached, from A: "needs your machine". |
 | W24 | After keep-one, "carry on" works from either home. | harness | B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep, keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
@@ -1355,8 +1514,10 @@ nothing after step 1 starts until its open count is zero.
    barrier, lock, `edit`; the six tools for `target=local`; the local follower replaced by the
    daemon's watcher (its replacement, S8, passes in this step); seal, unseal, the ready procedure
    with `failed`; restart policy `no` with daemon restarts. W2, W6, W7, W8, W12.
-6. **Lifetime from inside** (W17): `rlocal alive`, the work-in-hand table, `hold`, the idled-out
-   message. On today's model first, so no later step ships "alive while the host is open" or
+6. **Lifetime from inside** (W17): first the run of 4.6 (section 15, item 4a), which decides
+   between `rlocal alive` beside an uncounted daemon and the fallback of 4.6; then that one, the
+   work-in-hand table, `hold`, the idled-out message. This step ends the interim state in which
+   a sandbox with services up never idles out. On today's model first, so no later step ships "alive while the host is open" or
    "dead when the laptop sleeps".
 7. **The workspace path for sandboxes, beside the old one.** Seed and import by bundle; snapshot
    and export under the target's lock; refs in the two namespaces; the six tools for sandboxes;
@@ -1407,9 +1568,17 @@ For the tools and the core:
    measured.
 2. Whether the SDK's public surface holds the stream against raildev (7.1).
 3. The local-touch and stale-read counts of real threads (the probe).
-4. **Whether a detached durable exec session holds the reaper off past the idle timeout** (4.6).
-   Read in the code; not run. The design's lifetime rests on it.
-5. Whether the router can hold a request on the daemon's answer (4.2).
+4. Whether a detached durable exec session holds the reaper off past the idle timeout (4.6):
+   **measured, once** (alive through a 150 s command on a one-minute idle timeout; destroyed 117 s
+   after it exited) `[measured-B]`. W17 (a) repeats it for three idle timeouts.
+   4a. **Whether a process in the VM can outlive the exec that started it without being a session
+   the reaper counts** (4.6). Not run. It gates build step 6 and decides between 4.6 as written
+   and its fallback.
+5. Whether the router can hold a request on the daemon's answer (4.2): built with Caddy's
+   `forward_auth` and run on local Docker (`docs/speed/loop.md`, "The router's hold") `[reported]`.
+   5a. **The edge's timeout for a request to a sandbox's public address** (4.2). Not measured. It
+   sets the bound on a public hold.
+   5b. Whether anything of the platform requests a sandbox's public address by itself (4.2).
 6. Whether a fork of a fork that has not started its services works, and both fork timings (5.1).
 7. Whether the watcher orders events across two directories (4.2); whether an exec has
    `RAILWAY_SANDBOX_ID` (5.2).
@@ -1441,7 +1610,7 @@ What is built and run in this repository is a prototype. Two of its pieces would
 product: the local MCP server (`mcp/server.ts`, a stdio process the host starts) and the rlocal
 client (`src/`), both on the user's machine. This section says what each piece of the prototype is,
 where it would live in production, what it stands in for, and what would have to exist that does
-not. It changes nothing that is built and no mechanism of sections 1 to 15. Marks are those listed
+not. It changes nothing that is built in this repository and no mechanism of sections 1 to 15. Marks are those listed
 under "How to read it"; a statement here with no mark is a proposal.
 
 **Three things this section holds to** (`docs/decisions.md`, production-home-2):
@@ -1455,8 +1624,9 @@ under "How to read it"; a statement here with no mark is a proposal.
   a stand-in does may lose work silently or report done over missing work (directive 6a). No test
   of section 11 is given up.
 - **Two user-facing rules hold in every home**: only the verified commit goes to a branch, when
-  the user says ship (16.4); and where no question can be shown to a person, nothing merges (the
-  "Ship" row).
+  the user says ship (16.4; for what the tools do, and for an agent with a shell in a sandbox
+  that has a remote only if 16.4 (c) holds); and where no question can be shown to a person,
+  nothing merges (the "Ship" row).
 
 **How the prototype gets onto a machine.** It does not, in any way a user could repeat: it is a
 checkout of this repository, the host is pointed at `node mcp/server.ts` by path (`package.json`,
@@ -1512,9 +1682,12 @@ at tag v5.77.2 (commit `1a71951`). `[code-6]` unless marked.
   (`cli:src/commands/mcp/proxy.rs`, header) `[code-7]`. The one thing it adds is the linked
   project's id on a `tools/call` that names no scope (`inject_link_context`) `[code-7]`. It
   registers no tools and adds nothing to a result. Its header says: "Server-initiated messages (the
-  optional GET SSE stream) are not proxied" `[code-7]`. Whether a question the hosted server puts
-  inside the reply stream of a call reaches the editor through it, and the answer comes back, was
-  not established by reading: `[unknown]`.
+  optional GET SSE stream) are not proxied" `[code-7]`. That caveat does not cover the hosted
+  server's question: the server returns its question as the result of the call
+  (`inputRequired`, the monorepo's `mcp/tools/localAgent.ts` lines 88 and 192) and reads the
+  answer from the next call's arguments (line 93), and the bridge writes every event of a call's
+  reply to the editor (`stream_sse`, `emit_sse_event`) `[reviewer]`. So the bridge carries it.
+  Whether a given editor shows it to a person is `[unknown]` and needs a run.
 - **The CLI can serve tools that read the user's directory, in a different mode.**
   `railway mcp local` is an in-process server with about 45 tools backed by GraphQL
   (`cli:src/commands/mcp/handler.rs`, `#[tool_router]`) `[code-7]`. One of them, `deploy`, reads
@@ -1592,7 +1765,13 @@ at tag v5.77.2 (commit `1a71951`). `[code-6]` unless marked.
   request that lands on a process with no stream opens one; a request unanswered when a stream
   drops is sent again under the same id, and the daemon answers from the reply it kept). The server
   keeps nothing between calls: the caller passes the hash it read. Its commit message says:
-  "Proven only against raildev." **It is an experiment to answer the open question of 16.7. It is
+  "Proven only against raildev." **Where it runs today**: the checkout at `~/Code/monorepo`, which
+  raildev's Backboard runs from, has an uncommitted earlier copy of the experiment's files in its
+  working tree (two files untracked and different from the commit's, and the six registrations
+  modified) `[reviewer]`. So raildev's Backboard is at present running experimental code that is
+  in no commit, behind its gate, and a number measured there now cannot name the Backboard it ran
+  on. It is to be replaced by the commit under the exclusive lock `[reported]`; "nothing that is
+  built changed" is true of this repository and, until then, not of that Backboard. **It is an experiment to answer the open question of 16.7. It is
   not part of this design**: no section orders it, no invariant of section 11 covers it, and its
   `held` transport is Backboard holding a stream, which this design's rule excludes until a
   measurement says otherwise.
@@ -1607,15 +1786,15 @@ row and are not repeated. "Hosted server" is Railway's hosted MCP server in Back
 | Piece | In the prototype | Production home | Stands in for | Lacks today |
 |---|---|---|---|---|
 | The in-sandbox daemon (the core) | rlocal's own source, uploaded from the user's machine to `/opt/rlocal` at create and run with `node` as a durable session (`src/sandbox.ts`: `stageSync` of `"tool"` in the bring-up, and `daemonCommand`, started by `startDurable`) `[code-6]`. | The sandbox. The same process with the same role, with full hardening: every invariant of section 11 that names the daemon. | Nothing: it is the real piece. Only its delivery is a stand-in: the upload from the user's machine stands in for an install that needs no user machine. | A published build of the daemon, and a step at create that puts it on the disk. Whether that is the sandbox image (out of this work's reach, directive 5) or a fetch at create is `[unknown]`. |
-| The six workspace tools (read, write, edit, search, list, run) | `mcp/workspace.ts`, inside a stdio MCP server on the user's machine; each call is one request on a stream held from that machine (`src/connection.ts`). The file imports only `node:crypto` and reaches everything through the `Channel` it is handed `[code-6]`. **The file needs nothing on the user's machine. The call does**: which sandbox it means, and which fork is home, are read from the checkout (16.3). | **Open (16.7).** Candidate H: the hosted server, `http` surface, beside `agent-read`, `agent-write`, `agent-edit` and `agent-bash` `[code-6]`; this is what the experiment of 16.1 builds, with an exec per call or a held stream. Candidate L: a process on the user's machine that holds the stream as the prototype does; the only such process Railway ships is the CLI (outside directive 5), and its bridge serves no tool of its own today `[code-7]`. | The local MCP server stands in for whichever is chosen. | For either candidate: (a) **which sandbox a call means, with no checkout and no local record**: the call names the sandbox (by `Sandbox.name` or id) and its environment, or a project's linked environment has exactly one; (b) **where "home" lives after a keep** (6.6): today a file in the checkout; in production the daemon of the base records "home moved to `<fork>`" in its manifest and Backboard's listing carries it, or every call names its sandbox; a handler that keeps nothing between requests cannot be the owner; (c) **the plan for every view computed in the sandbox**, not only for create (16.3); (d) **the verified record kept by the daemon alone** (it already records one when it runs the check itself; the copy in the checkout goes). For candidate H also: the cost of a call, below this table; the hashes of files read (`Seen` in `mcp/workspace.ts`), sent by the caller as the experiment does or kept by the daemon per caller, where "caller" then needs a definition (a signed-in user and client, not a connection); the daemon's 1,024 kept replies "per client" need the same definition; and the limits: a hosted call ends at 120 s `[code-6]`, where `railway_run` allows 600 s (`runTool`), `railway_check` waits at the barrier for up to 15 minutes (`workspaceCheck`) and `railway_status` takes `wait_seconds` `[code-7]`, so each comes down to the edge's limit and 7.2's "still running, read it by name" carries the rest. |
+| The six workspace tools (read, write, edit, search, list, run) | `mcp/workspace.ts`, inside a stdio MCP server on the user's machine; each call is one request on a stream held from that machine (`src/connection.ts`). The file imports only `node:crypto` and reaches everything through the `Channel` it is handed `[code-6]`. **The file needs nothing on the user's machine. The call does**: which sandbox it means, and which fork is home, are read from the checkout (16.3). | **Open (16.7).** Candidate H: the hosted server, `http` surface, beside `agent-read`, `agent-write`, `agent-edit` and `agent-bash` `[code-6]`; this is what the experiment of 16.1 builds, with an exec per call or a held stream. Candidate L: a process on the user's machine that holds the stream as the prototype does; the only such process Railway ships is the CLI (outside directive 5), and its bridge serves no tool of its own today `[code-7]`. | The local MCP server stands in for whichever is chosen. | For either candidate: (a) **which sandbox a call means, with no checkout and no local record**: the call names the sandbox (by `Sandbox.name` or id) and its environment, or a project's linked environment has exactly one; (b) **where "home" lives after a keep** (6.6): today a file in the checkout; in production Backboard's listing carries it (a field on the base's and the kept fork's records, which outlives the base), or every call names its sandbox; the base's daemon cannot be the only owner, because the base idles out as 6.6 says it will, and a handler that keeps nothing between requests cannot be the owner either; which of the two is open (16.7); (c) **the plan for every view computed in the sandbox**, not only for create (16.3); (d) **the verified record kept by the daemon alone** (it already records one when it runs the check itself; the copy in the checkout goes). For candidate H also: the cost of a call, below this table; the hashes of files read (`Seen` in `mcp/workspace.ts`), sent by the caller as the experiment does or kept by the daemon per caller, where "caller" then needs a definition (a signed-in user and client, not a connection); the daemon's 1,024 kept replies "per client" need the same definition; and the limits: a hosted call ends at 120 s `[code-6]`, where `railway_run` allows 600 s (`runTool`), `railway_check` waits at the barrier for up to 15 minutes (`workspaceCheck`) and `railway_status` takes `wait_seconds` `[code-7]`, so each comes down to the edge's limit and 7.2's "still running, read it by name" carries the rest. |
 | Status, check, logs, env, show, plan | The MCP server evaluates the plan file in the user's directory on every call, computes the canvas there, and finds the sandbox from records under `.railway/local` (16.3) `[code-7]`. **Needs the user's directory on every call.** | With the tools: the hosted server (candidate H), calling Backboard's controllers in process and the daemon for the rest; or the CLI (candidate L, outside directive 5). The plan and the canvas come from the daemon, which has the workspace (9.3 already moves the build there). | The rlocal client stands in for hosted tools; the `raildev token` stands in for the OAuth sign-in. | (a), (c) and (d) of the row above. A route on the daemon that returns the plan and the view. `railway_check`'s fetch of the preview pages, which runs on the user's machine today (`requestPages`): from a hosted server it is a request from Railway to the sandbox's public address, which works only for a public preview. |
 | Create, fork, sweep, save, resume | The MCP server starts `bin/rlocal` from the checkout as a job (`startUp`, `startFork`, `runCli` in `mcp/remote.ts`), which sends GraphQL to raildev's Backboard (`src/raildev.ts`) and spawns `railway sandbox exec`. It reads the plan from the checkout and keeps job logs, the fork list and the sweep's rows under `.railway/local` `[code-7]`. **Needs Backboard; and the user's directory for the plan and for records that only it holds.** | The hosted server, calling Backboard's controllers in process, as `create-sandbox` and `fork-create` do `[code-6]`. The fork list is Backboard's own listing; the sweep's rows are kept by the base's daemon. | As above. | `create-sandbox` for editors (it is `ssh` and `agent` only `[code-6]`); the plan computed in the sandbox with no checkout; a job's progress read from Backboard or the daemon instead of a local log; a sweep or a bring-up longer than 120 s reported as running and read back, or served through the tasks extension the hosted server registers for two kinds of task today (the monorepo's `mcp/server.ts` lines 175 to 176 `[code-6]`). |
 | Down, and `keep=` | As the row above, plus: before a destroy with `discard` the client verifies its export complete (5.4; `exportForDestroy`, `sandboxDestroy`) `[code-6]`. **Needs the user's repository**, for that export. | Follows "Export" (16.4): the hosted server destroys with `discard` only when the daemon reports that every commit and the last snapshot are in the place the export goes, with no file changed since; otherwise it destroys without `discard` and Backboard captures (5.4 as written). | The client's check of its own fetch stands in for a check the daemon and the remote can answer. | The row "Verification before `discard`" below. |
 | Seed | `src/seed.ts`, on the user's machine with the user's git: a bundle of the checkout's history plus one labelled commit of uncommitted changes, through the Files API `[code-6]`. **Needs the user's repository.** | **By `git clone` in the sandbox at create, so nothing local is needed**, when the start commit is on a remote the platform can read. Where it is not (uncommitted changes, unpushed commits, a repository with no remote, a directory that is not a repository): the **CLI (outside directive 5)** makes and sends the bundle, as `src/seed.ts` does; the CLI's `deploy` tool already uploads the user's directory from the same process `[code-7]`. The mixed case is 16.6. | The bundle from the checkout stands in for a clone at create. | A clone at create for a plain sandbox: `create-sandbox` clones nothing; `fork-create` clones, but only for an environment fork, and only GitHub repositories the fork's services deploy from `[code-6]`. Other git hosts: nothing found `[unknown]`. Whether a raildev sandbox can reach a git host at all is `[unknown]`; it cannot reach raildev's own gateway `[measured-S]`. A bundle seed in the CLI: not there, and not this project's to add. Seed time by either route is unmeasured. |
 | Export | `src/export.ts`, in the attached client: the daemon writes a thin bundle, the client reads it through the Files API and fetches it into the user's local repository as refs `[code-6]`. **Needs the user's repository.** Nothing reaches a shared remote. | **A proposal with unknowns, written out in 16.4. Fixed whatever its answer: no work in progress and no unverified commit is ever pushed to a branch; only the verified commit goes to a branch, at ship.** Proposed: the daemon pushes snapshots to the user's remote under a ref namespace that is not a branch; where that is not possible, snapshots stay on the sandbox's disk and in its capture, and the CLI (outside directive 5) fetches them to the user's repository as the prototype does. | The fetch into the local repository stands in for a place off the sandbox that the work is always in. | Everything in 16.4: whether a host accepts the namespace; what fires on such a push; a push credential for a plain sandbox (`fork-push` refuses anything that is not an environment fork's sandbox and pushes only to the fork's own branch `[code-6]`); the cost of a push per generation, unmeasured. |
-| Ship | `mcp/ship.ts`, on the user's machine: the user's `git` pushes the verified commit, the user's `gh` opens the pull request, `git merge-tree` predicts the merge `[code-6]`. The question before a merge is put by the door's process on the user's machine; where it cannot ask, nothing merges (6.5). **Needs the user's repository; and a person who can be asked.** | With the tools (open): from the hosted server, the push of the verified commit runs in the sandbox, the pull request is opened through the hosting site's API (as `manage-pr` does for a cloud agent `[code-6]`), and the merge prediction runs in the sandbox's repository after a fetch of the target. **The rule is the same in every home: no question shown, no merge.** Where the client did not say it can take a question, or the question was not answered by a person, ship does not merge and returns the pull request's address. For a remote the platform cannot push to, and for a commit that changes a workflow file (16.4, unknown d): the CLI (outside directive 5), with the user's own git. | The user's own `git` and `gh` stand in for a push from the sandbox and a pull request through the site's API. | **A way to ask that fails closed.** The hosted mechanism that exists does not meet the rule: `localRunAnswer` returns "accepted" with no question when the client cannot show one (`if (!call.canElicit) return { accepted: true, ask: {} }`, `mcp/tools/localAgent.ts` line 85), and the hosted server's rule for such callers is that "confirm-gated calls run unasked" (the monorepo's `mcp/server.ts` lines 166 to 168) `[code-7]`. What would meet it: a ship tool for which "cannot ask" is a refusal to merge, not consent, so that it is never registered as a confirm-gated call that runs unasked. Whether T3 Code shows a server's question, and whether the CLI's bridge carries one, are `[unknown]`; the rule above is what applies until each is shown to work. Also lacking: `manage-pr` for editors and for a sandbox (it is `agent` only `[code-6]`); the merge prediction run in a sandbox. What differs for the user is listed in 6.5. |
-| Client duty: starting the session that keeps a sandbox alive (4.6) | 4.6 designs `rlocal-alive`, started by the first client to attach. As built, the durable session a client starts is the daemon itself (`startDurable` from the bring-up in `src/sandbox.ts`; the header of `src/connection.ts` says so) `[code-7]`; no `rlocal alive` command is in `src/`. Either way a client outside starts it. **Needs a process outside the sandbox, nothing of the user's machine.** | **None today.** Needed: the hosted create starts one durable named session for the sandbox (the daemon, or 4.6's `rlocal alive`) as part of create, and a hosted call that finds none starts it again. The decision "is there work in hand" stays with the daemon, unchanged. | The client stands in for the platform starting it. | A hosted tool that starts a durable session: the hosted tools start only ephemeral ones, which are never in the session list and hold nothing alive `[code-6]` `[measured-B]`. Without it a sandbox worked on only through hosted calls is reaped at its idle timeout between calls. That a durable session with a running process holds the reaper off is measured (alive while it ran, gone within two idle timeouts after) `[measured-B]`. |
-| Client duty: the heartbeat (4.6) | The attached client's own heartbeat (`heartbeat()` on the SDK handle, `src/connection.ts`) covers a request that has been sent and has not arrived `[code-6]`. | The hosted server: the handler of each call that names a sandbox calls the controller behind `sandboxHeartbeat` in process before it opens the exec. The mutation exists (`graphql/v2/schema/sandbox.ts` line 851) `[code-7]`. | The client's heartbeat stands in for the server's own. | The call in the handler. Nothing else. |
+| Ship | `mcp/ship.ts`, on the user's machine: the user's `git` pushes the verified commit, the user's `gh` opens the pull request, `git merge-tree` predicts the merge `[code-6]`. The question before a merge is put by the door's process on the user's machine; where it cannot ask, nothing merges (6.5). **Needs the user's repository; and a person who can be asked.** | With the tools (open): from the hosted server, the push of the verified commit runs in the sandbox, the pull request is opened through the hosting site's API (as `manage-pr` does for a cloud agent `[code-6]`), and the merge prediction runs in the sandbox's repository after a fetch of the target. **The rule is the same in every home: no question shown, no merge.** Where the client did not say it can take a question, or the question was not answered by a person, ship does not merge and returns the pull request's address. For a remote the platform cannot push to, and for a commit that changes a workflow file (16.4, unknown d): the CLI (outside directive 5), with the user's own git. | The user's own `git` and `gh` stand in for a push from the sandbox and a pull request through the site's API. | **A way to ask that fails closed.** The hosted mechanism that exists does not meet the rule: `localRunAnswer` returns "accepted" with no question when the client cannot show one (`if (!call.canElicit) return { accepted: true, ask: {} }`, `mcp/tools/localAgent.ts` line 85), and the hosted server's rule for such callers is that "confirm-gated calls run unasked" (the monorepo's `mcp/server.ts` lines 166 to 168) `[code-7]`. What would meet it: a ship tool for which "cannot ask" is a refusal to merge, not consent, so that it is never registered as a confirm-gated call that runs unasked. Whether T3 Code or any given editor shows a server's question is `[unknown]` (the CLI's bridge carries it, 16.1); the rule above is what applies until each is shown to work. Through door B the host's approval of the tool call is the question, as in 6.5, and a host set to approve without showing it is the user's own setting, named in the result. Also lacking: `manage-pr` for editors and for a sandbox (it is `agent` only `[code-6]`); the merge prediction run in a sandbox. What differs for the user is listed in 6.5. |
+| Client duty: starting the session that keeps a sandbox alive (4.6) | The design's one session is `rlocal-alive` (4.6), started by the first client to attach. It is not built: until build step 6 the durable session a client starts is the daemon itself, which does not idle out (4.6, "As built") `[code-7]`. **Needs a process outside the sandbox, nothing of the user's machine.** | **None today.** Needed: the hosted create starts `rlocal-alive` as one durable named session, and a hosted call that finds it ended while there is work in hand starts it again. The decision "is there work in hand" stays with the daemon. (If the run that gates step 6 fails, 4.6's fallback replaces `rlocal-alive` everywhere, here included: the session is then the daemon, and the hosted call that finds no daemon starts it.) | The client stands in for the platform starting it. | A hosted tool that starts a durable session: the hosted tools start only ephemeral ones, which are never in the session list and hold nothing alive `[code-6]` `[measured-B]`. Without it a sandbox worked on only through hosted calls is reaped at its idle timeout between calls. That a durable session with a running process holds the reaper off is measured (4.6) `[measured-B]`. |
+| Client duty: the heartbeat (4.6) | Designed (4.6: it covers a request that has been sent and has not arrived), not built: `heartbeat()` is one line of an interface in `src/connection.ts`, and nothing in `src/` or `mcp/` calls it or `sandboxHeartbeat` `[reviewer]`. | The hosted server: the handler of each call that names a sandbox calls the controller behind `sandboxHeartbeat` in process before it opens the exec. The mutation exists (`graphql/v2/schema/sandbox.ts` line 851) `[code-7]`. | The client's heartbeat stands in for the server's own. | The call in the handler. Nothing else. |
 | Client duty: the environment's variables at ready step 8 (5.2) | A client reads the environment from Backboard and hands the scoped facts to the sandbox (`readEnvironmentFor`, `scopeSnapshot`, `src/sandbox.ts`) `[code-7]`; a fork "waits in `preparing` for a client". **Needs Backboard, nothing of the user's machine.** | The hosted server, at the call that created the fork or the restore: Backboard holds the variables, so the handler that creates the sandbox delivers them in the same call, and a fork made by a sweep gets them from the sweep's handler. A sandbox that is `preparing` when a later call arrives gets them then. | The client stands in for Backboard delivering what it already holds. | The delivery in the create and fork handlers. "Waits in `preparing` for a client" becomes "waits for the next hosted call"; `status` says so. A fork that the platform makes with no call at all (none is designed) would wait for ever; rule: none is added without this. |
 | Client duty: verification before `discard` (5.4) | The client that exported checks its own fetch (`exportForDestroy`) `[code-6]`. | The daemon and the place the export goes: the daemon names every commit and the last snapshot it holds, and the hosted handler confirms each is at the remote (16.4) before it passes `discard`. Where there is no such place (16.4, fallback), `discard` is never passed and every destroy captures. | The client's check stands in for it. | The check. And S9's promise that keep-one of twelve "takes no captures" then depends on 16.4's unknown (a): if snapshots cannot go to the remote, keep-one takes eleven captures. 5.4's sentence stays true of the prototype. |
 | Door A's process: the relay | Built: `mcp/inside.ts`, the daemon's `/up`, `Connection.serve`. A tool call made in the sandbox goes up the held stream and is run by the MCP server on the user's machine `[code-6]`. **Needs a process on the user's machine and nothing else of it.** | None. The MCP server in the sandbox dials the hosted server itself, as a cloud agent's machine does today `[code-6]`. Home tools stay with the local daemon. | The relay stands in for a sandbox that reaches Backboard and its own forks by itself. | A sign-in for an MCP client in a plain sandbox: the `agent` surface accepts a cloud agent's machine token only `[code-6]`; the other way is that the user signs in there, as on any machine, by the device grant the authorization server offers `[code-6]`. It cannot be run on raildev, where a VM cannot reach the gateway `[measured-S]`: **so the relay stays the one route built.** |
@@ -1623,7 +1802,7 @@ row and are not repeated. "Hosted server" is Railway's hosted MCP server in Back
 | Door A's process: export | As "Export" above; the same code in another process. | As "Export". | As "Export". | As "Export". |
 | The local-change note (7.3) | `checkoutBaseline` and `localNote` in `mcp/server.ts`: `git status` and file hashes in the user's directory, attached to the results of `railway_run` and `railway_check` on a sandbox `[code-7]` (not to every call; `namedStatus` does not attach it). **Needs the user's repository.** | Candidate L only. A hosted server cannot see the checkout, and the CLI's bridge adds nothing to a result `[code-7]`: with candidate H there is no note. The local-touch count is still measured by the harness. | Nothing; it is a door-B aid. | For candidate H: nothing can supply it, and 7.3 loses it. For candidate L: the note in the CLI (outside directive 5). |
 | The local target (S8) | The same daemon on the user's machine, driving the user's Docker with Compose (`src/docker.ts`, `src/compose.ts`; `dockerAvailable`, checked in `mcp/server.ts`) `[code-6]`. **Needs local Docker and the user's directory.** | **The CLI (outside directive 5)**, on the user's machine. No hosted server can reach either. `railway dev` already runs a project's services there with Docker Compose `[code-7]`. The agent's tools for it would be served by a CLI process that serves local tools, and today that is `railway mcp local`, which is a separate entry from the bridge `[code-7]`. | rlocal stands in for the Railway CLI. | The daemon and the local plan inside the CLI; local tools in the same process as the bridged ones (no mode does both `[code-7]`). **S8, one of the nine jobs, has no production home this project can build**: it stays proven on the prototype. |
-| Names the user sees | `refs/rlocal/<id8>/wip/…`, `refs/rlocal/<id8>/old/…`, branches `rlocal-<id8>/<branch>`, and the command `rlocal forget <sandbox>` (3.2). | The same shapes under Railway's name: `refs/railway/<id8>/…` and `railway-<id8>/<branch>`; `forget` becomes a subcommand of `railway sandbox` in the CLI (outside directive 5), or, where the refs are on a remote (16.4), a hosted tool that deletes them there. A proposal; nothing depends on the spelling. | The prototype's names stand in for these. | The rename, at the time something is shipped. Not done in the prototype: 3.2 keeps its names. |
+| Names the user sees | `refs/rlocal/<id8>/wip/…`, `refs/rlocal/<id8>/old/…`, branches `rlocal-<id8>/<branch>`, and the command `rlocal forget <sandbox>` (3.2), which is designed and not built: there is a function `forgetRefs` in `src/export.ts` and no command that calls it `[reviewer]`. | The same shapes under Railway's name: `refs/railway/<id8>/…` and `railway-<id8>/<branch>`; `forget` becomes a subcommand of `railway sandbox` in the CLI (outside directive 5), or, where the refs are on a remote (16.4), a hosted tool that deletes them there. A proposal; nothing depends on the spelling. | The prototype's names stand in for these. | The rename, at the time something is shipped. Not done in the prototype: 3.2 keeps its names. |
 | Skills and the canvas | Read from the checkout's disk by the local MCP server: skill folders (`registerSkills` in `mcp/skills.ts`), `canvas.html` and its script (`mcp/app/document.ts`) `[code-7]`. **Needs the checkout, as files only.** | Skills: installed by `railway setup agent`, which already installs Railway's skills `[code-7]`. The canvas: a resource the hosted server serves from its own build. | The checkout's files stand in for both. | The skill published where `railway setup agent` takes skills from (outside directive 5); the canvas resource in Backboard's build. |
 | Getting it onto a machine, and signing in | A checkout of this repository and a developer's raildev token `[code-6]`. | Hosted: one line that adds a URL, then OAuth in the browser `[code-6]`. Or the CLI as it is installed today, then `railway setup agent`, which writes the bridge entry and logs in `[code-7]`. | The checkout stands in for both. | Nothing for the hosted pieces. For the local ones, the rows above. |
 
@@ -1681,7 +1860,7 @@ home with no checkout. "Daemon" in the last column means a route on the in-sandb
 | `railway_down`, and `keep=` | `siteFor`; `record`; the sweep's rows; runs `bin/rlocal sandbox destroy --keep` from the checkout, which exports into the user's repository and verifies it before `discard` (`exportForDestroy`, `sandboxDestroy`); then writes `home: <fork>` into the checkout's target file. **Needs the user's repository.** (v6's 16.2 said "only the plan and its own records"; that was wrong and this row is the one the code supports.) | 16.2, "Down" and "Verification before `discard`"; `home` as 16.2 b. |
 | `railway_ship` | `reach` or `channelFor`; the verified record from the checkout (`readVerified`), the newer of it and the daemon's; `siteFor`; an export into the user's repository (`sandboxExport`); then the user's `git` and `gh` (`mcp/ship.ts`). A person who can be asked, before a merge. | 16.2, "Ship". |
 | `railway_open` | `reach` or `siteFor`; the verified record from the checkout; one exec in the sandbox; then `attachRelay`, which needs this process to keep running. A port forward for what is designed. | 16.2, the relay's and the forward's rows. |
-| `rlocal forget <sandbox>` (3.2) | The user's repository: it deletes refs there. | 16.2, "Names the user sees". |
+| `rlocal forget <sandbox>` (3.2) | Designed, not built as a command (`forgetRefs` in `src/export.ts` has no caller in `src/cli.ts`) `[reviewer]`. It would need the user's repository: it deletes refs there. | 16.2, "Names the user sees". |
 | Skills and canvas resources | Files of the checkout (`mcp/skills.ts`, `mcp/app/document.ts`). | 16.2, "Skills and the canvas". |
 | Any tool on the local target | Local Docker and the user's directory (`src/docker.ts`, `src/compose.ts`, `src/build.ts`). | None hosted. The CLI (outside directive 5). |
 | Duty: the held connection | Nothing local: an exec stream through the public SDK (`src/connection.ts`). A process that stays up. | Open (16.7). |
@@ -1690,7 +1869,7 @@ home with no checkout. "Daemon" in the last column means a route on the in-sandb
 | Duty: the relay | A running process, and nothing else (`mcp/inside.ts` `answerUp`; `Connection.serve`). | None needed (16.2). |
 | Duty: the port forward | A running process and a local port. Not built. | The CLI's `railway sandbox forward`. |
 | Duty: the local-change note | The user's repository (`checkoutBaseline`). | None hosted. |
-| Duty: starting the durable session, heartbeat | Nothing local (`startDurable`, `heartbeat()` in `src/connection.ts`). A process outside the sandbox. | 16.2, the two duty rows. |
+| Duty: starting the durable session, heartbeat | Nothing local. The session: `startDurable` in `src/connection.ts`, a process outside the sandbox. The heartbeat: not built. | 16.2, the two duty rows. |
 | Duty: environment variables at ready step 8 | Nothing local: read from Backboard (`readEnvironmentFor`). | 16.2, the duty row. |
 
 **What the guard test proves, and what it does not.** `test/workspace-home.test.ts` reads
@@ -1817,9 +1996,12 @@ step is what the stand-in buys, and it does not carry over.
 - **Where the six workspace tools live in production: open** (`docs/decisions.md`,
   production-home-2, item 1). Candidate H, the hosted server, with an exec per call or a stream
   held per sandbox; candidate L, a process on the user's machine that holds a stream. The
-  experiment in Backboard (16.1) exists to inform it. Until it is answered: "Backboard holds no
-  session" (7.1, 9.1, section 10) is the design, the `held` transport is not part of it, and
-  sections 9.1 and 13 gain no Backboard work from the experiment.
+  experiment in Backboard (16.1) exists to inform it. **Whose it is to decide: the coordinator's,
+  after the experiment's measurement, recorded in `docs/decisions.md`** (the owner has said that
+  nothing in this project waits on him; the head of that file). It trades an architecture rule
+  against speed, so the entry has to say which it gave up and on what numbers. Until it is
+  answered: "Backboard holds no session" (7.1, 9.1, section 10) is the design, the `held`
+  transport is not part of it, and sections 9.1 and 13 gain no Backboard work from the experiment.
 - **What a measurement on raildev can and cannot say about it.** It can say, for each shape, how
   many sockets and round trips a call costs, which processes are on its path, and where the time
   goes between them (signing, the upgrade, the gateway, the VM). It cannot say production's
@@ -1830,8 +2012,14 @@ step is what the stand-in buys, and it does not carry over.
   says so wherever it quotes one.
 - The five unknowns of 16.4, and with them whether production has a place off the sandbox for
   work between ships.
-- Whether T3 Code shows a server's question, and whether the CLI's bridge carries one. The rule
-  until then: no question shown, no merge.
+- Whether T3 Code, or any given editor, shows a server's question to a person. The rule until
+  then: no question shown, no merge.
+- Where "home" lives after a keep in a home with no checkout: a field in Backboard's listing, or
+  every call names its sandbox (16.2 b).
+- How the daemon is delivered: in the sandbox image or by a fetch at create.
+- How a call held for 240 s sits inside an edge that ends a response at 120 s (16.1).
+- Which identity authors a pull request under each credential (16.1).
+- Whether T3 Code can pair with a server at a sandbox's public domain, with no forward.
 - Everything whose home is the CLI: the bundle seed, the fallback export, the forward, the local
   target, the local-change note, the rename of `forget`. This project describes them and cannot
   build them (directive 5).
