@@ -29,6 +29,36 @@ mkdirSync(EVIDENCE, { recursive: true });
 process.env.T3_RECORD = "0";
 process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 const QUIET_FILE = "/tmp/raildev-quiet";
+// The quiet file is whoever made it's: its content says who (an agent id and a UTC time). This harness removes it only
+// when the content is its own, never overwrites another's, and starts no sandbox or browser while another's exists.
+const QUIET_MINE = `mcp agent a01ee5ed4d3348bb9 pid ${process.pid}`;
+const quietIsMine = (): boolean => {
+  try {
+    return readFileSync(QUIET_FILE, "utf8").startsWith(QUIET_MINE);
+  } catch {
+    return false;
+  }
+};
+const releaseQuiet = (): void => {
+  if (quietIsMine()) rmSync(QUIET_FILE, { force: true });
+};
+const othersQuiet = async (): Promise<void> => {
+  for (let waited = 0; existsSync(QUIET_FILE) && !quietIsMine(); waited += 5) {
+    if (waited % 60 === 0) console.log(`      waiting: ${QUIET_FILE} is another's (${waited} s)`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+};
+const takeQuiet = async (what: string): Promise<void> => {
+  for (;;) {
+    await othersQuiet();
+    try {
+      writeFileSync(QUIET_FILE, `${QUIET_MINE} ${what} ${new Date().toISOString()}\n`, { flag: "wx" });
+      return;
+    } catch {
+      // Made by another between the look and the write: wait for it.
+    }
+  }
+};
 
 let slot: string | undefined;
 function releaseSlot(): void {
@@ -69,7 +99,7 @@ const words = (result: { content?: Array<{ text: string }> }): string => (result
 let track: () => void = () => {};
 stopped = () => {
   void (async () => {
-    rmSync(QUIET_FILE, { force: true });
+    releaseQuiet();
     track();
     for (const id of created) await destroySandbox(id, facts.environmentId).catch(() => {});
     console.log(`STOPPED: asked the platform to destroy ${created.join(", ") || "nothing (none created)"}`);
@@ -96,6 +126,7 @@ try {
   run.numbers.commit = (await import("node:child_process")).spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
 
   // ---- the base: started by the CLI, as a person does in a terminal; this server has started nothing ---------------------
+  await othersQuiet();
   const upLog = join(EVIDENCE, "cli-up.log");
   const upBegan = Date.now();
   const upExit = await new Promise<number | null>(resolve => {
@@ -146,7 +177,7 @@ try {
     const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
     const carriedBefore = await server.lentCarried(base.id);
     run.check("fork start: this server is attached to the base and lends its stream before the fork is asked (the status above attached it)", attached === true && carriedBefore !== undefined, `relay ${relay ? `attached ${attached}` : "never started"}; lending ${carriedBefore === undefined ? "not listening" : `listening, ${carriedBefore} carried so far`}`);
-    writeFileSync(QUIET_FILE, `${process.pid} mcp-owed fork ${new Date().toISOString()}\n`);
+    await takeQuiet("a timed railway_fork");
     let forkBegan = 0;
     let forked: Awaited<ReturnType<typeof call>>;
     try {
@@ -156,7 +187,7 @@ try {
       await call("fork start: one railway_status waits for the fork", "railway_status", {}, /t-1/);
     } finally {
       delete process.env.RLOCAL_TIMING_FILE;
-      rmSync(QUIET_FILE, { force: true });
+      releaseQuiet();
     }
     track();
     const traced = readFileSync(traceFile, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { fork?: { beforeStart?: Record<string, number | string> } });
@@ -177,6 +208,7 @@ try {
     // ---- 3. railway_sweep (90eadb8, 3712895) ------------------------------------------------------------------------------
     // Each candidate reports a time as its last line, so the comparison has a best one to offer to keep.
     const CANDIDATES = { plain: `echo '{"ok":true,"migrate_ms":120}'`, slow: `sleep 2; echo '{"ok":true,"migrate_ms":2300}'` };
+    await othersQuiet();
     const forksBefore = (recordOf(home.project)?.forks ?? []).map(fork => fork.label);
     await call("sweep: a measure that does not run in the base makes no fork and runs nothing, and says so", "railway_sweep", { service: "api", candidates: CANDIDATES, measure: "echo this measure fails >&2; exit 3", question: "Which way keeps the rows?" }, /NO FORK WAS MADE and no candidate was run\. The measure command was tried once first, in the base[\s\S]*exit 3/);
     run.check("sweep: after the refused sweep the checkout has the forks it had", JSON.stringify((recordOf(home.project)?.forks ?? []).map(fork => fork.label)) === JSON.stringify(forksBefore), `${forksBefore.join(", ")} before; ${(recordOf(home.project)?.forks ?? []).map(fork => fork.label).join(", ")} after`);
@@ -234,6 +266,7 @@ window.addEventListener("message", event => {
 </script></body></html>`;
       const file = join(EVIDENCE, "keep-host.html");
       writeFileSync(file, page);
+      await othersQuiet();
       const browser = await Browser.launch(chrome, { width: 700, height: 1000 });
       const carried: Array<{ name: string; arguments: Record<string, unknown>; ms: number; isError: boolean; said: string; answered: string; given: string }> = [];
       let pumping = true;
@@ -327,7 +360,7 @@ window.addEventListener("message", event => {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.log(`CRASH ${crashed}`);
 } finally {
-  rmSync(QUIET_FILE, { force: true });
+  releaseQuiet();
   track();
   let left: string[] = created;
   for (let attempt = 0; attempt < 50 && left.length; attempt += 1) {

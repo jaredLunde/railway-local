@@ -164,6 +164,11 @@ try {
   };
 
   // ---- a sandbox, started from the first checkout ---------------------------------------------------------------------
+  // Nothing is started while a quiet file exists: it is another agent's timed run (this harness never makes or removes one).
+  for (let waited = 0; existsSync("/tmp/raildev-quiet"); waited += 5) {
+    if (waited % 60 === 0) console.log(`      waiting: /tmp/raildev-quiet exists (${waited} s)`);
+    await sleep(5000);
+  }
   await call("setup: railway_up starts a small sandbox on the workspace path (api on a forked db)", "railway_up", { target: "sandbox", only: ["api"], volumes: { db: "fork" }, size: "small" }, /Started in the background/);
   await call("setup: one railway_status waits to READY and begins with the home line", "railway_status", {}, /^Your workspace is sandbox [^\n]*\n[^\n]*: READY/);
   const base = recordOf(home.project)!;

@@ -21,6 +21,36 @@ mkdirSync(EVIDENCE, { recursive: true });
 process.env.T3_RECORD = "0";
 process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 const QUIET_FILE = "/tmp/raildev-quiet";
+// The quiet file is whoever made it's: its content says who (an agent id and a UTC time). This harness removes it only
+// when the content is its own, never overwrites another's, and starts no sandbox or browser while another's exists.
+const QUIET_MINE = `mcp agent a01ee5ed4d3348bb9 pid ${process.pid}`;
+const quietIsMine = (): boolean => {
+  try {
+    return readFileSync(QUIET_FILE, "utf8").startsWith(QUIET_MINE);
+  } catch {
+    return false;
+  }
+};
+const releaseQuiet = (): void => {
+  if (quietIsMine()) rmSync(QUIET_FILE, { force: true });
+};
+const othersQuiet = async (): Promise<void> => {
+  for (let waited = 0; existsSync(QUIET_FILE) && !quietIsMine(); waited += 5) {
+    if (waited % 60 === 0) console.log(`      waiting: ${QUIET_FILE} is another's (${waited} s)`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+};
+const takeQuiet = async (what: string): Promise<void> => {
+  for (;;) {
+    await othersQuiet();
+    try {
+      writeFileSync(QUIET_FILE, `${QUIET_MINE} ${what} ${new Date().toISOString()}\n`, { flag: "wx" });
+      return;
+    } catch {
+      // Made by another between the look and the write: wait for it.
+    }
+  }
+};
 
 let slot: string | undefined;
 function releaseSlot(): void {
@@ -61,7 +91,7 @@ const words = (result: { content?: Array<{ text: string }> }): string => (result
 let track: () => void = () => {};
 stopped = () => {
   void (async () => {
-    rmSync(QUIET_FILE, { force: true });
+    releaseQuiet();
     track();
     for (const id of created) await destroySandbox(id, facts.environmentId).catch(() => {});
     console.log(`STOPPED: asked the platform to destroy ${created.join(", ") || "nothing (none created)"}`);
@@ -82,12 +112,7 @@ try {
   };
   run.numbers.commit = spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
   const server = await import("../../mcp/server.ts");
-  const quiet = async (): Promise<void> => {
-    for (let waited = 0; existsSync(QUIET_FILE); waited += 5) {
-      if (waited % 60 === 0) console.log(`      waiting: ${QUIET_FILE} exists (${waited} s)`);
-      await sleep(5000);
-    }
-  };
+  const quiet = othersQuiet;
   let said = 0;
   const call = async (name: string, tool: string, input: Record<string, unknown>, expect: RegExp): Promise<{ text: string; isError: boolean }> => {
     const began = Date.now();
@@ -156,7 +181,7 @@ try {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.log(`CRASH ${crashed}`);
 } finally {
-  rmSync(QUIET_FILE, { force: true });
+  releaseQuiet();
   track();
   let left: string[] = created;
   for (let attempt = 0; attempt < 50 && left.length; attempt += 1) {
