@@ -231,22 +231,27 @@ never do. "Runs" says where its processes execute.
     copied disk carried that can act or hold by itself (the hold, the host's registration, the pids of runs in
     flight on the source, a dead session pid) and, for each host in the host list, that host's carried identity
     and in-flight turns, then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the one
-    place in `src/` that names a host, and the owner of a copy's carried host identity and its mark. **Built**
-    (`9950aa0`): the step inside ready, after the guard (`ready` in `src/workspace-server.ts`, `settle` in
-    `src/cli.ts`), restored when a host's server registers on `/host`. **Decided, not built:** the same step at
-    the daemon's own start before it listens, first in ready, and from the login profile; the restore with no
-    `/host` (the daemon finds a listed host's server among the processes); the host's version read at settle;
-    every host-specific time in the list (two of T3's are in `src/cli.ts` at `95707af`). **Not claimed** (design 5.2):
-    a host started through no login shell before any daemon started there; a sandbox rlocal did not make; a
+    place in `src/` that names a host, and the owner of a copy's carried host identity and its mark. **Every copy gets a
+    new host identity, a resume included** (decision copy-identity): the step never needs to know which kind of
+    copy the disk is, and `continues` in a resumed copy's record is a fact that decides nothing. **Built**
+    (`a0b30df`, unit-tested, run live nowhere): the step (`settleCopy` in `src/hosts.ts`) at the daemon's own
+    start before it listens and first in ready (`src/workspace-server.ts`), and as a command with no daemon
+    (`src/settle.ts`); the mark (`settled-for`, the sandbox's id); the restore with no `/host` (a tender finds a
+    listed host's server among the processes); the host's version read at the settle; every host-specific time
+    in the host's entry. **Not joined:** the login files written by `railway_open` hold no line that runs the
+    settle command (3.6). **Not claimed** (design 5.2):
+    a host started through no login shell before any daemon started there; a host found already running on a
+    copy when the step first runs (left unsettled, and said so in `/state`); a sandbox rlocal did not make; a
     host or version with no entry. "A copy that is preparing or failed runs nothing" is true of the daemon's own
-    routes and services and does not bind a host's launcher. **Decided, not built** (decisions long-think and long-think-2; design 4.6): a turn in
+    routes and services and does not bind a host's launcher. **Decided** (decisions long-think and long-think-2; design 4.6), **and built in part at `a0b30df`**: a turn in
     flight in a listed host whose server is found running is work in hand, read by the daemon from that host's own
     state through the same list, for two hours from the turn's request and no longer (the bound is the host's
-    entry's); an open host with nothing in flight is not work, and a carried run on a copy is not. Only a durable
+    entry's, **which says six hours at `a0b30df`: decided two, built six**); an open host with nothing in flight is not work, and a carried run on a copy is not. Only a durable
     exec started from outside is counted by the platform's reaper: the client that opens a sandbox for a host
-    starts the counted session there (built for `railway_open`, 3.6); while an outside client is attached the
-    daemon tells it when there is work and no session; every reply to a request from outside says when no session
-    runs. A turn started where the session has ended and no outside client is attached is not claimed. Started in a sandbox as `up --serve --durable`, the process a client starts is the
+    starts the counted session there (built for `railway_open`, 3.6); the daemon tells a client whose stream is open when there is work and no session (today that client is door
+    A's door; the connection's receiver is built at `04823ae`, and **nothing in `src/` sends the notice**); every
+    reply to a request from outside says when no session runs (built, `a0b30df`), and for every other client
+    that reply is all there is. A turn started where the session has ended and no outside client is attached is not claimed. Started in a sandbox as `up --serve --durable`, the process a client starts is the
     sandbox's one counted session (`src/alive.ts`): it starts the daemon detached and exits when the daemon has
     reported no work in hand for one linger (design 4.6). It follows the router's access log (`followLogs`, `src/docker.ts`; `routerLogName`,
     `src/compose.ts`) to say on `/wait` and `/run` which 5xx answers the router gave since the live generation
@@ -421,7 +426,7 @@ never do. "Runs" says where its processes execute.
     `.profile` guard, this server installed and registered for the agent inside, the hand-over
     note); adding the environment in the host is the person's step. It does not start the host's server (the host's own
     launcher does) and removes nothing of a host's state (`f1ab050`). It writes the login-file lines a host's
-    launcher meets (the settle's slot, two variables, the guard) and starts the sandbox's counted session from
+    launcher meets (the settle's slot, **empty at `034f8e8`: no settle line is written**, two variables, the guard), says for a resumed copy that the host's identity is kept (**against decision copy-identity; its owner has been told**), and starts the sandbox's counted session from
     outside where none runs (`ensureSession`, through `startSession`, a pinned entry point).
   - **What changed** (`mcp/changes.ts`): branch, commit, base and uncommitted changes read from
     the workspace's own git by one `/git` request to its daemon, outside the build barrier; no
@@ -738,7 +743,7 @@ Workspace invariants that reach across layers. Numbers are the design's
 | # | Invariant | Enforced at | Proved by |
 |---|---|---|---|
 | W8 | **A stale edit is refused, never merged; no reader sees half a file.** An edit of a file that exists carries the hash its caller read, the caller being the agent in both homes; the daemon refuses one that does not (decisions edit-hash-required, edit-hash-from-the-caller). A stale refusal gives no hash; only a read does (copy-settle-2). | The daemon (`src/workspace.ts`, `/edit`; `9950aa0`), not a tool. `railway-dev` passes the caller's hash (`2850922`); the hosted tools refuse before asking (3.2). No stale refusal gives a hash: daemon `65252e5`, `railway-dev` `f1ab050`, hosted `97c39b5619`. Decided, not built: the refusal's sentence is the daemon's, printed by each home as given. | `test/workspace.test.ts`, `test/mcp/tools.test.ts`. Not run live. |
-| W24 | **No turn runs in a copy unasked, claimed per host** (decisions copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers, and for a host that keeps no turn that restarts by itself; **not claimed** for the three cases of 3.3. A fork asked for from inside is always taken mid-turn. | The settle (3.3): built inside ready only. Until it runs at the daemon's start a stated hazard: a fork taken mid-turn ran the turn again when a host's server started on it (`test/door-a/runs/gate/gate-5.fork-rerun.txt`); with the settle done from outside by a stand-in it did not, once (`test/door-a/runs/gate/idle.json`). | `test/workspace.test.ts` for the step in ready. The claim: none; the design's W24 lists twelve live legs, none run with the daemon doing the settle. |
+| W24 | **No turn runs in a copy unasked, claimed per host** (decisions copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers, and for a host that keeps no turn that restarts by itself; **not claimed** for the cases of 3.3. Every copy gets a new host identity, a resume included (copy-identity). A fork asked for from inside is always taken mid-turn. | The settle (3.3): built at the daemon's start and first in ready (`a0b30df`), run live nowhere. Until its legs pass a stated hazard: a fork taken mid-turn ran the turn again when a host's server started on it (`test/door-a/runs/gate/gate-5.fork-rerun.txt`); with the settle done from outside by a stand-in it did not, once (`test/door-a/runs/gate/idle.json`). | `test/workspace.test.ts` for the step in ready. The claim: none; the design's W24 lists its live legs, none run with the daemon doing the settle. |
 | W25 | **Backboard holds no session; it may hold a stream** (3.2). No answer depends on which Backboard process or which stream carried a call or the one before it, and a resend does nothing twice. | Daemon: replies kept by request id (`KEPT_REPLIES`, `src/workspace-server.ts`). Backboard: a new id per call, the same id on the one reopen (`packages/backboard/src/handlers/http/routes/mcp/tools/sandboxWorkspaceTransport.ts`). **Known not to hold:** a repeated command that is not `once` runs again; and, on raildev's branch of the hosted tools, an edit sent with no hash reaches the daemon (which refuses it). Closed in code, not run live: a daemon restarted between carrying a request out and keeping its reply answers a resent id "interrupted, not known" (`5c7c395`). | No test. |
 
 Two deliberate, loud exceptions to I2, each a person's explicit choice and reported on every
@@ -881,8 +886,8 @@ Status, not narrative. Each is the owner's to decide.
 | Two agent surfaces | Decided for the six workspace tools: their production home is Backboard's hosted MCP server, and `railway-dev`'s six are stand-ins (decision production-home-3; 3.2). Undecided for everything else `railway-dev` offers (B1). |
 | Hosted workspace tools | A prototype behind a flag (3.2), on the branch with the held stream as default, the hash required on an edit (W8) and the counted session's start. No live proof recorded. No test of W25. Not measured in production. |
 | The hash on an edit | The agent's in both homes (W8), with no hash in a refusal: built in the daemon, `railway-dev` and the hosted tools; no live proof recorded. Not built: one sentence, the daemon's, in both homes. |
-| Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3), not built beyond `railway_open` starting the session. |
-| A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built inside ready only. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
+| Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, none run live: `railway_open` starts the session; a turn as work, with a six-hour bound against the two decided; no-session on every reply. Not built: the daemon's notice to an attached client. |
+| A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built at the daemon's start and first in ready (`a0b30df`); the login files hold no settle line; every copy gets a new host identity, a resume included (copy-identity). Run live nowhere. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
 | Work in progress on disk when this was written | Uncommitted in both repositories and described above as found: the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed; in Backboard, changes to exec (`packages/backboard/src/controllers/sandboxes/exec.ts`, `packages/backboard/src/gateways/tcpProxy/ws.ts`) and `includeVolumes` on `sandboxCheckpointCreate`. Re-check this document when they land. |
 | Workspace model | Directive 7b is set; the design is `docs/design/workspace.md`, which has not passed review. Its path is built beside the old one (3.3, 3.4, 3.6). Until the old path is deleted, section 7 describes the code and W1 lists what would move. Open: how the host's file tools reach a tree in a sandbox, where git credentials live, what the follower becomes. |
 
