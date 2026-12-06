@@ -241,7 +241,8 @@ never do. "Runs" says where its processes execute.
     are killed before removal; `c00cb7c`, `689b5fe`, unit, and once live under the freeze). The daemon starts no container it found on the disk unless the lock is
     open and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`; `/state.notStarted`
     says what was left and why; `0b382d0`. The guard is installed and read back once at the daemon's own start, before
-    the core starts, and the gate only reads that answer, which `/state.guard` says (`guardAtStart`; decision
+    the core starts, and the gate only reads that answer, which `/state.guard` says; a guard that could not be installed is asked again by the daemon (10 s apart for a
+    minute, then each minute) and the first that holds releases what was held (`guardAtStart`; decision
     guard-at-start; unit only as built so). What the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
     measured live, `test/reports/seal-freeze-live.json`). The ready procedure takes what the copy's data is from its
     caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;

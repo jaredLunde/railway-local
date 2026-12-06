@@ -757,7 +757,8 @@ export class RestartSupervisor {
     if (refused) {
       for (const { id, name } of due) {
         this.hold(name, refused, id);
-        if (refused !== NOT_OPEN && kept.has(name)) this.owe(name, id);
+        // Due by its policy and kept from it by the guard: owed, so it is started when the guard is verified.
+        if (refused !== NOT_OPEN) this.owe(name, id);
       }
       return [];
     }

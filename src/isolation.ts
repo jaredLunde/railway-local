@@ -284,26 +284,69 @@ export interface GuardSaid {
   verified: boolean;
   /** The guard's own state when verified (`on`, `none`: not on a private network, `open`: switched off by the user). */
   state?: GuardState["state"];
+  /** The guard's own sentence when verified; the last error while it is not. */
   detail: string;
   at: number;
+  /** Askings so far that ended as this one did: the failures in a row while not verified; with the one that held, once verified. */
+  attempts: number;
+  /** While not verified: when the daemon asks again by itself. */
+  nextAt?: number;
+}
+
+/** A guard that could not be installed is asked again by the daemon itself: 10 s apart for the first minute, then once a minute. */
+export function guardRetryDelay(sinceFirstFailureMs: number): number {
+  return sinceFirstFailureMs < 60_000 ? 10_000 : 60_000;
 }
 
 /**
- * The daemon's guard, installed and read back ONCE AT ITS START, before anything is started or carried (decision
+ * The daemon's guard, installed and read back AT ITS START, before anything is started or carried (decision
  * guard-at-start): `verify` runs as this is made. The gate for what was found on the disk only READS the answer (it
- * waits for the start's own asking to end, and installs nothing). `again` is the same asking made later by what
- * installs the guard anyway (ready's step 2, an apply): it records what it found, so a start that could not install
- * the guard is put right by the next of those, and /state says which it is meanwhile (`said`).
+ * waits for the start's own asking to end, and installs nothing). An asking that fails is made again by this record
+ * itself (`guardRetryDelay`) until one holds, and the first that holds calls `onVerified` (the daemon releases what
+ * was held): a workspace does not stay held until somebody happens to apply. `again`, `took` and `failed` are the
+ * same asking made by what installs the guard anyway (ready's step 2, an apply): one record, whoever asked.
+ * /state says it (`said`): verified or not, the attempts, the last error, when it asks next.
  */
-export function guardAtStart(verify: () => Promise<GuardState>, now: () => number = Date.now): { said(): GuardSaid | undefined; gate(): Promise<true | string>; again(other?: () => Promise<GuardState>): Promise<GuardState>; took(state: GuardState): GuardState; failed(error: unknown): never } {
+export function guardAtStart(
+  verify: () => Promise<GuardState>,
+  options: { now?: () => number; delay?: (sinceFirstFailureMs: number) => number; onVerified?: () => void } = {},
+): { said(): GuardSaid | undefined; gate(): Promise<true | string>; again(other?: () => Promise<GuardState>): Promise<GuardState>; took(state: GuardState): GuardState; failed(error: unknown): never; close(): void } {
+  const now = options.now ?? Date.now;
+  const delay = options.delay ?? guardRetryDelay;
   let said: GuardSaid | undefined;
-  // What an asking made elsewhere in this process found (an apply's own `ensureGuard`): recorded, and passed on.
+  let failures = 0;
+  let firstFailedAt = 0;
+  let timer: NodeJS.Timeout | undefined;
+  let closed = false;
+  // What an asking found, whoever made it (this record's own, ready's step 2, an apply's `ensureGuard`): recorded, and passed on.
   const took = (state: GuardState): GuardState => {
-    said = { verified: true, state: state.state, detail: state.detail, at: now() };
+    const was = said?.verified;
+    said = { verified: true, state: state.state, detail: state.detail, at: now(), attempts: failures + 1 };
+    failures = 0;
+    clearTimeout(timer);
+    timer = undefined;
+    if (was === false) {
+      try {
+        options.onVerified?.();
+      } catch {}
+    }
     return state;
   };
   const failed = (error: unknown): never => {
-    said = { verified: false, detail: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300), at: now() };
+    const at = now();
+    if (failures === 0) firstFailedAt = at;
+    failures += 1;
+    clearTimeout(timer);
+    timer = undefined;
+    const wait = delay(at - firstFailedAt);
+    said = { verified: false, detail: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300), at, attempts: failures, ...(closed ? {} : { nextAt: at + wait }) };
+    if (!closed) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!closed) void ask(verify).catch(() => undefined);
+      }, wait);
+      timer.unref();
+    }
     throw error;
   };
   const ask = (asking: () => Promise<GuardState>): Promise<GuardState> => asking().then(took, failed);
@@ -322,6 +365,11 @@ export function guardAtStart(verify: () => Promise<GuardState>, now: () => numbe
     again: async other => {
       await first;
       return await ask(other ?? verify);
+    },
+    close: () => {
+      closed = true;
+      clearTimeout(timer);
+      timer = undefined;
     },
   };
 }

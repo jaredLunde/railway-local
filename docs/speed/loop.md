@@ -1635,7 +1635,9 @@ stop against freeze figures in the table above are one sample each.
   freeze was meant and a stop taken. Not yet run live as the default.
 - `guardAtStart`: the daemon asks for the guard once as it starts, before the core. The supervisor's gate waits for
   that asking and reads it; it installs nothing. Ready's step 2 and an apply, which install the guard anyway, write
-  what they found to the same record, so a start that could not install it is put right by the next of those, and
-  not before. `/state.guard` says `{ verified, state, detail, at }`. Not yet run live.
+  what they found to the same record. A guard that could not be installed is asked again by the daemon itself, 10 s
+  apart for the first minute and then once a minute, and the first asking that holds releases what was held (also
+  what was down at the daemon's start and due by its policy). `/state.guard` says
+  `{ verified, state, detail, at, attempts, nextAt }`, the detail being the last error. Not yet run live.
 - A `notStarted` row ends when its container is started or removed by anybody (the unseal, ready, an apply), not
   only by the supervisor: the stale rows seen live.

@@ -318,7 +318,7 @@ export interface CoreOptions {
    * What the daemon's guard, installed and read back at its own start, said (decision guard-at-start): in /state as
    * `guard`, so a daemon that could not install it says so before anything asks.
    */
-  guard?: () => { verified: boolean; state?: string; detail: string; at: number } | undefined;
+  guard?: () => { verified: boolean; state?: string; detail: string; at: number; attempts?: number; nextAt?: number } | undefined;
   /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
   base?: () => string | undefined;
   /**
@@ -1789,10 +1789,10 @@ export class WorkspaceCore {
     return last || hosts.length || "failed" in failed ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts, ...(last?.unsettled ? { unsettled: last.unsettled, claimed: false as const } : {}), ...(last?.restored ? { restored: last.restored } : {}), ...failed } : undefined;
   }
 
-  private guardState(): { guard?: { verified: boolean; state?: string; detail: string; at: string } } {
+  private guardState(): { guard?: { verified: boolean; state?: string; detail: string; at: string; attempts?: number; nextAt?: string } } {
     try {
       const said = this.options.guard?.();
-      return said ? { guard: { verified: said.verified, ...(said.state ? { state: said.state } : {}), detail: said.detail, at: new Date(said.at).toISOString() } } : {};
+      return said ? { guard: { verified: said.verified, ...(said.state ? { state: said.state } : {}), detail: said.detail, at: new Date(said.at).toISOString(), ...(said.attempts ? { attempts: said.attempts } : {}), ...(said.nextAt ? { nextAt: new Date(said.nextAt).toISOString() } : {}) } } : {};
     } catch {
       return {};
     }

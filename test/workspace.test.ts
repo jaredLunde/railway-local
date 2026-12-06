@@ -1250,6 +1250,18 @@ test("what the guard held is finished by somebody (found live: a container held 
   } finally {
     third.close();
   }
+  // Down when the daemon started, due by its policy, kept from it by the guard and owed by nobody before: owed now, started when the guard holds.
+  nft = false;
+  starts.length = 0;
+  const always = async (args: string[]) => (args[0] === "ps" ? { status: 0, stdout: "ccc|launchpad-worker-1|always|Exited (1) 1 minute ago\n", stderr: "" } : await run(args));
+  const fourth = new RestartSupervisor("launchpad", gateOf(), { run: always, events: { ...events, drain: () => [] as never }, heldFile, owner: "sbx-1", retryMs: 60_000 });
+  try {
+    assert.deepEqual([await fourth.reconcile(), fourth.notStarted().map(row => row.container)], [[], ["launchpad-worker-1"]]);
+    nft = true;
+    assert.deepEqual([await fourth.retry(), starts, fourth.notStarted(), existsSync(heldFile)], [["launchpad-worker-1"], ["ccc"], [], false]);
+  } finally {
+    fourth.close();
+  }
   // Another machine's record (a copy of the disk) owes nothing here.
   mkdirSync(dirname(heldFile), { recursive: true });
   writeFileSync(heldFile, JSON.stringify({ owner: "sbx-1", held: ["launchpad-api-1"] }));
@@ -1306,25 +1318,54 @@ test("guard-at-start: the guard is asked once as the record is made, the gate on
     if (!nft) throw new Error("the guard could not be installed (Operation not permitted)\nsecond line");
     return { state: "on" as const, attached: [], detail: "installed and read back" };
   };
-  const failing = guardAtStart(verify, () => 1_800_000_000_000);
+  const failing = guardAtStart(verify, { now: () => 1_800_000_000_000 });
   assert.equal(asked, 1, "asked at the start, before anybody asks the gate");
   // The gate waits for the start's asking and reads it; asked again and again it installs nothing.
   assert.match(String(await failing.gate()), /guard has not been verified in this boot, so nothing found on the disk is started \(the guard could not be installed \(Operation not permitted\)\)/);
   nft = true;
   assert.notEqual(await failing.gate(), true);
   assert.equal(asked, 1);
-  assert.deepEqual(failing.said(), { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: 1_800_000_000_000 });
+  assert.deepEqual(failing.said(), { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: 1_800_000_000_000, attempts: 1, nextAt: 1_800_000_010_000 });
   // /state says it.
   const core = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), guard: () => failing.said() });
-  assert.deepEqual(core.state().guard, { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: "2027-01-15T08:00:00.000Z" });
+  assert.deepEqual(core.state().guard, { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: "2027-01-15T08:00:00.000Z", attempts: 1, nextAt: "2027-01-15T08:00:10.000Z" });
   // Ready's step 2 or an apply installs it: the record is theirs to put right, and the gate reads that.
   assert.equal((await failing.again()).state, "on");
   assert.equal(asked, 2);
   assert.equal(await failing.gate(), true);
-  assert.deepEqual(core.state().guard, { verified: true, state: "on", detail: "installed and read back", at: "2027-01-15T08:00:00.000Z" });
+  assert.deepEqual(core.state().guard, { verified: true, state: "on", detail: "installed and read back", at: "2027-01-15T08:00:00.000Z", attempts: 2 });
   // A later install that fails is said too, and holds what is found from then on.
   await assert.rejects(failing.again(async () => { throw new Error("nft went away"); }));
   assert.notEqual(await failing.gate(), true);
+  failing.close();
+  // The daemon asks again by itself: 10 s apart for the first minute, then once a minute.
+  const { guardRetryDelay } = await import("../src/isolation.ts");
+  assert.deepEqual([0, 10_000, 59_999, 60_000, 600_000].map(guardRetryDelay), [10_000, 10_000, 10_000, 60_000, 60_000]);
+  // A guard that fails twice, then holds: nobody applies, nobody asks; the record asks, says its attempts and the
+  // last error meanwhile, and the first success releases what was held, once.
+  let tries = 0;
+  let released = 0;
+  const waits: number[] = [];
+  const twice = guardAtStart(
+    async () => {
+      tries += 1;
+      if (tries <= 2) throw new Error(`nft said no (${tries})`);
+      return { state: "on" as const, attached: [], detail: "installed and read back" };
+    },
+    { delay: since => (waits.push(since), 25), onVerified: () => void (released += 1) },
+  );
+  assert.match(String(await twice.gate()), /nft said no \(1\)/);
+  assert.deepEqual([twice.said()?.verified, twice.said()?.attempts, released], [false, 1, 0]);
+  for (let waited = 0; twice.said()?.attempts !== 2 && waited < 300; waited += 1) await sleep(5);
+  assert.deepEqual([twice.said()?.verified, twice.said()?.attempts, twice.said()?.detail, typeof twice.said()?.nextAt, released], [false, 2, "nft said no (2)", "number", 0]);
+  for (let waited = 0; !twice.said()?.verified && waited < 300; waited += 1) await sleep(5);
+  assert.deepEqual([await twice.gate(), tries, twice.said()?.attempts, twice.said()?.nextAt, released, waits.length], [true, 3, 3, undefined, 1, 2]);
+  await sleep(80);
+  assert.deepEqual([tries, released], [3, 1], "verified: it asks no more");
+  twice.close();
+  // And the daemon gives it the release: what the supervisor owes is asked for at once.
+  const source = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(source.includes("{ onVerified: () => void restarts?.retry() }"));
   // Verified at the start: open at once, and not on a private network there is nothing to guard.
   const none = guardAtStart(async () => ({ state: "none" as const, attached: [], detail: "not on a Railway private network" }));
   assert.equal(await none.gate(), true);

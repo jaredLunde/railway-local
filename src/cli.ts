@@ -870,9 +870,11 @@ async function serve(flags: Flags): Promise<void> {
   // Made after the core (its gate reads the core's lock); /state reads it through this.
   let restarts: RestartSupervisor | undefined;
   // The guard, installed and read back now, at this daemon's start: before the core starts, and so before anything
-  // is started or carried (decision guard-at-start). The supervisor's gate only reads the answer; /state says it.
-  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))))) : undefined;
+  // is started or carried (decision guard-at-start). The supervisor's gate only reads the answer; /state says it. A guard
+  // that could not be installed is asked again by the record itself, and the first that holds releases what was held.
+  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host])))), { onVerified: () => void restarts?.retry() }) : undefined;
   daemonGuard = guardNow;
+  if (guardNow) process.once("exit", () => guardNow.close());
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
