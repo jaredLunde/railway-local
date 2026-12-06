@@ -312,6 +312,28 @@ export function attachServer(stateDir: string, onLine: (line: string) => void, e
   };
 }
 
+/** A relay's own marks for one request, epoch ms on the sandbox's clock (see `relay`). */
+export interface RelayMarks {
+  startedAt: number;
+  relayAt: number;
+  lineAt: number;
+  askedMs: number;
+  wroteAt: number;
+  n: number;
+}
+
+/**
+ * A reply that splits its own time (it carries `parts` or `steps`) with one more part under `name`; any other
+ * reply as it is. Pure. The daemon adds `request` (src/workspace-server.ts `answerHttp`), the relay `relay`.
+ */
+export function withPart(reply: unknown, name: string, value: unknown): unknown {
+  if (!reply || typeof reply !== "object" || Array.isArray(reply)) return reply;
+  const given = reply as { parts?: unknown; steps?: unknown };
+  const parts = given.parts && typeof given.parts === "object" && !Array.isArray(given.parts) ? (given.parts as Record<string, unknown>) : undefined;
+  if (!parts && !Array.isArray(given.steps)) return reply;
+  return { ...given, parts: { ...(parts ?? {}), [name]: value } };
+}
+
 /**
  * The relay a held stream runs. Down: one JSON line in (`{ id, route, body }`), one JSON line out
  * (`{ id, status, reply }`), each passed to the daemon on its socket. Up: a request the daemon sends to the client is
@@ -321,6 +343,13 @@ export function attachServer(stateDir: string, onLine: (line: string) => void, e
  * client gone, and a caller that reconnects and asks again with the same `id` gets the daemon's kept reply.
  */
 export async function relay(stateDir: string, input: NodeJS.ReadableStream = process.stdin, output: (line: string) => void = line => void process.stdout.write(line), counted = Boolean(process.env.RAILWAY_SANDBOX_ID)): Promise<void> {
+  // Where a caller's wait goes on this side of the stream (all epoch ms, this machine's clock): the process began
+  // (`startedAt`), its code was loaded and it began to read (`relayAt`), the request's line arrived (`lineAt`),
+  // the daemon answered (`askedMs` later) and the reply was written (`wroteAt`). `n` counts the requests it has
+  // answered: the first one on a new stream is the one that waits for this process to start.
+  const startedAt = Math.round(Date.now() - process.uptime() * 1000);
+  const relayAt = Date.now();
+  let answered = 0;
   let buffer = "";
   const pending = new Set<Promise<void>>();
   const detach = attachServer(stateDir, output);
@@ -333,10 +362,16 @@ export async function relay(stateDir: string, input: NodeJS.ReadableStream = pro
     }
     // The client's answer to a request that went up: back to whoever waits in the daemon. Nothing is written for it.
     if (typeof asked.up === "string") return void (await requestServer(stateDir, "/up/reply", { up: asked.up, status: asked.status, reply: asked.reply }));
+    const lineAt = Date.now();
     const answer = await requestServer(stateDir, String(asked.route ?? ""), asked.body, asked.id);
+    answered += 1;
+    const marks: RelayMarks = { startedAt, relayAt, lineAt, askedMs: Date.now() - lineAt, wroteAt: Date.now(), n: answered };
     // In a sandbox, beside the reply and outside it (no route's reply changes): the counted session is not running.
     // A client that reads this starts the session again; nothing is said while it runs (design 4.6).
-    output(`${JSON.stringify({ id: asked.id, ...(answer ?? { status: 503, reply: { error: "rlocal's daemon is not answering here" } }), ...(counted && !aliveRunning(stateDir) ? { session: false } : {}) })}\n`);
+    // The relay's marks: in the reply's own `parts` when it has parts or steps (a seal, a ready), and beside the
+    // reply on the first request this relay answers, whatever the route. No other line is changed.
+    const told = answer ? { status: answer.status, reply: withPart(answer.reply, "relay", marks) } : { status: 503, reply: { error: "rlocal's daemon is not answering here" } };
+    output(`${JSON.stringify({ id: asked.id, ...told, ...(answered === 1 ? { relay: marks } : {}), ...(counted && !aliveRunning(stateDir) ? { session: false } : {}) })}\n`);
   };
   try {
     for await (const chunk of input) {

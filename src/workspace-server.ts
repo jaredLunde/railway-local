@@ -6,6 +6,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
+import { withPart } from "./apply-client.ts";
 import { mark } from "./timing.ts";
 import type { TakeChecked, TakeWritten } from "./teardown.ts";
 import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
@@ -263,6 +264,22 @@ export function takeOf(body: unknown): { take?: Take; error?: string } {
   if (typeof given.token !== "string" || !/^[A-Za-z0-9]{1,80}$/.test(given.token)) return { error: "a take's token is 1 to 80 letters and digits" };
   if (given.stores !== undefined && !(Array.isArray(given.stores) && given.stores.length <= 50 && given.stores.every(path => typeof path === "string" && /^\/[^\0\n'"`$\\]{1,400}$/.test(path)))) return { error: "a take's stores are absolute paths" };
   return { take: { kind: given.kind, token: given.token, ...(given.stores ? { stores: given.stores as string[] } : {}) } };
+}
+
+/** A take's manifest by its time: the wait for a still disk, the syncs and the manifest, and the shell's own split of the latter when it prints one. */
+export interface TakeMs {
+  stillMs?: number;
+  wholeMs?: number;
+  totalMs: number;
+  split?: Record<string, number>;
+}
+
+/** A seal's own marks, epoch ms on the daemon's clock, beside its counted steps. */
+export interface SealMarks {
+  enteredAt: number;
+  sealingWaitMs: number;
+  stepsMs: number;
+  returnedAt: number;
 }
 
 /** The freeze's own parts, each in ms: the listing, the apps' pause, the stores' durable commands, the stores' pause. */
@@ -1331,17 +1348,21 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number; take?: Take } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]>; take?: TakeWritten; parts?: { freeze?: FreezeMs; take?: { stillMs?: number; wholeMs?: number; totalMs: number } } }> {
+  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number; take?: Take } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]>; take?: TakeWritten; parts?: { freeze?: FreezeMs; take?: TakeMs; seal?: SealMarks } }> {
+    // The seal's own marks (epoch ms): entered, the wait for another seal being taken, the counted steps' sum, returned.
+    const enteredAt = Date.now();
+    const takeMs = (written: TakeWritten): TakeMs => ({ ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs, ...(written.split ? { split: written.split } : {}) });
     // Another seal is being taken right now: this one waits for THAT seal to end and joins it (or, if it was given
     // up, takes its own). It never waits for the other holder to release.
     if (this.lock === "sealing") await this.until(() => this.lock !== "sealing", options.waitMs ?? 10 * 60_000);
+    const sealingWaitMs = Date.now() - enteredAt;
     // Sealed already (by another take, or by this asker before): joined. The base is as that seal left it, whatever
     // kind this one asked for, and stays so until the last holder releases.
     if (this.lock === "sealed") {
       this.holdSeal(options);
       // A take that joins writes its own manifest too: the base is as still for it as for the take that sealed.
       const written = options.take ? await this.takeManifest(options.take) : undefined;
-      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid(), ...(written ? { take: written, parts: { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } } : {}) };
+      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid(), ...(written ? { take: written } : {}), parts: { ...(written ? { take: takeMs(written) } : {}), seal: { enteredAt, sealingWaitMs, stepsMs: 0, returnedAt: Date.now() } } };
     }
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -1419,8 +1440,10 @@ export class WorkspaceCore {
       did(`the take's manifest (${written.ok ? `${written.file.split("/").pop()}: still ${written.stillMs ?? "?"} ms, syncs and manifest ${written.wholeMs ?? "?"} ms` : `NOT written: ${written.reason}`})`);
     }
     // The seal's own parts for whoever splits its time: the freeze by its Docker calls, the take's manifest by its wait and its writing.
-    const parts = { ...(freeze && stopped.ms ? { freeze: stopped.ms } : {}), ...(written ? { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } : {}) };
-    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid(), ...(written ? { take: written } : {}), ...(Object.keys(parts).length ? { parts } : {}) };
+    // And the seal's marks: nothing is awaited between `enteredAt` and the first counted step but `sealingWaitMs`,
+    // and nothing after the last one, so `enteredAt + sealingWaitMs + stepsMs` is `returnedAt` to the millisecond's rounding.
+    const parts = { ...(freeze && stopped.ms ? { freeze: stopped.ms } : {}), ...(written ? { take: takeMs(written) } : {}), seal: { enteredAt, sealingWaitMs, stepsMs: steps.reduce((sum, step) => sum + step.ms, 0), returnedAt: Date.now() } };
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid(), ...(written ? { take: written } : {}), parts };
   }
 
   /**
@@ -2835,6 +2858,16 @@ let syncWatched = false;
 /** For /state: the synchronous child processes of the last five minutes that held the loop for 100 ms or more, the longest first. */
 export const slowSyncCalls = (now = Date.now()): SyncBlock[] => syncBlocks.filter(row => now - row.at <= LAG_WINDOW_MS).sort((a, b) => b.ms - a.ms).slice(0, 8);
 
+/**
+ * The calls that held this process's loop (`SYNC_BLOCK_MS` or more each) and ended while a request was here, or in the
+ * `beforeMs` before it arrived: a request that arrives while the loop is held is not seen to arrive until the call
+ * ends, so its wait shows as a block just before `arrivedAt`. `at` is when the call ended. Pure but for the record it reads.
+ */
+export function requestBlocks(arrivedAt: number, answeredAt: number, beforeMs = 10_000, rows: SyncBlock[] = syncBlocks): { blocks?: SyncBlock[] } {
+  const seen = rows.filter(row => row.at >= arrivedAt - beforeMs && row.at <= answeredAt);
+  return seen.length ? { blocks: seen.slice(-12) } : {};
+}
+
 /** What is kept of a command line: the program's name and the words after it that are plain (letters and dashes), up to the first that is not. */
 export function plainCommand(program: unknown, args: unknown): string {
   // execSync is given one string: only its first word is the program's.
@@ -2901,9 +2934,12 @@ export function answerHttp(core: WorkspaceCore, request: IncomingMessage, respon
     request.on("error", detach);
     return;
   }
+  // The request's own marks (epoch ms): its headers arrived, its body was read, its answer was written.
+  const arrivedAt = Date.now();
   let text = "";
   request.on("data", chunk => (text += chunk));
   request.on("end", () => {
+    const readAt = Date.now();
     let asked: unknown = {};
     try {
       asked = JSON.parse(text || "{}");
@@ -2912,8 +2948,11 @@ export function answerHttp(core: WorkspaceCore, request: IncomingMessage, respon
     const began = Date.now();
     void core.handle(request.url ?? "", asked, id).then(answer => {
       // The daemon's own share of what the caller waits: the rest is the way here (an exec, a process started for it).
-      response.writeHead(answer.status, { "content-type": "application/json", "x-rlocal-ms": String(Date.now() - began) });
-      response.end(JSON.stringify(answer.reply));
+      // A reply that splits its own time (a seal, an unseal, a ready) also says when it arrived here and when it
+      // left: what a caller waited beyond these is the way here, not this daemon.
+      const answeredAt = Date.now();
+      response.writeHead(answer.status, { "content-type": "application/json", "x-rlocal-ms": String(answeredAt - began) });
+      response.end(JSON.stringify(withPart(answer.reply, "request", { arrivedAt, readAt, answeredAt, ...requestBlocks(arrivedAt, answeredAt) })));
     });
   });
 }

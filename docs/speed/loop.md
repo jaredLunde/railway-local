@@ -1795,3 +1795,78 @@ at an apply.
 **Not measured:** a holder that dies (the lapse) live; a guard retry with an attached host; the once-a-minute
 retry pace; a stop seal under the W7 loop; a seal over no cron mark; a platform teardown of a fork; `/seal{take}`
 and `/take-check`; the last-check legs; the four fixes above live.
+
+## Run 31-H read: where the base's and the copy's waits go, and the marks to prove it
+
+No live slot: read from the client's timed passes (run 31-H: `sweep`, `again`, `again2`) and from the code.
+Each figure says which.
+
+**1. `/seal`: the wait is before the seal is entered, not in it.** The seal's manifest carries the daemon's
+own clock (`sealedAt`, written at the end of the step `manifest`), and the forks' evidence kept it. Placed on
+the client's clock, with the counted steps before and after it (measured, run 31-H):
+
+| pass | stream open | seal entered (`sealedAt` less the steps before it) | so waited before | seal returned (entered plus all steps) | reply at the client |
+|---|---|---|---|---|---|
+| sweep | 1.84 s | 7.11 s | 5.27 s | 14.90 s | 15.05 s |
+| again | 2.24 s | 7.31 s | 5.07 s | 12.50 s | 12.71 s |
+| again2 | 1.70 s | 4.91 s | 3.21 s | 10.60 s | 10.74 s |
+
+The return leg agrees to 0.14 to 0.21 s on all three, so the two clocks agree and the whole unexplained wait
+lies between the client's `stream:open` and the daemon entering `seal()`. Read: in the daemon nothing is
+awaited there. A request is read, looked up under its id, routed, and `seal()` waits only for another seal
+that is being taken (none here) before its step timer starts; after the last step nothing is awaited either
+(the reply is kept in a file and written). What is left is the way in: the stream's command in the guest is
+`node … src/apply-client.ts --relay`, a process that starts when the stream opens, and the first request waits
+for it. The same shows on every fork (measured, run 31-H): the first `/state` on a fork's new stream took
+1.76 to 2.17 s where the next took 0.35 to 0.48 s, and when the fork's daemon was not up yet the relay's own
+503 came after 2.0 to 2.1 s, which is the stream's exec and the relay's start with no daemon time in it. On
+the base the same start costs 3.2 to 5.3 s: one CPU, the workload running, 25 to 48 % of the time waited for
+the CPU. Not ruled out by this reading: a synchronous call holding the daemon's loop as the request arrives.
+
+The marks, so the next run says it outright (epoch ms; unit-tested, not run live):
+
+- `parts.request { arrivedAt, readAt, answeredAt, blocks? }`: the daemon's HTTP side, on every reply that
+  splits its own time (`steps` or `parts`: a seal, an unseal, a ready). `blocks`: the synchronous calls of
+  100 ms or more that ended while the request was here or in the ten seconds before it arrived.
+- `parts.seal { enteredAt, sealingWaitMs, stepsMs, returnedAt }`: `seal()` itself.
+  `enteredAt + sealingWaitMs + stepsMs` is `returnedAt`.
+- `parts.relay { startedAt, relayAt, lineAt, askedMs, wroteAt, n }`: the relay's process began, its code was
+  loaded, the request's line arrived, the daemon answered, the reply was written; `n` counts its requests. The
+  same object is beside the reply (`relay`, as `session` is) on the first request a relay answers, whatever
+  the route, so a fork's first `/state` is split too.
+
+**2. The take's syncs and manifest (3.6 to 3.7 s measured; the split below is read).** The shell is the
+client's (`wholeWriteShell`); the daemon only starts it. In order under a freeze: the durable step (which ends
+in a `sync` inside the bucket store's container: system-wide), the seal's own `sync` (25, 32, 78 ms measured),
+the still look (350 ms measured, of which 200 ms is its sleep: so one walk of every vouched tree and store is
+about 0.15 s), then `sync`, a walk for the counts, `docker info`, `docker images` twice, a second walk with
+the 200 files written last, each hashed by its own `sha256sum | cut` in a subshell (about 600 processes),
+and `sync`. The fork's own disk check runs little but that loop (a `find` and a hash per file) and took 2.5
+to 3.4 s (measured, run 31-H), so a process costs about 3 ms there and the loop is most of the 3.6 s. In a
+local container, 200 files: the loop 123 ms, one `sha256sum` over the list 4 ms, the lines identical
+(measured locally, not in a sandbox).
+
+- Order and duplication only, the client's file: hash the 200 in one process (`xargs -0 sha256sum`, the line
+  rewritten to `hash <sum> <path>`); ask Docker for its images once and let that call say whether Docker
+  answers; one walk for the counts and the list. The same holds for the after-check and the copy's disk check.
+- The syncs are not where the time is (the seal's is 25 to 78 ms with the stores just made durable); dropping
+  the seal's own before a take would save that and no more. Not done.
+- The manifest of the TREES could be built while the stores are made durable (the apps are paused first, so
+  the trees are quiet), but the mark must stay after the stores pause, or the after-check refuses every store
+  the durable step wrote. That moves the hashes before the mark: a file changed between the two would be
+  caught only if it is one of the 200. It changes what the second witness says; proposed, not built, and
+  worth little once the loop is one process.
+- The daemon passes on any `<name>_ms=` line the shell prints as `parts.take.split { <name>: ms }`.
+
+**3. `/state` and `/ready` in the copy (3.2 to 5.3 s on the path).** Measured, run 31-H, all twelve forks:
+the first `/state` 1.76 to 4.03 s (3.4 to 3.5 s in `sweep`, where the first try was the relay's 503 at 2.0 s),
+`/ready` 0.93 to 1.38 s. So the larger part is the first request on a new stream again, not the procedure. Of
+`/ready`, a round trip is 0.35 to 0.48 s (a `/state` on the same stream) and the daemon's own blocks in the
+forks' `/state` name step 1: `docker ps` 106 to 136 ms and `docker rm` of the carried containers 388 to
+535 ms (measured, `again`). The guard's install, the git steps and the manifest are what is left, under about
+0.3 s together; the reply's `steps` has each, and the client did not keep them. The wait for "the disk is a
+copy" is in the fork's own `rlocal up`, after `/ready`, and found the lock open at once (`up:lock-before`
+`open`, 0.5 s after the process began, which is its start).
+
+The base's daemon log was not kept by the harness: the evidence directory holds the forks' files and the
+base's facts only.

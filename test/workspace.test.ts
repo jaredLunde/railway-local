@@ -2262,6 +2262,61 @@ async function served() {
   return { ...made, stream, close: () => (made.core.close(), server.closeAllConnections(), server.close()) };
 }
 
+test("where a seal's wait goes: the request's marks, the seal's and the relay's are in its parts, and the first request on a stream says when its relay began", async () => {
+  const { withPart } = await import("../src/apply-client.ts");
+  const { requestBlocks } = await import("../src/workspace-server.ts");
+  const { takeWritten } = await import("../src/teardown.ts");
+  // The rule, pure: only a reply that splits its own time is given a part; any other is the same object.
+  const plain = { lock: "open" };
+  assert.equal(withPart(plain, "relay", { n: 1 }), plain);
+  assert.equal(withPart("text", "relay", {}), "text");
+  assert.deepEqual(withPart({ ok: true, steps: [] }, "request", { a: 1 }), { ok: true, steps: [], parts: { request: { a: 1 } } });
+  assert.deepEqual(withPart({ ok: true, parts: { take: { totalMs: 3 } } }, "relay", { n: 2 }), { ok: true, parts: { take: { totalMs: 3 }, relay: { n: 2 } } });
+  // The calls that held the loop while a request was here, or just before it was seen to arrive.
+  const rows = [{ at: 1000, ms: 300, what: "docker ps", where: "src/docker.ts:1" }, { at: 20_500, ms: 4000, what: "git status", where: "src/workspace.ts:1" }, { at: 21_200, ms: 150, what: "sync", where: "src/workspace-server.ts:1" }, { at: 30_000, ms: 200, what: "docker rm", where: "src/cli.ts:1" }];
+  assert.deepEqual(requestBlocks(21_000, 22_000, 10_000, rows).blocks?.map(row => row.what), ["git status", "sync"]);
+  assert.deepEqual(requestBlocks(50_000, 51_000, 10_000, rows), {});
+  // The take's shell may time its own pieces: each `<name>_ms=` line but `whole_ms` is passed on by its name.
+  const dir = scratchDir("rlocal-split-");
+  writeFileSync(join(dir, "m"), "save box fork\n");
+  writeFileSync(join(dir, "m.at"), "");
+  const split = takeWritten({ status: 0, out: "waited_s=0\nsync_first_ms=31\ncount_ms=140\nimages_ms=420\nhash_ms=1800\nsync_last_ms=22\nwhole_ms=2500\n", ms: 2850 }, join(dir, "m"), 0.2);
+  assert.deepEqual([split.ok, split.wholeMs, split.stillMs, split.split], [true, 2500, 350, { sync_first: 31, count: 140, images: 420, hash: 1800, sync_last: 22 }]);
+  assert.equal("split" in takeWritten({ status: 0, out: "waited_s=0\nwhole_ms=2500\n", ms: 2850 }, join(dir, "m"), 0.2), false, "a shell that times nothing more says nothing more");
+
+  const { stream, close } = await served();
+  try {
+    const client = await stream();
+    const before = Date.now();
+    client.write({ id: "seal-marks-1", route: "/seal", body: { token: "t1", by: "a test" } });
+    const sealed = await client.next(0);
+    const after = Date.now();
+    const reply = sealed.reply as { ok: boolean; steps: Array<{ ms: number }>; parts: { request: { arrivedAt: number; readAt: number; answeredAt: number }; seal: { enteredAt: number; sealingWaitMs: number; stepsMs: number; returnedAt: number }; relay: { startedAt: number; relayAt: number; lineAt: number; askedMs: number; wroteAt: number; n: number } } };
+    assert.equal(reply.ok, true);
+    const { request, seal, relay } = reply.parts;
+    // In order, on one clock: the line reached the relay, the request the daemon, the seal was entered and returned, the answer was written and passed on.
+    const order = [before, relay.lineAt, request.arrivedAt, request.readAt, seal.enteredAt, seal.returnedAt, request.answeredAt, relay.wroteAt, after];
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), JSON.stringify(reply.parts));
+    assert.ok(relay.startedAt <= relay.relayAt && relay.relayAt <= relay.lineAt, "the relay's process began before it read");
+    // Nothing is awaited in a seal outside its counted steps but the wait for another seal being taken.
+    assert.equal(seal.sealingWaitMs, 0);
+    assert.equal(seal.stepsMs, reply.steps.reduce((sum, step) => sum + step.ms, 0));
+    assert.ok(Math.abs(seal.returnedAt - seal.enteredAt - seal.stepsMs) <= 5, `entered to returned is the steps (${seal.returnedAt - seal.enteredAt} against ${seal.stepsMs})`);
+    // The first request this relay answered says so beside the reply; the next does not, and a reply with no parts is left as it is.
+    assert.deepEqual([relay.n, (sealed.relay as { n: number }).n], [1, 1]);
+    client.write({ id: "seal-marks-2", route: "/state", body: {} });
+    const state = await client.next(1);
+    assert.deepEqual(["relay" in state, "parts" in (state.reply as object), (state.reply as { lock: string }).lock], [false, false, "sealed"]);
+    // A second holder joins: its reply carries the same marks, with no step of its own.
+    client.write({ id: "seal-marks-3", route: "/seal", body: { token: "t2", by: "another" } });
+    const joined = (await client.next(2)).reply as { joined: boolean; parts: { seal: { stepsMs: number; enteredAt: number; returnedAt: number }; request: object; relay: { n: number } } };
+    assert.deepEqual([joined.joined, joined.parts.seal.stepsMs, joined.parts.relay.n, joined.parts.seal.enteredAt <= joined.parts.seal.returnedAt, typeof (joined.parts.request as { arrivedAt: number }).arrivedAt], [true, 0, 3, true, "number"]);
+    await client.drop();
+  } finally {
+    close();
+  }
+});
+
 test("W21 (daemon's half): a request sent up the held stream is answered by the attached client, and with no client attached the caller is told so at once", async () => {
   const { core: daemon, stream, close } = await served();
   try {
@@ -3430,7 +3485,8 @@ test("W17 (the returning user): in a sandbox the relay's reply line carries sess
     // No session was ever recorded here: not running.
     assert.equal(aliveRunning(record), false);
     const none = await ask(true);
-    assert.deepEqual([none.status, none.session, Object.keys(none).sort()], [200, false, ["id", "reply", "session", "status"]]);
+    // (`relay`: the first request a relay answers carries the relay's own marks, beside the reply too.)
+    assert.deepEqual([none.status, none.session, Object.keys(none).sort()], [200, false, ["id", "relay", "reply", "session", "status"]]);
     assert.equal((none.reply as { session?: unknown }).session, undefined, "beside the reply, not in it");
     // The session runs (its pid file names a live process): nothing is said.
     writeFileSync(join(record, ALIVE_FILE), `${process.pid}\n`);

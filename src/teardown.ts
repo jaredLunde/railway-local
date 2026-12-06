@@ -274,6 +274,8 @@ export interface TakeWritten {
   wholeMs?: number;
   /** The length of one look for a still disk, in seconds (1, or the shorter one taken under a freeze). */
   stillLookS: number;
+  /** The shell's own split of `wholeMs`, when it prints one: every other `<name>_ms=<n>` line, by name. */
+  split?: Record<string, number>;
 }
 
 /** What the source's after-check of a take said: `whole=ok`, or `whole=<why>` (the client's words, unchanged). The take's file is removed either way. */
@@ -312,6 +314,9 @@ export function runTakeShell(script: string, timeoutMs: number): Promise<{ statu
 export function takeWritten(ran: { status: number; out: string; ms: number; timedOut?: boolean }, file: string, stillLookS: number): TakeWritten {
   const wholeMs = Number(/(?:^|\n)whole_ms=(\d+)/.exec(ran.out)?.[1]);
   const moving = /(?:^|\n)whole=moving (.*)/.exec(ran.out)?.[1];
+  // Whatever else the shell timed, by the name it gave it (`sync_first_ms=12`): passed on, never needed.
+  const split: Record<string, number> = {};
+  for (const [, name, ms] of ran.out.matchAll(/(?:^|\n)([a-z][a-z0-9_]*)_ms=(\d+)(?=\n|$)/g)) if (name !== "whole") split[name!] = Number(ms);
   let firstLine: string | undefined;
   try {
     firstLine = readFileSync(file, "utf8").split("\n")[0];
@@ -325,6 +330,7 @@ export function takeWritten(ran: { status: number; out: string; ms: number; time
     totalMs: ran.ms,
     ...(Number.isFinite(wholeMs) ? { wholeMs, stillMs: Math.max(0, ran.ms - wholeMs) } : {}),
     stillLookS,
+    ...(Object.keys(split).length ? { split } : {}),
   };
 }
 
