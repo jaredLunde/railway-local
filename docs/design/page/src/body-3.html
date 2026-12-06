@@ -467,7 +467,8 @@ sequenceDiagram
 <tr><td>Home</td><td>The workspace the agent is running beside. An agent has exactly one.</td></tr>
 <tr><td>Door</td><td>Where the agent's home is. Door A: home is the sandbox. Door B: home is the user's machine. A door owns nothing.</td></tr>
 <tr><td>Workspace tools</td><td><code>read</code>, <code>write</code>, <code>edit</code>, <code>search</code>, <code>list</code>, <code>run</code>. How any agent reaches any sandbox it is not running in.</td></tr>
-<tr><td>Attached client</td><td>One loop of rlocal's code on the user's machine: connect, export on notification, relay, ship.</td></tr>
+<tr><td>Attached client</td><td>One loop of rlocal's code on the user's machine: connect, export on notification, relay, ship. A stand-in.</td></tr>
+<tr><td>Stand-in</td><td>A piece of the prototype that would not exist in a product, built because it is what can be run on raildev. Section 5 names the production home of each.</td></tr>
 <tr><td>Relay</td><td>How a tool call from inside a sandbox reaches Backboard or another sandbox: up the held stream to the attached client, and on from there.</td></tr>
 <tr><td>Work in hand</td><td>What the daemon counts as a reason to stay alive: a build, a run, a recent request or file change, an agent turn in flight, a connected person, an explicit hold.</td></tr>
 <tr><td>Hand-over note</td><td>What an agent arriving in a sandbox is shown first: what was asked, what has been done, what is running, the last check.</td></tr>
