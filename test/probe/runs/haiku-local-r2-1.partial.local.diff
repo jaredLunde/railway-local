@@ -1,0 +1,29 @@
+diff --git a/apps/web/views.js b/apps/web/views.js
+index a1eaf36..1f9ca2f 100644
+--- a/apps/web/views.js
++++ b/apps/web/views.js
+@@ -244,6 +244,7 @@ ${flash ? `<div class="flash flash-${flash.kind}" role="${flash.kind === "error"
+ <footer class="foot">
+   ${environment(env)}
+   <p class="keys">Keys: <kbd>n</kbd> new post, <kbd>/</kbd> search, <kbd>j</kbd> and <kbd>k</kbd> move between posts, <kbd>l</kbd> like, <kbd>Enter</kbd> open.</p>
++  <p>Sandbox preview</p>
+ </footer>
+ </body>
+ </html>`;
+@@ -261,7 +262,7 @@ export function homePage({ me, view, posts, more }) {
+   ${postList(posts, me, more, following ? `<p>Nothing here yet. Your timeline fills with posts from people you follow.</p><p><a class="button button-ink" href="/everyone">See what everyone is posting</a></p>` : `<p>Nobody has posted yet. Be the first.</p>`)}`;
+ }
+ 
+-export function profilePage({ me, user, posts, more, withReplies }) {
++export function profilePage({ me, user, posts, more, withReplies, pinnedPost }) {
+   const base = `/u/${encodeURIComponent(user.handle)}`;
+   const joined = new Date(user.created_at);
+   return `<section class="profile" aria-labelledby="profile-name" data-profile="${esc(user.handle)}" data-user-id="${user.id}">
+@@ -279,6 +280,7 @@ export function profilePage({ me, user, posts, more, withReplies }) {
+       <span>Joined ${MONTHS[joined.getUTCMonth()]} ${joined.getUTCFullYear()}</span>
+     </p>
+   </section>
++    ${pinnedPost ? `<div style="border-top: 1px solid var(--border); padding-top: 24px; margin-bottom: 24px;"><p style="margin: 0 0 12px 0; font-size: 0.875em; color: var(--text-secondary); font-weight: 500;">Pinned by @${esc(user.handle)}</p><div class="posts" data-posts>${postItem(pinnedPost, me)}</div></div>` : ""}
+   ${tabs([{ href: base, label: "Posts", on: !withReplies }, { href: `${base}?tab=replies`, label: "Posts and replies", on: withReplies }])}
+   ${postList(posts, me, more, user.is_viewer ? `<p>You have not posted yet.</p><p><a class="button button-ink" href="/#compose">Write your first post</a></p>` : `<p>@${esc(user.handle)} has not posted yet.</p>`)}`;
+ }

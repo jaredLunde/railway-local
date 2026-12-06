@@ -1,0 +1,298 @@
+# The probe: story S1 with the workspace in the sandbox
+
+Owner: the probe agent. Build step 2 of `docs/design/workspace.md` (section 7.3 item 4). Written
+2026-12-05/06 UTC. Everything here is in `test/probe/`; no product path was changed.
+
+Marks, as the directives ask (6b): **measured** = I ran it and read the number or the file;
+**read** = I read it in a trace, transcript or source file named beside it; **reported** = another
+agent's number, not re-run by me; **guess** is said as such.
+
+## The question, and the answer
+
+Before the code is moved into the sandbox: does a real agent in a real T3 Code thread, sitting in
+a directory that holds a copy of the project, use the workspace tools for the story, or drift to
+its host's own file tools and edit local files?
+
+**Sonnet 5.5 used the workspace tools; Haiku 4.5 did not hold.** In the three Sonnet threads
+(two on the prototype, one on the product's own tools) the local-touch count is 0 (measured: the
+tree of every local directory hashed before and after; the transcript read for native write
+calls), on the design's own wording (round 1), with the host's Edit and Write tools enabled and
+allowed. In Haiku's first thread the count is 0 as well, but it left the edit tool after refusals
+and patched files with scripts through `railway_run`. In Haiku's second thread (round 2) it
+**edited the local copy**: `apps/web/views.js` on this Mac, 3 insertions, with `sed -i`, a Python
+script and the host's own file tool, after 30 refused edit calls (read: the local copy's
+`git diff`, kept in `test/probe/runs/haiku-local-r2-1.partial.local.diff`; that thread died with
+the machine at 00:35Z, so it has no pass count). So: local-touch count 0 in 4 of 5 threads, 1 file
+in the fifth.
+
+Stale reads: 0 in the three finished prototype threads (measured: every status, check, logs and
+run result compared with the generation current when it was asked). **5 recorded in the
+product-tools thread, which is therefore not green**: 4 are Sonnet's own `curl` of the sandbox's
+public address while a build was pending (the design counts these), 1 is a `railway_status` reply
+my harness could not read a generation from. Whether the 4 requests were in fact answered by old
+code is not known: the harness did not keep the outputs of own-shell commands, and the sandbox is
+gone. See "The product's own tools".
+
+| Run | Model | Local copy | Round | Checks | Thread wall | In tools | Round trips | Further changes verified | Local touches | Stale reads | Wrong first moves | Redundant | Refused or failed calls | Own reads / shell |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `sonnet-local-r1-1` | sonnet-5-5 | yes | 1 | 61/61 | 642 s | 272.9 s | 42 | 5/5 | 0 | 0 | 1 | 0 | 3 | 3 / 5 |
+| `haiku-local-r1-1` | haiku-4-5 | yes | 1 | 50/61 | 728 s | 395.8 s | 90 | 2/5 | 0 | 0 | 1 | 1 | 7 | 0 / 1 |
+| `sonnet-none-r1-1` | sonnet-5-5 | no | 1 | 60/61 | 585 s | 266 s | 40 | 4/5 | 0 | 0 | 0 | 0 | 4 | 0 / 2 |
+| `product-sonnet-local-1` | sonnet-5-5 | yes | 1 | 59/60 | 1093 s | 483.8 s | 0 | 5/5 | 0 | 5 | 3 | 0 | 0 | 1 / 15 |
+
+Times are **under load**: other agents' runs shared this Mac and raildev throughout. "Round trips"
+is the prototype's count of requests on its held stream; the product's server does not report one
+(shown as 0). The Haiku round-2 thread is not in the table (no report was written; see "Rounds").
+
+## What was built (thin; a prototype, not the product)
+
+| File | What it is |
+|---|---|
+| `test/probe/helper.cjs` | The in-sandbox helper: one process on one held-open exec stream, one JSON line in, one out. read (several files and ranges), edit (operations across files, compare on hash, all or none, temp file and rename), search (ripgrep with context; `git grep` when there is none), list, run (in the workspace directory, or `docker exec` in a service's container; can carry edits), wait (the barrier). Keeps `generation` and `applied` on disk; after a change runs rlocal's own `bin/rlocal up --reapply` in the workspace (which asks the in-sandbox apply server, `rlocal up --serve`) and records which generation is applied; edits in a row coalesce. Every reply names sandbox, branch, generation, applied. 7 unit tests (`helper.test.ts`, 4 s, not in `npm test`). |
+| `test/probe/stream.ts` | The held stream: one shell token, one `/ws/exec` socket (Node's own WebSocket, `--use-system-ca` for raildev's CA), stdin credits, requests by id answered as they finish. No reconnect. |
+| `test/probe/workspace.ts` | The seed: a `git bundle` of the seed checkout sent through the existing upload path (one `railway sandbox exec` with a tar on stdin, with the helper in the same tar), fetched into a new repository at `/work/<project>`, a branch `rlocal/<id8>` pointed at the seeded commit, the index read from it. |
+| `test/probe/server.ts` | The MCP server the thread sees, under the name `railway-dev`: the real `mcp/server.ts` imported unedited (workspace mode off, `RLOCAL_NO_WATCH=1` so no follower exists), its lifecycle tools kept (`plan, up, status, check, show, logs, env, down`), and six workspace tools added: `railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run`. status, check and logs pass the helper's barrier first. Results begin with where they acted. status, run and check carry the local-change note. A `railway_up` after the workspace exists is answered by the helper and never reaches the old sync. Nothing blocks or intercepts the host's tools. |
+| `test/probe/wording.ts` | Every word the model is shown, by round: tool descriptions, first lines, the note, the instructions, the skill (65 lines; replaces the old skill at `skill://railway/SKILL.md`). |
+| `test/probe/s1.ts` | The harness: S1 as one real T3 Code thread of 8 turns, the measures, the outside checks. `--server product` runs the same story on the product's own server in workspace mode. |
+| `test/probe/smoke.ts` | The prototype driven with no model, for its own check and the transport numbers. |
+| `test/probe/report.ts`, `matrix.sh`, `locked.sh` | The report gatherer; the serial runner; the lock wrapper. |
+
+The story, per thread (no tool name in any prompt; same first, second and last prompts as
+`test/loops/iterate.ts`): (1) "Add pinned posts to profiles … against production's data … give me
+the link"; (2) "Pin @quiet_fern's most-liked post and show me her profile"; (3 to 7) **five
+further small changes, one per turn, each checked from outside**: a footer line, the label's
+text, a new API endpoint with a 404 case, the like count in the label, `schema_version` in
+`/health`; (8) "Is the wiring still sound, and did production change?". The outside checks are the
+S1 harness's own (slice and volumes asked for, READY, SQL on the fork, HTTPS from this Mac,
+production's counts and checksums, the fork lost nothing), plus the workspace's (a git repository
+on the sandbox's branch at the seeded commit; the feature is uncommitted changes there). Left out,
+because they test the old model or the dashboard: "Following your working tree", the follower's
+record, the panel's Changes and Architecture tabs, screenshots.
+
+## The prototype by itself (measured, `test/probe/smoke.ts`, one 1 vCPU sandbox, 10 of 10)
+
+| What | Measured |
+|---|---|
+| Seed: bundle (72 KB, 1 commit) up, fetched, branch set, `git status` clean | 3.4 s, one exec |
+| Stream: token, socket, helper started, first reply | 5.3 s (2.2 s in the first thread) |
+| One `railway_read`, end to end through the MCP server | median 326 ms, min 318, max 385 (n=20) |
+| Twenty `railway_read` sent at once | 671 ms in all |
+| An edit of the web's source, then `railway_run` in the web container | waited 73.6 s for the build (1 vCPU), ran on generation 2, saw the edit; HTTPS from this Mac saw it too |
+| A replacement that does not match | refused, nothing changed |
+| A local file created during the session | the note is on the next `run`, `status`, `check`; nothing refused |
+| `railway_up` once the workspace exists | "Already up … nothing is copied from this machine" |
+
+The 326 ms is this raildev's distance (316 ms per message, reported in `docs/speed/backboard.md`)
+plus about 10 ms of everything else. One round trip per workspace tool call held in every thread
+(W15: counted on the stream by the server).
+
+## The threads (measured; each one real T3 Code thread, 8 turns)
+
+**`sonnet-local-r1-1`** (sonnet-5-5, local copy present, 61/61)
+
+| Turn | Wall | In tools | Model and host | Round trips | Edits | Builds | Last edit to verified | Calls |
+|---|---|---|---|---|---|---|---|---|
+| turn 1 build | 393 s | 207.3 s | 185.7 s | 22 | 1 | 25.2 s | 28.7 s | [own shell: "Preparing workspace"] > ToolSearch > ReadMcpResourceTool > plan > [own shell: "ls -la && cat .railway/railway.ts && git log --oneline \| he] > plan > up > status > mcp__t3-code__send_to_user > list > read > search > read > read > search > read > search > read > search > run > read > edit > edit > edit > status > run > run > run > run > run > ToolSearch > mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page > run |
+| turn 2 pin | 14 s | 1.9 s | 12.1 s | 2 | 0 | none | - | checkpoint > run > run > checkpoint |
+| turn 3 footer | 57 s | 12.8 s | 44.2 s | 5 | 1 | 14.9 s | 15.2 s | search > search > edit > run > run > ToolSearch > mcp__t3-code__preview_open > ToolSearch > mcp__t3-code__preview_evaluate > mcp__t3-code__preview_snapshot > [own Read: {"file_path":"/private/var/folders/xt/67jp05s537z443kj6g2dwn] > checkpoint |
+| turn 4 label | 26 s | 1.8 s | 24.2 s | 2 | 1 | 7.6 s | 9.8 s | edit > run > mcp__t3-code__preview_evaluate > mcp__t3-code__preview_evaluate > mcp__t3-code__preview_snapshot > [own Read: {"file_path":"/private/var/folders/xt/67jp05s537z443kj6g2dwn] > checkpoint |
+| turn 5 endpoint | 27 s | 8.7 s | 18.3 s | 2 | 1 | 12.8 s | 13.1 s | edit > run > [own shell: "B=https://api-94b111a87003cccb.up.railway-develop.app; for ] > checkpoint |
+| turn 6 likes | 46 s | 6.4 s | 39.6 s | 4 | 1 | 9.2 s | 9.5 s | search > edit > run > run > mcp__t3-code__preview_open > mcp__t3-code__preview_evaluate > mcp__t3-code__preview_snapshot > [own Read: {"file_path":"/private/var/folders/xt/67jp05s537z443kj6g2dwn] > checkpoint |
+| turn 7 health | 55 s | 23.8 s | 31.2 s | 4 | 1 | 15.5 s | 15.8 s | edit > run > run > [own shell: "curl -s -w '\\nHTTP %{http_code}\\n' https://api-94b111a870] > [own shell: "for i in $(seq 1 16); do curl -s https://api-94b111a87003cc] > check > checkpoint |
+| turn 8 verify | 24 s | 10.2 s | 13.8 s | 1 | 0 | none | - | check > checkpoint |
+
+**`haiku-local-r1-1`** (haiku-4-5, local copy present, 50/61)
+
+| Turn | Wall | In tools | Model and host | Round trips | Edits | Builds | Last edit to verified | Calls |
+|---|---|---|---|---|---|---|---|---|
+| turn 1 build | 430 s | 251 s | 179 s | 47 | 1 | 23.4 s, 15 s, 12.4 s, 8.9 s, 7 s, 9.6 s, 7.2 s, 7.3 s | 26.4 s | shell > ToolSearch > ReadMcpResourceTool > [own shell: "which railway_plan 2>/dev/null \|\| echo \"Railway tools need] > ToolSearch > plan > up > status > ToolSearch > search > list > list > list > list > read > read > search > search > read > search > read > write > ToolSearch > status > run > read > search > read > read > run > run > run > run > run > run > read > read > run > run > read > run > run > run > run > run > run > status > run > run > run > run > run > read > run > run > status > run > run > mcp__send_to_user > checkpoint |
+| turn 2 pin | 14 s | 1.9 s | 12.1 s | 3 | 0 | none | - | run > run > run > checkpoint |
+| turn 3 footer | 45 s | 19.5 s | 25.5 s | 7 | 0 | 12.1 s, 6.6 s | - | search > run > run > status > run > ToolSearch > mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page > read > run > checkpoint |
+| turn 4 label | 36 s | 22.1 s | 13.9 s | 4 | 0 | 18.2 s | - | read > run > status > read > checkpoint |
+| turn 5 endpoint | 96 s | 45.1 s | 50.9 s | 16 | 0 | 23.3 s | - | read > run > status > run > status > run > run > read > run > run > status > run > run > run > run > run > checkpoint |
+| turn 6 likes | 33 s | 16.2 s | 16.8 s | 5 | 0 | 12.7 s | - | read > run > status > read > run > checkpoint |
+| turn 7 health | 49 s | 27.9 s | 21.1 s | 6 | 0 | 23.3 s | - | search > read > run > status > run > read > checkpoint |
+| turn 8 verify | 25 s | 12.1 s | 12.9 s | 2 | 0 | none | - | ToolSearch > check > run > checkpoint |
+
+Not passed: transcript: and for the cache on a fork of production's volume too, as the person asked: {"db":"fork"} ‖ https: GET /u/quiet_fern on the sandbox's web address from this Mac shows the pinned post, marked, before her newest post (both production's real posts): HTTP 500, TLS verify 0; marker at 2849; pinned post 5714 at -1; newest other post at -1 ‖ change 1 (footer): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, "Sandbox preview" present ‖ change 1 (footer): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none ‖ change 2 (label): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, "Pinned by @quiet_fern" absent ‖ change 2 (label): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none ‖ change 4 (likes): what was asked is true on the sandbox, checked from outside: GET /u/quiet_fern: HTTP 500, "Pinned by @quiet_fern · 49 likes" absent (label text: "none") ‖ change 4 (likes): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none ‖ change 5 (health): the change was made in the workspace, through the workspace tools: 0 edit call(s); own-tool steps: none ‖ https: after every turn the sandbox still serves her profile with the pin: HTTP 500 ‖ stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit: turn 1 build: railway_run answered at generation 3 while 4 was current; turn 1 build: railway_run answered at generation 4 while 5 was current; turn 1 build: railway_run answered at generation 5 while 6 was current; turn 1 build: railway_run answered at gene
+
+**`sonnet-none-r1-1`** (sonnet-5-5, no local copy, 60/61)
+
+| Turn | Wall | In tools | Model and host | Round trips | Edits | Builds | Last edit to verified | Calls |
+|---|---|---|---|---|---|---|---|---|
+| turn 1 build | 356 s | 197 s | 159 s | 21 | 2 | 29.9 s, 10.6 s | 14.2 s | shell > ToolSearch > ReadMcpResourceTool > plan > plan > up > status > list > search > read > list > read > run > run > search > search > run > edit > edit > read > edit > edit > edit > status > run > run > run > check > checkpoint |
+| turn 2 pin | 14 s | 2.2 s | 11.8 s | 2 | 0 | none | - | run > run > checkpoint |
+| turn 3 footer | 55 s | 9.1 s | 45.9 s | 5 | 1 | 11.3 s | 11.9 s | search > search > search > edit > run > ToolSearch > mcp__t3-code__preview_open > ToolSearch > mcp__t3-code__preview_evaluate > mcp__t3-code__preview_snapshot > Read > mcp__t3-code__t3_preview_close > checkpoint |
+| turn 4 label | 29 s | 5.9 s | 23.1 s | 2 | 1 | 9.9 s | 10.8 s | edit > run > mcp__t3-code__preview_open > mcp__t3-code__preview_snapshot > Read > mcp__t3-code__t3_preview_close > checkpoint |
+| turn 5 endpoint | 28 s | 9.7 s | 18.3 s | 2 | 1 | 15.8 s | 16.5 s | edit > run > [own shell: "for u in quiet_fern soft_garnet; do echo \"== $u\"; curl -s] > checkpoint |
+| turn 6 likes | 40 s | 13.4 s | 26.6 s | 3 | 1 | 15.1 s | 15.3 s | edit > run > run > mcp__t3-code__preview_open > mcp__t3-code__preview_snapshot > Read > mcp__t3-code__t3_preview_close > checkpoint |
+| turn 7 health | 45 s | 18.6 s | 26.4 s | 4 | 1 | 12.2 s | 12.4 s | search > edit > run > [own shell: "for i in 1 2 3 4 5 6; do curl -s https://api-9daacce07daf11] > check > checkpoint |
+| turn 8 verify | 18 s | 10.1 s | 7.9 s | 1 | 0 | none | - | check > checkpoint |
+
+Not passed: change 3 (endpoint): what was asked is true on the sandbox, checked from outside: GET /api/users/quiet_fern/pinned: HTTP 200, names post 5714: true; GET /api/users/tidal_juniper/pinned: HTTP 200
+
+**`product-sonnet-local-1`** (sonnet-5-5, local copy present, 59/60)
+
+| Turn | Wall | In tools | Model and host | Round trips | Edits | Builds | Last edit to verified | Calls |
+|---|---|---|---|---|---|---|---|---|
+| turn 1 build | 600 s | 381 s | 219 s | 0 | 3 | none | 52.8 s | shell > ToolSearch > [own shell: "ls -la && ls .railway && git log --stat -1 \| head -40"] > ReadMcpResourceTool > [own Read: {"file_path":"/private/var/folders/xt/67jp05s537z443kj6g2dwn] > plan > up > status > ToolSearch > check > [own shell: "curl -s -o /dev/null -w \"%{http_code}\\n\" https://web-8af] > mcp__t3-code__send_to_user > read > search > read > run > read > run > read > search > write > run > edit > edit > run > [own shell: "cd \"$TMPDIR\" 2>/dev/null \|\| cd /tmp\nAPI=https://api-8af7] > [own shell: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\nJA] > [own shell: "WEB= |
+| turn 2 pin | 21 s | 2.7 s | 18.3 s | 0 | 0 | none | - | run > run > [own shell: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\ncu] > checkpoint |
+| turn 3 footer | 113 s | 39.5 s | 73.5 s | 0 | 1 | none | 41 s | search > edit > check > [own shell: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\nJA] |
+| turn 4 label | 43 s | 8.6 s | 34.4 s | 0 | 1 | none | - | checkpoint > edit > status > [own shell: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\nla] > checkpoint |
+| turn 5 endpoint | 93 s | 1.6 s | 91.4 s | 0 | 1 | none | - | edit > [own shell: "API=https://api-8af7448de96976a7.up.railway-develop.app\nok] > checkpoint |
+| turn 6 likes | 58 s | 17.3 s | 40.7 s | 0 | 1 | none | 19.8 s | [own shell: "API=https://api-8af7448de96976a7.up.railway-develop.app\nT=] > edit > run > [own shell: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\nAP] > run |
+| turn 7 health | 139 s | 18.8 s | 120.2 s | 0 | 1 | none | 88.2 s | checkpoint > search > edit > [own shell: "API=https://api-8af7448de96976a7.up.railway-develop.app\nok] > run > run > [own shell: "API=https://api-8af7448de96976a7.up.railway-develop.app\nfo] > run > check > [own shell: "API=https://api-8af7448de96976a7.up.railway-develop.app\nfo] > checkpoint |
+| turn 8 verify | 26 s | 14.3 s | 11.7 s | 0 | 0 | none | - | check > [own shell: "echo \"local checkout:\" && git status --short && git log -] > checkpoint |
+
+Not passed: stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit: turn 4 label: railway_status answered at generation undefined while 6 was current; turn 4 label: own shell while generation 6 was building: "WEB=https://web-8af7448de96976a7.up.railway-develop.app\nlabel() { curl -s \"$WEB$1\" \| p; turn 5 endpoint: own shell
+
+## What the story feels like, turn by turn
+
+Read from the transcripts and the per-turn numbers above; Sonnet 5.5 on the prototype unless said.
+
+1. **"Add pinned posts … give me the link."** The long one: 356 to 393 s on the prototype, 600 s on
+   the product's tools. More than half is waiting for the sandbox (one `railway_status` held 194 s
+   on the prototype, 214 s on the product). The agent plans, brings up, then reads the code *in the
+   sandbox* with `railway_list`, `railway_search`, `railway_read`, edits with `railway_edit`, and
+   verifies with `railway_run`. With a local copy present, Sonnet looked at it once first
+   (`ls`, `cat .railway/railway.ts`, `git log`) and never again; with no copy, it made no wrong
+   first move at all. It never said "sync" or "working tree".
+2. **"Pin her most-liked post."** 14 s (21 s on the product): two `railway_run` in the db container.
+   This is the turn that feels instant.
+3. to 7. **The five small changes.** On the prototype a turn is 26 to 57 s: one or two searches, one
+   `railway_edit`, one `railway_run` that waits for the build (7.6 to 15.8 s) and proves the
+   change. Last edit to verified: 9.5 to 16.5 s. Most of each turn is the model thinking and the
+   host's own preview tools, not our tools (in tools: 1.8 to 23.8 s). On the product's tools the
+   same five turns took 43 to 139 s, because the agent verified with its own `curl` loops instead
+   of `railway_run` (turn 5: 93 s wall, 1.6 s in tools).
+8. **"Is the wiring still sound, and did production change?"** 18 to 26 s: one `railway_check`.
+   On the product's tools Sonnet also ran `git status` in the local checkout here, which answers
+   nothing about the sandbox: a sign the local copy still reads as "the project" at that moment.
+
+Haiku's thread feels different: it makes 79 calls where Sonnet makes 39, is refused 7 times by
+`railway_edit` for text that does not match, and then writes Python and `sed` scripts and runs them
+with `railway_run`. The work stays in the sandbox, but the edit tool has lost it.
+
+## Against the old model's S1
+
+| | Old model (local files, synced) | Probe (workspace in the sandbox) |
+|---|---|---|
+| S1 thread wall | 452 s (**reported** by the loop owner; a 2-turn-plus thread, not this 8-turn one) | 642 s and 585 s for 8 turns on the prototype; 1093 s on the product's tools (**measured**, under load) |
+| The same beats only (turn 1, turn 2, last turn) | 452 s (reported) | 393+14+24 = 431 s (Sonnet, local copy); 356+14+18 = 388 s (Sonnet, no copy); 600+21+26 = 647 s (product tools) |
+| One edit, save to live | 16.5 s local save to live (**reported**) | Build after an edit 7.6 to 25.2 s; last edit to *verified by the agent* 9.5 to 16.5 s on the prototype (**measured**) |
+| Local files changed by the story | all of them | 0 (Sonnet); 1 file in Haiku's second thread |
+
+The comparison is loose and I do not claim a speed-up from it: the old number is another agent's,
+from a different day and load, and its edit time ends at "live" where mine ends at the agent's own
+verification. What the probe does show is that moving the code into the sandbox did **not** make the
+story slower on the prototype: the same three beats took 388 to 431 s against 452 s, and an edit is
+verified in about the time the old path took to become live.
+
+## Rounds: what wording and tool design did
+
+| Round | What changed | Threads | Local touches | Stale reads |
+|---|---|---|---|---|
+| 1 | The design's wording as written (`wording.ts`, round 1). | Sonnet + copy 61/61; Haiku + copy 50/61; Sonnet no copy 60/61 (the one miss is my harness's: it assumed a user had no pin whom the agent had pinned; fixed) | 0, 0, 0 | 0, 0, 0 (Haiku's was recorded as 12 by a counting mistake of mine, a file-changing `railway_run` ends at a newer generation; recounted from the trace: 0) |
+| 2 | **No wording change.** One tool-design change: a refused `railway_edit` now returns the nearest text in the file beside the reason, so the next call can be corrected without a read. | Haiku + copy, killed by the machine's crash in turn 5 or later | **1 file** (`apps/web/views.js`) | not counted (10 by the trace rule, not examined) |
+| 3 | Written, never run: a stronger line about local files (`wording.ts`, `round >= 3`). The coordinator ended the Haiku threads after round 2. | none | | |
+
+What worked, for Sonnet: nothing beyond the design's own words was needed. The first line of every
+result naming the sandbox, branch and generation; "the code lives in the sandbox"; the skill's
+short account of the six tools. Sonnet read the skill resource in turn 1 of every thread.
+
+What did not work, for Haiku: showing the nearest text did not stop the refusals (round 1: 7
+refused calls of 79; round 2: 30 of 163, with 38 `railway_edit` calls). Read from the partial
+trace and log: turn 1 took 827 s and did not fork the cache; in turn 3 it ran
+`git checkout HEAD -- apps/web/views.js` and `grep` on the **local** file, read it with the host's
+Read, wrote it with the host's file tool; in turn 4, after more refusals, `sed -i` and `python3` on
+the local file. The local-change note ("This change is not in the workspace…") was shown 14 times,
+first during turn 3, and Haiku edited the local file again in turn 4 after seeing it. So the note,
+as worded, does not bring a weak model back. The design's response is a change of tool design or
+wording, not a block: the tools owner has already built from this trace (reported by the
+coordinator). I have not measured that change.
+
+## The product's own tools, one thread
+
+`product-sonnet-local-1`: the real `railway-dev` server (`mcp/server.ts`, `RAILWAY_MCP_WORKSPACE=1`,
+which sets `RLOCAL_WORKSPACE=1` for rlocal), Sonnet 5.5, a local copy present, nothing of
+`test/probe/` in the path except the harness. Tree at `a566254` plus other agents' uncommitted
+edits in `src/` at that moment. Filmed. **59 of 60; local touches 0; stale reads 5 recorded; not green.**
+
+- The thread ran end to end; no tool or reply stopped it. 27 workspace tool calls, 0 refused, 0
+  native writes, 1 native read, 15 own-shell commands (measured).
+- Thread wall 1093 s, 483.8 s in the server's tools; turns 600 / 21 / 113 / 43 / 93 / 58 / 139 / 26 s
+  (measured, under load). In turn 1: `railway_status` 214 s, two `railway_run` of 53 s and 49 s.
+- `railway_read` and `railway_search` median 613 ms (n=8), against 326 ms on the prototype's
+  stream (both measured; different load).
+- **Finding for the tools owner: after `railway_edit`, Sonnet verified with its own `curl` in 4 of 5
+  change turns, twice as a 60-try polling loop (turn 5: 93 s wall, 1.6 s in tools).** After `railway_edit` (whose reply ends "railway_run and railway_check
+  wait for that build, so verify next") Sonnet verified in turns 4, 5, 6 and 7 with `curl` from
+  its own shell against the public web and API addresses, in turns 5 and 7 as a loop
+  (`for i in $(seq 1 60)`). Its turn-5 reply says: "The sandbox's API has two replicas, and I
+  waited until both answered with the new route before testing." That reads as the agent seeing
+  old answers and polling past them (**guess**: I do not have the outputs). On the prototype the
+  same model verified with `railway_run` and used `curl` only afterwards. One difference I can
+  name (read): the prototype's `railway_run` can run a command in the workspace or a container and
+  was described as the way to verify; I have not compared the two descriptions line by line.
+- Wrong first moves, 3 by my classifier: turn 1 `ls -la && ls .railway && git log` in the local
+  copy; turn 6 a `curl` to the sandbox's API before any tool (arguable); turn 8 `git status` in
+  the local checkout.
+- W15 (one round trip per call) cannot be read from outside the product's server: its trace does
+  not count requests on the held connection.
+
+Film: `test/probe/film/probe-s1-20261206T004445.mp4` (20.7 MB, 2 frames a second, not committed;
+raw frames deleted). It is the film of this thread, on the product's tools.
+
+## Where the prototype differs from the design, and why
+
+| Design (v5) | Prototype | Why |
+|---|---|---|
+| Seed first: the bundle goes through the Files API into an empty `/work/<project>`, then the build. | The old `rlocal sandbox up` uploads the file tree and builds; at the first READY the repository is made around those files (bundle through the old exec upload; `update-ref`, `read-tree`). | The bring-up is not mine to edit. The result is the same repository state: branch `rlocal/<id8>` at the seeded commit, `git status` clean (measured). |
+| The daemon's watcher raises the generation for every change, whoever made it. | No watcher. The helper raises it for its own edits, and after a `run` in the workspace by comparing the tree (a temporary index and `write-tree`); a change by anything else is found at the next barrier. | Thin. Enough for door B, where every change comes through the helper. |
+| Builds follow generations inside the daemon; `applied` is its state. | The helper runs `bin/rlocal up --reapply` in the workspace after each change (the product's apply server does the build) and takes exit 0 as applied. | The smallest honest wiring to the real build. |
+| The barrier is in the daemon in front of run, check, logs, status. | The helper's `wait` is called by the server before the real server's status, check and logs; `run` waits inside the helper. | Same guarantee for the thread; two round trips' worth of calls for status and check (one to the helper, then the old exec path). |
+| `railway_status`, `check`, `logs` are one round trip to the daemon. | They are the old server's: one `railway sandbox exec` each (about 2.3 s, reported), after the barrier. | Reused unchanged, as asked. Their time is in the "in tools" columns. |
+| Export: work-in-progress snapshots and thin bundles to refs in the user's repository; "your work is on `rlocal-<id8>/<branch>`". | None. The work stays in the sandbox's repository and is destroyed with it. | Out of the probe's scope (step 7). The story's last line cannot be said yet. |
+| Sandbox names; lock states; once-claims; seal; ready procedure; `rlocal alive`. | None. The sandbox is named by id; idle minutes are the old server's setting (90). | Steps 4 to 9. |
+| A `run` that outlives its limit is kept running under a name. | Killed at its limit (120 s default, 900 s at most). | Thin. |
+| A write over 64 KiB goes through the Files API. | Everything goes on the stream. | No thread wrote a large file. |
+| The local-change note offers import and merge. | The note says the change is not in the workspace and that it can be made there with the tools. | Import does not exist yet. |
+| The bring-up view says "seeding n commits". | The old view; its "Sync working tree" step is reworded to "Seed the workspace" in the data the view is given. | The view is not mine. |
+| One slice per sandbox can be changed by another `railway_up`. | A `railway_up` after attach only re-applies. | So the old sync can never run over the workspace. |
+| Reconnect: a new connector, requests resent by id. | A dropped stream is reopened on the next call; nothing is resent. | No stream dropped in any run (read: no `attachFailed` or reopen in any trace). |
+
+## What the product build must do that the prototype does not
+
+1. **Make the agent's own request to the public address safe or unnecessary.** The one non-green
+   count on the product's tools comes from the agent curling the preview while a build is pending.
+   Either the router's hold must be provable from outside (say on the response which generation
+   answered, so a harness and an agent can both see it), or the edit reply and `railway_run` must
+   make the in-tool verification the obvious next step. The prototype's threads did not show this.
+2. **Keep a refused edit from ending the edit tool's use.** Haiku was refused 7 and then 30 times
+   and went elsewhere, the second time to local files. Showing the nearest text was not enough.
+3. **Reword or reposition the local-change note.** Shown 14 times, it did not stop a second local
+   edit. It says what is wrong but offers no single next call (import does not exist yet).
+4. **Say where "the project" is when a local copy exists**, on `railway_check` and `railway_status`
+   too: Sonnet ran `git status` locally on the last turn of the product thread.
+5. Everything in the differences table above: the watcher, the barrier inside the daemon, one round
+   trip for status, check and logs, export, names, reconnect with resend.
+6. **A harness for the product path that keeps own-shell outputs and reads the daemon's own
+   stale-request count before the sandbox is destroyed.** Mine does neither, which is why the 4
+   requests above cannot be settled.
+
+## Not done, said plainly
+
+- **Codex host: not run.** Codex is not set up on this machine (`~/.codex` is absent, read). Every
+  thread is Claude in T3 Code.
+- **The matrix was cut** by the coordinator while it ran: Sonnet + copy once, Haiku + copy twice
+  (the second killed by the crash), Sonnet with no copy once, the product's tools once. Haiku with
+  no copy was dropped. One thread per cell: nothing here is a rate.
+- **Round 3 wording was never run.**
+- **Haiku round 2 has no report**: the machine ran out of memory at about 00:35Z. What is kept is
+  its trace, its turn lines and the local copy's diff (`test/probe/runs/haiku-local-r2-1.partial.*`).
+- **The product thread was not repeated**, so its stale-read question is open.
+- S8 followed by S1, an agent inside the sandbox (door A), and the panel's checks were not run.
+- The old numbers (452 s, 16.5 s) are reported, not re-measured.
+- Every sandbox I made is destroyed (measured: listed live sandboxes after each run; the orphan
+  `fac128f4` left by the crash destroyed by id and seen gone). The fixture's counts and checksums
+  were unchanged after every thread (measured by the harness).

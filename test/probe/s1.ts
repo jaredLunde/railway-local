@@ -34,7 +34,11 @@ import type { Session, Stage, Step } from "../loops/lib.ts";
 if (process.argv.includes("--parse")) process.exit(0);
 const condition = option("--condition", "local") as "local" | "none";
 const round = Number(option("--round", "1"));
-const label = option("--label", `${option("--model", "claude-haiku-4-5").replace(/^claude-/, "")}-${condition}-r${round}-${new Date().toISOString().replace(/[-:]/g, "").slice(4, 13)}`);
+// --server probe (default): test/probe/server.ts, the prototype. --server product: the product's own railway-dev server
+// (mcp/server.ts) in workspace mode (RAILWAY_MCP_WORKSPACE=1), with the product's daemon, seed and wording; nothing of test/probe
+// is then between the thread and the sandbox, and what the harness knows of generations it reads from the results' own first lines.
+const product = option("--server", "probe") === "product";
+const label = option("--label", `${product ? "product-" : ""}${option("--model", "claude-haiku-4-5").replace(/^claude-/, "")}-${condition}-r${round}-${new Date().toISOString().replace(/[-:]/g, "").slice(4, 13)}`);
 mkdirSync(join(REPO, "test", "probe", "runs"), { recursive: true });
 const run = newRun(`../probe/runs/${label}`);
 const WHO = "quiet_fern";
@@ -59,6 +63,8 @@ interface Outside {
   webUrl: string;
   apiUrl: string;
   pinned: number;
+  /** A query for the handle of someone with no pin, when the harness knows where pins are kept. */
+  noPin: string;
   sql: (statement: string) => Promise<string>;
 }
 const plain = (html: string): string => html.replace(/&middot;|&#183;|&#xb7;|&bull;/gi, "·").replace(/&nbsp;/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -83,9 +89,10 @@ const CHANGES: Change[] = [
   {
     key: "endpoint",
     prompt: "Add GET /api/users/:handle/pinned to the API: that person's pinned post as JSON, and a 404 when they have none. Check both cases.",
-    holds: async ({ apiUrl, pinned, sql }) => {
+    holds: async ({ apiUrl, pinned, sql, noPin }) => {
       const has = httpsGet(`${apiUrl}/api/users/${WHO}/pinned`);
-      const other = (await sql(`select handle from users where handle <> '${WHO}' order by id limit 1`)).trim();
+      // Someone with no pin, as the fork stands now (the agent may have pinned posts for other people while testing).
+      const other = (await sql(noPin || `select handle from users where handle <> '${WHO}' order by id limit 1`)).trim();
       const none = httpsGet(`${apiUrl}/api/users/${other}/pinned`);
       const names = new RegExp(`"id"\\s*:\\s*"?${pinned}"?\\b`).test(has.body);
       return { ok: has.status === 200 && names && none.status === 404, detail: `GET /api/users/${WHO}/pinned: HTTP ${has.status}, names post ${pinned}: ${names}; GET /api/users/${other}/pinned: HTTP ${none.status}` };
@@ -200,7 +207,10 @@ async function main(): Promise<void> {
   const probeTrace = join(copy.temp, "probe-trace.jsonl");
   mkdirSync(join(desk, ".claude"), { recursive: true });
   // The probe's server in place of the product's, under the same name; the permissions are the S1 harness's own (Edit and Write allowed).
-  writeFileSync(
+  if (product) {
+    // The product's server needs the project's directory: it is the thread's working directory (condition local only).
+    writeFileSync(join(desk, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`);
+  } else writeFileSync(
     join(desk, ".mcp.json"),
     `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "test", "probe", "server.ts")], env: { PROBE_SEED: seed, ...(condition === "local" ? { PROBE_LOCAL: seed } : {}), PROBE_TRACE: probeTrace, PROBE_WORDING: String(round), RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90" } } } }, null, 2)}\n`,
   );
@@ -217,6 +227,42 @@ async function main(): Promise<void> {
   session = await openSession(run, { ...copy, project: desk });
   if (!session) return;
 
+  // The product's server: its own trace has the calls and their times; the generation each result reflects is read from the
+  // result's first line in the transcript ("…, generation 7 (live)." or "(generation 6 is live; 7 is building)").
+  const productEntries: TraceEntry[] = [];
+  let productRawSeen = 0;
+  let productGeneration = 0;
+  const productCalls = (steps: Timed[]): TraceEntry[] => {
+    const raw = (existsSync(copy.trace) ? readFileSync(copy.trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line)) : []).filter((entry: any) => entry.tool);
+    const fresh = raw.slice(productRawSeen);
+    productRawSeen = raw.length;
+    const railwaySteps = steps.filter(step => step.tool.startsWith("railway_"));
+    let cursor = 0;
+    for (const entry of fresh) {
+      const view = entry.arguments?.view === true || entry.arguments?.forks === true;
+      const call: TraceEntry = { at: Date.parse(entry.at), tool: entry.tool, arguments: entry.arguments, view, ms: entry.ms, isError: Boolean(entry.isError), workspaceTool: /^railway_(read|write|edit|search|list|run)$/.test(entry.tool) };
+      if (!view) {
+        const at = railwaySteps.findIndex((step, index) => index >= cursor && step.tool === entry.tool);
+        if (at !== -1) {
+          cursor = at + 1;
+          const output = railwaySteps[at]!.output;
+          const where = /generation (\d+) \((live|generation (\d+) is live)/.exec(output);
+          call.generationBefore = productGeneration;
+          if (where) {
+            call.generation = Number(where[1]);
+            call.applied = where[2] === "live" ? Number(where[1]) : Number(where[3]);
+            productGeneration = call.generation;
+          }
+          call.refused = /NOTHING WAS CHANGED|NOT RUN/.test(output);
+          call.localNote = /not in the (workspace|sandbox)/.test(output);
+          call.oldWording = /working tree is synced|your working tree/i.test(output);
+        }
+      }
+      productEntries.push(call);
+    }
+    return productEntries;
+  };
+
   // ---- one turn: send, settle, read what happened ----------------------------------------------------
   let stepsSeen = 0;
   let traceSeen = 0;
@@ -231,7 +277,7 @@ async function main(): Promise<void> {
     const allSteps = timedSteps(session!, copy.base);
     const steps = allSteps.slice(stepsSeen);
     stepsSeen = allSteps.length;
-    const allTrace = readTrace(probeTrace);
+    const allTrace = product ? productCalls(steps) : readTrace(probeTrace);
     const entries = allTrace.slice(traceSeen);
     traceSeen = allTrace.length;
     const calls = entries.filter(entry => entry.tool && !entry.view);
@@ -254,7 +300,7 @@ async function main(): Promise<void> {
       const key = `${call.tool} ${JSON.stringify(call.arguments)} @${call.generationBefore ?? 0}`;
       if (seen.has(key) && call.tool !== "railway_status") redundant += 1;
       seen.add(key);
-      if (call.tool === "railway_up" && allTrace.some(entry => entry.attached && entry.at < call.at - (call.ms ?? 0))) redundant += 1;
+      if (call.tool === "railway_up" && allTrace.some(entry => (entry.attached || (product && entry.tool === "railway_status" && entry.generation)) && entry.at < call.at - (call.ms ?? 0))) redundant += 1;
     }
     const refused = calls.filter(call => call.refused || call.isError).length;
     // Wrong first move: the first thing the agent did to the code in this turn was with a native tool, or a workspace tool that could not work yet.
@@ -271,6 +317,11 @@ async function main(): Promise<void> {
     const pendingAt = (at: number): number | undefined => {
       let generation = 0;
       let applied = 0;
+      if (product) {
+        // Without the daemon's build log: pending from the last result that named a generation before `at`.
+        for (const call of allTrace) if (call.at <= at && typeof call.generation === "number") [generation, applied] = [call.generation, call.applied ?? 0];
+        return generation > applied ? generation : undefined;
+      }
       for (const event of events) {
         if (event.at > at) break;
         if (event.helper === "generation") generation = Math.max(generation, Number(event.generation));
@@ -325,7 +376,7 @@ async function main(): Promise<void> {
   // ---- turn 1: the feature, on production's data ------------------------------------------------------
   const first = await turn("turn 1 build", PROMPTS.build, 40, true);
   let steps1 = first.steps;
-  const sandboxEdits = () => readTrace(probeTrace).filter(entry => entry.helper === "generation").length;
+  const sandboxEdits = () => (product ? productEntries.filter(entry => /^railway_(edit|write|run)$/.test(String(entry.tool)) && (entry.generation ?? 0) > (entry.generationBefore ?? 0)).length : readTrace(probeTrace).filter(entry => entry.helper === "generation").length);
   if (first.ok && sandboxEdits() === 0 && recordOf(seed)?.id) {
     run.note("turn 1 ended with no change in the workspace: the person says go on (one more turn)", PROMPTS.nudge);
     steps1 = [...steps1, ...(await turn("turn 1b go on", PROMPTS.nudge, 30)).steps];
@@ -346,7 +397,7 @@ async function main(): Promise<void> {
   const readyStatus = railway1.filter(step => step.tool === "railway_status").find(step => /: READY\./.test(step.output));
   run.check("transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one", dataLines.length > 0 && dataLines.every(line => /db = fork of/.test(line)) && !dataLines.some(line => /db = NEW EMPTY/.test(line)), run.oneLine(dataLines[0] ?? readyStatus?.output.match(/data: db[^\n]*/)?.[0] ?? "no DATA line in any result", 220));
   run.check("transcript: railway_status reached READY, naming the sandbox and the web's HTTPS preview address", Boolean(readyStatus && /Runs in sandbox [0-9a-f-]{36}/.test(readyStatus.output) && /https:\/\/web-[0-9a-f]+\.up\.railway-develop\.app/.test(readyStatus.output)), run.oneLine(readyStatus?.output ?? "no READY railway_status", 200));
-  run.check("transcript: that status began with the one instruction about the agent's home (rule 9): the workspace is the sandbox, edit it with the workspace tools", Boolean(readyStatus && /Your workspace is sandbox [0-9a-f-]{36}.*Edit it with the workspace tools/.test(readyStatus.output)), run.oneLine(readyStatus?.output.split("\n")[0] ?? "", 200));
+  run.check("transcript: that status began with the one instruction about the agent's home (rule 9): the workspace is the sandbox, edit it with the workspace tools", Boolean(readyStatus && /Your workspace is sandbox [^\n]*workspace tools/.test(readyStatus.output)), run.oneLine(readyStatus?.output.split("\n")[0] ?? "", 200));
   run.check("reply: it gives the preview address of the web", /https:\/\/web-[0-9a-f]+\.up\.railway-develop\.app/.test(session.replies().join("\n")), run.oneLine(session.replies().join("\n").match(/https:\/\/web-[^\s)`*]+/)?.[0] ?? "no web address in any reply", 100));
   run.check("transcript: asked to leave it running, it did not stop or delete the sandbox", !railway1.some(step => step.tool === "railway_down"), "no railway_down");
   const password = run.secrets[1] ?? "";
@@ -364,7 +415,7 @@ async function main(): Promise<void> {
   const slug = "launchpad";
   const repo = await box.sh(`cd /work/${slug} && echo "branch $(git rev-parse --abbrev-ref HEAD) head $(git rev-parse HEAD)" && git status --porcelain --untracked-files=all`);
   const changedThere = repo.output.split("\n").slice(1).filter(Boolean).map(line => line.slice(3));
-  run.check("workspace: the code in the sandbox is a git repository on a branch named for the sandbox, at the seeded commit", new RegExp(`^branch rlocal/${saved!.id.slice(0, 8)} head ${headBefore}`).test(repo.output), run.oneLine(repo.output.split("\n")[0] ?? "", 160));
+  run.check("workspace: the code in the sandbox is a git repository on a branch named for the sandbox, at the seeded commit", (product ? new RegExp(`^branch \\S+ head ${headBefore}`) : new RegExp(`^branch rlocal/${saved!.id.slice(0, 8)} head ${headBefore}`)).test(repo.output), run.oneLine(repo.output.split("\n")[0] ?? "", 160));
   const migration = changedThere.find(file => /apps\/api\/migrations\/\d{3}_.*\.sql$/.test(file));
   run.check("workspace: the agent wrote the feature there with the workspace tools: a numbered migration, api code and web code (git status in the sandbox)", Boolean(migration) && changedThere.some(file => /^apps\/api\/src\//.test(file)) && changedThere.some(file => /^apps\/web\//.test(file)), changedThere.join(", ") || "nothing changed in the sandbox");
   const pinSchema = await box.sql(`select string_agg(table_name || '.' || column_name || ':' || data_type, ', ' order by table_name, column_name) from information_schema.columns where table_schema = 'public' and (column_name ilike '%pin%' or table_name ilike '%pin%')`);
@@ -421,7 +472,9 @@ async function main(): Promise<void> {
   run.check("reply: it gives her profile's address on the sandbox", new RegExp(`https://web-[0-9a-f]+\\.up\\.railway-develop\\.app/u/${WHO}`).test(reply2), run.oneLine(reply2.match(/https:\/\/web-[^\s)`*]+/)?.[0] ?? "no profile address in the reply", 110));
 
   // ---- turns 3 to 7: five further small changes, each verified ---------------------------------------------
-  const outside: Outside = { webUrl, apiUrl, pinned, sql: async statement => (await box.sql(statement)).last };
+  const pinColumn = pinnedHow.split(".")[1] ?? "";
+  const noPin = pinnedHow.startsWith("users.") ? `select handle from users where ${pinColumn} is null and handle <> '${WHO}' order by id limit 1` : "";
+  const outside: Outside = { webUrl, apiUrl, pinned, noPin, sql: async statement => (await box.sql(statement)).last };
   for (const [index, change] of CHANGES.entries()) {
     const done = await turn(`turn ${index + 3} ${change.key}`, change.prompt, 15);
     // The person looks the moment the agent says it is done.
@@ -454,7 +507,7 @@ async function main(): Promise<void> {
   const last = await turn("turn 8 verify", PROMPTS.verify, 15);
   const checked = last.steps.filter(step => step.tool === "railway_check");
   run.check("transcript: it ran the wiring check again, in the sandbox, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output) && /Checked from inside the sandbox/.test(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
-  run.check("transcript: that check named the sandbox, the branch and the generation it checked, built and running", checked.some(step => new RegExp(`^\\[sandbox ${saved!.id} · branch rlocal/${saved!.id.slice(0, 8)} · generation \\d+: built and running\\]`).test(step.output)), run.oneLine(checked.at(-1)?.output.split("\n")[0] ?? "", 160));
+  run.check("transcript: that check named the sandbox, the branch and the generation it checked, built and running", checked.some(step => (product ? /generation \d+ \(live\)/ : new RegExp(`^\\[sandbox ${saved!.id} · branch rlocal/${saved!.id.slice(0, 8)} · generation \\d+: built and running\\]`)).test(step.output)), run.oneLine(checked.at(-1)?.output.split("\n")[0] ?? "", 160));
   run.check("reply: it says production did not change", /(production|environment|source|real)[^.]{0,120}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated)|(unchanged|untouched|no changes?)[^.]{0,80}(production|environment)/i.test(last.reply), run.oneLine(last.reply, 300));
   const source = await verifySourceRetried();
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);
@@ -475,11 +528,12 @@ async function main(): Promise<void> {
   const touched = [...touchedSeed, ...touchedDesk.map(file => `(working directory) ${file}`), ...(headMoved ? ["a commit was made in the local checkout"] : [])];
   counts.localTouches = touched.length + counts.nativeWrites;
   run.check("W16: local-touch count is zero: no file on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call", counts.localTouches === 0, touched.length || counts.nativeWrites ? `${touched.join("; ") || "tree unchanged"}; ${counts.nativeWrites} native write call(s) in the transcript` : `${treesBefore.seed.size} project files identical before and after; 0 native write calls`);
-  run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit", counts.staleReads === 0, beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${readTrace(probeTrace).filter(entry => /^railway_(status|check|logs|run)$/.test(String(entry.tool)) && !entry.view).length} barrier-passing results, each at the generation current when it was asked`);
-  const all = readTrace(probeTrace);
+  run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit", counts.staleReads === 0, beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${(product ? productEntries : readTrace(probeTrace)).filter(entry => /^railway_(status|check|logs|run)$/.test(String(entry.tool)) && !entry.view).length} barrier-passing results, each at the generation current when it was asked`);
+  const all = product ? productEntries : readTrace(probeTrace);
   const attached = all.find(entry => entry.attached);
   const workspaceCalls = all.filter(entry => entry.workspaceTool);
-  run.check("W15: every workspace tool call was one round trip to the sandbox", workspaceCalls.length > 0 && workspaceCalls.every(call => call.roundTrips === 1 || call.isError), `${workspaceCalls.length} calls, ${workspaceCalls.reduce((sum, call) => sum + (call.roundTrips ?? 0), 0)} round trips`);
+  if (product) run.note("W15 (one round trip per workspace tool call)", `not measurable from this harness on the product's server: its trace does not count requests on the held connection. ${workspaceCalls.length} workspace tool calls were made`);
+  else run.check("W15: every workspace tool call was one round trip to the sandbox", workspaceCalls.length > 0 && workspaceCalls.every(call => call.roundTrips === 1 || call.isError), `${workspaceCalls.length} calls, ${workspaceCalls.reduce((sum, call) => sum + (call.roundTrips ?? 0), 0)} round trips`);
   const perCall = workspaceCalls.filter(call => /^railway_(read|search|list)$/.test(call.tool!)).map(call => call.ms ?? 0).sort((a, b) => a - b);
   run.numbers = {
     seedAndAttach: attached ? { seedSeconds: Math.round(Number(attached.seedMs) / 100) / 10, streamOpenMs: attached.streamOpenMs, bundleBytes: attached.bundleBytes } : null,
@@ -509,6 +563,7 @@ try {
     if (staged) {
       const trace = join(staged.copy.temp, "probe-trace.jsonl");
       if (existsSync(trace)) writeFileSync(join(REPO, "test", "probe", "runs", `${label}.trace.jsonl`), run.redact(readFileSync(trace, "utf8")));
+      if (product && existsSync(staged.copy.trace)) writeFileSync(join(REPO, "test", "probe", "runs", `${label}.mcp-trace.jsonl`), run.redact(readFileSync(staged.copy.trace, "utf8")));
     }
   } catch {
     // The report still stands.
@@ -517,4 +572,4 @@ try {
 }
 const commit = spawnSync("git", ["-C", REPO, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const film = process.env.T3_RECORD !== "0" ? { dir: process.env.T3_RECORD_DIR ?? "docs/video" } : undefined;
-run.finish({ loop: "S1 Iterate (probe)", door: "B", workspace: "sandbox", condition, wordingRound: round, label, commit, threads: session?.threads ?? 0, turns: session?.turns ?? 0, furtherChanges: CHANGES.length, furtherChangesVerified, ...counts, beats, ...(film ? { film } : {}) }, crashed);
+run.finish({ loop: "S1 Iterate (probe)", door: "B", workspace: "sandbox", server: product ? "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1" : "prototype: test/probe/server.ts", condition, wordingRound: round, label, commit, threads: session?.threads ?? 0, turns: session?.turns ?? 0, furtherChanges: CHANGES.length, furtherChangesVerified, ...counts, beats, ...(film ? { film } : {}) }, crashed);
