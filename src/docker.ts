@@ -48,6 +48,28 @@ export class Compose {
   ps(): Container[] {
     return containers(this.project);
   }
+
+  /**
+   * Stops and removes every container of the project except the service `keep`: what a seal does to the workload.
+   * Which services there are is asked of Docker, not taken from a plan: a plan made at another moment, or for another
+   * slice, names services this project's file does not hold, and Compose then refuses the whole command ("no such
+   * service") and stops nothing. Compose stops what its file knows in reverse start order, each with its own signal
+   * and grace period; a container the file no longer describes is stopped by Docker the same way. `container` names
+   * one that is still there afterwards.
+   */
+  removeAllBut(keep: string): { ok: boolean; removed: string[]; container?: string; detail?: string } {
+    const workload = () => this.ps().filter(row => row.service !== keep);
+    const before = workload();
+    if (before.length === 0) return { ok: true, removed: [] };
+    const ran = this.run(["rm", "--stop", "--force", ...new Set(before.map(row => row.service))]);
+    for (const row of workload()) {
+      spawnSync("docker", ["stop", row.id], { stdio: "ignore" });
+      spawnSync("docker", ["rm", row.id], { stdio: "ignore" });
+    }
+    const left = workload();
+    if (left.length === 0) return { ok: true, removed: before.map(row => row.name) };
+    return { ok: false, removed: before.filter(row => !left.some(still => still.id === row.id)).map(row => row.name), container: left[0]!.name, detail: ran.stderr.trim().split("\n").pop() ?? "" };
+  }
 }
 
 // Reads containers by Compose label rather than through `docker compose ps`,
@@ -350,4 +372,19 @@ export class RestartSupervisor {
     for (const timer of this.timers) clearTimeout(timer);
     this.events.close();
   }
+}
+
+/**
+ * Force-removes every container rlocal made for the project at `root` except its own router, without waiting for any
+ * of them to stop: what a machine about to be captured must not carry (a disk booted later then has no workload
+ * container to start ahead of the guard). Bounded by `timeoutMs`. Returns the names removed, or why it could not.
+ */
+export function removeWorkloadContainers(root: string, timeoutMs: number): { ok: boolean; removed: string[]; detail?: string } {
+  const deadline = Date.now() + timeoutMs;
+  const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=dev.railway.local.root=${root}`, "--format", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}'], { encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL" });
+  if (listed.status !== 0) return { ok: false, removed: [], detail: listed.error ? String(listed.error.message) : (listed.stderr ?? "").trim().split("\n").pop() || "docker ps failed" };
+  const rows = listed.stdout.split("\n").filter(Boolean).map(line => line.split("|")).filter(([, , kind]) => kind !== "router");
+  if (rows.length === 0) return { ok: true, removed: [] };
+  const removed = spawnSync("docker", ["rm", "--force", "--volumes=false", ...rows.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" });
+  return removed.status === 0 ? { ok: true, removed: rows.map(([, name]) => name!) } : { ok: false, removed: [], detail: removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed" };
 }

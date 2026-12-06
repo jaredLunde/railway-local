@@ -69,7 +69,7 @@ export interface CoreOptions {
   sandbox?: { id: string; name?: string };
   fork?: string;
   /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
-  stopServices?: () => Promise<{ ok: boolean; container?: string }>;
+  stopServices?: () => Promise<{ ok: boolean; container?: string; detail?: string }>;
   /** Unseal, and the ready procedure's last step: starts the services. Defaults to `build`. */
   startServices?: () => Promise<BuildOutcome>;
   /** Ready, step 1: removes every workload container without starting it. */
@@ -78,6 +78,8 @@ export interface CoreOptions {
   installGuard?: () => Promise<{ ok: boolean; detail?: string }>;
   /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
   base?: () => string | undefined;
+  /** The record of the last teardown prepare run on this disk, if one was (src/teardown.ts). */
+  teardown?: () => unknown;
   /** Ready, step 8: true once the environment's variables have been handed over by a client. */
   haveVariables?: () => boolean;
 }
@@ -311,7 +313,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, clients: this.clients.length, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -334,10 +336,15 @@ export class WorkspaceCore {
     await this.workspace.flush();
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
     const taken = this.takeSnapshot();
+    // A copy taken now would hold the work as files only, and its export would miss it: no seal over a failed snapshot.
+    if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
     // What the snapshot holds is not "changed while sealed": only what is written from here on.
     this.sinceSeal.clear();
     const stopped = this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true };
-    if (!stopped.ok) return reopen(`${(stopped as { container?: string }).container ?? "a container"} would not stop`, (stopped as { container?: string }).container);
+    if (!stopped.ok) {
+      const { container, detail } = stopped as { container?: string; detail?: string };
+      return reopen(`${container ?? "a container"} would not stop${detail ? ` (${detail})` : ""}`, container);
+    }
     const head = this.git(["rev-parse", "-q", "--verify", "HEAD"]);
     const manifest: Manifest = { ...this.manifest(), ...(this.options.sandbox ? { sandboxId: this.options.sandbox.id } : {}), branch: taken.branch, ...(head.ok ? { head: head.out } : {}), generation: this.workspace.generation, sealedAt: new Date().toISOString() };
     this.writeManifest(manifest);
@@ -449,8 +456,8 @@ export class WorkspaceCore {
     const generation = this.workspace.generation;
     try {
       this.lastSnapshot = { ...snapshot(this.options.root, { stateDir: this.options.stateDir, generation }), generation };
-    } catch {
-      this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation };
+    } catch (error) {
+      this.lastSnapshot = { branch: "", leftOut: [], dropped: [], branches: [], generation, error: error instanceof Error ? error.message : String(error) };
     }
     return this.lastSnapshot;
   }
@@ -726,7 +733,9 @@ export class WorkspaceCore {
     if (route === "/snapshot") {
       // For the exporter: the snapshot of the tree as it is after a flush, with every branch the repository has.
       await this.workspace.flush();
-      return { status: 200, reply: { where: this.where(), ...this.takeSnapshot() } };
+      // `ok: false` with git's reason when it could not be taken: an export must not call missing work complete.
+      const taken = this.takeSnapshot();
+      return { status: 200, reply: { where: this.where(), ok: !taken.error, ...taken } };
     }
     if (route === "/wait") {
       const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { secretUntracked } from "./seed.ts";
 import { createIgnore, manifestDigest, manifestOf } from "./sync.ts";
 import type { StatCache } from "./sync.ts";
 
@@ -461,10 +462,9 @@ export interface SnapshotResult {
   dropped: string[];
   /** Every branch of the repository: what an export sends with each bundle. */
   branches: string[];
+  /** Set when the snapshot could not be taken: which git step failed, and what git said. The work is then in no commit. */
+  error?: string;
 }
-
-/** Files that are not git's to know about yet and whose name says they hold secrets (src/sync.ts has the same idea for uploads). */
-const SECRET_NAME = /(^|\/)(\.env(\..+)?|local\.env|\.npmrc|\.netrc|id_(rsa|ed25519|ecdsa)|[^/]*\.(pem|key|p12|pfx|keystore)|credentials[^/]*\.json|secrets?\.[^/]+)$/i;
 
 /**
  * Takes the snapshot of the workspace as it is: one commit of everything git would track (tracked files as they are
@@ -474,10 +474,11 @@ const SECRET_NAME = /(^|\/)(\.env(\..+)?|local\.env|\.npmrc|\.netrc|id_(rsa|ed25
  * exist are dropped FIRST (a branch `wip` cannot be snapshotted while `wip/main`'s snapshot is in the way; the other
  * order fails with "cannot lock ref"). With nothing in progress the branch has no snapshot.
  */
-export function snapshot(root: string, options: { stateDir: string; generation?: number; now?: Date }): SnapshotResult {
+export function snapshot(root: string, options: { stateDir: string; generation?: number; now?: Date; index?: string; deadline?: number }): SnapshotResult {
   const env = {
     ...process.env,
-    GIT_INDEX_FILE: join(resolve(options.stateDir), "snapshot.index"),
+    // An index of its own; a caller that must not meet the daemon's snapshot (the teardown prepare) names another.
+    GIT_INDEX_FILE: join(resolve(options.stateDir), options.index ?? "snapshot.index"),
     GIT_AUTHOR_NAME: "rlocal",
     GIT_AUTHOR_EMAIL: "rlocal@localhost",
     GIT_COMMITTER_NAME: "rlocal",
@@ -485,11 +486,14 @@ export function snapshot(root: string, options: { stateDir: string; generation?:
     GIT_OPTIONAL_LOCKS: "0",
     ...(options.now ? { GIT_AUTHOR_DATE: options.now.toISOString(), GIT_COMMITTER_DATE: options.now.toISOString() } : {}),
   };
-  const git = (args: string[], own = true): { ok: boolean; out: string } => {
-    const ran = spawnSync("git", ["-C", root, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 256 * 1024 * 1024 });
-    return { ok: ran.status === 0, out: (ran.stdout ?? "").trim() };
+  const git = (args: string[], own = true): { ok: boolean; out: string; err: string } => {
+    // With a deadline, no git process outlives it: a snapshot cut short writes no ref (the ref is the last step).
+    const ran = spawnSync("git", ["-C", root, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: own ? env : { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 256 * 1024 * 1024, ...(options.deadline ? { timeout: Math.max(1, options.deadline - Date.now()), killSignal: "SIGKILL" as const } : {}) });
+    return { ok: ran.status === 0, out: (ran.stdout ?? "").trim(), err: ran.error ? ran.error.message : (ran.stderr ?? "").trim() };
   };
   const result: SnapshotResult = { branch: "", leftOut: [], dropped: [], branches: [] };
+  // A snapshot that could not be taken says so, with git's own words: never an answer that reads as "nothing in progress".
+  const failed = (what: string, ran: { err: string }): SnapshotResult => ({ ...result, error: `${what} failed: ${ran.err.split("\n").filter(Boolean).slice(0, 3).join(" | ").slice(0, 400) || "no reason given"}` });
   if (!git(["rev-parse", "--is-inside-work-tree"], false).ok) return result;
   result.branches = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], false).out.split("\n").filter(Boolean);
   // First: snapshots whose branch is gone. Their names may be in the way of the ones about to be written.
@@ -502,14 +506,20 @@ export function snapshot(root: string, options: { stateDir: string; generation?:
   const head = git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], false);
   mkdirSync(resolve(options.stateDir), { recursive: true });
   rmSync(env.GIT_INDEX_FILE, { force: true });
-  if (head.ok && !git(["read-tree", "HEAD"]).ok) return result;
-  // Untracked, not ignored, and secret by name: left out and named.
-  result.leftOut = git(["ls-files", "--others", "--exclude-standard", "-z"], false).out.split("\0").filter(path => path && SECRET_NAME.test(path)).sort();
+  const read = head.ok ? git(["read-tree", "HEAD"]) : undefined;
+  if (read && !read.ok) return failed("git read-tree HEAD", read);
+  // Untracked, not ignored, and secret by name: left out and named. One rule with the seed's (src/seed.ts).
+  result.leftOut = git(["ls-files", "--others", "--exclude-standard", "-z"], false).out.split("\0").filter(path => path && secretUntracked(root, path)).sort();
   const added = git(["add", "-A", "--", ".", ...result.leftOut.map(path => `:(exclude,literal)${path}`)]);
-  if (!added.ok) return result;
+  if (!added.ok) return failed("git add", added);
+  // rlocal's own state is never part of the work, whether or not the repository ignores it. Taken out of this index
+  // after the add, not excluded by pathspec: git refuses a pathspec that names a path it already ignores (exit 1,
+  // "paths are ignored by one of your .gitignore files"), which is exactly what a seeded sandbox's info/exclude makes it.
+  const own = git(["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", ".railway/local"]);
+  if (!own.ok) return failed("git rm --cached .railway/local", own);
   const tree = git(["write-tree"]);
   rmSync(env.GIT_INDEX_FILE, { force: true });
-  if (!tree.ok) return result;
+  if (!tree.ok) return failed("git write-tree", tree);
   const ref = `${WIP_PREFIX}${result.branch}`;
   if (head.ok && git(["rev-parse", "HEAD^{tree}"], false).out === tree.out) {
     // Nothing in progress: the branch's commits say it all.
@@ -520,6 +530,8 @@ export function snapshot(root: string, options: { stateDir: string; generation?:
   const wasParent = git(["rev-parse", "-q", "--verify", `${ref}^`], false);
   if (was.ok && was.out === tree.out && (!head.ok || wasParent.out === head.out)) return { ...result, commit: git(["rev-parse", ref], false).out, ref };
   const commit = git(["commit-tree", tree.out, ...(head.ok ? ["-p", head.out] : []), "-m", `rlocal: work in progress on ${result.branch}${options.generation ? ` (generation ${options.generation})` : ""}`]);
-  if (!commit.ok || !git(["update-ref", ref, commit.out], false).ok) return result;
+  if (!commit.ok) return failed("git commit-tree", commit);
+  const updated = git(["update-ref", ref, commit.out], false);
+  if (!updated.ok) return failed(`git update-ref ${ref}`, updated);
   return { ...result, commit: commit.out, ref };
 }

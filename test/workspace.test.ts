@@ -1288,3 +1288,185 @@ test("a check that passes records what it proved (the generation, the commit and
     daemon.close();
   }
 });
+
+// ---- the teardown prepare (design 4.4) ----
+
+test("the teardown prepare, as the platform runs it: the work in progress becomes a commit the capture holds (a secret-named file left out), workload containers are force-removed, the disk is synced, and what was done is recorded", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { installTeardownPrepare, readTeardown, teardownFile } = await import("../src/teardown.ts");
+  const { root } = scratch();
+  git(root, "init", "-q", "-b", "work-1");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 'unsaved work';\n");
+  writeFileSync(join(root, "src", "new.ts"), "export {};\n");
+  writeFileSync(join(root, ".env"), "TOKEN=never\n");
+  // The daemon is hung mid-snapshot, holding its own index's lock: the prepare does not use that index, and does not ask the daemon.
+  mkdirSync(join(root, ".railway", "local", "workspace"), { recursive: true });
+  writeFileSync(join(root, ".railway", "local", "workspace", "snapshot.index.lock"), "");
+  writeFileSync(join(root, ".railway", "local", "workspace", "workspace.json"), JSON.stringify({ generation: 7 }));
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const tag = `rlocal-teardown-${process.pid}`;
+  const make = (name: string, kind: string, command: string) => docker("run", "-d", "--name", `${tag}-${name}`, "--label", `dev.railway.local.root=${root}`, "--label", `dev.railway.local.kind=${kind}`, "--entrypoint", "sh", "caddy:2-alpine", "-c", command);
+  const file = join(root, "..", "etc", "pre-teardown");
+  try {
+    // One that ignores its stop signal (removed without waiting), one that already exited, rlocal's router, and another project's.
+    make("api", "service", "trap '' TERM; sleep 300");
+    make("worker", "service", "exit 3");
+    make("router", "router", "sleep 300");
+    docker("run", "-d", "--name", `${tag}-other`, "--label", "dev.railway.local.root=/somewhere/else", "--label", "dev.railway.local.kind=service", "--entrypoint", "sleep", "caddy:2-alpine", "300");
+    // Installed as the daemon installs it, and run as the platform runs it: the file, by sh, with nothing else.
+    assert.equal(installTeardownPrepare(root, file), true);
+    assert.equal(statSync(file).mode & 0o111, 0o111);
+    const began = Date.now();
+    const out = execFileSync("sh", ["-c", file], { encoding: "utf8", cwd: "/", env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", RAILWAY_SANDBOX_ID: "sbx-1", ...(process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {}) } });
+    assert.ok(Date.now() - began < 25_000, "inside the platform's 30 s");
+    assert.match(out, /^ok snapshot .*\nok containers .*\nok sync /);
+    // The work in progress is a commit at the branch's snapshot ref, parent HEAD, without the secret-named file.
+    const record = readTeardown(root)!;
+    const ref = "refs/rlocal/wip/work-1";
+    assert.equal(git(root, "rev-parse", ref).trim(), record.commit);
+    assert.equal(git(root, "rev-parse", `${ref}^`).trim(), git(root, "rev-parse", "HEAD").trim());
+    assert.equal(git(root, "show", `${ref}:src/f1.ts`), "export const v1 = 'unsaved work';\n");
+    assert.deepEqual(git(root, "ls-tree", "-r", "--name-only", ref).split("\n").filter(name => name === ".env" || name === "src/new.ts" || name.startsWith(".railway/")), ["src/new.ts"]);
+    // The user's index and tree are as they were.
+    assert.deepEqual(git(root, "status", "--porcelain").split("\n").filter(Boolean).sort(), [" M src/f1.ts", "?? .env", "?? .railway/", "?? src/new.ts"]);
+    // Workload containers of THIS project are gone, running or not; the router and other projects' are not touched.
+    const left = docker("ps", "-a", "--filter", `name=${tag}-`, "--format", "{{.Names}}").split("\n").sort();
+    assert.deepEqual(left, [`${tag}-other`, `${tag}-router`]);
+    // The record: three steps, each ok, finished, with the sandbox, branch, generation and what was left out.
+    assert.deepEqual([record.steps.map(step => `${step.step}:${step.ok}`), Boolean(record.finishedAt), record.sandboxId, record.branch, record.generation, record.leftOut], [["snapshot:true", "containers:true", "sync:true"], true, "sbx-1", "work-1", 7, [".env"]]);
+    assert.equal(teardownFile(root), join(root, "..", ".rlocal", "teardown.json"));
+    // Installing again changes nothing (a daemon that restarts; a copy of the disk).
+    const before = statSync(file).mtimeMs;
+    assert.equal(installTeardownPrepare(root, file), true);
+    assert.equal(statSync(file).mtimeMs, before);
+  } finally {
+    try {
+      docker("rm", "-f", ...["api", "worker", "router", "other"].map(name => `${tag}-${name}`));
+    } catch {}
+  }
+});
+
+test("the teardown prepare never refuses and never hangs: a step that fails or passes its limit is recorded and the next one still runs", async () => {
+  const { teardownPrepare, readTeardown, installTeardownPrepare } = await import("../src/teardown.ts");
+  const { root } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  writeFileSync(join(root, "src", "f1.ts"), "changed\n");
+  // git hangs, Docker hangs, sync hangs: each is cut at its own limit and the prepare ends.
+  const bin = join(root, "..", "bin");
+  mkdirSync(bin, { recursive: true });
+  for (const name of ["git", "docker", "sync"]) {
+    writeFileSync(join(bin, name), "#!/bin/sh\nsleep 30\n");
+    chmodSync(join(bin, name), 0o755);
+  }
+  const path = process.env.PATH;
+  const began = Date.now();
+  let record;
+  try {
+    process.env.PATH = `${bin}:${path}`;
+    record = teardownPrepare(root, { snapshot: 300, containers: 300, sync: 300 });
+  } finally {
+    process.env.PATH = path;
+  }
+  assert.ok(Date.now() - began < 5000, `three hung steps ended in ${Date.now() - began} ms`);
+  assert.deepEqual(record.steps.map(step => `${step.step}:${step.ok}`), ["snapshot:false", "containers:false", "sync:false"]);
+  assert.match(record.steps[0]!.detail, /on the disk as files/);
+  // Nothing half-made: no snapshot ref was written by the cut-short snapshot.
+  assert.equal(git(root, "for-each-ref", "refs/rlocal").trim(), "");
+  assert.deepEqual(readTeardown(root)?.steps.map(step => step.ok), [false, false, false]);
+  // Not a repository at all, no Docker: recorded, and the sync still runs.
+  const { root: plain } = scratch();
+  const empty = join(plain, "..", "empty-bin");
+  mkdirSync(empty, { recursive: true });
+  let second;
+  try {
+    process.env.PATH = `${empty}:/usr/bin:/bin`.replace(/[^:]*docker[^:]*:?/gi, "");
+    writeFileSync(join(empty, "docker"), "#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2; exit 1\n");
+    chmodSync(join(empty, "docker"), 0o755);
+    second = teardownPrepare(plain);
+  } finally {
+    process.env.PATH = path;
+  }
+  assert.deepEqual(second.steps.map(step => `${step.step}:${step.ok}`), ["snapshot:false", "containers:false", "sync:true"]);
+  assert.match(second.steps[1]!.detail, /Cannot connect/);
+  assert.ok(second.finishedAt);
+  // A place the file cannot be written (not root, on a laptop): install says so and nothing breaks.
+  assert.equal(installTeardownPrepare(root, "/proc/nowhere/pre-teardown"), false);
+});
+
+test("seal (local Docker): every workload container of the project is stopped and removed, whatever plan the daemon was started with: the services are asked of Docker, and one the Compose file does not hold is removed too; the router stays", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { Compose } = await import("../src/docker.ts");
+  const { root } = scratch();
+  const project = `rlocal-seal-${process.pid}`;
+  const file = join(root, "..", "compose.json");
+  const service = (command: string) => ({ image: "caddy:2-alpine", entrypoint: ["sh", "-c", command], stop_grace_period: "2s" });
+  // The file holds two replicas of api, a db and the router. (A daemon started before the bring-up plans the whole
+  // project: it believed in a `web` too, and `compose rm --stop --force api db web` refuses everything: "no such service".)
+  writeFileSync(file, JSON.stringify({ services: { api: { ...service("sleep 300"), deploy: { replicas: 2 }, depends_on: ["db"] }, db: service("trap 'exit 0' TERM; sleep 300 & wait"), router: service("sleep 300") } }));
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const compose = new Compose(project, file);
+  try {
+    assert.equal(compose.run(["up", "-d", "--wait"]).status, 0);
+    // One more of this project that the file does not describe (left by an earlier slice).
+    docker("run", "-d", "--name", `${project}-old-1`, "--label", `com.docker.compose.project=${project}`, "--label", "com.docker.compose.service=old", "--entrypoint", "sleep", "caddy:2-alpine", "300");
+    assert.deepEqual(compose.ps().map(row => row.service).sort(), ["api", "api", "db", "old", "router"]);
+    assert.match(compose.run(["rm", "--stop", "--force", "api", "db", "web"]).stderr, /no such service: web/);
+    assert.equal(compose.ps().filter(row => row.state === "running").length, 5, "Compose refused the whole command: nothing was stopped");
+    const stopped = compose.removeAllBut("router");
+    assert.deepEqual([stopped.ok, stopped.removed.length, compose.ps().map(row => `${row.service}:${row.state}`)], [true, 4, ["router:running"]]);
+    // Nothing to stop is not a failure (a second seal; a sealed disk).
+    assert.deepEqual(compose.removeAllBut("router"), { ok: true, removed: [] });
+  } finally {
+    compose.run(["down", "--remove-orphans", "-t", "1"]);
+    try {
+      docker("rm", "-f", `${project}-old-1`);
+    } catch {}
+  }
+});
+
+test("W3 (daemon's half): a snapshot is taken where rlocal's own state directory is already ignored (a seeded sandbox's info/exclude) and where it is not, and never holds it; a snapshot that cannot be taken is never silent: /snapshot says ok:false with git's reason, /state shows it, and a seal is refused", async () => {
+  const { snapshot, WIP_PREFIX } = await import("../src/workspace.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  for (const ignored of [true, false]) {
+    const { root } = scratch();
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "first");
+    // As in a sandbox: the daemon's state lives inside the workspace, at .railway/local.
+    const state = join(root, ".railway", "local", "workspace");
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(root, ".railway", "local", "feed-token"), "secret\n");
+    if (ignored) writeFileSync(join(root, ".git", "info", "exclude"), ".railway/local/\n");
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 1;\n");
+    const taken = snapshot(root, { stateDir: state });
+    assert.deepEqual([taken.error, taken.ref, Boolean(taken.commit)], [undefined, `${WIP_PREFIX}main`, true], `with .railway/local ${ignored ? "ignored" : "not ignored"}`);
+    assert.equal(git(root, "show", `${taken.ref}:src/f1.ts`), "export const v1 = 1;\n");
+    assert.deepEqual(git(root, "ls-tree", "-r", "--name-only", taken.ref!).split("\n").filter(name => name.startsWith(".railway/local")), []);
+  }
+  // git add fails for another reason (an unreadable file): said, with git's words, wherever a snapshot is asked for.
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+  writeFileSync(join(root, "src", "locked.ts"), "export {};\n");
+  chmodSync(join(root, "src", "locked.ts"), 0o000);
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), stopServices: async () => ({ ok: true }) }).start();
+  try {
+    const answer = (await daemon.handle("/snapshot", {})).reply as { ok: boolean; error?: string; commit?: string };
+    assert.deepEqual([answer.ok, answer.commit, /^git add failed: .*(locked\.ts|Permission denied)/.test(answer.error ?? "")], [false, undefined, true], answer.error);
+    const said = daemon.state() as { snapshotFailed?: { generation: number; error: string } };
+    assert.match(said.snapshotFailed?.error ?? "", /git add failed/);
+    assert.equal(git(root, "for-each-ref", "refs/rlocal").trim(), "");
+    const sealed = await daemon.seal();
+    assert.deepEqual([sealed.ok, /could not be committed \(git add failed/.test(sealed.reason ?? ""), daemon.lock], [false, true, "open"]);
+    // Readable again: the next snapshot is taken and the failure is gone from /state.
+    chmodSync(join(root, "src", "locked.ts"), 0o644);
+    const next = (await daemon.handle("/snapshot", {})).reply as { ok: boolean; commit?: string };
+    assert.deepEqual([next.ok, Boolean(next.commit), (daemon.state() as { snapshotFailed?: unknown }).snapshotFailed], [true, true, undefined]);
+  } finally {
+    chmodSync(join(root, "src", "locked.ts"), 0o644);
+    daemon.close();
+  }
+});

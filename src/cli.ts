@@ -6,6 +6,7 @@ import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp } from "./workspace-server.ts";
+import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -630,9 +631,11 @@ async function serve(flags: Flags): Promise<void> {
   const stamp = sourceStamp();
   const recordFile = join(stateDir, SERVER_FILE);
   const mine = () => readServer(stateDir)?.pid === process.pid;
+  // The socket's path is this process's to remove only once this process listens on it: until then it is another daemon's.
+  let listening = false;
   const leave = (code = 0): never => {
     if (mine()) rmSync(recordFile, { force: true });
-    rmSync(socket, { force: true });
+    if (listening) rmSync(socket, { force: true });
     process.exit(code);
   };
   process.on("SIGTERM", () => leave());
@@ -719,12 +722,12 @@ async function serve(flags: Flags): Promise<void> {
         return undefined;
       }
     },
+    // What the last teardown prepare on this disk did (a disk booted from a capture says how its capture was made).
+    teardown: () => readTeardown(first.evaluated.root),
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
-      const keys = Object.keys(first.rendered.compose.services).filter(key => key !== ROUTER_KEY);
-      const ran = first.compose.run(["rm", "--stop", "--force", ...keys]);
-      const left = first.compose.ps().filter(row => row.service !== ROUTER_KEY);
-      return ran.status === 0 && left.length === 0 ? { ok: true } : { ok: false, container: left[0]?.name ?? ran.stderr.trim().split("\n").pop() ?? "a container" };
+      const stopped = first.compose.removeAllBut(ROUTER_KEY);
+      return stopped.ok ? { ok: true } : { ok: false, container: stopped.container ?? "a container", ...(stopped.detail ? { detail: stopped.detail } : {}) };
     },
     // Ready, step 1: whatever workload container the copied disk holds is removed, never started.
     removeContainers: async () => {
@@ -799,6 +802,9 @@ async function serve(flags: Flags): Promise<void> {
     });
   });
   core.start();
+  // In a sandbox, the platform runs /etc/sandbox/pre-teardown before it captures a disk it is about to delete: the
+  // daemon is what has work to lose, so the daemon puts the file there (src/teardown.ts). A copy of the disk carries it.
+  if (serverMode() && process.env.RAILWAY_SANDBOX_ID) installTeardownPrepare(first.evaluated.root);
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
   if (serverMode()) {
@@ -822,15 +828,31 @@ async function serve(flags: Flags): Promise<void> {
     holder.on("error", () => {});
     holder.listen(port, "0.0.0.0");
   }
+  // Another daemon has this project. One like this one (same code, same mode, same arguments): this one is not needed.
+  // One from other code or another mode is replaced: it is told to go and waited for BEFORE this one listens, because
+  // a daemon that leaves removes the socket's path, which would otherwise be this one's. (Found live: a re-up after
+  // rlocal's own code changed started the new daemon while the old one had not yet noticed; the new one left, the old
+  // one left 15 s later, and the sandbox had none.)
+  const announced = readServer(stateDir);
+  if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) {
+    if (announced.stamp === stamp && (announced.mode ?? "") === serverMode() && JSON.stringify(announced.args) === JSON.stringify(reapplyArgs(flags)) && announced.instance === (flags.instance ?? "")) leave();
+    try {
+      process.kill(announced.pid, "SIGTERM");
+    } catch {}
+    for (let waited = 0; pidAlive(announced.pid) && waited < 10_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    if (pidAlive(announced.pid)) {
+      try {
+        process.kill(announced.pid, "SIGKILL");
+      } catch {}
+    }
+  }
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, resolve);
   });
+  listening = true;
   chmodSync(socket, 0o600);
-  // Another server took this project while this one was starting, or the project was stopped meanwhile: nothing to serve.
-  const announced = readServer(stateDir);
-  if (announced && announced.pid !== process.pid && pidAlive(announced.pid)) leave();
   if (!flags.durable && first.compose.ps().length === 0) leave();
   const record: ServerRecord = { pid: process.pid, socket, stamp, startedAt: new Date().toISOString(), args: reapplyArgs(flags), instance: flags.instance ?? "", ...(serverMode() ? { mode: serverMode() } : {}) };
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
@@ -1188,9 +1210,10 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded) => vo
   // here, and has answered a request, before anything below says the project is ready.
   if (serverMode() && !flags.serve && !served) {
     ensureServer(flags, loaded);
-    const answers = await waitForServer(state.dir, process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000);
+    const boundMs = process.env.RLOCAL_DAEMON === "external" ? 90_000 : 20_000;
+    const answers = await waitForServer(state.dir, boundMs);
     mark("up:daemon-answers", { ok: answers });
-    if (!answers) throw new Error("the project's services are up, but rlocal's daemon did not answer within 20 s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.");
+    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s, so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.`);
   }
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];
