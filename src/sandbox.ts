@@ -982,7 +982,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     // started as soon as both are checked (the "session" line), while the copied machine's Docker is still coming up
     // and the boot check waits for it. `/ready` is still sent only after that check (the "deps" line, below).
     const early = workspace && Boolean(options.copy) && Boolean(options.ready);
-    const stage: string[] = early ? syncs.map(sync => sync.script) : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
+    // The copied machine's dockerd is started by its first client (the platform activates it by its socket): asked
+    // for at once, in the background, so it comes up while the trees are checked and the session starts.
+    const stage: string[] = early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)];
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
