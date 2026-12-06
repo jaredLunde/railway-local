@@ -1,0 +1,51 @@
+[04:37:21Z +14.2s] preparing the sandbox
+[04:37:36Z +29.6s] prepared: Sandbox launchpad-88b3-in-1 (c6073023) is prepared to be opened as a remote environment (10.9 s). Nothing was copied or converted: it is the same sandbox, code  (29.6 s)
+[04:37:36Z +29.6s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[04:37:38Z +31.9s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.3 s)
+[04:37:38Z +31.9s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[04:37:52Z +45.0s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[04:37:52Z +45.0s] host: install warm; server started pid 9107 8529 ms; as root uid=0 home=/root; 7891 total 6073 available cpus 4; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (13.1 s)
+[04:37:52Z +45.0s] carried state: not judged by the door (its own settle is off)
+[04:38:01Z +54.5s] project:     at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23) (9.5 s)
+[04:38:01Z +54.5s] forwarding
+[04:38:04Z +57.0s] forward: 127.0.0.1:59220 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.6 s)
+[04:38:04Z +57.0s] pairing
+[04:38:13Z +66.7s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T05:08:13.345Z); the app link is in a file of mode 600 outside the repository (9.6 s)
+[04:38:13Z +66.7s] open: resumed (66.7 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:59220?", one click on Confirm.
+[04:39:13Z +126.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:40:13Z +186.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:41:13Z +246.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:42:13Z +306.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:43:13Z +366.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:44:13Z +426.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:45:13Z +486.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:46:13Z +546.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:47:13Z +606.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:48:13Z +666.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:49:13Z +726.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:50:13Z +786.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:51:13Z +846.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:52:13Z +906.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:53:13Z +966.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:54:13Z +1026.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:55:13Z +1086.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:56:13Z +1146.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:57:13Z +1206.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:58:13Z +1266.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[04:59:13Z +1326.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:00:13Z +1386.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:01:13Z +1446.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:02:13Z +1506.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:03:13Z +1566.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:04:13Z +1626.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:05:13Z +1686.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:06:13Z +1746.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:07:13Z +1806.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:08:13Z +1866.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:09:13Z +1926.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:10:13Z +1986.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:11:13Z +2046.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:12:13Z +2106.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:13:13Z +2166.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:14:13Z +2226.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:15:13Z +2286.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered

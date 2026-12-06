@@ -1,0 +1,58 @@
+{
+  "sandbox": "resumed",
+  "sandboxId": "c6073023-bfde-4cfb-ae75-286b5f53664f",
+  "pid": 96772,
+  "localPort": 59220,
+  "remotePort": 3773,
+  "openedInMs": 66674,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 29581,
+      "detail": "Sandbox launchpad-88b3-in-1 (c6073023) is prepared to be opened as a remote environment (10.9 s). Nothing was copied or converted: it is the same sandbox, code "
+    },
+    {
+      "stage": "attached",
+      "ms": 1,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2320,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 13118,
+      "detail": "install warm; server started pid 9107 8529 ms; as root uid=0 home=/root; 7891 total 6073 available cpus 4; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "project",
+      "ms": 9466,
+      "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
+    },
+    {
+      "stage": "forward",
+      "ms": 2554,
+      "detail": "127.0.0.1:59220 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 9632,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T05:08:13.345Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "warm",
+    "server": "started pid 9107 8529 ms",
+    "environmentId": "836e1861-64bc-4562-9cab-01c57669d366",
+    "memory": "7891 total 6073 available cpus 4",
+    "registered": "not by the door (left to railway_open)",
+    "keeper": "off (not started; one found running was stopped)",
+    "carried": "not judged by the door (its own settle is off)",
+    "settled": "",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

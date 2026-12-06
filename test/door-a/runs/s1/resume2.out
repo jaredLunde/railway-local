@@ -1,0 +1,28 @@
+[04:35:48Z] Started in the background (job 3d840bfa): carrying on in "launchpad-88b3-in-1". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it is now); if only its exported branches are left, a new sandbox is seeded from them and rebuilt.
+PASS  railway_up resume="launchpad-88b3-in-1" from a fresh checkout brings a sandbox up  ::  c6073023-bfde-4cfb-ae75-286b5f53664f (launchpad-88b3-in-1) in 68 s (load 8.3 7.0 6.5); Your workspace is sandbox launchpad-88b3-in-1: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | launchpad: READY. slice of 5 
+__at 2026-12-06T04:36:58Z
+__mark c6073023-bfde-4cfb-ae75-286b5f53664f
+__settled {  "sandbox": "c6073023-bfde-4cfb-ae75-286b5f53664f",  "copy": true,  "from": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",  "cleared": [    "the registered host",    "t3: the source's server record (server-runtime.json)",    "t3: its identity (environment-id)",    "t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)",    "t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"  ],  "at": "2026-12-06T04:36:07.619Z"}
+__keep 
+__hostfile 
+__session pid file: 278; running: yes; ended: 
+__env 
+__settings {"projectSettingsOverrides":{"e69ade9c-bf64-400d-b1c5-1cf9530986b9":{"continueThreadsAfterServerUpdate":false}},"projectSettingsFolded":true,"idleCompaction":"onReturn","continueThreadsAfterServerUpdate":false}
+__t3 0
+__claude 0
+__keeper 0
+__runs [{"status":"cancelled","requested_at":"2026-12-06T03:56:38.139Z","completed_at":"2026-12-06T04:01:22.160Z"},{"status":"completed","requested_at":"2026-12-06T04:06:55.337Z","completed_at":"2026-12-06T04:17:15.150Z"}]
+__notices [{"id":"8242cda%3Aordinal%3A1:signal:server-recovery","updated_at":"2026-12-06T04:01:22.160Z"}]
+__home 96f5615e-e86d-4b1b-940b-ca1b82c70e7d
+__seed {"kind":"rlocal.seed","sandbox":"c6073023-bfde-4cfb-ae75-286b5f53664f","name":"launchpad-88b3-in-1","branch":"launchpad-88b3-in-1","projectDir":"/work/launchpad","idleTimeoutMinutes":60,"head":"efd032d486c2702773ea5d23dfe553be0f674fdf","start":"efd032d486c2702773ea5d23dfe553be0f674fdf","uncommitted"
+__state {"carried":{"from":"96f5615e-e86d-4b1b-940b-ca1b82c70e7d","cleared":["the registered host","t3: the source's server record (server-runtime.json)","t3: its identity (environment-id)","t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)","t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"],"at":"2026-12-06T04:36:07.619Z","hosts":[{"host":"t3","base":"/root/.t3","version":"0.1.13","claimed":true}]},"clients":1,"sessionAsks":null,"alive":{"session":{"running":true},"work":["a request is being answered"],"idleMs":0,"lingerMs":600000}}
+__host null
+__think thinkmxbbkvi1
+__git ?? THINK.md 
+__versions 0.1.13 
+__threads [{"thread_id":"mcp:e4336fb1-6ee4-4864-8cb1-f4f5a8242cda","status":"cancelled"},{"thread_id":"mcp:857176e5-28d3-4a8e-887c-9da19222a50d","status":"completed"}]
+PASS  the resumed disk has the workspace as the turn left it: the uncommitted file the stopped-then-continued turn wrote  ::  THINK.md "thinkmxbbkvi1"; git status: ?? THINK.md
+PASS  the daemon treated the resume as a copy: marked for the new sandbox, from the one that idled out, and the host's identity cleared (a resume gets a new one)  ::  settled-for c6073023-bfde-4cfb-ae75-286b5f53664f; from 96f5615e-e86d-4b1b-940b-ca1b82c70e7d; cleared: the registered host; t3: the source's server record (server-runtime.json); t3: its identity (environment-id); t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it); t3: put back when its server has sta
+PASS  the resumed disk has T3's home: its installed server and the threads with their runs  ::  runtime 0.1.13; runs [{"thread_id":"mcp:e4336fb1-6ee4-4864-8cb1-f4f5a8242cda","status":"cancelled"},{"thread_id":"mcp:857176e5-28d3-4a8e-887c-9da19222a50d","status":"completed"}]
+
+PASS  idle resume2: 4/4

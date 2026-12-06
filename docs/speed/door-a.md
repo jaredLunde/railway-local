@@ -155,11 +155,111 @@ shut. The wait is T3's own backoff (**measured**, the app's trace): failed attem
 168 s after the loss, the forward answering again at 183 s, the next attempt (and the connection) at 321 s. So
 up to minutes of "Reconnecting…" after a reopen; what shortens it is in section 3.
 
-### Gates 6c, 6d and the rest of the table: section 3
+### Gates 6c, 6d and the fork settle: section 3
 
-## 3. Lifetime: the long think, idle-out, resume; the fork settle
+## 3. Lifetime: the long think, idle-out, resume; a copy's settle
 
-*(written when those runs end; see the table at the end of this file for what is in)*
+Two trees. The first attempt of the long think ran on the gate sandbox's tree (26f5844 plus uncommitted src). All
+that follows it ran from a **clean worktree pinned to `74f4f3d`** (has daemon `dea8f64`, tools `d657d4f` and
+`f1ab050`), on sandbox `launchpad-88b3` (2c19784f, large, READY 328 s after the ask at load 9 to 14) and one small
+fork of it. Evidence: `test/door-a/runs/s1/`. The Mac's load average is given beside times because the machine was
+shared and loaded all night.
+
+### 3.1 Gate 6c, first attempt: FAILED, traced (`runs/gate/idle-think.out`, `idle-think.captured-disk.txt`)
+
+**Measured.** A fork with a 6-minute idle timeout (linger 3 min), a turn in flight on its own T3 server, the agent's
+process stopped (SIGSTOP: what a long think looks like from outside), the door killed, and then only the platform's
+list read once a minute: RUNNING at 1 to 6 minutes, **gone at 7**. My keeper inside (a process that turned "T3 has a
+run in flight" into a renewed `/keep`) had renewed the hold every 20 s until 15 s before the reap.
+
+Traced off the captured disk, read from a bare sandbox started from the capture so that nothing rewrote it
+(`test/door-a/peek-capture.ts`): `alive.ended.json` said the sandbox's counted session had ended at 02:55:04Z, "no
+work in hand for 180 s", **9 s before the turn began**. Only a durable exec started from outside is counted by the
+platform's reaper; nothing inside can start one; a hold with no counted session holds nothing; being attached did
+not restart it; and T3's own traffic goes through an ssh forward that neither the daemon nor the platform sees.
+Decisions `long-think` and `long-think-2` came out of this trace.
+
+### 3.2 Gate 6c again, no keeper: PASS 10/10 (`runs/s1/think2.out`, `think2.in-1.*.txt`)
+
+**Measured**, fork `in-1` (96f5615e, 6-minute idle timeout), the door started with `--no-keeper`:
+
+| time (UTC) | what |
+|---|---|
+| 04:03 to 04:06:42 | quiet, door attached. The counted session ends by itself: "no work in hand for 194 s (the linger is 180 s)" |
+| 04:06:55.3 | a turn starts on the fork's T3 server |
+| 04:06:57.4 | the daemon's `/state` `sessionAsks`: asked 1, clients 1, answers [200]. It asked its one attached client (the door, through the product's own relay) and the session runs again: **2 s from the turn to the ask** |
+| 04:07:22 | the agent is stopped mid-turn; the door is killed by PID |
+| 04:08 to 04:17 | nothing asked of the sandbox; the platform lists it RUNNING at every minute read (one list call failed) |
+| 04:17 | first request after the wait: session still running, no hold, no keeper, 0 attached clients; continued, the turn completes and writes its file |
+
+`/alive` at the end listed "a turn is in flight in t3 (thread …, since 04:06:55; counts as work until 06:06:55)":
+the daemon reads T3's own state, and bounds it at two hours.
+
+**Limit.** It also listed "2 commands are running under the host's server ([bash] <defunct>; [bash] <defunct>)":
+the stopped agent's dead shell children. So the run shows the turn-in-flight line present, not that it alone is
+enough. A defunct process counted as a command is a daemon defect (sent); the separating run is not made yet.
+
+### 3.3 An idle host is not work: 200 s with no reset (`runs/s1/idle-host.alive.txt`)
+
+**Measured.** T3's server up and registered once (`/host {"pid":24646,"providers":["claude"]}`), no turn: `/alive`
+every 20 s, saved as read. From 03:51:26Z (idleMs 19,201) to 03:54:46Z (idleMs 219,290): work `[]` at all eleven
+readings, never reset. Under the server at both ends: only `t3 __process-launcher`.
+
+### 3.4 A fork made from inside, settled by the daemon alone: carried 5/5, settled 9/9
+
+**Measured** (`runs/s1/inside-fork.out`, `fork-carried.in-1.txt`, `fork-open.in-1.settled.txt`). The agent at home
+was asked for a fork, so the fork was taken mid-turn (the asking turn). Before it was taken, the base's T3 settings
+got a per-project override saying "continue turns after a restart". The fork's door was opened with `--no-settle
+--no-keeper --register none`: the stand-in only started T3's server.
+
+- **Before any door** (the fork READY): the daemon's mark `settled-for` names the fork; `settled.json` says the disk
+  came from the base and what was cleared: the registered host, T3's server record, T3's identity
+  (`environment-id`), and T3's leave to continue turns, off server-wide **and** in the project override. T3's own
+  state still held the asking run as "running". No hold, no host registration carried.
+- **After T3's server started there:** T3's recovery cancelled the carried run ("Server restarted"), wrote no
+  continuation, started no run and no agent process. The daemon put the settings back 44 s later, "by recovery"
+  (`/state` `carried.restored`), exactly as the base had them. A new `environment-id`. The carried thread readable.
+- Not separated: who registered the host's server on the fork (the door called `railway_open` again after the
+  server was up, which registers). On the resumed sandbox (3.5) nobody called it and the daemon had registered it.
+
+From that turn, for the tools owner: the agent's own `curl -s http://api.localhost/health` answers (the router's
+loopback name): confirmed. `railway_status fork=in-1` from inside begins "Your workspace is still the sandbox you
+are in … What follows is ANOTHER sandbox": confirmed in a follow-up turn (the first turn never named the fork). The
+HOME status still carries, after its home line, "The sandbox is the workspace: the code is in it, and is read and
+edited there with the workspace tools", which contradicts the home line for an agent inside (sent).
+
+### 3.5 Gate 6d: idle-out and resume
+
+**Measured.**
+
+- **Idle-out** (`idleout.out`): with the turn over, the hold ended and the door gone at 04:22:35Z, the fork's
+  capture was made at 04:34:55Z: 12 min 20 s, against 9 expected (linger 3 + idle timeout 6), at load 7.6.
+- **Resume** (`resume2.out`, `resume.disk.txt`): `railway_up resume="launchpad-88b3-in-1"` from a fresh checkout:
+  READY in **68 s**. The disk has the uncommitted file the turn wrote, T3's installed server and both threads.
+  The daemon treated the resume as a copy: marked for the new sandbox, from the one that idled out, T3's identity
+  cleared. So a resumed sandbox is a **new** environment for the app (decision `copy-identity`).
+- **The carried thread after the resume** (`resumed-thread.out`): T3's server on the resumed disk shows the thread
+  with its reply, and a new turn in it completes with the thread's context ("I created THINK.md … I just checked,
+  and the file is still there").
+- **The app** (`resumed-app2.out`): *still to come: waiting for the thread lock; the resumed sandbox is held meanwhile with the product's own `/keep`.*
+
+### 3.6 What T3's own launcher would do there (`runs/s1/t3-launcher-line.txt`)
+
+**Read** in T3 0.1.13's desktop bundle: it runs the system ssh (`-o BatchMode=… -o ConnectTimeout=10 -o
+RemoteCommand=none -o RequestTTY=no`) with the remote command `sh -c 'case "${SHELL##*/}" in bash|zsh|ksh|fish|nu)
+exec "$SHELL" -l -c "exec sh -s" ;; *) exec sh -l -s ;; esac'` and its launcher script on standard input; the
+script starts `t3 serve --host 127.0.0.1 --port … --base-dir ~/.t3` with `T3CODE_NO_BROWSER=1` and nothing else.
+
+**Measured**, that exact line through this harness's ssh with a probe on standard input: `$SHELL` is **empty** in a
+raildev sandbox's SSH session, so the branch taken is `sh -l -s`, and `sh` is dash. `/root/.profile` is the only
+login file (no `.bash_profile`, no `.bash_login`) and the image's is bash-only: before `railway_open` wrote its
+block, `sh -l` died in it. With the block first (two exports and the guard), the login shell has `IS_SANDBOX=1` and
+`T3CODE_SERVER_BROWSER_SANDBOX=0`, `RAILWAY_SANDBOX_ID`, and node and claude on PATH; a plain `sh -s` has neither
+variable. A T3 server started with neither variable set by the door got both from the profile, and a root "Full
+access" turn ran (3.4's asking turn).
+
+**Not claimed:** the app's own "Add environment" SSH form against a raildev sandbox (its user name has colons, and
+it needs the person's own key registered). Nothing of the route above that goes through the app itself was run.
 
 ## 4. Story S1 through door A
 
@@ -167,4 +267,71 @@ up to minutes of "Reconnecting…" after a reopen; what shortens it is in sectio
 
 ## 5. What a person does by hand, and what the product lacks
 
-*(written last)*
+### By hand, at each step (measured unless marked)
+
+| step | by hand today | with the stand-in |
+|---|---|---|
+| sandbox up | nothing (the product's `railway_up`) | the same |
+| open in T3 Code | everything after `railway_open`: start T3's server in the sandbox, hold a forward, make a pairing, open the link | one command (`door.ts`), then **one click**, Confirm |
+| a turn at home | nothing | nothing |
+| a fork from inside | nothing (relayed to the attached client) | the door must be running: it is the client that answers |
+| open a fork | the same as opening the base; one more click | one command, one click; a second environment |
+| laptop gone mid-turn | nothing; the turn goes on | nothing |
+| back again, sandbox still up | start the door again; the app reconnects by itself (no link, no click), after T3's own backoff (up to minutes) | one command |
+| back again, sandbox idled out | resume by name (the product's `railway_up resume=`), open it, **one click**: it is a new environment | two commands, one click |
+| the dead entry | removed by hand in the app's Connections settings (section 3.5) | the same |
+
+The person's own SSH key is never used on this route; the stand-in makes a key for the run and registers it on the
+raildev account. On T3's own route (its "Add environment" form) the person's key would be: not run, not claimed.
+
+### What the product lacks for door A (each seen in a run above)
+
+1. **`rlocal sandbox open`.** Nothing under src/ or mcp/ starts a host's server, holds a forward, or makes a
+   pairing and opens the link. `door.ts` does: `t3 serve` over SSH (installing the 185 MB server first on a cold
+   disk), `ssh -N -L`, `t3 auth pairing create`, the `t3code://pair` link. The product's part is `railway_open`.
+2. **The attached client is the door.** A fork or another sandbox's status asked from inside is relayed to the
+   client attached on the laptop, which today is the stand-in's process (through the product's own relay). With no
+   door running, those calls have nobody to answer them.
+3. **What `railway_open` now does that the stand-in did first** (so the stand-in no longer does): the login-file
+   block (IS_SANDBOX, the browser variable, the guard), the counted session, registering a running host's server.
+   What the daemon now does that the stand-in did first: settling a copy (identity, in-flight turns, settings put
+   back), counting a turn in flight as work, registering the host's server. The stand-in's keeper and its own
+   settle are switched off in every run of section 3 from 3.2 on.
+4. **The login.** The agent inside needs a model login. Here: an access token given only to the server's process
+   environment, good for hours, and the server must be restarted to take a new one. The product has no answer yet.
+5. **T3's reconnect is T3's.** After a door comes back the app reconnects on its own backoff (attempts at 0, 3, 10,
+   19, 46, 100, 168, 321 s after the loss, section 2); nothing of ours shortens it.
+6. **Public addresses from inside** do not connect on raildev (curl exit 7); the in-VM names (`http://api.localhost`)
+   do. The status now says so.
+
+### Defects and open items found by these runs, and where they went
+
+| what | state |
+|---|---|
+| `/host` registered with only "claude" counted T3's own helpers as commands | fixed (9401bfa); 3.3 is the proof |
+| a fork taken mid-turn re-ran the turn (T3's restart-continuation) | fixed by the daemon's settle (dea8f64); 3.4 is the proof |
+| a hold with no counted session holds nothing; a think killed the sandbox | fixed (long-think, long-think-2); 3.2 passes, with its limit |
+| defunct children of a stopped agent counted as commands | sent to the daemon owner; the separating run waits for it |
+| `railway_status fork=` from inside called the fork "your workspace" | fixed (cb457d6); confirmed in 3.4 |
+| the home status still says "read and edited there with the workspace tools" after its home line | sent to the tools owner |
+| `railway_open` failed twice in 2 to 4 s with "error decoding response body" (03:46Z), then passed | sent; cause untraced |
+| a failed wiring check and 5xx router counts on a fork during applies (gate 3) | untraced |
+| `auth session list` says `connected: false` for a connected app | T3's; untraced |
+| first open 99 s cold (80 s on the large sandbox) against the design's 43 s | measured; 17 to 34 s of it is installing and starting T3's server |
+
+### What the other eight stories need through door A
+
+None of these was run through door A. What each needs beyond what S1 needed, from what the gating runs showed:
+
+| story | what door A needs for it | shown already | missing |
+|---|---|---|---|
+| S2 migration, three fixes on three forks | forks from inside, relayed; reading and running in forks by name | one fork from inside, status and run by name (gate 3, 3.4) | three forks at once from inside (memory on this raildev; not tried) |
+| S3 build and boot through failures | the agent's own edits rebuild at home; build logs from inside | edit to applied in 36.7 s (gate 2) | a failing build's log read from inside (not tried) |
+| S4 ship | a clone of the ship fixture as the sandbox's code; `git push` or the product's ship from inside | nothing | the whole ship path from inside: which credentials the sandbox has for the repository and the deploy is not known |
+| S5 reproduce a production bug | home on production's data; the agent's shell reaching the api by its in-VM name | `http://api.localhost` from the agent's shell (3.4) | nothing known |
+| S6 review a teammate's sandbox | reading ANOTHER sandbox by name from inside (relayed) | status of a fork by name | a sandbox that is not a fork of home, by name, from inside (not tried) |
+| S7 resume another day | idle-out, resume by name, the carried thread | 3.5: 68 s, a new environment, the thread continues | a named save (`sandbox save`) from inside; the old entry in the app is dead weight |
+| S8 no Railway file, local | not a door A story: its workspace is this machine | | |
+| S9 try it n ways | n forks from inside at once, each run by name, keep one | one fork | fan-out from inside; "keep one" moving HOME to a fork while the agent is in the base is undefined for door A |
+
+Common to all: the door must be running for any call that leaves home; the model login must outlive the story.

@@ -1,0 +1,4 @@
+PASS  T3's server on the resumed disk shows the thread from before the idle-out, with its reply  ::  status completed; 2 assistant message(s); last: The 40-second sleep finished, and I created `/work/launchpad/THINK.md` containing the single line `thinkmxbbkvi1`. The harness blocked a plain foreground `sleep
+PASS  a new turn in that thread, after the resume, completes and the agent still has the thread's context  ::  Sent. => I ran `sleep 40` as a background command, because the harness blocked it in the foreground, and waited for it to finish. After that I created `/work/launchpad/THINK.md` with the line `thinkmxbbkvi1`. I just checked, and the file is still there with exactly that line. Git shows it as untracked and I 
+
+PASS  idle resumed-thread: 2/2

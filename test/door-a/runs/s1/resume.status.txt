@@ -1,0 +1,36 @@
+Started in the background (job 3d840bfa): carrying on in "launchpad-88b3-in-1". If it is still running this checkout simply points at it; if it is gone, a new sandbox is started from the disk the platform captured (code, uncommitted changes, build cache; its data is a fresh fork of the environment as it is now); if only its exported branches are left, a new sandbox is seeded from them and rebuilt. railway_status says which of the three it was.
+launchpad: STARTING, not ready yet. all 8 resources.
+Runs in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.
+  web       starting   railpack       http://web.launchpad.localhost  (waiting for the sandbox)
+  api       starting   railpack       0/2 replicas  http://api.launchpad.localhost  (waiting for the sandbox)
+  worker    starting   railpack       (waiting for the sandbox)
+  unfurl    starting   function       http://unfurl.launchpad.localhost  (waiting for the sandbox)
+  trending  starting   cron function  (waiting for the sandbox)
+  db        starting   postgres       data: volume db-data (named, kept between runs)  (waiting for the sandbox)
+  cache     starting   redis          data: volume cache-data (named, kept between runs)  (waiting for the sandbox)
+  media     starting   S3-compatible  (starting)
+up job 3d840bfa: running for 0s, creating the sandbox.
+note: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)
+Not ready yet. Call railway_status again: it returns the moment the start ends, READY or FAILED. The bring-up view on screen is following it for the user.
+On screen: the user is watching a live view of this bring-up. It follows every service to Online by itself and then shows the URLs, or the failing service's log if it fails. Do not narrate progress or list services and URLs in your reply.
+----
+Your workspace is sandbox launchpad-88b3-in-1: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.
+launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.
+Runs in sandbox c6073023-bfde-4cfb-ae75-286b5f53664f (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.
+  started from the saved template "teardown.96f5615e-e86d-4b1b-940b-ca1b82c70e7d": its disk with the images already built there, nothing rebuilt unless the code is changed.
+  Following .railway, apps/api, apps/web, apps/worker into the raildev sandbox; no change since 8:36:49 PM. Edits you save are applied there by themselves; railway_up is only needed to change the slice.
+  preview: web https://web-25a9ea93ae82e66d.up.railway-develop.app  api https://api-25a9ea93ae82e66d.up.railway-develop.app
+  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c6073023-bfde-4cfb-ae75-286b5f53664f/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview
+  web       healthy    railpack       https://web-25a9ea93ae82e66d.up.railway-develop.app
+  api       healthy    railpack       2/2 replicas  https://api-25a9ea93ae82e66d.up.railway-develop.app
+  db        healthy    postgres       data: volume db-data (named, kept between runs)
+  cache     healthy    redis          data: volume cache-data (named, kept between runs)
+  media     healthy    S3-compatible
+up job 3d840bfa: finished in 37.3s.
+note: api: DEMO_PASSWORD is preserve(): its value lives on Railway. Set DEMO_PASSWORD=... in .railway/local.env (empty for now)
+note: web: web references unfurl (UNFURL_URL), which is off in this slice: add unfurl to the slice or it will not resolve. It never reaches the environment's real unfurl.
+DATA: db = NEW EMPTY volume (not the environment's data); cache = NEW EMPTY volume (not the environment's data). A result on an empty volume says nothing about real data: say which it was.
+PRODUCTION UNTOUCHED, and how that is known: This sandbox cannot reach the environment's services: its network guard rejects every new connection to the environment's private network (read from the sandbox's kernel just now); railway_check tries production's own addresses from here and reports it as a check.
+Everything in the slice is up in the sandbox, and the bring-up view on screen already shows the user each service Online with its HTTPS address. Call railway_check to prove the wiring. The preview addresses above are reachable from this machine: request the route you changed there.
+This sandbox was RESUMED, from the disk the platform held (case 2 of 3): a new sandbox on that disk. The client's own words: resuming launchpad-88b3-in-1 from its capture of 2026-12-06 04:34 UTC (teardown.96f5615e-e86d-4b1b-940b-ca1b82c70e7d): code, uncommitted changes and build cache as they were on its disk. Its data is gone: this is a fresh fork of the environment as it is now.
+Changes: branch launchpad-88b3-in-1 at efd032d4, started from efd032d4. No commit since. 1 uncommitted change: ?? THINK.md.

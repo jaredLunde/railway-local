@@ -1,0 +1,5 @@
+[04:35:00Z] 1049 s after the turn: gone
+PASS  with the turn over and nothing asked of it, the sandbox idled out (idle timeout 6 min): the keeper's hold was let go  ::  346s RUNNING, 1049s gone; 1049 s after the turn settled (upper bound: polled every 30 s)
+PASS  it left its teardown capture  ::  [{"key":"teardown.96f5615e-e86d-4b1b-940b-ca1b82c70e7d","createdAt":"2026-12-06T04:34:55.415Z","expiresAt":"2026-12-13T04:34:55.415Z","sourceSandboxId":"96f5615e-e86d-4b1b-940b-ca1b82c70e7d","sourceSandboxName":"launchpad-88b3-in-1","teardownPrepare":"ok","volumeMountPaths":[]}]
+
+PASS  idle idleout: 2/2

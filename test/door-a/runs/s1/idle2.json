@@ -282,5 +282,108 @@
         "detail": "Add the backend at http://127.0.0.1:59220?; connected true; Connections lists it: by hostname true, by port false"
       }
     ]
+  },
+  "idleout": {
+    "goneSeconds": 1050,
+    "seen": [
+      "346s RUNNING",
+      "1049s gone"
+    ],
+    "at": "2026-12-06T04:35:00.583Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "with the turn over and nothing asked of it, the sandbox idled out (idle timeout 6 min): the keeper's hold was let go",
+        "result": "PASS",
+        "detail": "346s RUNNING, 1049s gone; 1049 s after the turn settled (upper bound: polled every 30 s)"
+      },
+      {
+        "name": "it left its teardown capture",
+        "result": "PASS",
+        "detail": "[{\"key\":\"teardown.96f5615e-e86d-4b1b-940b-ca1b82c70e7d\",\"createdAt\":\"2026-12-06T04:34:55.415Z\",\"expiresAt\":\"2026-12-13T04:34:55.415Z\",\"sourceSandboxId\":\"96f5615e-e86d-4b1b-940b-ca1b82c70e7d\",\"sourceSandboxName\":\"launchpad-88b3-in-1\",\"teardownPrepare\":\"ok\",\"volumeMountPaths\":[]}]"
+      }
+    ]
+  },
+  "resume": {
+    "copy": {
+      "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-resume-x6Xbku",
+      "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-resume-x6Xbku/base",
+      "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-resume-x6Xbku/launchpad",
+      "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-resume-x6Xbku/mcp-trace.jsonl"
+    },
+    "id": "c6073023-bfde-4cfb-ae75-286b5f53664f",
+    "name": "launchpad-88b3-in-1",
+    "seconds": 72,
+    "status": "Your workspace is sandbox launchpad-88b3-in-1: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending.\nRuns in sandbox c6073023-bfde-4cfb-ae75-286b5f53664f (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"teardown.96f5615e-e86d-4b1b-940b-ca1b82c70e7d\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  Following .railway, apps/api, apps/web, apps/worker into the raildev sandbox; no change since 8:36:49 PM. Edits you save are applied there by themselves; railway_up is only needed to change the slice.\n  preview: web https://web-25a9ea93ae82e66d.up.railway-develop.app  api https://api-25a9ea93ae82e66d.up.railway-develop.app\n  dashboard panel: https://railway-develop.com/project/6059c10a-b5a2-40e3-bccd-ad08c635e5ef/sandboxes/c6073023-bfde-4cfb-ae75-286b5f53664f/panel?environmentId=5474c447-7fe5-4fc5-88bb-a29202541b32&tab=preview\n  web       healthy    railpack       https://web-25a9ea93ae82e66d.up.railway-develop.app\n  api       healthy    railpack       2/2 replicas  https://api-25a9ea93ae82e66d.up.railway-develop.app\n  db        healthy",
+    "stateBeforeDoor": "{\"carried\":{\"from\":\"96f5615e-e86d-4b1b-940b-ca1b82c70e7d\",\"cleared\":[\"the registered host\",\"t3: the source's server record (server-runtime.json)\",\"t3: its identity (environment-id)\",\"t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it)\",\"t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest\"],\"at\":\"2026-12-06T04:36:07.619Z\",\"hosts\":[{\"host\":\"t3\",\"base\":\"/root/.t3\",\"version\":\"0.1.13\",\"claimed\":true}]},\"clients\":1,\"sessionAsks\":null,\"alive\":{\"session\":{\"running\":true},\"work\":[\"a request is being answered\"],\"idleMs\":0,\"lingerMs\":600000}}"
+  },
+  "resume2": {
+    "at": "2026-12-06T04:36:59.834Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "railway_up resume=\"launchpad-88b3-in-1\" from a fresh checkout brings a sandbox up",
+        "result": "PASS",
+        "detail": "c6073023-bfde-4cfb-ae75-286b5f53664f (launchpad-88b3-in-1) in 68 s (load 8.3 7.0 6.5); Your workspace is sandbox launchpad-88b3-in-1: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | launchpad: READY. slice of 5 of 8 resources; off: worker, unfurl, trending. | Runs in sandbox c6073023-bfde-4cfb-ae75-286b5f53664f (4 vCPU / 7.7 GB, us-west1, Railway's development environment). The sandbox is the wo"
+      },
+      {
+        "name": "the resumed disk has the workspace as the turn left it: the uncommitted file the stopped-then-continued turn wrote",
+        "result": "PASS",
+        "detail": "THINK.md \"thinkmxbbkvi1\"; git status: ?? THINK.md"
+      },
+      {
+        "name": "the daemon treated the resume as a copy: marked for the new sandbox, from the one that idled out, and the host's identity cleared (a resume gets a new one)",
+        "result": "PASS",
+        "detail": "settled-for c6073023-bfde-4cfb-ae75-286b5f53664f; from 96f5615e-e86d-4b1b-940b-ca1b82c70e7d; cleared: the registered host; t3: the source's server record (server-runtime.json); t3: its identity (environment-id); t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide and in 1 project override; 2 of them allowed it); t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest; environment-id \"\" (before: b29c7855-e4d5-467a-96a8-b825084f7f88)"
+      },
+      {
+        "name": "the resumed disk has T3's home: its installed server and the threads with their runs",
+        "result": "PASS",
+        "detail": "runtime 0.1.13; runs [{\"thread_id\":\"mcp:e4336fb1-6ee4-4864-8cb1-f4f5a8242cda\",\"status\":\"cancelled\"},{\"thread_id\":\"mcp:857176e5-28d3-4a8e-887c-9da19222a50d\",\"status\":\"completed\"}]"
+      }
+    ]
+  },
+  "resumed-thread": {
+    "at": "2026-12-06T04:39:35.564Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "T3's server on the resumed disk shows the thread from before the idle-out, with its reply",
+        "result": "PASS",
+        "detail": "status completed; 2 assistant message(s); last: The 40-second sleep finished, and I created `/work/launchpad/THINK.md` containing the single line `thinkmxbbkvi1`. The harness blocked a plain foreground `sleep"
+      },
+      {
+        "name": "a new turn in that thread, after the resume, completes and the agent still has the thread's context",
+        "result": "PASS",
+        "detail": "Sent.\n => I ran `sleep 40` as a background command, because the harness blocked it in the foreground, and waited for it to finish. After that I created `/work/launchpad/THINK.md` with the line `thinkmxbbkvi1`. I just checked, and the file is still there with exactly that line. Git shows it as untracked and I "
+      }
+    ]
   }
 }

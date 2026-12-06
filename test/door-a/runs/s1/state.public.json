@@ -11,7 +11,8 @@
   "slug": "launchpad",
   "created": [
     "2c19784f-43c7-45b2-82e1-8248f8d05408",
-    "96f5615e-e86d-4b1b-940b-ca1b82c70e7d"
+    "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
+    "c6073023-bfde-4cfb-ae75-286b5f53664f"
   ],
   "doors": {
     "base": {
@@ -29,6 +30,14 @@
       "sandboxId": "96f5615e-e86d-4b1b-940b-ca1b82c70e7d",
       "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/door-in-1.link",
       "log": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s1/door-in-1.log"
+    },
+    "resumed": {
+      "pid": 96772,
+      "localPort": 59220,
+      "remotePort": 3773,
+      "sandboxId": "c6073023-bfde-4cfb-ae75-286b5f53664f",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-2G9lYw/door-resumed.link",
+      "log": "/private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/doorA-tree/test/door-a/runs/s1/door-resumed.log"
     }
   },
   "host": {
