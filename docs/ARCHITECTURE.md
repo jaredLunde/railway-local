@@ -840,6 +840,7 @@ Where the local-checkout assumption is built in:
 | Harnesses | Each copies a project to a local directory, points the host at it, and edits there | `test/loops/lib.ts:234`, `test/parallel/mcp.ts:94`, `test/parallel/t3.ts:271`, `test/story/t3.ts:248`, `test/t3/uber.ts:282`, `test/bench/speed.ts:501`, `test/harness/sync.ts` |
 | Unit tests | Pin the sync rules and the follower's behaviour | `test/sync.test.ts`, `test/mcp.test.ts` |
 | Panel | Tells the person to run `rlocal sandbox up` from a checkout; Changes renders the shipped local diff | `packages/frontend/src/components/sandbox-panel/SandboxPanelChanges.tsx`, `packages/frontend/src/components/sandbox-panel/SandboxBringUp.tsx`, `packages/frontend/src/components/sandbox-panel/useRlocalChanges.ts` |
+| Docs | The README says of a sandbox that "the working tree stays here, each change is sent", that the tree "is synced in on every start" and that a follower "keeps sending saved edits by itself". The scope document's rule R1 ("Edits happen in its own working tree and sync in") and its section L (live sync) say the same, under an opening note that withdraws that model. The story's measured run starts its services "from the source synced in". Each was read; none is corrected yet | `README.md:92`, `README.md:327`, `README.md:333`, `docs/ubersandbox-scope.md:42`, `docs/ubersandbox-scope.md:861`, `docs/story.md:52` |
 
 What already fits the intended pattern: builds, the guard, the router, the feed and `rlocal
 check` run inside the sandbox; the MCP server runs outside and reaches in by exec; a sandbox
