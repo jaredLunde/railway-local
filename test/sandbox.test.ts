@@ -872,6 +872,7 @@ test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; i
   assert.match(body, /echo "images \$\(wimg \| wc -l/, "Docker's images by id");
   assert.match(body, /for s in \/data\/db; do echo "store \$s"/);
   assert.match(body, /! -path '\*\/\.railway\/local\/\*'/, "rlocal's own state is nobody's work");
+  assert.match(body, /! -path '\/root\/\.docker\/\*'/, "nor is the Docker client's own state, rewritten by every docker call");
 });
 
 test("save-vouched 1, 2: stillness is a newer-than test against a mark (one large file being written is seen), and the after-check is by time, on the source", async () => {

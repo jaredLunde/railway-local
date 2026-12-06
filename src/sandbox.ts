@@ -1719,10 +1719,15 @@ export function savedStores(input: { automatic: boolean; sealed: boolean; mounts
 export const notVouched = (kind: "automatic" | "named" | "capture"): string =>
   kind === "automatic" ? "the workspace is seeded again from this repository, the data stores are emptied and forked anew, the containers are made again" : "the containers are made again; rlocal's own state is settled by the ready procedure";
 
-/** Shell functions both the save and the check use. `wf <tree> [find tests]`: the files of a vouched tree, less what is nobody's work (rlocal's own state, caches, a shell's history). */
+/**
+ * Shell functions both the save and the check use. `wf <tree> [find tests]`: the files of a vouched tree, less what
+ * is nobody's work: rlocal's own state, caches, a shell's history, and the Docker client's own state under the home
+ * directory (seen live, run 24: every `docker buildx` or compose call rewrites `.docker/buildx/activity` and
+ * `current`, so a base at rest was never still and its automatic save was rightly not kept).
+ */
 const WHOLE_LIB = [
   `M=${WHOLE_FILE}`,
-  `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' ! -path '${HOME_DIR}/.cache/*' ! -path '${HOME_DIR}/.npm/*' ! -name .bash_history "$@" 2>/dev/null; }`,
+  `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' ! -path '${HOME_DIR}/.cache/*' ! -path '${HOME_DIR}/.npm/*' ! -path '${HOME_DIR}/.docker/*' ! -name .bash_history "$@" 2>/dev/null; }`,
   `wnew() { { wf "$1" -newer "$M.at"; wf "$1" -cnewer "$M.at"; } | head -1; }`,
   `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
 ].join("\n");
