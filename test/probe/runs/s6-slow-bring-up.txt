@@ -1,0 +1,62 @@
+# CORRECTION: this was NOT a hang. The one exec below is the client's whole bring-up stream (unpack, build, start); when it was
+# stopped at 19 min 40 s it had printed: web built in 7m5s, api built in 7m30s, cache/db up, api pre-deploy 43.6s, api healthy 2m22s.
+# It is kept as a record of a slow bring-up under load (4 sandboxes live, load average 6 to 17), and of a misreading.
+# S6, teammate's sandbox: the client's first exec never returned. Saved 2026-12-06T04:08:11Z.
+## processes
+  PID  PPID STARTED                      ELAPSED STAT COMMAND
+39659 37684 Sat Dec  5 19:48:40 2026       19:31 SN   node --experimental-strip-types --disable-warning=ExperimentalWarning /private/tmp/claude-501/-Users-jaredlunde-Code/426e6152-0908-47c4-ba62-2d0dd3dfb6e5/scratchpad/stories-tree/src/cli.ts sandbox up --target raildev --railway-project 6059c10a-b5a2-40e3-bccd-ad08c635e5ef --railway-environment 5474c447-7fe5-4fc5-88bb-a29202541b32 --size small --idle-minutes 90 --no-auto-template --volume db=fork --only api,web --no-watch
+40614 39659 Sat Dec  5 19:48:50 2026       19:21 SN   /Users/jaredlunde/.local/share/mise/installs/railway/5.77.1/railway sandbox exec --id 189ef1b7-9c6e-4d13-9659-4f597418be64 --project 6059c10a-b5a2-40e3-bccd-ad08c635e5ef --environment 5474c447-7fe5-4fc5-88bb-a29202541b32 -- mkdir -p /work\012IN=$(mktemp -d) || exit 1\012trap 'rm -rf "$IN"' EXIT\012tar -xf - -C "$IN" || { printf '\036%s\n' "failed unpacking what was sent"; exit 1; }\012printf '\036%s\n' "size $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"\012cp "$IN/origin.json" /work/.rlocal-origin.json || exit $?\012{ if [ "$(cat /opt/rlocal/.rlocal-sync 2>/dev/null)" = "a4dd3ca4041fa8ac784ea4682a3e0d3a70d89512" ]; then printf '\036%s\n' "same tool"; else rm -rf /opt/rlocal.state && if [ -d /opt/rlocal/.railway/local ]; then mv /opt/rlocal/.railway/local /opt/rlocal.state; fi && rm -rf /opt/rlocal && mkdir -p /opt
+## lsof of 40614 (network)
+COMMAND   PID       USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+railway 40614 jaredlunde   10u  IPv4 0x867513e9dfb85799      0t0  TCP localhost:54846->localhost:https (ESTABLISHED)
+railway 40614 jaredlunde   12u  IPv4  0x5a733895041ebd7      0t0  TCP localhost:54436->localhost:di-drm (ESTABLISHED)
+## the copy's .railway/local
+total 504
+drwxr-xr-x@ 7 jaredlunde  staff     224 Dec  5 19:48 .
+drwxr-xr-x@ 6 jaredlunde  staff     192 Dec  5 19:48 ..
+-rw-r--r--@ 1 jaredlunde  staff       2 Dec  5 19:48 .gitignore
+-rw-------@ 1 jaredlunde  staff       6 Dec  5 19:48 sandbox-apply.lock
+-rw-------@ 1 jaredlunde  staff  233395 Dec  5 19:48 sandbox.raildev.handed.json
+-rw-r--r--@ 1 jaredlunde  staff     864 Dec  5 19:48 sandbox.raildev.json
+-rw-r--r--@ 1 jaredlunde  staff    8793 Dec  5 19:48 sandbox.raildev.sync.json
+## sandbox.raildev.json
+{
+  "id": "189ef1b7-9c6e-4d13-9659-4f597418be64",
+  "name": "launchpad-662d",
+  "project": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environment": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "domains": {
+    "web": "web-a06962e4d681bd2b.up.railway-develop.app@8101",
+    "api": "api-a06962e4d681bd2b.up.railway-develop.app@8102",
+    "unfurl": "unfurl-a06962e4d681bd2b.up.railway-develop.app@8103",
+    "canvas": "canvas-a06962e4d681bd2b.up.railway-develop.app@8104"
+  },
+  "region": "us-west1",
+  "createdAt": "2026-12-06T03:48:50.527Z",
+  "requested": {
+    "cpu": 1,
+    "memoryGB": 2
+  },
+  "volumes": {
+    "db": {
+      "mountPath": "/data/db",
+      "source": "1f1f84fc-e145-40d5-bc77-a12104a4b535",
+      "service": "db",
+      "credentials": []
+    }
+  },
+  "upArgs": [
+    "--mount",
+    "db=/data/db",
+    "--only",
+    "api,web",
+    "--no-watch"
+  ]
+}
+
+## sandbox.raildev.sync.json (head)
+{"189ef1b7-9c6e-4d13-9659-4f597418be64":{"/opt/rlocal":{"digest":"a4dd3ca4041fa8ac784ea4682a3e0d3a70d89512","files":{".gitignore":"644:941a070956bb3e4226b323a75f00943b7c52476e","README.md":"644:782b74ad5374b87883567835fcd98d52524c2687","bin/rlocal":"755:55badf7047cf6eaad2950aaa0d54de2d2cb0865a","launchpad/.railway/functions/trending.ts":"644:7b7f7a2e57ca35c4d138215df9988fbb49b05731","launchpad/.railway/functions/unfurl.ts":"644:f95897adfc12c7afab2b442c0f8b85707157b792","launchpad/.railway/railway.ts":"644:f53a7fd56074558df44e356c29b27c7e2222488b","launchpad/apps/api/migrations/001_init.sql":"644:a8ff8346da0b1ba85a934bc9934ef16da028ac94","launchpad/apps/api/migrations/002_credentials.sql":"644:75dc08fc51b7db049a66f4daebf5c8da5ff977da","launchpad/apps/api/migrations/pending/README.md":"644:324fa019c1a69893e2e8203bbfcc827dda9f172d","launchpad/apps/api/migrations/pending/sweep-01-plain-index.sql":"644:11f02ab773209554f4482c2084c6d692e3ebfd91","launchpad/apps/api/migrations/pending/sweep-02-lowercase-all.sql":"644:1f64ecd9a87609cef96b748242f4b42bc3992ba2","launchpad/apps/api/migrations/pending/sweep-03-delete-newer.sql":"644:a8bf18d062ddd197e578e330af3d8fb18b3e4684","launchpad/apps/api/
+## platform listing at 04:05Z: 189ef1b7 launchpad-662d RUNNING
+## slot 3 owner file
+story agent (test/probe): door-B story s6 (single): the sandboxes of one real T3 thread, small
+pid 37678, since 03:48:19Z

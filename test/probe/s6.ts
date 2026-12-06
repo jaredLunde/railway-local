@@ -13,7 +13,7 @@
 //
 //   test/probe/story.sh s6 single <log>
 import { spawn } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { liveSandboxes } from "../../src/raildev.ts";
 import { REPO, domainOf, git, httpsGet, prepareCopy, recordOf, verifySourceRetried } from "../loops/lib.ts";
@@ -72,9 +72,16 @@ async function teammate(staged: Stage, run: Run): Promise<void> {
   const up = await new Promise<{ status: number; output: string }>(resolve => {
     const child = spawn(join(REPO, "bin", "rlocal"), args, { cwd: author!.project, stdio: ["ignore", "pipe", "pipe"], env: Object.fromEntries(Object.entries({ ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_WORKSPACE: "1" }).filter(([name]) => name !== "FORCE_COLOR")) as NodeJS.ProcessEnv });
     let output = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), 25 * 60_000);
-    child.stdout.on("data", chunk => (output += chunk));
-    child.stderr.on("data", chunk => (output += chunk));
+    const timer = setTimeout(() => child.kill("SIGKILL"), 35 * 60_000);
+    // The client's own lines, as they come: one exec carries the whole bring-up, so its progress is only visible here.
+    const progress = join(process.env.STORY_MAIN || REPO, "test", "probe", "runs", "s6-teammate-up.log");
+    writeFileSync(progress, "");
+    const take = (chunk: Buffer) => {
+      output += chunk;
+      appendFileSync(progress, run.redact(String(chunk)));
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
     child.on("close", code => {
       clearTimeout(timer);
       resolve({ status: code ?? 1, output });

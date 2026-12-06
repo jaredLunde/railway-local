@@ -1,0 +1,92 @@
+{
+  "suite": "s6-door-b",
+  "startedAt": "2026-12-06T03:48:19.141Z",
+  "durationMs": 1233063,
+  "result": "FAIL",
+  "passed": 7,
+  "total": 9,
+  "crashed": "the story's staging did not finish",
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S6 Review",
+  "door": "B",
+  "workspace": "sandbox",
+  "threads": 0,
+  "localTouches": null,
+  "timings": {
+    "teammateBringUpSeconds": 1177
+  },
+  "numbers": {
+    "loadAtStart": {
+      "runningSandboxesInTheEnvironment": 2,
+      "loadAverage": [
+        6.4,
+        9.91,
+        17.14
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T03:48:40.636Z"
+    }
+  },
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 13.9s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "setup: the teammate's sandbox is up (their branch, the api and the web, db on a fork of production's volume), brought up by the CLI on the workspace path from THEIR checkout",
+      "result": "FAIL",
+      "detail": "exit 1 in 1177s; sandbox launchpad-662d (189ef1b7); "
+    },
+    {
+      "name": "setup: the story's own staging finished",
+      "result": "FAIL",
+      "detail": "Error: the teammate's sandbox did not come up: 3.1s Build ✓ web railpack · node 26.13 built in 7m5s ✓ api railpack · bun 1.4, node 26.13 built in 7m30s Start ✓ media bucket storage ready 16.3s ✓ cache accepting connections 17.8s ✓ db accepting connections 26.1s ✓ api pre-deploy: bun run src/migrate.ts 43.6s ✓ router 3 routes on port 80 unchanged ✓ api healthy at /health (2 replicas) 2m22s at Objec"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "1 destroyed in 28s: 189ef1b7"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "door": "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed",
+    "load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)": {
+      "runningSandboxesInTheEnvironment": 2,
+      "loadAverage": [
+        6.4,
+        9.91,
+        17.14
+      ],
+      "cpus": 12,
+      "at": "2026-12-06T03:48:40.636Z"
+    }
+  },
+  "screenshots": []
+}
