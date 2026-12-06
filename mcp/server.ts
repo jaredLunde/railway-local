@@ -58,7 +58,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1004,11 +1004,17 @@ function sandboxNext(canvas: Canvas, site: remote.Site, fork?: string): string {
 }
 
 function sandboxResult(canvas: Canvas, site: remote.Site, lead = "", full = framed(canvas.tool), fork?: string, quiet = false): ToolResult {
+  // Asked from inside the very sandbox the result is about (relayed, or this server runs there): nothing in it may send
+  // the agent to the workspace tools for its own home.
+  if (canvas.sandbox?.id && askedFromInside(canvas.sandbox.id, calls.getStore()?.caller, selfOf()?.id)) canvas.sandbox.inside = true;
   const shown = full ? onScreen(canvas.tool, canvas.mode) : "";
-  const body = [lead, describeCanvas(canvas), canvas.phase === "ready" || canvas.phase === "degraded" ? sandboxData(canvas) : "", canvas.mode === "forks" || quiet ? "" : sandboxNext(canvas, site, fork), shown].filter(Boolean).join("\n");
+  const body = [canvas.sandbox?.inside ? forInsideHome(lead) : lead, describeCanvas(canvas), canvas.phase === "ready" || canvas.phase === "degraded" ? sandboxData(canvas) : "", canvas.mode === "forks" || quiet ? "" : sandboxNext(canvas, site, fork), shown].filter(Boolean).join("\n");
   if (full) return text(body, { ...(shown ? { on_screen: shown } : {}), ...(canvas as unknown as Record<string, unknown>) });
   return text(body, leanStatus(canvas));
 }
+
+/** True when the agent that asked runs inside sandbox `id`: its call was relayed from there, or this server itself runs there. Pure. */
+export const askedFromInside = (id: string, caller: string | undefined, self: string | undefined): boolean => Boolean(id) && (caller === id || (caller === undefined && self === id));
 
 /** The services a sandbox slice would run, or an error in the planner's own words when the slice names something that is not there. */
 /** The in-VM addresses of the slice running in this checkout's sandbox; empty when the plan cannot be made here. */
@@ -1305,7 +1311,7 @@ async function passedBarrier(channel: Channel, seconds = 300): Promise<Passed | 
 
 /** ONE exec: the containers of the service found by their labels, each with its state and its last lines; the build log when there is none. */
 async function logsIn(site: remote.Site, box: Parameters<typeof remote.shellIn>[1], project: string, projectDir: string, key: string, count: number): Promise<string> {
-  const ran = await remote.shellIn(site, box, logsScript(project, key, count, `${projectDir}/.railway/local/build/${key}.log`), 60_000);
+  const ran = await remote.shellIn(site, box, logsScript(project, key, count, `${projectDir}/.railway/local/build/${key}.log`), 60_000, { again: remote.SAFE_TWICE });
   if (!ran.output.includes("__logs_done")) throw new remote.Unreachable(box, maskUrlPasswords(ran.output.trim()).split("\n").slice(-2).join(" | ").slice(0, 300));
   // The sandbox's secrets never come here, so they cannot be matched by value: passwords inside URLs are masked by shape.
   return maskUrlPasswords(ran.output.slice(0, ran.output.lastIndexOf("__logs_done")).trimEnd());
@@ -2259,7 +2265,8 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
     at: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC",
   });
   progress("preparing the sandbox: login shell, the tools for the agent inside, the hand-over note", 1, 3);
-  const ran = await remote.shellIn(site, box as Parameters<typeof remote.shellIn>[1], prepareScript(target, note), 300_000);
+  // Safe to run twice (each step ends in the same state, see prepareScript): run again when the transport gave up.
+  const ran = await remote.shellIn(site, box as Parameters<typeof remote.shellIn>[1], prepareScript(target, note), 300_000, { again: remote.SAFE_TWICE });
   const prepared = parsePrepared(ran.output);
   if (!prepared) return { content: [{ type: "text", text: `The sandbox could not be prepared: it did not answer the whole request (${maskUrlPasswords(ran.output.trim()).split("\n").slice(-2).join(" | ").slice(0, 300) || `exit ${ran.status}`}). Nothing is known to have changed in it; railway_open again is safe.` }], isError: true };
   // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
@@ -2306,6 +2313,9 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
   if (!channel) return { content: [{ type: "text", text: NO_CHANNEL }], isError: true };
   const keyed = channel.sandboxId ? { ...input, sandbox: channel.sandboxId, fork: undefined } : input;
   const answer = name === "railway_run" ? await runTool(keyed, channel, seenNow(), output => maskUrlPasswords(tailOf(output))) : await fileTool(name, keyed, channel, seenNow());
+  // The agent runs in the sandbox this acted on: what it is told to fix, it fixes with its own file tools.
+  const self = selfOf();
+  if (askedFromInside(channel.sandboxId ?? "", calls.getStore()?.caller, self?.id) || (self && calls.getStore()?.caller === undefined && !reached && !input.fork && !input.sandbox)) answer.text = forInsideHome(answer.text);
   // The note is about a checkout that is not the workspace: on the local target the checkout IS the workspace.
   const note = name === "railway_run" && (input.sandbox || input.fork || goesToSandbox(input)) ? localNote(cwd) : "";
   // An edit made in this checkout's own home sandbox, by a thread on this machine: the copies here of those files are now old, and the result says which.

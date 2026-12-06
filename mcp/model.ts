@@ -398,6 +398,8 @@ export type ViewMode = "plan" | "progress" | "ready" | "failure" | "verify" | "c
 export interface SandboxView {
   /** True on the workspace path: the code lives in the sandbox and is edited there. */
   workspace?: boolean;
+  /** True when the agent that asked runs INSIDE this very sandbox: its own file tools and shell are how it edits here, never the workspace tools. */
+  inside?: boolean;
   /** "raildev" (Railway's development environment) or "railway". */
   backend: string;
   /** Empty while it is being created. */
@@ -1096,7 +1098,7 @@ export function describeSandbox(sandbox: SandboxView): string {
   if (!sandbox.id && sandbox.state === "gone") return "Target: a Railway sandbox. None exists for this project right now.";
   const head = sandbox.id ? `Runs in sandbox ${sandbox.id}${sandbox.label !== "base" ? ` (fork "${sandbox.label}")` : ""}${facts ? ` (${facts})` : ""}` : "Runs in a Railway sandbox that is being created";
   // The workspace model: the code is in the sandbox. The old path's line (a checkout copied in on every start) is said only on the old path.
-  const parts = [sandbox.workspace ? `${head}. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.` : `${head}; your working tree is synced in on every railway_up${sandbox.synced ? ` (last: ${sandbox.synced})` : ""}.`];
+  const parts = [sandbox.workspace && sandbox.inside ? `${head}. You are inside it: the code is here, and is read and edited with your own file tools and shell.` : sandbox.workspace ? `${head}. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.` : `${head}; your working tree is synced in on every railway_up${sandbox.synced ? ` (last: ${sandbox.synced})` : ""}.`];
   if (sandbox.template) parts.push(`  started from the saved template "${sandbox.template}": its disk with the images already built there, ${sandbox.workspace ? "nothing rebuilt unless the code is changed." : "nothing rebuilt unless your working tree differs from what was saved."}`);
   for (const volume of sandbox.volumes) parts.push(`  data: ${volume.name} runs on a copy-on-write fork of ${sandbox.template ? `the ${volume.name} data saved in template "${sandbox.template}" (the environment's real rows plus what was written before the save)` : `the environment's ${volume.name} volume`}, mounted at ${volume.mountPath}${volume.credentials.length ? `, with the credentials that data was created with (${volume.credentials.join(", ")})` : ""}. Writes stay in the sandbox.`);
   if (sandbox.following?.length) parts.push(`  ${sandbox.following.join(" ")}${/^Following/.test(sandbox.following[0] ?? "") ? " Edits you save are applied there by themselves; railway_up is only needed to change the slice." : ""}`);

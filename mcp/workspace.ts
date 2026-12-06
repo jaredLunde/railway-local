@@ -761,6 +761,18 @@ export function imageRunNote(paths: string[], runs: ImageRun[], at: { target: "l
  * and an agent told only "railway_up starts it" rightly would not restart a healthy slice to answer a question.
  */
 /**
+ * A result about the sandbox the asking agent runs IN, with every sentence that sends it to the workspace tools for
+ * its own code said for where it is: it edits here with its own file tools and shell (door A, from inside: one status
+ * said both). Sentences about ANOTHER sandbox or a fork (fork=, sandbox=) are right as they are and are not touched. Pure.
+ */
+export function forInsideHome(text: string): string {
+  return text
+    .replace("Fix it with railway_edit; the next run waits for the new build.", "Fix it with your own file tools; the next run waits for the new build.")
+    .replace("The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.", "You are inside it: the code is here, and is read and edited with your own file tools and shell.")
+    .replace(" After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools.", "");
+}
+
+/**
  * The core's refusal when a slice of the same name already runs on this machine from ANOTHER directory (src/load.ts),
  * said for the directory that asked: nothing of it runs, the other slice is somebody's and is left alone, and how to
  * run this one beside it. Never advice to stop the other (story S5: a first railway_status in an unrelated checkout

@@ -984,3 +984,76 @@ test("S5: the environment's listing inside another answer is bounded: late work 
   assert.match(server, /within\(listed, LISTING_LIMIT_MS/);
   assert.match(server, /timeoutMs: LISTING_EACH_MS/);
 });
+
+test("execs that are safe twice are run again when the transport gave up: the prepare, the logs, the looks; never a run, an edit or a start", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, readdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { profileScript } = await import("../../mcp/open.ts");
+  const { SAFE_TWICE } = await import("../../mcp/remote.ts");
+  const { transportFailed } = await import("../../src/sandbox.ts");
+  assert.equal(SAFE_TWICE, 2);
+  // What door A saw at 03:46Z is what the client's retry acts on; a command's own failure is not.
+  assert.equal(transportFailed({ status: 1, output: "error decoding response body" }), true);
+  assert.equal(transportFailed({ status: 1, output: "npm ERR! missing script" }), false);
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(server, /prepareScript\(target, note\), 300_000, \{ again: remote\.SAFE_TWICE \}\)/);
+  assert.match(server, /logsScript\([^\n]*60_000, \{ again: remote\.SAFE_TWICE \}\)/);
+  // A person's command is never run twice, and neither is rlocal itself (up, down) through runIn's exec.
+  const runLine = server.split("\n").find(line => line.includes("remote.shellIn(") && line.includes("runScript("))!;
+  assert.ok(runLine && !/again/.test(runLine), "railway_run's exec carries no again");
+  assert.match(remoteSource, /return execIn\(site\.root, box, remoteRlocal\(site\.slug, args\), \{ timeoutMs \}\);/);
+  assert.equal(remoteSource.split("\n").filter(line => line.includes("execIn(site.root, box, LOOK_COMMAND") && line.includes("again: SAFE_TWICE")).length, 2);
+  // The prepare's only writes to a person's files, run twice: the same files, byte for byte, and nothing left beside them.
+  const home = mkdtempSync(`${tmpdir()}/rlocal-twice-`);
+  const run = () => spawnSync("sh", ["-c", profileScript(home, "echo settle")], { encoding: "utf8" });
+  const first = run();
+  const once = readFileSync(`${home}/.profile`, "utf8");
+  const second = run();
+  assert.match(first.stdout, /__guard created/);
+  assert.match(second.stdout, /__guard present/);
+  assert.equal(readFileSync(`${home}/.profile`, "utf8"), once);
+  assert.deepEqual(readdirSync(home), [".profile"]);
+  // The other writing steps end in one state however often they run: the install is guarded, the registration is remove-then-add, the note is overwritten.
+  const script = prepareScript({ sandboxId: "s", environmentId: "e", projectDir: "/work/p" }, "note");
+  assert.match(script, /if \[ -d [^\n]*node_modules\/@modelcontextprotocol\/sdk \]; then echo "__deps present"/);
+  assert.match(script, /claude mcp remove --scope user railway-dev[^\n]*claude mcp add-json --scope user railway-dev/);
+  assert.match(script, /printf '%s' 'note' > /);
+  assert.doesNotMatch(script, /\s>>\s/, "nothing is appended");
+});
+
+test("from the inside home no result sends the agent to the workspace tools for its own sandbox: status, up and check (the sandbox line), run (the fix), and a fork or another sandbox still says the workspace tools", async () => {
+  const { describeSandbox } = await import("../../mcp/model.ts");
+  const { askedFromInside } = await import("../../mcp/server.ts");
+  const { forInsideHome, homeLine } = await import("../../mcp/workspace.ts");
+  const view = { workspace: true, backend: "raildev", id: "2c19784f", label: "base", state: "ready", volumes: [], previews: [] } as unknown as Parameters<typeof describeSandbox>[0];
+  // Outside: the workspace tools. Inside: the agent's own tools, and not one word of the workspace tools.
+  assert.match(describeSandbox(view), /read and edited there with the workspace tools/);
+  const inside = describeSandbox({ ...view, inside: true });
+  assert.match(inside, /^Runs in sandbox 2c19784f.*You are inside it: the code is here, and is read and edited with your own file tools and shell\./);
+  assert.doesNotMatch(inside, /workspace tools|railway_edit|railway_read/);
+  // The whole of a status from inside, as it is put together: home line first, then the sandbox line.
+  const whole = [homeLine({ kind: "sandbox-inside", name: "launchpad-88b3" }), inside].join("\n");
+  assert.equal(whole.match(/workspace tools/g)?.length, 1, "only the sentence about OTHER sandboxes and forks names them");
+  assert.match(whole, /Reach any other sandbox, and every fork, through the workspace tools, naming it\./);
+  // Who is inside: a relayed call from that sandbox, or this server running in it; never a caller in another sandbox, never a fork asked about from the base.
+  assert.equal(askedFromInside("box-1", "box-1", undefined), true);
+  assert.equal(askedFromInside("box-1", undefined, "box-1"), true);
+  assert.equal(askedFromInside("fork-1", "box-1", undefined), false);
+  assert.equal(askedFromInside("box-1", undefined, undefined), false);
+  assert.equal(askedFromInside("box-1", "box-2", "box-1"), false);
+  assert.equal(askedFromInside("", undefined, undefined), false);
+  // Every result about a sandbox goes through one function, which marks it.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.ok(server.includes("if (canvas.sandbox?.id && askedFromInside(canvas.sandbox.id, calls.getStore()?.caller, selfOf()?.id)) canvas.sandbox.inside = true;"));
+  // railway_run's and railway_up's own sentences, said for the inside home; a fork's stays.
+  assert.equal(forInsideHome("NOT RUN: generation 4 failed to build (api).\nFix it with railway_edit; the next run waits for the new build."), "NOT RUN: generation 4 failed to build (api).\nFix it with your own file tools; the next run waits for the new build.");
+  assert.doesNotMatch(forInsideHome("Started in the background (job j): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes."), /workspace tools/);
+  const fork = "A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>";
+  assert.equal(forInsideHome(fork), fork);
+  // The sentences this rewrites are the ones the server says: if one is reworded, this fails rather than passing silently.
+  const workspace = readFileSync(new URL("../../mcp/workspace.ts", import.meta.url), "utf8");
+  assert.equal(workspace.split("Fix it with railway_edit; the next run waits for the new build.").length, 3, "said once by describeRun, named once by forInsideHome");
+  assert.ok(server.includes(" After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools."));
+});

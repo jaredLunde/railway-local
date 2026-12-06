@@ -426,7 +426,7 @@ export async function containersIn(site: Site, box: Box, options: { fresh?: bool
   const cached = psCache.get(box.id) ?? { at: 0, rows: [] };
   psCache.set(box.id, cached);
   const fetch = (): Promise<Container[]> =>
-    (cached.pending ??= execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000 })
+    (cached.pending ??= execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000, again: SAFE_TWICE })
       .then(result => {
         // The marker says the command ran to its end in the sandbox; without it, nothing was learned.
         if (result.output.includes("__ps_done")) noteLook(site, box, result.output);
@@ -476,7 +476,7 @@ export async function mountedIn(site: Site, box: Box, maxAgeMs = 15_000): Promis
   const cached = mountedCache.get(box.id);
   if (cached && Date.now() - cached.at < maxAgeMs) return cached.mounted;
   if (!connected) return undefined;
-  const ran = await execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000 }).catch(() => undefined);
+  const ran = await execIn(site.root, box, LOOK_COMMAND, { timeoutMs: 20_000, again: SAFE_TWICE }).catch(() => undefined);
   return ran ? noteLook(site, box, ran.output).mounted : undefined;
 }
 
@@ -501,9 +501,14 @@ export async function rlocalIn(site: Site, box: Box, args: string[], timeoutMs =
   return execIn(site.root, box, remoteRlocal(site.slug, args), { timeoutMs });
 }
 
-export async function shellIn(site: Site, box: Box, command: string, timeoutMs = 60_000): Promise<{ status: number; output: string }> {
+/** How many more times an exec that only reads, or leaves the same state when run twice, is run when the transport gave up (src/sandbox.ts execAgain). */
+export const SAFE_TWICE = 2;
+
+export async function shellIn(site: Site, box: Box, command: string, timeoutMs = 60_000, options: { again?: number } = {}): Promise<{ status: number; output: string }> {
   await connect();
-  return execIn(site.root, box, command, { timeoutMs });
+  // `again`: ONLY for a script that is safe to run twice (a look, the logs, railway_open's prepare). When the transport
+  // gave up, the client cannot tell whether the command ran; such a script is run again. Never a run or an edit.
+  return execIn(site.root, box, command, { timeoutMs, ...(options.again ? { again: options.again } : {}) });
 }
 
 /**
@@ -513,7 +518,7 @@ export async function shellIn(site: Site, box: Box, command: string, timeoutMs =
 export async function checkIn(site: Site, box: Box, groups?: string[]): Promise<{ results?: CheckResult[]; rows: Container[]; mounted?: Mounted }> {
   await connect();
   const running = `docker ps -q --filter label=com.docker.compose.project=${site.remoteProject} --filter status=running`;
-  const ran = await execIn(site.root, box, `if [ -n "$(${running})" ]; then { ${remoteRlocal(site.slug, ["check", "--json", ...(groups?.length ? ["--groups", groups.join(",")] : [])])}; }; echo "__check_exit:$?"; else echo __check_nothing; fi; ${LOOK_COMMAND}`, { timeoutMs: 180_000 });
+  const ran = await execIn(site.root, box, `if [ -n "$(${running})" ]; then { ${remoteRlocal(site.slug, ["check", "--json", ...(groups?.length ? ["--groups", groups.join(",")] : [])])}; }; echo "__check_exit:$?"; else echo __check_nothing; fi; ${LOOK_COMMAND}`, { timeoutMs: 180_000, again: SAFE_TWICE });
   const look = noteLook(site, box, ran.output);
   if (!look.rows) throw new Unreachable(box, lastLine(ran.output) || `exit ${ran.status}`);
   if (ran.output.includes("__check_nothing")) return { rows: look.rows, ...(look.mounted ? { mounted: look.mounted } : {}) };
@@ -630,7 +635,7 @@ export async function feedOf(box: Box | undefined, timeoutMs = 4000): Promise<Fe
  * in the sandbox, in one exec. No token is read or carried. Undefined when it could not be read.
  */
 export async function fullFeedOf(site: Site, box: Box): Promise<FeedDocument | undefined> {
-  const ran = await execIn(site.root, box, `cat /work/${site.slug}/.railway/local/${FULL_FEED_FILE} 2>/dev/null`, { timeoutMs: 20_000 }).catch(() => undefined);
+  const ran = await execIn(site.root, box, `cat /work/${site.slug}/.railway/local/${FULL_FEED_FILE} 2>/dev/null`, { timeoutMs: 20_000, again: SAFE_TWICE }).catch(() => undefined);
   return ran ? parseFeed(ran.output) : undefined;
 }
 
