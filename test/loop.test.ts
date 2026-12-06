@@ -700,3 +700,21 @@ test("which services a change rebuilds (the router's hold): by build context; a 
   assert.match(cli, /rebuilds: paths => watching\.rebuiltBy\(paths, \{[^}]*current\.plan\.services/);
   assert.match(cli, /if \(loaded\) onApplied\?\.\(loaded\);/);
 });
+
+test("host-pace: the pace mark is a fixed computation timed (wall and CPU), and this machine's paging counters are read and subtracted", async () => {
+  const { paceMs } = await import("../src/build.ts");
+  const pace = paceMs();
+  assert.ok(pace.ms > 0 && pace.ms < 5000 && pace.cpuMs > 0, JSON.stringify(pace));
+  assert.ok(paceMs(1000).ms < pace.ms, "fewer steps take less: it is the loop that is timed");
+  const { parseHostSwap, swapDelta, hostSwap } = await import("./harness/host-swap.ts");
+  const text = (swapins: number, swapouts: number) => `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               12345.\nPages stored in compressor:                  2098188.\nDecompressions:                           3263388072.\nCompressions:                             3862259182.\nPageins:                                  1569449687.\nPageouts:                                    9610057.\nSwapins:                                    ${swapins}.\nSwapouts:                                   ${swapouts}.\n`;
+  const before = parseHostSwap(text(31_586_174, 38_752_626), "vm.swapusage: total = 6144.00M  used = 5033.38M  free = 1110.62M  (encrypted)", 1_000_000, 7.4);
+  assert.deepEqual([before.read, before.swapins, before.swapouts, before.compressorPages, before.swapUsedMb], [true, 31_586_174, 38_752_626, 2_098_188, 5033]);
+  const after = parseHostSwap(text(31_590_174, 38_772_626), "vm.swapusage: total = 6144.00M  used = 5100.00M  free = 1044.00M", 1_020_000, 6.1);
+  assert.deepEqual(swapDelta(before, after), { read: true, seconds: 20, swapins: 4000, swapouts: 20_000, swapinsPerSecond: 200, swapoutsPerSecond: 1000, compressions: 0, decompressions: 0, swapUsedMb: 5100, load: [7.4, 6.1] });
+  // Not readable (another system, or the command failed): said, never a zero that reads as "no paging".
+  const none = parseHostSwap("", "", 1_000_000, 1);
+  assert.equal(none.read, false);
+  assert.deepEqual(swapDelta(none, after), { read: false, seconds: 20, load: [1, 6.1] });
+  assert.equal(typeof hostSwap().read, "boolean");
+});

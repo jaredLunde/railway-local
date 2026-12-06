@@ -551,6 +551,27 @@ export function machineLine(facts: MachineFacts): string {
 }
 
 /**
+ * The pace of this machine now: a fixed small computation (ten million steps of a shift-and-xor, about 20 ms on an
+ * unloaded core), timed. `ms` is the wall time; `cpuMs` is the CPU time the machine itself counts for it. Why
+ * (decision host-pace): a sandbox whose host pages its memory does a fraction of the work per second and counts the
+ * time as its own, so neither steal nor load says it; two timed steps are like for like only when their pace is.
+ */
+export function paceMs(steps = 10_000_000): { ms: number; cpuMs: number } {
+  const cpu = process.cpuUsage();
+  const began = process.hrtime.bigint();
+  let x = 0x9e3779b9 | 0;
+  for (let i = 0; i < steps; i += 1) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+  }
+  const used = process.cpuUsage(cpu);
+  const ms = Math.round(Number(process.hrtime.bigint() - began) / 1e5) / 10;
+  // The loop's result decides nothing but is read, so the loop is not removed.
+  return { ms: x === 0 ? 0 : ms, cpuMs: Math.round((used.user + used.system) / 100) / 10 };
+}
+
+/**
  * Under this much memory a build beside running services is warned about, and a machine is too small to be an agent's
  * home. By what the sizes REPORT, not their nominal figure: a small sandbox (2 GB) reads 2,259 MB of MemTotal and a
  * medium (4 GB) reads 4,051 MB, so a floor of 4,096 called every medium too small.

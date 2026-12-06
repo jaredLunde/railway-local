@@ -12,7 +12,7 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
+import { SMALL_MACHINE_MB, paceMs, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
@@ -834,6 +834,7 @@ async function serve(flags: Flags): Promise<void> {
       status = 1;
     } finally {
       release();
+      mark("up:pace", { at: "end", ...paceMs() });
       mark("up:exit", { code: status, served: true });
       process.exitCode = 0;
       process.stdout.write = stdout;
@@ -1214,7 +1215,9 @@ async function upOnce(flags: Flags, served = false): Promise<Loaded | undefined>
   stages.openEvents(flags.events ?? process.env.RLOCAL_EVENTS);
   const began = performance.now();
   mark("up:start", { reapply: Boolean(flags.reapply), served, ...(served ? {} : { sinceProcessStartMs: Math.round(began) }) });
-  if (!served) process.once("exit", code => mark("up:exit", { code }));
+  // The machine's pace at the up's start and end (src/build.ts `paceMs`; decision host-pace): about 20 ms each.
+  mark("up:pace", { at: "start", ...paceMs() });
+  if (!served) process.once("exit", code => (mark("up:pace", { at: "end", ...paceMs() }), mark("up:exit", { code })));
   // The moment the change is live (every wave settled): the events and the state feed say so before any housekeeping.
   let announced = false;
   const live = (settled: Loaded, containers?: Container[]) => {
