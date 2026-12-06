@@ -8,7 +8,7 @@ import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts"
 import { sandboxCreateInput } from "../src/raildev.ts";
 import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
-import { checkCount, checkTold, factsOf, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./harness/sweep-facts.ts";
+import { checkCount, checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./harness/sweep-facts.ts";
 
 // Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
 // its one exec runs, run here against directories on this machine.
@@ -1805,4 +1805,52 @@ test("holds-and-seals-apart: a sealing take sends its own token to /seal and /un
   // An old automatic template's refusal says why.
   assert.match(autoNotWholeSaid("auto-app-1-2", "the manifest of this take is not on the disk (template-whole.save.abc)"), /cannot be vouched for: its disk holds no manifest of its own save \(it was saved by an rlocal from before each save had its own manifest, or the manifest is gone\); it is deleted, this bring-up starts from nothing, and a new one is saved after it/);
   assert.match(autoNotWholeSaid("auto-app-1-2", "/opt/rlocal/x is not what was saved"), /is not whole \(\/opt\/rlocal\/x is not what was saved\); it is deleted/);
+});
+
+test("sweep facts: a fork run's time is split into ours, the platform's and the workload's on the path of the fork that ended last; every second is in one step, and a missing mark invents nothing", () => {
+  const t = (seconds: number) => 1_000_000 + seconds * 1000;
+  const marks = [
+    { phase: "cli:start", ts: t(0) },
+    { phase: "stream:open", ts: t(2) },
+    { phase: "copy:sealed", ts: t(7), box: "base" },
+    { phase: "fork:whole", ts: t(17), box: "base" },
+    { phase: "fork:request", ts: t(17), label: "a" },
+    { phase: "fork:request", ts: t(17), label: "b" },
+    { phase: "fork:answered", ts: t(29), label: "a", box: "box-a" },
+    { phase: "fork:answered", ts: t(30), label: "b", box: "box-b" },
+    { phase: "fork:running", ts: t(36), label: "a", box: "box-a" },
+    { phase: "fork:running", ts: t(37), label: "b", box: "box-b" },
+    { phase: "bringup:start", ts: t(40), box: "box-a" },
+    { phase: "bringup:start", ts: t(40), box: "box-b" },
+    { phase: "vm:reachable", ts: t(46), box: "box-b" },
+    { phase: "disk:checked", ts: t(50), box: "box-b" },
+    { phase: "boot:state", ts: t(62), box: "box-b" },
+    { phase: "copy:ready", ts: t(66), box: "box-b" },
+    { phase: "fork:up-end", ts: t(85), label: "a", box: "box-a" },
+    { phase: "fork:up-end", ts: t(90), label: "b", box: "box-b" },
+    { phase: "cli:exit", ts: t(91) },
+  ];
+  // The fork's own clock is another machine's: only differences are used. Its up ran 22 s, 20 of them in its waves.
+  const inside = (base: number) => [["up:start", 0], ["up:wave-start", 1], ["up:wave-end", 11], ["up:wave-start", 11], ["up:wave-end", 21], ["up:exit", 22]].map(([phase, at]) => JSON.stringify({ phase, ts: base + Number(at) * 1000 })).join("\n");
+  const split = forkSplit(marks, label => (label === "b" ? `noise\n${inside(5_000_000)}\n` : undefined))!;
+  assert.equal(split.last, "b", "the path is the last fork's");
+  assert.equal(split.total, 91);
+  assert.equal(split.ours + split.platform + split.workload, 91, "every second is in exactly one step");
+  assert.deepEqual([split.ours, split.platform, split.workload], [2 + 5 + 10 + 3 + 4 + 4 + 3 + 1 + 1, 13 + 7 + 6 + 12, 20]);
+  assert.deepEqual(split.steps.map(step => [step.owner, step.start, step.end]).slice(3, 6), [["platform", 17, 30], ["platform", 30, 37], ["ours", 37, 40]]);
+  assert.ok(!split.steps.some(step => step.step.startsWith("in the chain")), "together: no step for a first fork");
+  assert.match(split.text, /^ours 33 s, platform 38 s, workload 20 s of 91 s \(the path of fork b, whose bring-up ended last, at 90\.0 s/);
+  assert.match(splitTable(split.steps), /\| the platform copies the disk: copy asked to answered \| platform \| 17\.0 \| 30\.0 \| 13\.0 \|/);
+  // Without the fork's own marks its up is not split: all of it is said as ours' last step before the exit, none as workload.
+  const unsplit = forkSplit(marks, () => undefined)!;
+  assert.equal(unsplit.workload, 0);
+  assert.equal(unsplit.ours + unsplit.platform, 91);
+  // A mark that is missing joins its stretch to the next step that is there.
+  const noReach = forkSplit(marks.filter(mark => mark.phase !== "vm:reachable"), () => undefined)!;
+  assert.equal(noReach.ours + noReach.platform, 91);
+  assert.deepEqual(noReach.steps.find(step => step.step.startsWith("the fork's own disk check"))!.start, 40);
+  // The chain: the last fork is asked for only after the first one runs, and that wait is the platform's.
+  const chain = forkSplit(marks.map(mark => (mark.phase === "fork:request" && mark.label === "b" ? { ...mark, ts: t(25) } : mark)), () => undefined)!;
+  assert.deepEqual(chain.steps.find(step => step.step.startsWith("in the chain"))!, { step: "in the chain only: the first fork is copied and runs before this one is asked for", owner: "platform", start: 17, end: 25 });
+  assert.equal(forkSplit([{ phase: "cli:start", ts: t(0) }], () => undefined), undefined, "no fork ended: no split");
 });

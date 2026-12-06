@@ -175,3 +175,85 @@ export function sealShown(input: { asked?: "stop" | "freeze"; clientEnv: string 
   if (asked) return { ok: took === asked && !fell && clientEnv === asked, text };
   return { ok: took === "freeze" && !fell && clientEnv === undefined && daemonEnv !== undefined && daemonEnv.length === 0 && mark?.asked === undefined, text };
 }
+
+/** Whose a second of a fork run is: rlocal's own (the client and the daemon), the platform's, or the workload's (its containers coming up). */
+export type Owner = "ours" | "platform" | "workload";
+export interface SplitStep {
+  step: string;
+  owner: Owner;
+  /** Seconds after the fork command began. */
+  start: number;
+  end: number;
+}
+type Mark = Record<string, unknown> & { phase: string; ts?: unknown };
+
+/**
+ * "Four forks ready", split on ONE time line into ours, the platform's and the workload's: the critical path, which is
+ * the path of the fork whose bring-up ended last (the four run side by side, so only that path is the run's time).
+ * From the fork command's marks (this machine's clock) and that fork's own `rlocal up` marks (its clock: only
+ * differences between them are used, laid back from the moment the client saw its up end). Every second between
+ * the command's start and its exit is in exactly one step. A mark that is missing joins its stretch to the next
+ * step, so the total is always the whole and a split is never invented.
+ *   ours      the client's steps and the daemon's: connect, seal, the manifest, the wait for the base's after-check,
+ *             the fork's disk check, /state and /ready, `rlocal up`'s own work outside its waves, the exit.
+ *   platform  a copy asked to answered, the copy CREATING to RUNNING, the first exec reaching the guest, the wait
+ *             for Docker's engine in the booted copy (in the chain: the first fork's own copy and boot).
+ *   workload  `rlocal up`'s waves in the fork: the containers made and started, Postgres's recovery, the health probes.
+ */
+export function forkSplit(marks: Mark[], insideOf: (label: string) => string | undefined): { last: string; total: number; steps: SplitStep[]; ours: number; platform: number; workload: number; text: string } | undefined {
+  const ts = (mark: Mark | undefined): number | undefined => (typeof mark?.ts === "number" ? mark.ts : undefined);
+  const zero = ts(marks.find(mark => mark.phase === "cli:start"));
+  const ended = [...marks].filter(mark => mark.phase === "fork:up-end" && typeof mark.ts === "number").sort((a, b) => Number(b.ts) - Number(a.ts))[0];
+  if (zero === undefined || !ended) return undefined;
+  const [label, box] = [String(ended.label), String(ended.box)];
+  const exit = ts([...marks].reverse().find(mark => mark.phase === "cli:exit")) ?? ts(ended)!;
+  const at = (found: Mark | undefined): number | undefined => (ts(found) === undefined ? undefined : (ts(found)! - zero) / 1000);
+  const first = (phase: string, test: (mark: Mark) => boolean = () => true): number | undefined => at(marks.find(mark => mark.phase === phase && test(mark)));
+  const mine = (mark: Mark): boolean => mark.box === box;
+  const upEnd = at(ended)!;
+  // The fork's own up, by its own marks: where its waves began and ended, measured back from its exit.
+  const inside = [...(insideOf(label) ?? "").matchAll(/^\{.*"phase":"up:[a-z-]+".*\}$/gm)].flatMap(found => {
+    try {
+      return [JSON.parse(found[0]) as Mark];
+    } catch {
+      return [];
+    }
+  });
+  const insideExit = ts([...inside].reverse().find(mark => mark.phase === "up:exit"));
+  const waves = inside.filter(mark => mark.phase === "up:wave-start" || mark.phase === "up:wave-end").map(mark => ts(mark)).filter((each): each is number => each !== undefined);
+  const back = (when: number): number => upEnd - (insideExit! - when) / 1000;
+  const [wavesBegan, wavesEnded] = insideExit !== undefined && waves.length >= 2 ? [back(Math.min(...waves)), back(Math.max(...waves))] : [undefined, undefined];
+  const bounds: Array<{ step: string; owner: Owner; end: number | undefined }> = [
+    { step: "the client starts and reaches the base's daemon", owner: "ours", end: first("stream:open") },
+    { step: "the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped)", owner: "ours", end: first("copy:sealed") },
+    { step: "the base's manifest: the wait for a still disk, two syncs, the manifest (one exec)", owner: "ours", end: first("fork:whole") },
+    { step: "in the chain only: the first fork is copied and runs before this one is asked for", owner: "platform", end: first("fork:request", mark => mark.label === label) },
+    { step: "the platform copies the disk: copy asked to answered", owner: "platform", end: first("fork:answered", mark => mark.label === label) },
+    { step: "the platform starts the copy: CREATING to RUNNING", owner: "platform", end: first("fork:running", mark => mark.label === label) },
+    { step: "waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered)", owner: "ours", end: first("bringup:start", mine) },
+    { step: "the first exec reaches the copy's guest", owner: "platform", end: first("vm:reachable", mine) },
+    { step: "the fork's own disk check against its take's manifest", owner: "ours", end: first("disk:checked", mine) },
+    { step: "Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait)", owner: "platform", end: first("boot:state", mine) },
+    { step: "/state and /ready: the copy's daemon settles what it carried", owner: "ours", end: first("copy:ready", mine) },
+    { step: "`rlocal up` in the fork, before its containers", owner: "ours", end: wavesBegan },
+    { step: "the fork's containers come up: made, started, Postgres recovers, health probes pass", owner: "workload", end: wavesEnded },
+    { step: "`rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed)", owner: "ours", end: upEnd },
+    { step: "the command gathers the forks' results and exits", owner: "ours", end: (exit - zero) / 1000 },
+  ];
+  const steps: SplitStep[] = [];
+  let from = 0;
+  for (const bound of bounds) {
+    // A mark that is missing, or out of order, is not a step: its stretch goes to the next one that is there.
+    if (bound.end === undefined || bound.end < from) continue;
+    if (bound.end - from >= 0.05 || bound.owner !== "platform" || !bound.step.startsWith("in the chain")) steps.push({ step: bound.step, owner: bound.owner, start: from, end: bound.end });
+    from = bound.end;
+  }
+  const sum = (owner: Owner): number => Math.round(steps.filter(step => step.owner === owner).reduce((total, step) => total + (step.end - step.start), 0) * 10) / 10;
+  const total = Math.round(from * 10) / 10;
+  const [ours, platform, workload] = [sum("ours"), sum("platform"), sum("workload")];
+  const lastStep = steps.at(-2) ?? steps.at(-1);
+  return { last: label, total, steps, ours, platform, workload, text: `ours ${ours} s, platform ${platform} s, workload ${workload} s of ${total} s (the path of fork ${label}, whose bring-up ended last, at ${upEnd.toFixed(1)} s${lastStep ? `; the last step on it before the exit: ${lastStep.step}` : ""})` };
+}
+
+/** The split as a table: step, owner, start, end, seconds. Every step is on the critical path (that is what the split is of). */
+export const splitTable = (steps: SplitStep[]): string => ["| step | owner | start | end | seconds |", "|---|---|---|---|---|", ...steps.map(step => `| ${step.step} | ${step.owner} | ${step.start.toFixed(1)} | ${step.end.toFixed(1)} | ${(step.end - step.start).toFixed(1)} |`)].join("\n");

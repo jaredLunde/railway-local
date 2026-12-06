@@ -1016,7 +1016,249 @@ s; after-check ok in 16,911 ms. Three checks failed, recorded as fails and not r
   (saved as `unchecked.a7064aa7.…`, after-check ok, renamed in 4,385 ms, replaced false), the save in 58 s (sealed
   45.7 s, the seal itself 8.7 s), and a start from it in 104.1 s, "Ready in 51.6s", pace 26.4 ms. Fixed in f480fa1.
 
-Evidence, not committed: `scratchpad/evidence/run-30-{A,A2,B,C2,D,C-stopped}/` of the session that ran it.
+**D again, twice, after the fix (api, small).** D2 (pin c3c3a51): PASS 18/18. The four forks asked 45 s after the
+background save had asked for its disk were all handed over, in 167.6 s, the copies answered after 90.2 to 90.6 s;
+pace 21.7, 21.8, 25.6, 22.1 ms. The save itself failed on the platform: `sandboxCheckpointCreate` came back not ok
+after 94.3 s and the save exited 1, leaving nothing. The platform's reason is raildev's, not rlocal's: the one
+`checkpoint_failed` line in `~/.raildev/logs/backboard.log` says the packstore's PUT to the golden bucket was
+refused 403 (access denied to a reader account). That line carries no time; that it is this checkpoint is inferred
+from its being the only one and near the log's end. D3 (pin 0402612, which is d60c96d's product): PASS 18/18. The
+save was answered in 57.6 s, passed its own check and was named; the fork wrote its manifest 10.5 s before that
+answer and passed its own check 30 s after; four forks ready in 117.3 s, copies answered after 19.2 to 20.8 s. A
+save kept and four forks handed over in one run, on Linux: the case the fix is for, one sample. Its time is not
+clean: this machine swapped in 4,731 pages over the step (pace 22.7, 22.3, 22.4, 23.2 ms). Three tries, three
+outcomes for the copies' time (14 to 15 s, 90 s, 19 to 21 s): what a fork asked beside the save pays is not settled.
+
+**`named` alone, after its fix (api, small, pin c3c3a51): PASS 13/13.** The start from the named save carried the
+same commit, branch, `git status`, bytes in the changed and the new file, and rows. Backboard's row for the save
+names the sandbox it was taken of: `sourceSandboxId` the saved sandbox's id, `sourceSandboxName` its name (the
+uncommitted patch to `packages/backboard/src/controllers/sandboxes/checkpoint.ts`, shown live). The save: 130.4 s
+by the command (66 s of it the precheck waiting out the harness's own writer); seal 20.4 s; the platform answered
+in 11.6 s; sealed 54.3 s; the rename 3,986 ms, after the seal was lifted. The start: 76.6 s, "Ready in 26.0s",
+pace 26.8 ms.
+
+Evidence, not committed: `scratchpad/evidence/run-30-{A,A2,B,C2,D,D2,D3,N,C-stopped}/` of the session that ran it.
+
+### Whose seconds: four forks ready, split into ours, the platform's and the workload's (run 30's marks)
+
+Asked by the owner: why four forks are slower than the first model, measuring our parts apart from the hardware and
+the platform. No new run: this is read from the marks runs 30 kept (`scratchpad/evidence/run-30-*/<pass>-timing.jsonl`
+for the fork command, this machine's clock; `evidence-<pass>-<label>.txt` for each fork's own `rlocal up`, its own
+clock, only differences used). The four forks run side by side, so the run's time is the path of the fork whose
+bring-up ended last; every second from the command's start to its exit is in exactly one step of that path
+(`forkSplit`, test/harness/sweep-facts.ts, unit-tested). **ours**: the client's and the daemon's steps. **platform**:
+a copy asked to answered, CREATING to RUNNING, the first exec reaching the guest, the wait for Docker's engine in
+the booted copy. **workload**: the waves of `rlocal up` in the fork (containers made and started, Postgres
+recovering, health probes). Every figure below is measured in the run named, except where "inferred" is written.
+
+| run, pass | what | total | ours | platform | workload | the fork that ended last |
+|---|---|---|---|---|---|---|
+| A, pass 1 | together, freeze, fresh base | 130.6 s | 27.2 s | 81.5 s | 21.8 s | b |
+| A, pass 2 | chain, freeze | 106.3 s | 26.1 s | 57 s | 23.2 s | h |
+| A, pass 3 | together, freeze (the headline's 91.2 s) | 91.1 s | 31.3 s | 38.6 s | 21.2 s | k |
+| A, pass 4 | together, stop | 94.7 s | 35.5 s | 35 s | 24.2 s | o |
+| A2, pass 1 | chain, freeze, fresh base | 131.3 s | 31.9 s | 79.2 s | 20.3 s | g |
+| A2, pass 2 | together, freeze (host slow by one start mark) | 94.7 s | 26.1 s | 43.8 s | 24.7 s | l |
+| C2 | together, freeze, after the background save | 95.7 s | 29.4 s | 38.4 s | 27.9 s | l |
+| D3 | together, freeze, beside the background save (this machine swapping) | 117.2 s | 43.4 s | 43.6 s | 30.1 s | i |
+
+Ours is 26 to 32 s in every pass of A, A2 and C2 (35.5 s under the stop; 43.4 s in D3, on a machine that was
+swapping); the platform's part is what moves: 38 to 44 s on a base copied before, 79 to 82 s on a fresh one. In
+every pass the last step before the exit is the last fork's `rlocal up` ending; the step that ends the run is that
+fork's containers coming up.
+
+**A, pass 1: together, freeze, fresh base.**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 1.3 | 1.3 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 1.3 | 6.9 | 5.7 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 6.9 | 15.5 | 8.5 |
+| the platform copies the disk: copy asked to answered | platform | 15.5 | 71.6 | 56.1 |
+| the platform starts the copy: CREATING to RUNNING | platform | 71.6 | 78.9 | 7.3 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 78.9 | 80.0 | 1.1 |
+| the first exec reaches the copy's guest | platform | 80.0 | 86.4 | 6.4 |
+| the fork's own disk check against its take's manifest | ours | 86.4 | 89.5 | 3.1 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 89.5 | 101.2 | 11.7 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 101.2 | 104.8 | 3.6 |
+| `rlocal up` in the fork, before its containers | ours | 104.8 | 107.3 | 2.5 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 107.3 | 129.1 | 21.8 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 129.1 | 130.0 | 0.9 |
+| the command gathers the forks' results and exits | ours | 130.0 | 130.6 | 0.6 |
+
+**A, pass 2: chain, freeze.**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 1.5 | 1.5 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 1.5 | 6.5 | 5.0 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 6.5 | 15.7 | 9.2 |
+| in the chain only: the first fork is copied and runs before this one is asked for | platform | 15.7 | 36.1 | 20.3 |
+| the platform copies the disk: copy asked to answered | platform | 36.1 | 48.2 | 12.1 |
+| the platform starts the copy: CREATING to RUNNING | platform | 48.2 | 54.2 | 6.0 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 54.2 | 54.8 | 0.6 |
+| the first exec reaches the copy's guest | platform | 54.8 | 61.6 | 6.7 |
+| the fork's own disk check against its take's manifest | ours | 61.6 | 65.3 | 3.7 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 65.3 | 77.1 | 11.7 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 77.1 | 79.7 | 2.6 |
+| `rlocal up` in the fork, before its containers | ours | 79.7 | 81.7 | 2.0 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 81.7 | 104.8 | 23.2 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 104.8 | 105.6 | 0.8 |
+| the command gathers the forks' results and exits | ours | 105.6 | 106.3 | 0.7 |
+
+**A, pass 3: together, freeze (the headline's 91.2 s).**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 1.9 | 1.9 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 1.9 | 7.5 | 5.6 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 7.5 | 17.7 | 10.2 |
+| the platform copies the disk: copy asked to answered | platform | 17.7 | 30.6 | 13.0 |
+| the platform starts the copy: CREATING to RUNNING | platform | 30.6 | 37.8 | 7.2 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 37.8 | 40.3 | 2.5 |
+| the first exec reaches the copy's guest | platform | 40.3 | 46.7 | 6.3 |
+| the fork's own disk check against its take's manifest | ours | 46.7 | 50.3 | 3.6 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 50.3 | 62.4 | 12.1 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 62.4 | 65.8 | 3.4 |
+| `rlocal up` in the fork, before its containers | ours | 65.8 | 69.0 | 3.2 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 69.0 | 90.2 | 21.2 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 90.2 | 90.5 | 0.3 |
+| the command gathers the forks' results and exits | ours | 90.5 | 91.1 | 0.6 |
+
+**A, pass 4: together, stop.**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 1.7 | 1.7 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 1.7 | 12.8 | 11.2 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 12.8 | 22.2 | 9.4 |
+| the platform copies the disk: copy asked to answered | platform | 22.2 | 36.5 | 14.4 |
+| the platform starts the copy: CREATING to RUNNING | platform | 36.5 | 42.9 | 6.3 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 42.9 | 44.4 | 1.5 |
+| the first exec reaches the copy's guest | platform | 44.4 | 49.7 | 5.4 |
+| the fork's own disk check against its take's manifest | ours | 49.7 | 53.9 | 4.2 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 53.9 | 62.8 | 8.9 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 62.8 | 67.3 | 4.5 |
+| `rlocal up` in the fork, before its containers | ours | 67.3 | 69.5 | 2.2 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 69.5 | 93.7 | 24.2 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 93.7 | 94.0 | 0.3 |
+| the command gathers the forks' results and exits | ours | 94.0 | 94.7 | 0.7 |
+
+**A2, pass 1: chain, freeze, fresh base.**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 1.7 | 1.7 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 1.7 | 9.4 | 7.7 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 9.4 | 20.5 | 11.1 |
+| in the chain only: the first fork is copied and runs before this one is asked for | platform | 20.5 | 59.6 | 39.1 |
+| the platform copies the disk: copy asked to answered | platform | 59.6 | 73.4 | 13.8 |
+| the platform starts the copy: CREATING to RUNNING | platform | 73.4 | 82.2 | 8.9 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 82.2 | 82.2 | 0.0 |
+| the first exec reaches the copy's guest | platform | 82.2 | 88.0 | 5.8 |
+| the fork's own disk check against its take's manifest | ours | 88.0 | 92.2 | 4.2 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 92.2 | 103.9 | 11.7 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 103.9 | 107.4 | 3.5 |
+| `rlocal up` in the fork, before its containers | ours | 107.4 | 110.2 | 2.8 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 110.2 | 130.5 | 20.3 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 130.5 | 130.7 | 0.2 |
+| the command gathers the forks' results and exits | ours | 130.7 | 131.3 | 0.6 |
+
+**A2, pass 2: together, freeze (host slow by one start mark).**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 2.2 | 2.2 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 2.2 | 6.9 | 4.7 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 6.9 | 16.2 | 9.3 |
+| the platform copies the disk: copy asked to answered | platform | 16.2 | 31.7 | 15.4 |
+| the platform starts the copy: CREATING to RUNNING | platform | 31.7 | 41.5 | 9.8 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 41.5 | 41.5 | 0.0 |
+| the first exec reaches the copy's guest | platform | 41.5 | 47.1 | 5.6 |
+| the fork's own disk check against its take's manifest | ours | 47.1 | 49.8 | 2.7 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 49.8 | 62.8 | 13.0 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 62.8 | 65.8 | 3.0 |
+| `rlocal up` in the fork, before its containers | ours | 65.8 | 68.9 | 3.0 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 68.9 | 93.6 | 24.7 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 93.6 | 94.1 | 0.5 |
+| the command gathers the forks' results and exits | ours | 94.1 | 94.7 | 0.6 |
+
+**C2: together, freeze, after the background save.**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 2.6 | 2.6 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 2.6 | 7.7 | 5.2 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 7.7 | 19.1 | 11.3 |
+| the platform copies the disk: copy asked to answered | platform | 19.1 | 33.6 | 14.6 |
+| the platform starts the copy: CREATING to RUNNING | platform | 33.6 | 40.7 | 7.1 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 40.7 | 42.1 | 1.4 |
+| the first exec reaches the copy's guest | platform | 42.1 | 49.6 | 7.5 |
+| the fork's own disk check against its take's manifest | ours | 49.6 | 52.4 | 2.8 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 52.4 | 61.7 | 9.3 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 61.7 | 66.7 | 5.0 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 66.7 | 94.6 | 27.9 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 94.6 | 95.1 | 0.5 |
+| the command gathers the forks' results and exits | ours | 95.1 | 95.7 | 0.6 |
+
+**D3: together, freeze, beside the background save (this machine swapping).**
+
+| step | owner | start | end | seconds |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 0.0 | 2.3 | 2.3 |
+| the daemon seals the base (requests drained, snapshot, stores made durable, containers frozen or stopped) | ours | 2.3 | 9.9 | 7.6 |
+| the base's manifest: the wait for a still disk, two syncs, the manifest (one exec) | ours | 9.9 | 19.5 | 9.7 |
+| the platform copies the disk: copy asked to answered | platform | 19.5 | 40.2 | 20.6 |
+| the platform starts the copy: CREATING to RUNNING | platform | 40.2 | 48.4 | 8.2 |
+| waits for the base's after-check, which vouches for the copies (one exec on the base, after the last copy is answered) | ours | 48.4 | 62.0 | 13.5 |
+| the first exec reaches the copy's guest | platform | 62.0 | 69.1 | 7.2 |
+| the fork's own disk check against its take's manifest | ours | 69.1 | 72.1 | 3.0 |
+| Docker's engine answers in the booted copy (the seed and the daemon's session are started beside this wait) | platform | 72.1 | 79.7 | 7.6 |
+| /state and /ready: the copy's daemon settles what it carried | ours | 79.7 | 86.0 | 6.3 |
+| the fork's containers come up: made, started, Postgres recovers, health probes pass | workload | 86.0 | 116.1 | 30.1 |
+| `rlocal up` in the fork, after its containers (state saved, the daemon asked, the feed) | ours | 116.1 | 116.6 | 0.5 |
+| the command gathers the forks' results and exits | ours | 116.6 | 117.2 | 0.6 |
+**Against the first model's 69.8 s (section 3).** Its marks were not kept: what there is are the figures written
+then (hold 2.8 s; the four creates answered 7.3 to 8.5 s after the request; four RUNNING by 13.4 s; staged by
+21.5 s; `rlocal up` in the forks 41 to 45 s; 69.8 s in all). So its split by owner is inferred from those, its `up`
+cannot be split into ours and workload at all, and it was one run with no steal or pace recorded. Step by step
+against A, pass 3 (91.1 s by the marks; the command's own figure is 91.2 s):
+
+| stretch | first model (written then) | A, pass 3 (measured) | difference | whose |
+|---|---|---|---|---|
+| the base made ready for copying | hold 2.8 | connect 1.9, seal 5.6, manifest 10.2 = 17.7 | +14.9 | ours |
+| copy asked to answered | 7.3 to 8.5 | 13.0 | +4.5 | platform |
+| answered to RUNNING | about 2.1 (RUNNING by 13.4) | 7.2 | +5.1 | platform |
+| the wait for the base's after-check | none | 2.5 | +2.5 | ours |
+| exec reaches the copy, the disk check, Docker answers | 8.1 (staged by 21.5), no disk check | 6.3 + 3.6 + 12.1 = 22.0 | +13.9 | ours 3.6 (the disk check); platform 10.3 |
+| `/state` and `/ready` | none | 3.4 | +3.4 | ours |
+| `rlocal up` in the fork to the command's exit | 48.3 (41 to 45 in the up) | 25.3 (the up 24.7: ours 3.5, workload 21.2) | -23.0 | not attributable: the first model's up was not split |
+| total | 69.8 | 91.1 | +21.3 | |
+
+So of the 21 s: **ours added 24.4 s** that the first model did not do, all of it the work that makes a fork a
+vouched copy (the connect and the seal in place of a hold +4.7 s, the manifest 10.2 s, the after-check wait 2.5 s,
+the fork's disk check 3.6 s, the settle 3.4 s); **the platform's stretches were 19.9 s longer** in this sample than
+in that one (inferred on the first model's side; different days, loads and platform builds: not a like-for-like
+platform measurement); and **the fork's own `up` is 23 s shorter** than it was. What cannot be attributed: how much
+of the first model's 41 to 45 s `up` was containers, and whether its platform figures would hold today.
+
+**Waits of ours on the critical path that are a fixed sleep or a poll** (A, pass 3; intervals read from the code):
+- the manifest's wait for a still disk: a mark is touched, **1 s is slept**, then the trees are looked at; one look
+  at least, so 1 s is always paid (measured: waited 1 s; the syncs and the manifest 4.4 s; the exec took 10.2 s).
+- every exec on the base and on a fork is a new `sandbox exec` process of the platform's CLI: the manifest's exec
+  took 10.2 s for 5.4 s of work and the after-check's 5.2 s (its own work not marked apart). About 4.7 s of the
+  manifest step is that transport (inferred: exec time less the work the shell reported). Not a sleep of ours, but
+  a choice of ours: both could go over the connection already held to the base's daemon.
+- CREATING to RUNNING is watched by reading the sandbox, each read taking 0.7 to 1.2 s, with **250 ms slept**
+  between reads (7 reads in 7.2 s). At most one read plus 250 ms is ours.
+- Docker's engine in the booted copy: the socket is looked for **every 250 ms**, then `docker version` is asked
+  **once a second**. At most 1 s of the 12.1 s is the interval; the rest is the engine starting.
+- the wait for the base's after-check is not a poll: it starts when the last copy is answered and is one exec.
+- `/state` then `/ready`: no sleep on the path measured (first attempt answered).
+- in `rlocal up`, the health probes' interval is the loop owner's and was not read for this.
+
+From 0402612's successor on, the harness prints this split after every fork pass ("ours / platform / workload"),
+keeps the table as `split-<pass>.md` beside the logs and the four figures in the report's timings.
 
 ### Three rules of review round 18 (unit tested, and the shells run in a Debian container; none run live yet)
 

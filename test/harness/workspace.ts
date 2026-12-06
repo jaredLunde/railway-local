@@ -34,7 +34,7 @@ import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } fr
 import type { Stage } from "../loops/lib.ts";
 import { hostSwap, swapDelta } from "./host-swap.ts";
 import type { SwapDelta } from "./host-swap.ts";
-import { checkTold, factsOf, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./sweep-facts.ts";
+import { checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./sweep-facts.ts";
 import type { StoreFacts } from "./sweep-facts.ts";
 
 const run = newRun(option("--suite", "workspace"));
@@ -548,6 +548,19 @@ async function address(staged: Stage, target: SandboxTarget, where: string[]): P
 /** Work in hand in a sandbox for `seconds` (a command marked once), so its counted session and the sandbox outlive a leg that does not touch it. */
 const keepAlive = (target: SandboxTarget, seconds: number): Promise<unknown> => runIn(target, { once: `harness-keep-${Date.now().toString(36)}`, command: `sleep ${seconds}`, timeoutSec: 2 }).catch(() => undefined);
 
+/**
+ * A fork pass's time split into ours, the platform's and the workload's, on the path of the fork that ended last
+ * (test/harness/sweep-facts.ts `forkSplit`): printed after every pass, kept in the report (`timings.split.<pass>`)
+ * and as a table beside the logs (`split-<pass>.md`). The headline is the "ours" figure; the other two are beside it.
+ */
+function splitSaid(name: string, timing: string): void {
+  const split = forkSplit(marksOf(timing), label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8") : undefined));
+  if (!split) return void run.note(`${name}: ours / platform / workload`, "no split: the pass left no fork whose bring-up ended");
+  writeFileSync(join(LOGS, `split-${name}.md`), `${splitTable(split.steps)}\n\n${split.text}\n`);
+  for (const owner of ["ours", "platform", "workload", "total"] as const) run.timings[`split.${name}.${owner}S`] = split[owner];
+  run.note(`${name}: ours / platform / workload`, `${split.text}. By step: ${split.steps.map(step => `${step.owner} ${(step.end - step.start).toFixed(1)} (${step.step.split(":")[0]!.slice(0, 60)})`).join("; ")}`);
+}
+
 /** From a fork command's marks: when each step happened (seconds after the command began), and what the base was while its copies were taken. */
 function forkTable(timing: string): { text: string; sealedThroughout: boolean } {
   const marks = marksOf(timing);
@@ -796,6 +809,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const table = forkTable(timing);
   await evidence(target, name, made);
   passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
+  splitSaid(name, timing);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
   await strayCheck(staged, target, name);
   if (!made.every(fork => fork?.id)) return;
@@ -957,6 +971,7 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const table = forkTable(timing);
   await evidence(target, "sweep", made);
   passDone("sweep", forked.seconds, stolen, forked.status === 0, pacesOfPass("sweep", labels), forked.swap);
+  splitSaid("sweep", timing);
   run.check("sweep: the base was sealed, by one daemon, while its copies were taken", table.sealedThroughout, table.text);
   await strayCheck(staged, target, "sweep");
   if (!made.every(fork => fork?.id)) return;
