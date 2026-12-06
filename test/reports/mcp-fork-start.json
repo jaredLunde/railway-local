@@ -1,0 +1,94 @@
+{
+  "suite": "mcp-fork-start",
+  "startedAt": "2026-12-06T23:06:05.351Z",
+  "durationMs": 1083191,
+  "result": "PASS",
+  "passed": 10,
+  "total": 10,
+  "commit": "893ba5a783df8da774c677f201dd74fac11ac5b0",
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's fixture environment",
+  "workspace": "sandbox",
+  "door": "the tools from the person's machine (B), a status and then four forks asked at once, as the door-B pass asks them",
+  "timings": {
+    "setup: railway_up starts a small sandbox (api on a forked db)": 1639,
+    "setup: one railway_status waits to READY": 79806,
+    "the status before the fork": 7934,
+    "door-B shape: railway_fork with four labels, asked with nothing between it and the status": 9152,
+    "door-B shape: railway_status waits for the four forks": 67247,
+    "left: railway_down destroy=true deletes the sandbox and its forks": 16115
+  },
+  "numbers": {
+    "commit": "893ba5a783df8da774c677f201dd74fac11ac5b0",
+    "statusMs": 7934,
+    "statusEndToForkCallMs": 0,
+    "forkBeforeStart": {
+      "siteMs": 56,
+      "connectMs": 0,
+      "room": "beside the job's start",
+      "roomMs": 0,
+      "earlierForksMs": 0,
+      "spawnMs": 2,
+      "totalMs": 58
+    },
+    "forkCallToCliStartMs": 330,
+    "forkJobNodeStartMs": 245
+  },
+  "checks": [
+    {
+      "name": "setup: railway_up starts a small sandbox (api on a forked db)",
+      "result": "PASS",
+      "detail": "1639 ms: Started in the background (job 27945bd4): creating a sandbox, putting the code in it once, and building there. After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools. Builds can take minutes.\nlaunchpad: STARTING, not ready yet. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in a Railway sandbox that is being created. The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  api       starting   railpack       0/2 replicas  http://api.launchpad.localhost  (waiting for the sandbox)\n  db        starting   postgres       data: volume db-data (named, kept between runs)  (waiting for the sandbox)\n  cache     starting   redis          data: volume cache-data (named, kept between runs)  (waiting for the sandbox)\n  media     starting   S3-compatible  (starting)\nup job 27945bd4: running for"
+    },
+    {
+      "name": "setup: one railway_status waits to READY",
+      "result": "PASS",
+      "detail": "79806 ms: Your workspace is sandbox launchpad-228b: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox d315dd3b-a3b2-403f-9741-815954083f4c (1 vCPU / 2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were w"
+    },
+    {
+      "name": "door-B shape: railway_fork with four labels, asked with nothing between it and the status",
+      "result": "PASS",
+      "detail": "9152 ms: Forking sandbox d315dd3b-a3b2-403f-9741-815954083f4c 4 times at once in the background (a, b, c, d), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db), with the slice started in it. A fork is a sandbox you are not in: read, edit and run in one with the workspace tools and fork=<label>.\nThe platform copies one sandbox at a time (about 2 s each), so the last of 4 exists after about 12 s; each boots and starts its slice as soon as it exists.\nCapacity: the plan allows 100 running sandboxes in this environment and 1 were running before this call. 4 forks of 2 GB can use up to 8 GB on the host the base runs on (a 1 vCPU / 2 GB fork has measured 0.7 GB running Postgres alone and about 1.4 GB running an api slice); that host's free memory is the real cei"
+    },
+    {
+      "name": "door-B shape: the fork was asked within 50 ms of the status's end",
+      "result": "PASS",
+      "detail": "0 ms after a status of 7934 ms"
+    },
+    {
+      "name": "door-B shape: the count the status asked for was in, so the room check ran beside the job's start (run 34-P: asked first, 2.3 to 2.9 s)",
+      "result": "PASS",
+      "detail": "{\"siteMs\":56,\"connectMs\":0,\"room\":\"beside the job's start\",\"roomMs\":0,\"earlierForksMs\":0,\"spawnMs\":2,\"totalMs\":58}"
+    },
+    {
+      "name": "door-B shape: from the railway_fork call to the job's cli:start, by the job's own mark (run 34-P: 3.2 s and 2.6 s)",
+      "result": "PASS",
+      "detail": "330 ms (the job's node start 245 ms of it)"
+    },
+    {
+      "name": "door-B shape: railway_status waits for the four forks",
+      "result": "PASS",
+      "detail": "67247 ms: Your workspace is sandbox launchpad-228b: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.\nlaunchpad: READY. slice of 4 of 8 resources; off: web, worker, unfurl, trending.\nRuns in sandbox d315dd3b-a3b2-403f-9741-815954083f4c (1 vCPU / 2.2 GB, us-west1, Railway's development environment). The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools.\n  started from the saved template \"auto-launchpad-279b653c-173cc421\": its disk with the images already built there, nothing rebuilt unless the code is changed.\n  data: db runs on a copy-on-write fork of the db data saved in template \"auto-launchpad-279b653c-173cc421\" (rows as of that save: the environment's as they were"
+    },
+    {
+      "name": "door-B shape: the four forks are on the checkout's record",
+      "result": "PASS",
+      "detail": "a, b, c, d"
+    },
+    {
+      "name": "left: railway_down destroy=true deletes the sandbox and its forks",
+      "result": "PASS",
+      "detail": "16115 ms: launchpad: sandbox d315dd3b-a3b2-403f-9741-815954083f4c deleted with its 4 fork(s). Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.\nThe work is in your repository as branches rlocal-d315dd3b/launchpad-228b, rlocal-e21da23c/launchpad-228b-c (fork c), rlocal-0b9dedda/launchpad-228b-b (fork b), rlocal-e498573c/launchpad-228b-d (fork d), rlocal-bcf889e3/launchpad-228b-a (fork a): remote-tracking branches, exported before the delete (git log rlocal-d315dd3b/launchpad-228b). A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs/rlocal/d315dd3b/wip/launchpad-228b, refs/rlocal/e21da23c/wip/launchpad-228b-c, refs/rlocal/0b9dedda/wip/launchpad-228b-b, refs/rlocal/e498573c/wip/launchpad-228b-d, refs/rlocal/bcf889e3/wip/launchpad-228b-a (git d"
+    },
+    {
+      "name": "cleanup: every sandbox this run created is gone from the platform's list",
+      "result": "PASS",
+      "detail": "5 destroyed by id"
+    }
+  ],
+  "observations": {
+    "lent stream: carried by the lender when the fork had been asked, and after the forks": "2 then 5",
+    "evidence": "the directory given with --evidence (its name: mcp-fork-start-1)"
+  },
+  "screenshots": []
+}
