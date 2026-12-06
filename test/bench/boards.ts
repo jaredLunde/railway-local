@@ -611,7 +611,12 @@ function setFloor(step: Step, ms: number, what: string): void {
 type Result = { content: Array<{ text: string }>; structuredContent?: any; isError?: boolean };
 let call: (name: string, input?: Record<string, unknown>) => Promise<Result>;
 const words = (result: Result): string => result.content[0]?.text ?? "";
-const headline = (result: Result): string => words(result).split("\n")[0]!.slice(0, 160);
+// In the workspace model a result may open with the home line ("Your workspace is sandbox …"); the state line follows it.
+const HOME_LINE = /^Your workspace is /;
+const headline = (result: Result): string => {
+  const lines = words(result).split("\n");
+  return (lines.find(line => line.trim() && !HOME_LINE.test(line)) ?? lines[0]!).slice(0, 160);
+};
 
 let projectDir = "";
 let fx: ReturnType<typeof fixture>;
@@ -667,8 +672,10 @@ async function tool(name: string, input: Record<string, unknown>, pole: Pole, as
   return { result, step, began, ended };
 }
 
-const SETTLED = (result: Result): boolean => /^[^\n]*: (READY|FAILED)\b/.test(words(result));
-const isReady = (result: Result): boolean => /^[^\n]*: READY\b/.test(words(result));
+/** The state the status names: the first "<project>: STATE" (on the first line, or after the workspace model's home line). */
+const stateOf = (result: Result): string | undefined => /(?:^|\n|\. )[\w.-]+: (READY|STARTING|FAILED|STOPPED)\b/.exec(words(result))?.[1];
+const SETTLED = (result: Result): boolean => stateOf(result) === "READY" || stateOf(result) === "FAILED";
+const isReady = (result: Result): boolean => stateOf(result) === "READY";
 
 /** How an agent waits: railway_status with wait_seconds, again and again. */
 async function statusUntil(what: string, minutes: number, input: Record<string, unknown>, done: (result: Result) => boolean): Promise<{ result: Result; at: number; calls: number; began: number }> {
@@ -1152,7 +1159,7 @@ async function S1(): Promise<void> {
         verifyName: "railway_run in db: the table is there",
         verify: async () => {
           const ran = await call("railway_run", { service: "db", command: `psql -U postgres -d railway -X -Atc "select count(*) from ${migration.table}"` });
-          return { ok: /(^|\n)1\s*$/.test(words(ran)), says: words(ran).replace(/\s+/g, " ").slice(-120) };
+          return { ok: /(^|\n)\s*1\s*(\n|$)/.test(words(ran)), says: words(ran).replace(/\s+/g, " ").slice(-120) };
         },
       });
     }
