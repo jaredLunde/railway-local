@@ -95,6 +95,6 @@
     }
   ],
   "notes": {
-    "Settings > Connections after reopening": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nReconnecting…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff"
+    "Settings > Connections after reopening": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\n<this Mac>\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nReconnecting…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff"
   }
 }
