@@ -1047,3 +1047,114 @@ number of lines of the region left out when it was longer (a written file shows 
 the content that was written, after every operation of the request (an earlier operation that a later one moved
 is shown where it ended up; one that a later operation removed has no entry). A delete, a rename and a refused
 edit have none. `AFTER_LINES`, `regionAfter` in `src/workspace.ts`. **unit:** "/edit shows what it did…".
+
+### Third stretch (2026-12-06, 02:00 to 03:10 UTC): what an edit costs, unseal, the hash rule, copy-settle, two live defects
+
+Everything here is in commits `313c1b4` to `5c7c395`. "Measured" means run in raildev sandbox 731bb302 (small, 1 vCPU,
+the launchpad fixture's `api` slice, slot 3); "unit" means a test in `test/workspace.test.ts` by the name given; "read"
+means found by reading code and not reproduced.
+
+**An edit's cost (measured inside the sandbox, over the daemon's socket, no network).** `scratchpad/loop2/inside-edit.mjs`:
+N=20 writes in a row of one file no service is made from, each carrying the hash from the reply before.
+
+| | edit median | p95 | per step (median) | applies started |
+|---|---|---|---|---|
+| before (the hosted-tools agent's run, same shape) | 1,568 ms | 2,130 ms | not instrumented | not counted |
+| snapshot moved beside the daemon only (`6704855`) | 1,449 ms | 2,243 ms | write 1, flush 504, rebuilds 0 | 21 |
+| after (`2c47e4c`) | 16 ms | 63 ms | write 1, count 4, rebuilds 0 | 0 (20 generations "unbuilt") |
+
+A read took 10 ms and a refusal 15 ms in the last row. Where the time was: every generation started a whole apply,
+whatever changed, and the apply's synchronous beginning held the next request (about 0.9 s of an edit was waiting to
+be looked at); the edit waited for the watcher's event, a 100 ms quiet period and two scans of the tree (0.5 s under
+load); and the snapshot ran about fourteen git processes synchronously after each generation. What changed:
+
+- the daemon counts its own edit at once (`Workspace.count`: one stat per file; the watcher's event and the quiet
+  period are for writers the daemon cannot see);
+- a generation whose every changed path is outside every build context and outside the definition's directory is
+  applied by being counted (`CoreOptions.affects`, the follower's own rule `affectsStack`; `/state` `builds.unbuilt`).
+  Changes that are not known (a generation found at start), a pending failure, or services down after a seal: built;
+- the snapshot of each generation is taken beside the daemon (`snapshotAsync`: the same steps as `snapshot`, one
+  generator driven two ways), one at a time; a seal and `/snapshot` await theirs.
+
+The floor is the write, one stat per file and the socket: 5 to 15 ms. Unit: "an edit of a file no service is made
+from …". **Not cut:** an edit of a service's own source while that service builds. Measured, 20 edits of
+`apps/api/src/…` 500 ms apart: median 388 ms, p95 3,620 ms, with `/state` `loop.worstWhileBuildingMs` 3,642 (and
+14,264 during a start of every service). The daemon's event loop is held by the apply's synchronous docker calls
+(`spawnSync` in `src/docker.ts` and `src/build.ts`) and starved by the build on one vCPU; the lag meter cannot tell
+the two apart. The cut that is left is making those calls asynchronous.
+
+Instruments added for this: `/edit`'s reply has `steps`; `/state` has `loop: { worstMs, worstWhileBuildingMs,
+samples, snapshotMs }` (how late the daemon's own 50 ms timer fired over five minutes); every HTTP reply of the daemon
+has `x-rlocal-ms`, the daemon's own share.
+
+**Seal and unseal (measured, load average 5 to 7 from the bench just before).**
+
+| | /seal | of which stop and remove | /unseal answered | services up |
+|---|---|---|---|---|
+| before | 6.7 s | 6.1 s | 29.6 s | at 29.6 s (storage 3.9, cache 6.9, db 12.8, pre-deploy 20.3, api 27.7) |
+| after (`9950aa0`) | 8.8 s | 8.1 s | 1.2 s (`open` 1 ms) | a held request to api passed, 200, 41.1 s after it was sent |
+
+`/unseal` used to be the whole apply in front of the reply. Now it opens the lock and answers
+(`started: { ok: false, pending: true }`); the start runs as a build does. Until it has ended a run, `/wait` and a
+check wait at the barrier, the router's hold holds each service and lets each go as it comes up (`serviceReady`), and
+a start that fails is reported as a failed build and not tried again until something changes. `/unseal { wait: true }`
+answers when the start has ended, with `started` as before. The start after a seal does not run a pre-deploy step
+again when that step ran on this data from the same image (`RLOCAL_SAME_DATA`, the copy's rule `predeployHolds` applied
+to the same disk): in the after run no pre-deploy container was created. The 41 s was longer than the 29.6 s before
+it; the machine was more loaded and one run each is all there is. Unit: "unseal answers when the workspace is open …".
+
+**`/ready { start: false }` (`af69dd6`; unit "W6 (/ready { start: false })"; live by the client's sweep, 3.3 to 4.6 s
+per fork against 34.6 to 35.9 s).** Steps 1 to 8, then open with `started: { ok: false, skipped: true }`.
+
+**The hash rule (docs/decisions.md "edit-hash-required"; unit of that name).** Every operation on a file that exists
+(write over it, replace, rename, delete) carries the hash the caller read (16 hex, the first 16 of the SHA-256; exact
+match, no prefix). None: refused `stale` with `hashRequired: true` and `currentHash`. Write and delete already did
+this; replace and rename were the hole (the reviewer's case, new containing old, applied twice). Every ok reply has
+`hashes` (path to new hash, or null). Several operations on one file in one request carry the hash from before the
+request; a file made earlier in the same request needs none.
+
+**Refusals that say what would have matched (`cd2c5dd`; unit "/edit says what would have matched").** `no-match`:
+`near: { from, lines, cut?, whitespaceOnly, firstDifferentLine?: { line, has, wanted } }`, absent when nothing in the
+file resembles the text. `many-matches`: `matches` (the count) and `matchLines` (the first 50).
+
+**A resent id across a restart (`5c7c395`; unit "a request id is never carried out twice …").** A reply was kept only
+after the work, so a daemon that died in between ran a resent id again. Now `/edit` and an unnamed `/run` leave a mark
+(`workspace/began/<id>`) before the work; a resent id that finds the mark and no reply is answered 409
+`interrupted: true` and is not carried out. Named and `once` runs had their own record already.
+
+**copy-settle (docs/decisions.md; unit "copy-settle …"; nothing of it run live).** The ready procedure, between its
+steps 2 and 3, clears what the copied disk carries that can act or hold by itself, and `steps` has one row saying
+what: `keep.json`; `host.json`; the pid of each run with no result (it then reads `unknown`; a finished run keeps
+its result); the session's pid file when its process is not there; and each known host's state (`src/hosts.ts`, a
+table with one entry, T3 0.1.x: `userdata/environment-id` removed, `continueThreadsAfterServerUpdate` set false
+server-wide and in every project override, each remembered as absent or its value). The record of how things were is
+`workspace/settled/<host>-<hash>.json` and names the sandbox it was settled for. Restored when a host registers
+(`/host`), no sooner than 5 s after, when T3's `orchestration_v2_projection_runs` has no row with `completed_at`
+NULL (asked with Node's own sqlite, read-only; not tried on a real database), or after 60 s whatever. Only the keys
+are put back, into the file as it then is. T3's base directory is looked for at `$T3CODE_HOME` (the variable's name is
+a guess), `~/.t3` and `/root/.t3`.
+
+**`/host` (`9401bfa`; unit "W17 (door A's host, the rule on process tables)"; live by door A: work [] and idleMs
+10.9, 64.6, 137.1 s on an idle registered host).** A command is a process that is not a provider's, descends from a
+provider process and was started more than 10 s after it; it counts for at most two hours of its life. Everything
+else under the server counts only while it has used 2 s of CPU within 60 s.
+
+**The relay says when the counted session is not running (`313c1b4`; unit "W17 (the returning user)").** In a
+sandbox each reply line carries `session: false` while `rlocal alive` is not running, beside `reply`, and nothing
+while it is.
+
+**Live defect: a daemon alive with no socket (measured; cause read; fixed in `6704855`).** A resume of launchpad-22bb
+hung 791 s in "running rlocal up inside the sandbox". Inside: the daemon's process alive, its record naming a socket
+path that did not exist, `alive.ended.json` "the daemon has not answered for 602 s". Two daemons had started at the
+same moment; both listened, the second removing the first's path and taking the record; the first, finding the
+record not its own, left and removed "its" path, by then the second's. Every later daemon found a live record of the
+same code and left. Now a leaving daemon removes the path only while the record names it, a starting daemon replaces
+a recorded one whose path is gone, a daemon whose own path is gone exits, and a recorded pid is signalled only if
+`ps` shows a daemon (a disk booted from a capture carries another boot's record). The re-up after the fix: 48 s.
+
+**Defect on the local target: no daemon two minutes into a thread (read, not reproduced; `9950aa0`).** A daemon left
+within 15 s of any change to rlocal's own source, and on the local target nothing started another until the next
+`rlocal up`. It now starts its replacement itself and serves until that one tells it to go.
+
+**Not done in this stretch:** the per-service public label's live proof with the sampler; `/ready`'s steps on a real
+fork from this side; the asynchronous apply.
