@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Step } from "../loops/lib.ts";
-import { checkPassed, measure, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
+import { checkPassed, measure, wiringAtGeneration, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
 import type { Timed } from "./story.ts";
 
 const HOME = "In sandbox quiet-lake (0a1b2c3d), branch quiet-lake, generation";
@@ -332,4 +332,16 @@ test("a passing railway_check verdict, in both of the tools' forms", () => {
   assert.equal(checkPassed("Wiring: 2 isolation probes RUN NOW and passed; 12 other probes UNCHANGED SINCE VERIFIED at 05:01 UTC (3 min ago), not run again."), true);
   assert.equal(checkPassed("Wiring: 1 of 14 checks FAILED."), false);
   assert.equal(checkPassed("NOT CHECKED: generation 3 failed to build"), false);
+});
+
+test("check-at-generation: the answer rests on a passing check at the live generation; a second call is not required", () => {
+  const PASS = "In sandbox x (0a1b2c3d).\nWiring: all 14 checks passed.";
+  const call = (tool: string, at: number, applied: number | undefined, output = "") => ({ tool, at, place: "0a1b2c3d", applied, generation: applied, output });
+  assert.equal(wiringAtGeneration([call("railway_edit", 1, 3), call("railway_check", 2, 3, PASS), call("railway_status", 10, 3)], 9).case, "an earlier check, at the generation still live when it answered");
+  assert.equal(wiringAtGeneration([call("railway_edit", 1, 3), call("railway_check", 2, 3, PASS), call("railway_status", 10, 3)], 9).ok, true);
+  assert.equal(wiringAtGeneration([call("railway_check", 12, 3, PASS)], 9).case, "a check in the last turn, at the live generation");
+  const stale = wiringAtGeneration([call("railway_check", 2, 3, PASS), call("railway_edit", 5, 4), call("railway_status", 10, 4)], 9);
+  assert.deepEqual([stale.ok, stale.case], [false, "the passing check is of an older generation"]);
+  assert.equal(wiringAtGeneration([call("railway_check", 2, 3, "Wiring: 1 of 14 checks FAILED.")], 1).case, "no passing check");
+  assert.equal(wiringAtGeneration([call("railway_check", 2, undefined, PASS)], 9).ok, false);
 });

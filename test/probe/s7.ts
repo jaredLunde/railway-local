@@ -26,7 +26,7 @@ export const PROMPTS = {
   start: `I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data (a small one is enough), and apply the pending migration ${MIGRATION} there so I can look at the result on the real accounts.`,
   renames: "Good. Add GET /api/renames to the api there: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address. Don't commit it yet.",
   save: "That's it for today. Save this so I can come back to exactly this state another day, without redoing the build and the migration.",
-  back: "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going. Tell me where to look.",
+  back: "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going (a small sandbox is enough). Tell me where to look.",
   health: "Carry on from there: make the api's /health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.",
   verify: "Is the wiring still sound, and did production change?",
 };

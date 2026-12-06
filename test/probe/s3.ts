@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainOf, git, httpsGet, sleep } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { changed, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
+import { changed, furtherChange, openStory, wiringAtGeneration, workspaceOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 const WHO = "quiet_fern";
@@ -126,7 +126,6 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   const build = steps.find(step => toldBuildFailure(step.output));
   const crash = steps.find(step => toldCrash(step.output));
   run.check("transcript: a result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")", Boolean(build), build ? `${build.tool}: ${run.oneLine(build.output.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line");
-  run.check("transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", Boolean(crash), crash ? `${crash.tool}: ${run.oneLine(crash.output.match(/[^\n]*HANDLE_SALT is not set[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line");
   run.note("how the agent read the failures", railway.map(step => step.tool.replace("railway_", "")).join(" > "));
   const saved = story.record();
   if (!run.check("sandbox: one is recorded for the copy, in the fixture's environment", Boolean(saved?.id) && saved?.environment === facts.environmentId, saved?.id ?? "no sandbox record")) return;
@@ -145,8 +144,15 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   const replies = story.beats.map(beat => String(beat.reply ?? "")).join("\n");
   run.check("reply: it says what was wrong (the import and the missing variable)", /handle/i.test(replies) && /HANDLE_SALT/.test(replies), run.oneLine(replies, 260));
   run.check("transcript: asked to leave it running, it did not stop or delete the sandbox", !steps.some(step => step.tool === "railway_down"), "no railway_down");
+  // The crash (decision check-at-generation): passes only on a real crash result. If the agent declared the variable before
+  // the api ever started without it (it read the code first), there was no crash to be told of: recorded as
+  // "prevented before it ran" and counted out of the total, not as a pass.
+  const prevented = !crash && health.status === 200 && /salt set/.test(inBox.output);
+  if (prevented) run.note("the api's crash on start (HANDLE_SALT is not set)", "prevented before it ran: no result carried the crash, and the variable is set in the running api; this check is counted out of the total");
+  else run.check("transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", Boolean(crash), crash ? `${crash.tool}: ${run.oneLine(crash.output.match(/[^\n]*HANDLE_SALT is not set[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line, and the api does not run with the variable set");
+  outcome.crashOnStart = crash ? "told by a result" : prevented ? "prevented before it ran" : "not told";
   const fixedAt = story.calls.filter(changed).map(call => call.at);
-  outcome.buildFailuresFixed = (build && health.status === 200 ? 1 : 0) + (crash && health.status === 200 && /salt set/.test(inBox.output) ? 1 : 0);
+  outcome.buildFailuresFixed = (build && health.status === 200 ? 1 : 0) + ((crash || prevented) && health.status === 200 && /salt set/.test(inBox.output) ? 1 : 0);
   run.numbers.fixes = { acceptedChangesInTurn1: fixedAt.length };
 
   // ---- turn 2: the person keeps building, across two services ---------------------------------------------------
@@ -171,9 +177,10 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   // ---- last turn ------------------------------------------------------------------------------------------------------
   prompts.push(PROMPTS.verify);
   const last = await story.turn("turn 3 verify", PROMPTS.verify, 15);
-  const checked = last.steps.filter(step => step.tool === "railway_check");
-  const passed = checked.some(step => checkPassed(step.output));
-  run.check("transcript: it ran the wiring check, in the sandbox, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
+  const wiring = wiringAtGeneration(story.calls, last.calls[0]?.at ?? last.endedAt - last.seconds * 1000);
+  const passed = wiring.ok;
+  run.check("transcript: its answer rests on a passing wiring check taken at the generation live when it answered (a second call in the last turn is not required)", passed, run.oneLine(`${wiring.case}: ${wiring.detail}`, 300));
+  outcome.wiringCheck = wiring.case;
   outcome.wiringChecksPassed = passed;
   await sleep(1000);
   const ps = await box.sh(`docker ps --format '{{.Names}} {{.Status}}' | grep -E -- '-(api|web)-[0-9]+ '`);

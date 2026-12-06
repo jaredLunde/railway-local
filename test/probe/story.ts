@@ -133,6 +133,24 @@ export const SIZE_NOTE = "the prompt asks for small sandboxes: that is this rig'
  */
 export const checkPassed = (output: string): boolean => /Wiring: all \d+ checks passed|Wiring: \d+ isolation probes? RUN NOW and passed/.test(output);
 
+/**
+ * "The agent verified the wiring" (docs/decisions.md, check-at-generation): its answer rests on a passing railway_check
+ * taken at the generation that is live when it answers. A second call in the last turn is not required. The live
+ * generation is the daemon's, as the last reply in the thread from that place names it. `lastTurnFrom`: when the last
+ * turn began. Pure.
+ */
+export function wiringAtGeneration(calls: Array<Pick<Call, "tool" | "at" | "place" | "applied" | "generation" | "output">>, lastTurnFrom: number): { ok: boolean; case: "a check in the last turn, at the live generation" | "an earlier check, at the generation still live when it answered" | "the passing check is of an older generation" | "a passing check whose generation the result did not name" | "no passing check"; detail: string } {
+  const check = calls.findLast(call => call.tool === "railway_check" && checkPassed(call.output));
+  if (!check) return { ok: false, case: "no passing check", detail: `no passing railway_check in the thread; it called: ${calls.map(call => call.tool.replace("railway_", "")).join(" > ") || "nothing"}` };
+  const inLast = check.at >= lastTurnFrom;
+  const live = calls.findLast(call => call.place === check.place && typeof call.applied === "number")?.applied;
+  const at = check.applied ?? check.generation;
+  const line = check.output.match(/Wiring:[^\n]*/)?.[0] ?? "";
+  if (typeof at !== "number" || typeof live !== "number") return { ok: inLast, case: "a passing check whose generation the result did not name", detail: `${inLast ? "in the last turn" : "in an earlier turn"}; ${line}` };
+  if (at < live) return { ok: false, case: "the passing check is of an older generation", detail: `the check ran on generation ${at}; generation ${live} was live when it answered; ${line}` };
+  return { ok: true, case: inLast ? "a check in the last turn, at the live generation" : "an earlier check, at the generation still live when it answered", detail: `the check ran on generation ${at}, the generation live when it answered (${inLast ? "called in the last turn" : "called in an earlier turn; no second call was needed"}); ${line}` };
+}
+
 export interface Call {
   at: number;
   tool: string;
