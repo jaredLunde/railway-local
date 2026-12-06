@@ -463,3 +463,19 @@ Ready inside the harness's 35 minutes: web built in 13 m 23 s, api in 15 m 2 s, 
 slot. No agent turn ran, so this says nothing about the story; it is evidence of the crawl on a small
 sandbox that the daemon owner is fixing (health checks' process churn on one vCPU). S6 waits for
 that fix.
+
+### S6 Review: GREEN, 33/33 on 977296e (run 4, 1016 s)
+
+Report `test/reports/s6-door-b.json`, film `test/probe/film/probe-s6-20261206T062121.mp4`, the
+client's lines `test/probe/runs/s6-run4-teammate-up.log`. Tree 977296e, clean, with the health-check
+fix f0b6cf8. 5 sandboxes live at the start, load 4.5 / 6.2 / 6.4; a door A thread may have been
+running. The teammate's sandbox (small, from nothing) was Ready in 10 m 5 s (636 s in the harness;
+run 2: 667 s; run 3: not Ready in 35 min): web built 7 m 16 s, api 7 m 38 s, db accepting 26.9 s,
+the migration 37.6 s, web healthy 51.2 s, api healthy 1 m 5 s (run 3: 4 m 11 s and 4 m 46 s for the
+db and the migration). CPU pressure in the sandbox at Ready: some avg10 98%, avg60 88% (the builds
+had just ended); the steal figure read there (0.1% since boot) is the host's counter over two days
+and says nothing about this sandbox.
+The reviewer's thread, given only the sandbox's name: turns 124 / 101 / 36 s (261 s of thread);
+the reviewer's edit in the teammate's sandbox to verified 80.2 s (n=1); local touches 0, stale
+reads 0, hash refusals 0, model claude-sonnet-5-5. The sandbox was destroyed by id (7bcddfc1) and
+production's rows are what was recorded.
