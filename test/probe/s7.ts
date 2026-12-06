@@ -16,6 +16,8 @@
 //
 //   test/probe/story.sh s7 single <log>
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes } from "../../src/raildev.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, checkPassed, furtherChange, openStory } from "./story.ts";
 import type { Call, Story } from "./story.ts";
@@ -183,6 +185,17 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const second = story.record();
   if (!run.check("sandbox 2: a new sandbox is recorded for the checkout", Boolean(second?.id) && second!.id !== first!.id, `${second?.name ?? ""} ${second?.id?.slice(0, 8) ?? "none"} (the first was ${first!.id.slice(0, 8)})`)) return;
   const box2 = story.box(second);
+  // A daemon that never answered on the resumed sandbox (run 1): what says why is copied out now, in one bounded exec,
+  // before anything destroys the sandbox. Names, states and the tail of the daemon's log; no environment is printed.
+  if (railway2.some(step => /daemon did not answer|waiting for the ready procedure/.test(step.output))) {
+    const asked = await box2.sh(`cd /work 2>/dev/null; echo "== ps"; ps -eo pid,etimes,stat,args | grep -E "rlocal|workspace" | grep -v grep | cut -c1-200 | head -20; echo "== state files"; for f in $(find /work /opt/rlocal.state -maxdepth 5 \\( -name "daemon*.json" -o -name "alive.pid" -o -name "lock.json" \\) 2>/dev/null | head -12); do echo "-- $f ($(stat -c '%y' "$f" | cut -c1-19))"; head -c 600 "$f"; echo; done; echo "== daemon log"; for f in $(find /work /opt/rlocal.state -maxdepth 5 -name "*daemon*.log" 2>/dev/null | head -3); do echo "-- $f"; tail -40 "$f" | cut -c1-300; done; echo "== git"; git -C /work/launchpad status --short | head; git -C /work/launchpad stash list | head -5; git -C /work/launchpad log --oneline -3`, 60_000).catch(error => ({ status: 1, output: String(error) }));
+    const file = join("test", "probe", "runs", "s7-daemon-silent.txt");
+    for (const root of new Set([process.cwd(), process.env.STORY_MAIN ?? process.cwd()])) {
+      mkdirSync(join(root, "test", "probe", "runs"), { recursive: true });
+      writeFileSync(join(root, file), `sandbox ${second!.id}, asked ${new Date().toISOString()}, exit ${asked.status}\n${asked.output}\n`);
+    }
+    run.note("the daemon did not answer on the resumed sandbox: its state, copied out before the cleanup", `${file} (exec exit ${asked.status}, ${asked.output.length} characters)`);
+  }
   const codeBack = await codeOf(box2);
   outcome.codeTreeAsLeft = sameCode(codeLeft, codeBack);
   run.check("sandbox 2: the code tree is as it was left: the same commit, the same uncommitted changes, byte for byte (a digest of the diff and of every untracked file)", sameCode(codeLeft, codeBack), `left: HEAD ${codeLeft?.head.slice(0, 8)} ${codeLeft?.digest} [${codeLeft?.status.join(", ")}]; back: HEAD ${codeBack?.head.slice(0, 8)} ${codeBack?.digest} [${codeBack?.status.join(", ")}]`);
