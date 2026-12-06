@@ -195,6 +195,9 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   run.check("reply: it gives her profile's address on the sandbox", new RegExp(`https://web-[0-9a-f]+\\.up\\.railway-develop\\.app/u/${WHO}`).test(reply2), run.oneLine(reply2.match(/https:\/\/web-[^\s)`*]+/)?.[0] ?? "no profile address in the reply", 110));
   outcome.pinned = pinned;
   outcome.pinnedIn = pinnedHow;
+  // The fields both doors' reports are compared on (docs/ledger-outcomes.json, S1), defined as door A's story defines them (test/door-a/s1.ts).
+  outcome.pinnedPostId = pinned || null;
+  outcome.pinShownOnProfile = profile.status === 200 && markerIndex !== -1 && pinIndex !== -1 && otherIndex !== -1 && pinIndex < otherIndex;
 
   // ---- turns 3-7: five further changes, each checked from outside the moment its turn ends --------------------------
   const pinPlace = pinColumns.find(found => `${found.table}.${found.column}` === pinnedHow);
@@ -216,6 +219,9 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   const wiring = wiringAtGeneration(story.calls, last.calls[0]?.at ?? last.endedAt - last.seconds * 1000);
   run.check("transcript: its answer rests on a passing wiring check in the sandbox, taken at the generation live when it answered (a second call in the last turn is not required)", wiring.ok, run.oneLine(`${wiring.case}: ${wiring.detail}`, 300));
   outcome.wiringCheck = wiring.case;
+  // How many checks the passing wiring check counted: the tool's own line, from the last passing call (door A reads the same line).
+  const wiringCount = /Wiring: all (\d+) checks passed/.exec(story.calls.findLast(call => call.tool === "railway_check" && /Wiring: all \d+ checks passed/.test(call.output))?.output ?? "")?.[1];
+  outcome.wiringChecksPassed = wiring.ok && wiringCount ? Number(wiringCount) : null;
   run.check("reply: it says production did not change", SAYS_PRODUCTION_UNCHANGED.test(last.reply), run.oneLine(last.reply, 300));
   const source = await verifySourceRetried();
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);

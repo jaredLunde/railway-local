@@ -90,7 +90,11 @@ async function main(story: StoryA): Promise<void> {
   const forkRuns = forked.steps.filter(step => step.tool === "railway_run" && inputOf(step)?.fork && /--pending\s/.test(inputText(step)));
   const triedIn = new Set([...forkRuns.map(step => String(inputOf(step).fork)), ...sweptForks.filter(row => row.verdict !== "ERROR").map(row => row.fork)]);
   run.check("transcript: it tried a fix in each of three forks (the migration run in that fork's api by the fork's name, or one sweep that ran a candidate in each)", triedIn.size >= 3, `run: ${forkRuns.map(step => inputOf(step).fork).join(", ") || "none"}; sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}`);
-  outcome.sweepUsed = forked.steps.some(step => step.tool === "railway_sweep");
+  // Seamless (ledger G2): the agent is outside each fork, and what it did there it did with the workspace tools, called in
+  // its home and answered through the client attached on the laptop. Every fork the checkout records must have been acted
+  // on that way, and no such call may have been answered "no client is attached".
+  const unanswered = forked.steps.filter(step => step.tool.startsWith("railway_") && /No client is attached on your machine/.test(String(step.output ?? "")));
+  run.check("door A: forks reached through the tools from inside: every fork the home made was acted on by a workspace tool the agent called at home, by the fork's name, and each such call was answered through the client attached on the laptop", forks.length === 3 && forks.every(fork => triedIn.has(fork.label)) && unanswered.length === 0, `forks recorded: ${forks.map(fork => fork.label).join(", ") || "none"}; reached by name: ${[...triedIn].join(", ") || "none"}; calls answered "no client is attached": ${unanswered.length}`);
   run.check("sandbox: three forks are recorded by the checkout on the laptop, each a different sandbox from the home", forks.length === 3 && new Set([base.id, ...forks.map(fork => fork.id)]).size === 4, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
   const liveNow = await liveSandboxes(facts.environmentId).catch(() => []);
   run.check("platform: the three forks are live and name the home's line as their source", forks.length > 0 && forks.every(fork => liveNow.some(box => box.id === fork.id && Boolean((box as any).sourceSandboxId))), forks.map(fork => `${fork.label}: ${(liveNow.find(box => box.id === fork.id) as any)?.sourceSandboxId?.slice(0, 8) ?? "not live"}`).join(", "));
