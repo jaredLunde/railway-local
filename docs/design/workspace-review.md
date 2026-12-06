@@ -4713,3 +4713,159 @@ weaker meanwhile (W6's "every copy").
   complete against the body, and nothing in it is rounded up.
 
 **2026-12-06 verdict on v20 (`docs/design/workspace.md` at commit `93c6c0a`): does not pass; 0 open blocker, 1 open major, 4 open minor.**
+
+## Review of v21 (round 20)
+
+**Reviewed**: `docs/design/workspace.md` at commit `c3f5617` (v21, with its "further pass"),
+by its diff against v20 (`git diff 93c6c0a c3f5617`, read whole) and the sections it
+changes. `docs/decisions.md` from verified-is-the-last-check to the end, read whole. Code
+read by `git show` at `c3f5617` (HEAD; no commit after it touches `src/`, `mcp/` or the
+design): `src/workspace-server.ts` (the record: `:228-240`, `:836-864`, `:1132-1140`,
+`:1880-1895`, `:2095-2240`, `:2380-2410`; the first-start naming, `:595-606`),
+`src/docker.ts:545-575` and `:668-673`, `:729`, `src/cli.ts:872-880`, `:940-952`,
+`:988-1000`, `:1013-1020`, `src/sandbox.ts:2040-2095` and `:2832-2850`,
+`src/raildev.ts:490-500`, `mcp/changes.ts` whole, `mcp/server.ts:2466-2575` and
+`:2650-2712`, `:2736-2742`. The design's own line citations were checked at the commit it
+names for them (`442f324`) and hold there; the lines below are HEAD's. In the platform's
+monorepo, read only, at `6f6c85bcf0`: `routes/mcp/tools/createMcpTool.ts:1036-1066` and
+`routes/mcp/index.ts:916-928`. Of the harness: `test/harness/sweep-facts.ts:60-130` and
+`test/harness/workspace.ts:612-624` and its line `:324`, no more. Of the reports:
+`test/reports/s4-door-a.json`'s head and two strings in it, and the ancestry of its tree.
+**Not read**: `f1edae3` and `90eadb8` beyond the design's account of them; `mcp/ship.ts`;
+the harness line by line; the other reports ("17 of 17" is the coordinator's word, not
+checked here). **Run**: nothing. No test, no sandbox, no slot.
+
+**Verdict: v21 passes.** c1 is closed in all three holes by the code. What is left of it
+is four narrower places, each a minor: none lets a tree merge that the sandbox's own daemon
+did not verify by a real run. d1 to d4 are closed. The runs that are owed are conditions on
+the pass, listed at the end with what each would reopen.
+
+### c1, hole by hole
+
+| Hole | Closed? | By what, at `c3f5617` |
+|---|---|---|
+| (a) a failed check withdraws the pass, and ship refuses | **Closed** | Every real run writes the record, pass or fail: `recordCheck`, `src/workspace-server.ts:2220-2225`, called at `:2406` for every run that is not answered from the record. A pass that cannot stand (the build had failed, or the tree moved while it ran) is written as a failure (`stands`, `:2405`). `verified()` returns nothing for a failed record (`:2108`); `/state` and `/git` then carry `lastCheckFailed` and no `verified` (`verifiedState`, `:2118-2124`; `/git` at `:2039`). In the tools `verifiedForShip` takes only `changes.verified` when the sandbox answered (`mcp/changes.ts:127-131`), `notShippable` says the daemon's reason first (`mcp/server.ts:2560-2562`; the sentence, `mcp/changes.ts:69-76`), and ship returns before any export or push (`mcp/server.ts:2666-2672`). Residue: e1, e3. |
+| (b) the record answers a repeat only while nothing happened | **Closed, as far as the daemon can know** | `checkFromRecord`, `src/workspace-server.ts:2157-2175`: own record, with the check's answer, not failed, the same generation and applied (`:2159`); the same commit and tree (`:2161`); no `/run` command with a `status` or `pid` file at or after the record's time, nor one running (`commandSince`, `:2182-2198`; the wrapper writes `status` only at the end and `pid` at the start, `:2351-2355`, so started, ended and running are all three covered); no agent host registered and alive (`:2168`; `host()`, `:1880-1888`); the supervisor saw no death, start or removal since (`changedSince`, `src/docker.ts:671-673`, set at `:729`), and then Docker is asked all the same, because the supervisor's "nothing" is `undefined` and `??` goes on (`src/cli.ts:950`): any container restarting, dead or paused, any with a health check that is not `healthy`, any that ended other than with 0, any started or finished at or after the record's time (`workloadChangedSince`, `src/docker.ts:551-570`). Docker not answering, or the record's time unreadable, is a real run (`:2163-2167`, `:2171-2173`; `docker.ts:553`, `:557`). A command in the same request, `again`, a failed or timed-out build: real run (`:2397`). An apply and a seal drop the check's answer (`forgetCheck` at `:860`, `:1138`). `/run` is the daemon's only route that runs a command (the routes read by name). Residue: e2. |
+| (c) the record names its sandbox; on a copy no ship goes | **Closed** | The record carries the daemon's sandbox id (`:2223`); `ownRecord` compares it with this daemon's (`:2127-2129`; the id is `RAILWAY_SANDBOX_ID`, `src/cli.ts:884`). On any other sandbox `verified()` is nothing (`:2108`), no check is answered from it (`:2159`), `/git` says `verifiedInSource` for a source's pass and nothing for a source's failure (`:2121`), and ship refuses with "is a copy ... run railway_check in this sandbox first" (`mcp/changes.ts:74-75` through `notShippable`). The first real check on the copy writes the copy's own record. The laptop's file is keyed by the sandbox's id and refused when its `sandbox` field differs (`mcp/server.ts:2534`, `:2550-2553`), so a copy does not read its source's file either. A record written before `a57422b` names nobody and is read as a source's inside any sandbox: one more real check. |
+
+### The stated limit
+
+**Acceptable as a limit, and only as one that is stated at its true width.** Why it is
+acceptable: what ship claims is about a tree, and that claim holds whatever was done to the
+data. The commit and tree that merge are the ones a real run by this sandbox's daemon
+passed on; a moved head or an uncommitted change refuses (`notShippable`,
+`mcp/server.ts:2565`); the merge is tied to the commit. The limit touches one thing only: a
+check asked again may be answered "NOT RUN AGAIN, verified at <time>" about data that has
+since been changed by something the daemon cannot see. The answer says it was not run and
+when it was; `fresh=true` runs it; through door A it always runs. The alternative, a real
+run every time, gives up the reason the record was built, which is measured. I would not
+hold a design to seeing what no process in its position can see.
+
+But v21 states the limit narrower than the code leaves it. That is e2 below: three more
+ways the data can change unseen, none of them "a command run by hand where no host is
+registered". The limit is acceptable with those named.
+
+### d1 to d4
+
+| | Closed? | By what |
+|---|---|---|
+| d1 | **Closed** | 4.4 no longer says the three runs met seal-freeze-2's conditions: it says which they missed, calls the default "decided, not shown", and names the ten things and who runs each. W7 says the same. That is the finding answered. One wording in it is e4. |
+| d2 | **Closed** | `nameChecked` asks the platform's list first (`src/sandbox.ts:2068`; `templateExists`, `src/raildev.ts:497-500`, an exact match on the key); not knowing renames nothing and says so. The one string left (`Sandbox checkpoint not found`, `:2075`) is read only for a save that was listed and is gone at its rename aside, and reading it wrong there fails the save with the earlier one in place. The design says the first live success is owed, which is true. |
+| d3 | **Closed** | 16.2's cell, 16.3's row and 6.5 now say one thing: a hosted ship's merge takes Backboard's gate for a destructive tool, decided and not built. The passage the cell quotes is there as quoted (`createMcpTool.ts:1047-1061` at `6f6c85bcf0`: asked when the client can be, an agent principal asked and failing closed, an editor that cannot be asked left to its own prompt), and `authMethod` is the four values the cell lists (`index.ts:920-926`). The cell names the gap this leaves (a token used by a script with no host meets no prompt) as Backboard's for every destructive tool and marks it `[unknown]`. 6.5 no longer says the result "names" a setting it does not name. |
+| d4 | **Closed** | The guard is asked for `current.plan.attached` at the daemon's start and in ready's step 2 (`src/cli.ts:877`, `:993`). The first-start write keeps its failure, says it in `/state.manifestUnnamed`, and is tried again at every settle (`nameManifest`, `src/workspace-server.ts:845-855`, `:858`; `/state` at `:1064`). The design says what is weaker while it is set and that neither fix has been seen live. |
+
+### Findings
+
+**Major**: none.
+
+**Minor**
+
+**e1. A withdrawn pass can still ship from the laptop's copy.** The copy is written and
+removed only by a `railway_check` or a `railway_ship` asked from this laptop while the
+daemon answers (`mcp/server.ts:2507-2512`, `:2668`). A check that fails when asked from
+inside (door A), or by any other caller, does not touch it. If `/git` then does not answer
+within its 30 s at the ship (`changesOf(...).catch(() => undefined)`, `:2665`),
+`verifiedForShip` returns the file (`mcp/changes.ts:128`), `notShippable` has no `now` to
+compare with, and the ship goes on, `merge=true` included, wherever the commit is already
+in the person's repository or the export still completes. The result says the record was
+read from this machine's copy. So 6.5's sentence "a withdrawn pass does not live on in the
+checkout" is true only of failures this laptop asked for. This is round 19's accepted
+file-copy path meeting the new rule, and what merges is still a tree a daemon-run check
+passed, which is why it is not a major. *To close*: either a ship that reads the file does
+not merge (it pushes and opens the pull request, and says why), or the sentence is cut to
+what holds and the case is added to 9's table.
+
+**e2. The limit is wider than its sentence.** By the code the record also answers a repeat
+after each of these, and v21 names none of them:
+1. *A host that was there and is gone.* `host()` is "registered and alive now"
+   (`src/workspace-server.ts:1880-1888`, used at `:2168`), not "since the record". The
+   agent in the sandbox checks (a real run, the record written), runs a command in its own
+   shell, and its host exits; the next check from the laptop is answered from the record.
+   `host.json` keeps its registration time, which is before the record's, so nothing on
+   disk says a host was alive after it.
+2. *A request through the sandbox's address.* A POST to the app that writes or deletes rows
+   is no command. The router counts requests and the record does not ask it.
+3. *A container removed while no daemon watched.* `workloadChangedSince` reads only
+   containers that exist (`docker ps -a`), and none at all is "no change"
+   (`src/docker.ts:555`). The decision's words are "every followed service is healthy
+   now"; the code's are "every container that exists is". With a supervisor alive a removal
+   is an event; the gap is a removal between two daemons with no apply after it.
+*To close*: name the three in 6.5's limit and in 9's row, or close the first cheaply (a
+host's exit or deregistration leaves a time the record is compared with). The second is
+the product's normal use and I would state it, not chase it.
+
+**e3. A failure that cannot be written leaves the pass.** `writeVerified` swallows its
+error (`src/workspace-server.ts:2211-2217`, an empty `catch`), so a failed check whose
+record cannot be written (a full disk, which is also a way to fail a check) leaves the
+earlier pass standing and ship goes. A check that throws writes nothing either
+(`:2402`). It is d4's fault in another place. *To close*: when a failure cannot be written
+the record is removed, and if that fails too `/state` says so, as `manifestUnnamed` does.
+
+**e4. "The harness records and checks its six" is more than was read.** The design says it
+read the harness by name and header. Two things by line: the redo is "recorded and not
+judged" (`test/harness/sweep-facts.ts:69-70`, `:76-77`), while condition 3 and W7 ask that
+"the redo was empty"; and the marker at the seal that I found is a file written by `/edit`
+(`test/harness/workspace.ts:324-325`), where condition 3 says a marker row (I did not read
+further for a row). *To close*: whoever calls seal-freeze-3 shown reads the redo field and
+the marker in the report themselves; 4.4 says "records" where the harness does not judge.
+
+### Which runs the pass waits for
+
+**None.** v21 passes as a design, because every one of these is marked as not run where it
+is claimed, and the marks are true: I found no sentence in v21 that rounds a unit test up
+to a sighting. The two live sightings it does claim are on a tree before `a57422b`
+(`15868ff`; `a57422b`, `442f324`, `41e0b34` and `362b526` are not its ancestors), and v21
+says so.
+
+The conditions, and what each reopens if it fails:
+
+| Owed | If it fails |
+|---|---|
+| The first default-freeze sweep, conditions 1, 2, 3, 5, 6, 7 (the headline sweep now running) | A fork refused, a store unequal, Postgres not recovered or a redo that replayed, `fsck` failing, or the base's processes changed: the default goes back to the stop and W7's freeze leg is a **major** until it does. Until the six are in, the headline number is a number under a default that is decided and not shown, and must be published as that. |
+| Conditions 4, 8, 9, 10 (the daemon owner's live slot) | 9 failing (a container killed while frozen, the unseal not starting it or data unequal) is a **major** on the freeze as default. 4, 8 and 10 failing are minors unless data differs. |
+| The last-check rule live: a pass withdrawn by a failure; a ship refused on a fork, a start from a save and a resume; a real run forced by a command, a death, an unhealthy container and a registered host; one answer from the record | The copy legs rest on `RAILWAY_SANDBOX_ID` differing on every kind of copy, which only a live run shows for a resume. A ship let go on a copy, or after a failure, is c1 open again: **major**. |
+| A check asked from the laptop and run by the daemon | Minor unless the record is not written. |
+| `nameChecked`'s first live success | A first save of a new name failing is a **major** on named saves: every named save goes through it. |
+| Guard-at-start and its retry, a host attached by an edit let through after a restart, `manifestUnnamed` said and cleared | A container started before the guard is verified is W6 open: **major**. |
+
+These are the same legs as round 19's table, less the two seen once. None of them is new
+ground: a failure in any is a defect in what is built, not a decision the design has left
+unmade.
+
+### What stands
+
+- The three sentences of the record's rule in 6.5 are the code's, and the daemon's further
+  choices listed under them each err toward a real run or toward no record, as said.
+- The health is asked of Docker on every answer from the record, including when the
+  supervisor saw nothing; the supervisor's time is when it handled the event, which is
+  never earlier than the event.
+- A copy cannot ship on its source's pass by either path: not by the daemon's word and not
+  by the laptop's file.
+- The note under round 19's first question is kept and true: an unanswered fork request is
+  looked for once after 5 s and adopted if found (`src/sandbox.ts:2838-2846`), and
+  otherwise counted as taken; the copy is a sandbox left behind and the sweep counts it.
+- hosted-ship-follows-destructive-rule is an honest decision: it takes no rule of its own,
+  names the one caller no gate places, and builds nothing yet.
+- The list of what is owed, at the top and in section 10, is complete against the body.
+
+**2026-12-06 verdict on v21 (`docs/design/workspace.md` at commit `c3f5617`): passes; 0 open blocker, 0 open major, 4 open minor.**
