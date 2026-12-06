@@ -6,7 +6,9 @@
 //   2. this MCP server made startable in the sandbox (its one dependency installed beside it) and registered with the
 //      agent CLI there, pointed at the sandbox as its home;
 //   3. the hand-over note the agent in the sandbox is shown by its first railway_status;
-//   4. a look at whether the host's server is already on the disk (a warm open) and which agent CLIs the login shell finds.
+//   4. a look at whether the host's server is already on the disk (a warm open) and which agent CLIs the login shell finds;
+//   5. whether the host's server is running now: when it is, the caller registers its pid with the sandbox's daemon
+//      (`POST /host`), so an agent working under it counts as work in hand (docs/speed/loop.md, lifetime).
 // NOT done here, and said in the result: starting the host's server (T3's own launcher does that when the person adds
 // the environment; it is the app's script, not ours to copy), holding the port forward, and adding the environment to
 // the desktop app (T3 has no command for it). Pure but for nothing: the script, its parser, the words.
@@ -16,6 +18,8 @@ const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 export const PROFILE_GUARD = '[ -n "${BASH_VERSION:-}" ] || return 0';
 export const HANDOVER_PATH = "/work/.rlocal/handover.md";
 const TOOL_DIR = "/opt/rlocal";
+/** Where the host's server (T3's) writes its own pid and port when it runs (seen in test/door-a/lib.ts's launcher). */
+export const HOST_RUNTIME = "/root/.t3/userdata/server-runtime.json";
 
 export interface OpenTarget {
   sandboxId: string;
@@ -52,6 +56,8 @@ export function prepareScript(target: OpenTarget, note: string): string {
     `mkdir -p ${quote(HANDOVER_PATH.slice(0, HANDOVER_PATH.lastIndexOf("/")))} && printf '%s' ${quote(note)} > ${HANDOVER_PATH} && echo "__note written" || echo "__note failed"`,
     // 4. Is the host's server already on this disk?
     `if ls /root/.t3/runtime/versions/*/ >/dev/null 2>&1; then echo "__host warm"; else echo "__host cold"; fi`,
+    // 5. Is the host's server running now? Its own runtime file names its pid; a pid that is not alive is not running.
+    `SP=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(${JSON.stringify(HOST_RUNTIME)},"utf8"));if(r.pid>0)console.log(r.pid)}catch{}' 2>/dev/null); if [ -n "$SP" ] && kill -0 "$SP" 2>/dev/null; then echo "__serving $SP"; else echo "__serving none"; fi`,
     `[ -d ${quote(target.projectDir)}/.git ] && echo "__repo yes" || echo "__repo no"`,
     "echo __open_done",
   ].join("\n");
@@ -67,13 +73,28 @@ export interface Prepared {
   note: boolean;
   warm: boolean;
   repo: boolean;
+  /** The pid of the host's server when it is running in the sandbox now. */
+  serving?: number;
+}
+
+/** What became of registering the host's server with the sandbox's daemon (`POST /host`), for the sandbox's lifetime. */
+export type HostRegistered = { pid: number; providers: string[] } | { failed: string } | undefined;
+
+/**
+ * The line about the sandbox's lifetime while an agent works inside: the daemon counts commands in the agent's shell
+ * and an agent using CPU as work in hand only for a host's server it has been told of. Pure.
+ */
+export function describeHostRegistration(prepared: Prepared, registered: HostRegistered): string {
+  if (registered && "pid" in registered) return `  done  the host's server (pid ${registered.pid}) is registered with this sandbox's daemon: commands in the agent's shell and ${registered.providers.length ? registered.providers.join(" and ") : "agent"} processes at work under it count as work in hand, so the sandbox does not idle out under a working agent.`;
+  if (prepared.serving !== undefined) return `  NOT DONE  the host's server is running (pid ${prepared.serving}) but could not be registered with this sandbox's daemon (${registered && "failed" in registered ? registered.failed : "no daemon to ask"}): an agent working inside does not count as work in hand, and the sandbox can idle out under it. Call railway_open again.`;
+  return "  NOT DONE  the host's server is not running in the sandbox yet, so there was nothing to register with the sandbox's daemon: until it is, an agent working inside does not count as work in hand and the sandbox can idle out under it. Call railway_open again once the environment has been added in the host (it registers the server then); it changes nothing else.";
 }
 
 /** The script's lines, read back. Undefined when the script did not reach its end. Pure. */
 export function parsePrepared(output: string): Prepared | undefined {
   if (!output.includes("__open_done")) return undefined;
   const said = (step: string): string => new RegExp(`^__${step} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
-  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes" };
+  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}) };
 }
 
 /** The hand-over note (design 6.1, "arriving with context"): what was asked, what has been done, what runs, the last check. Pure. */
@@ -104,7 +125,7 @@ export function handoverNote(input: { sandbox: string; asked?: string; changes?:
 export const SSH_ENDPOINT = { raildev: { host: "ssh.railway-develop.com", port: 2222 } } as const;
 
 /** The result of railway_open: each stage as it came out, the exact target, and the steps that are the person's. Pure. */
-export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }): string {
+export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered): string {
   const user = `sbx:${target.environmentId}:${target.sandboxId}`;
   const { host, port } = SSH_ENDPOINT.raildev;
   const alias = `sandbox-${target.name ?? target.sandboxId.slice(0, 8)}`;
@@ -118,6 +139,7 @@ export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms:
     stage(prepared.serverLoads, `the railway tools for the agent inside: this server starts there (its dependency ${prepared.deps === "present" ? "was already installed" : "was installed"})`, `the railway tools for the agent inside: this server does not start there (${prepared.deps === "failed" ? "its dependency could not be installed" : "it failed to load"}); the agent inside will have no railway_* tools`),
     stage(prepared.registered === "claude", "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home", prepared.registered === "no-claude" ? "not registered: no claude CLI in the sandbox" : "registering with Claude Code in the sandbox failed"),
     stage(prepared.note, `the hand-over note is at ${HANDOVER_PATH}; the agent inside is shown it by its first railway_status`, "the hand-over note could not be written"),
+    describeHostRegistration(prepared, registered),
     prepared.repo ? "" : "  Note: this sandbox's workspace is not a git repository (it was brought up before the workspace path): the host's diff view will have nothing to show.",
     `The host's server is ${prepared.warm ? "already on this sandbox's disk: the open is a warm one (9 to 14 s measured)" : "not on this sandbox's disk yet: the first open downloads and starts it (43 s measured, 185 MB)"}. It is started by the host's own launcher when the environment is added; this tool does not start it.`,
     "What is left is in the host, by hand (T3 Code has no command to add an environment):",

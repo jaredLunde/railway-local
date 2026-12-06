@@ -320,3 +320,72 @@ test("local copy behind the sandbox: an edit's result names the files on this ma
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("an edit's result shows what it made: the daemon's `after` regions with the file's line numbers, a cut said, the rest counted; none sent, none shown; the local-copy line still follows", async () => {
+  const { describeAfter, describeEdit, describeRun } = await import("../../mcp/workspace.ts");
+  assert.equal(describeAfter(undefined), "");
+  assert.equal(describeAfter([]), "");
+  const one = describeAfter([{ path: "a.ts", from: 7, to: 9, text: "const a = 1;\n  const title = 'Pinned';\nexport { a };" }]);
+  assert.equal(one, "As the file now stands (read back from what was written, so there is no need to read it again):\n--- a.ts, lines 7-9 ---\n7: const a = 1;\n8:   const title = 'Pinned';\n9: export { a };");
+  assert.match(describeAfter([{ path: "long.ts", from: 1, to: 40, text: "x\n".repeat(40), cut: 12 }]), /40: x\n\(12 more lines of this region not shown\)$/);
+  // Regions past the budget are counted, never silently dropped; the first is always shown.
+  const big = Array.from({ length: 5 }, (_, index) => ({ path: `f${index}.ts`, from: 1, to: 40, text: `${"y".repeat(70)}\n`.repeat(40) }));
+  const many = describeAfter(big);
+  assert.match(many, /--- f0\.ts, lines 1-40 ---/);
+  assert.match(many, /--- f1\.ts/);
+  assert.doesNotMatch(many, /--- f4\.ts/);
+  assert.match(many, /\((\d) more edited regions? not shown: railway_read shows (it|them)\)$/);
+  const where = { root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000" }, generation: 2, applied: 1 } as never;
+  const operations = [{ op: "replace" as const, path: "a.ts", old: "x", new: "y" }];
+  assert.match(describeEdit({ where, ok: true, generation: 2, rebuilds: ["api"], after: [{ path: "a.ts", from: 3, to: 3, text: "y" }] }, operations), /That is generation 2\. Rebuilding api[^\n]*\nAs the file now stands[^\n]*\n--- a\.ts, lines 3-3 ---\n3: y$/);
+  assert.doesNotMatch(describeEdit({ where, ok: true, generation: 2 }, operations), /As the file/);
+  assert.match(describeRun({ where, output: "ok", exitCode: 0, ranOn: 2, edit: { where, ok: true, generation: 2, after: [{ path: "a.ts", from: 3, to: 3, text: "y" }] } } as never), /\nok\nAs the file now stands[^\n]*\n--- a\.ts, lines 3-3 ---\n3: y/);
+
+  // Through the server, with a daemon that answers as the real one does now.
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-after-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  mkdirSync(join(root, "svc/after"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  writeFileSync(join(root, "svc/after/shown.ts"), "one\ntwo\nthree\n");
+  const daemon = new StandInDaemon({ "svc/after/shown.ts": "one\ntwo\nthree\n" });
+  const channel = {
+    request: async (route: string, body: Record<string, unknown>) => {
+      const reply = (await daemon.request(route, body)) as Record<string, unknown>;
+      return route === "/edit" && reply.ok ? { ...reply, after: [{ path: "svc/after/shown.ts", from: 1, to: 3, text: daemon.files.get("svc/after/shown.ts")!.trimEnd() }] } : reply;
+    },
+  };
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    const edited = (await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/after/shown.ts", old: "two", new: "TWO" }] })).content[0]!.text;
+    assert.match(edited, /As the file now stands[^\n]*\n--- svc\/after\/shown\.ts, lines 1-3 ---\n1: one\n2: TWO\n3: three\nOn this machine svc\/after\/shown\.ts is now OLD/);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("railway_open and the sandbox's lifetime: the host's server found running is registered with the daemon and said; not running, or not registered, is said NOT DONE with what follows", async () => {
+  const { describeHostRegistration, HOST_RUNTIME } = await import("../../mcp/open.ts");
+  const target = { sandboxId: "052f4c33-255f-4150-818a-13ade27709bd", environmentId: "env-1", name: "pinned", projectDir: "/work/launchpad" };
+  const script = prepareScript(target, "note");
+  assert.ok(script.includes(HOST_RUNTIME) && /kill -0 "\$SP"/.test(script), "the script reads the host's own runtime file and checks the pid is alive");
+  const lines = "__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n";
+  const none = parsePrepared(`${lines}__serving none\n__repo yes\n__open_done\n`)!;
+  const up = parsePrepared(`${lines}__serving 4312\n__repo yes\n__open_done\n`)!;
+  assert.equal(none.serving, undefined);
+  assert.equal(up.serving, 4312);
+  assert.equal(parsePrepared(`${lines}__repo yes\n__open_done\n`)!.serving, undefined, "an older script's output has no such line");
+  assert.match(describeHostRegistration(none, undefined), /^ {2}NOT DONE {2}the host's server is not running in the sandbox yet[\s\S]*can idle out under it\. Call railway_open again once the environment has been added/);
+  assert.match(describeHostRegistration(up, { pid: 4312, providers: ["claude"] }), /^ {2}done {2}the host's server \(pid 4312\) is registered with this sandbox's daemon: commands in the agent's shell and claude processes at work under it count as work in hand/);
+  assert.match(describeHostRegistration(up, { failed: "the daemon did not find that process" }), /^ {2}NOT DONE {2}the host's server is running \(pid 4312\) but could not be registered[^\n]*\(the daemon did not find that process\)/);
+  assert.match(describeHostRegistration(up, undefined), /NOT DONE[^\n]*\(no daemon to ask\)/);
+  assert.match(describeOpen(target, up, { ms: 1000 }, { pid: 4312, providers: ["claude"] }), /\n {2}done {2}the host's server \(pid 4312\) is registered/);
+  assert.match(describeOpen(target, none, { ms: 1000 }), /\n {2}NOT DONE {2}the host's server is not running/);
+});

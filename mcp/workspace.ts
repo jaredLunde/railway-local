@@ -62,6 +62,8 @@ export interface EditReply {
   hashes?: Record<string, string | null>;
   /** The services the daemon is rebuilding for this generation. */
   rebuilds?: string[];
+  /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
+  after?: After[];
   /** Why nothing was changed: the operation (0-based) and what the daemon found. */
   refused?: { index: number; path: string; reason: "stale" | "no-match" | "many-matches" | "missing" | "exists" | "outside" | "binary"; currentHash?: string; matches?: number };
 }
@@ -404,6 +406,39 @@ export function refusalHelp(refused: NonNullable<EditReply["refused"]>, operatio
   return `The nearest text in ${refused.path}, at line${near.lines.length === 1 ? "" : "s"} ${near.from}${near.lines.length === 1 ? "" : `-${near.from + near.lines.length - 1}`}, exactly as the file has it:\n${shown}\n${why} Copy old from the lines above (without the line numbers).`;
 }
 
+export interface After {
+  path: string;
+  from: number;
+  to: number;
+  text: string;
+  /** Lines of the region left out when it was longer than the daemon shows. */
+  cut?: number;
+}
+
+/** The whole text an edit's result may spend on showing what it made; regions past it are counted, not shown. */
+const AFTER_BYTES = 8000;
+
+/**
+ * What the edit made, as the daemon read it back from what it wrote: each region with the file's own line numbers,
+ * so nothing has to be read again, from the sandbox or from a copy elsewhere. Empty when the daemon sent none. Pure.
+ */
+export function describeAfter(after: After[] | undefined): string {
+  if (!after?.length) return "";
+  const blocks: string[] = [];
+  let spent = 0;
+  let shown = 0;
+  for (const region of after) {
+    const lines = region.text.replace(/\n$/, "").split("\n");
+    const block = [`--- ${region.path}, lines ${region.from}-${region.to} ---`, ...lines.map((line, index) => `${region.from + index}: ${line}`), ...(region.cut ? [`(${region.cut} more line${region.cut === 1 ? "" : "s"} of this region not shown)`] : [])].join("\n");
+    if (shown > 0 && spent + block.length > AFTER_BYTES) break;
+    blocks.push(block);
+    spent += block.length;
+    shown += 1;
+  }
+  const rest = after.length - shown;
+  return [`As the file${shown === 1 ? "" : "s"} now stand${shown === 1 ? "s" : ""} (read back from what was written, so there is no need to read ${shown === 1 ? "it" : "them"} again):`, ...blocks, rest > 0 ? `(${rest} more edited region${rest === 1 ? "" : "s"} not shown: railway_read shows ${rest === 1 ? "it" : "them"})` : ""].filter(Boolean).join("\n");
+}
+
 /** What railway_edit and railway_write return: the generation produced and what rebuilds, or exactly why nothing was changed. */
 export function describeEdit(reply: EditReply, operations: Operation[], help = ""): string {
   if (!reply.ok) {
@@ -414,7 +449,7 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
   }
   const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}` : operation.op === "delete" ? `${operation.path} (deleted)` : operation.path)))];
   const building = reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.";
-  return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`].join("\n");
+  return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, describeAfter(reply.after)].filter(Boolean).join("\n");
 }
 
 /** What railway_search returns: each match with its context, so no read has to follow. */
@@ -451,6 +486,7 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   const head = reply.recorded ? `"${reply.recorded.name}" had already run (at ${reply.recorded.at}); it was not run again. Its recorded result: exit ${reply.exitCode}` : `exit ${reply.exitCode}`;
   lines.push(`${head}, on generation ${reply.ranOn ?? reply.where.applied}${reply.edit?.ok ? ` (your edit made it; the build was waited for)` : ""}.${reply.changedTo ? ` The command changed files: the workspace is now at generation ${reply.changedTo}.` : ""}`);
   lines.push(tail(reply.output) || "(no output)");
+  if (reply.edit?.ok && reply.edit.after?.length) lines.push(describeAfter(reply.edit.after));
   // Counted by the sandbox's router, when its daemon reports it: a 5xx on the live generation is said with the result.
   const failing = (reply.seen?.errors ?? []).filter(entry => entry.status >= 500);
   if (reply.seen && failing.length) lines.push(`REQUESTS FAILED on generation ${reply.seen.generation}, by the sandbox's own router's count: ${failing.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}. Look before you report.`);

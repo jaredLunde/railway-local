@@ -56,6 +56,7 @@ import type { VerifiedRecord } from "./changes.ts";
 import { ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript } from "./open.ts";
+import type { HostRegistered } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
 import { NO_CHANNEL, RUN_PROPERTIES, Seen, behindAfterEdit, behindInStatus, describeKeep, exportsSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, Where } from "./workspace.ts";
@@ -2080,8 +2081,18 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   if (!prepared) return { content: [{ type: "text", text: `The sandbox could not be prepared: it did not answer the whole request (${maskUrlPasswords(ran.output.trim()).split("\n").slice(-2).join(" | ").slice(0, 300) || `exit ${ran.status}`}). Nothing is known to have changed in it; railway_open again is safe.` }], isError: true };
   // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
   attachRelay(site, box, target.projectDir);
+  // The opener's half of the sandbox's lifetime: the daemon is told of the host's server when one is running.
+  const registered: HostRegistered =
+    prepared.serving === undefined
+      ? undefined
+      : !channel
+        ? { failed: "no daemon to ask" }
+        : await channel.request("/host", { pid: prepared.serving, providers: prepared.agents }).then(
+            reply => ((reply as { host?: { pid: number; providers: string[] } }).host ? (reply as { host: { pid: number; providers: string[] } }).host : { failed: "the daemon did not find that process" }),
+            error => ({ failed: String(error instanceof Error ? error.message : error).slice(0, 160) }),
+          );
   progress("prepared", 3, 3);
-  return text(describeOpen(target, prepared, { ms: Date.now() - started }), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }
 
 /** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */
