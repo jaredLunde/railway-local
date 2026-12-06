@@ -1,0 +1,4 @@
+(node:83865) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ sandbox 525bae8f-173e-48c3-8dbc-c349a397a649 reused, size unknown
+error Sandbox 525bae8f-173e-48c3-8dbc-c349a397a649 is not what this checkout's record of template unique-handles-rename-applied says (failed this sandbox's workspace is a copy of another sandbox's that was never made ready as its own; nothing was overwritten); nothing was started in it. Destroy it (rlocal sandbox destroy) and start again.

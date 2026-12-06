@@ -1,0 +1,6 @@
+(node:2648) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ sandbox 638d25ce-e269-469a-b9eb-5db5eb289484 running in us-west1 after 8.1s, 1 vCPU / 2 GB, 4 domains published
+✓ started from template unique-handles-rename-applied (saved 2026-12-06 08:56 UTC from sandbox 76186b58): its disk, with the images already built there
+✓ volume db forked from the template's copy of the data, mounted at /data/db; this sandbox's own fork, writes stay in it
+error Template unique-handles-rename-applied cannot be started from: its disk is not what was saved (the data store at /var/lib/docker/volumes was written after the disk was synced for the save (/var/lib/docker/volumes)). Nothing was started in sandbox 638d25ce-e269-469a-b9eb-5db5eb289484; destroy it (rlocal sandbox destroy) and save the template again from a running sandbox.

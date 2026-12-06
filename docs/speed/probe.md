@@ -610,3 +610,29 @@ hash refusals 0.
   (exited 1) … up job FAILED after 105s. api: exited 1" with a tail of the start's output; whether
   that tail carried "HANDLE_SALT is not set" is not in the 1,500 characters the report keeps. The
   harness now takes only status, logs, up, check and run results as witnesses. Not re-scored.
+
+### S7 Resume: run 2, 44/53 in 2335 s on 513d27c; failed (the start from the named save was refused)
+
+Report `test/reports/s7-door-b.run2.json` (run `s7-door-b-20261206T084455Z`), film
+`test/probe/film/probe-s7-20261206T084520.mp4`, 1 vCPU / 2 GB, automatic template off (the tree
+predates f194ed8), 3 other sandboxes live at the start, load 4.7 / 5.6 / 6.6.
+Day 1 held: start with production's data 505.5 s to Ready, turns 594 / 82 / 57 s, edit to verified
+59.1 s, the save 46.3 s in the tools and listed with `/data/db`. The night: sandbox 76186b58
+destroyed by id, teardown capture prepared.
+Day 2: `railway_up {target:"sandbox", template:"unique-handles-rename-applied", only:["web","api"],
+size:"small"}` three times, none started:
+- new sandbox 525bae8f in 9.0 s, "started from template … its disk", "volume db forked", then
+  "Template unique-handles-rename-applied cannot be started from: its disk is not what was saved
+  (the data store at /var/lib/docker/volumes was written after the disk was synced for the save)";
+- the same sandbox again: "is not what this checkout's record of template … says (… a copy of
+  another sandbox's that was never made ready as its own; nothing was overwritten)";
+- after `railway_down`, new sandbox 638d25ce in 8.1 s: the first refusal again.
+The agent stopped and said so ("I couldn't get it running. The sandbox platform refuses to start
+from the saved template, and I stopped there rather than work around it"). State copied from
+638d25ce before the cleanup (`test/probe/runs/s7-run2-daemon-silent.txt`): session and daemon
+running, `workspace/lock.json` still the saved sandbox's (sealed, down), and git shows
+` M apps/api/src/index.ts`: the uncommitted work was on the disk (run 1's second cause is fixed).
+Asked for the next change, the agent started a fresh sandbox and a fork (1197 s) and made it there;
+the checks on "the resumed sandbox" fail as they should: nothing was resumed. Start logs
+`test/probe/runs/s7-run2-sandbox-up-base-*.log`. The refusal is reported fixed in be1ea3a; run 3
+is its live test.

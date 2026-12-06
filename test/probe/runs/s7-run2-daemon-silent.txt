@@ -1,0 +1,18 @@
+sandbox 638d25ce-e269-469a-b9eb-5db5eb289484, asked 2026-12-06T09:00:40.794Z, exit 0
+== ps
+    299      17 Ssl  /root/.local/share/mise/installs/node/lts/bin/node --experimental-strip-types --disable-warning=ExperimentalWarning /opt/rlocal/src/apply-client.ts --relay
+    317      13 Ssl  rlocal-session up --serve --durable
+    348      13 Ssl  rlocal-daemon up --serve --durable
+== state files
+-- /work/launchpad/.railway/local/alive.pid (2026-12-06 09:00:27)
+317
+638d25ce-e269-469a-b9eb-5db5eb289484
+
+-- /work/launchpad/.railway/local/workspace/lock.json (2026-12-06 08:57:06)
+{"sandbox":"76186b58-77cc-4cc8-b9f8-effc75b4df62","lock":"sealed","down":true,"sinceSeal":[],"at":"2026-12-06T08:57:06.852Z"}
+
+== daemon log
+== git
+ M apps/api/src/index.ts
+c333ebf Launchpad as production runs it
+
