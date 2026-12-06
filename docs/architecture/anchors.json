@@ -112,57 +112,57 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  604
+  606
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  513
+  515
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  988
+  990
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1489
+  1531
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  65
+  67
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  376
+  378
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  116
+  118
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  79
+  81
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  999
+  1001
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  2188
+  2236
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2206
+  2254
  ],
  [
   "mcp/server.ts",
@@ -172,17 +172,17 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2079
+  2114
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  398
+  400
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1385
+  1427
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1120
+  1160
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  986
+  1026
  ],
  [
   "src/cli.ts",
@@ -252,7 +252,7 @@
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1022
+  1062
  ],
  [
   "src/cli.ts",
@@ -267,12 +267,12 @@
  [
   "src/compose.ts",
   "? [...ISOLATED_RESOLVERS]",
-  117
+  118
  ],
  [
   "src/compose.ts",
   "@feed path /_rlocal/*",
-  366
+  424
  ],
  [
   "src/environment.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2434
+  2448
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2390
+  2404
  ],
  [
   "src/sandbox.ts",
@@ -577,7 +577,7 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2422
+  2436
  ],
  [
   "src/sandbox.ts",
