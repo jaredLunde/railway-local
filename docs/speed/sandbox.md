@@ -1639,3 +1639,101 @@ no slice named). Evidence: the scratchpad's `evidence/run-32-T` and `evidence/ru
 - After both: 0 sandboxes live, the three teardown captures deleted, the slot released.
 - Not shown: a sandbox saved as api, applied as the whole project, resumed as the whole (to be run later); a
   record of another sandbox on the disk (unit only).
+
+## A fork asked of the MCP server borrows the stream it holds (decision `borrowed-stream`; run 33: B, B2, W; 2026-12-06 19:43 to 20:45 UTC)
+
+**What was built.** A command is a new process: its own stream to the base costs its start, the exec, and the
+platform starting the relay in the guest before the first request is read (the row "platform: starting our
+process", 3.4 to 3.7 s). The MCP server on the same machine already holds a stream to the base (it serves the
+relay). It now lends it: `lendConnection` (src/connection.ts) listens on a unix socket in the temporary directory
+(`lentPathFor`; mode 600) and sends each line a borrower writes up the held connection under the borrower's own id.
+The fork job is told of it by `RLOCAL_VIA` and `RLOCAL_VIA_SANDBOX` (mcp/remote.ts `forkJobEnv`, the tools
+owner's), and `connectionTo` borrows for that one sandbox. No lender, a lender that goes away, or one that cannot
+get a request answered is not a failure: the job opens its own stream and sends what was unanswered again under the
+same ids, and stays on its own. Nothing is left running that was not running already. **A fork asked from a
+terminal has no such process to borrow from: the cold figures above are the terminal's, and stay as measured.**
+
+A seal is held by its token and the daemon's clock, never by a stream, so a lent stream that outlives the job does
+not keep the base sealed: the daemon owner showed a holder with `forSec: 20` that died released 6 ms after its time,
+with another client's stream attached throughout (docs/speed/loop.md, "The fourth slot"). A fork's `/seal` now says
+its time, `forSec: 600`. The same owner measured that a long `/seal` does not block other requests on the relay,
+and that an idle stream still answered after 15 minutes.
+
+**33-B2: the terminal and door B on one base** (clean worktree at `543b1a6`; api slice, small; a warming pass
+first, not quoted). The harness's `doorb` leg is the MCP server in the harness's own process: `railway_status`
+until the relay is attached, then `railway_fork` of four, timed from the tool call to the job's end, through the
+same checks and split as the cold pass.
+
+| | terminal (`again`) | door B (`doorb`) |
+|---|---|---|
+| the command, as the person waits | 72.3 | 69.8 (from the tool call) |
+| the split's total (from the job's start) | 72.1 | 65.6 |
+| ours | 10.8 | 8.6 |
+| platform | 41.8 | 38.0 |
+| workload | 19.5 | 19.0 |
+| the client starts and opens its stream | 2.8 | 0.2 |
+| platform: starting our process | 3.7 | none: no relay was started |
+| `/seal` answered, after the job's start | 9.6 | 2.7 |
+
+- **Not like for like by the pace rule, so no ratio.** The cold pass's paces at an up's start were 21.5, 33.2,
+  23.0, 23.3 ms: one over the line of 33, and the harness marks the pass HOST SLOW. Door B's: 30.5, 21.6, 22.3,
+  22.4 ms. What the lending touches is on the base before any copy is asked, and there the difference is the rows
+  themselves: `/seal` answered 6.9 s sooner after the job's start.
+- **It was lent.** One `stream:borrowed` mark; the lender carried 5 requests over the pass (0 before, 5 after); the
+  job's `/seal` carries no relay-start marks and answered in 2.57 s. All four forks ended ready, the base sealed by
+  one daemon, each fork serving at its own address.
+- **The server's own time before the job starts: 4.1 s** (the tool call to the job's `cli:start`), outside the
+  split. It is the tools owner's (`toolFork`: the room it asks the platform for, and its waits). With it, door B
+  was 2.5 s under the terminal as the person waits.
+- **The attach took one `railway_status` call** in both tries (10 s and 7 s to an attached relay).
+- One check failed falsely: the job marked `stream:not-lent` 2 ms after its last fork came up, at its own
+  disconnect. A command closing its own borrowed stream is no longer marked (`c23eda4`).
+- **33-B, the first try, forked nothing**: `railway_fork` refused in 0.1 s ("Forking needs the project to be
+  running in a sandbox"), because the checkout's sandbox had been started from the terminal and the server had no
+  target file for it. The harness then named the target (`RAILWAY_MCP_TARGET=sandbox`); the tools owner has since
+  made a call with no target follow the checkout's sandbox record (`b27fdb8`, not run here).
+
+**Brought up as one slice, applied as the whole, resumed as the whole** (harness leg `teardownwhole`: the api-slice
+base has the whole project applied by the same `sandbox up` with no slice named, is destroyed without discard, and
+is resumed by name with no slice named). Run twice: **one failure, then one pass. One pass after one failure, not a
+fix.**
+
+- **33-B2 (at `543b1a6`, after the two fork passes on that base): the rule held, then Docker in the copy failed.**
+  The whole was applied in 232 s. Destroyed in 75 s; the platform's word for its teardown step: `ok`. The resume
+  chose the capture and said "it comes back as it was last applied there: --tree web,api,worker" (`resume:applied`
+  found: true, no `--only`), and vouched for the capture in its one sentence (`capture:disk` whole: true). Then it
+  ended with exit 48 after 66 s:
+
+  > rlocal's daemon could not be started in the sandbox as a durable session: the ready procedure failed at step
+  > 1 (remove workload containers without starting them): Error response from daemon: cannot remove container
+  > "558a6a729ced": unable to remove filesystem: unlinkat
+  > /var/lib/docker/containers/558a6a729ced8aa1d0399faeb4aa08d7504c8418bd0e4b897627a42f963ec32e/.tmp-config.v2.json3550370826:
+  > structure needs cleaning
+
+  "Structure needs cleaning" is the kernel refusing a damaged filesystem. The file is one Docker writes beside a
+  container's config and renames: a write that was in flight. So Docker's own directory on the captured disk was
+  damaged, on a capture whose teardown step said ok and whose manifest was vouched for. The manifest covers six
+  trees (rlocal's own, the home's files, the workspace); it has never covered `/var/lib/docker`. **The cause is
+  not established**: Docker's state just before that destroy was not recorded, and the capture was deleted by the
+  harness's cleanup before anyone read the disk. The four forks of that base were left alive by the same cleanup
+  (the failed resume rewrote the checkout's record without them); they were destroyed by id afterwards.
+- **33-W (at `40da743`, the leg alone on a fresh base): PASS 14/14.** The whole applied in 308 s. Docker just
+  before the destroy: twelve containers, eleven running or exited and one only created (`launchpad-trending-1`, a
+  cron function waiting for its schedule); no `.tmp-*` file under `/var/lib/docker/containers`; no filesystem
+  error in the kernel's log. Destroyed in 65 s; the step's own record: snapshot ok in 132 ms, containers ok in
+  4.8 s (eleven removed), sync ok. The resume ended ready in 126.9 s, with the one vouching sentence, "it comes
+  back as it was last applied there: --tree web,api,worker", and the whole running after as before (api, api,
+  cache, db, railway-cron, railway-router, railway-storage, unfurl, web, worker), not the six of the slice it
+  was first brought up as. The uncommitted file read back with its bytes.
+- **What changed because of the failure** (unit tested; the damaged case not seen live again): the resume's
+  vouching sentence now names "Docker's own directory (its containers' state and the engine's own files), which no
+  manifest covers" among what is not checked; a ready step the daemon marks `damaged` (its `aa54666`: the kernel's
+  words of the engine's directory) is said as a disk that cannot be used, with the remedy (destroy it, start
+  without the capture, from the exported branch) and never as something to try again (`c71ef6b`); the daemon's
+  teardown step now believes its removal only when a second listing shows no workload container. The harness
+  records Docker's state before every teardown, keeps the capture and the failed sandbox when a resume fails, and
+  takes the ids it destroys from the marks (`40da743`).
+- Evidence: the scratchpad's `evidence/run-33-B`, `evidence/run-33-B2`, `evidence/run-33-W`.
+- Not shown: a second cold and door-B pair with both passes under the pace line (to be run after the server's
+  4.1 s is cut); a lender that goes away mid-fork, live; the damaged-disk words, live.
+
