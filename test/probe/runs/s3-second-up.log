@@ -1,0 +1,53 @@
+(node:29546) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✓ sandbox 9cb7ffe6-e51d-49f3-a647-3cfaf0973eb2 reused, 1 vCPU / 2.2 GB
+✓ workspace /work/launchpad is this sandbox's own repository, at a9dd4fe7 on launchpad-7ec9; nothing from this machine overwrites it
+✓ synced rlocal (no changes) in 2.6s
+✓ preview framing allowed for the Railway dashboard (https://railway-develop.com) on this sandbox's addresses, and for nothing else; --preview-headers app serves each app's own headers
+  running rlocal up inside the sandbox
+  nothing from rlocal up in the sandbox for 61 s (it is still running there; its own steps are bounded inside)
+launchpad  ·  .railway/railway.ts  ·  8 resources  ·  evaluated offline in 355ms as "local"
+Plan
+  web    service   railpack ./apps/web · health /health                                            https://web-959528878d9f7a77.up.railway-develop.app
+  api    service   railpack ./apps/api · pre-deploy · health /health · 2 replicas                  https://api-959528878d9f7a77.up.railway-develop.app
+  db     postgres  ghcr.io/railwayapp-templates/postgres-ssl:18 · volume /var/lib/postgresql/data  localhost:5432
+  cache  redis     railwayapp/redis:8.2 · volume /bitnami                                          localhost:6379
+  media  bucket    S3-compatible, bucket media-local                                               http://storage.launchpad.localhost
+  ✓  isolation  the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections
+Build
+  ✓  api        railpack                                        no change, not rebuilt, 3.4s
+  nothing from rlocal up in the sandbox for 61 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 121 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 181 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 241 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 301 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 361 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 421 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 482 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 542 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 602 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 662 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 722 s (it is still running there; its own steps are bounded inside)
+  ✓  web        railpack · node 26.13                           built in 12m20s
+Start
+  ✓  db         accepting connections                           unchanged
+  ✓  cache      accepting connections                           unchanged
+  ✓  media      bucket storage ready                            unchanged
+  ✓  api        healthy at /health (2 replicas)                 unchanged
+  ✓  router     3 routes on port 80                             1m52s
+  nothing from rlocal up in the sandbox for 61 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 121 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 181 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 241 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 301 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 361 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 421 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 481 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 541 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 602 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 662 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 722 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 782 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 842 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 902 s (it is still running there; its own steps are bounded inside)
+  nothing from rlocal up in the sandbox for 962 s (it is still running there; its own steps are bounded inside)
