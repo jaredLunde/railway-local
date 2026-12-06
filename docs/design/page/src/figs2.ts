@@ -376,12 +376,12 @@ figs.homes = F("f-homes", 980, 712, "Where each piece lives, in the prototype an
   };
   const notes = (x: number, y: number, lines: string[]) => TL(x, y + 268, lines, "s", "start", 14);
   return [
-    T(20, 18, "PROTOTYPE: WHAT RUNS ON RAILDEV", "zt"), T(496, 18, "PRODUCTION: THE HOSTED CANDIDATE. NOT DECIDED", "zt"),
+    T(20, 18, "PROTOTYPE: WHAT RUNS ON RAILDEV", "zt"), T(496, 18, "PRODUCTION: THE HOSTED HOME", "zt"),
     T(20, 40, "HOME OUTSIDE (DOOR B)", "zt tx-acc"),
     cell({ x: 20, y: 48, production: false, inside: false }),
     notes(20, 48, ["1  MCP over stdio, to a server started from a checkout of this repository.", "2  One held exec stream. Create, fork and destroy by GraphQL, raildev token.", "3  Seed in and export out as git bundles, made and fetched by the client."]),
     cell({ x: 496, y: 48, production: true, inside: false }),
-    notes(496, 48, ["1  MCP over HTTPS, signed in with OAuth. Exists today.", "2  Open: an exec per call, or a held stream. An experiment, behind a flag.", "3  Clone at create. Snapshots to a ref that is no branch: proposed, not run.", "4  The user's own git fetch. A branch gets only the verified commit, at ship."]),
+    notes(496, 48, ["1  MCP over HTTPS, signed in with OAuth. Exists today.", "2  A stream held by a Backboard process, as a cache. A prototype, behind a flag.", "3  Clone at create. Snapshots to a ref that is no branch: proposed, not run.", "4  The user's own git fetch. A branch gets only the verified commit, at ship."]),
     T(20, 378, "HOME INSIDE (DOOR A)", "zt tx-acc"),
     cell({ x: 20, y: 386, production: false, inside: true }),
     notes(20, 386, ["1  The port forward. Held by hand in the spike. Not built.", "2  The relay: a tool call goes up the held stream and runs on the user's machine.", "3  Export, as through door B."]),
