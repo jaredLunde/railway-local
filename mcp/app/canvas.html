@@ -83,7 +83,7 @@
   /* The value is the row's right edge, always. The action does not hold a column: it comes in over the row's end when the pointer or the keyboard is on it. */
   .r-line { position: relative; border-radius: 8px; }
   .r-line:has(> button.r-main):hover, .r:focus-within > .r-line:has(> button.r-main) { background: var(--row-hover); }
-  .r-main { all: unset; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 0 8px; display: grid; grid-template-columns: 16px fit-content(62%) minmax(0, 1fr); align-items: center; column-gap: 10px; border-radius: 8px; }
+  .r-main { all: unset; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 0 8px; display: grid; grid-template-columns: 16px fit-content(62%) minmax(0, 1fr) 12px; align-items: center; column-gap: 10px; border-radius: 8px; }
   button.r-main { cursor: pointer; }
   button.r-main:focus-visible { box-shadow: inset 0 0 0 2px var(--pink-600); }
   .r.in .r-main { padding-left: 34px; }
@@ -105,8 +105,9 @@
   .r-act { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 3px 0 30px; border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
   .r-act:empty { display: none; }
   .r-line:hover .r-act, .r:focus-within > .r-line .r-act { opacity: 1; pointer-events: auto; }
-  /* A row that opens says so at rest: a small grey chevron after its name, so the value still ends on the one right edge. */
-  .tick { display: inline-block; margin-left: 6px; vertical-align: -1px; color: var(--gray-400); transition: transform 100ms ease-in-out; } .r.open > .r-line .tick { transform: rotate(90deg); }
+  /* A row that opens says so at rest: a small grey chevron in a slot at the frame's right edge, under the header's figure. Every row keeps the slot, so the values make one column just left of it. */
+  .r-tick { width: 12px; height: 12px; display: grid; place-items: center; color: var(--gray-400); }
+  .tick { display: block; transition: transform 100ms ease-in-out; } .r.open > .r-line .tick { transform: rotate(90deg); }
   .r-more [data-one] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .q-btn { all: unset; box-sizing: border-box; height: 24px; padding: 0 10px; margin: 4px 0 2px; border-radius: 6px; border: 1px solid var(--gray-300); color: var(--foreground); font-weight: 500; white-space: nowrap; cursor: pointer; }
   .q-btn:hover { background: var(--hover-bg); } .q-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); } .q-btn[disabled] { opacity: .6; cursor: default; }
@@ -131,10 +132,10 @@
   .log:focus-visible { outline: 2px solid var(--pink-600); outline-offset: 1px; }
   /* ---- the comparison: the question, the answer, the way to keep it ---- */
   .c-q { padding: 2px 8px 0; color: var(--foreground); overflow-wrap: anywhere; }
-  .cmp .c-what .r-main { grid-template-columns: minmax(0, 1fr); min-height: 26px; } .cmp .c-what .r-mark, .cmp .c-what .r-fact { display: none; } .cmp .c-what .r-name { color: var(--gray-500); } .cmp .c-what .r-more { padding-left: 8px; }
+  .cmp .c-what .r-main { grid-template-columns: minmax(0, 1fr) 12px; min-height: 26px; } .cmp .c-what .r-mark, .cmp .c-what .r-fact { display: none; } .cmp .c-what .r-name { color: var(--gray-500); } .cmp .c-what .r-more { padding-left: 8px; }
   .c-answer { margin: 8px 0 10px; }
-  .c-why { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 8px 0 34px; color: var(--gray-600); }
-  .c-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0 8px; min-height: 26px; align-items: center; color: var(--gray-500); }
+  .c-why { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 30px 0 34px; color: var(--gray-600); }
+  .c-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0 30px 0 8px; min-height: 26px; align-items: center; color: var(--gray-500); }
   /* Button.tsx primary, small: the one filled thing in any frame. A second press confirms, because it deletes the rest. */
   .keep { all: unset; box-sizing: border-box; flex: none; height: 26px; padding: 0 12px; border-radius: 6px; background: var(--pink-500); color: #fff; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 50ms; }
   .keep:hover { background: var(--pink-400); } :root[data-theme="light"] .keep:hover { background: var(--pink-600); }
@@ -549,10 +550,10 @@
     const open = Boolean(o.more) && isOpen(o.id, o.auto);
     const act = o.act || "";
     const tick = o.more ? `<svg class="tick" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>` : "";
-    const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}${tick}</span><span class="r-fact num">${o.fact || ""}</span>`;
+    const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}</span><span class="r-fact num">${o.fact || ""}</span><span class="r-tick">${tick}</span>`;
     const fresh = open && !S.shown[o.id];
     S.shown[o.id] = open;
-    return `<div class="r${o.cls ? ` ${o.cls}` : ""}${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
+    return `<div class="r${o.more ? " can" : ""}${o.cls ? ` ${o.cls}` : ""}${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
       `<div class="r-line">${o.more ? `<button type="button" class="r-main" data-toggle aria-expanded="${open}">${main}</button>` : `<div class="r-main">${main}</div>`}<span class="r-act">${act}</span></div>` +
       (open ? `<div class="r-more${fresh ? " rise" : ""}">${o.more}</div>` : "") + `</div>`;
   }
