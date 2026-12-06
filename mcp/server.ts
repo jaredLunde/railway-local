@@ -58,8 +58,8 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, checkVerdict, failureWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -2134,8 +2134,12 @@ async function workspaceCheck(input: Record<string, unknown>): Promise<ToolResul
     // A sandbox this checkout did not start has no record here to check from: its own daemon runs the check, on that generation.
     if (named(input)) {
       const ran = await runTool({ command: "true", check: true, timeout_seconds: 600 }, channel, seenNow());
-      const body = ran.text.split("\n").filter(line => /^(Check:|  FAIL )/.test(line)).join("\n") || ran.text;
-      return { ...text(`${lead}\n${body}`, ran.structured), ...(ran.isError || (ran.structured.check as { failed?: number } | undefined)?.failed ? { isError: true } : {}) };
+      // The verdict in the same words as every other path of the check ("Wiring: all N checks passed."); when the daemon gave no verdict, what it did say.
+      const summary = ran.structured.check as CheckSummary | undefined;
+      const body = summary ? checkVerdict(summary) : ran.text;
+      // By name this server has no record of the sandbox's preview addresses, so the pages are not requested: said, not skipped silently.
+      const noPages = input.pages !== undefined ? "The pages named were NOT requested: for a sandbox reached by name this check is the wiring check its own daemon runs, and this server has no record of its preview addresses. Request them yourself (railway_run where=\"workspace\" with curl) and read the answers." : "";
+      return { ...text([lead, body, noPages].filter(Boolean).join("\n"), ran.structured), ...(ran.isError || summary?.failed ? { isError: true } : {}) };
     }
   }
   const remote_ = goesToSandbox(input);
@@ -2456,7 +2460,7 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
       if ("other" in mapped) return await calls.run({ ...(caller ? { caller } : {}) }, () => otherSandbox(name, args, reached));
       input = mapped.args;
     } catch (error) {
-      return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true };
+      return { content: [{ type: "text", text: failureWords(name, input, error) }], isError: true };
     }
   }
   const workspace = workspaceMode() && (WORKSPACE_TOOLS.some(tool => tool.name === name) || name === "railway_check" || (name === "railway_run" && input && typeof input === "object" && channelFor(input as Record<string, unknown>) !== undefined));
@@ -2490,7 +2494,8 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     return output;
   } catch (error) {
     // Said for the directory that asked: another directory's slice of the same name is never this caller's to stop.
-    const message = otherCopyWords(error instanceof Error ? error.message : String(error));
+    // A fault in this tool's own code is never answered as a bare exception: what was being done, whose fault, then the message.
+    const message = otherCopyWords(failureWords(name, input, error));
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: true, error: message.slice(0, 300) });
     return { content: [{ type: "text", text: message }], isError: true };
   }

@@ -85,7 +85,44 @@ export interface Entry {
 export interface CheckSummary {
   passed: number;
   failed: number;
-  failures?: Array<{ group: string; subject: string; what: string; target: string; detail: string }>;
+  /** The sandbox's daemon sends each failure as ONE STRING ("group: subject what -> target: detail", src/cli.ts); an object is taken too. */
+  failures?: Array<string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }>;
+}
+
+/** One failed probe as a line, whichever of the two shapes it came in. Never throws on a field that is missing. Pure. */
+export function failureLine(failure: string | { group?: string; subject?: string; what?: string; target?: string; detail?: string }): string {
+  if (typeof failure === "string") return `  FAIL ${failure}`;
+  return `  FAIL ${[String(failure?.group ?? "").toLowerCase(), failure?.subject, failure?.what].filter(Boolean).join(" ")}${failure?.target ? ` -> ${failure.target}` : ""}${failure?.detail ? `: ${failure.detail}` : ""}`;
+}
+
+/**
+ * The verdict of a check the sandbox's own daemon ran (a sandbox reached by name), in the SAME words as the check on
+ * this machine and the check by this directory's record: "Wiring: all N checks passed." or "Wiring: F of N checks
+ * FAILED." with each failure under it. Pure.
+ */
+export function checkVerdict(check: CheckSummary): string {
+  const total = check.passed + check.failed;
+  return [check.failed ? `Wiring: ${check.failed} of ${total} checks FAILED.` : `Wiring: all ${total} checks passed.`, ...(check.failures ?? []).map(failureLine)].join("\n");
+}
+
+/** The errors that are a fault in this tool's own code, never a refusal it worded. */
+const isFault = (error: unknown): boolean => error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || error instanceof SyntaxError;
+
+/**
+ * What a tool answers when it failed: its own refusal as it worded it, or, for a fault in the tool's own code (a
+ * TypeError and the like), what was being done, that the fault is the tool's and not the project's or the call's,
+ * what is and is not known, and the message after. No raw exception is ever the whole answer (S6: "Cannot read
+ * properties of undefined (reading 'toLowerCase')"). Pure.
+ */
+export function failureWords(tool: string, input: unknown, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!isFault(error)) return message;
+  const given = input && typeof input === "object" ? Object.entries(input as Record<string, unknown>).filter(([key]) => ["sandbox", "fork", "target", "where", "service", "fresh", "path", "instance"].includes(key)).map(([key, value]) => `${key}=${JSON.stringify(value)}`.slice(0, 80)).join(" ") : "";
+  return [
+    `${tool}${given ? ` (${given})` : ""} FAILED INSIDE THE TOOL: this is a fault in the tool's own code, not in your project and not in how you called it.`,
+    `It happened while the tool was putting its answer together, so what it asked for may already have been done or run in the sandbox: this is NOT a verdict about your code or its wiring, in either direction. railway_status says what runs; calling ${tool} again is safe for a tool that only reads or checks.`,
+    `Tell the person, with this line: ${error instanceof Error ? error.name : "Error"}: ${message.split("\n")[0]!.slice(0, 300)}`,
+  ].join("\n");
 }
 
 export interface RunReply {
@@ -566,7 +603,7 @@ export function describeRun(reply: RunReply, tail: (output: string) => string = 
   if (reply.seen && failing.length) lines.push(`REQUESTS FAILED on generation ${reply.seen.generation}, by the sandbox's own router's count: ${failing.slice(0, 8).map(entry => `${entry.method ?? "GET"} ${entry.service ? `${entry.service} ` : ""}${entry.path} answered ${entry.status} (${entry.count} time${entry.count === 1 ? "" : "s"})`).join("; ")}. Look before you report.`);
   if (reply.check) {
     lines.push(reply.check.failed ? `Check: ${reply.check.failed} of ${reply.check.passed + reply.check.failed} FAILED.` : `Check: all ${reply.check.passed} passed, on the same generation.`);
-    for (const failure of reply.check.failures ?? []) lines.push(`  FAIL ${failure.group.toLowerCase()} ${failure.subject} ${failure.what} -> ${failure.target}: ${failure.detail}`);
+    for (const failure of reply.check.failures ?? []) lines.push(failureLine(failure));
   }
   return lines.join("\n");
 }
@@ -904,7 +941,7 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   const refusedEdit = reply.edit && !reply.edit.ok;
   return {
     text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? [])].join("\n"),
-    structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed } } : {}), ...(notRun ? { ran: false } : {}) },
+    structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed, ...(reply.check.failures?.length ? { failures: reply.check.failures } : {}) } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };
 }

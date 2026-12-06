@@ -1057,3 +1057,135 @@ test("from the inside home no result sends the agent to the workspace tools for 
   assert.equal(workspace.split("Fix it with railway_edit; the next run waits for the new build.").length, 3, "said once by describeRun, named once by forInsideHome");
   assert.ok(server.includes(" After that the sandbox is the workspace: edit the code in the sandbox with the workspace tools."));
 });
+
+// ---- story S6: a sandbox reached by name, with no record of it in this directory -------------------------------------
+
+test("S6: railway_check {sandbox: name} whose check FAILS answers with the verdict and each failure (the daemon sends failures as strings), never a crash; passing, it says the same line as every other path", async () => {
+  const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const { checkVerdict, failureLine } = await import("../../mcp/workspace.ts");
+  // The daemon's own shape, as src/cli.ts builds it: one string per failure.
+  assert.match(readFileSync(new URL("../../src/cli.ts", import.meta.url), "utf8"), /const failures = results\.filter\(result => !result\.ok\)\.map\(result => `\$\{result\.group\}: \$\{result\.subject\} \$\{result\.what\} -> \$\{result\.target\}: \$\{result\.detail\}`\);/);
+  const failures = ["Routes: web GET / -> http://web.localhost/: answered 500", "References: api DATABASE_URL -> db:5432: connection refused"];
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-s6-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const daemon = new StandInDaemon({ "a.ts": "x\n" });
+  let failing = true;
+  const channel = { request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => { const reply = (await daemon.request(route, body as never, options)) as Record<string, unknown>; return route === "/run" && body.check && failing ? { ...reply, check: { passed: 15, failed: 2, failures } } : reply; } };
+  const before = process.env.RLOCAL_SANDBOX_TARGET;
+  delete process.env.RLOCAL_SANDBOX_TARGET;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  try {
+    // The very arguments of the call that crashed.
+    const failed = (await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d" })) as { content: Array<{ text: string }>; isError?: boolean; structuredContent?: { check?: { failed?: number } } };
+    assert.equal(failed.isError, true);
+    assert.doesNotMatch(failed.content[0]!.text, /Cannot read properties|toLowerCase|FAILED INSIDE THE TOOL/);
+    assert.match(failed.content[0]!.text, /^Wiring: 2 of 17 checks FAILED\.$/m);
+    assert.match(failed.content[0]!.text, /^  FAIL Routes: web GET \/ -> http:\/\/web\.localhost\/: answered 500$/m);
+    assert.match(failed.content[0]!.text, /^  FAIL References: api DATABASE_URL -> db:5432: connection refused$/m);
+    assert.equal(failed.structuredContent?.check?.failed, 2);
+    // Passing, with and without fresh: the line the local check and the check by record print (mcp/model.ts).
+    failing = false;
+    for (const more of [{}, { fresh: true }]) {
+      const passed = (await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d", ...more })) as { content: Array<{ text: string }>; isError?: boolean };
+      assert.notEqual(passed.isError, true);
+      assert.match(passed.content[0]!.text, /^Wiring: all 17 checks passed\.$/m);
+    }
+    assert.match(readFileSync(new URL("../../mcp/model.ts", import.meta.url), "utf8"), /`Wiring: all \$\{canvas\.checks\.total\} checks passed\.`/);
+    // Pages named for a sandbox reached by name are said to be not requested, never silently dropped.
+    const paged = (await server.callTool("railway_check", { cwd: root, sandbox: "launchpad-7e2d", fresh: true, pages: ["web:/u/quiet_fern"] })) as { content: Array<{ text: string }> };
+    assert.match(paged.content[0]!.text, /The pages named were NOT requested/);
+    // Both shapes of a failure, and one with fields missing, are lines.
+    assert.equal(failureLine({ group: "Routes", subject: "web", what: "GET /", target: "http://x/", detail: "500" }), "  FAIL routes web GET / -> http://x/: 500");
+    assert.equal(failureLine({ subject: "web" }), "  FAIL web");
+    assert.equal(checkVerdict({ passed: 3, failed: 0 }), "Wiring: all 3 checks passed.");
+    // The same failed check behind railway_run check=true: lines, not a crash.
+    const ran = (await (failing = true, server.callTool("railway_run", { cwd: root, sandbox: "launchpad-7e2d", where: "workspace", command: "true", check: true }))) as { content: Array<{ text: string }> };
+    assert.match(ran.content[0]!.text, /Check: 2 of 17 FAILED\.\n  FAIL Routes: web GET \//);
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    if (before !== undefined) process.env.RLOCAL_SANDBOX_TARGET = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("S6: every tool, given a sandbox by name in a directory with no record of it, answers or refuses in words; none answers with a raw exception", async () => {
+  const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { StandInDaemon } = await import("./daemon.ts");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-s6-table-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const daemon = new StandInDaemon({ "a.ts": "one\n" });
+  // The awkward replies a real daemon can give: a failed check with string failures.
+  const channel = { request: async (route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => { const reply = (await daemon.request(route, body as never, options)) as Record<string, unknown>; return route === "/run" && body.check ? { ...reply, check: { passed: 1, failed: 1, failures: ["Routes: web GET / -> x: 500"] } } : reply; } };
+  const before = process.env.RLOCAL_SANDBOX_TARGET;
+  delete process.env.RLOCAL_SANDBOX_TARGET;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  server.setWorkspaceChannels(() => channel as never);
+  const name = { cwd: root, sandbox: "launchpad-7e2d" };
+  const table: Array<[string, Record<string, unknown>]> = [
+    ["railway_status", {}],
+    ["railway_check", {}],
+    ["railway_check", { fresh: true }],
+    ["railway_logs", {}],
+    ["railway_logs", { service: "web" }],
+    ["railway_run", { where: "workspace", command: "true" }],
+    ["railway_run", { where: "workspace", command: "true", check: true }],
+    ["railway_read", { path: "a.ts" }],
+    ["railway_read", { path: "missing.ts" }],
+    ["railway_edit", { path: "a.ts", old: "one", new: "two", hash: hashOf("one\n") }],
+    ["railway_edit", { path: "a.ts", old: "one", new: "two" }],
+    ["railway_search", { pattern: "one" }],
+    ["railway_list", {}],
+    ["railway_open", {}],
+    ["railway_fork", {}],
+    ["railway_env", {}],
+    ["railway_show", {}],
+  ];
+  try {
+    for (const [tool, more] of table) {
+      const result = (await server.callTool(tool, { ...name, ...more })) as { content: Array<{ text: string }>; isError?: boolean };
+      const said = result.content[0]?.text ?? "";
+      assert.ok(said.length > 20, `${tool} ${JSON.stringify(more)} said something: ${said}`);
+      assert.doesNotMatch(said, /FAILED INSIDE THE TOOL|Cannot read properties|is not a function|is not iterable|is not defined|undefined \(reading/, `${tool} ${JSON.stringify(more)}`);
+    }
+  } finally {
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    if (before !== undefined) process.env.RLOCAL_SANDBOX_TARGET = before;
+    server.setWorkspaceChannels(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("S6: a fault in the tool's own code is answered as that, with what was being done and the message after; a refusal the tool worded is left as it is", async () => {
+  const { failureWords } = await import("../../mcp/workspace.ts");
+  let thrown: unknown;
+  try {
+    (undefined as unknown as { group: string }).group.toLowerCase();
+  } catch (error) {
+    thrown = error;
+  }
+  const said = failureWords("railway_check", { sandbox: "launchpad-7e2d", cwd: "/somewhere/private" }, thrown);
+  assert.match(said, /^railway_check \(sandbox="launchpad-7e2d"\) FAILED INSIDE THE TOOL: this is a fault in the tool's own code, not in your project and not in how you called it\./);
+  assert.match(said, /NOT a verdict about your code or its wiring/);
+  assert.match(said, /TypeError: Cannot read properties of undefined/);
+  assert.doesNotMatch(said, /\/somewhere\/private/);
+  assert.ok(!said.startsWith("Cannot read"));
+  assert.equal(failureWords("railway_up", {}, new Error("There is no sandbox to fork yet.")), "There is no sandbox to fork yet.");
+  assert.equal(failureWords("railway_up", {}, "plain"), "plain");
+  // The one place every tool's failure passes.
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /const message = otherCopyWords\(failureWords\(name, input, error\)\);/);
+  // And no other place in callTool answers with a bare message.
+  const body = server.slice(server.indexOf("export async function callTool"), server.indexOf("export function createServer"));
+  assert.doesNotMatch(body, /text: error instanceof Error \? error\.message : String\(error\) \}\], isError: true/);
+});
