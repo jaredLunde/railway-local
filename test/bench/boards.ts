@@ -35,7 +35,8 @@ process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 
 const HERE = import.meta.dirname;
 const REPO = join(HERE, "..", "..");
-const REPORTS = join(REPO, "test", "reports");
+// BENCH_REPORTS: where the history is written when the bench runs from a pinned worktree and the board belongs to the main tree.
+const REPORTS = process.env.BENCH_REPORTS ?? join(REPO, "test", "reports");
 const MONOREPO = process.env.RLOCAL_RAILDEV_ROOT!;
 const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
 const LOCK = "/tmp/t3-harness.lock";
@@ -209,9 +210,12 @@ if (!argv.includes("--child")) {
   // How the agent reaches the workspace. "old": the local-edit model (a checkout on this machine, followed into the
   // sandbox). Doors A (the host's agent runs in the sandbox) and B (agent outside, through workspace tools) do not
   // exist yet: the seam is here so their rounds land in the same history, in their own columns.
-  const door = option("--door", "old");
-  if (door !== "old") {
-    console.log(`--door ${door}: not built. Door A needs the replay's edits and checks to be made inside the sandbox (no local checkout, no follower); door B needs them made through the workspace tools. Only --door old (the local-edit model) can be measured today.`);
+  // Door B is the default (decision workspace-is-the-only-path): the child sets RAILWAY_MCP_WORKSPACE=1 and
+  // RLOCAL_WORKSPACE=1 and makes every edit with railway_read / railway_edit / railway_write. --door old replays the
+  // local-edit model as before, for a baseline. A board not yet adapted to door B says so and fails without measuring.
+  const door = option("--door", "B");
+  if (door !== "old" && door !== "B") {
+    console.log(`--door ${door}: not built. Door A needs the replay's edits and checks to be made inside the sandbox by an agent running there. --door B (the workspace tools, the default) and --door old (the local-edit model) can be measured.`);
     process.exit(2);
   }
   mkdirSync(REPORTS, { recursive: true });
@@ -222,11 +226,38 @@ if (!argv.includes("--child")) {
     const file = existsSync(reportFile) ? JSON.parse(readFileSync(reportFile, "utf8")) : { suite: "bench-boards", what: "Scripted replays of the nine storyboards, no model in the loop (test/bench/boards.ts). One history entry per invocation.", history: [] };
     file.updatedAt = new Date().toISOString();
     file.specs = Object.fromEntries(BOARDS.map(board => [board.id, board]));
+    file.healthyPaceMs = { ...(file.healthyPaceMs ?? {}), ...healthy };
     const at = file.history.findIndex((entry: any) => entry.id === roundId);
     if (at >= 0) file.history[at] = round;
     else file.history.push(round);
     writeFileSync(reportFile, `${JSON.stringify(file, null, 1)}\n`);
   };
+  // The host (decision host-pace-2, and the quiet rule): a run during which the quiet file stopped being this run's is
+  // HOST SHARED; one in which a sandbox's pace at its up's start was over 1.5 times the healthy value of its size, or
+  // this machine swapped heavily, is HOST SLOW. Neither is put on the board: it is kept under `notQuoted`, with why.
+  // The healthy value of a size is the least start mark seen on it (a 1-vCPU's is about 22 ms), kept in the report.
+  const PACE_LIMIT = 1.5;
+  const healthy: Record<string, number> = { "1": 22 };
+  for (const file of new Set([reportFile, join(REPORTS, "bench-boards.json")])) {
+    try {
+      for (const [cpus, ms] of Object.entries(JSON.parse(readFileSync(file, "utf8")).healthyPaceMs ?? {})) if (Number(ms) > 0) healthy[cpus] = Math.min(healthy[cpus] ?? Infinity, Number(ms));
+    } catch {
+      // No report yet.
+    }
+  }
+  const startsOf = (result: any): Array<{ cpus: string; ms: number; id: string }> => (result.host?.paces ?? []).filter((pace: any) => pace.at === "start" && pace.first).map((pace: any) => ({ cpus: String(pace.cpus), ms: Number(pace.ms), id: String(pace.id) }));
+  const learn = (result: any): void => {
+    // Only a run that was this run's throughout teaches a size's healthy value.
+    if (result.host?.shared) return;
+    for (const pace of startsOf(result)) if (pace.ms > 0) healthy[pace.cpus] = Math.min(healthy[pace.cpus] ?? Infinity, pace.ms);
+  };
+  const hostMark = (result: any): string | undefined => {
+    if (result.host?.shared) return `HOST SHARED: ${result.host.shared}`;
+    const slow = startsOf(result).filter(pace => healthy[pace.cpus] !== undefined && pace.ms > healthy[pace.cpus]! * PACE_LIMIT);
+    const why = [...(slow.length ? [`the pace at an up's start reached ${Math.max(...slow.map(pace => pace.ms))} ms on a ${slow[0]!.cpus}-vCPU sandbox against a healthy ${healthy[slow[0]!.cpus]}`] : []), ...(result.host?.swapping ? [String(result.host.swapping)] : [])];
+    return why.length ? `HOST SLOW: ${why.join(" and ")}` : undefined;
+  };
+  const stopOnFail = argv.includes("--stop-on-fail");
   let stopping = false;
   let current: ReturnType<typeof spawn> | undefined;
   for (const signal of ["SIGINT", "SIGTERM"] as const)
@@ -240,7 +271,7 @@ if (!argv.includes("--child")) {
   // with this benchmark's own files copied in: the number belongs to a commit, not to whatever was on disk.
   // --working-tree measures the tree as it is (uncommitted changes and all; the diff's hash is recorded).
   const snapshot = (): { runner: string; env: NodeJS.ProcessEnv } => {
-    if (argv.includes("--working-tree")) return { runner: join(HERE, "boards.ts"), env: process.env };
+    if (argv.includes("--working-tree")) return { runner: join(HERE, "boards.ts"), env: { ...process.env, BENCH_DOOR: door } };
     // --commit <sha>: measure that commit instead of HEAD (a baseline taken after the fact, or a bisect).
     const wanted = option("--commit", "HEAD");
     const git = (...args: string[]) => (spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" }).stdout ?? "").trim();
@@ -257,13 +288,15 @@ if (!argv.includes("--child")) {
     }
     mkdirSync(join(dir, "test", "bench"), { recursive: true });
     for (const name of readdirSync(HERE).filter(entry => entry.endsWith(".ts"))) cpSync(join(HERE, name), join(dir, "test", "bench", name));
-    return { runner: join(dir, "test", "bench", "boards.ts"), env: { ...process.env, BENCH_COMMITS: JSON.stringify({ railwayLocal: { ...head, dirtyFiles: 0, dirtyHash: "", snapshot: true }, monorepo: commitOf(MONOREPO, ["packages/backboard"]) }) } };
+    return { runner: join(dir, "test", "bench", "boards.ts"), env: { ...process.env, BENCH_DOOR: door, BENCH_COMMITS: JSON.stringify({ railwayLocal: { ...head, dirtyFiles: 0, dirtyHash: "", snapshot: true }, monorepo: commitOf(MONOREPO, ["packages/backboard"]) }) } };
   };
   for (let run = 1; run <= runs && !stopping; run += 1) {
     for (const id of only) {
+     // A run marked for the host is repeated once (the coordinator's rule), then the round goes on with what it has.
+     for (let attempt = 1; attempt <= 2; attempt += 1) {
       if (stopping) break;
-      const out = join(tmp, `${id}-${run}.json`);
-      console.log(`\n######## ${id} run ${run}/${runs}  (${BOARDS.find(board => board.id === id)!.title})`);
+      const out = join(tmp, `${id}-${run}-${attempt}.json`);
+      console.log(`\n######## ${id} run ${run}/${runs}${attempt > 1 ? " (again: the first was marked for the host)" : ""}  (${BOARDS.find(board => board.id === id)!.title})`);
       const code: number = await new Promise(resolve => {
         const from = snapshot();
         current = spawn(process.execPath, [...NODE_ARGS, from.runner, "--child", id, "--out", out, ...(argv.includes("--keep-tree") ? ["--keep-tree"] : [])], { stdio: "inherit", env: from.env });
@@ -275,8 +308,33 @@ if (!argv.includes("--child")) {
       } catch {
         result = { board: id, ok: false, crashed: `the child exited ${code} without a result`, steps: [], measures: {}, poles: {}, totalMs: 0, commits: commitsNow(), startedAt: new Date().toISOString() };
       }
-      (round.boards[id] ??= { runs: [] }).runs.push(result);
+      learn(result);
+      const marked = hostMark(result);
+      if (marked) {
+        result.notQuoted = marked;
+        ((round.notQuoted ??= {})[id] ??= []).push(result);
+        console.log(`NOT ON THE BOARD  ${id} run ${run}: ${marked}`);
+      } else (round.boards[id] ??= { runs: [] }).runs.push(result);
       save();
+      if (!result.ok && stopOnFail) {
+        console.log(`\n${id} run ${run} failed and --stop-on-fail was given: the round stops here`);
+        stopping = true;
+      }
+      if (!marked) break;
+     }
+    }
+  }
+  // A size's healthy pace may have been learnt after a run was judged: judge the round's runs once more.
+  for (const id of only) {
+    const board = round.boards[id];
+    if (!board) continue;
+    for (const result of [...board.runs]) {
+      const marked = hostMark(result);
+      if (!marked) continue;
+      result.notQuoted = marked;
+      board.runs.splice(board.runs.indexOf(result), 1);
+      ((round.notQuoted ??= {})[id] ??= []).push(result);
+      console.log(`NOT ON THE BOARD  ${id} (${result.run}), judged at the round's end: ${marked}`);
     }
   }
   round.finishedAt = new Date().toISOString();
@@ -296,9 +354,11 @@ if (!argv.includes("--child")) {
     }
     for (const entry of list) for (const line of entry.notes ?? []) console.log(`     note: ${line}`);
     for (const entry of list) if (entry.crashed) console.log(`     CRASHED: ${String(entry.crashed).slice(0, 300)}`);
+    for (const entry of list) console.log(`     host (${entry.run}): ${entry.host?.said ?? "not recorded"}`);
+    for (const entry of round.notQuoted?.[id] ?? []) console.log(`     NOT ON THE BOARD (${entry.run}, ${entry.ok ? "ok" : "failed"}, board total ${(entry.totalMs / 1000).toFixed(1)} s): ${entry.notQuoted}; ${entry.host?.said ?? ""}`);
   }
   console.log(`report: ${reportFile.replace(REPO, ".")}`);
-  process.exit(Object.values(round.boards).every((board: any) => board.runs.every((entry: any) => entry.ok)) ? 0 : 1);
+  process.exit([...Object.values(round.boards), ...Object.values(round.notQuoted ?? {}).map(runs => ({ runs }))].every((board: any) => board.runs.every((entry: any) => entry.ok)) ? 0 : 1);
 }
 
 // =====================================================================================================================
@@ -307,6 +367,16 @@ if (!argv.includes("--child")) {
 
 const BOARD = BOARDS.find(board => board.id === argv[argv.indexOf("--child") + 1])!;
 const OUT = option("--out", join(tmpdir(), `bench-board-${BOARD.id}.json`));
+// The door. B: the workspace model, both switches set here (before any module of the product is loaded), every edit
+// made through the workspace tools. S4 (no sandbox) and S8 (the no-IaC job on local Docker, which keeps its local
+// path) do not take the switches.
+const DOOR: "B" | "old" = process.env.BENCH_DOOR === "old" ? "old" : "B";
+const WORKSPACE = DOOR === "B" && BOARD.id !== "S4" && BOARD.id !== "S8";
+if (WORKSPACE) Object.assign(process.env, { RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1" });
+else {
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  delete process.env.RLOCAL_WORKSPACE;
+}
 
 let lockHeld = false;
 const lockBegan = Date.now();
@@ -320,11 +390,45 @@ for (;;) {
     await sleep(3000);
   }
 }
-// docs/DIRECTIVES.md, "Running on raildev": say what holds it, and let functional runs in the two slots finish first.
+// docs/DIRECTIVES.md, "Running on raildev": say what holds it. Other agents' runs go on in the other slots (coordinator,
+// 2026-12-06), so this run takes one slot of its own (2 or 3 before 1, which the multi-fork stories have first call
+// on) and holds the quiet file over the board; it no longer waits for the slots to be empty.
 writeFileSync(join(LOCK, "owner"), `test/bench/boards.ts ${BOARD.id} (scoreboard timing run, pid ${process.pid}), since ${new Date().toISOString()}\n`);
-for (const waited = Date.now(); (existsSync("/tmp/raildev-slot-1") || existsSync("/tmp/raildev-slot-2")) && Date.now() - waited < 20 * 60_000; ) await sleep(3000);
+let slot: string | undefined;
+for (const waited = Date.now(); !slot; ) {
+  for (const candidate of (process.env.BENCH_SLOTS ?? "2,3,1").split(",").map(n => `/tmp/raildev-slot-${n.trim()}`)) {
+    try {
+      mkdirSync(candidate);
+      writeFileSync(join(candidate, "owner"), `sandbox-client agent (test/bench/boards.ts ${BOARD.id}, scoreboard timing run)\npid ${process.pid}, since ${new Date().toISOString().slice(11, 19)}Z\n`);
+      slot = candidate;
+      break;
+    } catch {
+      // Held by someone else.
+    }
+  }
+  if (slot) break;
+  if (Date.now() - waited > 60 * 60_000) {
+    console.log("      no slot came free in an hour: this board was not run");
+    try {
+      rmSync(join(LOCK, "owner"), { force: true });
+      rmdirSync(LOCK);
+    } catch {}
+    process.exit(3);
+  }
+  await sleep(3000);
+}
+console.log(`      holding ${slot}`);
 const lockWaitMs = Date.now() - lockBegan;
 function releaseLock(): void {
+  if (slot) {
+    try {
+      rmSync(join(slot, "owner"), { force: true });
+      rmdirSync(slot);
+    } catch {
+      // Gone already.
+    }
+    slot = undefined;
+  }
   if (!lockHeld) return;
   try {
     rmSync(join(LOCK, "owner"), { force: true });
@@ -346,6 +450,74 @@ const { domainOf, fixture, httpsGetAsync, prepareCopy, recordOf, verifySourceRet
 const { deleteTemplate, destroySandbox, listTemplates, liveSandboxes, mintToken, sandboxRoom } = await import("../../src/raildev.ts");
 const { execIn, useTarget } = await import("../../src/sandbox.ts");
 const { stopFollowing } = await import("../../src/watch.ts");
+const { hostSwap, swapDelta } = await import("../harness/host-swap.ts");
+const { hashOf: workspaceHash } = await import("../../src/workspace.ts");
+
+// ---- the host over this board: the quiet file, each sandbox's pace, this machine's swap ---------------------------------
+
+const QUIET_FILE = "/tmp/raildev-quiet";
+const QUIET_MINE = `${process.env.HARNESS_AGENT ?? "sandbox-client aded9891fcff06d66"} pid ${process.pid} test/bench/boards.ts ${BOARD.id} ${new Date().toISOString()}\n`;
+const HEAVY_SWAP_PER_SECOND = 500;
+const quietSaid = (): string | undefined => {
+  try {
+    return readFileSync(QUIET_FILE, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+const host: { slot?: string; quietWaitMs?: number; quietMine?: boolean; shared?: string; swapping?: string; paces: Array<{ id: string; cpus: number; at: string; ms: number; first: boolean }>; swap?: unknown; said?: string } = { slot, paces: [] };
+let quietWatch: ReturnType<typeof setInterval> | undefined;
+let quietBegan = 0;
+let swapBefore: ReturnType<typeof hostSwap> | undefined;
+/** Made only when it is not there (another's is waited for, never overwritten). */
+async function takeQuiet(): Promise<void> {
+  const waitBegan = Date.now();
+  for (;;) {
+    try {
+      writeFileSync(QUIET_FILE, QUIET_MINE, { flag: "wx" });
+      break;
+    } catch {
+      if (Date.now() - waitBegan > 20 * 60_000) throw new Error(`${QUIET_FILE} was another's for 20 minutes (${(quietSaid() ?? "a file that went away").replace(/\s+/g, " ").slice(0, 120)}); this board was not started`);
+      await sleep(1000);
+    }
+  }
+  quietBegan = Date.now();
+  host.quietWaitMs = quietBegan - waitBegan;
+  host.quietMine = true;
+  swapBefore = hostSwap();
+  quietWatch = setInterval(() => {
+    const now = quietSaid();
+    if (now !== QUIET_MINE && !host.shared) {
+      host.quietMine = false;
+      host.shared = `the quiet file stopped being this run's ${((Date.now() - quietBegan) / 1000).toFixed(1)} s into the board (${now === undefined ? "removed" : `replaced by: ${now.replace(/\s+/g, " ").slice(0, 120)}`})`;
+    }
+  }, 500);
+}
+/** Removed only if it is still this run's. */
+function releaseQuiet(): void {
+  if (!quietBegan) return;
+  if (quietWatch) clearInterval(quietWatch);
+  quietWatch = undefined;
+  const now = quietSaid();
+  if (now !== QUIET_MINE && !host.shared) {
+    host.quietMine = false;
+    host.shared = `the quiet file was not this run's at the board's end (${now === undefined ? "removed" : `replaced by: ${now.replace(/\s+/g, " ").slice(0, 120)}`})`;
+  }
+  if (now === QUIET_MINE) rmSync(QUIET_FILE, { force: true });
+  if (swapBefore) {
+    const swap = swapDelta(swapBefore, hostSwap());
+    host.swap = swap;
+    const rate = Math.max(swap.swapinsPerSecond ?? 0, swap.swapoutsPerSecond ?? 0);
+    if (swap.read && rate >= HEAVY_SWAP_PER_SECOND) host.swapping = `this machine swapped ${rate} pages a second over the board`;
+  }
+  const firsts = host.paces.filter(pace => pace.at === "start" && pace.first);
+  host.said = `${slot ?? "no slot"}; quiet file ${host.shared ? `NOT this run's throughout (${host.shared})` : "this run's throughout"}; pace at each sandbox's first up's start ${firsts.map(pace => `${pace.ms} ms (${pace.cpus} vCPU)`).join(", ") || "not read"}${host.swapping ? `; ${host.swapping}` : ""}`;
+  quietBegan = 0;
+}
+process.on("exit", () => {
+  if (quietSaid() === QUIET_MINE) rmSync(QUIET_FILE, { force: true });
+  releaseLock();
+});
 
 // ---- marks ----------------------------------------------------------------------------------------------------------
 
@@ -450,6 +622,33 @@ const boxOf = (id: string) => ({ id, project: fx.projectId, environment: fx.envi
 function track(): void {
   const now = projectDir ? recordOf(projectDir) : undefined;
   for (const id of [now?.id, ...(now?.forks ?? []).map(fork => fork.id)]) if (id) created.add(id);
+}
+
+/** The `up:pace` marks of every sandbox of this board not read yet (one small exec each, between steps: off the clock). Never fails a run. */
+const paceRead = new Set<string>();
+async function notePaces(): Promise<void> {
+  const now = projectDir ? recordOf(projectDir) : undefined;
+  const ids = [now?.id, ...(now?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id) && !paceRead.has(id!));
+  await Promise.all(
+    ids.map(async id => {
+      const ran = await execIn(projectDir, boxOf(id), `nproc; grep '"phase":"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | head -n 40`, { timeoutMs: 30_000 }).catch(() => undefined);
+      if (!ran) return;
+      const cpus = Number(/^\s*(\d+)\s*$/m.exec(ran.output)?.[1] ?? 0);
+      let first = true;
+      for (const line of ran.output.split("\n")) {
+        if (!line.startsWith("{")) continue;
+        try {
+          const mark = JSON.parse(line) as { at?: string; ms?: number };
+          if (!Number.isFinite(Number(mark.ms))) continue;
+          host.paces.push({ id, cpus, at: String(mark.at ?? "?"), ms: Number(mark.ms), first: mark.at === "start" && first });
+          if (mark.at === "start") first = false;
+          paceRead.add(id);
+        } catch {
+          // Cut short.
+        }
+      }
+    }),
+  );
 }
 
 /** One tool call as a step. */
@@ -574,6 +773,7 @@ async function bringUp(input: Record<string, unknown>, options: { pole?: Pole; a
     const work = id ? workOf(await remoteEvents(id)) : { buildMs: 0, preDeployMs: 0, what: "no sandbox recorded", runs: 0 };
     setFloor(up, platformMs + work.buildMs + work.preDeployMs, `${platformMs ? `platform (sandbox asked for → first exec answers) ${(platformMs / 1000).toFixed(1)} s; ` : ""}${work.what}`);
     up.detail = { ...up.detail, buildMs: work.buildMs, preDeployMs: work.preDeployMs };
+    await notePaces();
   }
   return { ready: isReady(settled.result), result: settled.result, up, wait };
 }
@@ -624,9 +824,77 @@ function addMigration(): { table: string; file: string } {
   return { table, file };
 }
 
+/** One change to one file of the project: a replacement worked out from the file as it stands, or a whole new file. */
+interface Change {
+  path: string;
+  make?: (source: string) => { old: string; new: string };
+  content?: string;
+}
+const healthChange = (value: string): Change => ({
+  path: "apps/api/src/index.ts",
+  make: source => {
+    const had = /bench: "[^"]*"/.exec(source)?.[0];
+    if (had) return { old: had, new: `bench: "${value}"` };
+    const anchor = "return json({ ok, ...checks, replica }";
+    if (!source.includes(anchor)) throw new Error("launchpad's api no longer has the health() this benchmark edits");
+    return { old: anchor, new: `return json({ ok, ...checks, replica, bench: "${value}" }` };
+  },
+});
+const webChange = (value: string): Change => ({
+  path: "apps/web/views.js",
+  make: source => {
+    const had = /(<!-- bench:[a-z0-9]* -->)?<footer class="foot">/.exec(source)?.[0];
+    if (!had) throw new Error("launchpad's web no longer has the footer this benchmark edits");
+    return { old: had, new: `<!-- bench:${value} --><footer class="foot">` };
+  },
+});
+let migrationsMade = 0;
+function migrationChange(): { table: string; change: Change } {
+  const table = `bench_${nonce()}`;
+  migrationsMade += 1;
+  return { table, change: { path: `apps/api/migrations/${900 + migrationsMade}_${table}.sql`, content: `create table ${table} (id integer primary key, note text);\ninsert into ${table} values (1, 'bench');\n` } };
+}
+/** Each file of the sandbox this replay has read or changed: its text and its hash, as an agent holds them between calls. Keyed by fork and path. */
+const inSandbox = new Map<string, { content: string; hash?: string }>();
+/** One change through the workspace tools: railway_read once per file (for its hash), then railway_edit or railway_write. Each call is a step. */
+async function changeInSandbox(change: Change, name: string, fork?: string): Promise<{ generation?: number; ended: number; ok: boolean }> {
+  const at = fork ? { fork } : {};
+  const key = `${fork ?? ""}|${change.path}`;
+  if (change.content !== undefined) {
+    const wrote = await tool("railway_write", { path: change.path, content: change.content, ...at }, "edit→live", `${name}: railway_write`);
+    const said = wrote.result.structuredContent ?? {};
+    // The result's structured part carries no hashes (they are in its words): the hash is the daemon's own function of the text.
+    inSandbox.set(key, { content: change.content, hash: workspaceHash(change.content) });
+    return { generation: said.generation, ended: wrote.ended, ok: said.ok === true };
+  }
+  let held = inSandbox.get(key);
+  if (!held) {
+    const read = await tool("railway_read", { path: change.path, ...at }, "edit→live", `${name}: railway_read (the file's hash, once per file)`);
+    const hash: string | undefined = read.result.structuredContent?.files?.[0]?.hash;
+    // The text: the base's as this replay last left it (a fork is a copy of the base), or the checkout's as it was sent up.
+    const content = inSandbox.get(`|${change.path}`)?.content ?? readFileSync(join(projectDir, change.path), "utf8");
+    if (!hash || workspaceHash(content) !== hash) throw new Error(`${change.path} in the sandbox${fork ? ` (fork ${fork})` : ""} is not the text this replay holds (its hash ${hash ?? "was not given"}, ours ${workspaceHash(content)}): ${headline(read.result)}`);
+    held = { content, hash };
+    inSandbox.set(key, held);
+  }
+  const made = change.make!(held.content);
+  const edited = await tool("railway_edit", { path: change.path, old: made.old, new: made.new, hash: held.hash, ...at }, "edit→live", `${name}: railway_edit`);
+  const said = edited.result.structuredContent ?? {};
+  if (said.ok === true) {
+    const content = held.content.replace(made.old, () => made.new);
+    inSandbox.set(key, { content, hash: workspaceHash(content) });
+  }
+  return { generation: said.generation, ended: edited.ended, ok: said.ok === true };
+}
+const BUILDING = /Generation \d+ is building/;
+
 interface Edit {
   name: string;
+  /** Door old: the edit saved in the checkout on this machine. */
   write(): void;
+  /** Door B: the same edit, as changes made in the sandbox through the workspace tools. */
+  changes?: Change[];
+  fork?: string;
   /** Words that appear at this public address once the edit is live. */
   live?: { url: string; has: string | ((got: { status: number; body: string }) => boolean) };
   /** The agent's own check after it is told READY. */
@@ -638,7 +906,84 @@ interface Edit {
   statusInput?: Record<string, unknown>;
 }
 /** One edit through the follower: save → live on the public address → railway_status says READY → verified. */
+/**
+ * One edit through door B: railway_edit / railway_write → live on the public address → railway_status says READY with
+ * no generation building → verified. No checkout on this machine is written and no follower is involved.
+ */
+async function editInSandbox(edit: Edit): Promise<{ ok: boolean; liveMs: number }> {
+  if (!edit.changes?.length) throw new Error(`${edit.name}: this edit is not adapted to door B yet (it has no changes to make through the workspace tools)`);
+  const base = recordOf(projectDir)!;
+  const t0 = Date.now();
+  let liveAt: number | undefined;
+  let polling = Boolean(edit.live);
+  const poller = (async () => {
+    while (polling) {
+      const got = await httpsGetAsync(edit.live!.url, 5).catch(() => ({ status: 0, body: "" }));
+      if (typeof edit.live!.has === "string" ? got.status === 200 && got.body.includes(edit.live!.has) : edit.live!.has(got)) {
+        liveAt = Date.now();
+        return;
+      }
+      await sleep(150);
+    }
+  })();
+  let sent = true;
+  let generation: number | undefined;
+  let ended = t0;
+  try {
+    for (const change of edit.changes) {
+      const did = await changeInSandbox(change, edit.name, edit.fork);
+      sent &&= did.ok;
+      generation = did.generation ?? generation;
+      ended = did.ended;
+    }
+  } catch (error) {
+    polling = false;
+    await poller;
+    throw error;
+  }
+  const deadline = Date.now() + 12 * 60_000;
+  let statusAt: number | undefined;
+  let statusCalls = 0;
+  if (sent && edit.agentStatus !== false) {
+    // The agent's wait: railway_status until it says READY and names no generation still building.
+    for (;;) {
+      const result = await call("railway_status", { ...(edit.statusInput ?? {}), ...(edit.fork ? { fork: edit.fork } : {}), wait_seconds: 15 }).catch(() => ({ content: [{ text: "" }], isError: true }) as Result);
+      statusCalls += 1;
+      if (isReady(result) && !BUILDING.test(words(result))) {
+        statusAt = Date.now();
+        break;
+      }
+      if (Date.now() > deadline) break;
+      await sleep(400);
+    }
+  }
+  const liveDeadline = Date.now() + (sent ? 90_000 : 0);
+  while (edit.live && liveAt === undefined && Date.now() < liveDeadline) await sleep(100);
+  polling = false;
+  await poller;
+  const seenAt = edit.live ? liveAt : statusAt;
+  const ok = sent && seenAt !== undefined && (edit.agentStatus === false || statusAt !== undefined);
+  let floored: Step;
+  if (edit.live) {
+    floored = record(`${edit.name}: edit made → live on the public address (150 ms poll)`, "edit→live", Math.max(0, (seenAt ?? Date.now()) - ended), { window: [ended, seenAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation, fromFirstCallMs: (seenAt ?? Date.now()) - t0 } });
+    if (statusAt !== undefined && seenAt !== undefined && statusAt > seenAt) record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building`, "waiting for ready", statusAt - seenAt, { tool: "railway_status", window: [seenAt, statusAt] });
+  } else {
+    floored = record(`${edit.name}: railway_status ×${statusCalls} says READY, nothing building (the generation is applied)`, "edit→live", Math.max(0, (statusAt ?? Date.now()) - ended), { tool: "railway_status", window: [ended, statusAt ?? Date.now()], ok, says: generation === undefined ? undefined : `generation ${generation}`, detail: { generation } });
+  }
+  if (edit.verify) {
+    const began = Date.now();
+    const verdict = await edit.verify();
+    record(`${edit.name}: ${edit.verifyName ?? "verified"}`, "verification", Date.now() - began, { window: [began, Date.now()], ok: verdict.ok, says: verdict.says });
+  }
+  if (edit.floor !== false) {
+    const work = workOf(await remoteEvents(base.id));
+    setFloor(floored, work.buildMs + work.preDeployMs, work.what);
+  }
+  return { ok, liveMs: (seenAt ?? Date.now()) - t0 };
+}
+
 async function followEdit(edit: Edit): Promise<{ ok: boolean; liveMs: number }> {
+  if (DOOR === "B") return editInSandbox(edit);
   if (!(await followerIdle())) note(`${edit.name}: the follower was not watching before the edit (state ${followStatus()?.state ?? "no status file"})`);
   const before = followStatus();
   const base = recordOf(projectDir)!;
@@ -723,6 +1068,7 @@ async function tearDown(): Promise<void> {
   const saved = recordOf(projectDir);
   if (!saved?.id) return;
   const ids = [saved.id, ...(saved.forks ?? []).map(fork => fork.id)];
+  await notePaces();
   const held = [...openMeasures];
   end(...held);
   await tool("railway_down", { destroy: true, target: "sandbox" }, "teardown", `railway_down destroy=true (${ids.length} sandbox(es))`);
@@ -791,15 +1137,18 @@ async function S1(): Promise<void> {
     const turn = `edit ${index + 1}/10`;
     if (kind === "api") {
       const value = nonce();
-      await followEdit({ name: `${turn}, api source`, write: () => setHealthNonce(value), live: { url: apiUrl("/health"), has: value }, verifyName: "curl the api: the new answer", verify: async () => ((await publicGet(apiUrl("/health"))).body.includes(value) ? { ok: true, says: "the new /health body" } : { ok: false, says: "the old /health body" }) });
+      await followEdit({ name: `${turn}, api source`, write: () => setHealthNonce(value), changes: [healthChange(value)], live: { url: apiUrl("/health"), has: value }, verifyName: "curl the api: the new answer", verify: async () => ((await publicGet(apiUrl("/health"))).body.includes(value) ? { ok: true, says: "the new /health body" } : { ok: false, says: "the old /health body" }) });
     } else if (kind === "web") {
       const marker = nonce();
-      await followEdit({ name: `${turn}, web source`, write: () => setWebMarker(marker), live: { url: webUrl("/"), has: `bench:${marker}` }, verifyName: "curl the web: the new page", verify: async () => ((await publicGet(webUrl("/"))).body.includes(`bench:${marker}`) ? { ok: true, says: "the new home page" } : { ok: false, says: "the old home page" }) });
+      await followEdit({ name: `${turn}, web source`, write: () => setWebMarker(marker), changes: [webChange(marker)], live: { url: webUrl("/"), has: `bench:${marker}` }, verifyName: "curl the web: the new page", verify: async () => ((await publicGet(webUrl("/"))).body.includes(`bench:${marker}`) ? { ok: true, says: "the new home page" } : { ok: false, says: "the old home page" }) });
     } else {
       let migration = { table: "", file: "" };
+      const made = DOOR === "B" ? migrationChange() : undefined;
+      if (made) migration = { table: made.table, file: made.change.path };
       await followEdit({
         name: `${turn}, new SQL migration`,
         write: () => (migration = addMigration()),
+        ...(made ? { changes: [made.change] } : {}),
         verifyName: "railway_run in db: the table is there",
         verify: async () => {
           const ran = await call("railway_run", { service: "db", command: `psql -U postgres -d railway -X -Atc "select count(*) from ${migration.table}"` });
@@ -924,6 +1273,7 @@ async function forksOnline(input: { labels: string[]; size?: string }): Promise<
   setFloor(online, platformMs, `platform: first copy asked for → last fork RUNNING ${(platformMs / 1000).toFixed(1)} s (one copy at a time)`);
   if (settled.at > jobEnd) record(`railway_status ×${settled.calls}: the answer after the fork job was done`, "waiting for ready", settled.at - jobEnd, { tool: "railway_status", window: [jobEnd, settled.at] });
   if (up !== input.labels.length) throw new Error(`only ${up} of ${input.labels.length} forks came up: ${words(settled.result).slice(0, 400)}`);
+  await notePaces();
   return up;
 }
 
@@ -1447,6 +1797,9 @@ function writeResult(crashed?: string): boolean {
     totalMs: steps.reduce((sum, step) => sum + step.ms, 0),
     measures,
     poles,
+    door: DOOR,
+    switches: { RAILWAY_MCP_WORKSPACE: process.env.RAILWAY_MCP_WORKSPACE ?? null, RLOCAL_WORKSPACE: process.env.RLOCAL_WORKSPACE ?? null },
+    host,
     facts,
     notes,
     failedSteps: failed.map(step => `${step.n} ${step.name}${step.says ? `: ${step.says}` : ""}`.slice(0, 260)),
@@ -1462,6 +1815,7 @@ let begun = false;
 const interrupted = async (signal: string) => {
   console.log(`\n${signal}: stopping`);
   crashed = `interrupted by ${signal}`;
+  releaseQuiet();
   if (begun) await cleanUp();
   writeResult(crashed);
   releaseLock();
@@ -1506,14 +1860,17 @@ try {
     const server = await import("../../mcp/server.ts");
     call = (name, input = {}) => server.callTool(name, input) as Promise<Result>;
   }
+  await takeQuiet();
   await { S1, S2, S3, S4, S5, S6, S7, S8, S9 }[BOARD.id as "S1"]!();
 } catch (error) {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.log(`CRASH  ${crashed.replace(/\s+/g, " ").slice(0, 700)}`);
 } finally {
   openMeasures.clear();
+  releaseQuiet();
   if (begun) await cleanUp();
   const ok = writeResult(crashed);
+  console.log(`      host: ${host.said ?? "the board did not start"}`);
   console.log(`\n${ok ? "PASS" : "FAIL"}  ${BOARD.id} ${BOARD.title}: ${(steps.reduce((sum, step) => sum + step.ms, 0) / 1000).toFixed(1)} s in ${steps.length} steps; commits railway-local ${commits.railwayLocal.head}${commits.railwayLocal.dirtyFiles ? `+${commits.railwayLocal.dirtyFiles} uncommitted` : ""}, monorepo ${commits.monorepo.head}${commits.monorepo.dirtyFiles ? `+${commits.monorepo.dirtyFiles} uncommitted` : ""}`);
   releaseLock();
   spawnSync("true");
