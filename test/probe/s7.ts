@@ -16,7 +16,7 @@
 //
 //   test/probe/story.sh s7 single <log>
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes } from "../../src/raildev.ts";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, furtherChange, openStory, wiringAtGeneration } from "./story.ts";
@@ -170,6 +170,23 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   // ---- thread 2, turn 4: a new thread, "pick up where I left off" ---------------------------------------------------
   const back = await story.turn("thread 2, turn 4 pick up where I left off", PROMPTS.back, 35, "new-thread");
   const railway2 = back.steps.filter(step => step.tool.startsWith("railway_"));
+  // The resume, in the server's own clock: every call of this turn (when its answer was traced, how long it took, whether
+  // it was an error), so the time from the start's return to the first tool answering can be read; and the client's
+  // own lines of every start and save of this checkout, kept beside the report (who called /ready, and the steal, are in them).
+  run.note("thread 2, turn 4: every call in the server's clock (answered at, tool, ms, error)", back.calls.map(call => `${new Date(call.at).toISOString().slice(11, 23)} ${call.tool.replace("railway_", "")} ${Math.round(call.ms)}ms${call.isError ? " ERROR" : ""}`));
+  const upCall = back.calls.find(call => call.tool === "railway_up");
+  const firstTool = back.calls.find(call => upCall && call.at > upCall.at && call.workspaceTool && !call.isError && !call.refused);
+  const ready = back.calls.find(call => upCall && call.at > upCall.at && call.tool === "railway_status" && /\bREADY\b/.test(call.output));
+  run.numbers.resume = { startCallMs: upCall ? Math.round(upCall.ms) : null, startToReadyStatusMs: upCall && ready ? ready.at - upCall.at : null, readyStatusToFirstWorkspaceToolMs: ready && firstTool ? firstTool.at - ready.at : null, firstWorkspaceTool: firstTool?.tool ?? null, measured: "the server's trace: each call's answer time; railway_up returns when the upCall is handed to a background job, so the READY status is the start's return" };
+  try {
+    const logs = join(story.project, ".railway", "local", "mcp");
+    for (const name of readdirSync(logs).filter(name => /\.log$/.test(name))) for (const root of new Set([process.cwd(), process.env.STORY_MAIN ?? process.cwd()])) {
+      mkdirSync(join(root, "test", "probe", "runs"), { recursive: true });
+      copyFileSync(join(logs, name), join(root, "test", "probe", "runs", `s7-${name}`));
+    }
+  } catch {
+    // The report still stands.
+  }
   const ups2 = railway2.filter(step => step.tool === "railway_up");
   const how = resumedFrom(ups2);
   outcome.resumedFrom = how;
