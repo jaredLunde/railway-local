@@ -1207,6 +1207,27 @@ function withData(canvas: Canvas, data: DataTruth[] | undefined, guard?: GuardTr
   return data ? Object.assign(canvas, { data, ...(guard ? { guard } : {}) }) : canvas;
 }
 
+/**
+ * What is KNOWN of a client command this server stopped waiting for (door A, S7 run 1: a save had failed, did not
+ * exit, and its timeout was worded as "is being saved"). Read from what it printed so far, never assumed:
+ *   failed       it printed a failure line (rlocal's `error …`, or its "Nothing was …" sentence): that line is the outcome;
+ *   in-progress  it printed the line that says the platform was asked (`asked`), and no failure after it;
+ *   unknown      neither: nothing is claimed, and its last line is given.
+ * Pure.
+ */
+export function readTimedOut(output: string, asked?: RegExp): { state: "failed" | "in-progress" | "unknown"; line: string } {
+  const lines = output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const isFailure = (line: string): boolean => /^(error|✖|✗|×)\s/i.test(line) || /\bNothing was (saved|deleted|forked|started|changed)\b|\bwas not (saved|deleted)\b|\bcould not be (saved|deleted)\b/.test(line);
+  const failure = lines.findLastIndex(isFailure);
+  const request = asked ? lines.findLastIndex(line => asked.test(line)) : -1;
+  if (failure >= 0 && failure > request) return { state: "failed", line: lines[failure]!.replace(/^(error|✖|✗|×)\s+/i, "").slice(0, 600) };
+  if (request >= 0) return { state: "in-progress", line: lines[request]!.slice(0, 300) };
+  return { state: "unknown", line: (lines.at(-1) ?? "").slice(0, 300) };
+}
+
+/** The line `rlocal sandbox save` prints when it asks the platform to take the disk. Until the client prints one, a timed-out save is never called in progress. */
+export const SAVE_ASKED = /\b(asking|asked) the platform\b[^\n]*\b(save|capture|disk|template)\b/i;
+
 /** Runs `rlocal sandbox …` on this machine and waits for it, up to a limit. */
 export function runCli(site: Site, args: string[], timeoutMs: number): Promise<{ status: number; output: string; timedOut: boolean }> {
   return new Promise(done => {

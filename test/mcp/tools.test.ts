@@ -1702,3 +1702,44 @@ test("door B S3 run 2: a result returned while a generation is building ENDS wit
     delete process.env.RAILWAY_MCP_SKILL;
   }
 });
+
+test("door A S7 run 1: a save this tool stopped waiting for is said as what is KNOWN (the client's failure line; in progress only when the platform was asked; else not saved and why is not known), with whether it is listed now and what to tell the person", async () => {
+  const remote = await import("../../mcp/remote.ts");
+  const server = await import("../../mcp/server.ts");
+  const failed = "\x1b[2m  syncing every filesystem\x1b[0m\nerror Nothing was saved: files in sandbox e68bdf55-c537-4bf9-bc96-3a37ef259ca0 changed while the platform took the disk (/root/.t3/userdata/logs/server.trace.ndjson was written after the disk was synced for the save), so the copy could hold names without their contents; it was deleted. Save again when nothing is writing there.\n";
+  assert.deepEqual(remote.readTimedOut(failed).state, "failed");
+  assert.match(remote.readTimedOut(failed).line, /^Nothing was saved: files in sandbox e68bdf55.*Save again when nothing is writing there\.$/);
+  assert.deepEqual(remote.readTimedOut("  holding the daemon\n  asking the platform to take the disk (attempt 1 of 3)\n", remote.SAVE_ASKED), { state: "in-progress", line: "asking the platform to take the disk (attempt 1 of 3)" });
+  assert.equal(remote.readTimedOut("asking the platform to take the disk\nerror Nothing was saved: the platform refused\n", remote.SAVE_ASKED).state, "failed", "a failure after the request is the outcome");
+  assert.deepEqual(remote.readTimedOut("  waiting for the sandbox to stop writing\n", remote.SAVE_ASKED), { state: "unknown", line: "waiting for the sandbox to stop writing" });
+  assert.deepEqual(remote.readTimedOut(""), { state: "unknown", line: "" });
+
+  // The case seen: failed, did not exit, timed out. Never "is being saved"; the failure is the answer and the person is told not saved.
+  const seen = server.saveOutcome({ name: "s7-door-a", status: 0, timedOut: true, output: failed, listed: false, limitSeconds: 280 });
+  assert.deepEqual([seen.saved, seen.state], [false, "failed"]);
+  assert.match(seen.words, /^NOT SAVED: Nothing was saved: files in sandbox e68bdf55.*\(The client said so and did not exit; this tool stopped waiting after 280 s and the client had not ended\.\) No save named "s7-door-a" is listed now\./);
+  assert.match(seen.words, /The work is only in the running sandbox until a save succeeds.* Tell the person: not saved, and why\.$/);
+  assert.doesNotMatch(seen.words, /is being saved|still copying|To come back to this state/);
+  // The platform was asked and has not answered: in progress, not saved yet, and the name is not a way back until it is listed.
+  const flying = server.saveOutcome({ name: "n", status: 0, timedOut: true, output: "asking the platform to take the disk (attempt 1 of 3)\n", listed: false, limitSeconds: 280 });
+  assert.deepEqual([flying.saved, flying.state], [false, "in-progress"]);
+  assert.match(flying.words, /^NOT SAVED YET, in progress: the platform was asked to take the disk .*No save named "n" is listed now\..*Tell the person: not saved yet, still in progress; do not give them the name as a way back until it is listed\.$/);
+  // Neither: nothing is claimed.
+  const unknown = server.saveOutcome({ name: "n", status: 0, timedOut: true, output: "  waiting for the sandbox to stop writing\n", listed: true, limitSeconds: 280 });
+  assert.deepEqual([unknown.saved, unknown.state], [false, "unknown"]);
+  assert.match(unknown.words, /^NOT SAVED, and why is not known: .*Its last line was: "waiting for the sandbox to stop writing"\. A save named "n" IS listed now\. A listed copy the client did not finish vouching for is not one to start from\..*Tell the person: not saved; the reason is not known; railway_save again\.$/);
+  // Ended well: saved, and whether it is listed; ended badly: not saved, with the client's line.
+  assert.match(server.saveOutcome({ name: "n", status: 0, timedOut: false, output: "template n saved from sandbox x in 41 s: …", listed: true, limitSeconds: 280 }).words, /^A save named "n" IS listed now\. Tell the person: saved and listed as "n"\.$/);
+  assert.match(server.saveOutcome({ name: "n", status: 0, timedOut: false, output: "", listed: undefined, limitSeconds: 280 }).words, /could not be read .* Tell the person: saved as "n"\.$/);
+  const bad = server.saveOutcome({ name: "n", status: 1, timedOut: false, output: failed, listed: false, limitSeconds: 280 });
+  assert.deepEqual([bad.saved, bad.state], [false, "failed"]);
+  assert.match(bad.words, /^NOT SAVED: Nothing was saved: .* Tell the person: not saved, and why\.$/);
+
+  // The same reading for a destroy: a failure line; else gone only if the platform no longer lists it.
+  assert.match(server.destroyOutcome({ what: "Sandbox abc", output: "error the platform refused the delete\n", stillListed: true, limitSeconds: 100 }).words, /^NOT DELETED: the platform refused the delete/);
+  assert.deepEqual(server.destroyOutcome({ what: "Sandbox abc", output: "exporting…\n", stillListed: false, limitSeconds: 100 }).state, "deleted");
+  const there = server.destroyOutcome({ what: "Sandbox abc", output: "exporting the branch\n", stillListed: true, limitSeconds: 100 });
+  assert.equal(there.state, "in-flight");
+  assert.match(there.words, /^Sandbox abc is NOT KNOWN TO BE DELETED: .*the platform still lists it\. Its last line was: "exporting the branch"\..*say it is deleted only when it is not listed\.$/);
+  assert.equal(server.destroyOutcome({ what: "Fork a", output: "", stillListed: undefined, limitSeconds: 100 }).state, "unknown");
+});

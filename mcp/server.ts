@@ -1432,6 +1432,9 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     // The platform acknowledges each delete at once and can take minutes to act on one; nobody waits for that here.
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--keep", keep], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete the other forks: ${maskUrlPasswords(ran.output.trim()).slice(-600)}`);
+    // Stopped waiting: a failure the client printed without exiting is the outcome, never "deleted".
+    const keptSaid = ran.timedOut ? remote.readTimedOut(maskUrlPasswords(ran.output)) : undefined;
+    if (keptSaid?.state === "failed") throw new Error(`Could not delete the other forks: ${keptSaid.line} (the client said so and did not exit; this tool stopped waiting after 100 s). railway_status lists which forks are still there.`);
     const result = remote.readSweep(site)?.rows.find(row => row.sandbox === kept.id)?.result;
     // The address of a service that runs there: the slice's own, not every domain the sandbox publishes.
     const running = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs)).services.map(service => service.name);
@@ -1454,6 +1457,10 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     remote.boxOf(site, fork);
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--box", fork], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete fork ${fork}: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+    if (ran.timedOut) {
+      const gone = destroyOutcome({ what: `Fork ${fork}`, output: maskUrlPasswords(ran.output), stillListed: await stillListed(site, (saved.forks ?? []).filter(candidate => candidate.label === fork).map(candidate => candidate.id)), limitSeconds: 100 });
+      if (gone.state !== "deleted") return { ...text(`${where(site)}: ${gone.words}`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: false, state: gone.state }), isError: true };
+    }
     const left = workspaceMode() ? describeLeft(exportsSaid(ran.output, (saved.forks ?? []).filter(candidate => candidate.label === fork))) : "";
     return text(`${where(site)}: fork ${fork} deleted, with its own forks of the data. The base sandbox and the other forks are untouched.${left ? ` ${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: true });
   }
@@ -1461,12 +1468,15 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     const forks = saved.forks?.length ?? 0;
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend()], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete the sandbox: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+    // Stopped waiting: only what is known is said, and this directory's record is kept unless the platform no longer lists the sandbox.
+    const outcome = ran.timedOut ? destroyOutcome({ what: `Sandbox ${saved.id}`, output: maskUrlPasswords(ran.output), stillListed: await stillListed(site, [saved.id]), limitSeconds: 100 }) : undefined;
+    if (outcome && outcome.state !== "deleted") return { ...text(`${where(site)}: ${outcome.words}`, { project: site.evaluated.project.name, target: "sandbox", destroyed: false, state: outcome.state }), isError: true };
     // S1: the end of a session says where the work is, as keep and ship do.
     const left = workspaceMode() ? describeLeft(exportsSaid(ran.output, [{ id: saved.id, label: "base", ...(saved.name ? { name: saved.name } : {}) }, ...(saved.forks ?? [])])) : "";
     remote.writeTarget(site.stateDir, site.instance, { target: "local" });
     remote.forgetJobs(site);
     for (const gone of [saved.id, ...(saved.forks ?? []).map(candidate => candidate.id)]) detachRelay(gone);
-    return text(`${where(site)}: sandbox ${saved.id} ${ran.timedOut ? "is being deleted" : "deleted"}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.${left ? `\n${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
+    return text(`${where(site)}: sandbox ${saved.id} deleted${outcome ? " (the platform no longer lists it; the client was still finishing when this tool stopped waiting)" : ""}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.${left ? `\n${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
   }
   const volumes = input.volumes === true;
   // Nothing follows a stopped slice: an edit saved later must not bring it back up by itself.
@@ -1606,6 +1616,49 @@ function savedTemplates(list: remote.TemplateView[]): string {
   return `Saved templates in this environment (sandboxes saved earlier with railway_save):\n${remote.templateLines(list).join("\n")}\nrailway_up target="sandbox" template="<name>" starts a new sandbox from one: already built, on its own fork of the data as it was saved, ready in about a minute instead of a full build. Use it when the person is coming back to that work or wants that state; start without it when they want the environment's data as it is today.`;
 }
 
+/**
+ * What a save came to, from what is known: the client's exit, what it printed, and whether a save by that name is
+ * listed now. `saved` only when the client ended well. The words END with what to tell the person. Pure.
+ */
+export function saveOutcome(given: { name: string; status: number; timedOut: boolean; output: string; listed: boolean | undefined; limitSeconds: number }): { saved: boolean; state: "saved" | "failed" | "in-progress" | "unknown"; words: string } {
+  const { name } = given;
+  const listed = given.listed === undefined ? `Whether a save named "${name}" is listed now could not be read (the listing did not answer in time).` : given.listed ? `A save named "${name}" IS listed now.` : `No save named "${name}" is listed now.`;
+  const lost = "The work is only in the running sandbox until a save succeeds: do not let the sandbox be deleted on the strength of this.";
+  if (!given.timedOut && given.status === 0) {
+    return {
+      saved: true,
+      state: "saved",
+      words: given.listed === false ? `${listed} The client reported the save as taken, so the listing may be behind: railway_plan lists it once it is there. Tell the person: saved as "${name}", not yet seen in the list.` : `${listed} Tell the person: saved${given.listed ? " and listed" : ""} as "${name}".`,
+    };
+  }
+  if (!given.timedOut) {
+    const said = remote.readTimedOut(given.output);
+    return { saved: false, state: "failed", words: `NOT SAVED: ${said.state === "failed" ? said.line : given.output.trim().slice(-500) || `the client ended with exit ${given.status}`} ${listed} ${lost} Tell the person: not saved, and why.` };
+  }
+  const said = remote.readTimedOut(given.output, remote.SAVE_ASKED);
+  const stopped = `this tool stopped waiting after ${given.limitSeconds} s and the client had not ended`;
+  if (said.state === "failed") return { saved: false, state: "failed", words: `NOT SAVED: ${said.line} (The client said so and did not exit; ${stopped}.) ${listed}${given.listed ? ` If it is listed it is a copy the client did not vouch for: do not start from it.` : ""} ${lost} Tell the person: not saved, and why.` };
+  if (said.state === "in-progress") return { saved: false, state: "in-progress", words: `NOT SAVED YET, in progress: the platform was asked to take the disk ("${said.line}") and the client had not reported the end when ${stopped}. ${listed} It is saved only when railway_plan lists "${name}" AND a later railway_save or railway_plan says so; until then ${lost.charAt(0).toLowerCase()}${lost.slice(1)} Tell the person: not saved yet, still in progress; do not give them the name as a way back until it is listed.` };
+  return { saved: false, state: "unknown", words: `NOT SAVED, and why is not known: ${stopped}, without saying that the platform had been asked for the disk or that anything failed. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. ${listed}${given.listed ? " A listed copy the client did not finish vouching for is not one to start from." : ""} ${lost} Tell the person: not saved; the reason is not known; railway_save again.` };
+}
+
+/** A destroy this tool stopped waiting for: said as what is known (a failure line; else whether the platform still lists it). Pure. */
+export function destroyOutcome(given: { what: string; output: string; stillListed: boolean | undefined; limitSeconds: number }): { state: "deleted" | "failed" | "in-flight" | "unknown"; words: string } {
+  const said = remote.readTimedOut(given.output);
+  const stopped = `this tool stopped waiting after ${given.limitSeconds} s and the client had not ended`;
+  if (said.state === "failed") return { state: "failed", words: `NOT DELETED: ${said.line} (The client said so and did not exit; ${stopped}.)` };
+  if (given.stillListed === false) return { state: "deleted", words: `${given.what} is deleted: the platform no longer lists it (${stopped}; it was finishing its own bookkeeping).` };
+  if (given.stillListed === true) return { state: "in-flight", words: `${given.what} is NOT KNOWN TO BE DELETED: ${stopped}, and the platform still lists it. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. The platform can take minutes to act on a delete: railway_status lists what is still there; say it is deleted only when it is not listed.` };
+  return { state: "unknown", words: `${given.what} is NOT KNOWN TO BE DELETED: ${stopped}, and the platform's list could not be read to see. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. railway_status lists what is still there.` };
+}
+
+/** Is any of these sandboxes still on the platform's list? One listing, bounded; undefined when it could not be read. */
+async function stillListed(site: remote.Site, ids: string[]): Promise<boolean | undefined> {
+  const environment = remote.environmentOf(site);
+  if (!environment) return undefined;
+  return within(liveIn(environment, 0).then(live => live.some(each => ids.includes(each.id)) as boolean | undefined, () => undefined), 8000, undefined);
+}
+
 async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
   if (targetOf({}, options) !== "sandbox") throw new Error('Only a sandbox can be saved as a template, and this project is not running in one. Start it there with railway_up target="sandbox", wait for READY, then save.');
@@ -1619,19 +1672,23 @@ async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResu
   if (remote.readJob(site, fork)?.job.state === "running") throw new Error("A railway_up is still starting the sandbox. Wait for railway_status to report READY, then save: a template holds the disk as it is at that moment.");
   if (remote.forksInFlight(site).length) throw new Error("Forks of this sandbox are still being made. Wait for railway_status to list them READY, then save.");
   await remote.connect();
-  const ran = await remote.runCli(site, ["sandbox", "save", name, "--target", remote.sandboxBackend(), ...(fork ? ["--box", fork] : [])], 280_000);
+  const SAVE_LIMIT_MS = 280_000;
+  const ran = await remote.runCli(site, ["sandbox", "save", name, "--target", remote.sandboxBackend(), ...(fork ? ["--box", fork] : [])], SAVE_LIMIT_MS);
   remote.forgetTemplates();
-  if (ran.status !== 0) throw new Error(`The sandbox was not saved: ${maskUrlPasswords(ran.output.trim()).slice(-500)}`);
+  // After any save, whichever way it ended: is a save by that name listed NOW? One listing, bounded; undefined when it could not be read.
+  const listedNow = await within(remote.templates(site, 8000).then(list => list.some(entry => entry.name === name) as boolean | undefined, () => undefined), 9000, undefined);
+  const outcome = saveOutcome({ name, status: ran.status, timedOut: ran.timedOut, output: maskUrlPasswords(ran.output), listed: listedNow, limitSeconds: SAVE_LIMIT_MS / 1000 });
+  if (!outcome.saved) return { ...text(`${where(site, fork)}: sandbox ${box.id}: ${outcome.words}`, { project: site.evaluated.project.name, target: "sandbox", sandbox: box.id, template: name, saved: false, state: outcome.state, ...(listedNow === undefined ? {} : { listed: listedNow }), ...(fork ? { fork } : {}) }), ...(outcome.state === "in-progress" ? {} : { isError: true }) };
   const data = Object.keys(saved.volumes ?? {});
   const took = /saved from sandbox \S+ in ([^:]+):/.exec(ran.output)?.[1];
   const body = [
-    `${where(site, fork)}: sandbox ${box.id} ${ran.timedOut ? `is being saved as template "${name}" (the platform is still copying it; railway_plan lists it once it is there)` : `saved as template "${name}"${took ? ` in ${took}` : ""}`}.`,
+    `${where(site, fork)}: sandbox ${box.id} saved as template "${name}"${took ? ` in ${took}` : ""}.`,
     `It holds the disk as it is now (your synced code, the images built there) and ${data.length ? `its own copy-on-write fork of the data (${data.join(", ")}), with everything written to it so far` : "no data volumes (this sandbox has none)"}.`,
     "The sandbox keeps running and was not changed; what it writes from now on is not in the template.",
     `To come back to this state: railway_up target="sandbox" template="${name}" starts a new sandbox from it, with nothing to build and its own fork of that data. It can be started from any number of times, by anyone working on this environment, also after this sandbox is gone. It stays until deleted (railway_down template="${name}").`,
-    "Tell the person the template's name.",
+    outcome.words,
   ].join("\n");
-  return text(body, { project: site.evaluated.project.name, target: "sandbox", sandbox: box.id, template: name, saved: !ran.timedOut, ...(data.length ? { data } : {}), ...(fork ? { fork } : {}) });
+  return text(body, { project: site.evaluated.project.name, target: "sandbox", sandbox: box.id, template: name, saved: true, state: outcome.state, ...(listedNow === undefined ? {} : { listed: listedNow }), ...(data.length ? { data } : {}), ...(fork ? { fork } : {}) });
 }
 
 async function deleteTemplate(input: SliceInput, options: Options): Promise<ToolResult> {
@@ -1644,6 +1701,8 @@ async function deleteTemplate(input: SliceInput, options: Options): Promise<Tool
   const ran = await remote.runCli(site, ["sandbox", "templates", "--delete", name, "--target", remote.sandboxBackend(), ...(environment ? ["--railway-environment", environment] : [])], 120_000);
   remote.forgetTemplates();
   if (ran.status !== 0) throw new Error(`Could not delete template "${name}": ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+  const deleteSaid = ran.timedOut ? remote.readTimedOut(maskUrlPasswords(ran.output)) : undefined;
+  if (deleteSaid?.state === "failed") throw new Error(`Could not delete template "${name}": ${deleteSaid.line} (the client said so and did not exit; this tool stopped waiting after 120 s). railway_plan lists whether it is still there.`);
   const from = remote.record(site)?.template === name ? " The sandbox that was started from it keeps running on its own forks." : "";
   return text(`${where(site)}: template "${name}" ${ran.timedOut ? "is being deleted" : "deleted"}, with the data forks it held. No new sandbox can be started from it.${from} Nothing else was stopped or deleted.`, { project: site.evaluated.project.name, template: name, deleted: true });
 }
