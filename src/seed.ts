@@ -214,9 +214,9 @@ export function inheritSeedScript(input: { projectDir: string; sandboxId: string
  */
 export function seedRecordScript(path: string, own: { sandbox: string; name?: string; branch: string; idleTimeoutMinutes?: number; continues?: string }): string {
   const patch = JSON.stringify({ sandbox: own.sandbox, ...(own.name ? { name: own.name } : {}), branch: own.branch, ...(own.idleTimeoutMinutes ? { idleTimeoutMinutes: own.idleTimeoutMinutes } : {}), ...(own.continues ? { continues: own.continues } : {}) });
-  // `continues` (decision long-think-2) is said only by a resume of a sandbox that no longer exists: this copy IS
-  // that sandbox carried on, and the daemon's settle keeps the host application's identity for it. Any other copy
-  // (a fork) is a new thing beside its source: the field is removed, whatever the disk it was copied from says.
+  // `continues` is said only by a resume: the sandbox this copy's disk was captured from. It is a fact for people
+  // and tools and decides nothing (decision copy-identity: every copy gets a new identity). A fork is a new thing
+  // beside its source: the field is removed, whatever the disk it was copied from says.
   const program = `const fs=require("fs");const f=process.argv[1];const r=JSON.parse(fs.readFileSync(f,"utf8"));const p=JSON.parse(process.argv[2]);Object.assign(r,p);if(!p.continues)delete r.continues;fs.writeFileSync(f+".tmp",JSON.stringify(r)+"\\n");fs.renameSync(f+".tmp",f)`;
   return `if [ -f ${path} ]; then node -e ${quote(program)} ${path} ${quote(patch)} || exit 47; fi`;
 }
