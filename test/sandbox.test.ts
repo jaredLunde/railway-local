@@ -1094,7 +1094,7 @@ test("a save has its name only once it has been checked: it is taken under an un
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
   // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
-  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
+  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched, manifestFile(\"save\", saveToken(name)))", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ exists: wanted => templateExists(saved.environment!, wanted), rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
   assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
   assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
@@ -1282,7 +1282,7 @@ test("fork-copies-together: the default order is every fork a copy of the one se
   assert.match(fork, /const moved = ws && from === source\.id \? await baseVouched : undefined;/);
   assert.match(fork, /if \(chain\) copies = 1;/, "only in the chain is the base's check owed after one copy; together, after the last of n");
   // The chain: the first fork's own after-check runs after the last sibling is answered and before its bring-up; a sibling waits on it.
-  const [taken, checked, vouchedAt, siblingWaits, broughtUp] = ["await siblingsTaken;", "wholeTreesShell()", "firstVouch(firstMoved);", "const firstMoved = await firstVouched;", "const up = await bringUp(loaded, box, args, sink, saved, {"].map(text => fork.indexOf(text));
+  const [taken, checked, vouchedAt, siblingWaits, broughtUp] = ["await siblingsTaken;", "wholeTreesShell(forkManifest)", "firstVouch(firstMoved);", "const firstMoved = await firstVouched;", "const up = await bringUp(loaded, box, args, sink, saved, {"].map(text => fork.indexOf(text));
   assert.ok(taken > 0 && taken < checked && checked < vouchedAt && vouchedAt < siblingWaits && siblingWaits < broughtUp, String([taken, checked, vouchedAt, siblingWaits, broughtUp]));
   assert.match(fork, /if \(firstMoved\) throw Object\.assign\(new Error\(`the first fork [^`]*was written to while its disk was copied[^`]*`\), \{ notVouched: true \}\);/);
   assert.match(fork, /firstRuns\(undefined\);\n[^\n]*\n\s*firstVouch\(`the first fork/, "a first fork that fails never leaves its siblings waiting, nor vouched");
@@ -1608,4 +1608,107 @@ test("sweep facts: the script's one JSON line is read from among whatever else t
   assert.deepEqual(factsOf('warning: x\n{"db":{"absent":true}}\n'), { db: { absent: true } });
   assert.equal(factsOf("no json here"), undefined);
   assert.equal(factsOf("{broken"), undefined);
+});
+
+test("one-manifest-per-take: a save and a fork of one base overlap (run 30-D): each take's check reads and removes its own manifest only, a save is never vouched by a fork's, and a copy removes every take's but its own", async () => {
+  const { wholeAfterShell, wholeCheckShell, captureCheckShell, vouchedFor, manifestFile, saveToken, forkToken, baseNotVouchedSaid, WHOLE_FILE } = await import("../src/sandbox.ts");
+  const { createHash } = await import("node:crypto");
+  // The names: a save's by the name it is started from by, a fork's by its command's own token; a capture's is the one file.
+  const [S, F] = [manifestFile("save", saveToken("auto-app-279b653c-ce7c64c0")), manifestFile("fork", "abc123")];
+  assert.match(S, /^\/work\/\.rlocal\/template-whole\.save\.[0-9a-f]{12}$/);
+  assert.equal(F, "/work/.rlocal/template-whole.fork.abc123");
+  assert.equal(manifestFile("save", saveToken("auto-app-279b653c-ce7c64c0")), S, "a start from the name finds the save's own");
+  assert.notEqual(manifestFile("save", saveToken("another-name")), S);
+  assert.notEqual(forkToken(), forkToken());
+  assert.equal(manifestFile("fork", "../x;rm"), `${WHOLE_FILE}.fork.xrm`, "a token is letters and digits");
+
+  const root = mkdtempSync(join(tmpdir(), "rlocal-per-take-"));
+  const [legacy, tool, work] = [join(root, "template-whole"), join(root, "tool"), join(root, "work")];
+  for (const dir of [tool, work]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(tool, "cli.ts"), "the tool\n");
+  const at = (file: string) => file.replace(WHOLE_FILE, legacy);
+  const here = (shell: string) => `head() { if [ "$2" = "-1" ]; then sed '$d' "$3"; else command head "$@"; fi; }\n${shell.replaceAll(WHOLE_FILE, legacy).replaceAll("/opt/rlocal", tool).replaceAll("/work/app", work).replaceAll("date +%s%N", "date +%s")}`;
+  const run = (shell: string) => spawnSync("sh", ["-c", here(shell)], { encoding: "utf8" });
+  const signals = (ran: { stdout: string }) => ran.stdout.split("\n").filter(line => line.startsWith("\x1e")).map(line => line.slice(1));
+  const sha = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
+  // A take's manifest as wholeWriteShell writes it, of now: its mark, then the body, closed.
+  const write = (file: string, first: string) => {
+    spawnSync("sleep", ["1.1"]);
+    writeFileSync(`${at(file)}.at`, "");
+    const body = [first, `tree 1 ${tool}`, `hash ${sha(readFileSync(join(tool, "cli.ts")))} ${join(tool, "cli.ts")}`].map(line => `${line}\n`).join("");
+    writeFileSync(at(file), `${body}end ${sha(body)}\n`);
+    spawnSync("sleep", ["1.1"]);
+  };
+  const there = (file: string) => existsSync(at(file)) && existsSync(`${at(file)}.at`);
+  const vouched = { trees: [tool], stores: [] };
+  const [afterSave, afterFork] = [wholeAfterShell("app", vouched, S), wholeAfterShell("app", vouched, F)];
+
+  // (i) Run 30-D's order: the save asks, the fork writes its manifest, the save's check, the fork's check. Both pass.
+  write(S, "save box-1 automatic");
+  write(F, "save box-1 fork");
+  const saveChecked = run(afterSave);
+  assert.equal(saveChecked.stdout.trim(), "whole=ok", saveChecked.stderr);
+  assert.ok(!there(S), "the save's check removes the save's own");
+  assert.ok(there(F), "and leaves the fork's, which is in flight");
+  const forkChecked = run(afterFork);
+  assert.equal(forkChecked.stdout.trim(), "whole=ok", forkChecked.stderr);
+  assert.ok(!there(F));
+
+  // (ii) The negative: the save's own manifest is absent and a fork's is present. The save fails, in the true words, and the fork's is not touched.
+  write(F, "save box-1 fork");
+  const noOwn = run(afterSave);
+  assert.equal(noOwn.status, 48);
+  assert.match(noOwn.stdout.trim(), /^whole=the manifest of this take is not on the disk \(template-whole\.save\.[0-9a-f]{12}\); another take is on it \(template-whole\.fork\.abc123\), which vouches for nothing here$/);
+  assert.ok(there(F), "a check never removes another take's manifest");
+  assert.equal(run(afterFork).stdout.trim(), "whole=ok");
+  // With nothing else on the disk the words name the one file.
+  assert.equal(run(afterSave).stdout.trim(), `whole=the manifest of this take is not on the disk (${S.split("/").at(-1)})`);
+
+  // (iii) What 30-D could not have seen: a write after the save asked and before the fork wrote. The save fails; the fork, whose disk holds the write, passes.
+  write(S, "save box-1 automatic");
+  writeFileSync(join(tool, "cli.ts"), "written while the save's disk was taken\n");
+  write(F, "save box-1 fork");
+  const savedOverWrite = run(afterSave);
+  assert.equal(savedOverWrite.status, 48);
+  assert.match(savedOverWrite.stdout, /^whole=.*cli\.ts was written after the disk was synced for the save/);
+  assert.equal(run(afterFork).stdout.trim(), "whole=ok");
+
+  // (iv) In a copy of the save's take: its own manifest is checked; the fork's and the one file left from before are removed; its own becomes the disk's.
+  write(legacy, "save box-0 capture");
+  write(S, "save box-1 automatic");
+  write(F, "save box-1 fork");
+  const copy = run(wholeCheckShell(false, S));
+  assert.equal(copy.status, 0, copy.stderr);
+  assert.match(signals(copy)[0] ?? "", /^disk-checked \d+$/);
+  assert.ok(!existsSync(at(F)) && !existsSync(`${at(F)}.at`), "another take's manifest in a copy is removed");
+  assert.ok(there(S), "its own stays: a copy of this copy is checked against it");
+  assert.equal(readFileSync(legacy, "utf8").split("\n")[0], "save box-1 automatic", "the disk's manifest is the take's this copy came of");
+  // Asked again (the same start, repeated): the same answer.
+  assert.equal(run(wholeCheckShell(false, S)).status, 0);
+  // A copy without its own: refused, though a fork's and a capture's lie there; both are removed and neither vouched.
+  rmSync(at(S));
+  write(F, "save box-1 fork");
+  const stale = run(wholeCheckShell(false, S));
+  assert.equal(stale.status, 45);
+  assert.match(signals(stale)[0]!, /^stale disk the manifest of this take is not on the disk \(template-whole\.save\.[0-9a-f]{12}\)$/);
+  assert.ok(!existsSync(at(F)) && !existsSync(legacy));
+  // A named save from before a take had its own file: the one file, if it says it is a named save's, is its manifest; any other is no vouch and the save is let through as before.
+  write(legacy, "save box-1 named");
+  assert.equal(run(wholeCheckShell(true, S)).status, 0);
+  assert.ok(existsSync(legacy), "kept: it is this disk's");
+  write(legacy, "save box-1 fork");
+  assert.equal(run(wholeCheckShell(true, S)).status, 0, "let through: no manifest of its own");
+  assert.ok(!existsSync(legacy), "a fork's manifest in a named save's copy is another take's");
+
+  // (v) A capture's copy: a save's and a fork's manifests are removed, and are never the capture's.
+  write(S, "save box-1 automatic");
+  write(F, "save box-1 fork");
+  const crash = run(captureCheckShell("app", "box-1"));
+  assert.match(signals(crash)[0]!, /^disk crash-image it holds no manifest of a save$/);
+  assert.ok(!existsSync(at(S)) && !existsSync(at(F)));
+
+  // (vi) The fork's refusal says which it is.
+  assert.equal(baseNotVouchedSaid("/opt/rlocal/x was written after the disk was synced for the save"), "the base was written to while its disk was copied (/opt/rlocal/x was written after the disk was synced for the save)");
+  assert.match(baseNotVouchedSaid("the manifest of this take is not on the disk (template-whole.fork.abc123)"), /^the base's disk could not be vouched for after it was copied: .*Nothing says the base was written to; nothing says it was not$/);
+  rmSync(root, { recursive: true, force: true });
 });

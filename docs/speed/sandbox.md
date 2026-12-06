@@ -973,7 +973,13 @@ ready. By the marks: the fork wrote its manifest into the one file a save and a 
 an after-check does; the fork's after-check at 15:09:04Z found none. Two faults: the later asker's manifest is
 taken away by the earlier one's check, and the save's check passed against a manifest written 53 s after the save
 asked for its disk, which cannot vouch for that disk (the template was deleted). The daemon sealed the base for
-the fork while it held it for the save. Not reproduced a second time; not fixed at this commit.
+the fork while it held it for the save. Not reproduced a second time. Since then (decision
+`one-manifest-per-take`): each take writes its own manifest, a save's named by the name it is saved under
+(`template-whole.save.<hash of the name>`), a fork's by a token of its command (`template-whole.fork.<token>`), a
+teardown capture's the one file as before; an after-check reads and removes its own only; a copy removes every
+other take's and makes its own the disk's; a fork refused for a missing manifest says that and not "was written
+to". Unit tested with the shells run on two files in run 30-D's order; an automatic template saved before this is
+refused once as stale and built again. The daemon's side (holds counted, a seal joining a hold) is its owner's.
 
 **The round 19 checks, per pass** (A, A2, C2: all pass in every pass). Which seal by the daemon's answer; the
 base's after-check and no fork refused; in every fork the marker row, key and object written just before the seal,

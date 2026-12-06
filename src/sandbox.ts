@@ -1770,6 +1770,22 @@ export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): boolean => 
 
 /** Written LAST at a save, after the disk is synced: what the save vouches for (decision `save-vouched`). `<file>.at` beside it is the moment the disk was still: nothing vouched may be newer. */
 export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
+
+/**
+ * The manifest of ONE take of a disk (decision `one-manifest-per-take`): a save's is named by the name it is saved
+ * under, which is all a start from it knows; a fork's by a token of the command that asks for the copies, which also
+ * starts them. Each take's after-check reads and removes its own file only, so takes may overlap (run 30-D: a save
+ * and a fork shared one file; the save's check removed the fork's manifest and had itself passed against it). A
+ * teardown capture's stays `WHOLE_FILE` itself: the teardown step writes it (src/teardown.ts) and there is one.
+ */
+export const manifestFile = (kind: "save" | "fork", token: string): string => `${WHOLE_FILE}.${kind}.${token.replace(/[^A-Za-z0-9]/g, "")}`;
+/** Why a base's copies are not handed over, in the true words: a write seen, or the take's own manifest gone (which says nothing of a write). */
+export const baseNotVouchedSaid = (moved: string): string =>
+  moved.startsWith("the manifest of this take is not on the disk") ? `the base's disk could not be vouched for after it was copied: ${moved}. Nothing says the base was written to; nothing says it was not` : `the base was written to while its disk was copied (${moved})`;
+/** A save's token: of the name it will be started from by (a save renamed on the platform by other means has none that fits). */
+export const saveToken = (name: string): string => createHash("sha256").update(name).digest("hex").slice(0, 12);
+/** A fork command's token: its own, new each time. */
+export const forkToken = (): string => randomBytes(6).toString("hex");
 /** Where an agent's home keeps its host state. */
 const HOME_DIR = "/root";
 
@@ -1829,13 +1845,19 @@ export const notVouched = (kind: "automatic" | "named" | "capture"): string =>
   kind === "automatic" ? "the workspace is seeded again from this repository, the data stores are emptied and forked anew, the containers are made again" : "the containers are made again; rlocal's own state is settled by the ready procedure";
 
 /** Shell functions both the save and the check use. `wf <tree or file> [find tests]`: the files vouched there, less rlocal's own state, which is nobody's work. */
-const WHOLE_LIB = [
-  `M=${WHOLE_FILE}`,
+const wholeLib = (file: string = WHOLE_FILE): string => [
+  `M=${file}`,
   `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' "$@" 2>/dev/null; }`,
   // One pass, stopped at the first file found: newer than the reference by content or by inode.
   `wnew() { wf "$1" \\( -newer "$2" -o -cnewer "$2" \\) -print -quit; }`,
   `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
 ].join("\n");
+
+/**
+ * In a COPY: every manifest that is not the take's this copy came of (`$M`) is another take's, carried over because
+ * it lay on the disk when the copy was taken. It is removed: never a vouch, never read again.
+ */
+const OTHERS_REMOVED = `for o in ${WHOLE_FILE} ${WHOLE_FILE}.at ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.*; do case "$o" in "$M"|"$M.at") ;; *) rm -f "$o" ;; esac; done`;
 
 const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(" ");
 
@@ -1852,10 +1874,10 @@ const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(
  * it finds it frozen, and the guest runs on while the blocks are claimed. So the disk is made whole BEFORE and proven
  * unmoved AFTER (wholeAfterShell); a save that moved is deleted.
  */
-export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture" | "fork", vouched: Vouched, waitS = 120): string {
+export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" | "capture" | "fork", vouched: Vouched, waitS = 120, file: string = WHOLE_FILE): string {
   const all = quoted([...vouched.trees, ...vouched.stores]);
   return [
-    WHOLE_LIB,
+    wholeLib(file),
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
     `while :; do touch "$M.mark"; sleep 1; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
     `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
@@ -1880,7 +1902,7 @@ export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" |
  */
 export function wholePrecheckShell(trees: string[], waitS = 10): string {
   return [
-    WHOLE_LIB,
+    wholeLib(),
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
     `while :; do touch "$M.pre"; sleep 1; moved=$(for t in ${quoted(trees)}; do wnew "$t" "$M.pre"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.pre"; echo "whole=moving $moved"; exit 47; }; done`,
     `rm -f "$M.pre"`,
@@ -1898,10 +1920,13 @@ export function wholePrecheckShell(trees: string[], waitS = 10): string {
  * volume is mounted over a store's path), so "newer than the save" is true of the copy's own boot and says nothing of
  * the save. Nothing judged on a copy depends on the copy not having booted.
  */
-const WHOLE_TEST = [
-  WHOLE_LIB,
+const wholeTest = (file: string = WHOLE_FILE): string => [
+  wholeLib(file),
+  // Another take's manifest lying beside this one's place, named in a refusal so the reason given is the true one.
+  `wothers() { o=$(ls ${WHOLE_FILE} ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.* 2>/dev/null | grep -vxF -- "$M" | grep -v '\\.at$' | sed 's|.*/||' | head -3 | tr '\\n' ' '); [ -z "$o" ] || printf '; another take is on it (%s), which vouches for nothing here' "\${o% }"; }`,
   `whole_closed() {`,
-  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
+  // The true reason, by file: this take's own manifest is not there. Another take's lying beside it is said, and is no vouch.
+  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "${file === WHOLE_FILE ? "it holds no manifest of a save" : `the manifest of this take is not on the disk ($(basename "$M"))$(wothers)`}"; return 1; }`,
   `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
   `}`,
   `whole_trees() {`,
@@ -1935,10 +1960,11 @@ const WHOLE_TEST = [
  * manifest vouches for the one take it was written for, which now holds its own copy of it. Left behind it would be
  * carried by a later teardown capture whose prepare never began, and read there as that capture's.
  */
-export function wholeAfterShell(slug: string, vouched: Vouched): string {
+export function wholeAfterShell(slug: string, vouched: Vouched, file: string = WHOLE_FILE): string {
   // The router is rlocal's own and holds requests through a seal; every other container of the project is workload.
   const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || why="the container $ran was running while a disk with data was taken"\n` : "";
-  return `${WHOLE_TEST}\nwhy=\n${ran}[ -n "$why" ] || { why=$(whole) && why=$(whole_images) && why=; }\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+  // Only this take's own file is read and removed: another take's, in flight beside it, is not this check's to touch.
+  return `${wholeTest(file)}\nwhy=\n${ran}[ -n "$why" ] || { why=$(whole) && why=$(whole_images) && why=; }\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 }
 
 /**
@@ -1947,14 +1973,23 @@ export function wholeAfterShell(slug: string, vouched: Vouched): string {
  * base. `whole=ok`, or `whole=<why>` and exit 48. Its stores are not asked: it has booted, and its Docker has written
  * its own directory. The manifest stays: this copy's own start checks it next.
  */
-export const wholeTreesShell = (): string => `${WHOLE_TEST}\nwhy=$(whole_closed) && why=$(whole_trees) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+export const wholeTreesShell = (file: string = WHOLE_FILE): string => `${wholeTest(file)}\nwhy=$(whole_closed) && why=$(whole_trees) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 
 /**
  * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
  * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a disk with no manifest at all
  * is let through (a save a person named before there was one is never thrown away on that ground).
  */
-export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole_copy() { :; }\n` : ""}C0=$(date +%s%N); why=$(whole_copy) || { ${signal("stale disk $why")}; exit 45; }; ${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`;
+export const wholeCheckShell = (lenient = false, file: string = WHOLE_FILE): string =>
+  [
+    wholeTest(file),
+    // A named save from before a take had its own file: its manifest is the one file there was, if that says it is a named save's.
+    ...(lenient && file !== WHOLE_FILE ? [`[ -e "$M" ] || { case "$(head -n 1 ${WHOLE_FILE} 2>/dev/null)" in "save "*" named") M=${WHOLE_FILE} ;; esac; }`] : []),
+    OTHERS_REMOVED,
+    ...(lenient ? [`[ -e "$M" ] || whole_copy() { :; }`] : []),
+    // Then this copy came of that take: its manifest is the disk's (what the daemon reads for the kind of save, `savedAs`).
+    `C0=$(date +%s%N); why=$(whole_copy) || { ${signal("stale disk $why")}; exit 45; }; ${file !== WHOLE_FILE ? `[ "$M" = ${WHOLE_FILE} ] || [ ! -e "$M" ] || { cp -p "$M" ${WHOLE_FILE} && cp -p "$M.at" ${WHOLE_FILE}.at; }; ` : ""}${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`,
+  ].join("\n");
 /** The same for Docker's images, once Docker answers (after the wait for it). */
 export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
 
@@ -1984,7 +2019,9 @@ export function captureCheckShell(slug: string, capturedFrom: string): string {
   const tree = (path: string, remedy: string): string =>
     `new=$(if grep '^tree ' "$M" | cut -d' ' -f3- | grep -qxF -- ${quote(path)}; then wnew ${quote(path)} "$M.at"; else echo "not-vouched-by-the-manifest"; fi); [ -z "$new" ] || { crash=$((crash + 1)); ${signal(`disk crash-tree ${path} $new`)}; ${remedy}; }`;
   return [
-    WHOLE_TEST,
+    wholeTest(),
+    // A save's or a fork's manifest that lay on the disk when the platform took it: another take's, ignored and removed.
+    OTHERS_REMOVED,
     `fsck=0; crash=0`,
     capturedFrom
       ? `if why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
@@ -2433,7 +2470,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         }
         // An automatic template's disk is taken for its images, never for its data: the stores it carries are emptied before anything starts.
         // The disk is checked first (save-vouched): an automatic template strictly; a named save that has a manifest; a capture is the platform's and is read as it is.
-        before = { first: fromCapture ? captureCheckShell(loaded.plan.slug, fromCapture.from) : wholeCheckShell(template === named), scripts: [...templateChecks(restored, !fromCapture), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
+        before = { first: fromCapture ? captureCheckShell(loaded.plan.slug, fromCapture.from) : wholeCheckShell(template === named, manifestFile("save", saveToken(template))), scripts: [...templateChecks(restored, !fromCapture), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
@@ -2734,6 +2771,8 @@ export async function sandboxFork(loaded: Loaded, flags: SandboxFlags): Promise<
 }
 
 async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<number> {
+  // This command's take of the base's disk has its own manifest (one-manifest-per-take): every fork of it carries it.
+  const forkManifest = manifestFile("fork", forkToken());
   if (backend.target !== "raildev") throw new Error("Forking a sandbox with its volumes needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   const saved = readSaved(loaded);
   if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project to fork. Create one with: rlocal sandbox up");
@@ -2859,7 +2898,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       mark("fork:running", { label, box: created.id, volumes: facts.volumes.length });
       // A copy of the base is handed over only if the base did not move while it was copied.
       const moved = ws && from === source.id ? await baseVouched : undefined;
-      if (moved) throw Object.assign(new Error(`the base was written to while its disk was copied (${moved}); this fork was destroyed, not handed over`), { notVouched: true });
+      if (moved) throw Object.assign(new Error(`${baseNotVouchedSaid(moved)}; this fork was destroyed, not handed over`), { notVouched: true });
       if (chain && isFirst) {
         // Running, and nothing started in it: now the others are copied from it, and only then is it brought up.
         firstRuns(created.id);
@@ -2868,7 +2907,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
           // What the base owes its copy, this fork owes its own: its vouched trees did not move, against the mark it
           // inherited, between its boot and the last sibling's answer. The siblings are handed over only on this.
           const afterAt = performance.now();
-          const after = await execIn(cwd, { ...record, project: saved.project, environment }, wholeTreesShell(), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
+          const after = await execIn(cwd, { ...record, project: saved.project, environment }, wholeTreesShell(forkManifest), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
           const firstMoved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
           mark("fork:first-after", { box: created.id, ok: !firstMoved, execMs: Math.round(performance.now() - afterAt), ...(firstMoved ? { why: firstMoved } : {}) });
           firstVouch(firstMoved);
@@ -2898,7 +2937,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         handedFrom: source.id,
         // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
         // First of all the fork's own disk is checked against the manifest the base wrote under its seal (in the chain, a copy of the first fork too).
-        before: { ...(ws ? { first: wholeCheckShell() } : {}), scripts: [DOCKER_WAIT, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
+        before: { ...(ws ? { first: wholeCheckShell(false, forkManifest) } : {}), scripts: [DOCKER_WAIT, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
@@ -2973,7 +3012,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   const baseVouched = new Promise<string | undefined>(resolve => (vouch = resolve));
   if (ws) {
     const wholeAt = performance.now();
-    const whole = await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
+    const whole = await execIn(cwd, source, wholeWriteShell(source.id, "fork", vouched, 120, forkManifest), { timeoutMs: 300_000 }).catch(error => ({ status: 1, output: String(error) }));
     mark("fork:whole", { box: source.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), execMs: Math.round(performance.now() - wholeAt) });
     if (whole.status !== 0) {
       await connectionTo(targetOf(source, slug)).request("/unseal", {}, { timeoutMs: 20 * 60_000 }).catch(() => undefined);
@@ -3008,7 +3047,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       .then(async () => {
         // Before the seal is lifted: nothing vouched moved while the copies were taken, and no workload container ran.
         const afterAt = performance.now();
-        const after = await execIn(cwd, source, wholeAfterShell(slug, vouched), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
+        const after = await execIn(cwd, source, wholeAfterShell(slug, vouched, forkManifest), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
         const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
         mark("fork:after", { box: source.id, ok: !moved, execMs: Math.round(performance.now() - afterAt), ...(moved ? { why: moved } : {}) });
         vouch(moved);
@@ -3293,7 +3332,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   };
   const takeHeld = async (round: number): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
-    const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched), { timeoutMs: 300_000 });
+    const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched, 120, manifestFile("save", saveToken(name))), { timeoutMs: 300_000 });
     mark("save:whole", { box: box.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), trees: vouched.trees.length, stores: vouched.stores.length });
     if (whole.status !== 0) {
       // Something was still being written after two minutes (or the manifest could not be written): a capture now could hold names without their contents.
@@ -3316,7 +3355,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
       out(c.dim(answeredSaid("save", `held as ${taken.name} until it is checked: it becomes ${name} once nothing is seen to have changed while it was taken`)));
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
-      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched), { timeoutMs: 120_000 });
+      const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched, manifestFile("save", saveToken(name))), { timeoutMs: 120_000 });
       const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
       mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
       const settled = afterTake({ moved, automatic, round, rounds: AUTO_ROUNDS });
