@@ -1,0 +1,228 @@
+diff --git a/apps/api/migrations/003_pinned_post.sql b/apps/api/migrations/003_pinned_post.sql
+new file mode 100644
+index 0000000..96a7d2b
+--- /dev/null
++++ b/apps/api/migrations/003_pinned_post.sql
+@@ -0,0 +1,4 @@
++-- 003: one pinned post per account, shown first on its profile. A column on
++-- `users` rather than a table, so "one per user" is structural. Nullable with no
++-- default, so existing rows are not rewritten. If the post goes, the pin goes.
++alter table users add column pinned_post_id bigint references posts on delete set null;
+diff --git a/apps/api/src/index.ts b/apps/api/src/index.ts
+index a2846df..62f56d8 100644
+--- a/apps/api/src/index.ts
++++ b/apps/api/src/index.ts
+@@ -70,6 +70,7 @@ function postOut(row: any) {
+     media_url: media(row.media_key),
+     thumb_url: row.media_key ? `/media/${row.media_key}?size=thumb` : null,
+     created_at: row.created_at,
++    pinned: Boolean(row.pinned),
+     like_count: Number(row.like_count),
+     reply_count: Number(row.reply_count),
+     liked: Boolean(row.liked),
+@@ -83,6 +84,7 @@ const postSelect = (viewer: number | null) => `
+          u.id as author_id, u.handle, u.display_name, u.avatar_key,
+          (select count(*) from likes l where l.post_id = p.id)::int as like_count,
+          (select count(*) from posts c where c.reply_to = p.id)::int as reply_count,
++         (u.pinned_post_id = p.id) as pinned,
+          (select pu.handle from posts pp join users pu on pu.id = pp.user_id where pp.id = p.reply_to) as reply_to_handle,
+          ${viewer ? `exists(select 1 from likes l where l.post_id = p.id and l.user_id = ${Math.trunc(viewer)})` : "false"} as liked
+   from posts p join users u on u.id = p.user_id`;
+@@ -315,8 +317,10 @@ async function profile(handle: string, viewer: Viewer | null) {
+             ${viewer ? `exists(select 1 from follows where follower_id = $1 and followee_id = ${viewer.id})` : "false"} as follows_viewer`,
+     [user.id],
+   );
++  const [pinned] = user.pinned_post_id ? await q(`${postSelect(viewer?.id ?? null)} where p.id = $1`, [user.pinned_post_id]) : [];
+   return {
+     ...userOut(user),
++    pinned_post: pinned ? postOut(pinned) : null,
+     posts: Number(counts.posts),
+     followers: Number(counts.followers),
+     following: Number(counts.following),
+@@ -326,6 +330,27 @@ async function profile(handle: string, viewer: Viewer | null) {
+   };
+ }
+ 
++/** Pins one of the viewer's own top-level posts, replacing any earlier pin; `on` false clears it. */
++async function pin(viewer: Viewer, on: boolean, postId: number | null) {
++  await limitRate("pin", viewer.id, 60);
++  if (on) {
++    const [post] = await q(`select user_id, reply_to from posts where id = $1`, [postId]);
++    if (!post) throw new HttpError(404, "not_found", "That post does not exist.");
++    if (Number(post.user_id) !== viewer.id) throw new HttpError(403, "not_your_post", "You can only pin your own posts.");
++    if (post.reply_to !== null) throw new HttpError(422, "reply_not_pinnable", "A reply cannot be pinned. Pin a post you started.");
++  }
++  await q(`update users set pinned_post_id = $2 where id = $1`, [viewer.id, on ? postId : null]);
++  return json({ pinned: on, post_id: on ? postId : null });
++}
++
++async function pinnedPost(handle: string, viewer: Viewer | null) {
++  const user = await findUser(handle);
++  if (!user) throw new HttpError(404, "not_found", `There is no @${handle}.`);
++  const [row] = user.pinned_post_id ? await q(`${postSelect(viewer?.id ?? null)} where p.id = $1`, [user.pinned_post_id]) : [];
++  if (!row) throw new HttpError(404, "no_pinned_post", `@${user.handle} has no pinned post.`);
++  return json({ post: postOut(row) });
++}
++
+ async function follow(handle: string, viewer: Viewer, on: boolean) {
+   await limitRate("follow", viewer.id, 60);
+   const user = await findUser(handle);
+@@ -428,12 +453,15 @@ async function tagged(tag: string, viewer: number | null, cursor: number | null,
+ 
+ async function health() {
+   const checks: Record<string, string> = {};
++  // Informational: a missing or unreadable table reports null and never fails the healthcheck.
++  let schemaVersion: number | null = null;
+   await Promise.all([
++    q("select coalesce(max(version), 0)::int as version from schema_migrations").then(rows => (schemaVersion = Number(rows[0].version)), () => {}),
+     q("select 1").then(() => (checks.db = "ok"), error => (checks.db = `failed: ${error.message}`)),
+     r("PING").then(() => (checks.cache = "ok"), error => (checks.cache = `failed: ${error.message}`)),
+   ]);
+   const ok = checks.db === "ok" && checks.cache === "ok";
+-  return json({ ok, ...checks, replica }, ok ? 200 : 503);
++  return json({ ok, ...checks, schema_version: schemaVersion, replica }, ok ? 200 : 503);
+ }
+ 
+ let statusCache: { at: number; body: Record<string, unknown> } | undefined;
+@@ -523,6 +551,13 @@ async function route(request: Request): Promise<Response> {
+   const parts = path.split("/").slice(2); // after /api
+   const [a, b, c] = parts;
+ 
++  if (a === "me" && b === "pin" && !c) {
++    if (method === "PUT") {
++      const input = await body(request);
++      return pin(need(viewer), true, int(String(input.post_id ?? "")));
++    }
++    if (method === "DELETE") return pin(need(viewer), false, null);
++  }
+   if (path === "/api/me") {
+     if (method === "GET") return json({ user: viewer ? await profile(viewer.handle, viewer) : null });
+     if (method === "PUT" || method === "POST") return updateMe(request, need(viewer));
+@@ -550,9 +585,10 @@ async function route(request: Request): Promise<Response> {
+       const user = await findUser(handle);
+       if (!user) throw new HttpError(404, "not_found", `There is no @${handle}.`);
+       const withReplies = params.get("replies") === "1";
+-      const rows = await q(`${postSelect(viewer?.id ?? null)} where p.user_id = $1 ${withReplies ? "" : "and p.reply_to is null"} ${cursor ? "and p.id < $3" : ""} order by p.id desc limit $2`, cursor ? [user.id, limit + 1, cursor] : [user.id, limit + 1]);
++      const rows = await q(`${postSelect(viewer?.id ?? null)} where p.user_id = $1 and p.id is distinct from u.pinned_post_id ${withReplies ? "" : "and p.reply_to is null"} ${cursor ? "and p.id < $3" : ""} order by p.id desc limit $2`, cursor ? [user.id, limit + 1, cursor] : [user.id, limit + 1]);
+       return json(page(rows, limit));
+     }
++    if (method === "GET" && c === "pinned") return pinnedPost(handle, viewer);
+     if (method === "GET" && (c === "followers" || c === "following")) return people(handle, c, viewer, cursor, limit);
+     if (c === "follow" && (method === "POST" || method === "DELETE")) return follow(handle, need(viewer), method === "POST");
+   }
+diff --git a/apps/web/server.js b/apps/web/server.js
+index 0ce5b1e..83177f1 100644
+--- a/apps/web/server.js
++++ b/apps/web/server.js
+@@ -238,6 +238,15 @@ const server = createServer(async (request, response) => {
+         if (wantsJson) return json(200, result.data);
+         return redirect(back(request, `/p/${like[1]}`, `#p${like[1]}`));
+       }
++      const pin = path.match(/^\/p\/(\d+)\/(pin|unpin)$/);
++      if (pin) {
++        const result = pin[2] === "pin" ? await api("/api/me/pin", { method: "PUT", token, json: { post_id: pin[1] } }) : await api("/api/me/pin", { method: "DELETE", token });
++        if (!result.ok) return fail(result, "/");
++        if (wantsJson) return json(200, result.data);
++        const me = await api("/api/me", { token });
++        const handle = encodeURIComponent(me.data?.user?.handle ?? "");
++        return redirect(handle ? `/u/${handle}` : "/", { kind: "ok", text: pin[2] === "pin" ? "Pinned to your profile." : "Unpinned." });
++      }
+       const follow = path.match(/^\/u\/([^/]+)\/(follow|unfollow)$/);
+       if (follow) {
+         const result = await api(`/api/users/${follow[1]}/follow`, { method: follow[2] === "follow" ? "POST" : "DELETE", token });
+diff --git a/apps/web/static/app.css b/apps/web/static/app.css
+index 0aad357..38e570b 100644
+--- a/apps/web/static/app.css
++++ b/apps/web/static/app.css
+@@ -401,6 +401,16 @@ main {
+   font-size: 0.875rem;
+   color: var(--ink-3);
+ }
++/* A pinned post leads a profile, set apart from the log below it. */
++.posts-pinned .post {
++  border-bottom: 2px solid var(--flare);
++}
++.pinned-label {
++  font-size: 0.75rem;
++  font-weight: 600;
++  color: var(--flare-deep);
++  margin-bottom: 0.125rem;
++}
+ .context {
+   font-size: 0.813rem;
+   color: var(--ink-3);
+@@ -981,6 +991,7 @@ main {
+   background: var(--surface);
+ }
+ .env,
++.sandbox-note,
+ .keys {
+   max-width: 66rem;
+   margin: 0 auto;
+@@ -1017,7 +1028,13 @@ main {
+ .bad {
+   color: var(--bad);
+ }
++.sandbox-note {
++  font-size: 0.813rem;
++  font-weight: 600;
++  color: var(--ink-2);
++}
+ .keys {
++  padding-top: 0.500rem;
+   padding-bottom: 1.500rem;
+   font-size: 0.813rem;
+   color: var(--ink-3);
+diff --git a/apps/web/views.js b/apps/web/views.js
+index a1eaf36..1b3d19a 100644
+--- a/apps/web/views.js
++++ b/apps/web/views.js
+@@ -89,14 +89,23 @@ function likeForm(post, me) {
+   </form>`;
+ }
+ 
++/** Only the author sees it, and only on a post they started: a reply cannot be pinned. */
++function pinForm(post, me) {
++  if (!me || post.author.id !== me.id || post.reply_to) return "";
++  return `<form class="act act-pin" method="post" action="/p/${post.id}/${post.pinned ? "unpin" : "pin"}">
++    <button type="submit" class="act-button${post.pinned ? " is-on" : ""}" aria-pressed="${post.pinned ? "true" : "false"}" title="${post.pinned ? "Remove from the top of your profile" : "Show this first on your profile, in place of any other pin"}"><span class="act-label">${post.pinned ? "Unpin" : "Pin"}</span></button>
++  </form>`;
++}
++
+ export function postItem(post, me, options = {}) {
+   const focus = options.focus === true;
+   const link = firstLink(post.body);
+   const author = post.author;
+-  return `<article class="post${focus ? " post-focus" : ""}${options.ancestor ? " post-ancestor" : ""}" id="p${post.id}" tabindex="-1" data-post="${post.id}" aria-label="Post by ${esc(author.display_name)}">
++  return `<article class="post${focus ? " post-focus" : ""}${options.ancestor ? " post-ancestor" : ""}${options.pinned ? " post-pinned" : ""}" id="p${post.id}" tabindex="-1" data-post="${post.id}" aria-label="${options.pinned ? "Pinned post" : "Post"} by ${esc(author.display_name)}">
+   <a class="when" href="/p/${post.id}" aria-label="Open post from ${esc(fullTime(post.created_at))}">${time(post.created_at)}</a>
+   <a class="post-avatar" href="/u/${encodeURIComponent(author.handle)}" tabindex="-1" aria-hidden="true">${avatar(author)}</a>
+   <div class="post-main">
++    ${options.pinned ? `<p class="pinned-label">Pinned by @${esc(author.handle)} · ${plural(post.like_count, "like")}</p>` : ""}
+     <header class="byline">
+       <a class="name" href="/u/${encodeURIComponent(author.handle)}">${esc(author.display_name)}</a>
+       <a class="handle" href="/u/${encodeURIComponent(author.handle)}">@${esc(author.handle)}</a>
+@@ -110,6 +119,7 @@ export function postItem(post, me, options = {}) {
+     <footer class="actions">
+       <a class="act act-button" href="/p/${post.id}#reply" aria-label="Reply, ${plural(post.reply_count, "reply", "replies")}">${ICON.reply}<span class="act-label">Reply</span><span class="act-count">${post.reply_count ? number(post.reply_count) : ""}</span></a>
+       ${likeForm(post, me)}
++      ${pinForm(post, me)}
+     </footer>
+   </div>
+ </article>`;
+@@ -243,6 +253,7 @@ ${flash ? `<div class="flash flash-${flash.kind}" role="${flash.kind === "error"
+ </div>
+ <footer class="foot">
+   ${environment(env)}
++  <p class="sandbox-note">Sandbox preview</p>
+   <p class="keys">Keys: <kbd>n</kbd> new post, <kbd>/</kbd> search, <kbd>j</kbd> and <kbd>k</kbd> move between posts, <kbd>l</kbd> like, <kbd>Enter</kbd> open.</p>
+ </footer>
+ </body>
+@@ -280,6 +291,7 @@ export function profilePage({ me, user, posts, more, withReplies }) {
+     </p>
+   </section>
+   ${tabs([{ href: base, label: "Posts", on: !withReplies }, { href: `${base}?tab=replies`, label: "Posts and replies", on: withReplies }])}
++  ${user.pinned_post ? `<div class="posts posts-pinned" data-pinned>${postItem(user.pinned_post, me, { pinned: true })}</div>` : ""}
+   ${postList(posts, me, more, user.is_viewer ? `<p>You have not posted yet.</p><p><a class="button button-ink" href="/#compose">Write your first post</a></p>` : `<p>@${esc(user.handle)} has not posted yet.</p>`)}`;
+ }
+ 

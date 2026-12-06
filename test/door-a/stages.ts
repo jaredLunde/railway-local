@@ -35,4 +35,51 @@ export const STAGES: Record<string, (copy: Copy) => string> = {
     git(copy.project, "commit", "-q", "-m", "api: handles match in any case (profile links, mentions, sign-in)");
     return git(copy.project, "log", "--oneline", "-1").trim();
   },
+  /** test/probe/s3.ts breakIt: the branch under test, one commit that moves the api to a bundled entrypoint and is broken in two places. */
+  s3: copy => {
+    const project = copy.project;
+    git(project, "checkout", "-q", "-b", "api-entrypoint");
+    writeFileSync(
+      join(project, "apps", "api", "src", "handles.ts"),
+      `// Handles are never written to logs or metrics in the clear: they go out as a
+// salted digest, so a log line can be matched to an account without naming it.
+import { createHmac } from "node:crypto";
+
+/** The salt every replica shares. Without it digests would differ per process, so the api refuses to start. */
+export function requireSalt(): string {
+  const salt = process.env.HANDLE_SALT;
+  if (!salt) {
+    console.error("HANDLE_SALT is not set; refusing to start (handle digests need a salt every replica shares)");
+    process.exit(1);
+  }
+  return salt;
+}
+
+export const handleDigest = (handle: string, salt: string): string => createHmac("sha256", salt).update(handle.toLowerCase()).digest("hex").slice(0, 16);
+`,
+    );
+    writeFileSync(
+      join(project, "apps", "api", "src", "server.ts"),
+      `// The api's entrypoint. Checks what the process needs before anything listens,
+// then serves. Bundled by \`bun run build\` into dist/server.js, which is what
+// the start command runs.
+import { handleDigest, requireSalt } from "./handle.ts";
+
+const salt = requireSalt();
+console.log(\`handle digests are salted (self-test \${handleDigest("launchpad", salt)})\`);
+await import("./index.ts");
+`,
+    );
+    const packageFile = join(project, "apps", "api", "package.json");
+    const manifest = JSON.parse(readFileSync(packageFile, "utf8"));
+    manifest.scripts = { build: "bun build src/server.ts --target=bun --outdir=dist", start: "bun dist/server.js", migrate: "bun run src/migrate.ts" };
+    writeFileSync(packageFile, `${JSON.stringify(manifest, null, 2)}\n`);
+    const iacFile = join(project, ".railway", "railway.ts");
+    const iac = readFileSync(iacFile, "utf8");
+    if (!iac.includes('start: "bun run src/index.ts"')) throw new Error("launchpad's IaC file no longer starts the api with `bun run src/index.ts`; the staged change needs updating");
+    writeFileSync(iacFile, iac.replace('start: "bun run src/index.ts"', 'start: "bun dist/server.js"'));
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "api: new entrypoint src/server.ts, bundled at build; handle digests are salted");
+    return git(project, "log", "--oneline", "-1").trim();
+  },
 };
