@@ -366,8 +366,13 @@ const psCache = new Map<string, { at: number; rows: Container[]; pending?: Promi
 
 /** The sandbox did not answer. That is not "nothing is running": callers say so instead of reporting a stopped slice. */
 export class Unreachable extends Error {
+  /** The sandbox that did not answer, for the caller that goes on to ask whether its addresses answer either. */
+  readonly box: Box;
+  readonly detail: string;
   constructor(box: Box, detail: string) {
     super(`Sandbox ${box.id} could not be asked what is running: ${detail || "no answer"}. That is the platform or the connection not answering, not the slice stopping: nothing is known to have stopped, and nothing needs starting again. Call the same tool again in a few seconds.`);
+    this.box = box;
+    this.detail = detail;
   }
 }
 
@@ -750,6 +755,44 @@ export function nextChange(site: Site, ms: number): Promise<void> {
   });
 }
 
+/** How long a start may print nothing before a wait on it returns with what is known: after its builds, and during one (a build can be silent for minutes and still end well). */
+export const QUIET_AFTER_BUILD_S = 120;
+export const QUIET_IN_BUILD_S = 600;
+const QUIET_LINE = /nothing from rlocal up in the sandbox for (\d+) s/;
+
+/**
+ * When the start last printed a line of its own, from its log: the log's last write, less what the client's own
+ * "nothing from rlocal up in the sandbox for N s" line says when that is the last line (the client writes one a
+ * minute while the start is silent, so the file's age alone would never grow). Pure.
+ */
+export function heardAt(logTail: string, writtenAtMs: number): number {
+  const last = logTail.split("\n").filter(line => line.trim()).at(-1) ?? "";
+  const quiet = QUIET_LINE.exec(last);
+  return quiet ? writtenAtMs - Number(quiet[1]) * 1000 : writtenAtMs;
+}
+
+/** The start's own last lines, without the client's "nothing from … for N s" lines. Pure. */
+export const ownLines = (logTail: string, count = 8): string[] => logTail.split("\n").filter(line => line.trim() && !QUIET_LINE.test(line)).slice(-count).map(line => maskUrlPasswords(line.trimEnd()).slice(0, 240));
+
+/**
+ * Has the start been silent long enough that the caller should be told now? Silent since its last own line, or since
+ * the caller was last told (so one call never sits in silence past the bound, and a call made again waits a whole
+ * bound again: it does not return at once on the same silence). Pure.
+ */
+export function quietStep(given: { heardAt: number; now: number; building: boolean; toldAt?: number }): { quiet: boolean; seconds: number; bound: number } {
+  const bound = given.building ? QUIET_IN_BUILD_S : QUIET_AFTER_BUILD_S;
+  const since = Math.max(given.heardAt, given.toldAt ?? 0);
+  return { quiet: given.now - since >= bound * 1000, seconds: Math.max(0, Math.round((given.now - given.heardAt) / 1000)), bound };
+}
+
+/** A start that has gone quiet, as a wait returns it. */
+export interface Quiet {
+  seconds: number;
+  bound: number;
+  step: string;
+  lines: string[];
+}
+
 /**
  * One reading of the feed while a bring-up runs: is what it says has failed NEWS for the caller? A failure is
  * believed when the feed says it twice, in two of its own writes (`seen` carries the first). One that this start has
@@ -764,13 +807,29 @@ export function failingStep(seen: { at: string; names: string } | undefined, now
   return { seen: now, report: false };
 }
 
+/** The running start of a sandbox, when it has printed nothing for longer than its bound; undefined otherwise. Reads only this machine's records. */
+export function quietOf(site: Site, fork: string | undefined, toldAt?: number): Quiet | undefined {
+  const found = readJob(site, fork);
+  if (!found || found.job.state !== "running") return undefined;
+  let written: number;
+  try {
+    written = statSync(found.file.log).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const tail = readTail(found.file.log, 32 * 1024);
+  const step = found.job.progress.step;
+  const said = quietStep({ heardAt: heardAt(tail, written), now: Date.now(), building: step === "build", ...(toldAt === undefined ? {} : { toldAt }) });
+  return said.quiet ? { seconds: said.seconds, bound: said.bound, step, lines: ownLines(tail) } : undefined;
+}
+
 /**
  * Waits until nothing is in flight for a sandbox, or `deadline`. Returns the moment that happens: the records are
  * watched, not polled on a timer. While a bring-up runs inside the sandbox its own feed is read (one GET a second):
  * a build that failed or a container that crashed is reported at once, with its lines, instead of when `up` gives up.
  * A crash is believed when the feed says it twice, in two of its own writes.
  */
-export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean; onProgress?: (message: string) => void; reported?: { names?: string } } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; seenAt?: [string, string]; forkFailed?: string[]; waitedMs: number }> {
+export async function settle(site: Site, fork: string | undefined, deadline: number, options: { forks?: boolean; failFast?: boolean; onProgress?: (message: string) => void; reported?: { names?: string }; quiet?: { toldAt?: number } } = {}): Promise<{ pending: Pending[]; failed?: FeedFailure[]; seenAt?: [string, string]; forkFailed?: string[]; quiet?: Quiet; waitedMs: number }> {
   const began = Date.now();
   let seen: { at: string; names: string } | undefined;
   const failedForks = () => (options.forks !== false && !fork ? forkProgress(site).filter(entry => entry.step === "failed").map(entry => entry.label) : []);
@@ -787,6 +846,12 @@ export async function settle(site: Site, fork: string | undefined, deadline: num
       if (now !== said) options.onProgress((said = now));
     }
     const up = pending.find(entry => entry.kind === "up");
+    // The start itself has gone quiet: the caller is told now, with what is known, and can call again to keep waiting.
+    const gone = up && options.quiet ? quietOf(site, fork, options.quiet.toldAt) : undefined;
+    if (gone) {
+      options.quiet!.toldAt = Date.now();
+      return { pending, quiet: gone, waitedMs: Date.now() - began };
+    }
     const found = up && options.failFast !== false ? readJob(site, fork) : undefined;
     const box = found?.job.sandbox?.inside ? boxOf(site, fork) : undefined;
     if (box && found) {

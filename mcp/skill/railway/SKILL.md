@@ -74,13 +74,13 @@ Say once which one you chose and why. After the first start every other
 tool follows where that start went.
 
 **Real data.** A sandbox can start a database on a copy-on-write fork of the
-environment's own volume: its real rows, without copying them, and with the
+environment's own volume: its real rows, uncopied, with the
 credentials that data was created with: you never need a connection string
 or password from the person. Use it (`volumes: {"db": "fork"}`) when the job
-is about real or production data (a migration against production-sized
-tables, a bug that only shows on real rows). Writes go to the fork and never reach the environment. It is
+is about real or production data (a migration on production-sized
+tables, a bug only real rows show). Writes never reach the environment. It is
 chosen when the sandbox is created, so decide before the first start; without
-it a database starts empty.
+it a database starts empty. `size`: leave it out (large); small (1 vCPU / 2 GB) may not fit a web build.
 
 **Never answer a question about real data from empty data.** If the job
 needs the environment's data and the start on forked data fails, fix it or say
@@ -228,7 +228,7 @@ in that fork; after a keep, calls that name no fork act in the kept one.
 | Run a command | `railway_run` | `command`; `where`: `"workspace"` (the repository: tests, git) or `service` (inside its container: a migration, a query). `edits` and `check: true` in the same call. `once: "<name>"` for a command that must not run twice. Says the generation it ran on. |
 | Prove the wiring | `railway_check` | After READY and after changes. Waits for the build; says its generation. Shows the evidence as a view. |
 | Logs of one service | `railway_logs` | `service`, `lines`. Secrets masked. |
-| Variables of one service | `railway_env` | `service`. Secret values are always masked. |
+| Variables of one service | `railway_env` | `service`. Secrets masked. |
 | Show the architecture | `railway_show` | Only when the person asks. |
 | Fork a sandbox | `railway_fork` | `count` (1 to 24) or `labels`, `size`. After READY. One status call waits for them. |
 | One candidate per fork, compared | `railway_sweep` | `service`, `candidates` (names with `command` containing `{candidate}`, or name → command), `measure`, `measure_service`. Makes the forks it lacks. Shows the comparison. |

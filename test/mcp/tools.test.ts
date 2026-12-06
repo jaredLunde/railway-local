@@ -1184,7 +1184,7 @@ test("S6: a fault in the tool's own code is answered as that, with what was bein
   assert.equal(failureWords("railway_up", {}, "plain"), "plain");
   // The one place every tool's failure passes.
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(server, /const message = otherCopyWords\(failureWords\(name, input, error\)\);/);
+  assert.match(server, /const message = silent \|\| otherCopyWords\(failureWords\(name, input, error\)\);/);
   // And no other place in callTool answers with a bare message.
   const body = server.slice(server.indexOf("export async function callTool"), server.indexOf("export function createServer"));
   assert.doesNotMatch(body, /text: error instanceof Error \? error\.message : String\(error\) \}\], isError: true/);
@@ -1254,4 +1254,99 @@ test("S6 follow-ups: railway_fork with sandbox= refuses in words; a check by nam
     server.setWorkspaceChannels(undefined);
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ---- story S3: a start that went quiet, and a sandbox that stopped answering altogether --------------------------------
+
+test("S3: a wait on a start that has gone quiet returns with what is known after a bound (120 s once the builds are over, 600 s during one), and a call made again waits a whole bound again", async () => {
+  const { QUIET_AFTER_BUILD_S, QUIET_IN_BUILD_S, heardAt, ownLines, quietStep } = await import("../../mcp/remote.ts");
+  const { quietWords } = await import("../../mcp/fanout.ts");
+  assert.equal(QUIET_AFTER_BUILD_S, 120);
+  assert.equal(QUIET_IN_BUILD_S, 600);
+  // The client's log of the run, as it was: the last own line, then a "nothing from" line each minute.
+  const log = ["Build", "  ✓  web        railpack · node 26.13                           built in 12m20s", "Start", "  ✓  router     3 routes on port 80                             1m52s", "  nothing from rlocal up in the sandbox for 61 s (it is still running there; its own steps are bounded inside)", "  nothing from rlocal up in the sandbox for 121 s (it is still running there; its own steps are bounded inside)", ""].join("\n");
+  const written = 1_000_000_000;
+  // Silent since the last OWN line: the file was just written, but by the client's own minute line.
+  assert.equal(heardAt(log, written), written - 121_000);
+  assert.equal(heardAt("Start\n  ✓  router     3 routes on port 80\n", written), written);
+  assert.deepEqual(ownLines(log, 2), ["Start", "  ✓  router     3 routes on port 80                             1m52s"]);
+  // After the builds: not at 119 s, at 120 s.
+  assert.equal(quietStep({ heardAt: 0, now: 119_000, building: false }).quiet, false);
+  assert.deepEqual(quietStep({ heardAt: 0, now: 120_000, building: false }), { quiet: true, seconds: 120, bound: 120 });
+  // During a build that prints nothing (the web build was silent for 12 minutes and ended well): only at 600 s.
+  assert.equal(quietStep({ heardAt: 0, now: 599_000, building: true }).quiet, false);
+  assert.equal(quietStep({ heardAt: 0, now: 600_000, building: true }).quiet, true);
+  // Told at 130 s: the call made again does not return at once on the same silence, but after another whole bound; the seconds said are still since the last line.
+  assert.equal(quietStep({ heardAt: 0, now: 131_000, building: false, toldAt: 130_000 }).quiet, false);
+  assert.deepEqual(quietStep({ heardAt: 0, now: 250_000, building: false, toldAt: 130_000 }), { quiet: true, seconds: 250, bound: 120 });
+  // A new line since: silence is counted from it.
+  assert.equal(quietStep({ heardAt: 240_000, now: 250_000, building: false, toldAt: 130_000 }).quiet, false);
+  // The words: not a verdict, the lines, what is not up, what to do, and what small is on a small sandbox.
+  const said = quietWords({ seconds: 1142, bound: 120, step: "start", lines: ownLines(log, 2) }, [{ name: "web", state: "starting", detail: "waiting for /health" }], "1 vCPU / 2.2 GB");
+  assert.match(said, /^RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for 1142 s \(step: start/);
+  assert.match(said, /Not up yet: web \(starting: waiting for \/health\)\./);
+  assert.match(said, /Its last lines:\n  Start\n {4}✓  router/);
+  assert.match(said, /railway_logs service="web"/);
+  assert.match(said, /This sandbox is small \(1 vCPU \/ 2\.2 GB\)/);
+  assert.match(said, /a larger sandbox, not more waiting/);
+  assert.match(said, /Calling railway_status again keeps waiting: it returns when the start ends, or after another 120 s without a new line\./);
+  assert.doesNotMatch(quietWords({ seconds: 130, bound: 120, step: "start", lines: [] }, [], "4 vCPU / 8.0 GB"), /small/);
+  // The wait itself asks, and status passes one record per start.
+  const remoteSource = readFileSync(new URL("../../mcp/remote.ts", import.meta.url), "utf8");
+  assert.match(remoteSource, /const gone = up && options\.quiet \? quietOf\(site, fork, options\.quiet\.toldAt\) : undefined;/);
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(server, /quiet: quietTold\.get\(waitingOn\)!/);
+});
+
+test("S3: a sandbox that answers neither an exec nor any of its addresses is said as ONE fact, with what the platform says, what is and is not saved, and what the person can do; an address that answers is the other fact", async () => {
+  const { Unreachable } = await import("../../mcp/remote.ts");
+  const { sandboxSilence } = await import("../../mcp/server.ts");
+  const box = { id: "7ec9aaaa-0000-4000-8000-000000000000", name: "launchpad-7ec9", environment: "env", domains: { api: "api-x.example.dev@8080", web: "web-x.example.dev@8081", canvas: "canvas-x.example.dev@8082" }, size: { cpu: 1, memoryMb: 2253 } };
+  const error = new Unreachable(box as never, "no answer from the sandbox in 60 s");
+  assert.equal(error.box, box);
+  const asked: string[] = [];
+  const dead = (async (url: string) => { asked.push(String(url)); throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } }); }) as unknown as typeof fetch;
+  const said = await sandboxSilence(error, { fetcher: dead, listed: async () => [{ id: box.id, name: box.name, status: "RUNNING" }], captures: async () => [{ key: "before-refactor", createdAt: "2026-12-06T04:00:00Z", sourceSandboxId: box.id }, { key: "other", createdAt: "2026-12-06T05:00:00Z", sourceSandboxId: "someone-else" }] });
+  assert.deepEqual(asked.sort(), ["https://api-x.example.dev/", "https://web-x.example.dev/"], "the services' addresses, never the canvas page");
+  assert.match(said, /^THE SANDBOX ITSELF HAS STOPPED ANSWERING, not one service: sandbox launchpad-7ec9 \(7ec9aaaa\) did not answer the request to look inside it \(no answer from the sandbox in 60 s\), and none of its 2 public addresses gave any HTTP answer \(api: ECONNRESET; web: ECONNRESET\)\./);
+  assert.match(said, /The platform still lists it as RUNNING: it exists, and is not answering\./);
+  assert.match(said, /It is small \(1 vCPU \/ 2\.2 GB\)/);
+  assert.match(said, /Running out of memory is the likely cause here; that was not read from the machine/);
+  assert.match(said, /What is saved: commits already exported from it .* and the disk the environment holds of it: "before-refactor" \(2026-12-06 04:00 UTC\)\./);
+  assert.doesNotMatch(said, /"other"/);
+  assert.match(said, /What is NOT known to be saved: edits and commits made in it since, and its data\./);
+  assert.match(said, /railway_down and then railway_up target="sandbox" size="medium"/);
+  assert.match(said, /Ask the person before destroying it/);
+  // No capture listed, and the platform could not be asked: each is said as that.
+  const bare = await sandboxSilence(error, { fetcher: dead, listed: async () => undefined, captures: async () => [] });
+  assert.match(bare, /Whether the platform still lists it could not be asked just now\./);
+  assert.match(bare, /nothing else: the environment lists no save or capture of it/);
+  // One address answers (any status): the services run; it is the exec that did not answer.
+  const half = (async (url: string) => { if (String(url).includes("web-")) throw new Error("fetch failed"); return new Response("x", { status: 502 }); }) as unknown as typeof fetch;
+  const other = await sandboxSilence(error, { fetcher: half, listed: async () => undefined, captures: async () => undefined });
+  assert.match(other, /did not answer the request to look inside it .*, but its addresses do answer \(api 502\): the services are running/);
+  assert.doesNotMatch(other, /STOPPED ANSWERING/);
+  // No public address to ask: nothing is added, and the caller's own words stand.
+  assert.equal(await sandboxSilence(new Unreachable({ id: "x", domains: {} } as never, "exit 1"), { fetcher: dead }), "");
+  // Every tool's failure passes the one place that asks.
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const silent = error instanceof remote\.Unreachable \? await sandboxSilence\(error\)\.catch\(\(\) => ""\) : "";/);
+});
+
+test("S3: where a size is chosen the tool says what small is, what did not fit in it, and what the default is; the skill says the same in a line", async () => {
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const { SMALL_IS, SMALL_SEEN } = await import("../../mcp/fanout.ts");
+  const { SANDBOX_SIZES } = await import("../../src/sandbox.ts");
+  delete process.env.RAILWAY_MCP_WORKSPACE;
+  assert.deepEqual(SANDBOX_SIZES.small, { cpu: 1, memoryGB: 2 });
+  assert.match(SMALL_IS, /small is 1 vCPU \/ 2 GB as asked for \(the machine itself reports about 2\.2 GB\)/);
+  assert.match(SMALL_SEEN, /^Seen once in a small sandbox: building a web front end while the other services were running took over 12 minutes/);
+  // railway_up's size and railway_fork's size both carry them; the default is said where it is chosen.
+  assert.equal(server.split("${SMALL_IS}").length - 1, 2);
+  assert.equal(server.split("${SMALL_SEEN}").length - 1, 2);
+  assert.match(server, /Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running\./);
+  assert.match(server, /A fork in which an edit must REBUILD a front end beside the running services needs medium or more\./);
+  assert.doesNotMatch(server, /Use small unless what you run in each fork needs more/);
+  const skill = readFileSync(new URL("../../mcp/skill/railway/SKILL.md", import.meta.url), "utf8");
+  assert.match(skill, /`size`: leave it out \(large\); small \(1 vCPU \/ 2 GB\) may not fit a web build\./);
 });

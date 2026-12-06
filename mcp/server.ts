@@ -36,7 +36,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
+import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, quietWords, silentWords, SMALL_IS, SMALL_SEEN, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -98,7 +98,7 @@ const volumesProperty = {
   volumes: { type: "object", additionalProperties: { type: "string", enum: ["fork", "new"] }, description: 'Sandbox only, and only when the sandbox is first created. Which data each stateful service starts on, by service name: {"db": "fork"} mounts a copy-on-write fork of the Railway environment\'s real db volume (its real rows, cheaply; writes stay in the sandbox and never reach the source, and the service uses the credentials that data was created with), {"db": "new"} or leaving it out starts on a new empty volume.' },
 };
 const sizeProperty = {
-  size: { type: "string", enum: ["small", "medium", "large"], description: 'Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default (large: builds are several times faster on it). Forks do not have to match: railway_fork takes its own size.' },
+  size: { type: "string", enum: ["small", "medium", "large"], description: `Sandbox only, and only on the start that creates the sandbox: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Leave it out for the default, large: builds are several times faster on it, and a build needs memory beside the services already running. ${SMALL_IS}; choose it only for a project with no front-end build, or to run what is already built. ${SMALL_SEEN}. A size cannot be changed afterwards: a larger one is a new sandbox. Forks do not have to match: railway_fork takes its own size.` },
 };
 const templateProperty = {
   template: { type: "string", description: 'Sandbox only, and only on the start that creates the sandbox. The name of a template saved earlier with railway_save: the new sandbox starts from that template\'s disk (the code as it was, the images already built) and its own copy-on-write fork of the data the template was saved with, so it is ready in about a minute with nothing to build, and holds what had been written when it was saved (a migration applied, rows added). The code in it is the code as it was saved; you go on editing it there. Do not pass volumes with it. railway_plan and railway_status list the saved templates when there is no sandbox.' },
@@ -196,7 +196,7 @@ const TOOLS = [
         count: { type: "number", description: `How many forks to make, 1 to ${MAX_FORKS}. Default 1. One per alternative you want to try; the base itself stays untouched as the reference.` },
         label: { type: "string", description: 'A short name for the fork(s), e.g. "try-index". With count above 1 they are numbered: try-index-1, try-index-2. Default "fork".' },
         labels: { type: "array", items: { type: "string" }, description: 'Instead of count: one fork per name, e.g. the names of the alternatives (["plain-index", "rename-newer"]). Letters, digits and dashes.' },
-        size: { type: "string", enum: ["small", "medium", "large"], description: "The size of each fork: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Left out: the base's size for up to 4 forks, small for more, because every fork is a whole machine and the host they share has to hold them all. Use small unless what you run in each fork needs more." },
+        size: { type: "string", enum: ["small", "medium", "large"], description: `The size of each fork: small (1 vCPU / 2 GB), medium (2 vCPU / 4 GB) or large (4 vCPU / 8 GB). Left out: the base's size for up to 4 forks, small for more, because every fork is a whole machine and the host they share has to hold them all. ${SMALL_IS}: enough to run a command on what is already built. A fork in which an edit must REBUILD a front end beside the running services needs medium or more. ${SMALL_SEEN}.` },
       },
       additionalProperties: false,
     },
@@ -1136,6 +1136,8 @@ async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResul
 const reportedFailing = new Map<string, string>();
 /** The services of that report, by job id: a later wait on the same start does not return for the same failure again. */
 const reportedNames = new Map<string, { names?: string }>();
+/** When a wait on a start (by job id) last returned because the start had gone quiet: the next wait on it sits a whole bound again. */
+const quietTold = new Map<string, { toldAt?: number }>();
 
 async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }, options: Options): Promise<ToolResult> {
   const site = remote.siteFor(options);
@@ -1151,7 +1153,8 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const began = Date.now();
   const waitingOn = remote.readJob(site, fork)?.job.id ?? "";
   if (waitingOn && !reportedNames.has(waitingOn)) reportedNames.set(waitingOn, {});
-  const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message), ...(waitingOn ? { reported: reportedNames.get(waitingOn)! } : {}) });
+  if (waitingOn && !quietTold.has(waitingOn)) quietTold.set(waitingOn, {});
+  const settled: Awaited<ReturnType<typeof remote.settle>> = input.view ? { pending: remote.pendingOf(site, fork), waitedMs: 0 } : await remote.settle(site, fork, deadline, { onProgress: message => progress(message), ...(waitingOn ? { reported: reportedNames.get(waitingOn)!, quiet: quietTold.get(waitingOn)! } : {}) });
   // Then one look at the sandbox (one exec: containers, mounts, guard), which is what the answer states.
   const look = () => remote.snapshot({ tool: forksView ? "railway_fork" : "railway_status", site, ...(fork ? { fork } : {}), withForks: true, strict: input.view !== true, light: forksView, fresh: input.view !== true });
   // The start has ended but a service has not passed its ready probe: that is still what the caller waits for, so it
@@ -1221,7 +1224,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const production = verifiedNow ? describeProduction(productionOf(site.root, verifiedNow), verifiedNow) : "";
   // A failure this start was already told of, still what the feed shows at the end of the wait: said, not returned for.
   const persists = !early && !input.view && jobId && canvas.job?.state === "running" && reportedNames.get(jobId)?.names && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) is still what the sandbox's feed shows, and the start is still retrying: this wait did not return for it again.` : "";
-  const more = [notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  // The start has gone quiet: said first among what follows the state, with the last lines, what is not up, and what to do.
+  const wentQuiet = settled.quiet && canvas.job?.state === "running" ? quietWords(settled.quiet, canvas.nodes.filter(node => !node.off && !["healthy", "running", "scheduled", "completed"].includes(node.state)).map(node => ({ name: node.name, state: node.state, detail: node.detail })), canvas.sandbox?.size) : "";
+  const more = [wentQuiet, notReady, persists, resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early && !wentQuiet ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1541,7 +1546,8 @@ async function runInSandbox(site: remote.Site, box: Parameters<typeof remote.con
 async function liveCode(site: remote.Site, fork: string | undefined, seconds: number): Promise<string> {
   const before = remote.pendingOf(site, fork, { forks: false });
   if (before.length === 0) return "";
-  const settled = await remote.settle(site, fork, Date.now() + seconds * 1000, { forks: false, failFast: false });
+  const settled = await remote.settle(site, fork, Date.now() + seconds * 1000, { forks: false, failFast: false, quiet: {} });
+  if (settled.quiet) throw new Error(`Nothing was run or checked: a start is still running in the sandbox and has gone quiet, so there is no finished version to answer from.\n${quietWords(settled.quiet, [], undefined)}`);
   if (settled.pending.length) throw new Error(`${settled.pending.map(entry => entry.what).join(" and ")} did not finish in ${seconds} s, so nothing was run: the answer would have come from the version before it. Call railway_status (it waits and says how it ended), then ask again.`);
   const last = remote.applyOf(site, fork).status?.last;
   return `Waited ${(settled.waitedMs / 1000).toFixed(1)} s for ${before.map(entry => entry.what).join(" and ")}${before.some(entry => entry.kind === "apply") && last?.ok ? `: applied (${describeApplied(last.applied)})` : ""}; what follows is from after it.`;
@@ -1940,6 +1946,40 @@ async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; e
  * The environment's running sandboxes, each asked what it is doing, in words: what a thread that has just arrived can
  * pick up (design 6.4). Empty when there is no environment to ask about, or this server is not aimed at one.
  */
+/** Requests one address once: any HTTP status is an answer; an error or no answer in time is none. */
+async function answers(url: string, fetcher: typeof fetch = fetch, timeoutMs = 8000): Promise<{ status?: number; error?: string }> {
+  try {
+    const answer = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+    await answer.arrayBuffer().catch(() => {});
+    return { status: answer.status };
+  } catch (error) {
+    const said = error instanceof Error ? (error.name === "TimeoutError" || error.name === "AbortError" ? `no answer in ${Math.round(timeoutMs / 1000)} s` : ((error as { cause?: { code?: string } }).cause?.code ?? error.message)) : String(error);
+    return { error: String(said).slice(0, 80) };
+  }
+}
+
+/**
+ * A sandbox that did not answer an exec: its public addresses are requested, the platform's listing and the
+ * environment's captures are asked (each for a bounded time), and the one fact that follows is said (`silentWords`).
+ * "" when the sandbox has no public address to ask (the caller's own words stand).
+ */
+export async function sandboxSilence(error: remote.Unreachable, ask: { fetcher?: typeof fetch; listed?: () => Promise<Listed[] | undefined>; captures?: () => Promise<Array<{ key: string; createdAt: string; sourceSandboxId?: string | null; sourceSandboxName?: string | null }> | undefined> } = {}): Promise<string> {
+  const box = error.box;
+  const urls = Object.entries(box.domains ?? {}).filter(([name]) => name !== "canvas").map(([name, domain]) => ({ name, url: `https://${String(domain).split("@")[0]}/` }));
+  if (!urls.length) return "";
+  const environment = box.environment;
+  const listing = ask.listed ?? (async () => (environment && remote.sandboxBackend() === "raildev" && remote.isConnected() ? liveIn(environment) : undefined));
+  const saves = ask.captures ?? (async () => (environment && remote.sandboxBackend() === "raildev" && remote.isConnected() ? capturesIn(environment) : undefined));
+  const [addresses, live, captures] = await Promise.all([
+    Promise.all(urls.map(async entry => ({ ...entry, ...(await answers(entry.url, ask.fetcher)) }))),
+    within(listing().catch(() => undefined), 8000, undefined),
+    within(saves().catch(() => undefined), 8000, undefined),
+  ]);
+  const mine = captures?.filter(capture => capture.sourceSandboxId === box.id || capture.key === `teardown.${box.id}` || (box.name && capture.sourceSandboxName === box.name)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const size = box.size ? `${box.size.cpu} vCPU / ${(box.size.memoryMb / 1024).toFixed(1)} GB` : box.requested ? `${box.requested.cpu} vCPU / ${box.requested.memoryGB} GB` : undefined;
+  return silentWords({ who: box.name ? `${box.name} (${box.id.slice(0, 8)})` : box.id, exec: error.detail || "no answer", addresses, ...(live === undefined ? {} : { listed: live.find(sandbox => sandbox.id === box.id)?.status ?? "" }), ...(size ? { size } : {}), ...(mine ? { captures: mine } : {}) });
+}
+
 /** How long the listing of the environment's sandboxes may take inside another answer: each sandbox, and all of it. */
 const LISTING_EACH_MS = 5000;
 const LISTING_LIMIT_MS = 8000;
@@ -2512,8 +2552,10 @@ export async function callTool(name: string, input: unknown, notify?: (message: 
     return output;
   } catch (error) {
     // Said for the directory that asked: another directory's slice of the same name is never this caller's to stop.
+    // The sandbox did not answer an exec: do its addresses answer? If neither does, that is one fact, and it is said as one.
+    const silent = error instanceof remote.Unreachable ? await sandboxSilence(error).catch(() => "") : "";
     // A fault in this tool's own code is never answered as a bare exception: what was being done, whose fault, then the message.
-    const message = otherCopyWords(failureWords(name, input, error));
+    const message = silent || otherCopyWords(failureWords(name, input, error));
     trace({ tool: name, arguments: input, ms: Date.now() - started, isError: true, error: message.slice(0, 300) });
     return { content: [{ type: "text", text: message }], isError: true };
   }

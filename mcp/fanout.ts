@@ -484,6 +484,47 @@ export function failingNow(failures: Array<{ service: string; why: string; lines
   ].join("\n");
 }
 
+/** What small is, said wherever a size is chosen or a small sandbox struggles: as asked for, and as the machine reports itself. */
+export const SMALL_IS = "small is 1 vCPU / 2 GB as asked for (the machine itself reports about 2.2 GB)";
+/** Seen once, live (story S3): what did not fit in a small sandbox. Said as what was seen, not as a rule. */
+export const SMALL_SEEN = "Seen once in a small sandbox: building a web front end while the other services were running took over 12 minutes, the start then printed nothing more, and the whole sandbox stopped answering";
+
+/**
+ * A start that has gone quiet, for the caller that was waiting on it: how long since its last own line, at which step,
+ * its last lines, which services are not up, and what to do. Never a verdict: the start is still running, and the same
+ * call again keeps waiting (and returns after another bound of silence, or when the start ends). Pure.
+ */
+export function quietWords(quiet: { seconds: number; bound: number; step: string; lines: string[] }, notReady: Array<{ name: string; state: string; detail?: string }>, size?: string): string {
+  const small = size ? /^1 vCPU/.test(size) : false;
+  const first = notReady[0]?.name;
+  return [
+    `RETURNED BECAUSE THE START HAS GONE QUIET, not because it ended: it has printed nothing new for ${quiet.seconds} s (step: ${quiet.step}; a wait returns after ${quiet.bound} s of silence ${quiet.step === "build" ? "during a build" : "once the builds are over"}). The start is still running; this is what is known, not how it ends.`,
+    notReady.length ? `Not up yet: ${notReady.map(node => `${node.name} (${node.state}${node.detail ? `: ${node.detail}` : ""})`).join("; ")}.` : "",
+    quiet.lines.length ? ["Its last lines:", ...quiet.lines.map(line => `  ${line}`)].join("\n") : "It has printed no line of its own yet.",
+    `Next: ${first ? `railway_logs service="${first}" shows what that service is doing (if the sandbox does not answer that either, the sandbox itself is in trouble, not one service). ` : ""}${small ? `This sandbox is small (${size}); ${SMALL_SEEN.charAt(0).toLowerCase()}${SMALL_SEEN.slice(1)}. If that is what this looks like, the remedy is a larger sandbox, not more waiting: tell the person. ` : size ? `The sandbox is ${size}. ` : ""}Calling railway_status again keeps waiting: it returns when the start ends, or after another ${quiet.bound} s without a new line.`,
+  ].filter(Boolean).join("\n");
+}
+
+/**
+ * The sandbox does not answer an exec AND none of its public addresses gives an HTTP answer: said as ONE fact, the
+ * sandbox itself, not one service. With what the platform says of it, what is and is not saved, and what the person
+ * can do. When an address does answer, the fact is the other one: the services run, only the exec did not answer. Pure.
+ */
+export function silentWords(given: { who: string; exec: string; addresses: Array<{ name: string; url: string; status?: number; error?: string }>; listed?: string; size?: string; captures?: Array<{ key: string; createdAt: string }>; job?: string }): string {
+  const answered = given.addresses.filter(address => address.status !== undefined);
+  if (!given.addresses.length) return "";
+  if (answered.length) return `Sandbox ${given.who} did not answer the request to look inside it (${given.exec}), but its addresses do answer (${answered.map(address => `${address.name} ${address.status}`).join(", ")}): the services are running, and it is the platform's exec or the connection that did not answer. Nothing is known to have stopped. Call the same tool again in a few seconds.`;
+  const small = given.size ? /^1 vCPU/.test(given.size) : false;
+  const when = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  return [
+    `THE SANDBOX ITSELF HAS STOPPED ANSWERING, not one service: sandbox ${given.who} did not answer the request to look inside it (${given.exec}), and none of its ${given.addresses.length} public address${given.addresses.length === 1 ? "" : "es"} gave any HTTP answer (${given.addresses.map(address => `${address.name}: ${address.error ?? "no answer"}`).join("; ").slice(0, 400)}).`,
+    given.listed === undefined ? "Whether the platform still lists it could not be asked just now." : given.listed === "" ? "The platform no longer lists it: it is gone." : `The platform still lists it as ${given.listed}: it exists, and is not answering.`,
+    `${given.job === "running" ? "A start was running in it. " : ""}${small ? `It is small (${given.size}); ${SMALL_SEEN.charAt(0).toLowerCase()}${SMALL_SEEN.slice(1)}. Running out of memory is the likely cause here; that was not read from the machine, which cannot be asked.` : given.size ? `It is ${given.size}. Why it stopped is not known: the machine cannot be asked.` : "Why it stopped is not known: the machine cannot be asked."}`,
+    `What is saved: commits already exported from it (branches rlocal-<id8>/<branch> in the repository it exports to) and ${given.captures === undefined ? "any save or capture the environment holds (they could not be listed just now)" : given.captures.length ? `the disk${given.captures.length === 1 ? "" : "s"} the environment holds of it: ${given.captures.slice(0, 3).map(capture => `"${capture.key}" (${when(capture.createdAt)})`).join(", ")}` : "nothing else: the environment lists no save or capture of it"}. What is NOT known to be saved: edits and commits made in it since, and its data. Destroying it asks the platform to capture its disk first, but a sandbox that does not answer may not finish its part of that, so do not count on it.`,
+    `What the person can do: wait and call railway_status again (a sandbox short of memory sometimes comes back); or, if it stays silent, railway_down and then railway_up target="sandbox" size="${small ? "medium" : "large"}"${small ? ' (or "large", the default)' : ""}, which starts a new one from the code this directory records and a fresh fork of the data. Ask the person before destroying it: they may have shared its address, and what is not saved goes with it.`,
+  ].join("\n");
+}
+
 /** How many forks a sweep must make itself: one per candidate that has neither a free fork nor one already coming up. Pure. */
 export function forksToMake(candidates: number, free: number, coming: number): number {
   return Math.max(0, candidates - free - coming);
