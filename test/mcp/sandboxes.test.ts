@@ -98,6 +98,12 @@ test("resume from the tools' side: a sandbox that is gone is said to be gone, by
   assert.match(saved, /Its disk was saved at 2026-12-05 10:00 UTC as "pinned-posts"/);
   assert.match(saved, /That disk was saved with its data\./);
   assert.doesNotMatch(saved, /data is gone/);
+  // S7: the person saved it with its data, then it idled out (a newer teardown capture, disk only). The save is named, and which call brings the data back.
+  const both = goneWords({ id: BASE.id, name: BASE.name }, [...captures, { key: "handles-work", createdAt: "2026-12-05T18:00:00Z", sourceSandboxId: BASE.id, sourceSandboxName: BASE.name, volumeMountPaths: ["/data/db"] }]);
+  assert.match(both, /captured before the teardown at 2026-12-05 22:41 UTC/);
+  assert.match(both, /Its data is gone with it[^\n]* A save of it WITH its data exists \("handles-work", 2026-12-05 18:00 UTC\): railway_up target="sandbox" template="handles-work" brings the data back as it was saved; resume= does not/);
+  assert.doesNotMatch(byId, /A save of it WITH its data/, "no such save: nothing is offered");
+  assert.doesNotMatch(saved, /A save of it WITH its data/, "the newest disk is that save: it is already said");
   const without = goneWords({ id: BASE.id, name: BASE.name }, [captures[0]!]);
   assert.match(without, /No capture of its disk is listed/);
   assert.match(without, /Its data is gone with it/);

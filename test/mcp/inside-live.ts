@@ -60,6 +60,8 @@ const facts = fixture();
 let created: string[] = [];
 let crashed: string | undefined;
 const numbers: Record<string, unknown> = {};
+/** MCP_LIVE_FULL=1 runs every leg; without it only the legs for what changed since the last full run (run 9, 63 of 63). */
+const FULL = process.env.MCP_LIVE_FULL === "1";
 // Stopped from outside: what this run created is still destroyed, by id, before it leaves.
 stopped = () => {
   void (async () => {
@@ -107,6 +109,7 @@ try {
 
   // ---- 1. any sandbox by name or id, from a checkout that has no record of it -----------------------------------------
   const there = { cwd: other.project };
+  if (FULL) {
   run.check("any sandbox: the second checkout has no record of any sandbox", recordOf(other.project) === undefined, other.project);
   const listing = await call("any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing", "railway_status", { ...there, wait_seconds: 0 }, new RegExp(`sandbox(es)? (is|are) running in this environment:[\\s\\S]*${name} \\(${base.id.slice(0, 8)}\\)[^\\n]*branch ${name}, generation \\d+`));
   run.note("the listing", listing.slice(listing.indexOf("running in this environment") - 12));
@@ -125,14 +128,17 @@ try {
   await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
   await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
+  }
   // sandbox= on the tools that are not the six (docs/speed/mcp.md 8.1): reads reach any sandbox; tools that act through a checkout's record refuse one it does not hold.
   await call("sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start", "railway_logs", { ...there, sandbox: name, service: "api", lines: 20 }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch [^\\n]*the lines below are from the containers running generation \\d+[^\\n]*\\n--- \\S+ \\(running\\) ---`));
+  if (FULL) {
   await call("sandbox= on env: from the checkout with no record, the api's variables, secrets masked", "railway_env", { ...there, sandbox: name, service: "api" }, new RegExp(`^api in sandbox ${name} \\(${base.id.slice(0, 8)}\\): \\d+ variables \\(secret values masked`));
   await call("sandbox= on show: from the checkout with no record, the sandbox described", "railway_show", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home`));
   await call("sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made", "railway_fork", { ...there, sandbox: name, count: 1 }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is running, but it was not started from this directory[\\s\\S]*resume="${name}"[\\s\\S]*Nothing was changed\\.$`));
   await call("sandbox= on save and down: the same refusal", "railway_down", { ...there, sandbox: name, destroy: true }, /was not started from this directory[\s\S]*Nothing was changed\.$/);
   await call("sandbox= on logs: from the checkout that started it, its own name is its home", "railway_logs", { sandbox: name, service: "api", lines: 5 }, /--- \S+ \(running\) ---/);
   run.check("sandbox= on fork/down refused: the sandbox is still there and no fork was recorded", (recordOf(home.project)?.forks ?? []).length === 0 && recordOf(other.project) === undefined, "no fork in the first checkout's record; still no record in the second");
+  }
 
   // The indentation-shift edit (8.9): old is the file's own two lines, each two spaces deeper than the file has them.
   const fresh = (await call("shift: the file as it is now", "railway_read", { paths: ["apps/api/src/index.ts"] }, /--- apps\/api\/src\/index\.ts/)).split("\n");
@@ -181,23 +187,28 @@ try {
   run.check("open: this MCP server starts inside the sandbox (its dependency installed there)", /done {2}the railway tools for the agent inside: this server starts there/.test(opened), opened.split("\n").find(line => line.includes("railway tools for the agent inside")) ?? "");
   run.check("open: registered with the agent CLI in the sandbox", /done {2}registered with Claude Code in the sandbox/.test(opened), opened.split("\n").find(line => line.includes("egistered")) ?? "");
   run.check("open: the hand-over note is written", /done {2}the hand-over note is at/.test(opened), "");
+  if (FULL) {
   await call("open: a second railway_open finds everything in place (idempotent)", "railway_open", { note: `The person asked to pin posts. An edit marked ${nonce} is in apps/api/src/index.ts.` }, /the guard line is already first in \/root\/\.profile[\s\S]*its dependency was already installed/);
   await call("open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)", "railway_open", { ...there, sandbox: name }, new RegExp(`is prepared to be opened as a remote environment[\\s\\S]*its dependency was already installed[\\s\\S]*Open the folder /work/launchpad there`));
+  }
   // ---- resume, case 1 (S7): the checkout with no record carries on in the sandbox by its name; status says which case; open after it ----
   await call("resume: railway_up resume=<name> from the checkout with no record starts the client's resume", "railway_up", { ...there, target: "sandbox", resume: name, only: ["api"] }, new RegExp(`carrying on in "${name}"`));
   await call("resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now", "railway_status", { ...there }, new RegExp(`^Your workspace is sandbox ${name}[\\s\\S]*This sandbox was RESUMED, it was still running \\(case 1 of 3\\): this checkout now points at the same sandbox`));
   run.check("resume: that checkout's record is the same sandbox (nothing new was made)", recordOf(other.project)?.id === base.id, `${recordOf(other.project)?.id ?? "(no record)"} against ${base.id}`);
   await call("resume: the workspace is as it was (the other thread's edits are still there)", "railway_search", { ...there, pattern: `${nonce}-shift logs` }, /1 match for/);
   await call("resume: railway_open after the resume, naming nothing, prepares that sandbox", "railway_open", { ...there }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is prepared to be opened`));
+  if (FULL) {
   // What the agent CLI in the sandbox itself says of the registration (the flags of `claude mcp add-json` are checked against the CLI that is there).
   const cli = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never), "base")!, `echo "__version $(claude --version 2>&1 | head -n 1)"; echo "__help"; claude mcp add-json --help 2>&1 | head -n 30; echo "__get"; claude mcp get railway-dev 2>&1 | head -n 30; echo "__config"; node -e 'const c=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers?.["railway-dev"];console.log(JSON.stringify(c?{command:c.command,args:c.args,env:Object.keys(c.env||{}).sort(),cwdEnv:c.env?.RAILWAY_MCP_CWD,inside:c.env?.RAILWAY_MCP_INSIDE}:null))' 2>&1; echo __cli_done`, 120_000);
   run.note("open: the claude CLI in the sandbox (version, add-json help, mcp get)", cli.output.slice(0, 3000));
   run.check("open: the claude CLI in the sandbox accepts `mcp add-json --scope user <name> <json>` (its own help says so)", /__help[\s\S]*add-json[\s\S]*(-s, --scope|--scope)[\s\S]*__get/.test(cli.output), (/__version (.*)/.exec(cli.output)?.[1] ?? "no version").slice(0, 120));
   run.check("open: the CLI's own user configuration holds railway-dev as this server, at home in this sandbox", new RegExp(`"command":"node"[^\\n]*/opt/rlocal/mcp/server\\.ts[^\\n]*"cwdEnv":"/work/launchpad","inside":"${base.id}"`).test(cli.output), (/__config\n(.*)/.exec(cli.output)?.[1] ?? "").slice(0, 400));
+  }
   run.check("open: with no host's server running in the sandbox, the result says nothing was registered with the daemon for the sandbox's lifetime, and what to do", /NOT DONE  the host's server is not running in the sandbox yet[^\n]*Call railway_open again once the environment has been added/.test(opened), opened.split("\n").find(line => line.includes("host's server is")) ?? "(no such line)");
   numbers.openFirstMs = run.timings["open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps"];
   numbers.openAgainMs = run.timings["open: a second railway_open finds everything in place (idempotent)"];
 
+  if (FULL) {
   // ---- 3. the tools from inside --------------------------------------------------------------------------------------------
   const relay = server.relayOf(base.id);
   const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
@@ -295,6 +306,25 @@ try {
   expectInside(second, "fork", "tools from inside: with no client attached, railway_fork says the same and makes nothing", /^railway_fork: No client is attached on your machine/);
   expectInside(second, "home-read", "tools from inside: with no client attached, home tools still work", /--- apps\/api\/src\/index\.ts/);
   expectInside(second, "status", "tools from inside: with no client attached, railway_status answers for home and says forks are not shown", /^Your workspace is this sandbox[\s\S]*Forks and other sandboxes are not shown here: No client is attached/);
+  }
+
+  // ---- 4. the end of the session, and resume when the sandbox is gone (S1, S7 cases 2 and 3) ----------------------------------
+  const ended = await call("left: railway_down destroy=true deletes the sandbox and says which branch of the person's repository holds its work", "railway_down", { destroy: true }, /deleted[\s\S]*The work is in your repository as (the branch|branches) rlocal-[0-9a-f]{8}\/\S+/);
+  const endBranch = /as (?:the branch|branches) (rlocal-[0-9a-f]{8}\/[^\s:,]+)/.exec(ended)?.[1] ?? "";
+  run.check("left: that branch is in the checkout and holds the session's last edit (read with git)", Boolean(endBranch) && spawnSync("git", ["grep", "-c", `${nonce}-shift logs`, `refs/remotes/${endBranch}`, "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, `${endBranch || "(no branch named)"}; refs: ${spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/remotes", "refs/rlocal"], { cwd: home.project, encoding: "utf8" }).stdout.trim().replaceAll("\n", " ").slice(0, 400)}`);
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const listed = await liveSandboxes(facts.environmentId).catch(() => undefined);
+    if (listed && !listed.some(sandbox => created.includes(sandbox.id))) break;
+    await sleep(4000);
+  }
+  await call("resume when gone: railway_up resume=<name> from the checkout whose sandbox was destroyed starts the client's resume", "railway_up", { target: "sandbox", resume: name, only: ["api"] }, new RegExp(`carrying on in "${name}"`));
+  const back = await call("resume when gone: one railway_status waits to READY and says it was RESUMED, from the captured disk (case 2) or from the exported branch (case 3), and what became of the data", "railway_status", {}, /: READY[\s\S]*This sandbox was RESUMED, from the (disk the platform held \(case 2 of 3\)|branch it had exported into this repository \(case 3 of 3\))[^\n]*(Its data is gone|Its data is the data saved with it)/);
+  run.note("resume when gone: the line", back.split("\n").find(line => line.includes("RESUMED")) ?? back.slice(0, 1500));
+  numbers.resumedCase = /case (\d) of 3/.exec(back)?.[1] ?? null;
+  run.check("resume when gone: a new sandbox is recorded for the checkout", Boolean(recordOf(home.project)?.id) && recordOf(home.project)!.id !== base.id, `${recordOf(home.project)?.id ?? "(none)"} (the first was ${base.id})`);
+  await call("resume when gone: the code is back, the uncommitted edit included", "railway_search", { pattern: `${nonce}-shift logs` }, /1 match for/);
+  await call("resume when gone: railway_open after it prepares the new sandbox", "railway_open", {}, /is prepared to be opened as a remote environment/);
+  Object.assign(run.numbers, numbers);
 } catch (error) {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.log(`CRASH ${crashed}`);

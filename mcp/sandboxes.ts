@@ -159,6 +159,7 @@ export function goneWords(sandbox: { id?: string; name?: string | null }, captur
   const fits = captures.filter(entry => (sandbox.id && (entry.sourceSandboxId === sandbox.id || entry.key === `teardown.${sandbox.id}`)) || (sandbox.name && entry.sourceSandboxName === sandbox.name)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const capture = fits[0];
   const several = new Set(fits.map(entry => entry.sourceSandboxId ?? entry.key)).size > 1;
+  const withData = fits.find(entry => !entry.key.startsWith("teardown.") && entry.volumeMountPaths.length > 0);
   const when = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
   const who = sandbox.id ? nameOf({ id: sandbox.id, name: sandbox.name }) : String(sandbox.name);
   return [
@@ -167,7 +168,9 @@ export function goneWords(sandbox: { id?: string; name?: string | null }, captur
       ? `Its disk was ${capture.key.startsWith("teardown.") ? "captured before the teardown" : "saved"} at ${when(capture.createdAt)} as "${capture.key}"${capture.expiresAt ? `, kept until ${when(capture.expiresAt)}` : ""}: the code, the uncommitted changes and the build cache as they were${capture.teardownPrepare && capture.teardownPrepare !== "ok" ? ` (its last snapshot step before the teardown was ${capture.teardownPrepare.replace("_", " ")}: uncommitted files are on the disk as files)` : ""}.${several ? ` ${fits.length} disks of sandboxes of that name are held; this is the newest.` : ""}`
       : "No capture of its disk is listed in the environment (none was taken, or it has expired). What it exported is still in the repository it exported to, as branches rlocal-<id8>/<branch>.",
     capture?.volumeMountPaths.length ? "That disk was saved with its data." : "Its data is gone with it: a sandbox started again gets a fresh fork of the environment's data as it is now.",
-  ].join(" ");
+    // S7: a save made on purpose (railway_save) carries the data; resume= takes the newest disk, which a teardown capture is, without it.
+    withData && withData !== capture ? `A save of it WITH its data exists ("${withData.key}", ${when(withData.createdAt)}): railway_up target="sandbox" template="${withData.key}" brings the data back as it was saved; resume= does not (it takes the newer disk above, on a fresh fork of the data).` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /**
