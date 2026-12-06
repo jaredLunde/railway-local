@@ -3572,3 +3572,182 @@ bound and what happens at it.
 - t1 to t9 are closed, t1 with u2.
 
 **2026-12-05 verdict on v13 (`docs/design/workspace.md` at commit `f6979a7`): does not pass; 0 open blocker, 1 open major, 8 open minor.**
+
+## Review of v14 (round 14)
+
+Reviewed: `docs/design/workspace.md` v14 at commit `c702404` (`34cfd20`, completed by `c702404`;
+read as `git diff f6979a7 c702404`), with `docs/ARCHITECTURE.md` at `ffb5838` and
+`docs/decisions.md` at `cf7d3d8` (copy-settle-2, long-think). Code is cited by commit: this
+repository at `ffb5838` (HEAD), the hosted tools at the worktree tip `97c39b5619` (on no
+branch; one commit newer than the design read). **Working tree only, at the time of writing**:
+`src/hosts.ts`, `src/workspace-server.ts`, `src/cli.ts`, `mcp/inside.ts`, `mcp/open.ts`,
+`mcp/workspace.ts`, `mcp/server.ts` are modified, `src/settle.ts` is untracked, and gate 6c's
+FAIL lines are in an uncommitted `test/door-a/runs/gate/idle-think.out`. Nothing was run.
+
+**Verdict: does not pass. 0 blocker, 1 major, 6 minor.** Round 13's major is closed: the settle
+is bound to the earliest points the core has, what that leaves is listed as not claimed, W6 is
+scoped, and the restore no longer waits for a registration nobody sends. u1 to u8 are closed.
+The new major is in what is new: long-think, as decided and as written into 4.6 and W17, holds
+a sandbox without bound and contradicts the design's own rule for an open, idle host.
+
+### 1. The round-13 findings
+
+| Round 13 | v14 | Closed? |
+|---|---|---|
+| Major 1 (ready does not stand before a host's server; restore; scope) | copy-settle-2: one step at three points; the not-claimed list; W6 scoped; restore by the daemon finding the server; version read at settle | Yes. v2 and v3 are what is left |
+| u1 (the refusal hands out the hash) | no hash in a stale or hash-less refusal; built in the daemon (`65252e5`) | Yes; the words per home: v4 |
+| u2 (alive pid, run pids, where the settle sits) | 5.2's table, with a built column; step 0 | Yes |
+| u3 (two owners) | the daemon is the one owner; `railway_open` removes nothing; W24 leg 9 | Yes, as decided |
+| u4 (source of home) | the sandbox's record or the platform's identity file; `[unknown]` said; leg 10 | Yes, as stated; it reaches further than the design says: v3 |
+| u5 (interim words in no code) | marked "decided words, in no code" | Yes |
+| u6 (door A's files) | rewritten to the files at `978607b` | Yes |
+| u7 (a sweep's hash) | 7.2, W8, W21 | Yes |
+| u8 (restore timing outside the list) | every host-specific time in the list; the bound said | Yes, as decided |
+
+### 2. Decided against built
+
+| Thing | The design says | At a commit | Working tree only |
+|---|---|---|---|
+| The settle at the daemon's start and first in ready | (a) not built; (b) built after the guard | `ffb5838:src/workspace-server.ts`: still its own step after step 2 (line 650) | `settleNow` before listening and first in ready (`fail(0, ...)`); `settleCopy` in `src/hosts.ts` |
+| The login-profile point | not built | none | `src/settle.ts`, untracked |
+| Restore with no `/host` | not built; `hostRegistered` and two times in `src/cli.ts` | so at `ffb5838:src/cli.ts:601-602, 884` | a tender in `src/hosts.ts` that finds the server (`host.server(table, home)`), `restoreByMs` in the entry |
+| One owner of the identity | two owners at `95707af` | `ffb5838:mcp/open.ts`: `HOST_OPENED_FOR` still there | `mcp/open.ts` modified |
+| Home at run time | registered variable first; a change begun | `ffb5838:mcp/inside.ts:41` unchanged | `mcp/inside.ts` modified |
+| No hash in a refusal | daemon built; neither home's words | daemon `65252e5`; stand-in at `ffb5838` still has the "hash is now" branch, never reached; **hosted `97c39b5619` removes it**, which the design does not know | the stand-in's sentence rewritten |
+| A turn in flight as work | all of long-think unbuilt | none | `turnsInFlight` in `src/hosts.ts`, called from `hostWork`, **with a bound (`host.turnMaxMs`) the design does not have** |
+| A resent id after a restart | closed in code (`5c7c395`) | yes | none |
+
+The design's account is accurate at `c702404` in every row but the hosted one, where it is a
+commit behind in the pessimistic direction.
+
+### Findings
+
+#### Major 1. Long-think holds a sandbox without bound, and its forward rule contradicts the design's own rule that an open, idle host does not hold one
+
+Sections: 4.6 ("A long think, after gate 6c failed", items 2 and 3; the work table's rows "a
+door-A agent turn in flight" and "a person attached through door A"), principle 6 ("nothing
+else does: not an open host"), W17 (the new legs and leg (d)), `docs/ARCHITECTURE.md` 3.3 at
+`ffb5838`.
+
+(a) **A turn in flight is work "for T3: a run with no completion time", and nothing ends it but
+the host.** The decision refused "a registered host alone keeps the session" because "an idle
+host would then hold a sandbox for ever". A run row that never gets a completion time does the
+same: a provider process that hangs, a host that crashes its turn without closing the row and
+stays up, a turn waiting on a person who has left. W17's own new leg is that case: the agent is
+stopped with `SIGSTOP` and the sandbox is "not reaped for three idle timeouts"; nothing in the
+leg, in 4.6 or in the decision says when it would be. The two rows beside it in 4.6's table are
+bounded for this reason and say so (a shell command "at most 2 hours, so a forgotten `sleep`
+does not hold a sandbox for ever"; a hold "bounded by the plan's maximum"). The uncommitted
+build has a bound per host (`turnMaxMs` in `src/hosts.ts`, working tree); the design and the
+decision have none, so principle 5 ("an abandoned one idles out") is not kept by what is
+decided.
+
+(b) **"A client that holds a forward ... restarts an ended session when traffic passes through
+it" does not say what traffic is, and a forward cannot tell.** The door forwards a port; the
+app holds a connection through it for as long as its window is open, and gate 6a2 shows the app
+sending attempts by itself with nobody at the keyboard (`gate-6a2.json`, its trace). If that is
+traffic, an open and untouched window restarts the session each time it ends, for ever, which
+is what principle 6, 4.6's row ("an open but untouched window does not hold it") and section
+10's "the host sits open, idle: ... idles out" forbid. If it is not, the design does not say
+how the door knows a person's message from the app's own chatter. W17 now holds both: "traffic
+through a held forward after the session ended: the session is running again" and leg (d) "an
+open host with an idle thread: reaped". One of the two fails by construction until the term is
+defined.
+
+(c) **What a person meets who is slow to answer is not written down.** After a turn ends, the
+only row that could hold the sandbox is "a person attached through door A ... one linger after
+the last input", which is "not found, not built" and for which long-think names no signal. So
+with the app open and nothing in flight the session ends one linger after the turn (at most
+ten minutes; 2.5 on a five-minute timeout) and the sandbox goes about two idle timeouts later.
+The person's next message then meets a sandbox that is gone, its data with it (4.6, "its data
+is gone"), and the resume is a copy by 5.2: settled, with a new host identity, so not the
+environment the app has saved. Each piece is in the design; the consequence for the commonest
+moment of door A (reading the answer) is said nowhere, and 15 item 15 still lists what the
+host shows as unknown.
+
+What would close it: (1) a bound on a turn in flight, in the host's entry, stated in 4.6's row
+and asserted in W17 (a stopped agent: held up to the bound, then reaped); (2) define what the
+forward counts, by something the door can observe, and make W17's two legs one consistent pair,
+or drop item 3 and say an idle-out under an open window is restarted only by a tool call;
+(3) one paragraph in 4.6 or 6.x for the slow person: how long they have, what the app shows,
+what comes back after resume, each marked as known or not.
+
+#### Minors
+
+**v1. Sentences outside 4.6 still say the sandbox keeps itself alive, unqualified.** 4.6 now
+says holding "needs a session that only an outside client can start, so a sandbox no outside
+client has started a session on is owned by nobody", and that W17's long-think leg FAILED.
+Unchanged and unqualified: principle 6 ("Lifetime is owned from inside the sandbox"); section
+10, "The user's laptop sleeps while a door-A agent is mid-turn: the turn, the host's server and
+`rlocal alive` are in the VM and carry on. The sandbox stays" and "The door-A process ... exits:
+... the sandbox lives while it has work in hand"; 4.6, "`rlocal alive` does not exit while the
+host's server has a turn queued or running"; W17's title. Gate 6c is the second of those rows,
+run, and it failed. Each needs "where an outside client started the session" and, until
+long-think is built and W17 (b) passes, "failed as built".
+
+**v2. "Or there is no mark: clear what was carried" is not the decision's, and it clears live
+things on an original.** copy-settle-2 says "this disk's mark names another sandbox's id". 5.2
+adds "or there is no mark". Every sandbox that exists when the mark is first written, and any
+whose daemon replaces itself with the new code (`9950aa0`), has none: by the sentence its
+explicit hold, its live host's registration, its running runs' pids and a running host's
+identity are cleared. The uncommitted build does otherwise (no mark and the manifest names this
+sandbox: write the mark, clear nothing; `settleCopy`). Say what the mark is, and the rule for
+no mark.
+
+**v3. The not-claimed list is honest and three cases short.** (a) The login-profile point
+needs this sandbox's id in the launcher's shell; 5.2 says under "Home" that such a shell may
+lack `RAILWAY_SANDBOX_ID` and that the platform's identity file is `[unknown]`, and does not
+say the same unknown decides whether point (c) can run at all (the untracked `src/settle.ts`
+answers "not in a sandbox ... nothing to settle" without the variable). (b) A settle that
+fails on a copy whose daemon did start: section 10 says it "is not claimed (5.2)", and 5.2
+says "that is case 1 unless a daemon started there", which leaves exactly this case in no
+item. (c) Where a host's recovery cannot be told, the restore is forced after a fixed time:
+the claim then rests on that time being long enough, and the list should say so.
+
+**v4. The hash rule's words differ in each place, and the per-home table is a commit behind.**
+At the tips: the daemon gives no hash for `stale` and `exists` (`65252e5`); the hosted tools
+print none since `97c39b5619` and say "Read it with sandbox-read, then pass its hash"; the
+stand-in at `ffb5838` still carries the "The file's hash is now" branch (unreachable) and the
+older sentence; its working tree says "only a read gives the hash an edit needs". 7.2 says the
+hosted refusal without a hash is "not built" and that "the two homes now agree"; they agree in
+effect and not in text, and W8's leg quotes none of them. Fix the row, and pick the sentence
+W8 asserts in both homes.
+
+**v5. Long-think and copy-settle meet on one query and the design does not say how.** On a
+copy the carried run has no completion time. It is not work only because "registered" means a
+host's server found running there, and because T3's own recovery then closes the row; neither
+is said in 4.6 or 5.2, and at `ffb5838` registration is still `/host` alone. Missing legs: a
+copy with a carried in-flight run and no host's server idles out as an untouched fork does; a
+host of a not-claimed version started on a copy, which may never close the row, holds it no
+longer than the bound of Major 1 (a). The same query also decides "the recovery has run"
+(5.2); say that one reading serves both.
+
+**v6. Long-think's facts, and gate 6c's cause against 4.6's own sentence.** Fact 2 ("nothing
+inside a sandbox can start one") and the decision's "measured in the gating run": the record
+(`docs/speed/loop.md` at `86a00c6`, "Lifetime ... the gating run") shows that detached
+processes and running containers do not hold a sandbox and that a counted durable session
+does; it records no attempt to start a counted session from inside. The design's `[reported]`
+with "the writer found no file for it" is the right mark; "measured" in the decision is not
+borne out. Separately, 4.6 still says "through door A the door's process holds the same
+connection and so does the same" (starts the session on `session: false`); the fork's door
+was attached at 02:44:12Z (`door-idle-1.out`), and the fork went at minute 7 of a six-minute
+timeout, about 1.2 timeouts after the last touch, which reads as no session at all. Either the
+door did not start one, and that sentence is not true of the stand-in, or it did and the cause
+is elsewhere, and decision item 1 restates what is built. The design says "untraced"; it
+should set those two beside each other. Also for whoever commits `idle-think.out`: the detail
+of its second FAIL line is the output of an account query and holds a name and an email
+address.
+
+### What stands
+
+- The not-claimed list is the right shape: what the core cannot reach is said to be unreached,
+  and W24 claims the invariant for no host until its twelve legs pass.
+- Gate 6c is written as failed, in 4.6, 6.7, W17 and 15, with its cause given as untraced.
+- The hash rule is built in the daemon with no hash in a stale refusal; the argument for
+  leaving `currentHash` on `no-match` and `many-matches` is correct (the stale check runs
+  first, so the hash is the one the caller sent).
+- `5c7c395` closes round 11's s6 in code; the design says not run live.
+- T3 knowledge in `src/` is in `src/hosts.ts` at `ffb5838`, apart from the two times in
+  `src/cli.ts` that the design names.
+
+**2026-12-05 verdict on v14 (`docs/design/workspace.md` at commit `c702404`): does not pass; 0 open blocker, 1 open major, 6 open minor.**
