@@ -390,8 +390,9 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     // site) asks the daemon first, and is held there while a generation that rebuilds this service is pending. In a
     // `route` block, in this order: Caddy's own order would strip the daemon's header after it was set. (Measured:
     // docs/speed/loop.md, section 10, gate 2.)
-    // A service with a public address is reached from outside at that address, never held; from the machine's own shell
-    // it is reached at `http://<service>.localhost:<router port>`, which is held.
+    // A service with a public address is reached from outside at that address, held there for every client that is not
+    // a browser (below); from the machine's own shell it is reached at `http://<service>.localhost:<router port>`,
+    // which is held for every client.
     const framedOrPlain = (framedOrigins: string[] | undefined) => (framedOrigins ? caddyFramedProxy(proxy, framedOrigins) : ["\treverse_proxy {", ...proxy, "\t}"]);
     if (hold && route.external) {
       // The public site says which generation is live, and which is on its way, from two small files the daemon keeps

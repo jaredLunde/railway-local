@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { lingerMs } from "./alive.ts";
 import { mark } from "./timing.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshot, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
@@ -34,6 +35,8 @@ export interface BuildOutcome {
   /** What the apply printed about each step and service, with its own durations: for whoever asks where the time went. */
   printed?: string[];
 }
+
+export { LINGER_MAX_MS, lingerMs } from "./alive.ts";
 
 /** One step of a seal, an unseal or the ready procedure, and how long it took. */
 export interface StepTime {
@@ -105,6 +108,10 @@ export interface CoreOptions {
   mark?: (token: string) => void;
   /** The record of the last teardown prepare run on this disk, if one was (src/teardown.ts). */
   teardown?: () => unknown;
+  /** The sandbox's idle timeout in minutes, as the platform was given it (the seed's record): what the linger is derived from. */
+  idleTimeoutMinutes?: () => number | undefined;
+  /** Whether the sandbox's counted session (`rlocal alive`, src/alive.ts) is running, and if not when and why it ended. Absent outside a sandbox. */
+  session?: () => { running: boolean; ended?: { at: string; why: string } };
   /** Ready, step 8: true once the environment's variables have been handed over by a client. */
   haveVariables?: () => boolean;
 }
@@ -211,6 +218,7 @@ export class WorkspaceCore {
   // ---- builds: one at a time, always of the latest generation ----
 
   private onGeneration(generation: number, changed: string[] = []): void {
+    this.lastWork = Date.now();
     this.wanted = Math.max(this.wanted, generation);
     this.raised.push({ generation, at: Date.now(), ...(this.options.rebuilds ? { services: this.options.rebuilds(changed) } : {}) });
     if (this.raised.length > 500) this.raised.shift();
@@ -345,7 +353,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, public: this.router.public, stale: this.router.stale, ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, public: this.router.public, stale: this.router.stale, ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -790,7 +798,69 @@ export class WorkspaceCore {
   }
   private readonly answering = new Map<string, Promise<{ status: number; reply: unknown }>>();
 
+  // ---- lifetime (design 4.6): work in hand, as the daemon itself can see it ---------------------------------------
+
+  /** When there was last work in hand: a request arriving or being answered, a file changing, a build or a run going. */
+  private lastWork = Date.now();
+  /** Requests being answered now, whatever the route (but the lifetime's own question). */
+  private answeringNow = 0;
+
+  /**
+   * Is there work in hand, and if not, for how long there has been none. Work, each as this process sees it: a
+   * request being answered; a build running or a generation waiting to be built; a run (named or `once`) whose
+   * process is alive; a lock state other than open (preparing, sealing, sealed, closing: someone is in the middle of
+   * something with this workspace). A request or a file change counts for one linger after it: `idleMs` is counted
+   * from the last of them. Asking this is not work.
+   */
+  workInHand(now = Date.now()): { work: string[]; idleMs: number; lingerMs: number } {
+    const work: string[] = [];
+    if (this.answeringNow > 0 || this.inFlight > 0) work.push("a request is being answered");
+    if (this.building) work.push(`generation ${this.buildingGeneration} is being built`);
+    else if (this.options.autoBuild !== false && this.wanted > Math.max(this.applied, this.failure?.generation ?? 0)) work.push(`generation ${this.wanted} is waiting to be built`);
+    if (this.lock !== "open") work.push(`the workspace is ${this.lock}`);
+    const running = this.runningRuns();
+    if (running.length) work.push(`${running.length === 1 ? "a run is" : `${running.length} runs are`} going (${running.slice(0, 3).join(", ")})`);
+    if (work.length) this.lastWork = now;
+    return { work, idleMs: work.length ? 0 : Math.max(0, now - this.lastWork), lingerMs: lingerMs(this.options.idleTimeoutMinutes?.()) };
+  }
+
+  /** Names of the runs that have no result yet and whose process is alive. */
+  private runningRuns(): string[] {
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(this.options.stateDir, "runs"));
+    } catch {}
+    return names.filter(name => {
+      const dir = this.runDir(name);
+      if (existsSync(join(dir, "status"))) return false;
+      try {
+        process.kill(Number(readFileSync(join(dir, "pid"), "utf8")) || -1, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   private async answer(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
+    if (route === "/alive") return { status: 200, reply: this.workInHand() };
+    // A request is work when it arrives and when it is answered; the upward path's replies are another request's tail.
+    const counts = route !== "/up/reply";
+    if (counts) {
+      this.lastWork = Date.now();
+      this.answeringNow += 1;
+    }
+    try {
+      return await this.routed(route, body, id);
+    } finally {
+      if (counts) {
+        this.answeringNow -= 1;
+        this.lastWork = Date.now();
+      }
+    }
+  }
+
+  private async routed(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
     try {
       return await this.route(route, (body ?? {}) as Record<string, unknown>, id);
     } catch (error) {

@@ -1716,3 +1716,102 @@ test("public-hold (real Caddy): a public address asks the daemon's hold for ever
     holder.close();
   }
 });
+
+test("W17 (the rule, daemon's half): work in hand is a request being answered, a build running or waiting, a run whose process is alive, a lock state other than open; a request and a file change count for a linger after them; asking is not work; the linger is the smaller of ten minutes and half the idle timeout", async () => {
+  const { lingerMs, LINGER_MAX_MS } = await import("../src/workspace-server.ts");
+  assert.deepEqual([lingerMs(1), lingerMs(5), lingerMs(20), lingerMs(60), lingerMs(), lingerMs(0)], [30_000, 150_000, LINGER_MAX_MS, LINGER_MAX_MS, LINGER_MAX_MS, LINGER_MAX_MS]);
+  const { root, state, core: daemon } = await core({ buildMs: 300 });
+  const alive = async () => (await daemon.handle("/alive", {})).reply as { work: string[]; idleMs: number; lingerMs: number };
+  try {
+    for (let tries = 0; tries < 100 && (await alive()).work.length; tries += 1) await sleep(50);
+    await sleep(150);
+    // Nothing in hand: idle, counted from the last work, and asking does not start the count again.
+    const first = await alive();
+    assert.deepEqual(first.work, []);
+    assert.equal(first.lingerMs, LINGER_MAX_MS);
+    await sleep(120);
+    const second = await alive();
+    assert.ok(second.idleMs >= first.idleMs + 100, `asking is not work (${first.idleMs} then ${second.idleMs})`);
+    // A request from a tool: work while answered, and the idle count starts again from its answer.
+    await daemon.handle("/read", { files: [{ path: "src/f1.ts" }] });
+    const afterRead = await alive();
+    assert.ok(afterRead.work.length === 0 && afterRead.idleMs < 100, `a request counts from when it was answered (${afterRead.idleMs})`);
+    // A file change by a process in the machine: seen by the watcher; its build is work until it is applied.
+    writeFileSync(join(root, "src", "f0.ts"), "export const v0 = 1;\n");
+    await sleep(120);
+    const building = await alive();
+    assert.ok(building.work.some(text => /is being built|waiting to be built/.test(text)), JSON.stringify(building));
+    assert.equal(building.idleMs, 0);
+    await daemon.barrier(daemon.workspace.generation, 5000);
+    const built = await alive();
+    assert.deepEqual(built.work, []);
+    assert.ok(built.idleMs < 400, `idle is counted from the end of the build (${built.idleMs})`);
+    // A named run that outlives its call: work while its process is alive, whoever is or is not attached.
+    const release = join(state, "release-alive");
+    const started = (await daemon.handle("/run", { command: `while [ ! -f '${release}' ]; do sleep 0.1; done`, name: "long-one", timeoutSec: 1 })).reply as { running?: boolean };
+    assert.equal(started.running, true);
+    await sleep(300);
+    const running = await alive();
+    assert.ok(running.work.some(text => text.includes("a run is going (long-one)")), JSON.stringify(running));
+    writeFileSync(release, "");
+    for (let tries = 0; tries < 50 && (await alive()).work.length; tries += 1) await sleep(100);
+    assert.deepEqual((await alive()).work, []);
+    // A lock state other than open: someone is in the middle of something with this workspace.
+    assert.equal((await daemon.seal()).ok, true);
+    assert.deepEqual((await alive()).work, ["the workspace is sealed"]);
+    assert.equal((await daemon.unseal()).ok, true);
+    await daemon.barrier(daemon.workspace.generation, 5000);
+    assert.deepEqual((await alive()).work, []);
+    // The idle timeout the sandbox was created with decides the linger.
+    const { WorkspaceCore } = await import("../src/workspace-server.ts");
+    const other = scratch();
+    const short = new WorkspaceCore({ root: other.root, stateDir: other.state, autoBuild: false, build: async () => ({ ok: true }), idleTimeoutMinutes: () => 4 }).start();
+    try {
+      assert.equal(((await short.handle("/alive", {})).reply as { lingerMs: number }).lingerMs, 120_000);
+    } finally {
+      short.close();
+    }
+  } finally {
+    daemon.close();
+  }
+});
+
+test("W17 (the session): `rlocal alive` stays while the daemon reports work or less than a linger without any, exits after a linger with none, starts a daemon that does not answer again (not more than every 30 s), and gives up on one that has not answered for a linger", async () => {
+  const { aliveDecision, aliveSession, seedIdleMinutes } = await import("../src/alive.ts");
+  const state = { lastAnswerAt: 0, lastStartAt: 0 };
+  assert.deepEqual(aliveDecision(state, { work: ["a run is going (x)"], idleMs: 0, lingerMs: 30_000 }, 1000, 30_000), { state: { lastAnswerAt: 1000, lastStartAt: 0 } });
+  assert.equal(aliveDecision(state, { work: [], idleMs: 29_999, lingerMs: 30_000 }, 1000, 30_000).exit, undefined);
+  assert.match(aliveDecision(state, { work: [], idleMs: 30_000, lingerMs: 30_000 }, 1000, 30_000).exit ?? "", /no work in hand for 30 s/);
+  // The daemon's own linger decides, not the session's guess of it.
+  assert.equal(aliveDecision(state, { work: [], idleMs: 40_000, lingerMs: 600_000 }, 1000, 30_000).exit, undefined);
+  // No answer: started again, but not twice within 30 s; given up on after a linger.
+  assert.deepEqual(aliveDecision({ lastAnswerAt: 0, lastStartAt: 0 }, undefined, 10_000, 120_000), { state: { lastAnswerAt: 0, lastStartAt: 0 } });
+  assert.deepEqual(aliveDecision({ lastAnswerAt: 0, lastStartAt: 0 }, undefined, 30_000, 120_000), { startDaemon: true, state: { lastAnswerAt: 0, lastStartAt: 30_000 } });
+  assert.match(aliveDecision({ lastAnswerAt: 0, lastStartAt: 100_000 }, undefined, 120_000, 120_000).exit ?? "", /has not answered for 120 s/);
+  // The loop, on a clock of its own: work for a while, then idle; the session ends one linger after the last work.
+  let clock = 0;
+  const asked: number[] = [];
+  let starts = 0;
+  const why = await aliveSession({
+    fallbackLingerMs: 60_000,
+    everyMs: 5000,
+    now: () => clock,
+    sleep: async ms => void (clock += ms),
+    startDaemon: () => void (starts += 1),
+    ask: async () => {
+      asked.push(clock);
+      // Not listening yet for 10 s; work in hand until 100 s; then idle, counted by the daemon from 100 s.
+      if (clock <= 10_000) return undefined;
+      return clock <= 100_000 ? { work: ["generation 2 is being built"], idleMs: 0, lingerMs: 60_000 } : { work: [], idleMs: clock - 100_000, lingerMs: 60_000 };
+    },
+  });
+  assert.match(why, /no work in hand for 60 s/);
+  assert.equal(clock, 160_000, "one linger after the last work");
+  assert.equal(starts, 1, "the daemon is started once, at the start");
+  // The linger's source: the seed's record beside the workspace.
+  const { root } = scratch();
+  assert.equal(seedIdleMinutes(root), undefined);
+  mkdirSync(join(root, "..", ".rlocal"), { recursive: true });
+  writeFileSync(join(root, "..", ".rlocal", "seed.json"), JSON.stringify({ kind: "rlocal.seed", idleTimeoutMinutes: 5 }));
+  assert.equal(seedIdleMinutes(root), 5);
+});

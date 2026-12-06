@@ -3,8 +3,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, socketPath, waitForServer } from "./apply-client.ts";
+import { dirname, join, relative, resolve } from "node:path";
+import { aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
+import type { AliveAnswer } from "./alive.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
@@ -623,7 +625,80 @@ function stopServer(stateDir: string): void {
   rmSync(join(stateDir, SERVER_FILE), { force: true });
 }
 
+/** In the state directory: the pid of the sandbox's counted session (`rlocal alive`). */
+const ALIVE_FILE = "alive.pid";
+/** Beside it: when and why the last session ended, for whoever asks why a sandbox went (or is about to). */
+const ALIVE_ENDED_FILE = "alive.ended.json";
+const aliveRunning = (stateDir: string): boolean => {
+  try {
+    return pidAlive(Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8")) || -1);
+  } catch {
+    return false;
+  }
+};
+const aliveEnded = (stateDir: string): { at: string; why: string } | undefined => {
+  try {
+    return JSON.parse(readFileSync(join(stateDir, ALIVE_ENDED_FILE), "utf8")) as { at: string; why: string };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * `rlocal up --serve --durable`, as a client starts it in a sandbox (the command of a durable exec session): this
+ * process is the sandbox's one counted session (src/alive.ts) and the daemon is started beside it, detached, so that
+ * the session can end while the daemon and the services go on until the platform takes the sandbox (design 4.6).
+ */
+async function alive(flags: Flags): Promise<void> {
+  const root = resolve(flags.cwd);
+  const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
+  mkdirSync(stateDir, { recursive: true });
+  const file = join(stateDir, ALIVE_FILE);
+  // One session per project: an older one (a client that attached before, or older code) is told to go.
+  try {
+    const older = Number(readFileSync(file, "utf8")) || 0;
+    if (older && older !== process.pid && pidAlive(older)) process.kill(older, "SIGTERM");
+  } catch {}
+  writeFileSync(file, `${process.pid}\n`);
+  rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
+  const mine = () => {
+    try {
+      return Number(readFileSync(file, "utf8")) === process.pid;
+    } catch {
+      return false;
+    }
+  };
+  const done = (why: string, code = 0): never => {
+    if (mine()) {
+      rmSync(file, { force: true });
+      try {
+        writeFileSync(join(stateDir, ALIVE_ENDED_FILE), `${JSON.stringify({ at: new Date().toISOString(), why })}\n`);
+      } catch {}
+    }
+    out(`rlocal alive: ${why}; this session ends, the daemon and the services go on until the platform takes the sandbox`);
+    process.exit(code);
+  };
+  process.on("SIGTERM", () => done("told to go"));
+  process.on("SIGINT", () => done("told to go"));
+  const { FORCE_COLOR: _colour, ...env } = process.env;
+  const why = await aliveSession({
+    fallbackLingerMs: lingerMs(seedIdleMinutes(root)),
+    stopped: () => !mine(),
+    ask: async () => {
+      const answer = await requestServer(stateDir, "/alive", {});
+      return answer?.status === 200 ? (answer.reply as AliveAnswer) : undefined;
+    },
+    startDaemon: () => {
+      // Its own session, no stdio: it outlives this process and the exec that started it, and the reaper does not count it.
+      const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), ...process.argv.slice(2)], { cwd: flags.cwd, detached: true, stdio: "ignore", env: { ...env, NO_COLOR: "1", RLOCAL_DAEMON_DETACHED: "1" } });
+      child.unref();
+    },
+  });
+  done(why);
+}
+
 async function serve(flags: Flags): Promise<void> {
+  if (flags.durable && process.env.RAILWAY_SANDBOX_ID && serverMode() && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
   const first = await load(flags);
   const stateDir = first.state.dir;
   const slug = first.plan.slug;
@@ -749,6 +824,10 @@ async function serve(flags: Flags): Promise<void> {
       const ran = spawnSync("docker", ["rm", "--force", ...left.map(row => row.id)], { encoding: "utf8" });
       return ran.status === 0 ? { ok: true } : { ok: false, detail: (ran.stderr ?? "").trim().split("\n").pop() ?? "docker rm failed" };
     },
+    // Lifetime (design 4.6): the linger comes from the idle timeout the sandbox was created with; whether the counted
+    // session is running is said in /state, so a client that finds it ended starts it again with its next call.
+    idleTimeoutMinutes: () => seedIdleMinutes(first.evaluated.root),
+    ...(process.env.RAILWAY_SANDBOX_ID ? { session: () => (aliveRunning(stateDir) ? { running: true } : { running: false, ...(aliveEnded(stateDir) ? { ended: aliveEnded(stateDir)! } : {}) }) } : {}),
     // Ready, step 8: a project planned with an environment has that environment's facts (its variables) at hand. As
     // built, a client hands them over with the `rlocal up` that precedes this daemon (src/sandbox.ts) and they are kept
     // in the project's state (docs/ARCHITECTURE.md R7), so a copy of the disk holds them; without them the procedure

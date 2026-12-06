@@ -937,3 +937,62 @@ clients at once; this rebuild took 288 s, the VM and this machine both loaded):
 `/wait` answered at 290.3 s with `seen: { generation: 19, errors: [] }`. So for a client that is not a browser the
 first answer after an edit is the edit's generation or words that say it is still building; with a build longer
 than the bound it is the words, and the caller asks again.
+
+### Lifetime (design 4.6): the gating run, and what is built on it (2026-12-06)
+
+**The gating run: can a process in the VM outlive the exec that started it without being a session the reaper
+counts? Yes.** **live**, raildev, sandbox 7eb61548 (idle timeout 1 minute), 01:26 to 01:30Z:
+
+- From an ephemeral exec, `setsid nohup sh -c '<write the time to a file every 2 s>' >/dev/null 2>&1 </dev/null &`:
+  42 s after that exec had ended the process was running, parent 1, a session of its own.
+- From a durable exec (`startDurable`) with the same line and `exit 0` after it: the process was running in a
+  session of its own. Not expected and not traced: that durable session's own `bash -lc` was still there 40 s
+  later; it was ended by pid, and its probe ran on as an orphan.
+- The daemon (until now the counted durable session) was ended by pid. At the last exec (01:27:23Z): no daemon,
+  both probes writing, six containers up, a file written after the daemon's end and in no snapshot.
+- Only list queries after that. The sandbox was RUNNING at +10 s and off the active list at +147 s; the platform's
+  capture `teardown.7eb61548…` is from 01:29:42Z (139 s after the last exec), `teardownPrepare: ok`.
+- The capture, booted (resume, sandbox daea73f6): both probes' files hold 01:29:31Z, the second the teardown
+  prepare finished, so they ran to the end; nothing held the sandbox but its idle timeout.
+
+One run. The reaper took 2.3 idle timeouts from the last exec; the design's bound says 2.
+
+**Piece 4's proof is the same run: the capture holds work no daemon snapshotted.** `/work/.rlocal/teardown.json`
+on the booted disk: started 01:29:25.8Z, snapshot ok in 300 ms ("work in progress on launchpad-22bb is
+b5866b8dff91"), containers ok in 5.3 s (api-1, api-2, api-predeploy-1, db-1, cache-1, railway-storage-1 removed),
+sync ok, finished 01:29:31.5Z, `leftOut: ["apps/api/.env.live"]`. `refs/rlocal/wip/launchpad-22bb` is that commit
+(parent HEAD), it holds `apps/api/reap-proof.txt` with the line written after the daemon ended, and no
+secret-named file; the work tree has the file too. Resume through the product path (`RLOCAL_RESUME`): exit 0 in
+118 s.
+
+**What is built (`src/alive.ts`, `src/cli.ts`, `src/workspace-server.ts`):**
+
+- `rlocal up --serve --durable` in a sandbox, which is what a client starts as the durable session
+  (`daemonCommand`, unchanged), is now two processes: that process itself is **`rlocal alive`**, the one counted
+  session; it starts the **daemon detached** (its own session, no stdio) and then only asks it `/alive`.
+- **Work in hand** is the daemon's to say (`WorkspaceCore.workInHand`): a request being answered; a build running
+  or a generation waiting to be built; a run (named or `once`) whose process is alive; a lock state other than
+  open. A request and a file change count from when they ended. Asking `/alive` is not work, nor is the router's
+  hold. `/alive` answers `{ work: [...], idleMs, lingerMs }`.
+- **The linger** is the smaller of ten minutes and half the idle timeout the sandbox was created with, read from
+  the seed's record (`/work/.rlocal/seed.json`, `idleTimeoutMinutes`).
+- The session exits when the daemon has reported no work for one linger; it records when and why
+  (`.railway/local/alive.ended.json`). If the daemon does not answer it starts it again (at most every 30 s) and
+  gives up after one linger of silence. A second session for the same project tells the first to go.
+- `/state` says `alive: { session: { running, ended? }, work, idleMs, lingerMs }`.
+
+**For the client owner and the tools owner (nothing of yours is changed by this):**
+
+1. `startDurable(daemonCommand(slug))` is still the one call; it is safe to make again at any time (same code: the
+   daemon stays, the session is replaced).
+2. **After an idle exit and before the reap (up to two idle timeouts) nothing holds the sandbox, and only a client
+   outside can start a session.** A call that arrives then is answered by the daemon as always, but it does not
+   stop the reaper. So: when `/state` (or any answer you care to look at) shows `alive.session.running: false`,
+   start the session again with that same call before going on. Until a client does this, a user who comes back
+   in that window works in a sandbox that is about to be taken (its work is in the capture; the next call after
+   says idled out).
+3. A resume from a capture keeps the captured disk's `seed.json`, so its `idleTimeoutMinutes` is the first
+   sandbox's, not the resumed one's (**live**: resumed with 2 minutes, the record says 1, the linger was 30 s).
+4. `heartbeat()` on the SDK handle (`src/connection.ts`) is not needed by this and is still called by nothing.
+
+**unit** (`test/workspace.test.ts`): "W17 (the rule, daemon's half)…" and "W17 (the session)…". **live:** below.
