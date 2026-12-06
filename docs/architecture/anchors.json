@@ -427,7 +427,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  2196
+  2209
  ],
  [
   "src/sandbox.ts",
@@ -467,7 +467,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2880
+  2908
  ],
  [
   "src/sandbox.ts",
@@ -487,7 +487,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  3468
+  3506
  ],
  [
   "src/sandbox.ts",
@@ -507,7 +507,7 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2755
+  2768
  ],
  [
   "src/sandbox.ts",
@@ -517,7 +517,7 @@
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1915
+  1928
  ],
  [
   "src/sandbox.ts",
@@ -542,7 +542,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  2300
+  2313
  ],
  [
   "src/sandbox.ts",
@@ -582,7 +582,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  3424
+  3462
  ],
  [
   "src/sandbox.ts",
@@ -592,7 +592,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2775
+  2788
  ],
  [
   "src/sandbox.ts",
@@ -607,12 +607,12 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  3456
+  3494
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  2588
+  2601
  ],
  [
   "src/sandbox.ts",
@@ -622,7 +622,7 @@
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1955
+  1968
  ],
  [
   "src/state-feed.ts",

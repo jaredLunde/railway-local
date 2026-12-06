@@ -1797,6 +1797,19 @@ export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" |
 }
 
 /**
+ * Shell run BEFORE a seal: the trees a seal does not quiet are still (the same newer-than test against a mark, for
+ * `waitS` seconds at most), or `whole=moving <file>` and exit 47. Nothing is written but the mark, which is removed.
+ */
+export function wholePrecheckShell(trees: string[], waitS = 10): string {
+  return [
+    WHOLE_LIB,
+    `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
+    `while :; do touch "$M.pre"; sleep 1; moved=$(for t in ${quoted(trees)}; do wnew "$t" "$M.pre"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.pre"; echo "whole=moving $moved"; exit 47; }; done`,
+    `rm -f "$M.pre"`,
+  ].join("\n");
+}
+
+/**
  * The check both sides share. `whole`: the manifest is there and closed; every vouched tree holds the count it held
  * and no file newer than the moment the disk was still (content or inode: an in-place rewrite and a name without its
  * contents are both seen); no store holds anything newer; the 200 hashed files are what they were. `whole_images`:
@@ -2833,7 +2846,22 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
  * started from it later (`rlocal sandbox up --from-template <name>`), each on
  * its own fork of that data, with nothing to build. The sandbox keeps running.
  */
-export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, rawName: string | undefined): Promise<number> {
+export function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, rawName: string | undefined): Promise<number> {
+  // A command ends when it has its answer, failure included: a held connection left open keeps the process alive
+  // (seen live: a save that threw was still running 1,039 s later, and the tool above took its silence for a save in progress).
+  return closingAfter(() => sandboxSaveHeld(loaded, flags, rawName));
+}
+
+/** Runs a command's work and closes every held connection after it, whether it returned or threw. */
+export async function closingAfter<T>(work: () => Promise<T>, close: () => void = disconnectAll): Promise<T> {
+  try {
+    return await work();
+  } finally {
+    close();
+  }
+}
+
+async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, rawName: string | undefined): Promise<number> {
   if (backend.target !== "raildev") throw new Error("Saving a sandbox as a template needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   if (!rawName) throw new Error("Give the template a name: rlocal sandbox save <name>");
   const name = templateName(rawName);
@@ -2994,7 +3022,17 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
     return false;
   };
   if (sealedSave) {
-    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy);
+    // What can be known before the seal is checked before it: the seal stops every service, and a save refused after
+    // it has restarted them for nothing. The trees no seal quiets (rlocal's own, the home's files) must be still now.
+    // The platform answers (a save it cannot take is not found out under the seal).
+    await listTemplates(saved.environment);
+    const pre = await execIn(cwd, box, wholePrecheckShell(vouchedFor(loaded.plan.slug, "automatic").trees), { timeoutMs: 120_000 });
+    mark("save:precheck", { box: box.id, ok: pre.status === 0 });
+    if (pre.status !== 0) throw new Error(`Nothing was saved, and nothing was stopped: sandbox ${box.id} is being written to (${/^whole=moving (.*)$/m.exec(pre.output)?.[1]?.trim() ?? `the check did not run, exit ${pre.status}`}). Save again when what is writing there has finished.`);
+    const sealed = await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy).catch(error => {
+      // Refused after the seal: the services were stopped and started again, and the person is told so.
+      throw new Error(`${error instanceof Error ? error.message : String(error)} The workspace had been sealed for this save, so its services were stopped and are started again; nothing else changed.`);
+    });
     mark("save:sealed", { box: box.id, sealMs: sealed.sealMs, sealedMs: sealed.sealedMs, unsealed: sealed.unsealed });
     out(`${sym.ok} ${c.dim(`saved under the workspace's seal: its work in progress is a commit on the saved disk, nothing was running or writing (sealed ${duration(sealed.sealedMs)}, of which the seal itself ${duration(sealed.sealMs)})`)}`);
     if (!sealed.unsealed) out(`${sym.warn} ${c.dim("the seal could not be lifted; the next rlocal sandbox up there starts the services again")}`);

@@ -990,3 +990,27 @@ test("an automatic save asks the daemon to hold builds and applies for the captu
   assert.deepEqual(holdSaid({ status: 503, reply: null }), { how: "none" });
   assert.deepEqual(holdSaid(undefined), { how: "none" });
 });
+
+test("a sandbox command closes its held connections when its work throws, so the process can end with its answer", async () => {
+  const { closingAfter } = await import("../src/sandbox.ts");
+  let closed = 0;
+  await assert.rejects(closingAfter(async () => { throw new Error("Nothing was saved"); }, () => void (closed += 1)), /Nothing was saved/);
+  assert.equal(closed, 1, "closed after a throw");
+  assert.equal(await closingAfter(async () => 0, () => void (closed += 1)), 0);
+  assert.equal(closed, 2, "and after an answer");
+  // The save itself goes through it (up, fork and destroy close in their own finally).
+  const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /export function sandboxSave\([^)]*\): Promise<number> \{[^}]*return closingAfter\(\(\) => sandboxSaveHeld\(/s);
+  for (const name of ["sandboxUp", "sandboxFork", "sandboxDestroy"]) assert.match(source.slice(source.indexOf(`export async function ${name}(`), source.indexOf(`export async function ${name}(`) + 600), /finally \{\s*disconnectAll\(\);/, name);
+});
+
+test("what can be known before a seal is checked before it: the trees a seal does not quiet are still, or nothing is stopped", async () => {
+  const { wholePrecheckShell, vouchedFor } = await import("../src/sandbox.ts");
+  const pre = wholePrecheckShell(vouchedFor("app", "automatic").trees);
+  assert.match(pre, /touch "\$M\.pre"; sleep 1; moved=\$\(for t in \/opt\/rlocal \/root\/\.profile [^;]*; do wnew "\$t" "\$M\.pre"; done/);
+  assert.doesNotMatch(pre, /\/work\/app/, "the workspace is the seal's to quiet");
+  assert.match(pre, /-ge 10 \] && \{ rm -f "\$M\.pre"; echo "whole=moving \$moved"; exit 47; \}/);
+  assert.doesNotMatch(pre, /\nsync/, "it writes nothing and syncs nothing");
+  const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.ok(source.indexOf("wholePrecheckShell(vouchedFor(loaded.plan.slug") < source.indexOf("await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy)"), "asked before the seal");
+});
