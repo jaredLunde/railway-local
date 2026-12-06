@@ -1983,3 +1983,53 @@ test("a listing that came back late keeps asking: the status asked again is give
   server.keepAsking("k3", Promise.reject(new Error("gone")), "LATE", 200, held);
   assert.equal(await server.sharedAsking("k3", () => Promise.resolve("ANEW"), 10_000, held), "LATE");
 });
+
+test("a listing's per-sandbox times fit inside the listing's own, and a sandbox that does not answer in its time is a row that says so by name: never dropped, never holding the others back", async () => {
+  const { survey, describeRows, setLocate } = await import("../../mcp/sandboxes.ts");
+  const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  const number = (name: string): number => Number(new RegExp(`const ${name} = (\\d[\\d_]*);`).exec(server)![1]!.replace(/_/g, ""));
+  assert.ok(number("LISTING_LOCATE_MS") + number("LISTING_EACH_MS") + 600 <= number("LISTING_LIMIT_MS"), "locate + state + the platform's list fit in the listing's bound");
+  assert.match(server, /locateMs: LISTING_LOCATE_MS/);
+  const live = [
+    { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "launchpad-quick", status: "RUNNING" },
+    { id: "bbbbbbbb-0000-4000-8000-000000000002", name: "launchpad-mute", status: "RUNNING" },
+    { id: "cccccccc-0000-4000-8000-000000000003", name: "launchpad-lost", status: "RUNNING" },
+  ] as never[];
+  // One sandbox's read of where its workspace is never returns; another's daemon never answers; the third answers at once.
+  setLocate((_environment, id) => (id.startsWith("cccc") ? new Promise(() => {}) : Promise.resolve("/work/launchpad")));
+  // The survey's own timers do not hold a process open (a server has its transport for that): this test does, while it waits.
+  const awake = setTimeout(() => {}, 5000);
+  try {
+    const began = Date.now();
+    const timed: Array<{ id: string; locateMs: number; stateMs?: number }> = [];
+    const rows = await survey(live, "env", "/work/launchpad", {
+      locateMs: 60,
+      timeoutMs: 120,
+      timed: row => timed.push(row),
+      state: sandbox => ((sandbox as { name: string }).name === "launchpad-quick" ? Promise.resolve({ where: { branch: "launchpad-quick", generation: 3, applied: 3 } }) : new Promise(() => {})),
+    });
+    assert.ok(Date.now() - began < 600, `the survey ends with its own bound: ${Date.now() - began} ms`);
+    assert.deepEqual(rows.map(row => row.name), ["launchpad-quick", "launchpad-mute", "launchpad-lost"], "all three are rows");
+    const said = describeRows(rows);
+    assert.match(said, /^3 sandboxes are running in this environment:/);
+    assert.match(said, /launchpad-quick \(aaaaaaaa\): branch launchpad-quick, generation 3, live/);
+    assert.match(said, /launchpad-mute \(bbbbbbbb\): its workspace daemon did not answer \(no answer within 0 s\)/);
+    assert.match(said, /launchpad-lost \(cccccccc\): its workspace daemon did not answer \(no answer within 0 s\)/);
+    assert.deepEqual(timed.map(row => row.id.slice(0, 4)), ["aaaa"], "only what answered is timed as answered");
+  } finally {
+    clearTimeout(awake);
+    setLocate(undefined);
+  }
+  // By id: the platform's list is not asked again for each sandbox.
+  const source = readFileSync(new URL("../../mcp/sandboxes.ts", import.meta.url), "utf8");
+  assert.match(source, /await attachById\(environment, id\)\)\.target\.projectDir/);
+  assert.doesNotMatch(source, /attachByName\(/);
+});
+
+test("while this server is still obtaining its token, a listing that ran out of time says so, and that asking again in a few seconds lists them", async () => {
+  const { lateListing } = await import("../../mcp/server.ts");
+  assert.equal(lateListing(undefined, {}, 8000, false, true), "The environment's sandboxes are not listed yet: this server has just started and is still obtaining its token for the platform (more than 8 s so far), so nothing has been asked. That is not a statement that there are none: railway_status again in a few seconds lists them.");
+  assert.match(lateListing(undefined, {}, 8000, false, false), /^The environment's sandboxes were not listed: asking took more than 8 s/);
+  // With the platform's list in hand the token is not the reason, whatever is passed.
+  assert.match(lateListing([{ id: "aaaaaaaa-0000-4000-8000-000000000001", name: "launchpad-quick", status: "RUNNING" }] as never, {}, 8000, false, true), /This is the platform's list only/);
+});

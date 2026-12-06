@@ -2115,7 +2115,11 @@ export async function sandboxSilence(error: remote.Unreachable, ask: { fetcher?:
 }
 
 /** How long the listing of the environment's sandboxes may take inside another answer: each sandbox, and all of it. */
-const LISTING_EACH_MS = 5000;
+// The per-sandbox times fit inside the listing's own (LISTING_LIMIT_MS, 8 s) with the platform's list (0.5 s measured)
+// before them: 3 s to read where a sandbox keeps its workspace, 4 s for its daemon's answer. A bound of 8 s for the
+// read alone (as it was) let one slow read use the whole listing's time, and then no sandbox was described at all.
+const LISTING_EACH_MS = 4000;
+const LISTING_LOCATE_MS = 3000;
 const LISTING_LIMIT_MS = 8000;
 
 /** `work`'s answer, or `otherwise` when it has not come within `ms`. The work is left to end by itself. */
@@ -2152,8 +2156,10 @@ export async function lookUntil<T>(first: T, look: () => Promise<T>, waiting: (s
 const stillStarting = (canvas: Pick<Canvas, "phase" | "job">): boolean => canvas.phase === "starting" && canvas.job?.state !== "running";
 
 /** The listing when its bounded time ran out: the platform's own list if that much was read, each sandbox said to be not asked; else that nothing was listed. Pure. */
-export function lateListing(live: Parameters<typeof describeRows>[0] extends Array<infer R> ? Array<Omit<R, "doing">> | undefined : never, labels: Record<string, string>, limitMs: number, inside: boolean): string {
+export function lateListing(live: Parameters<typeof describeRows>[0] extends Array<infer R> ? Array<Omit<R, "doing">> | undefined : never, labels: Record<string, string>, limitMs: number, inside: boolean, minting = false): string {
   const seconds = Math.round(limitMs / 1000);
+  // A server that has just started is still obtaining its token for the platform: said as that, since it is not the platform being slow and it passes by itself.
+  if (!live && minting) return `The environment's sandboxes are not listed yet: this server has just started and is still obtaining its token for the platform (more than ${seconds} s so far), so nothing has been asked. That is not a statement that there are none: railway_status again in a few seconds lists them.`;
   if (!live) return `The environment's sandboxes were not listed: asking took more than ${seconds} s, so nothing is said here about them (that is not a statement that there are none).`;
   const rows = live.map(sandbox => ({ ...sandbox, ...(labels[(sandbox as { id: string }).id] ? { label: labels[(sandbox as { id: string }).id]! } : {}), doing: {} })) as Parameters<typeof describeRows>[0];
   return `${describeRows(rows, { inside })}\nThis is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than ${seconds} s. railway_status again, or railway_status sandbox="<name>", asks.`;
@@ -2215,7 +2221,7 @@ async function listEnvironment(options: Options): Promise<string> {
       timings.liveMs = Date.now() - began - timings.connectMs;
       const saved = remote.record(site);
       labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
-      const rows = await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS, timed: row => timings.rows.push({ ...row, id: row.id.slice(0, 8) }) });
+      const rows = await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS, locateMs: LISTING_LOCATE_MS, timed: row => timings.rows.push({ ...row, id: row.id.slice(0, 8) }) });
       trace({ listing: timings, ms: Date.now() - began });
       return describeRows(rows, { inside: calls.getStore()?.caller !== undefined });
     })();
@@ -2224,7 +2230,7 @@ async function listEnvironment(options: Options): Promise<string> {
     const got = await within(listed, Math.max(1000, LISTING_LIMIT_MS - (Date.now() - began)), late);
     if (got !== late) return got;
     // The platform's list came back and the sandboxes' own answers did not all: the list is given, with what was not asked said.
-    const said = lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined);
+    const said = lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined, !remote.isConnected());
     keepAsking(listingKey(options), listed, said, LISTING_LIMIT_MS);
     return said;
   } catch (error) {

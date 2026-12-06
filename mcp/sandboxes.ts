@@ -8,7 +8,7 @@
 // checkout except, for a sandbox this checkout did start, the label its fork was given here.
 import { connectionTo } from "../src/connection.ts";
 import { listCaptures, liveSandboxes } from "../src/raildev.ts";
-import { attachByName } from "../src/sandbox.ts";
+import { attachById } from "../src/sandbox.ts";
 import { lockedWords } from "./workspace.ts";
 import type { Channel, Where } from "./workspace.ts";
 
@@ -251,19 +251,21 @@ export function namedArguments(tool: string, args: Record<string, unknown>, sand
 
 /**
  * Where a sandbox's workspace is inside it. A sandbox this checkout started is where this checkout put it; any other
- * says so itself, in the record its seed left on its disk (the client's `attachByName`: one read through the Files
+ * says so itself, in the record its seed left on its disk (the client's `attachById`, since the id is already held: one read through the Files
  * API, kept for the life of this process, since a workspace does not move). Never assumed from this checkout's name.
  */
 type Locate = (environment: string, id: string) => Promise<string>;
 const LOCATE_MS = 8000;
-let locate: Locate = async (environment, id) => (await attachByName(environment, id)).target.projectDir;
-export const setLocate = (next: Locate | undefined): void => void ((locate = next ?? (async (environment, id) => (await attachByName(environment, id)).target.projectDir)), located.clear());
+// By id: the caller has just listed the environment's sandboxes or was handed one, so the platform's list is not asked again (it was, once per sandbox: 0.5 s each).
+const locateById: Locate = async (environment, id) => (await attachById(environment, id)).target.projectDir;
+let locate: Locate = locateById;
+export const setLocate = (next: Locate | undefined): void => void ((locate = next ?? locateById), located.clear());
 const located = new Map<string, Promise<string>>();
-export function projectDirOf(environment: string, id: string, own?: string, fallback?: string): Promise<string> {
+export function projectDirOf(environment: string, id: string, own?: string, fallback?: string, withinMs = LOCATE_MS): Promise<string> {
   if (own) return Promise.resolve(own);
   // A sandbox with no seed record (brought up before the workspace path) says nothing: the caller's own project is then the only candidate.
   // The same when it does not say within LOCATE_MS (measured: 6 s the first time, under 2 s after): a listing is not held up by one sandbox that is slow to read; the answer is kept when it arrives and used by the next call.
-  if (fallback) return Promise.race([projectDirOf(environment, id).catch(() => fallback), new Promise<string>(resolve => setTimeout(() => resolve(fallback), LOCATE_MS).unref?.())]);
+  if (fallback) return Promise.race([projectDirOf(environment, id).catch(() => fallback), new Promise<string>(resolve => setTimeout(() => resolve(fallback), withinMs).unref?.())]);
   let found = located.get(id);
   if (!found) {
     found = locate(environment, id);
@@ -317,26 +319,37 @@ export function liveIn(environment: string, maxAgeMs = 2000): Promise<Listed[]> 
 export const forgetLive = (): void => asked.clear();
 
 /** Asks each running sandbox's daemon what it is doing, all at once: a sandbox that does not answer in time is listed with why, never left out. */
-export async function survey(live: Listed[], environment: string, ownProjectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string; timed?: (row: { id: string; locateMs: number; stateMs?: number }) => void } = {}): Promise<Row[]> {
+export async function survey(live: Listed[], environment: string, ownProjectDir: string, options: { timeoutMs?: number; locateMs?: number; labels?: Record<string, string>; home?: string; timed?: (row: { id: string; locateMs: number; stateMs?: number }) => void; state?: (sandbox: Listed, projectDir: string, timeoutMs: number) => Promise<unknown> } = {}): Promise<Row[]> {
+  const stateMs = options.timeoutMs ?? 12_000;
+  const locateMs = options.locateMs ?? LOCATE_MS;
+  const ask = options.state ?? ((sandbox: Listed, projectDir: string, timeoutMs: number) => channelOf({ sandboxId: sandbox.id, environmentId: environment, projectDir }, { name: sandbox.name ?? undefined }).request("/state", {}, { timeoutMs }));
   return Promise.all(
     live.map(async (sandbox): Promise<Row> => {
       const marks = { ...(options.labels?.[sandbox.id] ? { label: options.labels[sandbox.id]! } : {}), ...(options.home === sandbox.id ? { home: true } : {}) };
       if (sandbox.status !== "RUNNING") return { ...sandbox, ...marks, doing: {} };
-      const began = Date.now();
-      let locateMs = 0;
-      try {
-        // A sandbox this checkout started is where this checkout put it; any other says where its workspace is.
-        const projectDir = await projectDirOf(environment, sandbox.id, options.labels?.[sandbox.id] ? ownProjectDir : undefined, ownProjectDir);
-        locateMs = Date.now() - began;
-        const state = (await channelOf({ sandboxId: sandbox.id, environmentId: environment, projectDir }, { name: sandbox.name ?? undefined }).request("/state", {}, { timeoutMs: options.timeoutMs ?? 12_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
-        options.timed?.({ id: sandbox.id, locateMs, stateMs: Date.now() - began - locateMs });
-        return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
-      } catch (error) {
-        options.timed?.({ id: sandbox.id, locateMs: locateMs || Date.now() - began });
-        return { ...sandbox, ...marks, doing: { error: error instanceof Error ? error.message : String(error) } };
-      }
+      // Each sandbox has its own time, whatever the read or the connection does with theirs: one that does not answer in
+      // it is a row that says so, by name, and never holds the others' answers back or drops out of the list.
+      const silent = new Promise<Row>(resolve => setTimeout(() => resolve({ ...sandbox, ...marks, doing: { error: `no answer within ${Math.round((locateMs + stateMs) / 1000)} s` } }), locateMs + stateMs).unref?.());
+      return Promise.race([row(sandbox, marks), silent]);
     }),
   );
+  async function row(sandbox: Listed, marks: { label?: string; home?: boolean }): Promise<Row> {
+    {
+      const began = Date.now();
+      let tookLocate = 0;
+      try {
+        // A sandbox this checkout started is where this checkout put it; any other says where its workspace is.
+        const projectDir = await projectDirOf(environment, sandbox.id, options.labels?.[sandbox.id] ? ownProjectDir : undefined, ownProjectDir, locateMs);
+        tookLocate = Date.now() - began;
+        const state = (await ask(sandbox, projectDir, stateMs)) as { where: Where; lock?: string; step?: Doing["step"] };
+        options.timed?.({ id: sandbox.id, locateMs: tookLocate, stateMs: Date.now() - began - tookLocate });
+        return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
+      } catch (error) {
+        options.timed?.({ id: sandbox.id, locateMs: tookLocate || Date.now() - began });
+        return { ...sandbox, ...marks, doing: { error: error instanceof Error ? error.message : String(error) } };
+      }
+    }
+  }
 }
 
 /** The captures and saves the environment holds, for what to say of a sandbox that is gone. Empty when the platform cannot say. */

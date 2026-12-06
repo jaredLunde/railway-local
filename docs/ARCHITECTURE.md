@@ -469,7 +469,7 @@ never do. "Runs" says where its processes execute.
     six tools, `railway_status`, `railway_check`, `railway_open` and `railway_ship` is looked up
     among the environment's live sandboxes (`liveSandboxes`: the platform's `Sandbox.name`,
     lineage by `sourceSandboxId`), not in this checkout's record. Where a sandbox this checkout did
-    not start keeps its workspace is read from that sandbox's own seed record (`attachByName`),
+    not start keeps its workspace is read from that sandbox's own seed record (`attachById`: the id is already held, so the platform's list is not asked again),
     not taken from this checkout's project name. `sandbox=` on `railway_logs`, `railway_env` and
     `railway_show` reaches any of them (one exec, or its daemon's answer); on `railway_save`,
     `railway_sweep` and `railway_down` it names this checkout's base or one of
@@ -551,7 +551,7 @@ never do. "Runs" says where its processes execute.
   | `src/evaluate.ts`, `src/graph.ts`, `src/link.ts` | `evaluate`, `findConfigFile`, `projectSlug`, `mapTrees`, `projectRoot`, `warmToken` |
   | `src/plan.ts`, `src/state.ts`, `src/ui.ts` | `CRON_KEY`, `ROUTER_KEY`, `STORAGE_KEY`, `StateDir`, `mask` |
   | `src/docker.ts` | `containerLogs`, `dockerAvailable`, `sleep` |
-  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachByName`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
+  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachById`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
   | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `disconnect`, `startSession`, `requestServer` |
   | `src/raildev.ts` | `heldToken`, `listCaptures`, `listTemplates`, `liveSandboxes`, `mintToken`, `panelUrl`, `sandboxRoom`, `templateName` |
   | `src/watch.ts` | `describeApplied`, `editInFlight`, `following`, `followingLines`, `stopFollowing` |

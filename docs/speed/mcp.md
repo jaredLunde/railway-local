@@ -820,6 +820,16 @@ platform's list only and "railway_status again asks"; asked again at once it was
 the answer shared between askers for 10 s was the late one. Fixed after the run, unit only: the answer kept is the
 asking still going (`keepAsking`). The check from inside that failed in run 5 passed with the loosened anchor.
 
+**Where a listing's 8 s went (read, and timed without reaching a sandbox, load about 6).** The platform's list of
+sandboxes is one query: 0.53, 0.54, 0.55 s. Per sandbox, in series (across sandboxes in parallel): the platform's
+list asked again (`attachByName`, 0.5 s, now `attachById`), one Files API read of the sandbox's seed record (its own
+bound was 8 s, the listing's whole time; now 3 s), then the connection and `/state` (now 4 s); a sandbox that does not
+answer in its 7 s is a row that says so. On a server that has just started, the token is the wait: `raildev token`
+took 13.4 s. **That is raildev's local CLI, a developer tool's path and not the product's (a person's client holds a
+token already): it is never counted against a product number**, and a listing that runs out of time behind it says
+that the server is still obtaining its token and to ask again. Each listing's own timings (token and target, the
+list, per sandbox the locating read and the daemon's answer) are in the trace when `RAILWAY_MCP_TRACE` is set.
+
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
 local target of a project with no Railway file, an edit's result loads the plan once more to say what runs.
