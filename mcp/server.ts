@@ -23,7 +23,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { requestServer } from "../src/apply-client.ts";
-import { connectionTo, disconnect } from "../src/connection.ts";
+import { connectionTo, disconnect, startSession } from "../src/connection.ts";
 import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
@@ -55,7 +55,7 @@ import { changesOf, describeChanges, newestVerified, verifiedOf } from "./change
 import type { VerifiedRecord } from "./changes.ts";
 import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
-import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
+import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
 import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, InsideAddress, Passed, Where } from "./workspace.ts";
@@ -1592,7 +1592,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
     "Call railway_status once: it returns when every fork is up (or says which failed). railway_sweep waits for them by itself and runs one candidate per fork; railway_run fork=<label> runs one command in one." + (workspaceMode() ? " railway_edit fork=<label> changes one fork's code, and nothing done in a fork reaches the base or another fork." : ""),
     // Asked from inside the base (relayed): what a fork is to the host the agent runs under, and where to verify in one.
     calls.getStore()?.caller !== undefined
-      ? `Each fork's disk is a copy of this sandbox's, the host's own state included (its threads, this conversation among them): a fork is NOT open in the host until it is opened (railway_open fork=<label>), and opening it makes it an environment of its own. ${verifyInside(addressesInside(site), { name: "a fork", naming: "fork=<label>" })}`
+      ? `${FORK_CARRIES} ${verifyInside(addressesInside(site), { name: "a fork", naming: "fork=<label>" })}`
       : "",
   ].filter(Boolean).join("\n");
   return sandboxResult(canvas, site, lead);
@@ -2142,10 +2142,19 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   if (!prepared) return { content: [{ type: "text", text: `The sandbox could not be prepared: it did not answer the whole request (${maskUrlPasswords(ran.output.trim()).split("\n").slice(-2).join(" | ").slice(0, 300) || `exit ${ran.status}`}). Nothing is known to have changed in it; railway_open again is safe.` }], isError: true };
   // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
   attachRelay(site, box, target.projectDir);
-  // The opener's half of the sandbox's lifetime: the daemon is told of the host's server when one is running.
+  // The opener's half of the sandbox's lifetime. First the counted session: only a caller outside can start it, and
+  // without it nothing inside holds the sandbox (decision long-think). Then the daemon is told of the host's server when one is running.
+  progress("making sure the sandbox's counted session is running", 2, 3);
+  const session = await ensureSession({
+    state: async () => {
+      if (!channel) throw new Error("no daemon to ask");
+      return channel.request("/state", {});
+    },
+    start: () => startSession({ sandboxId: box.id, environmentId: environment, projectDir: target.projectDir }, { force: true }),
+  });
   const registered = await registerHost(prepared, channel ? (route, body) => channel.request(route, body) : undefined);
   progress("prepared", 3, 3);
-  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered, session), { session: session as unknown as Record<string, unknown>, sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }
 
 /** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */

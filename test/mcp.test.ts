@@ -1220,8 +1220,9 @@ test("an edit in the sandbox never overwrites a change it has not seen: a file c
     const seen = /apps\/api\/src\/db\.ts \(\d+ lines?, hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
     daemon.nativeWrite("apps/api/src/db.ts", "export const db = 2; // changed in the sandbox by its own agent\n");
     const stale = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 3", hash: seen });
-    assert.match(stale.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names.*Read it with railway_read, then pass its hash/s);
-    assert.match(stale.text, new RegExp(`The file's hash is now ${h(daemon, "apps/api/src/db.ts")}\\. If you were repeating an edit, it may already be applied`));
+    assert.match(stale.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names.*only a read gives the hash an edit needs/s);
+    assert.match(stale.text, /If you were repeating an edit, it may ALREADY BE APPLIED\. Read the file with railway_read/);
+    assert.ok(!stale.text.includes(h(daemon, "apps/api/src/db.ts")) && !JSON.stringify(stale.structured).includes(h(daemon, "apps/api/src/db.ts")), "a refusal never gives the file's hash now, in words or in data");
     assert.match(daemon.files.get("apps/api/src/db.ts")!, /db = 2/);
     const again = /hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
     assert.equal((await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 2", new: "db = 3", hash: again })).isError, false);

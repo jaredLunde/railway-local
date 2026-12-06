@@ -28,12 +28,26 @@ test("tools from inside: this server knows which sandbox it is in from the sessi
   try {
     assert.equal(selfOf({}), undefined);
     assert.deepEqual(selfOf({ RAILWAY_SANDBOX_ID: SELF.id }, join(dir, "none.json")), { id: SELF.id });
-    assert.deepEqual(selfOf({ RAILWAY_MCP_INSIDE: "abc", RAILWAY_SANDBOX_ID: SELF.id, RAILWAY_MCP_SANDBOX_NAME: "given" }, join(dir, "none.json")), { id: "abc", name: "given" });
+    // Registered for this very sandbox (railway_open wrote the entry here): the registered name is this sandbox's.
+    assert.deepEqual(selfOf({ RAILWAY_MCP_INSIDE: SELF.id, RAILWAY_SANDBOX_ID: SELF.id, RAILWAY_MCP_SANDBOX_NAME: "given" }, join(dir, "none.json")), { id: SELF.id, name: "given" });
+    assert.deepEqual(selfOf({ RAILWAY_MCP_INSIDE: SELF.id, RAILWAY_MCP_SANDBOX_NAME: "given" }, join(dir, "none.json")), { id: SELF.id, name: "given" }, "nothing of its own to read: the registration is all there is");
     const record = join(dir, "seed.json");
     writeFileSync(record, JSON.stringify({ sandbox: SELF.id, name: SELF.name }));
     assert.deepEqual(selfOf({ RAILWAY_SANDBOX_ID: SELF.id }, record), SELF);
     // A fork's disk holds its source's record: that name is not this sandbox's.
     assert.deepEqual(selfOf({ RAILWAY_SANDBOX_ID: "another-id" }, record), { id: "another-id" });
+    // copy-settle: a COPY (a fork, a start from a template, a resume) carries the agent CLI's configuration from the base, so
+    // the registered id and name are the BASE's. Home is the sandbox's own identity, read now; the registration says only "inside".
+    const base = { RAILWAY_MCP_INSIDE: SELF.id, RAILWAY_MCP_SANDBOX_NAME: SELF.name };
+    assert.deepEqual(selfOf({ ...base, RAILWAY_SANDBOX_ID: "fork-id" }, join(dir, "none.json")), { id: "fork-id" }, "the session's own id wins; the base's name is not taken");
+    assert.deepEqual(selfOf({ ...base, RAILWAY_SANDBOX_ID: "fork-id" }, record), { id: "fork-id" }, "a record still naming the source gives no name either");
+    const settled = join(dir, "settled.json");
+    writeFileSync(settled, JSON.stringify({ sandbox: "fork-id", name: "fork-name" }));
+    assert.deepEqual(selfOf({ ...base, RAILWAY_SANDBOX_ID: "fork-id" }, settled), { id: "fork-id", name: "fork-name" });
+    assert.deepEqual(selfOf(base, settled), { id: "fork-id", name: "fork-name" }, "no id in the environment (a server the host's launcher started): the record the copy's ready rewrote is its identity");
+    // Read at run time, not once: the same process answers with the new identity as soon as the record says it.
+    writeFileSync(settled, JSON.stringify({ sandbox: "resumed-id", name: "resumed-name" }));
+    assert.deepEqual(selfOf(base, settled), { id: "resumed-id", name: "resumed-name" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

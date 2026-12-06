@@ -33,23 +33,30 @@ export interface Self {
 }
 
 /**
- * The sandbox this server is running in, or undefined on a person's machine. The platform sets RAILWAY_SANDBOX_ID in
- * every session of a sandbox; RAILWAY_MCP_INSIDE says it outright for a process started some other way. The name is
- * the platform's (`Sandbox.name`), which the sandbox itself only knows from the record its seed left on its disk.
+ * The sandbox this server is running in, or undefined on a person's machine. WHICH sandbox is read here, at run time,
+ * from the sandbox's own identity: RAILWAY_SANDBOX_ID, which the platform sets in every session of a sandbox, or
+ * failing that the record on its disk (`seed.json`, whose `sandbox` a copy's ready procedure rewrites to the copy's
+ * own id). The value this server was REGISTERED with (RAILWAY_MCP_INSIDE, written into the agent CLI's configuration
+ * by railway_open) says only "I am inside": a fork, a start from a template and a resume all carry that file from
+ * the sandbox it was written in, so as an id it names the base (decision copy-settle). It is used as the id only
+ * when the sandbox says nothing of itself. The name is the platform's (`Sandbox.name`): the record's when the record
+ * is this sandbox's, the registered one only when the registration was made for this very sandbox.
  */
 export function selfOf(env: NodeJS.ProcessEnv = process.env, seedRecord = "/work/.rlocal/seed.json"): Self | undefined {
-  const id = (env.RAILWAY_MCP_INSIDE || env.RAILWAY_SANDBOX_ID || "").trim();
-  if (!id) return undefined;
-  let name = env.RAILWAY_MCP_SANDBOX_NAME?.trim() || undefined;
-  if (!name && existsSync(seedRecord)) {
+  const registered = (env.RAILWAY_MCP_INSIDE || "").trim();
+  const own = (env.RAILWAY_SANDBOX_ID || "").trim();
+  if (!registered && !own) return undefined;
+  let seeded: { sandbox?: unknown; name?: unknown } = {};
+  if (existsSync(seedRecord)) {
     try {
-      const seeded = JSON.parse(readFileSync(seedRecord, "utf8")) as { sandbox?: string; name?: string };
-      // A fork's disk carries its source's record: the name there is the source's, not this sandbox's.
-      if (seeded.sandbox === id && typeof seeded.name === "string") name = seeded.name;
+      seeded = JSON.parse(readFileSync(seedRecord, "utf8")) as typeof seeded;
     } catch {
-      // No name, then.
+      // No record, then.
     }
   }
+  const recorded = typeof seeded.sandbox === "string" ? seeded.sandbox.trim() : "";
+  const id = own || recorded || registered;
+  const name = recorded === id && typeof seeded.name === "string" && seeded.name ? seeded.name : registered === id ? env.RAILWAY_MCP_SANDBOX_NAME?.trim() || undefined : undefined;
   return { id, ...(name ? { name } : {}) };
 }
 

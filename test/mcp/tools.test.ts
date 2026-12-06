@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { changesOf, describeChanges, describeDiff, newestVerified, verifiedOf } from "../../mcp/changes.ts";
 import { HANDOVER_PATH, PROFILE_GUARD, describeOpen, handoverNote, insideServerConfig, parsePrepared, prepareScript } from "../../mcp/open.ts";
 import { notShippable } from "../../mcp/server.ts";
@@ -107,7 +108,8 @@ test("door A, the remote environment: railway_open's result reports each stage, 
   assert.deepEqual(cold, { guard: "added", agents: ["claude", "codex"], login: true, deps: "installed", serverLoads: true, registered: "claude", note: true, warm: false, repo: true });
   const text = describeOpen(TARGET, cold, { ms: 4200 });
   assert.match(text, /^Sandbox pinned-posts \(4aa004c5\) is prepared to be opened as a remote environment \(4\.2 s\)\. Nothing was copied or converted/);
-  assert.match(text, /done {2}login shell: the guard line is now first in \/root\/\.profile, and `sh -l` runs; it finds claude and codex/);
+  assert.match(text, /done {2}login shell: the lines the host's launcher needs \(IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 \(a turn as root is refused without the first\), then the guard line\) are now first in \/root\/\.profile; `sh -l` runs; it finds claude and codex/);
+  assert.match(describeOpen(TARGET, { ...cold, guard: "present", bashFile: "/root/.bash_profile" }, { ms: 1 }), /are already first in \/root\/\.profile, and in \/root\/\.bash_profile, which a login bash reads INSTEAD of \.profile; `sh -l` runs/);
   assert.match(text, /done {2}registered with Claude Code in the sandbox \(user scope\) as railway-dev/);
   assert.match(text, /not on this sandbox's disk yet: the first open downloads and starts it \(43 s measured, 185 MB\)/);
   assert.match(text, /host ssh\.railway-develop\.com, port 2222, user sbx:e34d4020-0000-4000-8000-000000000000:4aa004c5-b4df-44a2-8b7a-9afeac89ec7d\./);
@@ -116,7 +118,7 @@ test("door A, the remote environment: railway_open's result reports each stage, 
   assert.match(text, /Not built: holding the door open after this conversation ends, the pairing link/);
   const broken = describeOpen(TARGET, { ...cold, guard: "failed", login: false, serverLoads: false, deps: "failed", registered: "no-claude", note: false, warm: true, repo: false }, { ms: 900 });
   assert.match(broken, /is NOT ready to be opened/);
-  assert.match(broken, /NOT DONE {2}login shell: the guard line could not be written; `sh -l` fails, so the host's launcher will too/);
+  assert.match(broken, /NOT DONE {2}login shell: the lines the host's launcher needs could not be written to \/root\/\.profile: a host's server started through it lacks IS_SANDBOX=1, and a turn as root is refused; `sh -l` fails, so the host's launcher will too/);
   assert.match(broken, /NOT DONE {2}the railway tools for the agent inside: this server does not start there \(its dependency could not be installed\)/);
   assert.match(broken, /NOT DONE {2}not registered: no claude CLI in the sandbox/);
   assert.match(broken, /already on this sandbox's disk: the open is a warm one/);
@@ -536,10 +538,21 @@ test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes
     const twice = await call("railway_edit", same);
     assert.equal(twice.isError, true);
     assert.match(twice.text, /NOTHING WAS CHANGED \(all or none\): operation 1 of 1 \(svc\/hash3\/count\.ts\) was refused: the file is not what the hash you passed names/);
-    assert.match(twice.text, new RegExp(`The file's hash is now ${second}\\. If you were repeating an edit, it may already be applied: read the file before deciding\\.`));
+    assert.match(twice.text, /If you were repeating an edit, it may ALREADY BE APPLIED\. Read the file with railway_read and look before deciding: only a read gives the hash an edit needs\./);
+    // The refusal gives NO hash (the stand-in daemon's reply still carries one: it is not passed on, in words or in data), so
+    // a third sending built from whatever the second printed cannot apply either: "read it first" is not words only.
+    const refusedWhole = JSON.stringify(await server.callTool("railway_edit", { cwd: root, target: "sandbox", ...same }));
+    assert.ok(!refusedWhole.includes(second), "the file's hash now is nowhere in the refusal");
+    for (const found of new Set([...refusedWhole.matchAll(/[0-9a-f]{12,16}/g)].map(match => match[0]))) {
+      const third = await call("railway_edit", { ...same, hash: found });
+      assert.equal(third.isError, true, `a third sending with ${found}, taken from the refusal, is refused`);
+    }
+    const third = await call("railway_edit", same);
+    assert.equal(third.isError, true);
     assert.equal(live.files.get(P), "export const count = 1 + 1;\n", "ONE write: the second sending did not apply again");
     assert.equal(live.generation, 2);
-    assert.deepEqual(routes("/edit").map(request => (request.body.operations as Array<{ hash?: string }>)[0]!.hash), [first, first], "what the daemon was sent is the caller's hash both times, not one this server moved on");
+    assert.ok(routes("/edit").length >= 4 && routes("/edit").every(request => (request.body.operations as Array<{ hash?: string }>)[0]!.hash !== second), "the same call sent four times: never once was the daemon sent the hash the file has now");
+    assert.equal((routes("/edit")[1]!.body.operations as Array<{ hash?: string }>)[0]!.hash, first, "what the daemon was sent is the caller's hash, not one this server moved on");
     assert.equal(routes("/read").length, 1, "the server read nothing of its own: the one read is the agent's");
 
     // A chain of edits needs no read between them: the next edit carries the hash the last result printed.
@@ -565,13 +578,15 @@ test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes
 
     // A hash that is not the file's (a guess, or a shortened one) goes as it is and is refused by the daemon: exact, all 16.
     const short = await call("railway_edit", { path: P, old: "2", new: "3", hash: hashOf(live.files.get(P)!).slice(0, 12) });
-    assert.match(short.text, /NOTHING WAS CHANGED.*The file's hash is now [0-9a-f]{16}\./s);
+    assert.match(short.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names/s);
+    assert.doesNotMatch(short.text, /[0-9a-f]{16}/);
     assert.equal((routes("/edit").at(-1)!.body.operations as Array<{ hash?: string }>)[0]!.hash!.length, 12);
 
     // railway_write: a new file needs none; over a file that exists none is refused by the daemon (no read made for it), and the file's hash lets it through.
     assert.equal((await call("railway_write", { path: "svc/hash3/new.ts", content: "new\n" })).isError, false);
     const clobber = await call("railway_write", { path: "svc/hash3/c.ts", content: "clobber\n" });
-    assert.match(clobber.text, /NOTHING WAS CHANGED.*The file's hash is now /s);
+    assert.match(clobber.text, /NOTHING WAS CHANGED.*you passed no hash for a file that exists.*Read the file with railway_read/s);
+    assert.doesNotMatch(clobber.text, /[0-9a-f]{16}/);
     assert.equal(live.files.get("svc/hash3/c.ts"), "gamma\n");
     const over = await call("railway_write", { files: [{ path: "svc/hash3/c.ts", content: "delta\n", hash: hashOf("gamma\n") }] });
     assert.match(over.text, new RegExp(`svc/hash3/c\\.ts \\(hash ${hashOf("delta\n")}\\)`));
@@ -607,53 +622,161 @@ test("from inside a sandbox: a fork asked about is ANOTHER sandbox and home has 
   assert.ok(Buffer.byteLength(skill) < 15_500, `${Buffer.byteLength(skill)} bytes`);
 });
 
-test("railway_open on a fork: the host's state its disk carried from the base is found, the carried environment id is removed once and never under a running server, and the result says what was carried and what was done", async () => {
-  const { describeCarried, HOST_ENVIRONMENT_ID, HOST_OPENED_FOR } = await import("../../mcp/open.ts");
-  const base = { sandboxId: "052f4c33-255f-4150-818a-13ade27709bd", environmentId: "env-1", name: "pinned", projectDir: "/work/launchpad" };
-  const fork = { ...base, sandboxId: "229a57a3-0000-0000-0000-000000000000", name: "pinned-try-1", fork: true };
-  assert.doesNotMatch(prepareScript(base, "n"), /__carried|rm -f/, "a sandbox that is not a fork: nothing is looked for and nothing removed");
-  const script = prepareScript(fork, "n");
-  assert.ok(script.includes(`rm -f ${HOST_ENVIRONMENT_ID}`) && script.includes(HOST_OPENED_FOR));
-  // Run the script's own lines for the carried state against a scratch root, as sh would in the sandbox.
-  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } = await import("node:fs");
+test("railway_open's login-file lines: IS_SANDBOX=1 and the browser-sandbox variable reach a host's server started through `sh -l` AND through `bash -l`, whichever file a login bash reads; the guard still stops a plain sh before the bash-only rest; written once", async () => {
+  const { profileScript, profileBlock, PROFILE_EXPORTS } = await import("../../mcp/open.ts");
+  const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { spawnSync, spawn } = await import("node:child_process");
-  const root = mkdtempSync(join(tmpdir(), "rlocal-carried-"));
-  const lines = (target: typeof fork | typeof base) => prepareScript(target, "n").split("\n").filter(line => /CARRIED|rlocal-opened-for/.test(line)).join("\n").replaceAll("/root/.t3", `${root}/.t3`);
-  const run = (target: typeof fork | typeof base, serving = "") => spawnSync("sh", ["-c", `SP=${serving}\n${lines(target)}`], { encoding: "utf8" }).stdout.trim();
+  const { spawnSync } = await import("node:child_process");
+  assert.deepEqual(PROFILE_EXPORTS, ["export IS_SANDBOX=1", "export T3CODE_SERVER_BROWSER_SANDBOX=0"]);
+  assert.ok(prepareScript(TARGET, "n").startsWith(profileScript()), "the first thing the prepare does");
+  // With a settle command named, it is the block's first line, before the exports, and its failure or output stops nothing.
+  assert.match(profileBlock(true, "rlocal settle"), /^# >>> rlocal[^\n]*\nrlocal settle >\/dev\/null 2>&1 \|\| true\nexport IS_SANDBOX=1\nexport T3CODE_SERVER_BROWSER_SANDBOX=0\n\[ -n "\$\{BASH_VERSION:-\}" \] \|\| return 0\n# <<< rlocal <<<$/);
+  assert.doesNotMatch(profileBlock(true), /settle/, "no settle command has been named yet: no such line");
+  const sh = ["/bin/dash", "/usr/bin/dash"].find(existsSync) ?? "sh"; // a plain POSIX sh, as the sandbox image's sh is
+  const bash = ["/bin/bash", "/usr/bin/bash"].find(existsSync) ?? "bash"; // the system's own, by path: a version manager's shim is not a shell
+  const said = (home: string, shell: string) => spawnSync(shell, ["-l", "-c", 'echo "[$IS_SANDBOX|$T3CODE_SERVER_BROWSER_SANDBOX|${REST:-}|${SETTLED:-}]"'], { encoding: "utf8", cwd: home, env: { HOME: home, PATH: "/usr/bin:/bin" } });
+  const write = (home: string, settle = "") => spawnSync("sh", ["-c", profileScript(home, settle)], { encoding: "utf8" }).stdout.trim().split("\n");
+  const bashOnly = "shopt -s histappend 2>/dev/null || exit 9\nexport REST=ran\n"; // what the image's .profile is like: a plain sh must not reach it
+  const homes: string[] = [];
+  const home = () => (homes.push(mkdtempSync(join(tmpdir(), "rlocal-profile-"))), homes.at(-1)!);
   try {
-    assert.equal(run(fork), "__carried none", "no host state on the disk");
-    assert.equal(existsSync(join(root, ".t3")), false, "and none is made");
+    // 1. The image as it is: a bash-only .profile, no .bash_profile.
+    const plain = home();
+    writeFileSync(join(plain, ".profile"), bashOnly);
+    assert.deepEqual(write(plain), ["__guard added", "__bashfile none"]);
+    assert.match(said(plain, sh).stdout, /\[1\|0\|\|\]/, "sh -l: the exports, and the guard returned before the bash-only rest");
+    assert.equal(said(plain, sh).status, 0);
+    assert.match(said(plain, bash).stdout, /\[1\|0\|ran\|\]/, "bash -l with no file of its own reads .profile: the exports and the rest");
+    const once = readFileSync(join(plain, ".profile"), "utf8");
+    assert.deepEqual(write(plain), ["__guard present", "__bashfile none"]);
+    assert.equal(readFileSync(join(plain, ".profile"), "utf8"), once, "a second open changes nothing");
+    assert.ok(once.endsWith(bashOnly) && once.split("# >>> rlocal").length === 2);
+    // 2. A sandbox prepared by an earlier version (the lone guard line first): replaced by the block, not doubled.
+    const older = home();
+    writeFileSync(join(older, ".profile"), `${PROFILE_GUARD}\n${bashOnly}`);
+    assert.deepEqual(write(older), ["__guard added", "__bashfile none"]);
+    assert.equal(readFileSync(join(older, ".profile"), "utf8").split(PROFILE_GUARD).length, 2, "one guard line");
+    assert.match(said(older, sh).stdout, /\[1\|0\|\|\]/);
+    // 3. A .bash_profile exists: a login bash reads it and SKIPS .profile, so the exports are put there too (no guard: it is bash's own file).
+    const withBash = home();
+    writeFileSync(join(withBash, ".profile"), bashOnly);
+    writeFileSync(join(withBash, ".bash_profile"), "export REST=bash-profile\n");
+    assert.deepEqual(write(withBash), ["__guard added", `__bashfile ${withBash}/.bash_profile`]);
+    assert.match(said(withBash, bash).stdout, /\[1\|0\|bash-profile\|\]/);
+    assert.match(said(withBash, sh).stdout, /\[1\|0\|\|\]/);
+    assert.doesNotMatch(readFileSync(join(withBash, ".bash_profile"), "utf8"), /BASH_VERSION/);
+    assert.deepEqual(write(withBash), ["__guard present", `__bashfile ${withBash}/.bash_profile`]);
+    // 4. Only .bash_login: the same, there.
+    const withLogin = home();
+    writeFileSync(join(withLogin, ".profile"), bashOnly);
+    writeFileSync(join(withLogin, ".bash_login"), "export REST=bash-login\n");
+    assert.deepEqual(write(withLogin), ["__guard added", `__bashfile ${withLogin}/.bash_login`]);
+    assert.match(said(withLogin, bash).stdout, /\[1\|0\|bash-login\|\]/);
+    // 5. No .profile at all: it is made, so sh -l still gets the exports.
+    const none = home();
+    assert.deepEqual(write(none), ["__guard created", "__bashfile none"]);
+    assert.match(said(none, sh).stdout, /\[1\|0\|\|\]/);
+    // 6. A settle command, once named: it runs first in both shells, and one that fails or prints stops nothing.
+    const settled = home();
+    writeFileSync(join(settled, ".profile"), bashOnly);
+    writeFileSync(join(settled, "settle"), `#!/bin/sh\necho noise; touch ${settled}/ran; exit 3\n`, { mode: 0o755 });
+    write(settled, `${settled}/settle`);
+    const through = said(settled, sh);
+    assert.match(through.stdout, /^\[1\|0\|\|\]\n$/, "silent: the launcher's own output is not disturbed");
+    assert.ok(existsSync(join(settled, "ran")));
+  } finally {
+    for (const each of homes) rmSync(each, { recursive: true, force: true });
+  }
+});
+
+test("railway_open makes sure the sandbox's counted session runs before it reports it open: running is said, not running is started through the client and waited for, and a failure is NOT DONE with the reason", async () => {
+  const { ensureSession, describeSession } = await import("../../mcp/open.ts");
+  const { StandInDaemon } = await import("./daemon.ts");
+  // The stand-in daemon, answering /state as a sandbox's daemon does (src/workspace-server.ts: alive.session).
+  const sandbox = (session: { running: boolean } | undefined) => {
+    const daemon = new StandInDaemon({});
+    const box = { session, starts: 0, asked: 0, state: async () => (box.asked++, { ...((await daemon.request("/state", {}).catch(() => ({}))) as object), ...(box.session ? { alive: { session: box.session } } : {}) }) };
+    return box;
+  };
+  // Running: said, nothing started.
+  const up = sandbox({ running: true });
+  assert.deepEqual(await ensureSession({ state: up.state, start: async () => void up.starts++ }), { how: "running" });
+  assert.equal(up.starts, 0);
+  // Ended by its linger (a fork opened later): started ONCE, from outside, and reported only when the daemon says it runs.
+  const ended = sandbox({ running: false });
+  const started = await ensureSession({ state: ended.state, start: async () => (ended.starts++, setTimeout(() => (ended.session = { running: true }), 30), { session: "s", ms: 1 }), pauseMs: 10 });
+  assert.ok("how" in started && started.how === "started" && started.ms >= 20, JSON.stringify(started));
+  assert.equal(ended.starts, 1);
+  assert.ok(ended.asked >= 3, "asked again until it ran");
+  // No daemon answers at all: the session is the daemon's own start, so it is started.
+  let alive = false;
+  const none = await ensureSession({ state: async () => (alive ? { alive: { session: { running: true } } } : Promise.reject(new Error("No workspace daemon is answering"))), start: async () => void (alive = true), pauseMs: 5 });
+  assert.ok("how" in none && none.how === "started");
+  // Started but never runs; cannot be started; a daemon that says nothing of a session: each NOT DONE, with why.
+  const never = sandbox({ running: false });
+  assert.deepEqual(await ensureSession({ state: never.state, start: async () => undefined, waitMs: 40, pauseMs: 10 }), { failed: "the counted session was started, but after 0 s the sandbox's daemon does not say it is running" });
+  assert.deepEqual(await ensureSession({ state: never.state, start: async () => Promise.reject(new Error("exec refused\nmore")) }), { failed: "the counted session could not be started (exec refused)" });
+  const silent = sandbox(undefined);
+  assert.deepEqual(await ensureSession({ state: silent.state, start: async () => void silent.starts++ }), { failed: "this sandbox's daemon answered but did not say whether its counted session runs, so none was started" });
+  assert.equal(silent.starts, 0);
+  // The words, and the first line of the result.
+  assert.match(describeSession({ how: "running" }), /^ {2}done {2}counted session: running\. It is what keeps the platform from reaping this sandbox while there is work in hand inside/);
+  assert.match(describeSession({ how: "started", ms: 2300 }), /^ {2}done {2}counted session: started now \(2\.3 s; it was not running\)\./);
+  assert.match(describeSession({ failed: "x" }), /^ {2}NOT DONE {2}counted session: x\. Without it nothing holds this sandbox: it is reaped at its idle timeout even with an agent mid-turn inside\. Call railway_open again\.$/);
+  assert.equal(describeSession(undefined), "");
+  const prepared = parsePrepared("__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n__serving none\n__repo yes\n__open_done\n")!;
+  assert.match(describeOpen(TARGET, prepared, { ms: 1 }, undefined, { how: "started", ms: 900 }), /^Sandbox pinned-posts \(4aa004c5\) is prepared to be opened[\s\S]*\n {2}done {2}counted session: started now/);
+  assert.match(describeOpen(TARGET, prepared, { ms: 1 }, undefined, { failed: "the counted session could not be started (exec refused)" }), /^Sandbox pinned-posts \(4aa004c5\) is NOT ready to be opened[\s\S]*\n {2}NOT DONE {2}counted session: the counted session could not be started/);
+  // In the server: railway_open asks before it reports, on whatever sandbox it was pointed at (home, a fork, a named one), through the client's one gate.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,900}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session\)/);
+});
+
+test("railway_open on a copy removes nothing of a host's state and writes no mark (the daemon is the one owner of a copy's carried identity); it says whose state was found, who settles it, and what is not claimed", async () => {
+  const { describeCopy, SETTLED_HOSTS } = await import("../../mcp/open.ts");
+  const base = { sandboxId: "052f4c33-255f-4150-818a-13ade27709bd", environmentId: "env-1", name: "pinned", projectDir: "/work/launchpad" };
+  const fork = { ...base, sandboxId: "229a57a3-0000-0000-0000-000000000000", name: "pinned-try-1", fork: true };
+  for (const target of [base, fork]) {
+    const script = prepareScript(target, "n");
+    assert.doesNotMatch(script, /rlocal-opened-for|environment-id|CARRIED/, "nothing of a host's state is removed or marked, fork or not");
+    assert.doesNotMatch(script.split("\n").filter(line => line.includes(".t3")).join("\n"), />\s*\/root\/\.t3|mv |rm /, "the host's directory is only looked at");
+  }
+  assert.deepEqual(SETTLED_HOSTS.map(host => host.name), ["t3"]);
+  // The one line that looks, run as sh would against a scratch root: it names the hosts whose state is there and changes nothing.
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-copy-"));
+  const look = prepareScript(fork, "n").split("\n").filter(line => line.includes("__hoststate")).join("\n").replaceAll("/root/.t3", `${root}/.t3`);
+  try {
+    assert.equal(spawnSync("sh", ["-c", look], { encoding: "utf8" }).stdout.trim(), "__hoststate");
     mkdirSync(join(root, ".t3/userdata"), { recursive: true });
-    writeFileSync(join(root, ".t3/userdata/environment-id"), "base-environment");
-    // The base is opened: it is not a fork, its id stays, and the disk is marked as the base's.
-    assert.equal(run(base), "");
-    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "base-environment");
-    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), base.sandboxId);
-    // The fork's disk is that disk. A host's server already running on it: nothing is touched, and the disk is not marked as the fork's.
-    const alive = spawn("sleep", ["30"]);
-    assert.equal(run(fork, String(alive.pid)), "__carried serving");
-    alive.kill();
-    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "base-environment");
-    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), base.sandboxId);
-    // No server: the carried id is removed, once.
-    assert.equal(run(fork), "__carried removed");
-    assert.equal(existsSync(join(root, ".t3/userdata/environment-id")), false);
-    assert.equal(readFileSync(join(root, ".t3/rlocal-opened-for"), "utf8"), fork.sandboxId);
-    // The host then writes the fork's own id; a second open leaves it.
-    writeFileSync(join(root, ".t3/userdata/environment-id"), "fork-environment");
-    assert.equal(run(fork), "__carried own");
-    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "fork-environment");
+    writeFileSync(join(root, ".t3/userdata/environment-id"), "its-own-after-a-settle");
+    assert.equal(spawnSync("sh", ["-c", look], { encoding: "utf8" }).stdout.trim(), "__hoststate t3");
+    assert.equal(readFileSync(join(root, ".t3/userdata/environment-id"), "utf8"), "its-own-after-a-settle", "an identity the daemon's settle and the host then made the copy's own is left alone");
+    assert.deepEqual(readdirSync(join(root, ".t3")), ["userdata"], "no mark was written");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  const said = (carried: string) => describeCarried(parsePrepared(`__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n__serving none\n__carried ${carried}\n__repo yes\n__open_done\n`)!);
-  assert.match(said("removed"), /^ {2}done {2}This is a fork: its disk is a copy of the base's, the host's own state \(~\/\.t3: its threads, and the base's environment id\) included\. The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base\.[^\n]*NOT settled by this tool/);
-  assert.match(said("serving"), /^ {2}NOT DONE {2}This is a fork[^\n]*A host's server is ALREADY RUNNING here on that carried state, so the carried environment id was left alone/);
-  assert.match(said("own"), /this fork was opened before/);
-  assert.equal(said("none"), "");
-  assert.equal(describeCarried(parsePrepared("__guard present\n__login ok\n__repo yes\n__open_done\n")!), "", "not a fork: no line");
-  assert.match(describeOpen(fork, parsePrepared(`__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n__serving none\n__carried removed\n__repo yes\n__open_done\n`)!, { ms: 1 }), /\n {2}done {2}This is a fork/);
+  const prepared = (more: string) => parsePrepared(`__guard present\n__agents claude \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n${more}__repo yes\n__open_done\n`)!;
+  assert.deepEqual(prepared("__serving none\n__hoststate t3 \n").hostState, ["t3"]);
+  assert.equal(describeCopy(base, prepared("__serving none\n__hoststate t3 \n")), "", "not a copy: no line");
+  const known = describeCopy(fork, prepared("__serving none\n__hoststate t3 \n"));
+  assert.match(known, /^ {2}note {2}This is a fork: its disk is a copy of the base's, a host's own state included \(its threads, the base's identity, and any turn that was in flight in the base when the fork was made, the asking turn among them/);
+  assert.match(known, /This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried/);
+  assert.match(known, /That is claimed for T3 0\.1\.x, whose state is on this disk; for another host, or another version of it, it is NOT claimed\.$/);
+  // A host with no entry in the daemon's list: the guarantee is not claimed, and the result says so.
+  const unknown = describeCopy(fork, prepared("__serving none\n__hoststate \n"));
+  assert.match(unknown, /NO state of a host the daemon knows \(t3\) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed\.$/);
+  assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon settled this copy, it started on the carried state, and this tool cannot tell which\.$/);
+  assert.match(describeOpen(fork, prepared("__serving none\n__hoststate \n"), { ms: 1 }), /\n {2}note {2}This is a fork[^\n]*NOT claimed\.\n/);
+  // railway_fork asked from inside: the fork carries the asking turn, and what becomes of it when the fork is opened.
+  const { FORK_CARRIES } = await import("../../mcp/open.ts");
+  assert.match(FORK_CARRIES, /its threads, this conversation among them, and THIS TURN, which the copy holds as in flight\. A fork is NOT open in the host until it is opened \(railway_open fork=<label>\)/);
+  assert.match(FORK_CARRIES, /When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as interrupted and nothing runs until someone asks \(claimed for T3 0\.1\.x; for another host, or one started on the fork before its daemon, NOT claimed\)/);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /calls\.getStore\(\)\?\.caller !== undefined\s*\?\s*`\$\{FORK_CARRIES\} /, "said when the fork was asked for from inside (a relayed call), and only then");
 });
 

@@ -99,7 +99,7 @@ test("nothing in src/ or mcp/ names a file under test/ as something to run or re
 const MCP_ENTRY_POINTS: Record<string, string[]> = {
   "src/apply-client.ts": ["requestServer"],
   "src/check.ts": ["check"],
-  "src/connection.ts": ["connectionTo", "disconnect"],
+  "src/connection.ts": ["connectionTo", "disconnect", "startSession"],
   "src/diff.ts": ["diffApplied"],
   "src/docker.ts": ["containerLogs", "dockerAvailable", "sleep"],
   "src/evaluate.ts": ["evaluate", "findConfigFile"],

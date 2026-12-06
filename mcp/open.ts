@@ -2,7 +2,8 @@
 // to make a sandbox openable as a remote environment of the host, and the words for what is left to the person.
 //
 // Done here, in ONE exec in the sandbox, idempotently:
-//   1. the `/root/.profile` guard the stock image needs (T3's launcher runs `sh -l`; the image's .profile is bash-only);
+//   1. the lines a host's server started through a login shell needs, first in `/root/.profile` and in the file a login bash
+//      reads instead when there is one: IS_SANDBOX=1, the browser-sandbox variable, the guard (the image's .profile is bash-only);
 //   2. this MCP server made startable in the sandbox (its one dependency installed beside it) and registered with the
 //      agent CLI there, pointed at the sandbox as its home;
 //   3. the hand-over note the agent in the sandbox is shown by its first railway_status;
@@ -17,6 +18,46 @@
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
 export const PROFILE_GUARD = '[ -n "${BASH_VERSION:-}" ] || return 0';
+/**
+ * What the host's server needs in its environment, which only a login shell can give it: T3's own launcher starts the
+ * server on a remote through a login shell (`$SHELL -l -c …` or `sh -l`; read in T3 0.1.13's desktop bundle by door A)
+ * and sets neither. IS_SANDBOX=1: as root, Claude Code refuses every full-access turn without it (door A's gate
+ * `login`). T3CODE_SERVER_BROWSER_SANDBOX=0: the server's browser cannot start its own sandbox as root.
+ */
+export const PROFILE_EXPORTS = ["export IS_SANDBOX=1", "export T3CODE_SERVER_BROWSER_SANDBOX=0"];
+/**
+ * The command that settles a COPY before a host's server starts on it (the daemon owner's; decision copy-settle-2, 1c).
+ * Not named yet: while this is empty the block holds no such line. It must be fast and silent where there is nothing to settle.
+ */
+export const SETTLE_COMMAND = "";
+const BLOCK_BEGIN = "# >>> rlocal: for a host's server started through a login shell (written by railway_open) >>>";
+const BLOCK_END = "# <<< rlocal <<<";
+
+/**
+ * The lines railway_open keeps FIRST in the login files, as one marked block: the settle (when it has a name), the
+ * exports, and for `.profile` the guard (the image's .profile is bash-only, so a plain `sh -l` stops there, after the
+ * exports). Pure.
+ */
+export function profileBlock(guard: boolean, settle = SETTLE_COMMAND): string {
+  return [BLOCK_BEGIN, ...(settle ? [`${settle} >/dev/null 2>&1 || true`] : []), ...PROFILE_EXPORTS, ...(guard ? [PROFILE_GUARD] : []), BLOCK_END].join("\n");
+}
+
+/**
+ * Shell that puts the block first in `<home>/.profile` (read by `sh -l`, and by a login bash when it has no file of
+ * its own), and in `<home>/.bash_profile` or `<home>/.bash_login` when one exists (a login bash reads the first of
+ * those INSTEAD of .profile). Idempotent: an older block, or the lone guard line of an earlier version, is replaced.
+ * Prints `__guard present|added|created|failed`, and `__bashfile <path>|none|failed`.
+ */
+export function profileScript(home = "/root", settle = SETTLE_COMMAND): string {
+  // awk: drop an existing block, and a guard line left first by an earlier version; keep everything else as it is.
+  const strip = `awk -v b=${quote(BLOCK_BEGIN)} -v e=${quote(BLOCK_END)} -v g=${quote(PROFILE_GUARD)} '$0==b{skip=1;next} $0==e{skip=0;next} skip{next} !seen&&$0==g{seen=1;next} {seen=1;print}'`;
+  const put = (file: string, block: string): string => `{ printf '%s\\n' ${quote(block)}; [ -f ${file} ] && ${strip} ${file}; true; } > ${file}.rlocal && if [ -f ${file} ] && cmp -s ${file}.rlocal ${file}; then rm -f ${file}.rlocal; R=present; elif [ -f ${file} ]; then cat ${file}.rlocal > ${file} && rm -f ${file}.rlocal && R=added || R=failed; else mv ${file}.rlocal ${file} && R=created || R=failed; fi`;
+  return [
+    `${put(`${home}/.profile`, profileBlock(true, settle))}; echo "__guard $R"`,
+    `B=none; for F in ${home}/.bash_profile ${home}/.bash_login; do if [ -f "$F" ]; then B="$F"; break; fi; done`,
+    `if [ "$B" = none ]; then echo "__bashfile none"; else ${put('"$B"', profileBlock(false, settle))}; [ "$R" = failed ] && echo "__bashfile failed" || echo "__bashfile $B"; fi`,
+  ].join("\n");
+}
 export const HANDOVER_PATH = "/work/.rlocal/handover.md";
 const TOOL_DIR = "/opt/rlocal";
 /** Where the host's server (T3's) writes its own pid and port when it runs (seen in test/door-a/lib.ts's launcher). */
@@ -32,10 +73,12 @@ export interface OpenTarget {
   fork?: boolean;
 }
 
-/** The host's (T3's) identity for the environment it runs in; a fork's disk carries the base's. */
-export const HOST_ENVIRONMENT_ID = "/root/.t3/userdata/environment-id";
-/** Written by railway_open: the sandbox the host's state on this disk was last opened for. A fork carries the base's. */
-export const HOST_OPENED_FOR = "/root/.t3/rlocal-opened-for";
+/**
+ * The hosts whose carried state the sandbox's daemon settles in a copy (its table: src/hosts.ts), and where each keeps
+ * its state. railway_open removes nothing of a host's state and writes no mark of its own: the daemon is the one owner
+ * of a copy's carried identity (decision copy-settle-2). This list is only for saying whose state was FOUND.
+ */
+export const SETTLED_HOSTS: Array<{ name: string; state: string; claimed: string }> = [{ name: "t3", state: "/root/.t3/userdata", claimed: "T3 0.1.x" }];
 
 /** The MCP server's entry in the agent CLI's configuration inside the sandbox: this same server, at home there. */
 export function insideServerConfig(target: OpenTarget): { command: string; args: string[]; env: Record<string, string> } {
@@ -50,9 +93,8 @@ export function insideServerConfig(target: OpenTarget): { command: string; args:
 export function prepareScript(target: OpenTarget, note: string): string {
   const config = JSON.stringify(insideServerConfig(target));
   return [
-    // 1. The guard: first line of /root/.profile, once.
-    `P=/root/.profile; G=${quote(PROFILE_GUARD)}`,
-    `if [ ! -f "$P" ]; then echo "__guard absent-profile"; elif [ "$(head -n 1 "$P")" = "$G" ]; then echo "__guard present"; else { printf '%s\\n' "$G"; cat "$P"; } > "$P.rlocal" && mv "$P.rlocal" "$P" && echo "__guard added" || echo "__guard failed"; fi`,
+    // 1. The login files: the block (settle, exports, guard) first in /root/.profile, and in the file a login bash reads instead, if any.
+    profileScript(),
     // The check T3's own documentation gives: a login sh that finds the agent CLIs.
     `echo "__agents $(sh -lc 'for a in claude codex; do command -v $a >/dev/null 2>&1 && printf "%s " $a; done' 2>/dev/null)"`,
     `sh -lc true >/dev/null 2>&1 && echo "__login ok" || echo "__login failed"`,
@@ -66,15 +108,9 @@ export function prepareScript(target: OpenTarget, note: string): string {
     `if ls /root/.t3/runtime/versions/*/ >/dev/null 2>&1; then echo "__host warm"; else echo "__host cold"; fi`,
     // 5. Is the host's server running now? Its own runtime file names its pid; a pid that is not alive is not running.
     `SP=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(${JSON.stringify(HOST_RUNTIME)},"utf8"));if(r.pid>0)console.log(r.pid)}catch{}' 2>/dev/null); if [ -n "$SP" ] && kill -0 "$SP" 2>/dev/null; then echo "__serving $SP"; else echo "__serving none"; fi`,
-    // 6. A fork's disk carries the base's host state. Its environment id is removed once, before any host's server runs here, so the
-    //    host does not take the fork for the base; never under a running server. The marker says whose state this disk's is now.
-    ...(target.fork
-      ? [
-          `CARRIED=none; if [ "$(cat ${HOST_OPENED_FOR} 2>/dev/null)" = ${quote(target.sandboxId)} ]; then CARRIED=own; elif [ ! -d /root/.t3 ]; then CARRIED=none; elif [ -n "$SP" ] && kill -0 "$SP" 2>/dev/null; then CARRIED=serving; elif [ -f ${HOST_ENVIRONMENT_ID} ]; then rm -f ${HOST_ENVIRONMENT_ID} && CARRIED=removed || CARRIED=failed; else CARRIED=no-id; fi; echo "__carried $CARRIED"`,
-        ]
-      : []),
-    // Whose host state this disk holds from now on (only where there is any, and not when a carried one was left as it was).
-    `if [ -d /root/.t3 ] && [ "\${CARRIED:-}" != serving ] && [ "\${CARRIED:-}" != failed ]; then printf '%s' ${quote(target.sandboxId)} > ${HOST_OPENED_FOR} 2>/dev/null; fi`,
+    // 6. Whose state is on this disk, of the hosts the daemon settles in a copy. Looked at only: nothing of a host's state is
+    //    removed or marked here (the sandbox's daemon owns a copy's carried identity).
+    `echo "__hoststate $(for h in ${SETTLED_HOSTS.map(host => `${host.name}:${host.state}`).join(" ")}; do [ -d "\${h#*:}" ] && printf '%s ' "\${h%%:*}"; done)"`,
     `[ -d ${quote(target.projectDir)}/.git ] && echo "__repo yes" || echo "__repo no"`,
     "echo __open_done",
   ].join("\n");
@@ -82,6 +118,8 @@ export function prepareScript(target: OpenTarget, note: string): string {
 
 export interface Prepared {
   guard: string;
+  /** The file a login bash reads instead of .profile, when there is one: the block was put there too. */
+  bashFile?: string;
   agents: string[];
   login: boolean;
   deps: string;
@@ -92,23 +130,73 @@ export interface Prepared {
   repo: boolean;
   /** The pid of the host's server when it is running in the sandbox now. */
   serving?: number;
-  /**
-   * A fork only: what was found of the host's state its disk carried from the base. `removed`: the carried environment id
-   * was removed; `no-id`: state was carried but held no id; `serving`: a host's server already runs on the carried state,
-   * nothing was touched; `own`: this fork was opened before, its state is its own; `none`: no host state on the disk.
-   */
-  carried?: "removed" | "no-id" | "serving" | "own" | "none" | "failed";
+  /** Which hosts the daemon settles have state on this disk (looked at, never changed). */
+  hostState?: string[];
 }
 
-/** The line about a host's state a fork's disk carried from its base, and what was done. Empty for a sandbox that is not a fork. Pure. */
-export function describeCarried(prepared: Prepared): string {
-  const what = "This is a fork: its disk is a copy of the base's, the host's own state (~/.t3: its threads, and the base's environment id) included.";
-  if (prepared.carried === "removed") return `  done  ${what} The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base. The carried threads are still on this disk; a turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting, or the server would run that turn again here, unasked.`;
-  if (prepared.carried === "no-id") return `  done  ${what} It held no environment id, so there was none to remove. A turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting.`;
-  if (prepared.carried === "serving") return `  NOT DONE  ${what} A host's server is ALREADY RUNNING here on that carried state, so the carried environment id was left alone: the host will take this fork for the base's environment, and a turn carried as in flight may have been run again here, unasked. Stop that server, call railway_open again (it removes the carried id), then start it.`;
-  if (prepared.carried === "failed") return `  NOT DONE  ${what} The carried environment id could not be removed: the host will take this fork for the base's environment.`;
-  if (prepared.carried === "own") return "  done  this fork was opened before: the host's state on its disk is its own (the environment id carried from the base was dealt with then).";
-  return "";
+/** What railway_fork says when an agent INSIDE the base asked for the fork: the copy holds the asking turn, and what becomes of it when the fork is opened. */
+export const FORK_CARRIES =
+  "Each fork's disk is a copy of this sandbox's as it was at that moment, the host's own state included: its threads, this conversation among them, and THIS TURN, which the copy holds as in flight. A fork is NOT open in the host until it is opened (railway_open fork=<label>); opening it makes it an environment of its own. When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as interrupted and nothing runs until someone asks (claimed for T3 0.1.x; for another host, or one started on the fork before its daemon, NOT claimed). What you do next happens here, not in the forks.";
+
+/**
+ * For a COPY (a fork): what its disk carries of a host, who settles it, and what is not claimed. railway_open itself
+ * removes nothing. Empty for a sandbox that is not a copy. Pure.
+ */
+export function describeCopy(target: OpenTarget, prepared: Prepared): string {
+  if (!target.fork) return "";
+  const found = SETTLED_HOSTS.filter(host => prepared.hostState?.includes(host.name));
+  const what = "This is a fork: its disk is a copy of the base's, a host's own state included (its threads, the base's identity, and any turn that was in flight in the base when the fork was made, the asking turn among them when an agent inside asked for the fork).";
+  const owner = "This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried (at its own start and when the copy is made ready), so that the host takes this fork for an environment of its own and a carried turn does not go on here by itself; it is stopped, and its thread shows it as interrupted.";
+  const running = prepared.serving !== undefined ? ` A host's server is ALREADY RUNNING here (pid ${prepared.serving}): if it started before the daemon settled this copy, it started on the carried state, and this tool cannot tell which.` : "";
+  if (found.length) return `  note  ${what} ${owner} That is claimed for ${found.map(host => host.claimed).join(", ")}, whose state is on this disk; for another host, or another version of it, it is NOT claimed.${running}`;
+  return `  note  ${what} ${owner} NO state of a host the daemon knows (${SETTLED_HOSTS.map(host => host.name).join(", ")}) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed.${running}`;
+}
+
+/**
+ * The sandbox's COUNTED SESSION (decision long-think): the platform's reaper is held off only by a durable session whose
+ * process runs (`rlocal up --serve --durable`, started from OUTSIDE by the client's `startSession`). An agent inside,
+ * a hold, a registered host: none of them holds anything where no such session runs, and nothing inside can start one.
+ * A fork's session ends by its linger when nobody uses it, so a fork opened later may have none.
+ */
+export type Session = { how: "running" } | { how: "started"; ms: number } | { failed: string };
+
+/**
+ * Makes sure the counted session runs in the sandbox being opened: asks its daemon (`/state`: `alive.session.running`),
+ * and when it is not running, or no daemon answers, starts it through the client and waits until the daemon says it runs.
+ * `state` resolves with the daemon's reply or throws when no daemon answers; `start` is the client's `startSession`.
+ */
+export async function ensureSession(deps: { state: () => Promise<unknown>; start: () => Promise<unknown>; waitMs?: number; pauseMs?: number }): Promise<Session> {
+  const running = async (): Promise<boolean | undefined | "unanswered"> => {
+    try {
+      const reply = (await deps.state()) as { alive?: { session?: { running?: unknown } } } | null;
+      return reply?.alive?.session ? reply.alive.session.running === true : undefined;
+    } catch {
+      return "unanswered";
+    }
+  };
+  const first = await running();
+  if (first === true) return { how: "running" };
+  // A daemon that answers and says nothing of a session is not one that runs as a sandbox's session: starting one beside it could displace it.
+  if (first === undefined) return { failed: "this sandbox's daemon answered but did not say whether its counted session runs, so none was started" };
+  const began = Date.now();
+  try {
+    await deps.start();
+  } catch (error) {
+    return { failed: `the counted session could not be started (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)})` };
+  }
+  const until = Date.now() + (deps.waitMs ?? 30_000);
+  for (;;) {
+    if ((await running()) === true) return { how: "started", ms: Date.now() - began };
+    if (Date.now() >= until) return { failed: `the counted session was started, but after ${Math.round((deps.waitMs ?? 30_000) / 1000)} s the sandbox's daemon does not say it is running` };
+    await new Promise(resolve => setTimeout(resolve, deps.pauseMs ?? 1000));
+  }
+}
+
+/** The result line for the counted session. Pure. */
+export function describeSession(session: Session | undefined): string {
+  if (!session) return "";
+  if ("failed" in session) return `  NOT DONE  counted session: ${session.failed}. Without it nothing holds this sandbox: it is reaped at its idle timeout even with an agent mid-turn inside. Call railway_open again.`;
+  return `  done  counted session: ${session.how === "running" ? "running" : `started now (${(session.ms / 1000).toFixed(1)} s; it was not running)`}. It is what keeps the platform from reaping this sandbox while there is work in hand inside (a turn in flight, a held door); it ends by itself when there has been none for a while.`;
 }
 
 /** What became of registering the host's server with the sandbox's daemon (`POST /host`), for the sandbox's lifetime. */
@@ -147,7 +235,7 @@ export function describeHostRegistration(prepared: Prepared, registered: HostReg
 export function parsePrepared(output: string): Prepared | undefined {
   if (!output.includes("__open_done")) return undefined;
   const said = (step: string): string => new RegExp(`^__${step} ?(.*)$`, "m").exec(output)?.[1]?.trim() ?? "";
-  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}), ...(["removed", "no-id", "serving", "own", "none", "failed"].includes(said("carried")) ? { carried: said("carried") as NonNullable<Prepared["carried"]> } : {}) };
+  return { guard: said("guard"), agents: said("agents").split(/\s+/).filter(Boolean), login: said("login") === "ok", deps: said("deps"), serverLoads: /^__server loads$/m.test(output), registered: said("registered"), note: said("note") === "written", warm: said("host") === "warm", repo: said("repo") === "yes", ...(/^\d+$/.test(said("serving")) ? { serving: Number(said("serving")) } : {}), ...(said("bashfile") && said("bashfile") !== "none" ? { bashFile: said("bashfile") } : {}), ...(/^__hoststate/m.test(output) ? { hostState: said("hoststate").split(/\s+/).filter(Boolean) } : {}) };
 }
 
 /** The hand-over note (design 6.1, "arriving with context"): what was asked, what has been done, what runs, the last check. Pure. */
@@ -178,21 +266,28 @@ export function handoverNote(input: { sandbox: string; asked?: string; changes?:
 export const SSH_ENDPOINT = { raildev: { host: "ssh.railway-develop.com", port: 2222 } } as const;
 
 /** The result of railway_open: each stage as it came out, the exact target, and the steps that are the person's. Pure. */
-export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered): string {
+export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered, session?: Session): string {
   const user = `sbx:${target.environmentId}:${target.sandboxId}`;
   const { host, port } = SSH_ENDPOINT.raildev;
   const alias = `sandbox-${target.name ?? target.sandboxId.slice(0, 8)}`;
   const who = target.name ? `${target.name} (${target.sandboxId.slice(0, 8)})` : target.sandboxId.slice(0, 8);
   const stage = (ok: boolean, good: string, bad: string): string => (ok ? `  done  ${good}` : `  NOT DONE  ${bad}`);
-  const ready = prepared.guard !== "failed" && prepared.login;
+  const ready = prepared.guard !== "failed" && prepared.bashFile !== "failed" && prepared.login && !(session && "failed" in session);
+  const lines = `${SETTLE_COMMAND ? "the settle of a copy, " : ""}IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line`;
+  const also = prepared.bashFile && prepared.bashFile !== "failed" ? `, and in ${prepared.bashFile}, which a login bash reads INSTEAD of .profile` : "";
   return [
     `Sandbox ${who} is ${ready ? "prepared to be opened" : "NOT ready to be opened"} as a remote environment (${(took.ms / 1000).toFixed(1)} s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.`,
     "Prepared in the sandbox:",
-    stage(prepared.guard === "present" || prepared.guard === "added", `login shell: the guard line is ${prepared.guard === "added" ? "now" : "already"} first in /root/.profile, and \`sh -l\` runs${prepared.agents.length ? `; it finds ${prepared.agents.join(" and ")}` : "; it finds NO agent CLI (claude, codex)"}`, `login shell: ${prepared.guard === "absent-profile" ? "there is no /root/.profile" : "the guard line could not be written"}${prepared.login ? "" : "; `sh -l` fails, so the host's launcher will too"}`),
+    stage(
+      ["present", "added", "created"].includes(prepared.guard) && prepared.bashFile !== "failed",
+      `login shell: the lines the host's launcher needs (${lines}) are ${prepared.guard === "present" ? "already" : "now"} first in /root/.profile${prepared.guard === "created" ? " (there was none: it was made)" : ""}${also}; \`sh -l\` runs${prepared.agents.length ? `; it finds ${prepared.agents.join(" and ")}` : "; it finds NO agent CLI (claude, codex)"}`,
+      `login shell: the lines the host's launcher needs could not be written to ${prepared.guard === "failed" ? "/root/.profile" : "the file a login bash reads (/root/.bash_profile or /root/.bash_login)"}: a host's server started through it lacks IS_SANDBOX=1, and a turn as root is refused${prepared.login ? "" : "; `sh -l` fails, so the host's launcher will too"}`,
+    ),
     stage(prepared.serverLoads, `the railway tools for the agent inside: this server starts there (its dependency ${prepared.deps === "present" ? "was already installed" : "was installed"})`, `the railway tools for the agent inside: this server does not start there (${prepared.deps === "failed" ? "its dependency could not be installed" : "it failed to load"}); the agent inside will have no railway_* tools`),
     stage(prepared.registered === "claude", "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home", prepared.registered === "no-claude" ? "not registered: no claude CLI in the sandbox" : "registering with Claude Code in the sandbox failed"),
     stage(prepared.note, `the hand-over note is at ${HANDOVER_PATH}; the agent inside is shown it by its first railway_status`, "the hand-over note could not be written"),
-    describeCarried(prepared),
+    describeCopy(target, prepared),
+    describeSession(session),
     describeHostRegistration(prepared, registered),
     prepared.repo ? "" : "  Note: this sandbox's workspace is not a git repository (it was brought up before the workspace path): the host's diff view will have nothing to show.",
     `The host's server is ${prepared.warm ? "already on this sandbox's disk: the open is a warm one (9 to 14 s measured)" : "not on this sandbox's disk yet: the first open downloads and starts it (43 s measured, 185 MB)"}. It is started by the host's own launcher when the environment is added; this tool does not start it.`,

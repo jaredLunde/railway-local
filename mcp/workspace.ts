@@ -339,7 +339,7 @@ export function describeRead(reply: { where: Where; files: FileRead[] }): string
 }
 
 const REFUSED: Record<NonNullable<EditReply["refused"]>["reason"], string> = {
-  stale: "the file is not what the hash you passed names (it changed since you read it, perhaps by an earlier sending of this same edit, or you passed no hash for a file that exists). Read it with railway_read, then pass its hash",
+  stale: "the file is not what the hash you passed names: it changed since the read that hash came from (or you passed no hash for a file that exists). If you were repeating an edit, it may ALREADY BE APPLIED. Read the file with railway_read and look before deciding: only a read gives the hash an edit needs",
   "no-match": "old was not found in the file. It must match exactly, whitespace included: read the file and copy the text",
   "many-matches": "old occurs more than once. Give more of the surrounding text so it matches once, or pass all=true",
   missing: "no such file",
@@ -510,8 +510,8 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
     const refused = reply.refused;
     const which = refused ? `operation ${refused.index + 1} of ${operations.length} (${refused.path})` : "an operation";
     const rest = refused && operations.length > 1 ? ` The other ${operations.length - 1} operation${operations.length === 2 ? " was" : "s were"} not applied either: send the whole call again with operation ${refused.index + 1} corrected.` : "";
-    const now = refused?.reason === "stale" && refused.currentHash ? `The file's hash is now ${refused.currentHash}. If you were repeating an edit, it may already be applied: read the file before deciding.` : "";
-    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.${rest}`, now, help].filter(Boolean).join("\n");
+    // A stale refusal never names the file's hash now (decision copy-settle-2, 6): with it, a refused repeat would land on the third call.
+    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.${rest}`, help].filter(Boolean).join("\n");
   }
   // Each changed file with the hash it has NOW: the next edit of it carries that, so a chain of edits needs no read between them.
   const hashNow = (path: string): string => (typeof reply.hashes?.[path] === "string" ? ` (hash ${reply.hashes[path]})` : "");
@@ -688,6 +688,9 @@ export const RUN_PROPERTIES = {
 /** Where a tool call is aimed, as a key for what this server remembers about that workspace. */
 export const targetKey = (input: { sandbox?: unknown; fork?: unknown }): string => `${text(input.sandbox) || "home"}/${text(input.fork) || "base"}`;
 
+/** A refusal as a result carries it: never with the file's hash now, in words or in data (only a read gives a hash). */
+const quiet = ({ currentHash: _hash, ...rest }: NonNullable<EditReply["refused"]>): Omit<NonNullable<EditReply["refused"]>, "currentHash"> => rest;
+
 export type ToolText = { text: string; structured: Record<string, unknown>; isError?: boolean };
 
 /**
@@ -719,7 +722,7 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
     });
     const reply = settled.whole;
     noteEdit(seen, key, reply);
-    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: quiet(reply.refused) } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
 }
