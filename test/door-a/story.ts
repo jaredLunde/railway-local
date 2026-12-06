@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { domainOf, fixture, inside, newRun, recordOf } from "../loops/lib.ts";
 import type { Fixture, Inside, Run } from "../loops/lib.ts";
 import { Page, sleep, waitFor } from "./cdp.ts";
-import { newThreadInApp, openDesktop, sendInApp } from "./desktop.ts";
+import { newThreadButtons, newThreadInApp, openDesktop, sendInApp } from "./desktop.ts";
 import { REPO, TOKEN_FILE, aimAtRaildev, alive, evidenceDir, execInSandbox, flag, inputText, loadState, option, repliesOf, threadSend, threadSettle, threadShow, threadStart, threadSteps, treeFacts } from "./lib.ts";
 import type { DoorState, Step } from "./lib.ts";
 
@@ -55,6 +55,12 @@ export interface StoryA {
   threadId: () => string;
   allSteps: () => Promise<Step[]>;
   allReplies: () => Promise<string[]>;
+  /** A story with a night in it: the current thread is over (its steps and replies are kept); the next turn starts a new one. */
+  endThread: () => Promise<void>;
+  /** After the home was replaced (state.json names the new sandbox and its door): everything from here on is asked of the new one. */
+  rehome: () => Promise<void>;
+  page: () => Page | undefined;
+  newThreadTried: () => string;
   repoChanged: () => Promise<string[]>;
   repoHead: () => Promise<string>;
   live: () => Promise<number>;
@@ -68,7 +74,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const label = option("--label", id);
   const model = option("--model", "claude-sonnet-5-5");
   const filming = !flag("--no-film");
-  const state = loadState(label);
+  let state = loadState(label);
   const run = newRun(`${id}-door-a`);
   run.model = model;
   const runId = `${id}-door-a-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
@@ -79,7 +85,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const live = async (): Promise<number> => (await liveSandboxes(facts.environmentId).catch(() => [])).length;
   const door = state.doors.base;
   const copy = state.copy!;
-  const saved = recordOf(copy.project);
+  let saved = recordOf(copy.project);
   run.note("run", runId);
   run.note("tree", { commitAtUp: state.commit, gitStatusAtUp: state.gitStatus, now: treeFacts() });
   run.note("beside this run", `door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load ${loadavg().map(value => value.toFixed(1)).join(" ")}, ${await live()} sandbox(es) live in the fixture's environment`);
@@ -88,7 +94,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     run.finish({ door: "A", workspace: "sandbox", run: runId, threads: 0, localTouches: 0, outcome: {} }, "no door");
   }
   run.check("the agent has a login where it runs", existsSync(TOKEN_FILE), `given to the server's environment only; ${Math.round((Date.now() - statSync(TOKEN_FILE).mtimeMs) / 60_000)} min old`);
-  const box = inside(copy.project, saved!, facts);
+  let box = inside(copy.project, saved!, facts);
   const localState = (): string => spawnSync("git", ["-C", copy.project, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).stdout + spawnSync("git", ["-C", copy.project, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout;
   const localBefore = localState();
   const liveBefore = await live();
@@ -107,7 +113,10 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const sqlite = async (query: string): Promise<string> => (await execInSandbox(state, `node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});const r=d.prepare(process.argv[1]).get();console.log("__v "+Object.values(r??{})[0])' ${JSON.stringify(query)} 2>&1 | tail -n 1`, 30_000)).output.match(/__v (.*)/)?.[1]?.trim() ?? "";
   const runCount = async (): Promise<number> => Number(await sqlite("select count(*) from orchestration_v2_projection_runs")) || 0;
   const latestThread = async (): Promise<string> => sqlite("select thread_id from orchestration_v2_projection_runs order by requested_at desc limit 1");
-  const environmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1)!;
+  let environmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1)!;
+  /** Threads that ended on a home that is gone (a story with a night in it): their steps and replies, read before the home went. */
+  const past: { threads: string[]; steps: Step[]; replies: string[] } = { threads: [], steps: [], replies: [] };
+  let newThreadTried = "";
   let page: Page | undefined;
   let threadId = "";
   const sentBy: string[] = [];
@@ -135,7 +144,16 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     try {
       if (!page) throw new Error("no window");
       if (!threadId) {
-        const chosen = await newThreadInApp(page, state.slug!, modelName);
+        // With two environments in the app that both hold the project (a home resumed after a night: the dead entry stays),
+        // the button of THIS home's environment is the one whose draft's address names its environment id.
+        let chosen = "";
+        const many = past.threads.length > 0 ? await newThreadButtons(page, state.slug!) : 1;
+        for (const index of many > 1 ? [...Array(many).keys()].reverse() : [0]) {
+          chosen = await newThreadInApp(page, state.slug!, modelName, index);
+          const at = await page.evaluate<string>("location.hash");
+          newThreadTried += `${newThreadTried ? "; " : ""}button ${index + 1} of ${many}: ${at.includes(environmentId) ? "this home's environment" : /#\/[0-9a-f-]{36}/.test(at) ? "another environment" : `address ${at.slice(0, 40)}`}`;
+          if (many === 1 || at.includes(environmentId)) break;
+        }
         if (!chosen.startsWith(modelName)) throw new Error(`the composer's model reads "${chosen}"`);
       }
       await sendInApp(page, prompt);
@@ -194,8 +212,25 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
     counts,
     prompts,
     threadId: () => threadId,
-    allSteps: async () => (threadId ? threadSteps(state, threadId) : []),
-    allReplies: async () => (threadId ? repliesOf(await threadShow(state, threadId)) : []),
+    allSteps: async () => [...past.steps, ...(threadId ? await threadSteps(state, threadId) : [])],
+    allReplies: async () => [...past.replies, ...(threadId ? repliesOf(await threadShow(state, threadId)) : [])],
+    endThread: async () => {
+      if (!threadId) return;
+      past.steps.push(...(await threadSteps(state, threadId)));
+      past.replies.push(...repliesOf(await threadShow(state, threadId).catch(() => undefined)));
+      past.threads.push(threadId);
+      threadId = "";
+    },
+    rehome: async () => {
+      state = loadState(label);
+      saved = recordOf(copy.project);
+      box = inside(copy.project, saved!, facts);
+      environmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1)!;
+      Object.assign(story, { state, box, saved: saved!, webUrl: domainOf(saved, "web") ? `https://${domainOf(saved, "web")}` : "", apiUrl: domainOf(saved, "api") ? `https://${domainOf(saved, "api")}` : "" });
+      run.note("where the agent is after the night", `T3's server in sandbox ${state.sandbox!.name} (${state.sandbox!.id}, ${state.sandbox!.size}); its environment id there ${environmentId.slice(0, 8)}; the app reaches it through the door's forward on 127.0.0.1:${state.doors.base?.localPort}`);
+    },
+    page: () => page,
+    newThreadTried: () => newThreadTried,
     repoChanged,
     repoHead,
     live,
@@ -230,7 +265,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
         }
       }
       page?.close();
-      writeFileSync(join(evidenceDir(state), `${id}.thread`), threadId);
+      writeFileSync(join(evidenceDir(state), `${id}.thread`), [...past.threads, threadId].filter(Boolean).join("\n"));
       run.numbers = {
         ...(run.numbers as Record<string, unknown>),
         threadWallSeconds: beats.reduce((sum, beat) => sum + Number(beat.wallSeconds), 0),
@@ -238,7 +273,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
         measuredFrom: "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running",
       } as any;
       run.observations.prompts = prompts;
-      run.observations.replies = threadId ? repliesOf(await threadShow(state, threadId).catch(() => undefined)).map(text => run.redact(text)) : [];
+      run.observations.replies = [...past.replies, ...(threadId ? repliesOf(await threadShow(state, threadId).catch(() => undefined)) : [])].map(text => run.redact(text));
       return run.finish(
         {
           loop,
@@ -252,7 +287,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
           commit: treeFacts().commit,
           tree: { commitAtUp: state.commit, gitStatusAtUp: state.gitStatus },
           sandbox: state.sandbox,
-          threads: threadId ? 1 : 0,
+          threads: past.threads.length + (threadId ? 1 : 0),
           turns: beats.length,
           ...counts,
           outcome,

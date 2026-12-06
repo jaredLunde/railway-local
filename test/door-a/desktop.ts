@@ -107,16 +107,19 @@ export const desktopLog = (state: DoorState): string => (existsSync(join(evidenc
 // ---- the composer: what a person does to send a message ------------------------------------------------------------------
 
 /** A real click on the first visible element whose aria-label satisfies the pattern. */
-async function clickLabelled(page: Page, pattern: RegExp): Promise<string | undefined> {
-  const spot = await page.evaluate<{ x: number; y: number; label: string } | undefined>(`(() => { const want = new RegExp(${JSON.stringify(pattern.source)}, ${JSON.stringify(pattern.flags)}); for (const element of document.querySelectorAll('[aria-label]')) { const label = element.getAttribute('aria-label') || ''; const box = element.getBoundingClientRect(); if (want.test(label) && box.width > 0 && box.height > 0) return { x: box.x + box.width / 2, y: box.y + box.height / 2, label }; } return undefined; })()`);
+async function clickLabelled(page: Page, pattern: RegExp, index = 0): Promise<string | undefined> {
+  const spot = await page.evaluate<{ x: number; y: number; label: string } | undefined>(`(() => { const want = new RegExp(${JSON.stringify(pattern.source)}, ${JSON.stringify(pattern.flags)}); let seen = 0; for (const element of document.querySelectorAll('[aria-label]')) { const label = element.getAttribute('aria-label') || ''; const box = element.getBoundingClientRect(); if (want.test(label) && box.width > 0 && box.height > 0 && seen++ === ${index}) return { x: box.x + box.width / 2, y: box.y + box.height / 2, label }; } return undefined; })()`);
   if (!spot) return undefined;
   await page.click(spot.x, spot.y);
   return spot.label;
 }
 
+/** How many visible "New thread in <project>" buttons the sidebar has: one for each environment that holds the project. */
+export const newThreadButtons = (page: Page, project: string): Promise<number> => page.evaluate<number>(`[...document.querySelectorAll('[aria-label]')].filter(element => element.getAttribute('aria-label') === ${JSON.stringify(`New thread in ${project}`)} && element.getBoundingClientRect().width > 0).length`);
+
 /** A new thread in the project, with the model chosen from the composer's own menu. Returns what the composer then names as its model. */
-export async function newThreadInApp(page: Page, project: string, modelName: string): Promise<string> {
-  if (!(await clickLabelled(page, new RegExp(`^New thread in ${project}$`)))) throw new Error(`no "New thread in ${project}" button`);
+export async function newThreadInApp(page: Page, project: string, modelName: string, index = 0): Promise<string> {
+  if (!(await clickLabelled(page, new RegExp(`^New thread in ${project}$`), index))) throw new Error(`no "New thread in ${project}" button`);
   await sleep(1500);
   if (!(await page.clickOn("button,[role=button]", /^(Opus|Sonnet|Haiku) /))) throw new Error("no model button in the composer");
   await sleep(1000);

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, prepareCopy, recordOf } from "../loops/lib.ts";
-import { aimAtRaildev, flag, localT3Version, option, saveState, takeSlot, treeFacts } from "./lib.ts";
+import { aimAtRaildev, flag, loadState, localT3Version, option, saveState, takeSlot, treeFacts } from "./lib.ts";
 import type { DoorState } from "./lib.ts";
 
 process.env.T3_RECORD = "0";
@@ -20,18 +20,23 @@ const volumes = Object.fromEntries(option("--volumes", "db,cache").split(",").fi
 const began = Date.now();
 const say = (text: string): void => console.log(`[${((Date.now() - began) / 1000).toFixed(0).padStart(4)}s] ${text}`);
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), `door-a-${label}-`)));
+// --again: the same run, the same checkout, a NEW sandbox (the first is gone: a night in a story). --template <name>
+// starts it from a save, as a person coming back would ask (railway_up template=<name>): the slice and the data
+// are the save's.
+const again = flag("--again");
+const template = option("--template", "");
+const dir = again ? loadState(label).dir : realpathSync(mkdtempSync(join(tmpdir(), `door-a-${label}-`)));
 const facts = fixture();
-const state: DoorState = { label, dir, startedAt: new Date().toISOString(), ...treeFacts(), projectId: facts.projectId, environmentId: facts.environmentId, slug: "launchpad", created: [], doors: {}, host: { version: localT3Version(), remotePort: 3773 }, held: {} };
+const state: DoorState = again ? loadState(label) : { label, dir, startedAt: new Date().toISOString(), ...treeFacts(), projectId: facts.projectId, environmentId: facts.environmentId, slug: "launchpad", created: [], doors: {}, host: { version: localT3Version(), remotePort: 3773 }, held: {} };
 mkdirSync(dir, { recursive: true });
-if (!flag("--no-slot")) {
+if (!flag("--no-slot") && !again) {
   state.held!.slot = await takeSlot(`run ${label}: one ${size} sandbox for door A's gating runs (T3's server and an agent inside it), at most one small fork`);
   say(`holding ${state.held!.slot}`);
 }
 saveState(state);
 
 await aimAtRaildev();
-const copy = prepareCopy(`door-a-${label}`);
+const copy = again ? state.copy! : prepareCopy(`door-a-${label}`);
 // A story whose starting code is not launchpad's as committed stages it in the copy first (door B's story does the
 // same in its own copy): the sandbox's repository then starts at that commit.
 const stage = option("--stage", "");
@@ -56,8 +61,8 @@ const tracker = setInterval(track, 3000);
 
 let ok = false;
 try {
-  const up = words(await server.callTool("railway_up", { target: "sandbox", only, volumes, size }));
-  say(`railway_up: ${up.split("\n")[0]!.slice(0, 200)}`);
+  const up = words(await server.callTool("railway_up", template ? { target: "sandbox", template, size } : { target: "sandbox", only, volumes, size }));
+  say(`railway_up${template ? ` template=${template}` : ""}: ${up.split("\n").slice(0, template ? 4 : 1).join(" | ").slice(0, template ? 900 : 200)}`);
   track();
   for (let attempt = 0; attempt < 8 && !ok; attempt += 1) {
     const status = words(await server.callTool("railway_status", {}));
