@@ -279,8 +279,8 @@ export interface CoreOptions {
   /** Proves the wiring (`rlocal check`). */
   check?: () => Promise<{ passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> }>;
   /**
-   * Whether a workload container has died, started or been restarted since `sinceMs` (what, when it has): a check
-   * recorded before that is not answered from its record. A daemon given none knows of no change.
+   * Whether a workload container has died, started or been restarted since `sinceMs`, or is not healthy now (what,
+   * when so): a check recorded before that is not answered from its record. A daemon given none knows of no change.
    */
   workloadChanged?: (sinceMs: number) => Promise<string | undefined>;
   /** Which services a set of changed paths rebuilds. */
@@ -838,7 +838,8 @@ export class WorkspaceCore {
   /**
    * Why this daemon's own id is not in the manifest, when the write at its first start failed. "Every copy comes up
    * preparing" rests on that write: while it is missing a copy of this disk names no source, so it is said in /state
-   * (`manifestUnnamed`) and tried again at every settle until it holds.
+   * (`manifestUnnamed`) and tried again at every settle (each time a build or an apply ends, whether it passed or
+   * failed) until it holds.
    */
   private unnamed: string | undefined;
   private nameManifest(): void {
@@ -849,7 +850,7 @@ export class WorkspaceCore {
       this.writeManifest({ ...manifest, sandboxId: this.options.sandbox.id });
       this.unnamed = undefined;
     } catch (error) {
-      this.unnamed = `this sandbox's id could not be written into its manifest (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)}): a copy of this disk would name no source; tried again at the next apply`;
+      this.unnamed = `this sandbox's id could not be written into its manifest (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)}): a copy of this disk would name no source; tried again each time a build or an apply ends`;
     }
   }
 
@@ -2142,9 +2143,16 @@ export class WorkspaceCore {
   /**
    * A check asked at a generation and a tree already recorded as verified BY THIS SANDBOX: the record's answer, at
    * once, and no probe runs (`fromRecord`, and when it was verified). Only while nothing a probe could see has
-   * happened since the record was written: no edit, apply or commit (the generation, the commit, the tree), no
-   * command ended or running (any /run, any door), no workload container died, started or restarted. Otherwise,
-   * and with `again: true`, the check is a real run.
+   * happened since the record was written, as far as this daemon can know:
+   * - no edit, apply or commit (the generation, the commit, the tree);
+   * - no command of the daemon's own /run started, ended or still running, whichever door asked for it. SEEN: only
+   *   those. NOT SEEN: anything run beside the daemon (an agent's own shell in the sandbox, a `docker exec`, an
+   *   ssh session), which is why:
+   * - no agent host is registered in this sandbox (decision record-repeat-needs-health-and-no-host): an agent
+   *   working here runs commands /run never sees, so with one registered a repeated check is always a real run;
+   * - no workload container died, started or restarted, and every one is healthy NOW by Docker's own word (a
+   *   container up and unhealthy has not died, and is not as it was when the check passed).
+   * Otherwise, and with `again: true`, the check is a real run. Never on a copy, never from a failure.
    */
   private async checkFromRecord(generation: number): Promise<(CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined> {
     const kept = this.verifiedRecord();
@@ -2157,7 +2165,7 @@ export class WorkspaceCore {
     } catch {
       return undefined;
     }
-    if (this.commandSince(written)) return undefined;
+    if (this.commandSince(written) || this.host()) return undefined;
     try {
       if (this.options.workloadChanged && (await this.options.workloadChanged(written))) return undefined;
     } catch {
@@ -2166,7 +2174,11 @@ export class WorkspaceCore {
     return { ...kept.check, fromRecord: true, verifiedAt: kept.at };
   }
 
-  /** A /run command that is running now, or that started or ended after `sinceMs`: its name. A command can change what no generation or tree shows (a migration, a DELETE). */
+  /**
+   * A command of this daemon's /run that is running now, or that started or ended at or after `sinceMs`: its name.
+   * A command can change what no generation or tree shows (a migration, a DELETE). Only /run's own commands are
+   * seen here; what runs beside the daemon is not.
+   */
   private commandSince(sinceMs: number): string | undefined {
     let names: string[] = [];
     try {

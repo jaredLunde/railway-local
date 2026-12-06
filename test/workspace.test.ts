@@ -1458,7 +1458,7 @@ test("the daemon's id written into its manifest at its first start: a write that
   const core = new WorkspaceCore({ root, stateDir: state, quietMs: 20, autoBuild: false, sandbox: { id: "sbx-first" }, build: async () => ({ ok: true }) }).start();
   try {
     const said = (core.state() as { manifestUnnamed?: string }).manifestUnnamed;
-    assert.match(String(said), /this sandbox's id could not be written into its manifest \(.*\): a copy of this disk would name no source; tried again at the next apply/);
+    assert.match(String(said), /this sandbox's id could not be written into its manifest \(.*\): a copy of this disk would name no source; tried again each time a build or an apply ends/);
     assert.equal(existsSync(join(state, "manifest.json")) ? JSON.parse(readFileSync(join(state, "manifest.json"), "utf8")).sandboxId ?? "" : "", "");
     // Still failing at a settle: still said.
     core.settle(await core.beginExternal(), { ok: true });
@@ -1552,6 +1552,14 @@ test("verified is the last check's answer (review round 19, c1): a failed check 
     await daemon.handle("/run", { command: "true", name: "migrate" });
     assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 8]);
     assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 8]);
+    // An agent host registered in this sandbox (decision record-repeat-needs-health-and-no-host): its own shell
+    // runs what /run never sees, so a repeated check is always a real run; gone, the record answers again.
+    daemon.setHost(process.pid, ["claude"]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 9]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 10]);
+    rmSync(join(state, "host.json"), { force: true });
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 10]);
+    probes -= 2;
     // One still running is the same (it ends by itself in a few seconds).
     await daemon.handle("/run", { command: "sleep 4", name: "long", timeoutSec: 1 });
     assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 9]);
@@ -1595,6 +1603,14 @@ test("verified is the last check's answer (review round 19, c1): a failed check 
   assert.equal(await workloadChangedSince("launchpad", at, dockerSays(["/launchpad-api-1|exited|2026-12-06T11:00:00Z|2026-12-06T12:03:00Z"])), "launchpad-api-1 ended at 12:03:00");
   assert.equal(await workloadChangedSince("launchpad", at, dockerSays(["/launchpad-api-1|restarting|2026-12-06T11:00:00Z|2026-12-06T11:30:00Z"])), "launchpad-api-1 is restarting");
   assert.equal(await workloadChangedSince("launchpad", at, async () => ({ status: 1, stdout: "", stderr: "no" })), "Docker did not answer");
+  // Every service healthy NOW: up and unhealthy has not died, and no event or time says so.
+  const old = "2026-12-06T11:00:00Z";
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-db-1|running|${old}|${never}|healthy|0`, `/launchpad-api-1|running|${old}|${never}|unhealthy|0`])), "launchpad-api-1 is unhealthy now");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-api-1|running|${old}|${never}|starting|0`])), "launchpad-api-1 is starting now");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-api-1|paused|${old}|${never}|healthy|0`])), "launchpad-api-1 is paused");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-api-1|exited|${old}|2026-12-06T11:20:00Z||137`])), "launchpad-api-1 is down (it ended with 137)");
+  // Healthy, or with no health check at all, and a one-off that ended with 0: nothing to say.
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-db-1|running|${old}|${never}|healthy|0`, `/launchpad-worker-1|running|${old}|${never}||0`, `/launchpad-predeploy-1|exited|${old}|2026-12-06T11:00:05Z||0`])), undefined);
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   assert.ok(cli.includes("workloadChanged: async sinceMs => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs)),"));
 });

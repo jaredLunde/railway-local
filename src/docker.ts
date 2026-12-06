@@ -543,20 +543,24 @@ export async function containerAddresses(ids: string[], run: DockerRun = docker)
 
 /**
  * Whether a container of the project started or ended at or after `sinceMs`, by Docker's own record of each (its
- * start and finish times): what a daemon that was not there to see the events goes by. Also any container that is
- * restarting or dead now. Returns what, or undefined. Docker not answering is a change: nothing is known.
+ * start and finish times): what a daemon that was not there to see the events goes by. Also whether every one is
+ * well NOW: any container restarting, dead or paused, any that has a health check and is not `healthy` (up and
+ * unhealthy has not died, and no event says so), any that ended other than with 0. Returns what, or undefined.
+ * Docker not answering is a change: nothing is known.
  */
 export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker): Promise<string | undefined> {
   const listed = await run(["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`]);
   if (listed.status !== 0) return "Docker did not answer";
   const ids = listed.stdout.split("\n").map(line => line.trim()).filter(Boolean);
   if (ids.length === 0) return undefined;
-  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}", ...ids]);
+  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}", ...ids]);
   if (read.status !== 0) return "Docker did not answer";
   for (const line of read.stdout.split("\n").filter(Boolean)) {
-    const [name = "", status = "", started = "", finished = ""] = line.trim().split("|");
+    const [name = "", status = "", started = "", finished = "", health = "", exitCode = "0"] = line.trim().split("|");
     const label = name.replace(/^\//, "");
-    if (status === "restarting" || status === "dead") return `${label} is ${status}`;
+    if (status === "restarting" || status === "dead" || status === "paused") return `${label} is ${status}`;
+    if (status === "running" && health && health !== "healthy") return `${label} is ${health} now`;
+    if (status === "exited" && exitCode !== "0") return `${label} is down (it ended with ${exitCode})`;
     if (Date.parse(started) >= sinceMs) return `${label} started at ${started.slice(11, 19)}`;
     // A container that never ended has Docker's zero time here.
     if (Date.parse(finished) >= sinceMs) return `${label} ended at ${finished.slice(11, 19)}`;

@@ -944,8 +944,9 @@ async function serve(flags: Flags): Promise<void> {
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb, undefined, sizeRecord(first.evaluated.root)),
     notStarted: () => restarts?.notStarted() ?? [],
-    // A check is answered from its record only if no workload container died, started or restarted since: the
-    // supervisor's own events, and Docker's start and finish times for what happened while no daemon watched.
+    // A check is answered from its record only if no workload container died, started or restarted since (the
+    // supervisor's own events, and Docker's start and finish times for what happened while no daemon watched) and
+    // every one is healthy now (Docker's word, asked each time).
     workloadChanged: async sinceMs => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs)),
     ...(guardNow ? { guard: () => guardNow.said() } : {}),
     // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the

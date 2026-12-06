@@ -1658,3 +1658,8 @@ stop against freeze figures in the table above are one sample each.
   record answers a repeated check only if, since it was written, no `/run` command started, ended or is running,
   and no workload container died, started or restarted (the supervisor's events, then Docker's start and finish
   times: two `docker` calls an answer, not timed).
+- The record answers a repeat only with every service healthy and no agent host (decision
+  `record-repeat-needs-health-and-no-host`; unit). Docker's word is asked each time: a container restarting, dead,
+  paused, with a health check that is not `healthy`, or ended other than with 0, makes the check a real run. So does
+  an agent host registered in the sandbox, since its own shell runs what `/run` never sees. Seen by the daemon:
+  only `/run`'s own commands. A container left exited non-zero keeps every check a real run until it is removed.
