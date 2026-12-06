@@ -2,6 +2,7 @@
 // speaks, kept in memory. For unit tests only: files, hashes, a generation that only rises, `applied` that follows
 // a build, an edit that is all or none and refuses a stale hash, a run behind the flush barrier.
 import { hashOf } from "../../mcp/workspace.ts";
+import { refusalMessage } from "../../src/workspace.ts";
 import type { Channel, EditReply, Entry, FileRead, Match, Operation, RunReply, Where } from "../../mcp/workspace.ts";
 
 export class StandInDaemon implements Channel {
@@ -60,10 +61,14 @@ export class StandInDaemon implements Channel {
     }
   }
 
+  /** False: reply as a daemon from before `message` did (the tools then use their own words). */
+  words = true;
+
   private edit(operations: Operation[]): EditReply {
     const next = new Map(this.files);
     const touched: string[] = [];
-    const refuse = (index: number, path: string, reason: NonNullable<EditReply["refused"]>["reason"], more: Partial<NonNullable<EditReply["refused"]>> = {}): EditReply => ({ where: this.at(), ok: false, refused: { index, path, reason, ...more } });
+    // The sentence is the real daemon's own (src/workspace.ts `refusalMessage`), so the stand-in and the daemon cannot drift apart.
+    const refuse = (index: number, path: string, reason: NonNullable<EditReply["refused"]>["reason"], more: Partial<NonNullable<EditReply["refused"]>> & { hashRequired?: boolean } = {}): EditReply => ({ where: this.at(), ok: false, refused: { index, path, reason, ...(this.words ? { message: refusalMessage({ index, path, reason, ...(more.hashRequired ? { hashRequired: true } : {}), ...(more.matches ? { matches: more.matches } : {}) }, operations.length) } : {}), ...more } });
     for (const [index, operation] of operations.entries()) {
       if (operation.path.startsWith("/") || operation.path.split("/").includes("..")) return refuse(index, operation.path, "outside");
       const current = next.get(operation.path);
@@ -71,7 +76,7 @@ export class StandInDaemon implements Channel {
       // daemon: no hash on a file that exists is refused the same way; a file changed earlier in this request is not checked again.
       if (!touched.includes(operation.path)) {
         if (operation.hash !== undefined && (current === undefined || hashOf(current) !== operation.hash)) return refuse(index, operation.path, "stale", current === undefined ? {} : { currentHash: hashOf(current) });
-        if (operation.hash === undefined && current !== undefined) return refuse(index, operation.path, "stale", { currentHash: hashOf(current) });
+        if (operation.hash === undefined && current !== undefined) return refuse(index, operation.path, "stale", { currentHash: hashOf(current), hashRequired: true });
       }
       if (operation.op === "write") {
         next.set(operation.path, operation.content);

@@ -15,6 +15,8 @@
 // the environment; it is the app's script, not ours to copy), holding the port forward, and adding the environment to
 // the desktop app (T3 has no command for it). Pure but for nothing: the script, its parser, the words.
 
+import { settleShellLine } from "../src/settle.ts";
+
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
 export const PROFILE_GUARD = '[ -n "${BASH_VERSION:-}" ] || return 0';
@@ -25,21 +27,17 @@ export const PROFILE_GUARD = '[ -n "${BASH_VERSION:-}" ] || return 0';
  * `login`). T3CODE_SERVER_BROWSER_SANDBOX=0: the server's browser cannot start its own sandbox as root.
  */
 export const PROFILE_EXPORTS = ["export IS_SANDBOX=1", "export T3CODE_SERVER_BROWSER_SANDBOX=0"];
-/**
- * The command that settles a COPY before a host's server starts on it (the daemon owner's; decision copy-settle-2, 1c).
- * Not named yet: while this is empty the block holds no such line. It must be fast and silent where there is nothing to settle.
- */
-export const SETTLE_COMMAND = "";
 const BLOCK_BEGIN = "# >>> rlocal: for a host's server started through a login shell (written by railway_open) >>>";
 const BLOCK_END = "# <<< rlocal <<<";
 
 /**
- * The lines railway_open keeps FIRST in the login files, as one marked block: the settle (when it has a name), the
+ * The lines railway_open keeps FIRST in the login files, as one marked block: the settle of a copy (the daemon
+ * owner's own line, src/settle.ts `settleShellLine`: silent, status 0, one `cat` where there is nothing to settle), the
  * exports, and for `.profile` the guard (the image's .profile is bash-only, so a plain `sh -l` stops there, after the
  * exports). Pure.
  */
-export function profileBlock(guard: boolean, settle = SETTLE_COMMAND): string {
-  return [BLOCK_BEGIN, ...(settle ? [`${settle} >/dev/null 2>&1 || true`] : []), ...PROFILE_EXPORTS, ...(guard ? [PROFILE_GUARD] : []), BLOCK_END].join("\n");
+export function profileBlock(guard: boolean, settle = ""): string {
+  return [BLOCK_BEGIN, ...(settle ? [settle] : []), ...PROFILE_EXPORTS, ...(guard ? [PROFILE_GUARD] : []), BLOCK_END].join("\n");
 }
 
 /**
@@ -48,7 +46,7 @@ export function profileBlock(guard: boolean, settle = SETTLE_COMMAND): string {
  * those INSTEAD of .profile). Idempotent: an older block, or the lone guard line of an earlier version, is replaced.
  * Prints `__guard present|added|created|failed`, and `__bashfile <path>|none|failed`.
  */
-export function profileScript(home = "/root", settle = SETTLE_COMMAND): string {
+export function profileScript(home = "/root", settle = ""): string {
   // awk: drop an existing block, and a guard line left first by an earlier version; keep everything else as it is.
   const strip = `awk -v b=${quote(BLOCK_BEGIN)} -v e=${quote(BLOCK_END)} -v g=${quote(PROFILE_GUARD)} '$0==b{skip=1;next} $0==e{skip=0;next} skip{next} !seen&&$0==g{seen=1;next} {seen=1;print}'`;
   const put = (file: string, block: string): string => `{ printf '%s\\n' ${quote(block)}; [ -f ${file} ] && ${strip} ${file}; true; } > ${file}.rlocal && if [ -f ${file} ] && cmp -s ${file}.rlocal ${file}; then rm -f ${file}.rlocal; R=present; elif [ -f ${file} ]; then cat ${file}.rlocal > ${file} && rm -f ${file}.rlocal && R=added || R=failed; else mv ${file}.rlocal ${file} && R=created || R=failed; fi`;
@@ -96,7 +94,7 @@ export function prepareScript(target: OpenTarget, note: string): string {
   const config = JSON.stringify(insideServerConfig(target));
   return [
     // 1. The login files: the block (settle, exports, guard) first in /root/.profile, and in the file a login bash reads instead, if any.
-    profileScript(),
+    profileScript("/root", settleShellLine(target.projectDir)),
     // The check T3's own documentation gives: a login sh that finds the agent CLIs.
     `echo "__agents $(sh -lc 'for a in claude codex; do command -v $a >/dev/null 2>&1 && printf "%s " $a; done' 2>/dev/null)"`,
     `sh -lc true >/dev/null 2>&1 && echo "__login ok" || echo "__login failed"`,
@@ -151,9 +149,26 @@ export const FORK_CARRIES = `Each fork's disk is a copy of this sandbox's as it 
  * sandbox that no longer exists too (the host lists it as a new environment holding the carried threads; the old
  * entry stays dead). Empty for a sandbox that is not a copy. Pure.
  */
-export function describeCopy(target: OpenTarget, prepared: Prepared): string {
+export function describeCopy(target: OpenTarget, prepared: Prepared, carried?: Carried): string {
   const kind = target.copy ?? (target.fork ? "fork" : undefined);
-  if (!kind) return "";
+  // What the daemon itself says of this disk, as given: a host found running and left unsettled, a settle that failed, nothing claimed.
+  const said = [
+    ...(carried?.unsettled ?? []).map(each => `  NOT SETTLED  ${each.host}: ${each.why}.`),
+    carried?.failed ? `  NOT SETTLED  ${carried.failed}.` : "",
+    carried?.claimed === false && !carried.failed && !carried.unsettled?.length ? "  NOT CLAIMED  this sandbox's daemon claims nothing about what this disk carried." : "",
+  ].filter(Boolean);
+  if (!kind) return said.join("\n");
+  return [describeCopyLine(target, prepared, kind), ...said].join("\n");
+}
+
+/** What the sandbox's daemon reports of what its disk carried (`/state` `carried`): printed as given. */
+export interface Carried {
+  unsettled?: Array<{ host: string; base?: string; why: string }>;
+  failed?: string;
+  claimed?: false;
+}
+
+function describeCopyLine(target: OpenTarget, prepared: Prepared, kind: NonNullable<OpenTarget["copy"]>): string {
   const found = SETTLED_HOSTS.filter(host => prepared.hostState?.includes(host.name));
   const it = kind === "fork" ? "this fork" : "this sandbox";
   const from = kind === "fork" ? "the base" : kind === "template" ? "the saved sandbox" : "the sandbox it continues";
@@ -284,14 +299,14 @@ export function handoverNote(input: { sandbox: string; asked?: string; changes?:
 export const SSH_ENDPOINT = { raildev: { host: "ssh.railway-develop.com", port: 2222 } } as const;
 
 /** The result of railway_open: each stage as it came out, the exact target, and the steps that are the person's. Pure. */
-export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered, session?: Session): string {
+export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms: number }, registered?: HostRegistered, session?: Session, carried?: Carried): string {
   const user = `sbx:${target.environmentId}:${target.sandboxId}`;
   const { host, port } = SSH_ENDPOINT.raildev;
   const alias = `sandbox-${target.name ?? target.sandboxId.slice(0, 8)}`;
   const who = target.name ? `${target.name} (${target.sandboxId.slice(0, 8)})` : target.sandboxId.slice(0, 8);
   const stage = (ok: boolean, good: string, bad: string): string => (ok ? `  done  ${good}` : `  NOT DONE  ${bad}`);
   const ready = prepared.guard !== "failed" && prepared.bashFile !== "failed" && prepared.login && !(session && "failed" in session);
-  const lines = `${SETTLE_COMMAND ? "the settle of a copy, " : ""}IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line`;
+  const lines = `the settle of a copy (it does nothing where the disk is this sandbox's own), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 (a turn as root is refused without the first), then the guard line`;
   const also = prepared.bashFile && prepared.bashFile !== "failed" ? `, and in ${prepared.bashFile}, which a login bash reads INSTEAD of .profile` : "";
   return [
     `Sandbox ${who} is ${ready ? "prepared to be opened" : "NOT ready to be opened"} as a remote environment (${(took.ms / 1000).toFixed(1)} s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.`,
@@ -304,7 +319,7 @@ export function describeOpen(target: OpenTarget, prepared: Prepared, took: { ms:
     stage(prepared.serverLoads, `the railway tools for the agent inside: this server starts there (its dependency ${prepared.deps === "present" ? "was already installed" : "was installed"})`, `the railway tools for the agent inside: this server does not start there (${prepared.deps === "failed" ? "its dependency could not be installed" : "it failed to load"}); the agent inside will have no railway_* tools`),
     stage(prepared.registered === "claude", "registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home", prepared.registered === "no-claude" ? "not registered: no claude CLI in the sandbox" : "registering with Claude Code in the sandbox failed"),
     stage(prepared.note, `the hand-over note is at ${HANDOVER_PATH}; the agent inside is shown it by its first railway_status`, "the hand-over note could not be written"),
-    describeCopy(target, prepared),
+    describeCopy(target, prepared, carried),
     describeSession(session),
     describeHostRegistration(prepared, registered),
     prepared.repo ? "" : "  Note: this sandbox's workspace is not a git repository (it was brought up before the workspace path): the host's diff view will have nothing to show.",

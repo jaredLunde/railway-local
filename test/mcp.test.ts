@@ -1199,7 +1199,7 @@ test("the file tools reach the sandbox: read several files and ranges, search wi
     // All or none: the second edit does not match, so the first is not applied either.
     const refused = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20", hash: h(daemon, "apps/api/src/index.ts") }, { path: "apps/web/page.tsx", old: "not there", new: "x", hash: h(daemon, "apps/web/page.tsx") }] });
     assert.equal(refused.isError, true);
-    assert.match(refused.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/page\.tsx\) was refused: old was not found/);
+    assert.match(refused.text, /Nothing was changed \(all or none\): operation 2 of 2 \(apps\/web\/page\.tsx\) was refused: old was not found/);
     assert.match(daemon.files.get("apps/api/src/index.ts")!, /limit = 10/);
     assert.equal(daemon.generation, 2);
     const written = await call("railway_write", { files: [{ path: "apps/api/migrations/003.sql", content: "alter table posts add pinned boolean;\n" }] });
@@ -1207,7 +1207,7 @@ test("the file tools reach the sandbox: read several files and ranges, search wi
     // One request per call: the hash of each edit is the caller's, so nothing is read to get one. The one exception: a
     // replacement refused for text that is not there reads the file once, to show what it really has.
     assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/read", "/edit"]);
-    assert.match(refused.text, /The other 1 operation was not applied either: send the whole call again with operation 2 corrected\./);
+    assert.match(refused.text, /The other 1 operation was not applied either: send the whole request again with operation 2 corrected\./);
   } finally {
     done();
   }
@@ -1220,18 +1220,18 @@ test("an edit in the sandbox never overwrites a change it has not seen: a file c
     const seen = /apps\/api\/src\/db\.ts \(\d+ lines?, hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
     daemon.nativeWrite("apps/api/src/db.ts", "export const db = 2; // changed in the sandbox by its own agent\n");
     const stale = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 3", hash: seen });
-    assert.match(stale.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names.*only a read gives the hash an edit needs/s);
-    assert.match(stale.text, /If you were repeating an edit, it may ALREADY BE APPLIED\. Read the file with railway_read/);
+    assert.match(stale.text, /Nothing was changed \(all or none\).*the file is not what the hash names: it changed since the read that hash came from.*only a read gives the hash a change needs, and this refusal does not/s);
+    assert.match(stale.text, /the change may ALREADY BE APPLIED\. Read the file and look before deciding[^\n]*\nHere: railway_read reads the file and gives its hash; railway_edit \(or railway_write\) sends the change with it\./);
     assert.ok(!stale.text.includes(h(daemon, "apps/api/src/db.ts")) && !JSON.stringify(stale.structured).includes(h(daemon, "apps/api/src/db.ts")), "a refusal never gives the file's hash now, in words or in data");
     assert.match(daemon.files.get("apps/api/src/db.ts")!, /db = 2/);
     const again = /hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
     assert.equal((await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 2", new: "db = 3", hash: again })).isError, false);
     // A whole-file write over a file never read is refused the same way; and an ambiguous replace says how many.
     daemon.files.set("never-read.md", "someone's work\n");
-    assert.match((await call("railway_write", { path: "never-read.md", content: "gone\n" })).text, /NOTHING WAS CHANGED/);
+    assert.match((await call("railway_write", { path: "never-read.md", content: "gone\n" })).text, /Nothing was changed \(all or none\).*it carries no hash, and the file exists/s);
     assert.equal(daemon.files.get("never-read.md"), "someone's work\n");
     daemon.files.set("twice.ts", "a\na\n");
-    assert.match((await call("railway_edit", { path: "twice.ts", old: "a", new: "b", hash: h(daemon, "twice.ts") })).text, /occurs more than once.*\(2 matches\)/s);
+    assert.match((await call("railway_edit", { path: "twice.ts", old: "a", new: "b", hash: h(daemon, "twice.ts") })).text, /old occurs 2 times in the file/);
   } finally {
     done();
   }
@@ -1256,7 +1256,7 @@ test("no tool answers on stale code: a run sent with or right after an edit wait
     assert.match(both.text, /Check: all 17 passed, on the same generation\./);
     // A refused edit: nothing is run.
     const none = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "no such text", new: "x", hash: h(daemon, "apps/api/src/index.ts") }] });
-    assert.match(none.text, /NOTHING WAS CHANGED.*The command was NOT run\./s);
+    assert.match(none.text, /Nothing was changed.*The command was NOT run\./s);
     assert.equal(none.structured.ran, false);
     // A build that fails: the failure, not the previous generation's answer.
     daemon.failBuild = generation => (generation === 4 ? ["src/index.ts(3,1): error TS1005: ';' expected."] : undefined);

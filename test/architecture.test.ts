@@ -104,10 +104,11 @@ const MCP_ENTRY_POINTS: Record<string, string[]> = {
   "src/docker.ts": ["containerLogs", "dockerAvailable", "sleep"],
   "src/evaluate.ts": ["evaluate", "findConfigFile"],
   "src/graph.ts": ["projectSlug"],
-  "src/link.ts": ["projectRoot", "warmToken"],
+  "src/link.ts": ["mapTrees", "projectRoot", "warmToken"],
   "src/load.ts": ["load"],
   "src/plan.ts": ["CRON_KEY", "ROUTER_KEY", "STORAGE_KEY"],
   "src/raildev.ts": ["heldToken", "listCaptures", "listTemplates", "liveSandboxes", "mintToken", "panelUrl", "sandboxRoom", "templateName"],
+  "src/settle.ts": ["settleShellLine"],
   "src/sandbox.ts": ["MAX_FORKS", "SANDBOX_SIZES", "attachByName", "describeTemplate", "execIn", "forkLabels", "loadForSandbox", "pickBox", "planInSandbox", "readRecord", "readTemplateRecords", "remoteRlocal", "sandboxExport", "toSandboxSize", "treeDifference", "useTarget"],
   // The path only: the MCP server reads the feed a sandbox publishes; it never writes one.
   "src/state-feed.ts": ["FEED_PATH", "FULL_FEED_FILE"],

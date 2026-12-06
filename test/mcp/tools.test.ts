@@ -108,7 +108,7 @@ test("door A, the remote environment: railway_open's result reports each stage, 
   assert.deepEqual(cold, { guard: "added", agents: ["claude", "codex"], login: true, deps: "installed", serverLoads: true, registered: "claude", note: true, warm: false, repo: true });
   const text = describeOpen(TARGET, cold, { ms: 4200 });
   assert.match(text, /^Sandbox pinned-posts \(4aa004c5\) is prepared to be opened as a remote environment \(4\.2 s\)\. Nothing was copied or converted/);
-  assert.match(text, /done {2}login shell: the lines the host's launcher needs \(IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 \(a turn as root is refused without the first\), then the guard line\) are now first in \/root\/\.profile; `sh -l` runs; it finds claude and codex/);
+  assert.match(text, /done {2}login shell: the lines the host's launcher needs \(the settle of a copy \(it does nothing where the disk is this sandbox's own\), IS_SANDBOX=1 and T3CODE_SERVER_BROWSER_SANDBOX=0 \(a turn as root is refused without the first\), then the guard line\) are now first in \/root\/\.profile; `sh -l` runs; it finds claude and codex/);
   assert.match(describeOpen(TARGET, { ...cold, guard: "present", bashFile: "/root/.bash_profile" }, { ms: 1 }), /are already first in \/root\/\.profile, and in \/root\/\.bash_profile, which a login bash reads INSTEAD of \.profile; `sh -l` runs/);
   assert.match(text, /done {2}registered with Claude Code in the sandbox \(user scope\) as railway-dev/);
   assert.match(text, /not on this sandbox's disk yet: the first open downloads and starts it \(43 s measured, 185 MB\)/);
@@ -186,7 +186,7 @@ test("a whitespace-only mismatch is tolerated only when it is certain: one place
   try {
     const failed = await say("railway_edit", { edits: [{ path: A, old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }", hash: held(A) }, { path: B, old: "not there at all", new: "x", hash: held(B) }] });
     assert.equal(failed.isError, true);
-    assert.match(failed.content[0]!.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/b\.ts\) was refused/);
+    assert.match(failed.content[0]!.text, /Nothing was changed \(all or none\): operation 2 of 2 \(apps\/web\/b\.ts\) was refused/);
     assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 1;/, "the corrected first operation was not applied on its own");
     const landed = await say("railway_edit", { edits: [{ path: A, old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }", hash: held(A) }, { path: B, old: "b = 1", new: "b = 2", hash: held(B) }] });
     assert.notEqual(landed.isError, true);
@@ -208,7 +208,7 @@ test("a whitespace-only mismatch is tolerated only when it is certain: one place
     };
     const raced = await say("railway_edit", { path: A, old: "        return 3;", new: "        return 4;", hash: held(A) });
     assert.equal(raced.isError, true);
-    assert.match(raced.content[0]!.text, /the file is not what the hash you passed names/);
+    assert.match(raced.content[0]!.text, /the file is not what the hash names/);
     assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 3;[\s\S]*someone else/);
   } finally {
     server.setWorkspaceChannels(undefined);
@@ -537,8 +537,8 @@ test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes
     assert.match(once.text, new RegExp(`Changed 1 file in the sandbox: svc/hash3/count\\.ts \\(hash ${second}\\)\\. That is generation 2`), "the result prints the file's new hash");
     const twice = await call("railway_edit", same);
     assert.equal(twice.isError, true);
-    assert.match(twice.text, /NOTHING WAS CHANGED \(all or none\): operation 1 of 1 \(svc\/hash3\/count\.ts\) was refused: the file is not what the hash you passed names/);
-    assert.match(twice.text, /If you were repeating an edit, it may ALREADY BE APPLIED\. Read the file with railway_read and look before deciding: only a read gives the hash an edit needs\./);
+    assert.match(twice.text, /Nothing was changed \(all or none\): operation 1 of 1 \(svc\/hash3\/count\.ts\) was refused: the file is not what the hash names/);
+    assert.match(twice.text, /If this is a repeat of a request already sent, the change may ALREADY BE APPLIED\. Read the file and look before deciding; only a read gives the hash a change needs, and this refusal does not\.\nHere: railway_read reads the file and gives its hash/);
     // The refusal gives NO hash (the stand-in daemon's reply still carries one: it is not passed on, in words or in data), so
     // a third sending built from whatever the second printed cannot apply either: "read it first" is not words only.
     const refusedWhole = JSON.stringify(await server.callTool("railway_edit", { cwd: root, target: "sandbox", ...same }));
@@ -555,6 +555,12 @@ test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes
     assert.equal((routes("/edit")[1]!.body.operations as Array<{ hash?: string }>)[0]!.hash, first, "what the daemon was sent is the caller's hash, not one this server moved on");
     assert.equal(routes("/read").length, 1, "the server read nothing of its own: the one read is the agent's");
 
+    // A daemon that gives no sentence of its own (one from before `message`): the tools' own words, still with no hash in them.
+    live.words = false;
+    const older = await call("railway_edit", same);
+    assert.match(older.text, /NOTHING WAS CHANGED \(all or none\): operation 1 of 1 \(svc\/hash3\/count\.ts\) was refused: the file is not what the hash you passed names[^\n]*it may ALREADY BE APPLIED\. Read the file with railway_read and look before deciding: only a read gives the hash an edit needs\./);
+    assert.ok(!older.text.includes(second));
+    live.words = true;
     // A chain of edits needs no read between them: the next edit carries the hash the last result printed.
     const printed = /count\.ts \(hash ([0-9a-f]{16})\)/.exec(once.text)![1]!;
     const chained = await call("railway_edit", { edits: [{ path: P, old: "1 + 1", new: "2", hash: printed }] });
@@ -578,14 +584,14 @@ test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes
 
     // A hash that is not the file's (a guess, or a shortened one) goes as it is and is refused by the daemon: exact, all 16.
     const short = await call("railway_edit", { path: P, old: "2", new: "3", hash: hashOf(live.files.get(P)!).slice(0, 12) });
-    assert.match(short.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names/s);
+    assert.match(short.text, /Nothing was changed.*the file is not what the hash names/s);
     assert.doesNotMatch(short.text, /[0-9a-f]{16}/);
     assert.equal((routes("/edit").at(-1)!.body.operations as Array<{ hash?: string }>)[0]!.hash!.length, 12);
 
     // railway_write: a new file needs none; over a file that exists none is refused by the daemon (no read made for it), and the file's hash lets it through.
     assert.equal((await call("railway_write", { path: "svc/hash3/new.ts", content: "new\n" })).isError, false);
     const clobber = await call("railway_write", { path: "svc/hash3/c.ts", content: "clobber\n" });
-    assert.match(clobber.text, /NOTHING WAS CHANGED.*you passed no hash for a file that exists.*Read the file with railway_read/s);
+    assert.match(clobber.text, /Nothing was changed.*it carries no hash, and the file exists.*Read the file, look, and send the change with the hash that read gives/s);
     assert.doesNotMatch(clobber.text, /[0-9a-f]{16}/);
     assert.equal(live.files.get("svc/hash3/c.ts"), "gamma\n");
     const over = await call("railway_write", { files: [{ path: "svc/hash3/c.ts", content: "delta\n", hash: hashOf("gamma\n") }] });
@@ -624,15 +630,17 @@ test("from inside a sandbox: a fork asked about is ANOTHER sandbox and home has 
 
 test("railway_open's login-file lines: IS_SANDBOX=1 and the browser-sandbox variable reach a host's server started through `sh -l` AND through `bash -l`, whichever file a login bash reads; the guard still stops a plain sh before the bash-only rest; written once", async () => {
   const { profileScript, profileBlock, PROFILE_EXPORTS } = await import("../../mcp/open.ts");
-  const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
   assert.deepEqual(PROFILE_EXPORTS, ["export IS_SANDBOX=1", "export T3CODE_SERVER_BROWSER_SANDBOX=0"]);
-  assert.ok(prepareScript(TARGET, "n").startsWith(profileScript()), "the first thing the prepare does");
+  const { settleShellLine } = await import("../../src/settle.ts");
+  assert.ok(prepareScript(TARGET, "n").startsWith(profileScript("/root", settleShellLine(TARGET.projectDir))), "the first thing the prepare does, with the daemon owner's own settle line for this project");
+  assert.ok(profileBlock(true, settleShellLine("/work/launchpad")).split("\n")[1]!.startsWith(`[ "$(cat '/work/launchpad/.railway/local/workspace/settled-for' 2>/dev/null)" = "\${RAILWAY_SANDBOX_ID:-unknown}" ] || {`), "the settle is the block's first line, as the daemon owner wrote it");
   // With a settle command named, it is the block's first line, before the exports, and its failure or output stops nothing.
-  assert.match(profileBlock(true, "rlocal settle"), /^# >>> rlocal[^\n]*\nrlocal settle >\/dev\/null 2>&1 \|\| true\nexport IS_SANDBOX=1\nexport T3CODE_SERVER_BROWSER_SANDBOX=0\n\[ -n "\$\{BASH_VERSION:-\}" \] \|\| return 0\n# <<< rlocal <<<$/);
-  assert.doesNotMatch(profileBlock(true), /settle/, "no settle command has been named yet: no such line");
+  assert.match(profileBlock(true, "rlocal settle || true"), /^# >>> rlocal[^\n]*\nrlocal settle \|\| true\nexport IS_SANDBOX=1\nexport T3CODE_SERVER_BROWSER_SANDBOX=0\n\[ -n "\$\{BASH_VERSION:-\}" \] \|\| return 0\n# <<< rlocal <<<$/);
+  assert.doesNotMatch(profileBlock(true), /settle/);
   const sh = ["/bin/dash", "/usr/bin/dash"].find(existsSync) ?? "sh"; // a plain POSIX sh, as the sandbox image's sh is
   const bash = ["/bin/bash", "/usr/bin/bash"].find(existsSync) ?? "bash"; // the system's own, by path: a version manager's shim is not a shell
   const said = (home: string, shell: string) => spawnSync(shell, ["-l", "-c", 'echo "[$IS_SANDBOX|$T3CODE_SERVER_BROWSER_SANDBOX|${REST:-}|${SETTLED:-}]"'], { encoding: "utf8", cwd: home, env: { HOME: home, PATH: "/usr/bin:/bin" } });
@@ -681,10 +689,20 @@ test("railway_open's login-file lines: IS_SANDBOX=1 and the browser-sandbox vari
     const settled = home();
     writeFileSync(join(settled, ".profile"), bashOnly);
     writeFileSync(join(settled, "settle"), `#!/bin/sh\necho noise; touch ${settled}/ran; exit 3\n`, { mode: 0o755 });
-    write(settled, `${settled}/settle`);
+    // The real line, pointed at a stand-in for the settle program: the mark names another sandbox, so it runs; it prints and fails, and the login neither hears nor fails.
+    mkdirSync(join(settled, "p/.railway/local/workspace"), { recursive: true });
+    writeFileSync(join(settled, "p/.railway/local/workspace/settled-for"), "another-sandbox");
+    writeFileSync(join(settled, "settle.ts"), `console.log("noise"); require("node:fs").writeFileSync(${JSON.stringify(join(settled, "ran"))}, ""); process.exit(3);\n`);
+    write(settled, settleShellLine(join(settled, "p"), join(settled, "settle.ts")));
     const through = said(settled, sh);
     assert.match(through.stdout, /^\[1\|0\|\|\]\n$/, "silent: the launcher's own output is not disturbed");
-    assert.ok(existsSync(join(settled, "ran")));
+    assert.equal(through.status, 0);
+    assert.ok(existsSync(join(settled, "ran")) || spawnSync("sh", ["-c", "command -v node"], { env: { PATH: "/usr/bin:/bin" } }).status !== 0, "it ran first (where the login shell's own PATH has node)");
+    // Where the mark names this sandbox: one cat and a comparison, nothing run.
+    rmSync(join(settled, "ran"), { force: true });
+    writeFileSync(join(settled, "p/.railway/local/workspace/settled-for"), "unknown");
+    assert.match(said(settled, sh).stdout, /^\[1\|0\|\|\]\n$/);
+    assert.equal(existsSync(join(settled, "ran")), false);
   } finally {
     for (const each of homes) rmSync(each, { recursive: true, force: true });
   }
@@ -730,7 +748,72 @@ test("railway_open makes sure the sandbox's counted session runs before it repor
   assert.match(describeOpen(TARGET, prepared, { ms: 1 }, undefined, { failed: "the counted session could not be started (exec refused)" }), /^Sandbox pinned-posts \(4aa004c5\) is NOT ready to be opened[\s\S]*\n {2}NOT DONE {2}counted session: the counted session could not be started/);
   // In the server: railway_open asks before it reports, on whatever sandbox it was pointed at (home, a fork, a named one), through the client's one gate.
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,900}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session\)/);
+  assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,900}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session, carried\)/);
+});
+
+test("S8, a project read from a linked environment: railway_up takes `tree`; a service that runs its deployed image is named with the directory taken for its code, how sure that is, and the exact call that makes edits run; an edit under it says it does not run; two directories that fit are never chosen between", async () => {
+  const { toOptions, toSlice, toTree, toUpArgs } = await import("../../mcp/model.ts");
+  const { describeImageRuns, imageRunNote, treeCall } = await import("../../mcp/workspace.ts");
+  const { imageRunsOf, treeWords } = await import("../../mcp/server.ts");
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // The argument, in each form, down to the command line of `rlocal up`.
+  assert.deepEqual(toTree(["api", "web=apps/site"]), { names: ["api", "web"], dirs: { web: "apps/site" } });
+  assert.deepEqual(toTree({ api: "apps/api" }), { names: ["api"], dirs: { api: "apps/api" } });
+  assert.deepEqual(toTree(undefined), { names: [], dirs: {} });
+  assert.throws(() => toTree({ api: 3 as never }), /needs a directory/);
+  assert.deepEqual(toSlice({ only: ["api"], tree: { api: "apps/api" } }), { only: ["api"], tree: ["api"] });
+  const options = toOptions({ cwd: "/p", only: ["api"], tree: { api: "apps/api" } }, { cwd: "/p" });
+  assert.deepEqual(options.treeDirs, { api: "apps/api" });
+  assert.deepEqual(toUpArgs(options), ["up", "--only", "api", "--tree", "api=apps/api"]);
+  assert.deepEqual(toUpArgs(toOptions({ cwd: "/p", tree: ["api"] }, { cwd: "/p" })), ["up", "--tree", "api"]);
+  const tools = (await ((await import("../../mcp/server.ts")).createServer() as any)._requestHandlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools as Array<{ name: string; inputSchema: any }>;
+  assert.match(tools.find(tool => tool.name === "railway_up")!.inputSchema.properties.tree.description, /Services you are EDITING: built from the code in this directory instead of run from the image the environment deployed[\s\S]*more than one could be it, the call stops and lists them rather than guess/);
+  // The core's refusals, in the tool's own argument.
+  assert.equal(treeWords("--tree api: more than one directory here could be it:\n  apps/api  (has package.json)\nChoose one, for example: --tree api=apps/api  (it is remembered)"), 'tree=["api"]: more than one directory here could be it:\n  apps/api  (has package.json)\nChoose one, for example: tree={"api": "apps/api"}  (it is remembered)');
+  assert.equal(treeWords("Say where its code is: --tree api=<directory>"), 'Say where its code is: tree={"api": "<directory>"}');
+
+  // Which services run a deployed image, and where the core says their code is: against a real directory, with the core's own mapTrees.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-s8-")));
+  try {
+    mkdirSync(join(root, "apps/api/src"), { recursive: true });
+    writeFileSync(join(root, "apps/api/package.json"), "{}");
+    const project = { name: "launchpad", resources: [{ type: "service", name: "api", image: "oven/bun@sha256:3aa040e5aaaabbbbccccddddeeeeffff0000111122223333" }, { type: "service", name: "db", image: "ghcr.io/railwayapp-templates/postgres-ssl:16" }, { type: "service", name: "worker", image: "x/worker:1" }] };
+    const loaded = (more: object = {}) => ({ evaluated: { file: "", root, project, ms: 0 }, plan: { services: [{ name: "api" }, { name: "db" }] }, environment: { truth: "environment", linked: { how: "rlocal-link", via: "", notice: "" }, ...more } }) as never;
+    const runs = imageRunsOf(loaded());
+    assert.deepEqual(runs, [{ service: "api", image: project.resources[0]!.image, directory: "apps/api", how: "inferred" }], "api has one directory of its name; db has no code here; worker is not in the slice");
+    assert.deepEqual(imageRunsOf(loaded({ trees: [{ service: "api", directory: "apps/api", how: "flag" }] })), [], "a service named in tree is built from the directory: not listed");
+    assert.deepEqual(imageRunsOf({ evaluated: { file: "", root, project, ms: 0 }, plan: { services: [{ name: "api" }] } } as never), [], "a project described by a Railway file: nothing is claimed here");
+    const at = { target: "local" as const, only: ["api"] };
+    assert.equal(treeCall("api", "apps/api", at), 'railway_up target="local" only=["api"] tree={"api":"apps/api"}');
+    // railway_up's and railway_status's line.
+    assert.equal(
+      describeImageRuns(runs, at),
+      'api runs the DEPLOYED IMAGE (oven/bun@sha256:3aa040e5aaaabbbbccccddddeeeef...), not the code in this directory: your edits to apps/api will NOT run until railway_up target="local" only=["api"] tree={"api":"apps/api"} builds api from there (apps/api is taken for its code: the only directory of that name with a project file: a guess by name, not a fact; tree={"api": "<directory>"} names another).',
+    );
+    // The edit's line: only for files under that directory.
+    const note = imageRunNote(["apps/api/src/index.ts", "README.md"], runs, at);
+    assert.match(note, /^THIS EDIT IS SAVED BUT DOES NOT RUN: apps\/api\/src\/index\.ts is under apps\/api, taken for the code of api \(the only directory of that name with a project file: a guess by name, not a fact\), and api runs the DEPLOYED IMAGE \(oven\/bun@sha256[^)]*\), not this code\. Checking it now checks the old code\. To run the edit: railway_up target="local" only=\["api"\] tree=\{"api":"apps\/api"\} \(it builds api from apps\/api\); then railway_check\.$/);
+    assert.equal(imageRunNote(["README.md", "apps/apiary/x.ts"], runs, at), "", "a file outside it: nothing is said");
+    // Two directories fit: the core stops, and so do the words.
+    mkdirSync(join(root, "services/api"), { recursive: true });
+    writeFileSync(join(root, "services/api/package.json"), "{}");
+    const two = imageRunsOf(loaded());
+    assert.deepEqual(two, [{ service: "api", image: project.resources[0]!.image, candidates: ["apps/api", "services/api"] }]);
+    assert.match(describeImageRuns(two, at), /^api runs the DEPLOYED IMAGE[^\n]*: edits to its code will NOT run\. More than one directory could be its code \(apps\/api, services\/api\), so none is assumed: to run your edits, say which, e\.g\. railway_up target="local" only=\["api"\] tree=\{"api":"apps\/api"\}\.$/);
+    assert.match(imageRunNote(["services/api/main.ts"], two, at), /^THIS EDIT MAY NOT RUN: api runs the DEPLOYED IMAGE[^\n]*more than one directory could be its code \(apps\/api, services\/api\); your edit is in services\/api\. Nothing is assumed\. If that is api's code, make it run with railway_up target="local" only=\["api"\] tree=\{"api":"services\/api"\}; then railway_check\.$/);
+    assert.equal(imageRunNote(["README.md"], two, at), "");
+    // Sure, when the environment itself names the directory.
+    assert.match(describeImageRuns([{ service: "web", directory: "apps/web", how: "environment" }], { target: "local" }), /apps\/web is taken for its code: the environment's own root directory for it: sure;/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  // In the server: said on railway_up's result, on local status, and after an edit on the local target of a project with no Railway file.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const images = describeImageRuns\(imageRunsOf\(loaded\), \{ target: "local"/);
+  assert.match(source, /if \(!described\) unrun = imageRunNote\(edited, imageRunsOf\(await loadFor\(options\)\)/);
+  assert.match(source, /tree: options\.slice\.tree \};\n/, "tree given alone is added to the slice that runs");
 });
 
 test("the local daemon not answering is not said as 'nothing runs': the words say the services may still be running, that railway_up brings the daemon back without restarting what has not changed, and that this call did nothing", async () => {
@@ -796,6 +879,12 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   assert.match(resumed, /that no turn carried from the sandbox it continues runs here unasked is NOT claimed\.$/);
   assert.doesNotMatch(resumed, /KEPT|same environment/);
   assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const copyKind = isFork \? \("fork" as const\) : home\?\.id !== box\.id \? undefined : upLog && \/case 2 of 3\/\.test\(resumeSaid\(headOf\(upLog\)\)\) \? \("resume" as const\) : home\?\.template \? \("template" as const\) : undefined;/);
+  // What the fork's own daemon says of what its disk carried (/state carried), printed as given.
+  const told = describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n"), { unsettled: [{ host: "t3", base: "/root/.t3", why: "its server was already running on this copy (pid 4312) when the disk was first settled here, so nothing of it was changed" }], claimed: false });
+  assert.match(told, /\n {2}NOT SETTLED {2}t3: its server was already running on this copy \(pid 4312\) when the disk was first settled here, so nothing of it was changed\.$/);
+  assert.match(describeCopy(fork, prepared("__serving none\n__hoststate t3 \n"), { failed: "the settle of what this disk carried failed (disk full): what it carried may still act or hold here, and nothing is claimed of this copy", claimed: false }), /\n {2}NOT SETTLED {2}the settle of what this disk carried failed \(disk full\)[^\n]*nothing is claimed of this copy\.$/);
+  assert.match(describeCopy(base, prepared("__serving none\n__hoststate t3 \n"), { claimed: false }), /^ {2}NOT CLAIMED {2}this sandbox's daemon claims nothing about what this disk carried\.$/);
+  assert.equal(describeCopy(base, prepared("__serving none\n__hoststate t3 \n"), {}), "");
   // railway_fork asked from inside: the fork carries the asking turn, and what becomes of it when the fork is opened.
   const { FORK_CARRIES } = await import("../../mcp/open.ts");
   assert.match(FORK_CARRIES, /its threads, this conversation among them, and THIS TURN, which the copy holds as in flight\. A fork is NOT open in the host until it is opened \(railway_open fork=<label>\)/);

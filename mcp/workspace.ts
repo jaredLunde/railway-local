@@ -65,7 +65,7 @@ export interface EditReply {
   /** What each write and replace made, in the order asked: the region as the file now stands, with context (1-based, inclusive). */
   after?: After[];
   /** Why nothing was changed: the operation (0-based) and what the daemon found. */
-  refused?: { index: number; path: string; reason: "stale" | "no-match" | "many-matches" | "missing" | "exists" | "outside" | "binary"; currentHash?: string; matches?: number };
+  refused?: { index: number; path: string; reason: "stale" | "no-match" | "many-matches" | "missing" | "exists" | "outside" | "binary"; message?: string; currentHash?: string; matches?: number };
 }
 
 export interface Match {
@@ -506,6 +506,12 @@ export function describeAfter(after: After[] | undefined): string {
 
 /** What railway_edit and railway_write return: the generation produced and what rebuilds, or exactly why nothing was changed. */
 export function describeEdit(reply: EditReply, operations: Operation[], help = ""): string {
+  if (!reply.ok && reply.refused?.message) {
+    // The refusal's sentence is the daemon's, whole, shown as given (decision long-think-2, 6): the daemon, the hosted tools and
+    // this server then say the same words. Added here: only the names of this server's own tools.
+    const tools = reply.refused.reason === "stale" ? "Here: railway_read reads the file and gives its hash; railway_edit (or railway_write) sends the change with it." : reply.refused.reason === "no-match" ? "Here: railway_search finds where a text is; railway_read shows the file." : "";
+    return [whereLine(reply.where), reply.refused.message, tools].filter(Boolean).join("\n");
+  }
   if (!reply.ok) {
     const refused = reply.refused;
     const which = refused ? `operation ${refused.index + 1} of ${operations.length} (${refused.path})` : "an operation";
@@ -687,6 +693,66 @@ export const RUN_PROPERTIES = {
 
 /** Where a tool call is aimed, as a key for what this server remembers about that workspace. */
 export const targetKey = (input: { sandbox?: unknown; fork?: unknown }): string => `${text(input.sandbox) || "home"}/${text(input.fork) || "base"}`;
+
+/**
+ * A service that runs the image its environment deployed, not the code in the workspace (a project read from a linked
+ * Railway environment: every service does, until it is named in `tree`), with what is known of where its code is.
+ * `directory` and `how` are the core's own answer (src/link.ts `mapTrees`); `candidates` when more than one directory
+ * could be it and none is assumed.
+ */
+export interface ImageRun {
+  service: string;
+  image?: string;
+  directory?: string;
+  how?: "flag" | "link" | "environment" | "inferred";
+  candidates?: string[];
+}
+
+const HOW_SURE: Record<NonNullable<ImageRun["how"]>, string> = {
+  flag: "as you gave it",
+  link: "as given before and kept in this directory's link",
+  environment: "the environment's own root directory for it: sure",
+  inferred: "the only directory of that name with a project file: a guess by name, not a fact",
+};
+const shortImage = (image: string | undefined): string => (image ? ` (${image.length > 48 ? `${image.slice(0, 45)}...` : image})` : "");
+const within = (path: string, directory: string): boolean => directory === "." || path === directory || path.startsWith(`${directory}/`);
+
+/** The exact next call that makes a service run the workspace's code: railway_up's own argument, with the slice that runs now. Pure. */
+export function treeCall(service: string, directory: string, at: { target: "local" | "sandbox"; only?: string[] }): string {
+  return `railway_up target="${at.target}"${at.only?.length ? ` only=${JSON.stringify(at.only)}` : ""} tree=${JSON.stringify({ [service]: directory })}`;
+}
+
+/** railway_up's and railway_status's lines: per service that runs a deployed image and has (or may have) code here. Pure. */
+export function describeImageRuns(runs: ImageRun[], at: { target: "local" | "sandbox"; only?: string[] }): string {
+  return runs
+    .map(run => {
+      const head = `${run.service} runs the DEPLOYED IMAGE${shortImage(run.image)}, not the code in ${at.target === "sandbox" ? "the sandbox's workspace" : "this directory"}`;
+      if (run.directory) return `${head}: your edits to ${run.directory === "." ? "the project" : run.directory} will NOT run until ${treeCall(run.service, run.directory, at)} builds ${run.service} from there (${run.directory === "." ? "the project's root" : run.directory} is taken for its code: ${HOW_SURE[run.how ?? "inferred"]}; tree={"${run.service}": "<directory>"} names another).`;
+      if (run.candidates?.length) return `${head}: edits to its code will NOT run. More than one directory could be its code (${run.candidates.join(", ")}), so none is assumed: to run your edits, say which, e.g. ${treeCall(run.service, run.candidates[0]!, at)}.`;
+      return "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * After an edit: the files it changed that lie in the code of a service running a deployed image. The edit is saved
+ * and is NOT what runs; the line says so, how sure the mapping is, and the exact call that makes it run. Where two
+ * directories could be the service's code and the edit is in one of them, it stops short of choosing. Pure.
+ */
+export function imageRunNote(paths: string[], runs: ImageRun[], at: { target: "local" | "sandbox"; only?: string[] }): string {
+  const lines: string[] = [];
+  for (const run of runs) {
+    if (run.directory) {
+      const hit = paths.filter(path => within(path, run.directory!));
+      if (hit.length) lines.push(`THIS EDIT IS SAVED BUT DOES NOT RUN: ${hit.slice(0, 4).join(", ")}${hit.length > 4 ? ` and ${hit.length - 4} more` : ""} ${hit.length === 1 ? "is" : "are"} under ${run.directory === "." ? "the project's root" : run.directory}, taken for the code of ${run.service} (${HOW_SURE[run.how ?? "inferred"]}), and ${run.service} runs the DEPLOYED IMAGE${shortImage(run.image)}, not this code. Checking it now checks the old code. To run the edit: ${treeCall(run.service, run.directory, at)} (it builds ${run.service} from ${run.directory === "." ? "the project's root" : run.directory}); then railway_check.`);
+      continue;
+    }
+    const maybe = (run.candidates ?? []).filter(candidate => paths.some(path => within(path, candidate)));
+    if (maybe.length) lines.push(`THIS EDIT MAY NOT RUN: ${run.service} runs the DEPLOYED IMAGE${shortImage(run.image)}, and more than one directory could be its code (${run.candidates!.join(", ")}); your edit is in ${maybe.join(", ")}. Nothing is assumed. If that is ${run.service}'s code, make it run with ${treeCall(run.service, maybe[0]!, at)}; then railway_check.`);
+  }
+  return lines.join("\n");
+}
 
 /**
  * Said when the daemon of the local workspace does not answer (no record of one in the project's state directory, or

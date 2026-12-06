@@ -16,6 +16,8 @@ export interface SliceInput {
   without?: string[] | string;
   images?: Record<string, string>;
   mounts?: Record<string, string>;
+  /** Services being edited: built from the working tree, not run from the deployed image. Names, or name -> directory when no Railway file says where a service's code is. */
+  tree?: string[] | string | Record<string, string>;
   all?: boolean;
   instance?: string;
   /** Where it runs: on this machine, or in a Railway sandbox. Absent: where the last railway_up put it. */
@@ -79,6 +81,27 @@ const pairs = (value: unknown, what: string): Record<string, string> => {
   return out;
 };
 
+/**
+ * `tree` as given: service names (["api"], or "api=apps/api" as the command line takes it), or {"api": "apps/api"}.
+ * An empty directory ("" or ".") means "the service by name only".
+ */
+export function toTree(value: SliceInput["tree"]): { names: string[]; dirs: Record<string, string> } {
+  const dirs: Record<string, string> = {};
+  const out: string[] = [];
+  const add = (name: string, directory?: string): void => {
+    if (!name) throw new Error('tree needs service names: ["api"], or {"api": "apps/api"} to say where a service\'s code is.');
+    if (!out.includes(name)) out.push(name);
+    if (directory) dirs[name] = directory;
+  };
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    for (const [name, directory] of Object.entries(value)) {
+      if (typeof directory !== "string") throw new Error(`tree: "${name}" needs a directory (a string), or pass tree as a list of names.`);
+      add(name.trim(), directory.trim());
+    }
+  } else for (const item of names(value as string[] | string | undefined)) add(item.split("=")[0]!.trim(), item.includes("=") ? item.slice(item.indexOf("=") + 1).trim() : undefined);
+  return { names: out, dirs };
+}
+
 /** The slice a tool call asks for. `undefined` keeps the remembered one; `{}` is the whole project. */
 export function toSlice(input: SliceInput): Slice | undefined {
   const only = names(input.only);
@@ -93,6 +116,7 @@ export function toSlice(input: SliceInput): Slice | undefined {
     ...(without.length ? { without } : {}),
     ...(Object.keys(images).length ? { images } : {}),
     ...(Object.keys(mounts).length ? { mounts } : {}),
+    ...(toTree(input.tree).names.length ? { tree: toTree(input.tree).names } : {}),
   };
   if (Object.keys(slice).length) return slice;
   return input.all ? {} : undefined;
@@ -109,6 +133,7 @@ export function toOptions(input: SliceInput, defaults: Defaults): Options {
     cwd: input.cwd?.trim() || defaults.cwd,
     ...(instance ? { instance } : {}),
     ...(slice ? { slice } : {}),
+    ...(Object.keys(toTree(input.tree).dirs).length ? { treeDirs: toTree(input.tree).dirs } : {}),
   };
 }
 
@@ -121,6 +146,7 @@ export function toUpArgs(options: Options): string[] {
   if (slice?.without?.length) args.push("--without", slice.without.join(","));
   for (const [name, image] of Object.entries(slice?.images ?? {})) args.push("--image", `${name}=${image}`);
   for (const [name, directory] of Object.entries(slice?.mounts ?? {})) args.push("--mount", `${name}=${directory}`);
+  for (const name of slice?.tree ?? []) args.push("--tree", options.treeDirs?.[name] ? `${name}=${options.treeDirs[name]}` : name);
   if (options.instance) args.push("--instance", options.instance);
   return args;
 }

@@ -28,7 +28,7 @@ import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
 import { findConfigFile } from "../src/evaluate.ts";
-import { projectRoot, warmToken } from "../src/link.ts";
+import { mapTrees, projectRoot, warmToken } from "../src/link.ts";
 import { load } from "../src/load.ts";
 import type { Loaded, Options } from "../src/load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "../src/plan.ts";
@@ -55,10 +55,11 @@ import { changesOf, describeChanges, newestVerified, verifiedOf } from "./change
 import type { VerifiedRecord } from "./changes.ts";
 import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
+import type { Carried } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, InsideAddress, Passed, Where } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -107,6 +108,11 @@ const sliceProperties = {
   without: { type: "array", items: { type: "string" }, description: "Leave these services out, even if a running one reads them." },
   images: { type: "object", additionalProperties: { type: "string" }, description: 'Run an existing image for a service instead of building its source: {"web": "ghcr.io/acme/web:abc123"}. Saves the build for services you are not changing.' },
   mounts: { type: "object", additionalProperties: { type: "string" }, description: 'Use a directory that already holds a volume\'s data (a fork of a real volume) instead of a new empty volume: {"db": "/absolute/dir"}. Key is the volume name or the name of a service with one volume.' },
+  tree: {
+    description:
+      'Services you are EDITING: built from the code in this directory instead of run from the image the environment deployed. Needed only when the project is read from a linked Railway environment (no Railway file, or the environment decides what runs): there every service runs its deployed image, and an edit to its code does NOT run, until it is named here. A list of names (["api"]), or name -> directory when nothing says where the service\'s code is ({"api": "apps/api"}; remembered). Given alone, it is added to the slice already running. If the directory is not given and more than one could be it, the call stops and lists them rather than guess.',
+    anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { type: "string" } }],
+  },
   all: { type: "boolean", description: "Forget the remembered slice and use the whole project." },
 };
 
@@ -652,8 +658,39 @@ async function toolPlan(input: SliceInput): Promise<ToolResult> {
   return text(lines.join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
 }
 
+/**
+ * The services of a slice read from a LINKED environment (no Railway file decides what runs) that run the image the
+ * environment deployed, each with the core's own answer for where its code is in this directory (src/link.ts
+ * `mapTrees`: the environment's root directory, or the one directory of that name; it stops when several fit, and
+ * those are given as candidates). A service named in `tree` is built from the directory and is not listed.
+ */
+export function imageRunsOf(loaded: Pick<Loaded, "evaluated" | "plan" | "environment">, map: typeof mapTrees = mapTrees): ImageRun[] {
+  if (!loaded.environment?.linked || loaded.environment.truth !== "environment") return [];
+  const built = new Set((loaded.environment.trees ?? []).map(mapping => mapping.service));
+  const running = new Set(loaded.plan.services.map(service => service.name));
+  const runs: ImageRun[] = [];
+  for (const resource of loaded.evaluated.project.resources) {
+    if (resource.type !== "service" || resource.kind === "function" || built.has(resource.name) || !running.has(resource.name)) continue;
+    const image = resource.image ?? resource.source?.image ?? undefined;
+    try {
+      const mapped = map({ project: loaded.evaluated.project, root: loaded.evaluated.root, tree: [resource.name] }).mappings[0];
+      if (mapped) runs.push({ service: resource.name, ...(image ? { image } : {}), directory: mapped.directory, how: mapped.how });
+    } catch (error) {
+      // Several directories could be it: the core stops and lists them. None: nothing here is this service's code (a database, a cache).
+      const candidates = [...(error instanceof Error ? error.message : "").matchAll(/^ {2}(\S+) {2}\(has /gm)].map(match => match[1]!);
+      if (candidates.length > 1) runs.push({ service: resource.name, ...(image ? { image } : {}), candidates });
+    }
+  }
+  return runs;
+}
+
+/** The core's refusals about `--tree`, in the tool's own argument. */
+export const treeWords = (message: string): string => message.replace(/--tree ([\w.-]+)=(<directory>|\S+)/g, (_all, name: string, directory: string) => `tree={"${name}": "${directory}"}`).replace(/--tree ([\w.-]+)/g, 'tree=["$1"]');
+
 async function toolUp(input: SliceInput): Promise<ToolResult> {
   const options = toOptions(input, DEFAULTS);
+  // `tree` given alone names what is being edited IN the slice that runs: it is added to that slice, not a slice of its own (which would be the whole project).
+  if (input.tree !== undefined && options.slice && Object.keys(options.slice).length === 1 && options.slice.tree) options.slice = { ...(storedSlice(options.cwd) ?? {}), tree: options.slice.tree };
   if (targetOf(input, options) === "sandbox") return sandboxUp(input, options);
   refuseSandboxOnly(input);
   requireDocker();
@@ -664,7 +701,10 @@ async function toolUp(input: SliceInput): Promise<ToolResult> {
     return result(snapshot("railway_up", cached, options), cached, "A start is already in flight for this project; this call did not start another.");
   }
   inFlight.delete(key);
-  const loaded = await load(options);
+  const loaded = await load(options).catch(error => {
+    // Where a service's code is could not be settled (none, or several directories fit): the core stops; said with this tool's argument.
+    throw input.tree !== undefined && error instanceof Error && /--tree/.test(error.message) ? new Error(`${treeWords(error.message)}\nNothing was started.`) : error;
+  });
   if (readJob(loaded)?.job.state === "running") {
     inFlight.set(key, loaded);
     return result(snapshot("railway_up", loaded, options), loaded, "A start is already in flight for this project; this call did not start another.");
@@ -672,7 +712,10 @@ async function toolUp(input: SliceInput): Promise<ToolResult> {
   const job = startJob(loaded, options);
   inFlight.set(key, loaded);
   const canvas = snapshot("railway_up", loaded, options);
-  return result(canvas, loaded, `${loaded.environment?.linked ? `${loaded.environment.linked.notice} ` : ""}Started in the background (job ${job.id}). Builds can take minutes.`);
+  // What is built from this directory and why, and what runs a deployed image whatever is edited here.
+  const builtFrom = (loaded.environment?.trees ?? []).map(mapping => `${mapping.service} is BUILT FROM ${mapping.directory === "." ? "the project's root" : mapping.directory} (${mapping.how === "flag" ? "as you gave it; remembered" : mapping.how === "link" ? "as given before and kept in this directory's link" : mapping.how === "environment" ? "the environment's own root directory for it" : "the only directory of that name with a project file: a guess by name; tree names another"}): your edits there run.`).join("\n");
+  const images = describeImageRuns(imageRunsOf(loaded), { target: "local", ...(options.slice?.only?.length ? { only: options.slice.only } : storedSlice(options.cwd)?.only?.length ? { only: storedSlice(options.cwd)!.only! } : {}) });
+  return result(canvas, loaded, [`${loaded.environment?.linked ? `${loaded.environment.linked.notice} ` : ""}Started in the background (job ${job.id}). Builds can take minutes.`, builtFrom, images].filter(Boolean).join("\n"));
 }
 
 async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: boolean; forks?: boolean }): Promise<ToolResult> {
@@ -717,7 +760,8 @@ async function localStatus(input: SliceInput & { wait_seconds?: number; view?: b
         const lead = self ? [homeLine({ kind: "sandbox-inside", name: self.name ?? self.id.slice(0, 8) }), verifyInside(insideAddresses(loaded.plan)), handover(), `Forks and other sandboxes are not shown here: ${NO_CLIENT}`].filter(Boolean).join("\n") : `${homeLine({ kind: "local", directory: loaded.evaluated.root })} The workspace tools work here too, and their results carry the generation and the build.`;
         // Nothing runs here: what there is to pick up in the environment, in the same call.
         const listing = !self && snapshotPhase(answer) === "stopped" ? await environmentListing(options) : "";
-        answer.content[0].text = [lead, answer.content[0].text, listing].filter(Boolean).join("\n");
+        const images = self ? "" : describeImageRuns(imageRunsOf(loaded), { target: "local", ...(storedSlice(options.cwd)?.only?.length ? { only: storedSlice(options.cwd)!.only! } : {}) });
+        answer.content[0].text = [lead, answer.content[0].text, images, listing].filter(Boolean).join("\n");
         if (answer.structuredContent) answer.structuredContent.summary = [lead, String(answer.structuredContent.summary ?? ""), listing].filter(Boolean).join("\n");
       }
       return answer;
@@ -2149,16 +2193,19 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   // The opener's half of the sandbox's lifetime. First the counted session: only a caller outside can start it, and
   // without it nothing inside holds the sandbox (decision long-think). Then the daemon is told of the host's server when one is running.
   progress("making sure the sandbox's counted session is running", 2, 3);
+  let carried: Carried | undefined;
   const session = await ensureSession({
     state: async () => {
       if (!channel) throw new Error("no daemon to ask");
-      return channel.request("/state", {});
+      const state = (await channel.request("/state", {})) as { carried?: Carried } | null;
+      carried = state?.carried;
+      return state;
     },
     start: () => startSession({ sandboxId: box.id, environmentId: environment, projectDir: target.projectDir }, { force: true }),
   });
   const registered = await registerHost(prepared, channel ? (route, body) => channel.request(route, body) : undefined);
   progress("prepared", 3, 3);
-  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered, session), { session: session as unknown as Record<string, unknown>, sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
+  return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered, session, carried), { session: session as unknown as Record<string, unknown>, sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }
 
 /** Inside a sandbox: the hand-over note left by whoever opened it, shown once per server (design 6.1). */
@@ -2198,7 +2245,25 @@ async function toolWorkspace(name: string, input: Record<string, unknown>): Prom
       // No project here: nothing on this machine to be behind.
     }
   }
-  return { ...text([answer.text, behind, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
+  // The local target with a project read from a linked environment: an edit under the code of a service that runs its deployed image is saved and does NOT run. Said here, with the call that makes it run.
+  let unrun = "";
+  if (edited.length && !reached && !input.fork && !input.sandbox && !selfOf() && !goesToSandbox(input)) {
+    try {
+      const options = toOptions({ cwd, instance: input.instance as string | undefined }, DEFAULTS);
+      const only = storedSlice(options.cwd)?.only;
+      // Only a project with NO Railway file is read from a linked environment; with a file, nothing more is read for an edit.
+      let described = true;
+      try {
+        findConfigFile(options.cwd);
+      } catch {
+        described = false;
+      }
+      if (!described) unrun = imageRunNote(edited, imageRunsOf(await loadFor(options)), { target: "local", ...(only?.length ? { only } : {}) });
+    } catch {
+      // What runs here could not be read: nothing is claimed about it.
+    }
+  }
+  return { ...text([answer.text, unrun, behind, note].filter(Boolean).join("\n"), answer.structured), ...(answer.isError ? { isError: true } : {}) };
 }
 
 const HANDLERS: Record<string, (input: any) => Promise<ToolResult>> = {
