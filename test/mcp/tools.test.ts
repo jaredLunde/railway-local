@@ -2435,3 +2435,65 @@ test("a container listing asks Docker only for the five fields that are read: ne
     { id: "b2", service: "db", name: "launchpad-db-1", state: "exited", health: "", exitCode: 137, root: "" },
   ]);
 });
+
+test("a call that names no target follows the checkout's own sandbox record (a sandbox started by the CLI leaves no record of this server's); what says otherwise still wins; a live local slice is never replaced in silence", async () => {
+  const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const server = await import("../../mcp/server.ts");
+  const sandbox = { id: "c1d35258-8a16-4a9c-9875-644b72a0ea53", name: "launchpad-5bf6" };
+  const choose = server.chooseTarget;
+  // 1. The gap (the client owner's door-B run): no target, no record of this server's, no default, a sandbox on the client's record.
+  assert.deepEqual(choose({ sandbox }), { target: "sandbox" });
+  // 2. Nothing at all: this machine, as before.
+  assert.deepEqual(choose({}), { target: "local" });
+  // 3. What says otherwise wins, in order: the call, this server's record, another instance's start, the default.
+  assert.deepEqual(choose({ asked: "local", file: "sandbox", env: "sandbox", sandbox }), { target: "local" });
+  assert.deepEqual(choose({ file: "local", env: "sandbox", sandbox }), { target: "local" });
+  assert.deepEqual(choose({ file: "sandbox", env: "local" }), { target: "sandbox" });
+  assert.deepEqual(choose({ otherInstance: true, env: "local" }), { target: "sandbox" });
+  assert.deepEqual(choose({ env: "local", sandbox }), { target: "local" });
+  assert.deepEqual(choose({ env: "sandbox" }), { target: "sandbox" });
+  assert.deepEqual(choose({ env: "anything-else", sandbox }), { target: "sandbox" }, "a default that names neither chooses nothing");
+  // 4. Both live and nothing chooses: the question, with both named; any of the above answers it.
+  const both = choose({ sandbox, localPid: 4242 });
+  assert.equal("ask" in both && both.ask, 'This checkout has BOTH a local slice running on this machine (its daemon, pid 4242) and a sandbox on record (launchpad-5bf6 (c1d35258)), and nothing says which this call is for: no target on the call, no start recorded by this server, no default. Nothing was done. Say which: pass target="sandbox" or target="local" on this call. railway_status target="sandbox" says whether that sandbox still exists.');
+  assert.deepEqual(choose({ asked: "sandbox", sandbox, localPid: 4242 }), { target: "sandbox" });
+  assert.deepEqual(choose({ env: "local", sandbox, localPid: 4242 }), { target: "local" });
+  assert.deepEqual(choose({ localPid: 4242 }), { target: "local" }, "a local slice and no sandbox: nothing to ask");
+  // 5. A tool that acts on a sandbox and nothing else (fork, sweep, save) has nothing to ask: a local slice cannot be forked.
+  assert.deepEqual(choose({ sandbox, localPid: 4242, only: true }), { target: "sandbox" });
+  assert.deepEqual(choose({ file: "local", sandbox, only: true }), { target: "local" }, "this server's own record still wins");
+  // 6. A call that may START something (railway_up, railway_plan) is not sent to a sandbox by a record alone: a record can outlive its sandbox.
+  assert.deepEqual(choose({ sandbox, starts: true }), { target: "local" });
+  assert.deepEqual(choose({ file: "sandbox", starts: true }), { target: "sandbox" });
+  // Through the tools, on a checkout as `rlocal sandbox up` leaves it: the client's record and no target file. railway_fork
+  // no longer refuses with "Forking needs the project to be running in a sandbox" (it goes on to the sandbox's own checks).
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-cli-started-")));
+  const env = { target: process.env.RAILWAY_MCP_TARGET, backend: process.env.RLOCAL_SANDBOX_TARGET };
+  delete process.env.RAILWAY_MCP_TARGET;
+  process.env.RLOCAL_SANDBOX_TARGET = "raildev";
+  try {
+    mkdirSync(join(root, ".railway", "local"), { recursive: true });
+    writeFileSync(join(root, ".railway", "railway.ts"), "export default {};\n");
+    const { sandboxOnRecord } = await import("../../mcp/remote.ts");
+    assert.equal(sandboxOnRecord(join(root, ".railway", "local")), undefined);
+    const before = (await server.callTool("railway_fork", { cwd: root }).catch((error: Error) => ({ content: [{ text: error.message }] }))) as { content: Array<{ text: string }> };
+    assert.match(before.content[0]!.text, /Forking needs the project to be running in a sandbox/, "no sandbox on record: the old words, which are true");
+    const { readdirSync } = await import("node:fs");
+    void readdirSync;
+  } finally {
+    if (env.target === undefined) delete process.env.RAILWAY_MCP_TARGET;
+    else process.env.RAILWAY_MCP_TARGET = env.target;
+    if (env.backend === undefined) delete process.env.RLOCAL_SANDBOX_TARGET;
+    else process.env.RLOCAL_SANDBOX_TARGET = env.backend;
+    rmSync(root, { recursive: true, force: true });
+  }
+  // In the server: every tool resolves through the one function; the sandbox-only tools say so; the two that start say so.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.equal(source.match(/targetOf\(\{\}, options, \{ only: true \}\) !== "sandbox"/g)?.length, 3, "save, fork, sweep");
+  assert.equal(source.match(/targetOf\(input, options, \{ starts: true \}\) === "sandbox"/g)?.length, 2, "plan, up");
+  assert.doesNotMatch(source, /targetOf\(\{\}, options\) !== "sandbox"/);
+  assert.match(source, /const sandbox = remote\.sandboxOnRecord\(stateDir\);/);
+  assert.match(source, /if \(error instanceof WhichTarget\) throw error;/);
+});

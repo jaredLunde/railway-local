@@ -368,6 +368,12 @@ export function record(site: Site): Saved | undefined {
   return readRecord(site.stateDir, sandboxBackend());
 }
 
+/** The sandbox this checkout has on the client's own record, whoever started it (this server, or `rlocal sandbox up` from a shell). Read without evaluating the project. */
+export function sandboxOnRecord(stateDir: string): { id: string; name?: string } | undefined {
+  const saved = readRecord(stateDir, sandboxBackend());
+  return saved?.id ? { id: saved.id, ...(saved.name ? { name: saved.name } : {}) } : undefined;
+}
+
 /** True when the recorded sandbox of a checkout has a fork with this label (read without evaluating the project). */
 export const hasFork = (stateDir: string, label: string): boolean => Boolean(readRecord(stateDir, sandboxBackend())?.forks?.some(fork => fork.label === label));
 

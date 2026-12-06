@@ -647,9 +647,18 @@ test("the server offers railway_save, a template on railway_up and a template to
   const previous = process.env.RAILWAY_MCP_TARGET;
   delete process.env.RAILWAY_MCP_TARGET;
   try {
-    const refused = await callTool("railway_save", { cwd: join(import.meta.dirname, "..", "demo"), name: "x", instance: "no-such-copy" });
-    assert.equal(refused.isError, true);
-    assert.match(refused.content[0]!.text, /Only a sandbox can be saved as a template/);
+    // A checkout with no sandbox on any record (a new one: the demo's own directory holds whatever this machine last ran there,
+    // and a call that names no target follows a sandbox the checkout has on record).
+    const fresh = mkTemp(join(tmp(), "rlocal-nothing-to-save-"));
+    mk(join(fresh, ".railway"), { recursive: true });
+    put(join(fresh, ".railway", "railway.ts"), "export default {};\n");
+    try {
+      const refused = await callTool("railway_save", { cwd: fresh, name: "x", instance: "no-such-copy" });
+      assert.equal(refused.isError, true);
+      assert.match(refused.content[0]!.text, /Only a sandbox can be saved as a template/);
+    } finally {
+      rm(fresh, { recursive: true, force: true });
+    }
   } finally {
     if (previous !== undefined) process.env.RAILWAY_MCP_TARGET = previous;
   }

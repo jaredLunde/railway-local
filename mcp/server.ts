@@ -635,7 +635,7 @@ function storedSlice(cwd: string): Slice | undefined {
 
 async function toolPlan(input: SliceInput): Promise<ToolResult> {
   const options = toOptions(input, DEFAULTS);
-  if (targetOf(input, options) === "sandbox") return sandboxPlan(input, options);
+  if (targetOf(input, options, { starts: true }) === "sandbox") return sandboxPlan(input, options);
   refuseSandboxOnly(input);
   const cached = inFlight.get(cacheKey(options));
   if (cached && readJob(cached)?.job.state === "running" && options.slice) throw new Error("A railway_up is still starting this project. Wait for railway_status to report READY or FAILED before planning a different slice.");
@@ -708,7 +708,7 @@ async function toolUp(input: SliceInput): Promise<ToolResult> {
   const options = toOptions(input, DEFAULTS);
   // `tree` given alone names what is being edited IN the slice that runs: it is added to that slice, not a slice of its own (which would be the whole project).
   if (input.tree !== undefined && options.slice && Object.keys(options.slice).length === 1 && options.slice.tree) options.slice = { ...(storedSlice(options.cwd) ?? {}), tree: options.slice.tree };
-  if (targetOf(input, options) === "sandbox") return sandboxUp(input, options);
+  if (targetOf(input, options, { starts: true }) === "sandbox") return sandboxUp(input, options);
   refuseSandboxOnly(input);
   requireDocker();
   if (toTarget(input.target) === "local") remote.writeTarget(stateDirOf(options.cwd), options.instance, { target: "local" });
@@ -994,26 +994,67 @@ function stateDirOf(cwd: string): string {
   return join(projectRoot(cwd), ".railway", "local");
 }
 
-/** Where a call goes: where it says, else where the last railway_up put this copy, else the server's default. */
-function targetOf(input: SliceInput, options: Options): TargetName {
+/** A call that names no target, on a checkout with BOTH a live local slice and a recorded sandbox, and nothing that chooses: the answer is the question. */
+export class WhichTarget extends Error {}
+
+/**
+ * Where a call goes, in order: where it says; where this server's own record of the checkout says (the last
+ * railway_up under this instance name, else under another: a checkout has one sandbox); the server's default when one
+ * is set (RAILWAY_MCP_TARGET); and then, for a call that acts on what already runs, the checkout's own SANDBOX RECORD:
+ * a sandbox started by the CLI (`rlocal sandbox up`) leaves no record of this server's, and is still where the
+ * checkout's work is. A local slice that is also running is never replaced in silence: with both and nothing that
+ * chooses, `ask` is returned. `only`: the tool acts on a sandbox and nothing else (fork, sweep, save), so there is
+ * nothing to ask. `starts`: the call may start something (railway_up, railway_plan): a record alone does not send a
+ * start to a sandbox, since a record can outlive its sandbox. Pure.
+ */
+export function chooseTarget(facts: { asked?: TargetName; file?: TargetName; otherInstance?: boolean; env?: string; sandbox?: { id: string; name?: string }; localPid?: number; only?: boolean; starts?: boolean }): { target: TargetName } | { ask: string } {
+  if (facts.asked) return { target: facts.asked };
+  if (facts.file) return { target: facts.file };
+  if (facts.otherInstance) return { target: "sandbox" };
+  if (facts.env === "sandbox" || facts.env === "local") return { target: facts.env };
+  if (!facts.sandbox || facts.starts) return { target: "local" };
+  if (facts.localPid !== undefined && !facts.only) {
+    const which = facts.sandbox.name ? `${facts.sandbox.name} (${facts.sandbox.id.slice(0, 8)})` : facts.sandbox.id.slice(0, 8);
+    return { ask: `This checkout has BOTH a local slice running on this machine (its daemon, pid ${facts.localPid}) and a sandbox on record (${which}), and nothing says which this call is for: no target on the call, no start recorded by this server, no default. Nothing was done. Say which: pass target="sandbox" or target="local" on this call. railway_status target="sandbox" says whether that sandbox still exists.` };
+  }
+  return { target: "sandbox" };
+}
+
+/** The pid of the daemon of a local slice of this checkout, when its record names a process that is alive on this machine. Read without evaluating the project. */
+function localDaemonPid(stateDir: string): number | undefined {
+  try {
+    const record = JSON.parse(readFileSync(join(stateDir, "apply-server.json"), "utf8")) as { pid?: unknown; sandbox?: unknown };
+    if (typeof record.pid !== "number" || (typeof record.sandbox === "string" && record.sandbox)) return undefined;
+    process.kill(record.pid, 0);
+    return record.pid;
+  } catch {
+    return undefined;
+  }
+}
+
+function targetOf(input: SliceInput, options: Options, kind: { only?: boolean; starts?: boolean } = {}): TargetName {
+  const facts: Parameters<typeof chooseTarget>[0] = { ...kind, ...(process.env.RAILWAY_MCP_TARGET ? { env: process.env.RAILWAY_MCP_TARGET } : {}) };
   const asked = toTarget(input.target);
   if (asked) return asked;
-  let recorded: TargetName | undefined;
   try {
-    recorded = remote.readTarget(stateDirOf(options.cwd), options.instance)?.target;
+    const stateDir = stateDirOf(options.cwd);
+    const file = remote.readTarget(stateDir, options.instance)?.target;
+    if (file) facts.file = file;
+    // A new conversation rarely repeats the instance name the sandbox was started under. This checkout's sandbox is still
+    // where its work is: a call with no target follows it (seen: it looked on this machine instead and stopped at another checkout's containers).
+    else if (remote.sandboxStartedAs(stateDir, options.instance)) facts.otherInstance = true;
+    else {
+      const sandbox = remote.sandboxOnRecord(stateDir);
+      if (sandbox) facts.sandbox = sandbox;
+      const pid = sandbox ? localDaemonPid(stateDir) : undefined;
+      if (pid !== undefined) facts.localPid = pid;
+    }
   } catch {
     // No project here: the local path reports that in its own words.
   }
-  if (recorded) return recorded;
-  // A new conversation rarely repeats the instance name the sandbox was started under. This checkout's sandbox is still
-  // where its work is: a call with no target follows it, so railway_status can say what runs there, or that it is gone and
-  // which saved templates there are (seen: it looked on this machine instead and stopped at another checkout's containers).
-  try {
-    if (remote.sandboxStartedAs(stateDirOf(options.cwd), options.instance)) return "sandbox";
-  } catch {
-    // No project here.
-  }
-  return process.env.RAILWAY_MCP_TARGET === "sandbox" ? "sandbox" : "local";
+  const chosen = chooseTarget(facts);
+  if ("ask" in chosen) throw new WhichTarget(chosen.ask);
+  return chosen.target;
 }
 
 const where = (site: remote.Site, fork?: string): string => `${site.evaluated.project.name}${fork ? ` (fork ${fork})` : ""}`;
@@ -1744,7 +1785,7 @@ async function stillListed(site: remote.Site, ids: string[]): Promise<boolean | 
 
 async function toolSave(input: SliceInput & { name?: string }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
-  if (targetOf({}, options) !== "sandbox") throw new Error('Only a sandbox can be saved as a template, and this project is not running in one. Start it there with railway_up target="sandbox", wait for READY, then save.');
+  if (targetOf({}, options, { only: true }) !== "sandbox") throw new Error('Only a sandbox can be saved as a template, and this project is not running in one. Start it there with railway_up target="sandbox", wait for READY, then save.');
   const site = remote.siteFor(options);
   const saved = remote.record(site);
   if (!saved?.id) throw new Error('There is no sandbox to save yet. Start one with railway_up target="sandbox".');
@@ -1800,7 +1841,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
   // `sandbox=` still on the call: the by-name step did not turn it into this directory's own base. Never a fork of the home in silence.
   const askedSandbox = typeof (input as { sandbox?: unknown }).sandbox === "string" ? ((input as { sandbox?: string }).sandbox ?? "").trim() : "";
   if (askedSandbox) return { content: [{ type: "text", text: forkNamedRefusal(askedSandbox, Boolean(selfOf() || calls.getStore()?.caller)) }], isError: true };
-  if (targetOf({}, options) !== "sandbox") throw new Error('Forking needs the project to be running in a sandbox. Start it there with railway_up target="sandbox", wait for READY, then fork.');
+  if (targetOf({}, options, { only: true }) !== "sandbox") throw new Error('Forking needs the project to be running in a sandbox. Start it there with railway_up target="sandbox", wait for READY, then fork.');
   const site = remote.siteFor(options);
   const saved = remote.record(site);
   if (!saved?.id) throw new Error('There is no sandbox to fork yet. Start one with railway_up target="sandbox".');
@@ -1850,7 +1891,7 @@ async function toolFork(input: SliceInput & { count?: number; label?: string; la
 /** One candidate per fork, all at once, and the comparison. */
 async function toolSweep(input: SliceInput & { service?: string; candidates?: unknown; command?: string; measure?: string; measure_service?: string; question?: string; timeout_seconds?: number }): Promise<ToolResult> {
   const options = toOptions({ cwd: input.cwd, instance: input.instance }, DEFAULTS);
-  if (targetOf({}, options) !== "sandbox") throw new Error('A sweep runs in forks of a sandbox, and this project is not running in one. Start it there (railway_up target="sandbox", with volumes={"<database>": "fork"} when the question is about the environment\'s real data), wait for READY, railway_fork with count = the number of candidates, then sweep.');
+  if (targetOf({}, options, { only: true }) !== "sandbox") throw new Error('A sweep runs in forks of a sandbox, and this project is not running in one. Start it there (railway_up target="sandbox", with volumes={"<database>": "fork"} when the question is about the environment\'s real data), wait for READY, railway_fork with count = the number of candidates, then sweep.');
   const site = remote.siteFor(options);
   const saved = remote.record(site);
   if (!saved?.id) throw new Error('There is no sandbox yet. Start one with railway_up target="sandbox", then railway_fork, then sweep.');
@@ -2067,7 +2108,9 @@ function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: st
     const options = toOptions({ cwd: input.cwd as string | undefined, instance: input.instance as string | undefined }, DEFAULTS);
     local = !input.sandbox && !input.fork && targetOf(input as SliceInput, options) === "local";
     stateDir = stateDirOf(options.cwd);
-  } catch {
+  } catch (error) {
+    // Both a local slice and a sandbox, and nothing chooses: the tool answers with the question, not with "no workspace".
+    if (error instanceof WhichTarget) throw error;
     return undefined;
   }
   if (!local) {
