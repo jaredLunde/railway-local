@@ -1344,3 +1344,69 @@ has those containers removed, and its wave creates them (`untrusted`, `src/compo
 replica down beside one that runs is left to Compose; and when `docker compose up` itself failed, its own reason is
 printed with the exited container. Measured on f9da2192, not on a template start: daemon stopped, db and one api
 killed, `rlocal sandbox up`: db came back as a new container on the same data, Ready in 1m17s.
+
+## 14. Fifth stretch (2026-12-06, 07:00 to 08:30 UTC): what the slowest edit waited behind, the review's findings, one fork read
+
+Every number here says how it was had: measured (a run, on what), unit (a test, no sandbox), read (code or a log).
+
+### N=20 on a fresh daemon, with the block named (measured; small sandbox, 1 vCPU; tree `b14d278`)
+
+Edit: median 57 ms, p95 and max 402 ms (target: no edit over 500 ms; met). Read: median 5 ms. Refusal: median 1 ms.
+`/state.loop`: worst 769 ms, worst while building 208 ms, 1,112 samples. Builds started 4, superseded 2. Load 3.9
+to 4.5 during it. `/state.loop.blocks` named one block: 644 ms, `docker inspect`, `src/docker.ts:516`: the restart
+supervisor reading a container's policy by a synchronous child when the container died. Since `0b382d0` the
+supervisor and the apply's wave retries ask Docker by awaited processes only (unit: a test reads the source for a
+synchronous child call between the two classes). Not measured again after the change.
+
+### Caddy and the router at rest (measured, one minute, same sandbox)
+
+They are one process: the host's `caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --watch` has the pid
+that is the router container's `State.Pid`, and the host has no `/etc/caddy/Caddyfile`. Section 13's "platform
+caddy" and "router container" counted it twice. It used 128 ticks in 60 s: 2.1 % of the vCPU, with no request (0
+access-log lines). What it does then is read, not seen: the sandbox has no strace, perf or ltrace and the admin
+goroutine dump returned nothing. Its Caddyfile asks DNS for every route's upstream once a second (`dynamic a { ...
+refresh 1s }`, `src/compose.ts`) and watches its own file (`--watch`); `lb_try_interval 250ms` runs only while a
+request is retried. Left as it is.
+
+### One fork, read after the fact (measured from the fork's own `events.ndjson` and container times; stop seal)
+
+Running 26.4 s after the request, ready 3m20s after it; the fork's `up` took 153.4 s. api `healthy` 20.6 s after its
+`starting`. The time is before the api: the data wave's `up` returned about 07:34:35; Postgres logged "ready to
+accept connections" at 07:34:48 (12 s after its container started); db `healthy` was said at 07:35:48; the early
+`compose create` of the two api containers ended at 07:35:19 (about 44 s); the services' `compose up` ran from
+07:35:49 to 07:36:36 (47 s) to start containers that already existed, and ended in the second the database image's
+own "collation-refresh" line printed. Every Docker command was slow, not one check. Why is not established: steal
+was not recorded (the script's timing file and its watcher were given a relative path and never ran), and
+`/proc/stat` in a fork carries the source's totals. Load average right after: 2.04 (1 min), 4.19 (5 min).
+What decides `healthy` for a store, read: Docker's word, or the follower's own `docker exec` of the store's check as
+planned (`pg_isready -q -h 127.0.0.1 -p 5432 -U $POSTGRES_USER -d $POSTGRES_DB`; no tool lookup for a store);
+Docker's check runs every 2 s on one CPU inside a start period of the service's timeout (120 s at most), then every
+10 s, with a 5 s limit.
+
+### Review round 17, in the daemon (unit only; none of it run live)
+
+- **y2** (`0b382d0`, `7eabb17`): the restart supervisor starts a container only when the lock is open, no apply is
+  in hand, and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`). It holds for
+  the reconcile at the daemon's start and for a restart after a die event; a verification that fails is tried again
+  at the next asking. Not on a private network, or with `RLOCAL_NETWORK_GUARD=off`, a start goes through, as in the
+  apply. What it left and why is `/state.notStarted` (one line a container, newest ten, gone once started).
+  Run 20, read again with this in mind: the window was there (the client's boot check said guard off, the daemon
+  was started 3.5 s later, the `up` that installs the guard began after it), but the failed database container's
+  log ends with the source's lines of 06:32, a minute before the template was saved: nothing started it on the
+  copy. y2 does not explain run 20.
+- **y3 item 2** (`7eabb17`): under the freeze, a running service that is not a store and has a volume has no
+  command that makes its files durable; it is named before anything is paused and the whole workload is stopped
+  instead, said as `sealFellBack`.
+- **z4** (`4b05450`, `66c9d4f`; decision `ready-says-data`): `/ready` takes `data: same | copy | fresh` (or the
+  older `freshData`). With neither, the daemon reads the disk (`dataFromDisk`): the start's own record
+  (`start-data.json` in the daemon's state, of this sandbox); no database store: same; a store that is not there,
+  or a mounted volume that holds nothing: fresh; an automatic template with a mounted volume: fresh; otherwise a
+  copy. A store Docker keeps that is there and empty decides nothing. Once-claims are cleared whenever the data is
+  fresh, whoever called; the manifest keeps what was decided, by whom and why, and step 7's line says it. `rlocal
+  up`'s own ready sends no word about the data. One case the disk cannot tell: an automatic template started on
+  its own data whose only stores are mounted reads as fresh; the client knows and says.
+- **`/saved`** (`4b05450`): an unsealed save asks the daemon to write this sandbox's id into the daemon's own
+  manifest, so a start from that save comes up `preparing`. A copy that is not ready answers 503.
+- **The teardown prepare's step 4** (`c00cb7c`): the save's manifest, by the client's shell, with what is left of
+  26 s (15 s at most; not begun with under 2 s). An earlier save's manifest is removed before step 1. Cut anywhere,
+  the capture holds no manifest and its resume reads a crash image; the record says which.
