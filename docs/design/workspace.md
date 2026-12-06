@@ -5,7 +5,10 @@ Status: v13, proposed 2026-12-06. Replaces v12.
 **What changed in v13.** v13 answers the review of v12 (`docs/design/workspace-review.md`,
 "Review of v12 (round 12)": 0 blocker, 2 major, 9 minor, t1 to t9) and carries the two decisions
 made on its majors (`docs/decisions.md`, edit-hash-from-the-caller and copy-settle, commit
-`ff92715`). Both majors were sentences that promised more than the mechanism under them.
+`ff92715`). Both majors were sentences that promised more than the mechanism under them. Amended once after
+acceptance and before its review, without a new version number: 5.2 gains what door A's owner
+has since run live on a fork taken mid-turn from outside (the T3 mechanism held, once, done by
+a stand-in), and what that leaves unproven; 6.1 says why the settle cannot rest on the open.
 
 - **Major 2: the hash on an edit is the caller's, in both homes** (edit-hash-from-the-caller;
   **decided, and built in neither stand-in nor daemon at a commit**). The agent passes the hash
@@ -1245,8 +1248,56 @@ the clearing sets it false in the server's settings **and in every per-project o
 remembering what each was; the cancelling is then T3's own, and nothing of ours edits its run
 rows. **The daemon puts each value back** when that host's server registers with it (`/host`)
 and its recovery has run, so the copy does not lose T3's own continuation after a real server
-update. What tells the daemon that the recovery has run is not established and is part of the
-proof.
+update. **What tells the daemon that the recovery has run** (v13 left this open) `[reported]`
+(read in the bundle by door A's owner, and seen live below): T3 reads its settings once, at the
+top of its startup reconcile, before the loop over threads; the recovery is done when no row of
+`orchestration_v2_projection_runs` in `userdata/statev2.sqlite` has a null `completed_at`.
+Per-project overrides are in the same `settings.json`, under
+`projectSettingsOverrides: { "<projectId>": { continueThreadsAfterServerUpdate } }`, resolved
+by each thread's project.
+
+*Proven live, once, from outside, by a stand-in* `[measured-D]` (door A's owner, 2026-12-06,
+rlocal at `cb457d6` with uncommitted changes; the evidence is in `test/door-a/runs/gate/`:
+`idle.json`, `fork-open.settled.txt`, `door-idle-1.out`, `door-idle-1.json`,
+`door-idle-1.host.txt`, `door-idle-1.after-open-again.txt`, **none committed when the writer
+read them**, and `idle-fork.out`, committed at `ae2957e` and changed since in the tree). A fork
+(`idle-1`, small, six-minute idle timeout) was taken from outside while a turn was in flight
+in the base. Before T3's server was started on it, `railway_open` removed the carried
+`environment-id` and wrote its mark with the fork's id, and the door's script wrote
+`continueThreadsAfterServerUpdate: false`. Then:
+
+- T3's own recovery cancelled the carried run (requested 02:39:38.578Z, cancelled
+  02:44:39.670Z) and wrote its `server-recovery` notice at the same instant; there was no
+  `restart-continuation` item and no run after it; no agent process was running; the keeper
+  logged "idle: no run in flight". The check that records this is named "a minute after T3's
+  server started on the fork".
+- The setting was back as it had been (the key absent, which is its default) and nothing had
+  started. The earlier thread was listed and readable (gate 2's, 13 assistant messages).
+- T3 minted an identity of its own for the fork, different from the base's.
+- The server answered HTTP 200 before the rows were settled by the first poll, as given to
+  the writer `[reported]`; the files record the settled rows, not the order.
+
+**What the files do not bear out, as the writer read them.** The writer was told the app
+paired with the fork on the first click `[reported]`. `idle.json`'s last check, "the fork,
+opened with an identity of its own, is added to the app as another environment with one
+click", is recorded **FAIL** ("listed: false", at 02:50:11Z); no file the writer found
+records it passing. It stays `[reported]` until a file does.
+
+**Not proven, each named:** the settle done by **the daemon's ready**, which is the decided
+home and is not built (here it was done by `railway_open` and the door's script, the two
+places the decision moves it out of); **a fork made from inside**, which is the ordinary case
+(5.1); the per-project override; a second plain restart of the server on the same fork; a
+start from a template and a resume. So the mark on this section is: **the T3 mechanism proven
+live once, from outside, by a stand-in; the decided home unbuilt.** W24 is claimed for no
+host until the daemon does it and the run from inside passes.
+
+*An idle host is not work, on that fork* (4.6; commit `9401bfa`) `[measured-D]`
+(`door-idle-1.after-open-again.txt`): with the host's server registered and no turn, the
+daemon's `/alive` answered `work: []` with `idleMs` 10,905 against a linger of 180,000, the
+host registered with `["claude"]`. Later readings of 64.6 s and 137.1 s with no reset were
+given to the writer `[reported]` and are in no file the writer found. The first registration
+on that fork listed five entries, helpers among them (`door-idle-1.host.txt`); the second,
+after the open was run again, one.
 
 *Carried or own* [t2]: a mark beside the host's state holding **the sandbox's id, never its
 name** (names are unique among live sandboxes only, 9.1 item 2, so a new sandbox that takes a
@@ -1274,8 +1325,8 @@ sandbox's own identity, never from a value written at registration. Not built.
 on purpose, 4.5); named runs with no process (answered "unknown", never run again); kept
 replies; the hand-over note. *Carried and worth knowing*: the host's pairings (the fork's
 server listed two clients paired through the base's door beside its own, `gate-5c.json`,
-check 4 `[measured-D]`) and the provider's sign-in. A copy is the same user's, so both are
-left; a pairing made through another sandbox's door answers at no address of the copy's.
+check 4 `[measured-D]`) and the provider's sign-in. **Decided: both are left**, a copy being
+the same user's; a pairing made through another sandbox's door answers at no address of the copy's.
 
 **A container found on a booted disk never runs before the guard.** Sealed captures and a
 completed teardown prepare leave no workload container on the disk. A capture whose prepare was
@@ -1330,9 +1381,10 @@ captures and evicts none.
    open is longer, below). **As built this step is not `railway_open`'s** [t6]: the tool
    prepares the sandbox and leaves the server to T3's own launcher (the header of
    `mcp/open.ts`) `[code-13]`; in the gates the harness's door started it
-   (`test/door-a/door.ts`). Which of the two the product does is not decided here. Nothing
-   that must happen before a host's server starts may therefore rest on this step: 5.2 has
-   the clearing for that reason.
+   (`test/door-a/door.ts`). **Decided: `railway_open` does not start the host's server; the
+   product's launcher is the host's own.** That is why the settle is in the ready procedure
+   and not here: nothing that must happen before a host's server starts can rest on a step
+   that no tool of ours performs (5.2).
 3. **Holds the door open**: one process on the user's machine holds the port forward and is the
    attached client (export, relay, ship). When it exits the door's UI disconnects; the sandbox,
    its work, and an agent turn in flight are untouched (4.6). This process is a **stand-in for**
@@ -2535,9 +2587,10 @@ For door A, before step 10 starts:
     carried in-flight turn is a hazard with a decided remedy that is not built (5.2).
     14b. **The proof of 5.2's clearing** (W24): a fork taken mid-turn from inside, the host's
     server started on it each way it can be, nothing run; with a per-project override set;
-    what tells the daemon T3's recovery has run, so that the setting can be put back. Being
-    run by door A's owner. Until it passes, "no turn runs in a copy unasked" is claimed for no
-    host that keeps turns.
+    a second plain restart; a template start and a resume. **Run once so far, from outside
+    and by a stand-in: the T3 mechanism held** (5.2) `[measured-D]`; the rest is not run, and
+    the daemon's own settle is not built. Until those pass, "no turn runs in a copy unasked"
+    is claimed for no host that keeps turns.
     14a. Whether a sandbox's own public addresses connect from inside it anywhere but raildev
     (6.7, item 5): `[unknown]`.
 15. What the host shows when its environment vanishes, when the laptop wakes after a sleep, and
