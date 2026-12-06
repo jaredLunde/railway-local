@@ -27,7 +27,7 @@ const byName = Object.fromEntries(scenes().map(scene => [scene.name, scene.canva
 /** JSON that is safe inside a <script> element. */
 const embed = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
-interface Frame { name: string; scene: string; width: number; height: number; theme: "dark" | "light"; fixed?: boolean; fullscreen?: boolean; next?: string; dead?: boolean; label: string }
+interface Frame { name: string; scene: string; width: number; height: number; theme: "dark" | "light"; fixed?: boolean; fullscreen?: boolean; click?: string; extra?: boolean; next?: string; dead?: boolean; label: string }
 const frame = (name: string, scene: string, label: string, extra: Partial<Frame> = {}): Frame => ({ name, scene, label, width: 644, height: 320, theme: "dark", ...extra });
 const frames: Frame[] = [
   frame("plan", "plan", "Plan: first start"),
@@ -76,7 +76,13 @@ const frames: Frame[] = [
   frame("narrow-whole", "whole", "Narrow 380 px: architecture", { width: 380 }),
   frame("fullscreen", "whole", "Full screen 1280 x 800: architecture", { width: 1280, height: 800, fullscreen: true }),
   frame("fullscreen-plan", "plan", "Full screen 1280 x 800: plan", { width: 1280, height: 800, fullscreen: true }),
-].filter(entry => !only || only.includes(entry.name) || only.includes(entry.scene));
+  // Extra shots (--extras): a row opened, by a click on it inside the frame.
+  frame("open-ready", "status-ready", "Opened: a service row on a ready bring-up", { extra: true, click: '[data-row="db"] .r-main' }),
+  frame("open-check", "sandbox-check", "Opened: a passing check", { extra: true, click: '[data-row="group-Isolation"] .r-main' }),
+  frame("open-sweep", "sweep-results", "Opened: a candidate in the comparison", { extra: true, click: '[data-row="try-3"] .r-main' }),
+  frame("open-plan", "plan", "Opened: a service on the plan", { extra: true, click: '[data-row="api"] .r-main' }),
+  frame("open-forks", "forks-ready", "Opened: a fork", { extra: true, click: '[data-row="try-index-2"] .r-main' }),
+].filter(entry => args.includes("--extras") || !entry.extra).filter(entry => !only || only.includes(entry.name) || only.includes(entry.scene));
 
 const page = `<!doctype html><html><head><meta charset="utf-8"><style>
   body { margin: 0; padding: 20px; background: #0a0a0a; color: #818181; font: 12px -apple-system, system-ui; display: flex; flex-wrap: wrap; gap: 22px 20px; align-items: flex-start; }
@@ -106,7 +112,7 @@ FRAMES.forEach((frame, index) => {
     if (event.source !== iframe.contentWindow) return;
     const message = event.data;
     const send = payload => iframe.contentWindow.postMessage({ jsonrpc: "2.0", ...payload }, "*");
-    if (message.method === "ui/initialize") send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "preview", version: "0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: { theme: frame.theme, displayMode: frame.fullscreen ? "fullscreen" : "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
+    if (message.method === "ui/initialize") send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "preview:" + frame.name, version: "0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: { theme: frame.theme, displayMode: frame.fullscreen ? "fullscreen" : "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
     if (message.method === "ui/notifications/initialized") {
       send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
       send({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "" }], structuredContent: SCENES[frame.scene] } });
@@ -131,6 +137,8 @@ const browser = await Browser.launch(chrome, { width: 1368, height: 1000 });
 try {
   await browser.goto(pathToFileURL(file).href);
   await waitFor("every frame to render", 30_000, async () => (await browser.evaluate<string>("(document.body && document.body.dataset.done) || '0'")) === String(frames.length), 200);
+  const clicks = Object.fromEntries(frames.filter(entry => entry.click).map(entry => [`preview:${entry.name}`, entry.click]));
+  if (Object.keys(clicks).length) await browser.frameEvaluate("about:srcdoc", `(() => { const sel = ${JSON.stringify(clicks)}[document.body.dataset.host]; const el = sel && document.querySelector(sel); if (el) el.click(); return Boolean(el); })()`);
   await new Promise(resolve => setTimeout(resolve, 500));
   const height = await browser.evaluate<number>("document.documentElement.scrollHeight");
   await browser.resize(1368, Math.min(16000, height + 20));
@@ -140,8 +148,25 @@ try {
   const rects = await browser.evaluate<Array<{ name: string; x: number; y: number; width: number; height: number }>>("[...document.querySelectorAll('figure')].map(f => { const r = f.querySelector('iframe').getBoundingClientRect(); return { name: f.dataset.name, x: r.x, y: r.y, width: r.width, height: r.height }; })");
   for (const rect of rects) writeFileSync(join(dir, `app-${rect.name}.png`), await browser.screenshot({ x: Math.max(0, rect.x - 10), y: Math.max(0, rect.y - 10), width: rect.width + 20, height: rect.height + 20 }));
   if (!only) writeFileSync(join(dir, "app-contact-sheet.png"), await browser.screenshot());
-  const states = await browser.frameEvaluate<{ mode: string; h: number; w: number; sh: number; over: string[] }>("about:srcdoc", `(() => { const over = [...document.querySelectorAll('.name, .modifier .what, .modifier .how, .addr .text, #bar .project, .status')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map(e => e.className + ':' + e.textContent.slice(0, 24)); return { mode: document.body.dataset.mode, h: window.innerHeight, w: window.innerWidth, sh: document.documentElement.scrollHeight, over }; })()`);
+  const states = await browser.frameEvaluate<{ mode: string; h: number; w: number; sh: number; over: string[] }>("about:srcdoc", `(() => { const over = [...document.querySelectorAll('.name, .modifier .what, .modifier .how, .addr .text, #bar .project, .status, .r-name, .r-fact')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map(e => e.className + ':' + e.textContent.slice(0, 24)); return { mode: document.body.dataset.mode, h: window.innerHeight, w: window.innerWidth, sh: document.documentElement.scrollHeight, over }; })()`);
   states.forEach((state, index) => console.log(`${(frames[index]?.name ?? "?").padEnd(16)} ${String(state.mode).padEnd(10)} ${state.w}x${state.h}${state.over.length ? `  CLIPPED: ${state.over.join(" | ")}` : ""}`));
+  // Measured in each frame's own DOM: what a person is shown at rest.
+  const measured = await browser.frameEvaluate<Record<string, unknown>>("about:srcdoc", `(() => {
+    const root = document.getElementById('frame');
+    const shown = el => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false; } const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const sizes = new Set(), colours = new Set(); let words = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent.trim(); const parent = node.parentElement;
+      if (!text || !parent || parent.closest('script,style') || !shown(parent)) continue;
+      const tokens = text.split(/\\s+/).filter(token => /[\\p{L}\\p{N}]/u.test(token));
+      if (!tokens.length) continue;
+      words += tokens.length; const style = getComputedStyle(parent); sizes.add(style.fontSize); colours.add(style.color);
+    }
+    const controls = [...root.querySelectorAll('button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
+    return { name: String(document.body.dataset.host).replace(/^preview:/, ''), words, fontSizes: sizes.size, textColours: colours.size, interactive: controls.length, interactiveShownAtRest: controls.filter(shown).length, height: Math.round(root.getBoundingClientRect().height), sizes: [...sizes].sort(), };
+  })()`);
+  writeFileSync(join(dir, "metrics.json"), `${JSON.stringify(Object.fromEntries(measured.map(entry => [entry.name, entry])), null, 2)}\n`);
   for (const error of browser.console) console.log(`console: ${error}`);
   console.log(`${frames.length} frames -> ${dir}/app-*.png`);
 } finally {
