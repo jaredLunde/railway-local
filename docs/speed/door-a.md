@@ -490,6 +490,26 @@ directory", not that it is a fork of the real volume. One red was this harness's
 `railway_up` from inside counted as starting a sandbox; fixed). The home: from an automatic template in 81 s after
 440 s waiting for a real slot; the door 89 s; pace at start 22.1 ms; no heavy swap.
 
+**S4, run 2** (tree dc8f273: 7f95542, and the freeze as the default seal; no fork is made in this story):
+**32/44, pushed and not merged**. Run 1's cause is gone: the check from inside was run and recorded by the home's
+daemon (verified 250c2d57, generation 2), `railway_ship` from inside read it, predicted "the merged tree equals
+the verified tree" and pushed the commit to a branch of the ship repository; the DATA line inside says the db is a
+fork (of the data saved in the automatic template). Then the tool's own stop: "NOT MERGED: the merge needs the
+person's confirmation on their machine, and it could not be asked for here." A ship relayed from inside had
+nothing that could ask. Decided since (`ship-confirmation-one-rule`): the person's approval of the tool call in
+their agent host is the confirmation through either door; a third run is owed on that change. The copy was equal
+to its starting state before, after the proof and at the end. Home from an automatic template in 85 s on a real
+slot, door 111 s; load 6.9 to 11.1; pace at start 25.4 ms; no heavy swap. Two reds were this harness's reading
+(an edit made by the agent's own shell not counted as a write; turn 4 judged on the whole reply, not its first
+sentence): both fixed.
+
+**The attach report (ledger A16)**: `test/reports/door-a-attach.json`, **13/13**, one thread of one turn (41 s) in
+a medium home: the agent, running in the sandbox and shown by the desktop app as a remote environment, read a
+file, searched the repository, edited the file and ran a command, all with its own tools; the edit is in the
+sandbox's repository and not on the laptop. Its own tool calls took 63, 88, 411, 482 and 1,012 ms by the
+provider's session log in the sandbox: **median 411 ms** (the run first wrote 63 ms, having counted four repeated
+result lines as calls; corrected in the report and in the harness).
+
 ### The login line's three cases: PASS 7/7 (`runs/s3-run1/login-line.json`, `login-line.txt`)
 
 On S3 run 1's home, each login T3's own launcher line. The settle mark names this sandbox: a login runs nothing
@@ -565,7 +585,8 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 15. **A home whose checkout has no Railway file**, planned from the linked environment: not run (S8's decision).
 16. **A check passed inside the home cannot be shipped** (S4 run 1, 4a). `railway_check` from inside leaves no
     verified record, in the home's daemon or on the laptop, so `railway_ship` refuses: "No passing railway_check
-    is on record". Through door A the ship path stops here. Sent; no fix yet.
+    is on record". Fixed in 7f95542 (shown by run 2). Next stop, run 2: the merge's confirmation cannot be asked
+    for from inside; decided (`ship-confirmation-one-rule`), the change not yet run through door A.
 17. **From inside, the DATA line does not say the db is a fork of the real volume** (S4 run 1): it reads
     "existing data in a mounted directory", and the cache "NEW EMPTY volume". The agent in its home cannot tell a
     person, from the tools' words, that it worked on a copy of production's rows. Sent.
@@ -602,7 +623,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | S1 a feature | green, 38/38 (section 4) | |
 | S2 migration, three fixes on three forks | green, 37/37 (4a, run 2; host slow) | three forks from inside in one request, each fix in its fork, keep one, the further work in the kept fork from home |
 | S3 build and boot | green, 28/28 (4a) | a failing build's log and a crash on start were read from inside |
-| S4 ship | red, 30/44 (4a, run 1): nothing shipped | a passing check from inside must leave a verified record the ship can read; then a rerun, on the coordinator's word (one user of the ship copy) |
+| S4 ship | red twice (4a): run 1 30/44, no verified record; run 2 32/44, pushed and not merged | the merge's confirmation through door A (decision `ship-confirmation-one-rule`); a third run is owed on that change, on the coordinator's word |
 | S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
 | S6 review | green, 26/26 (4a) | a sandbox that is not a fork of home was reached by name from inside |
 | S7 resume | green, 39/39 (4a, run 4) | by hand on day 2: `railway_up template=` and the door |
