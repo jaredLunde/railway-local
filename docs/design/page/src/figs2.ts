@@ -37,7 +37,7 @@ figs.arch = F("f-arch", 1140, 700, "Architecture map. User's machine: agent host
   box(680, 270, 200, 90, ["Daemon", "today: the apply server.", "Adds watcher, generation,", "barrier, lock, edit, snapshot,", "bundle, seal, ready"], "acc new"),
   repo(960, 286, 140, 56, ["Workspace", "git repository"], "new"),
   box(680, 410, 200, 56, ["Services (containers)", "built from the workspace"]),
-  box(940, 410, 160, 56, ["Router + feed", "public: status only;", "in-VM requests wait"]),
+  box(940, 410, 160, 56, ["Router + feed", "public: status only;", "non-browser requests wait"]),
   cyl(680, 500, 200, 66, ["Forked volumes"]),
   box(680, 600, 200, 44, ["Guard (nftables)", "private ranges refused"]),
   box(940, 504, 160, 56, ["/etc/sandbox/", "pre-teardown", "run before a capture"], "new"),
@@ -246,7 +246,7 @@ figs.modelBefore = model(false);
 figs.modelAfter = model(true);
 
 // ---- Decision rules ---------------------------------------------------------------------------
-figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. If a detached durable session holds the idle reaper off, lifetime is owned from inside the sandbox; if not, the client sends heartbeats and door A needs the user's machine awake, which goes to the owner. Two: forking n ways. If a fork of a fork that has started nothing works, the base is down for one fork; if not, n forks are taken under the seal. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
+figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. A detached durable session holds the idle reaper off, measured once. The open question is whether a process can outlive its exec without being counted by the reaper: if it can, rlocal alive is the one counted session beside an uncounted daemon; if not, the daemon is the session, exits when no work is in hand, and the next call from outside starts it again. Two: forking n ways. If a fork of a fork that has started nothing works, the base is down for one fork; if not, n forks are taken under the seal. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
   const tree = (x: number, title: string, root: string[], branches: [string, string[], string][]) => {
     const out: unknown[] = [T(x, 28, title, "zt"), box(x, 40, 290, 50, root)];
     const n = branches.length, w = (290 - (n - 1) * 8) / n;
@@ -258,7 +258,7 @@ figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One:
     return out;
   };
   return [
-    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A detached session holds off the reaper?", "(read in the code, not run)"], [["yes", ["Lifetime is owned", "from inside. A", "sleeping laptop", "takes nothing away."], "new"], ["no", ["The client sends", "heartbeats instead.", "Door A then needs", "the machine awake.", "Goes to the owner."], "new"]]),
+    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A process outlives its exec, uncounted?", "(not run; gates build step 6)"], [["yes", ["rlocal alive is the", "one counted session.", "The daemon runs", "beside it, uncounted."], "new"], ["no", ["The daemon is the", "session. It exits", "with no work in hand;", "the next call from", "outside restarts it."], "new"]]),
     tree(335, "2. FORKING N WAYS", ["A fork of a quiet fork works?", "one that has started nothing (not run)"], [["yes", ["The base is down", "for one fork,", "whatever n is."], "new"], ["no", ["n forks under the", "seal: the base is", "down for n."], "new"]]),
     tree(650, "3. ADDING THE SANDBOX TO THE HOST", ["The pairing link completes?", "the t3code://pair link (not run)"], [["yes", ["At most one click."], "new"], ["no", ["railway_open prints", "host, port and user", "for one dialog."], "new"]]),
     T(20, 292, "No branch carries a second transport, a shallow seed, or a blocked host tool.", "s"),
