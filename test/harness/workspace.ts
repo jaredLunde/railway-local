@@ -864,6 +864,58 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
   rmSync(join(other, ".."), { recursive: true, force: true });
 }
 
+/**
+ * A start from a NAMED save keeps the workspace its disk carries (found by the resume story: the start seeded this
+ * checkout's commit over the saved repository and the uncommitted work was gone). Uncommitted work in the base (a
+ * tracked file changed, a new file), a named save, the base destroyed, `sandbox up --from-template <name>` from the
+ * same checkout: `git status` and both files' hashes are what they were at the save.
+ */
+async function named(staged: Stage, target: SandboxTarget, where: string[], upArgs: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const facts = [
+    `echo "head=$(git rev-parse HEAD)"`,
+    `echo "branch=$(git symbolic-ref --short HEAD)"`,
+    `echo "tracked=$(sha256sum "$(git ls-files '*.md' | head -1)" | cut -d' ' -f1)"`,
+    `echo "fresh=$(sha256sum apps/api/named-save.harness.txt 2>/dev/null | cut -d' ' -f1)"`,
+    `echo "status=$(git status --porcelain | sort | tr '\\n' ';')"`,
+  ].join("\n");
+  const read = async (at: SandboxTarget) => Object.fromEntries([...(await execOnce(at, facts, { cwd: at.projectDir })).output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  await execOnce(target, `f=$(git ls-files '*.md' | head -1); echo "named save ${Date.now().toString(36)}" >> "$f"; echo "new at the named save ${Date.now().toString(36)}" > apps/api/named-save.harness.txt`, { cwd: target.projectDir });
+  const before = await read(target);
+  const saveName = `harness-named-${Date.now().toString(36)}`;
+  disconnect(target);
+  const done = await cli(project, ["sandbox", "save", saveName, ...where], "10-named-save", 20 * 60_000);
+  savedTemplates.push(saveName);
+  if (!run.check("named: the base, holding uncommitted work (a tracked file changed and a new file), is saved under a name", done.status === 0 && Boolean(before.tracked) && Boolean(before.fresh) && /named-save\.harness/.test(before.status ?? ""), `exit ${done.status} in ${done.seconds} s as ${saveName}; HEAD ${before.head?.slice(0, 8)} on ${before.branch}; git status: ${before.status}`)) return;
+  disconnect(target);
+  const gone = await cli(project, ["sandbox", "destroy", ...where], "10-named-destroy", 10 * 60_000);
+  let status = "";
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    status = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "gone";
+    if (/DESTROYED|gone/.test(status)) break;
+    await sleep(4000);
+  }
+  run.note("named: the saved sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s; ${status}`);
+  const timing = join(LOGS, "named-timing.jsonl");
+  rmSync(timing, { force: true });
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", "--from-template", saveName, ...upArgs], "10-named-up", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
+  run.timings.namedUpS = up.seconds;
+  const saved = recordOf(project);
+  if (saved?.id && saved.id !== target.sandboxId) extraSandboxes.push(saved.id);
+  const said = up.output.split("\n").filter(line => /started from template|workspace \/work/.test(line)).map(line => line.trim()).join(" | ");
+  run.note("named: what the start said", run.oneLine(said).slice(0, 400));
+  if (!run.check("named: a new sandbox starts from the named save and ends ready", up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(saveName) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)}); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}`) || !saved?.id) return;
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const after = await read(there);
+  const marks = marksOf(timing);
+  run.check(
+    "named: the workspace is the one the save carried: the same commit and branch, the same `git status`, the same bytes in the changed file and in the new one; nothing was seeded over it",
+    after.head === before.head && after.branch === before.branch && after.status === before.status && after.tracked === before.tracked && after.fresh === before.fresh && !/is a clone of this repository/.test(up.output) && !marks.some(entry => entry.phase === "template:no-workspace"),
+    `HEAD ${after.head?.slice(0, 8)} (saved ${before.head?.slice(0, 8)}); branch ${after.branch} (saved ${before.branch}); git status: ${after.status} (saved: ${before.status}); changed file sha256 ${after.tracked?.slice(0, 16)} (saved ${before.tracked?.slice(0, 16)}); new file sha256 ${after.fresh?.slice(0, 16)} (saved ${before.fresh?.slice(0, 16)}); said "a clone of this repository": ${/is a clone of this repository/.test(up.output)}`,
+  );
+  disconnect(there);
+}
+
 /** A named save under the daemon's seal, the sandbox destroyed, and the save resumed by name in a new sandbox. */
 async function save(staged: Stage, target: SandboxTarget, where: string[], name: string, upArgs: string[]): Promise<SandboxTarget | undefined> {
   const project = staged.copy.project;
@@ -987,6 +1039,8 @@ try {
       }
       if (WITH.has("address")) await address(staged, target, where);
       if (!SKIP.has("forks")) await forks(staged, target, where);
+      // Last of the legs that need the base: it destroys the base and leaves the checkout on a new sandbox.
+      if (WITH.has("named")) await named(staged, target, where, upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
       disconnect(target);
     }
