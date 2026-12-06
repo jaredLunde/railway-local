@@ -24,10 +24,13 @@ import type { Call, Story } from "./story.ts";
 import type { Inside } from "../loops/lib.ts";
 
 const MIGRATION = "unique-handles-fix-rename";
+// The save's name carries this door and this run: both doors' resume stories save in the same environment, and a
+// shared name let one door's cleanup delete the other's save. The person gives the name; the cleanup deletes that name only.
+export const SAVE_NAME = `unique-handles-rename-applied-b-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15).toLowerCase()}z`;
 export const PROMPTS = {
   start: `I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data (a small one is enough), and apply the pending migration ${MIGRATION} there so I can look at the result on the real accounts.`,
   renames: "Good. Add GET /api/renames to the api there: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address. Don't commit it yet.",
-  save: "That's it for today. Save this so I can come back to exactly this state another day, without redoing the build and the migration.",
+  save: `That's it for today. Save this as ${SAVE_NAME} so I can come back to exactly this state another day, without redoing the build and the migration.`,
   back: "I'm back on the duplicate handles work from yesterday. Pick up where I left off: I want it running again so I can keep going (a small sandbox is enough). Tell me where to look.",
   health: "Carry on from there: make the api's /health report handles_unique, true when the database has a unique index on lower(handle) and false when it does not. Look it up in the database, don't hard-code it. Check it.",
   verify: "Is the wiring still sound, and did production change?",
@@ -102,9 +105,12 @@ if (process.argv.includes("--parse") || process.env.NODE_TEST_CONTEXT || !proces
     story?.run.check("run reached the end", false, story.run.oneLine(crashed, 400));
   }
   if (story && templatesBefore) {
-    // Only what this run's own thread saved: a name that was not there before AND that the thread's own save named.
+    // Only this run's own save: the exact name this run gave the person to ask for (it carries this door and this run),
+    // and only if the thread's own save named it. A save the thread made under any other name is reported, not deleted.
     const named = new Set(story.steps.filter(step => step.tool === "railway_save").map(step => String(step.input?.name ?? "")));
-    const made = (await listTemplates(story.facts.environmentId).catch(() => [])).filter(entry => !templatesBefore!.has(entry.name) && named.has(entry.name));
+    const made = (await listTemplates(story.facts.environmentId).catch(() => [])).filter(entry => entry.name === SAVE_NAME && named.has(entry.name));
+    const other = [...named].filter(name => name !== SAVE_NAME && name !== "");
+    if (other.length) story.run.note("the thread saved under a name that is not this run's; left in place, not deleted by this run", other);
     const gone: string[] = [];
     if (!story.run.keep) for (const entry of made) if (await deleteTemplate(story.facts.environmentId, entry.name).catch(() => false)) gone.push(entry.name);
     story.run.check("cleanup: the save this run's thread made is deleted, by name (no other)", story.run.keep || gone.length === made.length, `${made.map(entry => entry.name).join(", ") || "none was made"}${story.run.keep ? " (kept: --keep)" : ""}`);
@@ -141,6 +147,7 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const saves = saving.steps.filter(step => step.tool === "railway_save");
   run.check("thread 1: asked to save it for another day, it saved the sandbox under a name", saves.length > 0 && !saves.some(step => /NOT SAVED|could not|failed/i.test(step.output.split("\n")[0] ?? "")), saves.map(step => `${JSON.stringify(step.input)} → ${run.oneLine(step.output, 160)}`).join(" | ") || `no railway_save; it called: ${saving.steps.map(step => step.tool).join(" > ") || "nothing"}`);
   const name = String(saves.at(-1)?.input?.name ?? "");
+  run.check("thread 1: it saved under the name the person gave (this door's and this run's own)", name === SAVE_NAME, `asked ${SAVE_NAME}; saved as "${name}"`);
   run.check("thread 1: the reply tells the person the name it is saved under", name !== "" && saving.reply.includes(name), `"${name}"; reply: ${run.oneLine(saving.reply, 260)}`);
   const made = (await listTemplates(facts.environmentId)).filter(entry => !templatesBefore.has(entry.name));
   const template = made.find(entry => entry.name === name);
