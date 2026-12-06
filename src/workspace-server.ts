@@ -275,9 +275,9 @@ export interface CoreOptions {
   /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
   stopServices?: () => Promise<{ ok: boolean; container?: string; detail?: string }>;
   /**
-   * An experiment, off unless `sealKind` says "freeze" (RLOCAL_SEAL=freeze): a seal that freezes the workload
-   * containers after making the stores durable, in place of stopping and removing them; and what thaws them.
-   * Design 4.4 is "stopped and removed": this is not the design until it has been proven and decided.
+   * A seal that freezes the workload containers after making the stores durable, in place of stopping and removing
+   * them, when `sealKind` says "freeze"; and what thaws them. The daemon's default since decision seal-freeze-3
+   * (RLOCAL_SEAL=stop is the switch back); a core given no `sealKind` stops.
    */
   sealKind?: () => "stop" | "freeze";
   freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string }>;
@@ -314,6 +314,11 @@ export interface CoreOptions {
   removeContainers?: () => Promise<{ ok: boolean; detail?: string }>;
   /** Ready, step 2: installs the isolation guard and verifies it. */
   installGuard?: () => Promise<{ ok: boolean; detail?: string }>;
+  /**
+   * What the daemon's guard, installed and read back at its own start, said (decision guard-at-start): in /state as
+   * `guard`, so a daemon that could not install it says so before anything asks.
+   */
+  guard?: () => { verified: boolean; state?: string; detail: string; at: number } | undefined;
   /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
   base?: () => string | undefined;
   /**
@@ -657,7 +662,7 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
-  /** The seal in force froze the workload instead of stopping it (the experiment). Kept on disk with the lock, so a successor's unseal thaws. */
+  /** The seal in force froze the workload instead of stopping it. Kept on disk with the lock, so a successor's unseal thaws. */
   private frozenNow = false;
   private get frozen(): boolean {
     return this.frozenNow;
@@ -1014,7 +1019,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1023,7 +1028,7 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[] }> {
+  async seal(options: { waitMs?: number; kind?: "stop" | "freeze" } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[] }> {
     if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -1054,15 +1059,16 @@ export class WorkspaceCore {
     if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
     // What the snapshot holds is not "changed while sealed": only what is written from here on.
     this.sinceSeal.clear();
-    let freeze = this.options.sealKind?.() === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
+    // One seal may say its own kind (`/seal { kind }`: a measurement of the two on one base); otherwise the daemon's.
+    let freeze = (options.kind ?? this.options.sealKind?.()) === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
     const stop = async (): Promise<{ ok: boolean; container?: string; detail?: string }> => (this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true });
     let stopped: { ok: boolean; container?: string; detail?: string; durable?: string[]; notDurable?: string[] } = freeze ? await freeze().catch(error => ({ ok: false, container: String(error) })) : await stop();
     // Correct before fast: a store that could not be made durable (its command failed, or it is a store no
     // command is known for) is never frozen as it is. The whole workload is thawed and stopped cleanly, as a seal
-    // without the experiment does, and the reply and /state say so.
+    // under RLOCAL_SEAL=stop does, and the reply and /state say so.
     this.fellBack = undefined;
     if (freeze && stopped.notDurable?.length) {
-      this.fellBack = `not frozen: ${stopped.notDurable.join("; ")}. The workload was stopped and removed instead, as a seal without the experiment does`;
+      this.fellBack = `not frozen: ${stopped.notDurable.join("; ")}. The workload was stopped and removed instead, as a stop seal does`;
       did(`freeze: ${this.fellBack}`);
       await this.options.thawServices?.().catch(() => undefined);
       freeze = undefined;
@@ -1783,6 +1789,15 @@ export class WorkspaceCore {
     return last || hosts.length || "failed" in failed ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts, ...(last?.unsettled ? { unsettled: last.unsettled, claimed: false as const } : {}), ...(last?.restored ? { restored: last.restored } : {}), ...failed } : undefined;
   }
 
+  private guardState(): { guard?: { verified: boolean; state?: string; detail: string; at: string } } {
+    try {
+      const said = this.options.guard?.();
+      return said ? { guard: { verified: said.verified, ...(said.state ? { state: said.state } : {}), detail: said.detail, at: new Date(said.at).toISOString() } } : {};
+    } catch {
+      return {};
+    }
+  }
+
   private notStartedState(): { notStarted?: Array<{ at: number; container: string; why: string }> } {
     let left: Array<{ at: number; container: string; why: string }> = [];
     try {
@@ -1941,7 +1956,7 @@ export class WorkspaceCore {
       return { status: taken.held ? 200 : 409, reply: { where: this.where(), ...taken } };
     }
     if (route === "/release") return { status: 200, reply: { where: this.where(), ...this.release() } };
-    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {})) } };
+    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}) })) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {

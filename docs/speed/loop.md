@@ -1626,3 +1626,16 @@ stop against freeze figures in the table above are one sample each.
   watched and `/state.notStarted` said why. Found there: once the real `nft` was back, nobody started what had
   been held. Fixed in `e7f683e` (unit; live with the two files put in: Up 1 s after the successor answered).
   Open: whether the daemon should install the guard at its start; a successor's stale `notStarted` rows.
+
+### The freeze is the default; the guard at the daemon's start (decisions `seal-freeze-3`, `guard-at-start`; unit only)
+
+- `sealKindOf`: freeze unless `RLOCAL_SEAL=stop`. The stop still takes a workload with a service that keeps files
+  in a volume and is not a store. One `/seal` may carry `kind: "stop" | "freeze"` for that seal alone, so the two
+  can be measured on one base; the reply has `frozen` exactly when the workload was frozen, `fellBack` when a
+  freeze was meant and a stop taken. Not yet run live as the default.
+- `guardAtStart`: the daemon asks for the guard once as it starts, before the core. The supervisor's gate waits for
+  that asking and reads it; it installs nothing. Ready's step 2 and an apply, which install the guard anyway, write
+  what they found to the same record, so a start that could not install it is put right by the next of those, and
+  not before. `/state.guard` says `{ verified, state, detail, at }`. Not yet run live.
+- A `notStarted` row ends when its container is started or removed by anybody (the unseal, ready, an apply), not
+  only by the supervisor: the stale rows seen live.

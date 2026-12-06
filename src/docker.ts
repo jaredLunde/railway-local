@@ -141,7 +141,12 @@ function containerRows(stdout: string): Container[] {
   return rows;
 }
 
-// ---- a seal that freezes instead of stopping (an experiment, RLOCAL_SEAL=freeze; design 4.4 is "stopped and removed") ----
+// ---- a seal that freezes instead of stopping (the default since decision seal-freeze-3; RLOCAL_SEAL=stop is the switch back) ----
+
+/** Which seal a daemon takes: the freeze, unless RLOCAL_SEAL says `stop`. */
+export function sealKindOf(env: NodeJS.ProcessEnv = process.env): "stop" | "freeze" {
+  return env.RLOCAL_SEAL?.trim() === "stop" ? "stop" : "freeze";
+}
 
 /**
  * Run inside a store's container before it is frozen: makes what it holds durable without stopping it, and says what
@@ -624,7 +629,18 @@ export class RestartSupervisor {
     }
     return started;
   }
-  private hold(container: string, why: string): void {
+  /** container name -> the id it was held by: a start or a removal of that id, by anybody, ends the row. */
+  private readonly heldIds = new Map<string, string>();
+  private gone(id: string): void {
+    for (const [name, held] of [...this.heldIds]) {
+      if (!(held && (id === held || id.startsWith(held) || held.startsWith(id)))) continue;
+      this.heldIds.delete(name);
+      const index = this.held.findIndex(row => row.container === name);
+      if (index >= 0) this.held.splice(index, 1);
+    }
+  }
+  private hold(container: string, why: string, id = this.owed.get(container) ?? this.heldIds.get(container) ?? ""): void {
+    if (id) this.heldIds.set(container, id);
     const at = Date.now();
     this.log.push({ at, container, did: "left", why });
     if (this.log.length > 200) this.log.splice(0, this.log.length - 200);
@@ -678,8 +694,14 @@ export class RestartSupervisor {
       if (this.closed) break;
       for (const event of this.events.drain()) {
         if (event.action === "kill" || event.action === "stop") this.asked.set(event.id, event.at || Date.now());
-        else if (event.action === "start") this.startedAt.set(event.id, Date.now());
-        else if (event.action === "destroy") for (const map of [this.restarts, this.startedAt, this.asked]) map.delete(event.id);
+        else if (event.action === "start") {
+          this.startedAt.set(event.id, Date.now());
+          // Started by somebody else (an unseal, an apply): it is no longer "not started".
+          this.gone(event.id);
+        } else if (event.action === "destroy") {
+          for (const map of [this.restarts, this.startedAt, this.asked]) map.delete(event.id);
+          this.gone(event.id);
+        }
         else if (event.action === "die") await this.died(event.id, event.exitCode ?? 0, event.at || Date.now());
       }
     }
@@ -700,7 +722,7 @@ export class RestartSupervisor {
         const refused = await this.refusal();
         if (this.closed) return;
         if (refused) {
-          this.hold(labelled.name, refused);
+          this.hold(labelled.name, refused, id);
           if (refused !== NOT_OPEN) this.owe(labelled.name, id);
           return;
         }
@@ -734,7 +756,7 @@ export class RestartSupervisor {
     const refused = await this.refusal();
     if (refused) {
       for (const { id, name } of due) {
-        this.hold(name, refused);
+        this.hold(name, refused, id);
         if (refused !== NOT_OPEN && kept.has(name)) this.owe(name, id);
       }
       return [];

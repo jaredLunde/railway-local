@@ -1264,6 +1264,16 @@ test("what the guard held is finished by somebody (found live: a container held 
     for (let tries = 0; sealed.notStarted().length === 0 && tries < 400; tries += 1) await sleep(10);
     assert.match(sealed.notStarted()[0]!.why, /not open/);
     assert.deepEqual(await sealed.retry(), []);
+    // (4) And when somebody else starts it (the unseal, ready, an apply), or removes it, the row goes: found live,
+    // a daemon with its lock open still listed five rows "the workspace is not open" from its bring-up.
+    queue.push({ action: "start", id: "aaa", service: "api" });
+    for (let tries = 0; sealed.notStarted().length !== 0 && tries < 400; tries += 1) await sleep(10);
+    assert.deepEqual(sealed.notStarted(), []);
+    queue.push({ action: "die", id: "aaa", exitCode: 255, service: "api" });
+    for (let tries = 0; sealed.notStarted().length === 0 && tries < 400; tries += 1) await sleep(10);
+    queue.push({ action: "destroy", id: "aaa", service: "api" });
+    for (let tries = 0; sealed.notStarted().length !== 0 && tries < 400; tries += 1) await sleep(10);
+    assert.deepEqual(sealed.notStarted(), []);
   } finally {
     sealed.close();
   }
@@ -1277,8 +1287,86 @@ test("the restart code holds no synchronous Docker call (src/docker.ts): a die e
   assert.ok(!/spawnSync|execSync|execFileSync/.test(source.slice(from, to)));
   // And the daemon gives its supervisor the gate: the lock open AND the guard verified by this process.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
-  const made = cli.slice(cli.indexOf("const guarded = guardGate("), cli.indexOf("void supervisor.reconcile()"));
-  assert.ok(made.includes("new RestartSupervisor(slug, async () => {") && made.includes("await guarded()") && made.includes("ensureGuard(resolveAttached("));
+  // The guard is asked at the daemon's own start, before the core starts; the gate only reads that answer.
+  const made = cli.slice(cli.indexOf("const supervisor = new RestartSupervisor("), cli.indexOf("void supervisor.reconcile()"));
+  assert.ok(made.includes("new RestartSupervisor(slug, async () => {") && made.includes("await guardNow.gate()") && !made.includes("ensureGuard("));
+  const asked = cli.indexOf("const guardNow = serverMode() ? guardAtStart(");
+  assert.ok(asked > 0 && asked < cli.indexOf("  core.start();") && cli.slice(asked, asked + 300).includes("ensureGuard(resolveAttached("));
+  assert.ok(cli.includes("guard: () => guardNow.said()"));
+});
+
+test("guard-at-start: the guard is asked once as the record is made, the gate only reads the answer and installs nothing, /state says a guard that could not be installed, and a later install by ready or an apply puts it right", async () => {
+  const { guardAtStart } = await import("../src/isolation.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  let asked = 0;
+  let nft = false;
+  const verify = async () => {
+    asked += 1;
+    await sleep(20);
+    if (!nft) throw new Error("the guard could not be installed (Operation not permitted)\nsecond line");
+    return { state: "on" as const, attached: [], detail: "installed and read back" };
+  };
+  const failing = guardAtStart(verify, () => 1_800_000_000_000);
+  assert.equal(asked, 1, "asked at the start, before anybody asks the gate");
+  // The gate waits for the start's asking and reads it; asked again and again it installs nothing.
+  assert.match(String(await failing.gate()), /guard has not been verified in this boot, so nothing found on the disk is started \(the guard could not be installed \(Operation not permitted\)\)/);
+  nft = true;
+  assert.notEqual(await failing.gate(), true);
+  assert.equal(asked, 1);
+  assert.deepEqual(failing.said(), { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: 1_800_000_000_000 });
+  // /state says it.
+  const core = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), guard: () => failing.said() });
+  assert.deepEqual(core.state().guard, { verified: false, detail: "the guard could not be installed (Operation not permitted)", at: "2027-01-15T08:00:00.000Z" });
+  // Ready's step 2 or an apply installs it: the record is theirs to put right, and the gate reads that.
+  assert.equal((await failing.again()).state, "on");
+  assert.equal(asked, 2);
+  assert.equal(await failing.gate(), true);
+  assert.deepEqual(core.state().guard, { verified: true, state: "on", detail: "installed and read back", at: "2027-01-15T08:00:00.000Z" });
+  // A later install that fails is said too, and holds what is found from then on.
+  await assert.rejects(failing.again(async () => { throw new Error("nft went away"); }));
+  assert.notEqual(await failing.gate(), true);
+  // Verified at the start: open at once, and not on a private network there is nothing to guard.
+  const none = guardAtStart(async () => ({ state: "none" as const, attached: [], detail: "not on a Railway private network" }));
+  assert.equal(await none.gate(), true);
+  assert.equal(none.said()?.state, "none");
+  // A daemon given no record says nothing of a guard.
+  assert.equal("guard" in new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }) }).state(), false);
+});
+
+test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
+  const { sealKindOf } = await import("../src/docker.ts");
+  assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("sealKind: () => sealKindOf(process.env),"));
+  // One /seal may say its own kind, whatever the daemon's is (the two measured on one base): the reply carries
+  // `frozen` exactly when the workload was frozen.
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const did: string[] = [];
+  const make = (kind: "stop" | "freeze") =>
+    new WorkspaceCore({ root, stateDir: state, quietMs: 20, sandbox: { id: "the-base" }, build: async () => ({ ok: true }), sealKind: () => kind, stopServices: async () => (did.push("stop"), { ok: true }), freezeServices: async () => (did.push("freeze"), { ok: true, frozen: ["api-1"], durable: [] }), thawServices: async () => (did.push("thaw"), { ok: true, missing: [] }), restartServices: async () => (did.push("restart"), { ok: true }) }).start();
+  const freezing = make("freeze");
+  await freezing.barrier();
+  const stopped = (await freezing.handle("/seal", { kind: "stop" })).reply as { ok: boolean; frozen?: unknown; fellBack?: string };
+  assert.deepEqual([stopped.ok, "frozen" in stopped, "fellBack" in stopped, did], [true, false, false, ["stop"]]);
+  assert.equal((await freezing.unseal({ wait: true })).ok, true);
+  // A word that is neither is not a kind: the daemon's own stands.
+  const own = (await freezing.handle("/seal", { kind: "pause" })).reply as { ok: boolean; frozen?: unknown };
+  assert.deepEqual([own.ok, "frozen" in own, did.at(-1)], [true, true, "freeze"]);
+  assert.equal((await freezing.unseal({ wait: true })).ok, true);
+  freezing.close();
+  const stopping = make("stop");
+  await stopping.barrier();
+  did.length = 0;
+  const frozen = (await stopping.handle("/seal", { kind: "freeze" })).reply as { ok: boolean; frozen?: unknown };
+  assert.deepEqual([frozen.ok, "frozen" in frozen, did], [true, true, ["freeze"]]);
+  assert.equal((await stopping.unseal({ wait: true })).ok, true);
+  stopping.close();
+  // The stop stays for a service that keeps files in a volume and is not a store: the daemon gives the freeze that test.
+  assert.ok(/service\.kind !== "database" && service\.volumes\.length > 0/.test(cli.slice(cli.indexOf("freezeServices: () =>"), cli.indexOf("thawServices: () =>"))));
 });
 
 test("y3 (seal-freeze-2): a service that is not a store and keeps files in a volume makes the freeze fall back to the stop for the whole workload, before anything is paused", async () => {
@@ -3413,7 +3501,7 @@ test("a pid counts as running only if it exists and is not a zombie: a zombie se
   }
 });
 
-test("the freezing seal (an experiment, off unless asked): frozen in place of stopped; edits are refused as under any seal; replaced or crashed while frozen it comes back frozen and its unseal thaws; a container that died while frozen has the services started again; a freeze that does not take is undone and the workspace reopens; without the switch a seal stops as before", async () => {
+test("the freezing seal (the daemon's default since seal-freeze-3): frozen in place of stopped; edits are refused as under any seal; replaced or crashed while frozen it comes back frozen and its unseal thaws; a container that died while frozen has the services started again; a freeze that does not take is undone and the workspace reopens; without the switch a seal stops as before", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();
   git(root, "init", "-q", "-b", "main");

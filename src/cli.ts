@@ -18,10 +18,10 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
-import { ensureGuard, guardGate, resolveAttached } from "./isolation.ts";
+import { ensureGuard, guardAtStart, guardGate, resolveAttached } from "./isolation.ts";
 import { DIRECT_GIVE_UP_MS, directProbe } from "./probe.ts";
 import type { ProbeAnswer } from "./probe.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
@@ -770,6 +770,9 @@ async function alive(flags: Flags): Promise<void> {
   done(why);
 }
 
+/** In a daemon: its guard record (src/isolation.ts `guardAtStart`), which an apply in this process also writes. */
+let daemonGuard: ReturnType<typeof guardAtStart> | undefined;
+
 async function serve(flags: Flags): Promise<void> {
   if (flags.durable && process.env.RAILWAY_SANDBOX_ID && serverMode() && !process.env.RLOCAL_DAEMON_DETACHED) return alive(flags);
   process.title = serveTitle("daemon", process.argv.slice(2));
@@ -866,6 +869,10 @@ async function serve(flags: Flags): Promise<void> {
   };
   // Made after the core (its gate reads the core's lock); /state reads it through this.
   let restarts: RestartSupervisor | undefined;
+  // The guard, installed and read back now, at this daemon's start: before the core starts, and so before anything
+  // is started or carried (decision guard-at-start). The supervisor's gate only reads the answer; /state says it.
+  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))))) : undefined;
+  daemonGuard = guardNow;
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
@@ -916,11 +923,11 @@ async function serve(flags: Flags): Promise<void> {
       : {}),
     // What the last teardown prepare on this disk did (a disk booted from a capture says how its capture was made).
     teardown: () => readTeardown(first.evaluated.root),
-    // The experiment (RLOCAL_SEAL=freeze, off by default): the workload frozen in place of stopped. A store is a
-    // database service or rlocal's bucket storage.
-    sealKind: () => (process.env.RLOCAL_SEAL === "freeze" ? "freeze" : "stop"),
+    // The seal freezes the workload in place of stopping it (decision seal-freeze-3); RLOCAL_SEAL=stop is the
+    // switch back. A store is a database service or rlocal's bucket storage.
+    sealKind: () => sealKindOf(process.env),
     // A service that is not a store and mounts a volume has no durable command: with one in the plan the whole
-    // workload is stopped, as without the experiment, and /state says so (`sealFellBack`).
+    // workload is stopped, as under RLOCAL_SEAL=stop, and /state says so (`sealFellBack`).
     freezeServices: () =>
       freezeWorkload(
         slug,
@@ -933,6 +940,7 @@ async function serve(flags: Flags): Promise<void> {
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb, undefined, sizeRecord(first.evaluated.root)),
     notStarted: () => restarts?.notStarted() ?? [],
+    ...(guardNow ? { guard: () => guardNow.said() } : {}),
     // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the
     // disk came from, and each database's store as the disk holds it now (decision ready-says-data).
     dataOnDisk: () =>
@@ -974,7 +982,8 @@ async function serve(flags: Flags): Promise<void> {
     // Ready, step 2: the guard, installed and read back from the kernel (src/isolation.ts).
     installGuard: async () => {
       try {
-        const guard = await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
+        const asking = async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
+        const guard = guardNow ? await guardNow.again(asking) : await asking();
         return guard.state === "open" ? { ok: false, detail: guard.detail } : { ok: true, detail: guard.detail };
       } catch (error) {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -1064,13 +1073,13 @@ async function serve(flags: Flags): Promise<void> {
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
   if (serverMode()) {
-    // Nor in a boot whose guard this daemon has not itself installed and read back: a disk that came from elsewhere
+    // Nor in a boot whose guard this daemon has not itself installed and read back (at its start, above; the gate
+    // only reads that answer): a disk that came from elsewhere
     // can come up open (a save that wrote no manifest), and what it carries must not run on the environment's
     // network unguarded (decision copy-always-preparing). The lock is read last: it can change while the guard is asked.
-    const guarded = guardGate(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host])))));
     const supervisor = new RestartSupervisor(slug, async () => {
       if (core.lock !== "open" || busy !== 0) return false;
-      const said = await guarded();
+      const said = guardNow ? await guardNow.gate() : true;
       return said === true ? core.lock === "open" && busy === 0 : said;
     }, { heldFile: join(stateDir, "workspace", "not-started.json"), owner: process.env.RAILWAY_SANDBOX_ID ?? "" });
     restarts = supervisor;
@@ -1395,7 +1404,8 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
 
   // In a sandbox: before anything is built or started, this machine is taken off the environment's services
   // (src/isolation.ts). Throws when it cannot be; says so when it was asked not to, or to let named services through.
-  const guard = await ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host]))));
+  // In a daemon what it finds is also written to the daemon's guard record (`guardAtStart`): no handlers anywhere else.
+  const guard = await ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host])))).then(daemonGuard?.took, daemonGuard?.failed);
   mark("up:isolation-guard", { state: guard.state });
   if (guard.state === "on" && !quiet) out(`  ${guard.attached.length ? sym.warn : sym.ok}  ${c.bold("isolation")}  ${guard.attached.length ? c.red(`ATTACHED to the environment's real ${guard.attached.join(", ")}; every other service of the environment is unreachable from here`) : c.dim("the environment's services are unreachable from this sandbox: its private names do not resolve, its addresses refuse connections")}`);
   if (guard.state === "open") out(`  ${sym.warn}  ${c.bold("isolation")}  ${c.red(`OFF. ${guard.detail}. Writes from here can reach production.`)}`);

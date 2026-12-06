@@ -278,3 +278,50 @@ export function guardGate(verify: () => Promise<GuardState>): () => Promise<true
     }
   };
 }
+
+/** What a daemon's guard record says: whether this process has installed the guard and read it back, and when. */
+export interface GuardSaid {
+  verified: boolean;
+  /** The guard's own state when verified (`on`, `none`: not on a private network, `open`: switched off by the user). */
+  state?: GuardState["state"];
+  detail: string;
+  at: number;
+}
+
+/**
+ * The daemon's guard, installed and read back ONCE AT ITS START, before anything is started or carried (decision
+ * guard-at-start): `verify` runs as this is made. The gate for what was found on the disk only READS the answer (it
+ * waits for the start's own asking to end, and installs nothing). `again` is the same asking made later by what
+ * installs the guard anyway (ready's step 2, an apply): it records what it found, so a start that could not install
+ * the guard is put right by the next of those, and /state says which it is meanwhile (`said`).
+ */
+export function guardAtStart(verify: () => Promise<GuardState>, now: () => number = Date.now): { said(): GuardSaid | undefined; gate(): Promise<true | string>; again(other?: () => Promise<GuardState>): Promise<GuardState>; took(state: GuardState): GuardState; failed(error: unknown): never } {
+  let said: GuardSaid | undefined;
+  // What an asking made elsewhere in this process found (an apply's own `ensureGuard`): recorded, and passed on.
+  const took = (state: GuardState): GuardState => {
+    said = { verified: true, state: state.state, detail: state.detail, at: now() };
+    return state;
+  };
+  const failed = (error: unknown): never => {
+    said = { verified: false, detail: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300), at: now() };
+    throw error;
+  };
+  const ask = (asking: () => Promise<GuardState>): Promise<GuardState> => asking().then(took, failed);
+  const first = ask(verify).then(
+    () => undefined,
+    () => undefined,
+  );
+  return {
+    said: () => said,
+    took,
+    failed,
+    gate: async () => {
+      await first;
+      return said?.verified ? true : `this machine's guard has not been verified in this boot, so nothing found on the disk is started (${(said?.detail ?? "not asked").slice(0, 200)})`;
+    },
+    again: async other => {
+      await first;
+      return await ask(other ?? verify);
+    },
+  };
+}

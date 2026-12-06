@@ -240,8 +240,9 @@ never do. "Runs" says where its processes execute.
     leaves none, and so does one whose containers or sync step failed: nothing is vouched for, and paused containers
     are killed before removal; `c00cb7c`, `689b5fe`, unit, and once live under the freeze). The daemon starts no container it found on the disk unless the lock is
     open and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`; `/state.notStarted`
-    says what was left and why; `0b382d0`. The guard is installed at the first need, not at the daemon's start, and what
-    the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
+    says what was left and why; `0b382d0`. The guard is installed and read back once at the daemon's own start, before
+    the core starts, and the gate only reads that answer, which `/state.guard` says (`guardAtStart`; decision
+    guard-at-start; unit only as built so). What the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
     measured live, `test/reports/seal-freeze-live.json`). The ready procedure takes what the copy's data is from its
     caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;
     decision ready-says-data; `4b05450`, unit only; when the disk cannot say, the data is `unknown` and once-claims
@@ -314,8 +315,8 @@ never do. "Runs" says where its processes execute.
     500 ms, 1 s or 2 s while starting, by the machine's CPUs (`healthStartIntervalMs`); the follower paces its own
     asking by what an asking cost (`nextProbeDelay`). *A seal survives the daemon's replacement:* the lock is on
     disk (`lock.json`), a daemon from newer code reads it before it listens, and a daemon is never replaced while it
-    is `sealing`. *The freezing seal* is behind `RLOCAL_SEAL=freeze` (decided, `docs/decisions.md` "seal-freeze";
-    the default is still stop-and-remove): apps paused, each store's durable command, stores paused
+    is `sealing`. *The freezing seal* is the default (`docs/decisions.md` "seal-freeze-3"; `RLOCAL_SEAL=stop` is the
+    switch back, and one `/seal` may say its own `kind`): apps paused, each store's durable command, stores paused
     (`freezeWorkload`); if a store's command fails the whole workload is stopped cleanly instead and `/state` says so
     (`sealFellBack`). *A copy is made ready before anything is applied to it:* a seal writes the manifest with the
     sandbox's id, so a disk started elsewhere (a fork, a restore, a start from a named save) comes up `preparing`
