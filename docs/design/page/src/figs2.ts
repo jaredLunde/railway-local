@@ -246,7 +246,7 @@ figs.modelBefore = model(false);
 figs.modelAfter = model(true);
 
 // ---- Decision rules ---------------------------------------------------------------------------
-figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. A detached durable session holds the idle reaper off, measured once. The open question is whether a process can outlive its exec without being counted by the reaper: if it can, rlocal alive is the one counted session beside an uncounted daemon; if not, the daemon is the session, exits when no work is in hand, and the next call from outside starts it again. Two: forking n ways. If a fork of a fork that has started nothing works, the base is down for one fork; if not, n forks are taken under the seal. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
+figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. A detached durable session holds the idle reaper off, measured once. Whether a process can outlive its exec without being counted by the reaper was run once on raildev and the answer is yes: rlocal alive is the one counted session beside an uncounted daemon. The other branch, the daemon as the session, was considered and is not needed. Two: forking n ways. If a fork of a fork that has started nothing works, the base is down for one fork; if not, n forks are taken under the seal. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
   const tree = (x: number, title: string, root: string[], branches: [string, string[], string][]) => {
     const out: unknown[] = [T(x, 28, title, "zt"), box(x, 40, 290, 50, root)];
     const n = branches.length, w = (290 - (n - 1) * 8) / n;
@@ -258,7 +258,7 @@ figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One:
     return out;
   };
   return [
-    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A process outlives its exec, uncounted?", "(not run; gates build step 6)"], [["yes", ["rlocal alive is the", "one counted session.", "The daemon runs", "beside it, uncounted."], "new"], ["no", ["The daemon is the", "session. It exits", "with no work in hand;", "the next call from", "outside restarts it."], "new"]]),
+    tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A process outlives its exec, uncounted?", "(run once on raildev: yes)"], [["yes", ["rlocal alive is the", "one counted session.", "The daemon runs", "beside it, uncounted."], "acc"], ["no", ["The daemon as the", "session: considered,", "not needed."], "new"]]),
     tree(335, "2. FORKING N WAYS", ["A fork of a quiet fork works?", "one that has started nothing (not run)"], [["yes", ["The base is down", "for one fork,", "whatever n is."], "new"], ["no", ["n forks under the", "seal: the base is", "down for n."], "new"]]),
     tree(650, "3. ADDING THE SANDBOX TO THE HOST", ["The pairing link completes?", "the t3code://pair link (not run)"], [["yes", ["At most one click."], "new"], ["no", ["railway_open prints", "host, port and user", "for one dialog."], "new"]]),
     T(20, 292, "No branch carries a second transport, a shallow seed, or a blocked host tool.", "s"),

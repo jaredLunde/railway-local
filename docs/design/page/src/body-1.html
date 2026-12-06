@@ -8,8 +8,8 @@
   <p class="lead">A coding agent works on a real Railway app, against a copy of its real data, in a Railway sandbox. The code lives in the sandbox as a git repository. The agent reaches it through either of two doors, on the same sandbox, and the user's work is always in their own repository.</p>
   <dl class="status">
     <div><dt>Status</dt><dd>Proposed. Not built.</dd></div>
-    <div><dt>Design text</dt><dd><code>docs/design/workspace.md</code> v8, commit <code>5aac998</code></dd></div>
-    <div><dt>Review</dt><dd>v5 passes independent review: no blocker, no major, 1 minor open. v6 added where each piece would live in production (section 5); its review did not pass: no blocker, 6 major, all in that part. v7 answered it; its review did not pass by one finding (what keeps a sandbox alive). v8 answers that, and changes one mechanism: a request to the public address from a client that is not a browser now waits for a pending build (section 6). v8 has not been reviewed. Build steps 1 and 2 have started.</dd></div>
+    <div><dt>Design text</dt><dd><code>docs/design/workspace.md</code> v9, commit <code>08515b3</code></dd></div>
+    <div><dt>Review</dt><dd>v5 passes independent review: no blocker, no major, 1 minor open. v6 added where each piece would live in production (section 5); its review did not pass: no blocker, 6 major, all in that part. v7 and v8 answered the reviews before them; v8's review did not pass (no blocker, 3 major). v9 answers it: the wait at the public address is released per service and the router fails open when the daemon is gone (section 6); the run that gated the lifetime step came back yes, so the fallback v8 wrote is removed. v9 has not been reviewed.</dd></div>
     <div><dt>Date</dt><dd>2026-12-05</dd></div>
   </dl>
 </header>
