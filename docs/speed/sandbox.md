@@ -976,8 +976,9 @@ asked for its disk, which cannot vouch for that disk (the template was deleted).
 the fork while it held it for the save. Not reproduced a second time. Since then (decision
 `one-manifest-per-take`): each take writes its own manifest, a save's named by the name it is saved under
 (`template-whole.save.<hash of the name>`), a fork's by a token of its command (`template-whole.fork.<token>`), a
-teardown capture's the one file as before; an after-check reads and removes its own only; a copy removes every
-other take's and makes its own the disk's; a fork refused for a missing manifest says that and not "was written
+teardown capture's by the sandbox it is of (`template-whole.capture.<id>`, daemon 912979b; a capture made before
+is read from the one old file); an after-check reads and removes its own only; a copy removes every other take's
+and keeps its own under its own name; a fork refused for a missing manifest says that and not "was written
 to". Unit tested with the shells run on two files in run 30-D's order. An automatic template saved before this
 holds no manifest of its own: the first start that picks it is told so ("cannot be vouched for: its disk holds no
 manifest of its own save (it was saved by an rlocal from before each save had its own manifest, or the manifest is

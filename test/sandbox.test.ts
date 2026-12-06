@@ -1683,7 +1683,7 @@ test("one-manifest-per-take: a save and a fork of one base overlap (run 30-D): e
   assert.match(signals(copy)[0] ?? "", /^disk-checked \d+$/);
   assert.ok(!existsSync(at(F)) && !existsSync(`${at(F)}.at`), "another take's manifest in a copy is removed");
   assert.ok(there(S), "its own stays: a copy of this copy is checked against it");
-  assert.equal(readFileSync(legacy, "utf8").split("\n")[0], "save box-1 automatic", "the disk's manifest is the take's this copy came of");
+  assert.ok(!existsSync(legacy) && !existsSync(`${legacy}.at`), "the one file every take once shared is another take's too; the daemon reads the kind from the take's own file");
   // Asked again (the same start, repeated): the same answer.
   assert.equal(run(wholeCheckShell(false, S)).status, 0);
   // A copy without its own: refused, though a fork's and a capture's lie there; both are removed and neither vouched.
@@ -1707,6 +1707,41 @@ test("one-manifest-per-take: a save and a fork of one base overlap (run 30-D): e
   const crash = run(captureCheckShell("app", "box-1"));
   assert.match(signals(crash)[0]!, /^disk crash-image it holds no manifest of a save$/);
   assert.ok(!existsSync(at(S)) && !existsSync(at(F)));
+  // The capture's own manifest is named by the sandbox it is of (as src/teardown.ts names it); a resume keeps and
+  // checks its own and removes a save's, a fork's and another sandbox's capture's.
+  const { teardownWholeShell } = await import("../src/sandbox.ts");
+  const { captureManifestFile } = await import("../src/teardown.ts");
+  const [C, other] = [manifestFile("capture", "3fc0ccca-a091-44f0-8a36-cc021bfc618b"), manifestFile("capture", "box-0")];
+  assert.equal(C, `${WHOLE_FILE}.capture.3fc0ccc`.concat("aa09144f08a36cc021bfc618b"));
+  assert.equal(captureManifestFile("/work/app", "3fc0ccca-a091-44f0-8a36-cc021bfc618b"), C, "the teardown step and the resume agree on the name");
+  assert.ok(teardownWholeShell("app", "3fc0ccca-a091-44f0-8a36-cc021bfc618b").startsWith(`M=${C}\n`));
+  const trees = vouchedFor("app", "capture").trees.map(tree => tree.replace("/opt/rlocal", tool).replace("/work/app", work));
+  const writeCapture = (file: string, first: string) => {
+    spawnSync("sleep", ["1.1"]);
+    writeFileSync(`${at(file)}.at`, "");
+    const body = [first, ...trees.map(tree => `tree 0 ${tree}`)].map(line => `${line}\n`).join("");
+    writeFileSync(at(file), `${body}end ${sha(body)}\n`);
+  };
+  const resume = captureCheckShell("app", "3fc0ccca-a091-44f0-8a36-cc021bfc618b");
+  write(S, "save 3fc0ccca-a091-44f0-8a36-cc021bfc618b named");
+  write(F, "save 3fc0ccca-a091-44f0-8a36-cc021bfc618b fork");
+  writeCapture(other, "save box-0 capture");
+  writeCapture(C, "save 3fc0ccca-a091-44f0-8a36-cc021bfc618b capture");
+  const whole = run(resume);
+  assert.deepEqual(signals(whole), [`disk whole trees=${trees.length} hashes=0`], whole.stderr);
+  assert.ok(there(C), "its own is kept");
+  assert.ok(!existsSync(at(S)) && !existsSync(at(F)) && !existsSync(at(other)) && !existsSync(`${at(other)}.at`), "every other take's is removed");
+  // Only another sandbox's capture on the disk: not this capture's, a crash image, and it is removed.
+  rmSync(at(C));
+  writeCapture(other, "save box-0 capture");
+  assert.match(signals(run(resume))[0]!, /^disk crash-image it holds no manifest of a save$/);
+  assert.ok(!existsSync(at(other)));
+  // A capture made before a take had its own file left the one file: read as before, and only if it says it is this capture's.
+  writeCapture(legacy, "save 3fc0ccca-a091-44f0-8a36-cc021bfc618b capture");
+  assert.deepEqual(signals(run(resume)), [`disk whole trees=${trees.length} hashes=0`]);
+  assert.ok(existsSync(legacy));
+  writeCapture(legacy, "save 3fc0ccca-a091-44f0-8a36-cc021bfc618b fork");
+  assert.match(signals(run(resume))[0]!, /^disk crash-image its manifest is not this capture's: its first line is 'save 3fc0ccca-a091-44f0-8a36-cc021bfc618b fork'/);
 
   // (vi) The fork's refusal says which it is.
   assert.equal(baseNotVouchedSaid("/opt/rlocal/x was written after the disk was synced for the save"), "the base was written to while its disk was copied (/opt/rlocal/x was written after the disk was synced for the save)");

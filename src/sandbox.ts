@@ -1776,9 +1776,11 @@ export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
  * under, which is all a start from it knows; a fork's by a token of the command that asks for the copies, which also
  * starts them. Each take's after-check reads and removes its own file only, so takes may overlap (run 30-D: a save
  * and a fork shared one file; the save's check removed the fork's manifest and had itself passed against it). A
- * teardown capture's stays `WHOLE_FILE` itself: the teardown step writes it (src/teardown.ts) and there is one.
+ * teardown capture's is named by the sandbox it is of, which is what a resume from it knows (the teardown step
+ * writes it, src/teardown.ts `captureManifestFile`: the same name). `WHOLE_FILE` itself is the one file every take
+ * shared before: read only as the manifest of a named save or a capture made then.
  */
-export const manifestFile = (kind: "save" | "fork", token: string): string => `${WHOLE_FILE}.${kind}.${token.replace(/[^A-Za-z0-9]/g, "")}`;
+export const manifestFile = (kind: "save" | "fork" | "capture", token: string): string => `${WHOLE_FILE}.${kind}.${token.replace(/[^A-Za-z0-9]/g, "")}`;
 /** Why a base's copies are not handed over, in the true words: a write seen, or the take's own manifest gone (which says nothing of a write). */
 export const baseNotVouchedSaid = (moved: string): string =>
   moved.startsWith("the seal this take held ran out") ? `the base's disk is not vouched for: ${moved}` : moved.startsWith("the manifest of this take is not on the disk") ? `the base's disk could not be vouched for after it was copied: ${moved}. Nothing says the base was written to; nothing says it was not` : `the base was written to while its disk was copied (${moved})`;
@@ -1886,7 +1888,7 @@ const wholeLib = (file: string = WHOLE_FILE): string => [
  * In a COPY: every manifest that is not the take's this copy came of (`$M`) is another take's, carried over because
  * it lay on the disk when the copy was taken. It is removed: never a vouch, never read again.
  */
-const OTHERS_REMOVED = `for o in ${WHOLE_FILE} ${WHOLE_FILE}.at ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.*; do case "$o" in "$M"|"$M.at") ;; *) rm -f "$o" ;; esac; done`;
+const OTHERS_REMOVED = `for o in ${WHOLE_FILE} ${WHOLE_FILE}.at ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.* ${WHOLE_FILE}.capture.*; do case "$o" in "$M"|"$M.at") ;; *) rm -f "$o" ;; esac; done`;
 
 const quoted = (paths: string[]): string => paths.map(path => quote(path)).join(" ");
 
@@ -1952,10 +1954,10 @@ export function wholePrecheckShell(trees: string[], waitS = 10): string {
 const wholeTest = (file: string = WHOLE_FILE): string => [
   wholeLib(file),
   // Another take's manifest lying beside this one's place, named in a refusal so the reason given is the true one.
-  `wothers() { o=$(ls ${WHOLE_FILE} ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.* 2>/dev/null | grep -vxF -- "$M" | grep -v '\\.at$' | sed 's|.*/||' | head -3 | tr '\\n' ' '); [ -z "$o" ] || printf '; another take is on it (%s), which vouches for nothing here' "\${o% }"; }`,
+  `wothers() { o=$(ls ${WHOLE_FILE} ${WHOLE_FILE}.save.* ${WHOLE_FILE}.fork.* ${WHOLE_FILE}.capture.* 2>/dev/null | grep -vxF -- "$M" | grep -v '\\.at$' | sed 's|.*/||' | head -3 | tr '\\n' ' '); [ -z "$o" ] || printf '; another take is on it (%s), which vouches for nothing here' "\${o% }"; }`,
   `whole_closed() {`,
   // The true reason, by file: this take's own manifest is not there. Another take's lying beside it is said, and is no vouch.
-  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "${file === WHOLE_FILE ? "it holds no manifest of a save" : `the manifest of this take is not on the disk ($(basename "$M"))$(wothers)`}"; return 1; }`,
+  `  [ -s "$M" ] && [ -e "$M.at" ] || { if [ "$M" = ${WHOLE_FILE} ]; then echo "it holds no manifest of a save"; else echo "the manifest of this take is not on the disk ($(basename "$M"))$(wothers)"; fi; return 1; }`,
   `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
   `}`,
   `whole_trees() {`,
@@ -2016,8 +2018,8 @@ export const wholeCheckShell = (lenient = false, file: string = WHOLE_FILE): str
     ...(lenient && file !== WHOLE_FILE ? [`[ -e "$M" ] || { case "$(head -n 1 ${WHOLE_FILE} 2>/dev/null)" in "save "*" named") M=${WHOLE_FILE} ;; esac; }`] : []),
     OTHERS_REMOVED,
     ...(lenient ? [`[ -e "$M" ] || whole_copy() { :; }`] : []),
-    // Then this copy came of that take: its manifest is the disk's (what the daemon reads for the kind of save, `savedAs`).
-    `C0=$(date +%s%N); why=$(whole_copy) || { ${signal("stale disk $why")}; exit 45; }; ${file !== WHOLE_FILE ? `[ "$M" = ${WHOLE_FILE} ] || [ ! -e "$M" ] || { cp -p "$M" ${WHOLE_FILE} && cp -p "$M.at" ${WHOLE_FILE}.at; }; ` : ""}${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`,
+    // Its own manifest stays under its own name: the daemon reads the kind of save from the take's own file (`savedAs`).
+    `C0=$(date +%s%N); why=$(whole_copy) || { ${signal("stale disk $why")}; exit 45; }; ${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`,
   ].join("\n");
 /** The same for Docker's images, once Docker answers (after the wait for it). */
 export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
@@ -2048,8 +2050,11 @@ export function captureCheckShell(slug: string, capturedFrom: string): string {
   const tree = (path: string, remedy: string): string =>
     `new=$(if grep '^tree ' "$M" | cut -d' ' -f3- | grep -qxF -- ${quote(path)}; then wnew ${quote(path)} "$M.at"; else echo "not-vouched-by-the-manifest"; fi); [ -z "$new" ] || { crash=$((crash + 1)); ${signal(`disk crash-tree ${path} $new`)}; ${remedy}; }`;
   return [
-    wholeTest(),
-    // A save's or a fork's manifest that lay on the disk when the platform took it: another take's, ignored and removed.
+    // The capture's own manifest, by the sandbox the platform says it is of; a capture made before a take had its own
+    // file left the one file, which is then read as before (its first line must still say it is this capture's).
+    wholeTest(capturedFrom ? manifestFile("capture", capturedFrom) : WHOLE_FILE),
+    ...(capturedFrom ? [`[ -e "$M" ] || M=${WHOLE_FILE}`] : []),
+    // A save's, a fork's or another capture's manifest that lay on the disk when the platform took it: another take's, ignored and removed.
     OTHERS_REMOVED,
     `fsck=0; crash=0`,
     capturedFrom
@@ -2082,7 +2087,7 @@ export function captureDiskSaid(line: string): { whole: boolean; tree?: string; 
 }
 
 /** Shell for the platform's pre-teardown step to run LAST (src/teardown.ts): the same manifest a save writes, so a resume can tell a capture that was prepared from a crash image. The step has 30 s: the wait for stillness is 10 s at most. */
-export const teardownWholeShell = (slug: string, sandboxId: string, stores: string[] = []): string => wholeWriteShell(sandboxId, "capture", vouchedFor(slug, "capture", stores), 10);
+export const teardownWholeShell = (slug: string, sandboxId: string, stores: string[] = []): string => wholeWriteShell(sandboxId, "capture", vouchedFor(slug, "capture", stores), 10, manifestFile("capture", sandboxId));
 
 /** What a start from a named save that is not whole says. Pure. The sandbox is destroyed (so the next bring-up starts clean); the save is a person's and is kept. */
 export const notWholeSaid = (template: string, why: string, sandboxId: string, destroyed: boolean): string =>
