@@ -338,12 +338,17 @@ export const sealLeft = (lock: string | undefined, forking: string[]): "open" | 
 /**
  * The bring-up's one exec has steps, and each has a bound that fits it: no step waits without one.
  *
- * - `reach`: from the exec being sent to the first line from a shell in the sandbox. Normally about 3 s plus the
+ * A bound is always on no progress, never on total time, and nothing here ends a stream that is still printing.
+ *
+ * - `reach`: from the exec being sent to the first line from a shell in the sandbox (until then nothing has been
+ *   said at all, so the time since it was sent IS the time without progress). Normally about 3 s plus the
  *   time to send what it carries (measured: 0.6 s for 25 KB, 1.3 s for 100 KB). Bound: 45 s plus 1 s per 50 KB.
  *   Nothing has run there but `mkdir -p`, `mktemp -d` and an unpack into that new directory: safe to run again.
  * - `stage`: from that line to "staged" (the trees put in place, the seed taken, a copy's Docker awaited). Normally
- *   3 to 15 s; the copy's Docker wait alone is bounded at 60 s inside. Bound: 180 s. Every stage script checks what
- *   is there before it changes it (a tree by its digest, a seed by its mark), so it is safe to run again.
+ *   3 to 15 s; the copy's Docker wait alone is bounded at 60 s inside. Bound: 180 s with NO new line from the
+ *   sandbox (never on the step's total time: a staging that is still saying things is not ended). Every stage
+ *   script checks what is there before it changes it (a tree by its digest, a seed by its mark), so it is safe to
+ *   run again.
  * - `up`: `rlocal up` in the sandbox, which builds: minutes, with its own bounds inside and its output streaming. It
  *   is not ended from here, and NOT run again by itself (a second `rlocal up` beside a first is not this side's to
  *   start); a silence is said, once a minute.
@@ -373,8 +378,8 @@ export function stepWatch(inputBytes: number, now: () => number = () => performa
         if (waited > reachMs) return { hung: { step, seconds: seconds(waited), what: "the sandbox did not answer the exec that carries rlocal and the workspace" } };
         if (waited > tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to answer its first exec (${seconds(waited)} s so far; it is ended and sent again after ${seconds(reachMs)} s)` };
       } else if (step === "stage") {
-        if (waited > stageMs) return { hung: { step, seconds: seconds(waited), what: "the sandbox answered but did not finish putting rlocal and the workspace in place" } };
-        if (waited > 2 * tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to put rlocal and the workspace in place (${seconds(waited)} s so far; ended and tried again after ${seconds(stageMs)} s)` };
+        if (now() - heard > stageMs) return { hung: { step, seconds: seconds(now() - heard), what: "the sandbox answered and then said nothing more while putting rlocal and the workspace in place" } };
+        if (waited > 2 * tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to put rlocal and the workspace in place (${seconds(waited)} s so far; ended and tried again only after ${seconds(stageMs)} s with no new line from it)` };
       } else if (now() - heard > silenceMs && now() - told > silenceMs) return (told = now()), { tell: `nothing from rlocal up in the sandbox for ${seconds(now() - heard)} s (it is still running there; its own steps are bounded inside)` };
       return {};
     },
@@ -1223,6 +1228,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       (sink ?? (shown => void process.stdout.write(shown)))(text);
       options.onOutput?.(text);
     }, line => {
+      watch.output();
       if (/^size \d+ \d+$/.test(line)) watch.reached();
       else if (line === "staged") watch.staged();
       onSignal(line);

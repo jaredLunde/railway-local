@@ -659,8 +659,15 @@ test("the bring-up's exec has a bound for each step: a first exec that never ans
   second.reached();
   clock += 30_000;
   assert.match(second.check().tell!, /put rlocal and the workspace in place \(30 s so far/);
-  clock += 151_000;
-  assert.equal(second.check().hung?.step, "stage");
+  // Still saying things for ten minutes: never ended, whatever the total.
+  for (let minute = 0; minute < 10; minute += 1) {
+    clock += 60_000;
+    second.output();
+    assert.equal(second.check().hung, undefined);
+  }
+  // Then nothing for 181 s: ended.
+  clock += 181_000;
+  assert.deepEqual([second.check().hung?.step, second.check().hung?.seconds], ["stage", 181]);
   // up: never hung from here; a silence of a minute is said, once a minute, and output resets it.
   const third = stepWatch(0, () => clock);
   third.reached();
