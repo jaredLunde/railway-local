@@ -445,8 +445,8 @@
     if (mode === "superseded") return { title: "Replaced further down" };
     if (mode === "progress") return S.stale ? { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` } : { title: "Starting", sub: `<span class="num" data-elapsed>${clock(elapsed())}</span>` };
     if (mode === "ready") return { title: "Ready", sub: job && job.progress && job.progress.readyIn ? `in ${span(job.elapsedMs)}` : "" };
-    if (mode === "failure") return { title: "Failed", num: job && job.state === "failed" ? span(job.elapsedMs) : "" };
-    if (mode === "plan") return { title: "Plan", num: String(active.length), unit: `of ${data.slice.total}` };
+    if (mode === "failure") return { title: "Failed", sub: job && job.state === "failed" ? `after ${span(job.elapsedMs)}` : "" };
+    if (mode === "plan") return { title: "Plan", num: String(active.length), unit: `of ${data.slice.total} in this slice` };
     if (mode === "verify") return { title: data.checks.failed ? "Not verified" : "Verified", tip: data.checks.verdict || (data.checks.failed ? "" : "Wiring verified"), num: data.checks.failed ? `${data.checks.failed} of ${data.checks.total}` : `${data.checks.passed} of ${data.checks.total}`, unit: data.checks.failed ? `${data.checks.total === 1 ? "check" : "checks"} failed` : `${data.checks.total === 1 ? "check" : "checks"} passed` };
     if (mode === "canvas") return { title: "Architecture", num: String(active.length), unit: data.slice.total === active.length ? "running" : `of ${data.slice.total} running` };
     if (mode === "forks") {

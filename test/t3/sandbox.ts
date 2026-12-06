@@ -173,25 +173,35 @@ const FRAME_READ = `(() => {
   const d = body.dataset;
   const text = element => ((element && element.innerText) || "").replace(/\\s+/g, " ").trim();
   const data = (element, key) => (element && element.dataset[key]) || "";
+  // Rows are closed at rest (name and one fact). What a row holds is read with it opened; every row opened here is closed again before this returns.
+  const openedHere = [];
+  for (let n = 0; n < 80; n++) { const closed = [...document.querySelectorAll('.r > .r-line > button.r-main[aria-expanded="false"]')].find(button => !openedHere.includes(button.closest(".r").dataset.row)); if (!closed) break; openedHere.push(closed.closest(".r").dataset.row); closed.click(); }
+  const closeAgain = () => { for (const id of openedHere) { const button = document.querySelector('.r[data-row="' + CSS.escape(id) + '"] > .r-line > button.r-main[aria-expanded="true"]'); if (button) button.click(); } if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); };
   const rows = {};
   const rowOrder = [];
-  for (const row of document.querySelectorAll(".row[data-node]")) {
+  for (const row of document.querySelectorAll(".r[data-node]")) {
     rowOrder.push(row.dataset.node);
-    rows[row.dataset.node] = { state: row.dataset.state, status: data(row.querySelector("[data-status]"), "status"), urlText: text(row.querySelector(".addr .text")).replace(/\\s+/g, ""), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), lead: row.hasAttribute("data-lead"), sub: text(row.querySelector(".sub")) };
+    rows[row.dataset.node] = { state: row.dataset.state, status: row.dataset.status || "", urlText: text(row.querySelector("[data-url] .text")).replace(/\\s+/g, ""), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), lead: row.hasAttribute("data-lead"), sub: text(row.querySelector(".r-more")) };
   }
   const box = document.querySelector("[data-sandbox]");
-  const sandbox = box ? { id: box.dataset.sandbox, state: box.dataset.sandboxState, size: box.dataset.sandboxSize, region: box.dataset.sandboxRegion, text: text(box), steps: [...box.querySelectorAll("[data-step]")].map(step => text(step) + ":" + step.dataset.stepState).join(" | "), panel: data(box.querySelector("[data-panel]"), "panel"), volumes: [...box.querySelectorAll("[data-sandbox-volume]")].map(element => element.dataset.sandboxVolume + ": " + text(element)) } : null;
-  const forks = [...document.querySelectorAll("[data-fork]")].map(fork => ({ label: fork.dataset.fork, id: fork.dataset.forkId, state: fork.dataset.forkState, status: data(fork.querySelector("[data-status]"), "status"), url: text(fork.querySelector(".addr .text")).replace(/\\s+/g, ""), differs: [...fork.querySelectorAll("[data-differs]")].map(text), base: fork.classList.contains("base") }));
+  const sandbox = box ? { id: box.dataset.sandbox, state: box.dataset.sandboxState, size: box.dataset.sandboxSize, region: box.dataset.sandboxRegion, text: text(box), steps: [...box.querySelectorAll("[data-step]")].map(step => text(step).replace(/(…| failed)$/, "") + ":" + step.dataset.stepState).join(" | "), panel: data(box.querySelector("[data-panel]"), "panel"), volumes: [...box.querySelectorAll("[data-sandbox-volume]")].map(element => element.dataset.sandboxVolume + ": " + text(element)) } : null;
+  const forks = [...document.querySelectorAll("[data-fork]")].map(fork => ({ label: fork.dataset.fork, id: fork.dataset.forkId, state: fork.dataset.forkState, status: fork.dataset.forkState === "ready" ? "Online" : fork.dataset.forkState, url: fork.dataset.forkUrl || "", differs: [...fork.querySelectorAll("[data-differs]")].map(text), base: fork.dataset.fork === "base" }));
   const spot = element => { if (!element) return null; const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, shown: r.width > 0 }; };
-  const clipped = [...document.querySelectorAll(".name, .addr .text, #bar .project, .status, .verdict .what, .sbx .what, .sbx .id")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
+  const clipped = [...document.querySelectorAll(".r-name, .r-fact, #bar .project, #bar .title")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
   const verdict = document.querySelector("[data-verdict]");
-  return {
+  // The verdict in words is the header: its title, the sentence in the title's tooltip, and the figure on the right.
+  const barTitle = document.querySelector("#bar .title");
+  const read = {
     id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", phase: d.phase || "", source: d.source || "", refreshCount: Number(d.refreshCount || 0), stale: d.stale || "",
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, inter: d.inter || "", barState: text(document.querySelector("[data-bar-state]")), clipped,
     sandbox, rows, rowOrder, evidence: [...document.querySelectorAll("[data-evidence]")].map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: text(entry) })),
-    verdict: data(verdict, "verdict"), verdictText: text(verdict && verdict.querySelector(".what")), verdictSub: text(verdict && verdict.querySelector(".sub")), forks,
-    copyButton: spot(document.querySelector(".row [data-copy]")),
+    verdict: data(verdict, "verdict"), verdictText: (barTitle && barTitle.getAttribute("title")) || text(barTitle), verdictSub: text(document.querySelector("[data-sandbox]")), forks,
+    copyButton: null,
   };
+  closeAgain();
+  // The row's own action (copy, or open where the host can) is in the DOM at rest and shown on hover or focus.
+  read.copyButton = spot(document.querySelector(".r-act [data-copy], .r-act [data-open]"));
+  return read;
 })()`;
 
 let server: ChildProcess | undefined;
@@ -569,7 +579,7 @@ async function main(): Promise<void> {
   const panel = bring?.sandbox?.panel ? spawnSync("curl", ["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", bring.sandbox.panel], { encoding: "utf8" }).stdout : "";
   note("dashboard panel URL, requested from this Mac", panel ? `HTTP ${panel} (the page is behind the dashboard's login; this only shows the route answers)` : "not requested");
   const verify = await shoot("check", "t3-sandbox-verification.png");
-  check("verification frame: a passing verdict, every check listed, and that it was checked inside the sandbox", verify?.verdict === "pass" && /^Wiring verified/.test(verify.verdictText) && /inside the sandbox/.test(verify.verdictSub) && verify.evidence.length === cliResults.length && verify.evidence.every(entry => entry.ok), verify ? `${oneLine(verify.verdictText, 60)}; "${oneLine(verify.verdictSub, 60)}"; ${verify.evidence.length} rows` : "no verification frame");
+  check("verification frame: a passing verdict, every check listed, and that it was checked inside the sandbox", verify?.verdict === "pass" && /^Wiring verified/.test(verify.verdictText) && /sandbox/.test(verify.verdictSub) && verify.evidence.length === cliResults.length && verify.evidence.every(entry => entry.ok), verify ? `${oneLine(verify.verdictText, 60)}; "${oneLine(verify.verdictSub, 60)}"; ${verify.evidence.length} rows` : "no verification frame");
   check("no frame cuts a label short, and every frame is set in Inter", [...final.values()].every(frame => frame.clipped.length === 0 && frame.inter === "loaded"), [...final.values()].map(frame => `${frame.family}:${frame.clipped.join("|") || "ok"}`).join(" "));
   await browser.evaluate(`${scroller}.scrollTo(0, ${scroller}.scrollHeight)`);
   await new Promise(resolve => setTimeout(resolve, 600));

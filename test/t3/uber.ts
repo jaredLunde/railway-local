@@ -226,10 +226,14 @@ const FRAME_READ = `(() => {
   const d = body.dataset;
   const text = element => (element && element.innerText) || "";
   const data = (element, key) => (element && element.dataset[key]) || "";
+  // Rows are closed at rest (name and one fact). What a row holds is read with it opened; every row opened here is closed again before this returns.
+  const openedHere = [];
+  for (let n = 0; n < 80; n++) { const closed = [...document.querySelectorAll('.r > .r-line > button.r-main[aria-expanded="false"]')].find(button => !openedHere.includes(button.closest(".r").dataset.row)); if (!closed) break; openedHere.push(closed.closest(".r").dataset.row); closed.click(); }
+  const closeAgain = () => { for (const id of openedHere) { const button = document.querySelector('.r[data-row="' + CSS.escape(id) + '"] > .r-line > button.r-main[aria-expanded="true"]'); if (button) button.click(); } if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); };
   const rows = {};
-  for (const row of document.querySelectorAll(".row[data-node]")) {
+  for (const row of document.querySelectorAll(".r[data-node]")) {
     const rect = row.getBoundingClientRect();
-    rows[row.dataset.node] = { state: row.dataset.state, status: data(row.querySelector("[data-status]"), "status"), url: data(row.querySelector("[data-url]"), "url"), urlText: text(row.querySelector(".addr .text")), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), visible: rect.width > 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1 };
+    rows[row.dataset.node] = { state: row.dataset.state, status: row.dataset.status || "", url: data(row.querySelector("[data-url]"), "url"), urlText: text(row.querySelector("[data-url] .text")), steps: [...row.querySelectorAll("[data-step]")].map(step => step.dataset.step + ":" + step.dataset.stepState).join(" "), visible: rect.width > 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1 };
   }
   const canvas = document.querySelector("[data-canvas]");
   const bounds = canvas ? canvas.getBoundingClientRect() : null;
@@ -251,17 +255,27 @@ const FRAME_READ = `(() => {
     return { id: edge.dataset.edge, status: edge.dataset.status, length: Math.round(length), crossed: [...crossed] };
   });
   const spot = element => { if (!element) return null; const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, shown: r.width > 0 }; };
-  const clipped = [...document.querySelectorAll(".name, .modifier .what, .modifier .how, .addr .text, #bar .project, .status, .verdict .what")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
+  const clipped = [...document.querySelectorAll(".name, .modifier .what, .modifier .how, .r-name, .r-fact, #bar .project, #bar .title, .status")].filter(element => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== "visible").map(element => element.className + ":" + element.textContent.slice(0, 24));
   const verdict = document.querySelector("[data-verdict]");
-  return {
+  // The verdict in words is the header: its title, the sentence in the title's tooltip, and the figure on the right.
+  const barTitle = document.querySelector("#bar .title");
+  const read = {
     id: d.first || "", family: d.family || "", rendered: d.rendered || "", mode: d.mode || "", tool: d.tool || "", phase: d.phase || "", theme: document.documentElement.dataset.theme || "", host: d.host || "", hostCaps: d.hostCaps || "",
     source: d.source || "", refresh: d.refresh || "", refreshCount: Number(d.refreshCount || 0), stale: d.stale || "", displayMode: d.displayMode || "", expand: d.expand || "", wantedHeight: Number(d.wantedHeight || 0),
     innerWidth: window.innerWidth, innerHeight: window.innerHeight, scrollHeight: document.documentElement.scrollHeight, csp: d.csp || "", dataImage: d.dataImage || "", inter: d.inter || "", copied: d.copied || "", scale: Number(d.scale || 1),
     header: text(document.getElementById("bar")), barState: text(document.querySelector("[data-bar-state]")), title: text(document.querySelector("#bar .title")), clipped,
     rows, cards, edges, evidence: [...document.querySelectorAll("[data-evidence]")].map(entry => ({ group: entry.dataset.evidence, ok: entry.dataset.ok === "true", text: entry.innerText.replace(/\\s+/g, " ").trim() })),
-    verdict: data(verdict, "verdict"), verdictText: text(verdict).replace(/\\s+/g, " ").trim(), offFoot: text(document.querySelector(".foot")), failure: data(document.querySelector("[data-failure]"), "failure"),
-    refreshButton: spot(document.querySelector("#bar [data-act=refresh]:not([hidden])")), expandButton: spot(document.querySelector("#bar [data-act=expand]:not([hidden])")), copyButton: spot(document.querySelector("[data-copy]")),
+    verdict: data(verdict, "verdict"), verdictText: ((barTitle && barTitle.getAttribute("title")) || text(barTitle)).replace(/\\s+/g, " ").trim(), offFoot: "", failure: data(document.querySelector("[data-failure]"), "failure"),
+    refreshButton: spot(document.querySelector("#bar [data-act=refresh]:not([hidden])")), expandButton: spot(document.querySelector("#bar [data-act=expand]:not([hidden])")), copyButton: null,
   };
+  closeAgain();
+  // The row's own copy action is in the DOM at rest and shown on hover or focus; the pointer arriving to click it is the hover.
+  read.copyButton = spot(document.querySelector(".r-act [data-copy]"));
+  // Sizes and what is in view are read at rest, after the rows are closed again.
+  for (const row of document.querySelectorAll(".r[data-node]")) { const rect = row.getBoundingClientRect(); if (read.rows[row.dataset.node]) read.rows[row.dataset.node].visible = rect.width > 0 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1; }
+  read.scrollHeight = document.documentElement.scrollHeight;
+  read.wantedHeight = Number(document.body.dataset.wantedHeight || 0);
+  return read;
 })()`;
 
 async function main(): Promise<void> {
@@ -498,7 +512,7 @@ async function main(): Promise<void> {
   const row = (name: string) => bring?.rows[name];
   check("bring-up: api, db and cache rows read Online", ["api", "db", "cache"].every(name => row(name)?.status === "Online" && row(name)?.state === "healthy" && row(name)?.visible), bring ? ["api", "db", "cache", "uploads"].map(name => `${name}=${row(name)?.status ?? "missing"}`).join(" ") : "no bring-up frame");
   check("bring-up: the api's public URL is whole, visible and copyable", new RegExp(`^http://api\\.${slug}\\.localhost(:\\d+)?$`).test((row("api")?.urlText ?? "").replace(/\s+/g, "")) && statuses.some(call => call.output.includes((row("api")?.urlText ?? "none").replace(/\s+/g, ""))) && bring?.copyButton?.shown === true, oneLine(row("api")?.urlText ?? "", 60));
-  check("bring-up: what the slice leaves off is named, not drawn", /web/.test(bring?.offFoot ?? "") && /heartbeat/.test(bring?.offFoot ?? "") && !row("web") && Object.keys(bring?.cards ?? {}).length === 0, oneLine(bring?.offFoot ?? "", 70));
+  check("bring-up: only the slice is listed; what it leaves off is on the plan, not here", !row("web") && !row("heartbeat") && Object.keys(bring?.cards ?? {}).length === 0, Object.keys(bring?.rows ?? {}).join(" "));
 
   const verify = byFamily("check").at(-1);
   const transcriptChecks = Number(checked.at(-1)?.output.match(/Wiring: all (\d+) checks passed/)?.[1] ?? -1);
