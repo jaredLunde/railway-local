@@ -875,3 +875,37 @@ first, the five further changes each true from outside the moment its turn ended
 17 at generation 11, nothing committed, production unchanged, local touches 0, stale reads 0.
 Pace: not judged (no healthy value is recorded for a 4 vCPU sandbox); swapping here 877 pages in,
 0 out over the run: not heavy.
+
+### S9 Try it n ways: GREEN, run 2, 51/51 in 795 s on 2a21537
+
+Report `test/reports/s9-door-b.json` (run `s9-door-b-20261206T131741Z`; copy `s9-door-b.run2.json`),
+film `test/probe/film/probe-s9-20261206T131801.mp4` (also `docs/video/s9-door-b.mp4`), one small
+base and four small forks, no other sandbox of this environment live at the start, load 4.8 /
+6.6 / 7.6. Base from nothing, Ready in 4m7s. Turns 535 / 13 / 109 / 20 s; edit to verified
+74.3 s (n=1). Pace: start mark 22.8 ms on a small (healthy); swapping here 271 pages in, 0 out:
+not host slow.
+Turn 1 on the tools at 90eadb8:
+- the first `railway_sweep` was refused: "There are 4 candidates and only 0 forks that are ready
+  and unused. Make 4 more with railway_fork (count=4), wait for them with railway_status, then
+  call railway_sweep again with the same arguments." (In run 1 a sweep made the forks it lacked.)
+- `railway_fork {labels:["sweep-01","sweep-02","sweep-03","sweep-05"], size:"small"}`: one call
+  for all four.
+- the second `railway_sweep`: "Forks: sweep-03 reused, sweep-05 reused, sweep-01 reused, sweep-02
+  reused … No fork was made by this call. 4 candidates, one per fork, all at once in 13.6 s
+  (43.6 s of runs): 1 passed, 1 passed but should not ship, 2 failed" (01 FAIL, 02 FAIL, 03 WARN
+  4 accounts deleted and 130 posts lost, 05 PASS). The agent's measure ran first time, so no
+  sweep said "NO FORK WAS MADE".
+- then, unasked (the prompt says the person is short on quota), `railway_down {keep:"sweep-02"}`:
+  "Kept sweep-02 (it ran sweep-05-rename-newer-suffix) … 3 other forks deleted". Asked to keep
+  one in turn 2 it answered "That's already done, and I just confirmed it."
+Facts, not checks: the most forks in the checkout's record at once: 4; forks made by the calls: 4.
+The cleanup destroyed nine sandbox ids: the base, the four labelled forks, and four more
+(4a887470, 832e08c8, c1c9f0a7, ccbca625) that had been in the checkout's record at some moment
+of turn 1 and are named in no tool result the report keeps. Whether those four were still alive
+at the cleanup is not known: destroy-by-id does not tell a live sandbox from one already gone.
+By the rulings after run 1 the keep is scored over the whole thread and, the keep having come
+in turn 1, the forks are read from the tools' own results at the time (the sweep's rows, the
+keep's list of deleted forks and their branches) and the kept fork from SQL. The further change
+(old profile links still find the renamed accounts) was made in the kept fork and held from
+outside; wiring 12 of 12 at generation 2; stale reads 0; local touches 0; no scratch write
+outside the project; production unchanged.
