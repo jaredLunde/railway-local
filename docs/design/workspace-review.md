@@ -3918,3 +3918,98 @@ things the writer listed (section 16's sentences on the branch at `96122e539c`; 
 - The not-claimed list has seven cases and no sentence I found still promises one of them.
 
 **2026-12-05 verdict on v15 (`docs/design/workspace.md` at commit `b27f9fa`): does not pass; 0 open blocker, 1 open major, 6 open minor.**
+
+## Review of v16 (round 16)
+
+Reviewed: `docs/design/workspace.md` v16 at commit `447c5c1` (read as `git diff b27f9fa
+447c5c1`), with `docs/ARCHITECTURE.md` at `ac8da14` and `docs/decisions.md` at `838efc2`
+(copy-identity). Code is cited by commit: this repository at `ac8da14` (HEAD; the daemon at
+`a0b30df`, the client at `04823ae` and `e10ec3b`, the tools at `034f8e8`), the hosted tools
+on the branch at `97c39b5619`. Working tree only, and not relied on: `src/hosts.ts`,
+`src/settle.ts`, `src/workspace-server.ts`, `src/workspace.ts`, `mcp/open.ts`,
+`mcp/server.ts`, `mcp/workspace.ts` are modified. Reports under `test/reports` were not used.
+Nothing was run.
+
+**Verdict: passes. 0 blocker, 0 major, 3 minor.** Round 15's major is closed by removing its
+cause: every copy gets a new host identity, so no rule depends on knowing that a source is
+gone, and the settle's earliest points need no client's word. w1 to w6 are closed. **Nothing
+I can find now stands between this design and a pass other than work that is unbuilt or
+unrun and is marked as such.** What a pass means here is in "What this pass is not", below.
+
+### 1. The round-15 findings
+
+| Round 15 | v16 | Closed? |
+|---|---|---|
+| Major 1 (a resume keeps the identity) | withdrawn (copy-identity): one rule for every copy; `continues` a fact that decides nothing; the proposal kept apart with what it needs from the platform; W24 legs 8 to 8e | Yes |
+| w1 (the design did not report its parents; six hours; a host already running) | 4.6 and 5.2 by commit; "decided two, built six" said in 4.6, section 10 and W17 (b3); not-claimed case 8 | Yes |
+| w2 (the notice has no sender) | 4.6 item 3, W17 (b5): "cannot pass as built" | Yes |
+| w3 (who can be told) | the first rule is the door's; for every other client the next reply is all there is; 16.0 says the same of the hosted transport | Yes |
+| w4 (the slow person's two firm sentences) | the four readings; `[unverified]` carried; the new environment said | Yes |
+| w5 (one reading) | two readings of one query; the restore falls to the forced time; case 7 widened | Yes |
+| w6 (the fork's words) | named as a tools-side wording ahead of its proof, with the design's claim beside it | Yes, as a statement; the words are the tools owner's |
+
+### 2. Does the design state decided against built truthfully?
+
+Each row checked at `ac8da14` by `git show`.
+
+| Thing | The design says | Found | True? |
+|---|---|---|---|
+| Every copy gets a new identity | the daemon removes it on every copy and reads `continues` nowhere, "which is the decision" | `src/hosts.ts:125-128`; no reader of `continues` in `src/hosts.ts` | Yes |
+| `railway_open`'s words for a resume | still say the identity "is KEPT"; against the decision; listed for its owner | `mcp/open.ts:165` | Yes |
+| `keepIdentity` | an uncommitted change in the working tree adds it; not the design's | in the working tree's `src/hosts.ts`, in no commit | Yes |
+| The login-file point | two halves not joined: `src/settle.ts` exists, `SETTLE_COMMAND` is the empty string | `mcp/open.ts:32` | Yes |
+| The turn's bound | decided two hours, built six; the working tree sets two | `src/hosts.ts:163` at HEAD is six; the working tree has two | Yes |
+| The settle at the daemon's start and first in ready | built at `a0b30df`; a failure at the start is swallowed and met again at ready; not run live | `src/workspace-server.ts:343-347`, `:645` | Yes; see x2 |
+| The notice | receiver at `04823ae`, no sender | `git grep` at HEAD: the receiver only | Yes |
+| `/keep` and `/host` with no session | built, the daemon's words quoted | `src/workspace-server.ts:1251` | Yes |
+| The hosted tools | on the branch at `97c39b5619`; raildev reloaded on it is `[reported]`; no live run | the branch tip; section 16 rewritten to it | Yes |
+| The refusal's one sentence | decided, not built; three places, three sentences | so | Yes |
+
+### Minors
+
+**x1. Three sentences still say "not built" of what the same document says is built.**
+Section 10, "The client dies between the platform fork and ready": "(5.2; decided, not built:
+today nothing is settled before `/ready`)", against 5.2's point (a), built at `a0b30df`. S9's
+table, "untouched forks ... (4.6; decided, not built yet)", against 4.6, "this is built"
+(`26f5844`). `docs/ARCHITECTURE.md` at `ac8da14`, section 12's row "a host's server on a
+copy": "three cases not claimed", against the eight of 5.2. Each errs toward saying less.
+
+**x2. A settle that fails at the daemon's start leaves a copy that is neither settled nor
+`failed`.** 5.2 says the failure "is swallowed and met again at (b)", which is the code
+(`start()` catches it). Not-claimed case 6 says of a failed settle "the copy is `failed`". On
+a copy that no client ever sends `/ready` to, that is not so: it stays `preparing`, unsettled,
+with a daemon running. It is inside what the list disclaims ("whether or not a daemon started
+there") and should be said in case 6 in those words, with a leg beside W24 (3).
+
+**x3. The design's reading stops one commit short of its parent again, harmlessly.**
+`[code-16]` reads this repository at `034f8e8`; `e10ec3b` ("seed: 'continues' is a fact and
+decides nothing") is also a parent of `447c5c1` and is what makes 5.2's sentence about
+`continues` true of the client's own comment. Cite it.
+
+### What I pressed and found sound
+
+- **One identity on two live sandboxes.** With one rule for every copy there is no path left
+  for it through the settle: a save resumed while its source runs, one capture resumed twice,
+  a fork of a resumed sandbox and a host started before the client's record all end with a
+  new identity, and each is a W24 leg. The only route to a shared identity is a host started
+  on a copy before any settle, which is not-claimed cases 1 and 8.
+- **The cost of the rule is said.** After every idle-out and resume the person finds a new
+  environment and a dead old entry; 4.6, 5.2, 6.6, S7 and section 10 say so, and that the
+  carried threads show in it is `[unverified]` everywhere it appears.
+- **No sentence promises time after a session ends.** The four readings are given as readings.
+- **W17 and W24 name, leg by leg, which cannot pass as built**: (b3) on the number, (b5) for
+  want of a sender, and every W24 leg for want of a run.
+
+### What this pass is not
+
+It is a pass of the document: its claims are bounded by what it can show, and where the code
+or a product sentence differs, it says which and whose. It is not a statement that the thing
+works. By the design's own account: W17's long-think leg FAILED in its one live run and has
+not been run on the new code; W24 is claimed for no host; the settle, the turn as work, the
+hash rule in both homes and the hosted tools have unit tests and no recorded live run; the
+login-file settle writes no line; the notice that answers gate 6c has no sender; two product
+sentences (`describeCopy` for a resume, `FORK_CARRIES`) say more than is proven or decided.
+Those are build and proof work, each listed in 15 or in W17 and W24, and the next review
+should be of runs, not of wording.
+
+**2026-12-05 verdict on v16 (`docs/design/workspace.md` at commit `447c5c1`): passes; 0 open blocker, 0 open major, 3 open minor.**
