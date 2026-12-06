@@ -1641,3 +1641,8 @@ stop against freeze figures in the table above are one sample each.
   `{ verified, state, detail, at, attempts, nextAt }`, the detail being the last error. Not yet run live.
 - A `notStarted` row ends when its container is started or removed by anybody (the unseal, ready, an apply), not
   only by the supervisor: the stale rows seen live.
+- A check is answered where the authority is (unit): a `/run` with `check: true` at a generation and commit already
+  recorded as verified answers from the record (`check.fromRecord: true`, `check.verifiedAt`, the recorded
+  `results`) and no probe runs. A real run follows an edit, a commit, an apply or a seal (the record then drops the
+  check's answer and keeps what was verified), a command in the same request, a check that failed, or
+  `again: true`.

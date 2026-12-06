@@ -230,11 +230,16 @@ function stepTimer(what: string, steps: StepTime[]): (step: string) => void {
   };
 }
 
+/** What a check answers: how many passed and failed, the failures as sentences, and each check's row. */
+export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> };
+
 export interface RunRequest {
   command?: string;
   in?: { workspace?: boolean; service?: string };
   edit?: { operations: EditOperation[] };
   check?: boolean;
+  /** With `check`: run every probe even where this generation and tree are already recorded as verified. */
+  again?: boolean;
   once?: string;
   rerun?: boolean;
   name?: string;
@@ -816,6 +821,8 @@ export class WorkspaceCore {
 
   /** Records how a build of `generation` ended. Also called by the apply route of the old path (`POST /apply`). */
   settle(generation: number, outcome: BuildOutcome): void {
+    // Whatever was applied, the stack a recorded check saw may not be the one that runs now: the next check is a real run.
+    this.forgetCheck();
     if (outcome.ok) {
       // What the router saw of the version before is not this version's: errors are counted since it went live.
       if (generation > this.applied) {
@@ -1093,6 +1100,7 @@ export class WorkspaceCore {
     // Before the lock says sealed, so that the file never says "sealed" without saying which kind.
     if (freeze) this.frozen = true;
     else this.down = true;
+    this.forgetCheck();
     this.lock = "sealed";
     this.upAgain.clear();
     this.restarted = undefined;
@@ -2057,19 +2065,55 @@ export class WorkspaceCore {
 
   /** What the last passing check proved: the generation it ran on, and the commit and tree the repository was at. On disk, so it outlives this process. */
   verified(): { generation: number; head: string; tree: string; clean: boolean; uncommitted: string[]; at: string } | undefined {
+    const kept = this.verifiedRecord();
+    if (!kept) return undefined;
+    const { check: _check, ...said } = kept;
+    return said;
+  }
+
+  /** The record whole: with the check's own answer, which a check asked again at the same generation and tree is answered from. */
+  private verifiedRecord(): (NonNullable<ReturnType<WorkspaceCore["verified"]>> & { check?: CheckAnswer }) | undefined {
     try {
-      return JSON.parse(readFileSync(join(this.options.stateDir, "verified.json"), "utf8")) as ReturnType<WorkspaceCore["verified"]>;
+      return JSON.parse(readFileSync(join(this.options.stateDir, "verified.json"), "utf8")) as ReturnType<WorkspaceCore["verifiedRecord"]>;
     } catch {
       return undefined;
     }
   }
 
-  private recordVerified(generation: number): void {
+  /**
+   * A check asked at a generation and a tree already recorded as verified: the record's answer, at once, and no
+   * probe runs (`fromRecord`, and when it was verified). Anything that changes the generation (an edit, an apply)
+   * or the commit makes the next check a real run; so does `again: true`.
+   */
+  private checkFromRecord(generation: number): (CheckAnswer & { fromRecord: true; verifiedAt: string }) | undefined {
+    const kept = this.verifiedRecord();
+    if (!kept?.check || kept.generation !== generation || this.applied !== generation) return undefined;
+    const facts = this.gitFacts() as { head: string; tree: string };
+    if (!facts.head || facts.head !== kept.head || facts.tree !== kept.tree) return undefined;
+    return { ...kept.check, fromRecord: true, verifiedAt: kept.at };
+  }
+
+  /**
+   * The record keeps what was verified (a generation, a commit, a tree) and loses the check's own answer: after an
+   * apply or a seal the containers a probe would see may be others, so a check is no longer answered from it.
+   */
+  private forgetCheck(): void {
+    const kept = this.verifiedRecord();
+    if (!kept?.check) return;
+    try {
+      const { check: _check, ...said } = kept;
+      const file = join(this.options.stateDir, "verified.json");
+      writeFileSync(`${file}.tmp-${process.pid}`, `${JSON.stringify(said)}\n`);
+      renameSync(`${file}.tmp-${process.pid}`, file);
+    } catch {}
+  }
+
+  private recordVerified(generation: number, check?: CheckAnswer): void {
     const facts = this.gitFacts() as { head: string; tree: string; uncommitted: Array<{ path: string }> };
     if (!facts.head) return;
     try {
       const file = join(this.options.stateDir, "verified.json");
-      writeFileSync(`${file}.tmp-${process.pid}`, `${JSON.stringify({ generation, head: facts.head, tree: facts.tree, clean: facts.uncommitted.length === 0, uncommitted: facts.uncommitted.map(entry => entry.path), at: new Date().toISOString() })}\n`);
+      writeFileSync(`${file}.tmp-${process.pid}`, `${JSON.stringify({ generation, head: facts.head, tree: facts.tree, clean: facts.uncommitted.length === 0, uncommitted: facts.uncommitted.map(entry => entry.path), at: new Date().toISOString(), ...(check ? { check } : {}) })}\n`);
       renameSync(`${file}.tmp-${process.pid}`, file);
     } catch {}
   }
@@ -2239,12 +2283,19 @@ export class WorkspaceCore {
     }
     // A command can write files: flush again, and say so.
     const after = await this.workspace.flush();
-    let check: Awaited<ReturnType<NonNullable<CoreOptions["check"]>>> | undefined;
+    let check: (CheckAnswer & { fromRecord?: true; verifiedAt?: string }) | undefined;
     if (request.check && this.options.check && !result?.running) {
       const at = await this.barrier(after);
-      check = await this.options.check();
-      // A check that passed, on a tree nobody changed while it ran: that commit and tree are what was verified.
-      if (check.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation) this.recordVerified(at.generation);
+      // Already verified at this generation and tree, and nothing was run by this request that could have changed
+      // what a probe sees: the record answers. `again: true` asks for the probes all the same.
+      const kept = !request.again && !request.command && !at.buildFailed && !at.timedOut ? this.checkFromRecord(at.generation) : undefined;
+      if (kept) check = kept;
+      else {
+        const ran = await this.options.check();
+        check = ran;
+        // A check that passed, on a tree nobody changed while it ran: that commit and tree are what was verified.
+        if (ran.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation) this.recordVerified(at.generation, ran);
+      }
     }
     const seen = await this.seen();
     return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...waited, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };

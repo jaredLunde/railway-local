@@ -1395,6 +1395,59 @@ test("a check's /run answer carries each check's row (group, what was asked of w
   assert.ok(cli.includes("results: checkRows(results)"));
 });
 
+test("a check asked at a generation and tree already recorded as verified answers from the record, and no probe runs; an edit, an apply, a commit, a failed check or again: true makes it a real run", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let probes = 0;
+  let failed = 0;
+  const rows = [{ group: "Health", ok: true, subject: "api", what: "answers", target: "http://api:3000/health", detail: "200" }];
+  const make = () => new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), check: async () => ((probes += 1), { passed: 1 - failed, failed, results: rows.map(row => ({ ...row, ok: !failed })) }) }).start();
+  type Reply = { ranOn: number; check: { passed: number; failed: number; results: typeof rows; fromRecord?: true; verifiedAt?: string } };
+  let daemon = make();
+  const ask = async (body: Record<string, unknown> = {}) => (await daemon.handle("/run", { check: true, ...body })).reply as Reply;
+  try {
+    const first = await ask();
+    assert.deepEqual([probes, first.check.fromRecord, first.check.passed], [1, undefined, 1]);
+    // The same generation and tree: the record answers, with the recorded rows and when it was verified.
+    const second = await ask();
+    assert.deepEqual([probes, second.check.fromRecord, second.check.passed, second.check.failed, second.check.results, second.ranOn], [1, true, 1, 0, rows, first.ranOn]);
+    assert.equal(second.check.verifiedAt, (daemon.state() as { verified: { at: string } }).verified.at);
+    // again: true runs the probes.
+    assert.deepEqual([(await ask({ again: true })).check.fromRecord, probes], [undefined, 2]);
+    // A command in the same request can change what a probe sees: a real run.
+    assert.deepEqual([(await ask({ command: "true" })).check.fromRecord, probes], [undefined, 3]);
+    // An edit (a new generation): a real run, and then its record answers.
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 41;\n");
+    const edited = await ask();
+    assert.deepEqual([edited.check.fromRecord, probes, edited.ranOn > first.ranOn], [undefined, 4, true]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 4]);
+    // A commit with no change of files (the generation stands, the commit does not): a real run.
+    git(root, "commit", "-q", "--allow-empty", "-m", "two");
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 5]);
+    // An apply from outside (the same generation applied again: the containers may be new ones): a real run,
+    // and what was verified stays said.
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 5]);
+    const generation = await daemon.beginExternal();
+    daemon.settle(generation, { ok: true });
+    assert.equal((daemon.state() as { verified: { generation: number } }).verified.generation, generation);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 6]);
+    // A successor daemon answers from the record on disk.
+    daemon.close();
+    daemon = make();
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 6]);
+    // A check that fails records nothing, so it is never answered from a record; nor is the one after it.
+    failed = 1;
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 42;\n");
+    assert.deepEqual([(await ask()).check.failed, probes], [1, 7]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 8]);
+  } finally {
+    daemon.close();
+  }
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);
@@ -1823,6 +1876,8 @@ test("a check that passes records what it proved (the generation, the commit and
     daemon.close();
     daemon = make();
     assert.equal(((await daemon.handle("/git", {})).reply as { verified: { generation: number } }).verified.generation, dirty.generation);
+    // The record's own answer is not carried by /git or /state: it is what a repeated check is answered from.
+    assert.equal("check" in ((await daemon.handle("/git", {})).reply as { verified: object }).verified, false);
   } finally {
     daemon.close();
   }
