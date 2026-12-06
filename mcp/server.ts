@@ -294,7 +294,7 @@ const TOOLS = [
 ];
 
 /**
- * The workspace tools (docs/design/workspace.md section 7): offered beside the old tools when RAILWAY_MCP_WORKSPACE=1,
+ * The workspace tools (docs/design/workspace.md section 7): offered by default (not with RAILWAY_MCP_WORKSPACE=0, the old path),
  * until the workspace path is the only one. Their requests and words are in mcp/workspace.ts.
  */
 const workspaceTarget = {
@@ -478,7 +478,7 @@ function startJob(loaded: Loaded, options: Options): JobView {
     stdio: "ignore",
     // The token this server already holds (no IaC file: `up` reads the linked environment again) saves the job minting its own.
     // Workspace mode: the daemon this `up` starts watches the tree and builds each generation itself (no follower).
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, ...(workspaceMode() ? { RLOCAL_WORKSPACE: "1" } : {}), ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: "", RLOCAL_JOB_LOG: file.log, RLOCAL_JOB_EXIT: file.exit, RLOCAL_WORKSPACE: workspaceMode() ? "1" : "0", ...(loaded.environment?.linked && heldToken() ? { RLOCAL_RAILDEV_TOKEN: heldToken()! } : {}) },
   });
   child.unref();
   file.pid = child.pid ?? 0;
@@ -1148,6 +1148,9 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
 }
 
 async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResult> {
+  // Where the workspace path cannot run, a start is refused before anything is recorded (no-workspace-means-refused).
+  const noWorkspace = remote.backendRefusal();
+  if (noWorkspace) throw new Error(noWorkspace);
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
   const volumes = toVolumes(input.volumes);
@@ -2169,8 +2172,8 @@ const inBaseOr = (base: string | undefined, own: string | undefined): string => 
 
 // ---- the workspace path, beside the old one -------------------------------------------------------------------
 
-/** True when this server offers the workspace tools (chosen by whoever starts it, until the workspace path is the only one). */
-export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE === "1";
+/** True when this server offers the workspace tools: always, unless it is started with RAILWAY_MCP_WORKSPACE=0 (mcp/remote.ts reads it). */
+export const workspaceMode = (): boolean => remote.workspaceMode();
 
 /**
  * SEAM(sandbox-client owner, the held connection): the channel to the daemon of the workspace a call is aimed at, or

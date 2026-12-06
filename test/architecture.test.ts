@@ -214,6 +214,13 @@ test("production is never written, target `railway` included: there rlocal runs 
   assert.ok(helperCalls.every(call => call[1]), "every call of railway() names its command in place");
   const commands = new Set([...spawns.filter(spawn => spawn[2]), ...helperCalls].map(match => `${match[2]} ${match[3]}`));
   assert.deepEqual([...commands].sort(), ["sandbox create", "sandbox destroy", "sandbox exec", "sandbox list"]);
+  // By default that CLI is not run at all: target `railway` has no workspace path, so every sandbox command aimed there
+  // is refused before the project is read (decision no-workspace-means-refused). The four commands above are reachable
+  // only under the RLOCAL_WORKSPACE=0 escape, until the old path is deleted.
+  const cli = code(join(ROOT, "src", "cli.ts"));
+  const refusedAt = cli.indexOf("const refused = noWorkspaceRefusal(target);\n  if (refused) throw new Error(refused);");
+  assert.ok(refusedAt > 0 && refusedAt < cli.indexOf("loaded = loadForSandbox("), "the refusal comes before the project is loaded and before the target is used");
+  assert.ok(refusedAt < cli.indexOf("await useTarget(target as Target)"));
   // No other file runs the CLI, but to ask its version.
   for (const file of [...SRC, ...MCP]) {
     for (const match of code(file).matchAll(/\bspawn(?:Sync)?\(\s*"railway"\s*,\s*\[([^\]]*)\]/g)) assert.equal(match[1]!.trim(), '"--version"', `${rel(file)} runs the railway CLI itself`);
@@ -274,6 +281,50 @@ test("the state feed has one writer: only src/state-feed.ts names the feed's fil
 test("the sandbox record has one writer: only src/sandbox.ts writes sandbox.json / sandbox.raildev.json", () => {
   const namers = [...SRC, ...MCP].filter(file => /sandbox\.raildev\.json|"sandbox\.json"/.test(code(file))).map(rel);
   assert.deepEqual(namers, ["src/sandbox.ts"]);
+});
+
+// ---- the workspace switch -----------------------------------------------------------------
+
+test("the workspace switch is read in one place on each side: RLOCAL_WORKSPACE in src/apply-client.ts, RAILWAY_MCP_WORKSPACE in mcp/remote.ts", () => {
+  // A read is the variable taken from an environment object; a place that SETS it for another process (the daemon's
+  // session in a sandbox, the server inside one, the rlocal the server starts) or looks for it in another process's
+  // environment is not a read of this process's switch.
+  const readers = (name: string): string[] => [...SRC, ...MCP].filter(file => new RegExp(`\\benv\\.${name}\\b`).test(code(file))).map(rel);
+  assert.deepEqual(readers("RLOCAL_WORKSPACE"), ["src/apply-client.ts"]);
+  assert.deepEqual(readers("RAILWAY_MCP_WORKSPACE"), ["mcp/remote.ts"]);
+});
+
+test("the follower is started from two places in src/cli.ts and nowhere else, and neither is reached on the default path: only with RLOCAL_WORKSPACE=0", async () => {
+  // The follower (src/watch.ts) is the old path's way for an edit to travel. Where it may still be started is pinned
+  // here: `rlocal up` on this machine and `rlocal sandbox up`, each on the arm the workspace switch does not take.
+  const starters = [...SRC, ...MCP].filter(file => rel(file) !== "src/watch.ts" && /\bstartFollowing\(/.test(code(file))).map(rel);
+  assert.deepEqual(starters, ["src/cli.ts"]);
+  const cli = code(join(ROOT, "src", "cli.ts"));
+  const starts = [...cli.matchAll(/\bstartFollowing\(/g)].map(match => match.index!);
+  assert.equal(starts.length, 2, "a third place starts a follower: say here which arm it is on");
+  // Each start is the last arm of an if-chain; the arm the workspace path takes comes before it and starts nothing.
+  const chainBefore = (at: number, opens: string): string => {
+    const from = cli.lastIndexOf(opens, at);
+    assert.ok(from >= 0 && at - from < 1500, `the chain that guards the follower's start no longer opens with ${opens}`);
+    return cli.slice(from, at);
+  };
+  // `rlocal sandbox up`: the workspace path's arm, then the old condition.
+  const sandbox = chainBefore(starts[0]!, "if (workspacePath()) {");
+  assert.match(sandbox, /^if \(workspacePath\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \([^\n]*target === "raildev"[^\n]*\) \{\n[\s\S]*$/, "sandbox up: the follower's start is the else of the workspace path's arm, and that arm stops a follower");
+  // `rlocal up`: --watch (the foreground watcher, asked for by name), the workspace switch, --no-watch, then the follower.
+  const local = chainBefore(starts[1]!, "if (flags.watch) {");
+  assert.match(local, /\} else if \(workspaceSwitch\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \(flags\.noWatch[^\n]*\{\n[\s\S]*?\} else \{\n[\s\S]*$/, "up: the follower's start comes after the workspace switch's arm, and that arm stops a follower");
+  // The sandbox arm's condition is the switch and the one target the old condition could follow (raildev): wherever
+  // the old arm could start a follower, the workspace path's arm is taken instead when the switch is on.
+  assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => workspaceSwitch\(\) && backend\.target === "raildev";/);
+  // The switch itself, asked as each arm asks it.
+  const { workspaceSwitch } = await import("../src/apply-client.ts");
+  assert.equal(workspaceSwitch({}), true, "the default path starts no follower");
+  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "1" }), true);
+  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "" }), true, "only 0 is the way back");
+  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "0" }), false, "the old path, with its follower, behind the escape until it is deleted");
+  // The watcher of `rlocal up --watch` is refused on the default path before anything is started.
+  assert.match(cli, /async function up\(flags: Flags\): Promise<void> \{\n  if \(flags\.watch && workspaceSwitch\(\)\) throw new Error\(WATCH_REFUSED\);/);
 });
 
 // ---- the document itself ------------------------------------------------------------------

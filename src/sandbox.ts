@@ -9,6 +9,7 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
+import { workspaceSwitch } from "./apply-client.ts";
 import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startSession, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
@@ -587,9 +588,15 @@ export function packParts(parts: Array<{ name: string; data: Buffer }>): Buffer 
   return Buffer.concat(blocks);
 }
 
+/**
+ * What the rlocal inside a sandbox is told under the `0` escape: it reads the same switch, and unset it would run the
+ * workspace model on a tree the old path uploaded. Nothing is added on the default path.
+ */
+const oldPathEnv = (): Record<string, string> => (workspaceSwitch() ? {} : { RLOCAL_WORKSPACE: "0" });
+
 /** The command line that runs rlocal inside the sandbox, from the project's directory there. */
 export function remoteRlocal(slug: string, args: string[], env: Record<string, string> = {}): string {
-  const vars = Object.entries({ NO_COLOR: "1", ...env }).map(([name, value]) => `${name}=${quote(value)}`).join(" ");
+  const vars = Object.entries({ NO_COLOR: "1", ...oldPathEnv(), ...env }).map(([name, value]) => `${name}=${quote(value)}`).join(" ");
   return `cd ${WORK_DIR}/${slug} && ${vars} ${TOOL_DIR}/bin/rlocal ${args.map(quote).join(" ")}`;
 }
 
@@ -597,10 +604,21 @@ export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
 
 /**
  * The workspace path (docs/design/workspace.md): the sandbox holds the workspace and its daemon builds each change.
- * Built beside the old path and chosen by the switch the daemon itself reads, `RLOCAL_WORKSPACE=1`, until the old
- * path is deleted (build step 12). Sandboxes on raildev only: the held connection is the SDK's, aimed there.
+ * The path, unless the switch the daemon itself reads says otherwise (`RLOCAL_WORKSPACE=0`, until the old path is
+ * deleted). Sandboxes on raildev only: the held connection is the SDK's, aimed there; target `railway` is refused
+ * (`noWorkspaceRefusal`), never sent down the old path.
  */
-export const workspacePath = (): boolean => process.env.RLOCAL_WORKSPACE === "1" && backend.target === "raildev";
+export const workspacePath = (): boolean => workspaceSwitch() && backend.target === "raildev";
+
+/**
+ * Decision no-workspace-means-refused: on target `railway` (the production platform, which this project never writes)
+ * the workspace path cannot run, and nothing falls back to sending a local tree. With the workspace switch on, every
+ * `rlocal sandbox` command aimed there is refused before anything is read or made, with what to name instead. Pure.
+ */
+export function noWorkspaceRefusal(target: Target, workspace: boolean = workspaceSwitch()): string | undefined {
+  if (!workspace || target === "raildev") return undefined;
+  return 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
+}
 
 /**
  * What the daemon's durable session runs in a sandbox (docs/speed/loop.md, "Starting the daemon in a sandbox"): the
@@ -1365,7 +1383,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       CPU_LINE,
       signal("staged"),
       ...(workspace && options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
-      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${workspace && options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : {}) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${workspace && options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : oldPathEnv()) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
       // The host's share of the CPU over `rlocal up`, said after it; the script still ends with rlocal up's own status.
       `rc=$?; ${CPU_LINE}; exit $rc`,
     ].filter(Boolean).join("\n");
@@ -1663,6 +1681,13 @@ export function workspaceOnStart(start: { workspace: boolean; named: boolean; ca
   if (!start.workspace) return "none";
   return start.named || start.capture ? "inherit" : "seed";
 }
+
+/**
+ * Whether a start must first be shown a checkout it can be seeded from: on the workspace path, when this checkout
+ * points at no sandbox (one is about to be made) and no sandbox is being resumed by name (a resume brings its own
+ * workspace, or is refused in its own words). Asked before the first thing `sandbox up` creates. Pure.
+ */
+export const seedCheckedFirst = (start: { workspace: boolean; sandboxId?: string | undefined; resume?: string | undefined }): boolean => start.workspace && !start.sandboxId && !(start.resume ?? "").trim();
 
 /** The disk of a named save held no workspace to inherit (what `inheritSeedScript` says): the one case its start is seeded. Pure. */
 export const seedIfNone = (refused: string | undefined): boolean => /this copy holds no seeded workspace/.test(refused ?? "");
@@ -2397,6 +2422,10 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     flags = { ...flags, ...(known.project ? { project: known.project } : {}), environment: known.environment };
   }
 
+  // Refused before anything is created, on the platform or here: a checkout a sandbox cannot be seeded from. Asked
+  // before the project below is made (it used to be asked after, and a refused start left a project and its ledger).
+  if (seedCheckedFirst({ workspace: workspacePath(), sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);
+
   if (backend.target === "raildev" && !saved) {
     if (flags.project && flags.environment) {
       // An environment that already exists (it is where the volumes to fork live). Nothing but the sandbox is rlocal's there.
@@ -2466,8 +2495,6 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   let appliedThere: AppliedThere | undefined;
   /** Workspace path: the seed of a sandbox created here. */
   let seedMaking: Promise<Seed> | undefined;
-  // Refused before anything is created: a checkout a sandbox cannot be seeded from.
-  if (workspacePath() && !saved?.id && !resumed) seedable(cwd);
   if (!saved?.id) {
     const home = saved ?? flags;
     // One published domain per public service, each on its own router port.
@@ -3860,7 +3887,7 @@ export async function sandboxTemplates(loaded: Loaded, flags: Partial<SandboxFla
 export async function sandboxExec(loaded: Loaded, rlocalArgs: string[], flags: Partial<SandboxFlags> = {}): Promise<number> {
   const saved = readSaved(loaded);
   if (!saved?.id) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
-  return execStreaming(loaded.evaluated.root, pickBox(saved, flags.box), `cd ${WORK_DIR}/${loaded.plan.slug} && ${colour()} ${TOOL_DIR}/bin/rlocal ${rlocalArgs.map(quote).join(" ")}`);
+  return execStreaming(loaded.evaluated.root, pickBox(saved, flags.box), `cd ${WORK_DIR}/${loaded.plan.slug} && ${Object.entries(oldPathEnv()).map(([name, value]) => `${name}=${value} `).join("")}${colour()} ${TOOL_DIR}/bin/rlocal ${rlocalArgs.map(quote).join(" ")}`);
 }
 
 /** Runs a shell command in the sandbox, from the project's directory there. */

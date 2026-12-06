@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildVariables } from "../src/build.ts";
 import { classify, classifyChange, diffApplied, redeploys } from "../src/diff.ts";
+import { dropSeedRefs, makeSeed, secretUntracked } from "../src/seed.ts";
 import { Coalescer, affectsStack, classifyPaths, createIgnore, describePaths, diffManifests, excludedBy, manifestDigest, manifestOf, mergeManifest, neverPart, parseGitignore, secretFile } from "../src/sync.ts";
 import type { Timers } from "../src/sync.ts";
 import { appliedLine, describeApplied, editInFlight, failureOf, followByDefault, followName, followingLines } from "../src/watch.ts";
@@ -109,6 +111,35 @@ test("what is sent to a sandbox never includes a secret file, an ignored file or
     // The same tree as this machine's follower sees it: local.env counts here, the rest of the rules hold.
     const local = Object.keys(manifestOf(root, createIgnore(root, { keep: [".railway/local.env"] }))).sort();
     assert.ok(local.includes(".railway/local.env") && local.includes(".env") && !local.some(path => path.startsWith(".railway/local/") || path.includes("node_modules") || path.startsWith("ignored-dir")));
+    // On the workspace path what is sent to a sandbox is the SEED (src/seed.ts), not a tree: the same files as a
+    // repository with one commit and the rest uncommitted, and the bundle read back in a repository of its own.
+    const git = (cwd: string, ...args: string[]): string => {
+      const ran = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+      assert.equal(ran.status, 0, `git ${args.join(" ")}: ${ran.stderr}`);
+      return ran.stdout;
+    };
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", ".gitignore", ".railway/railway.ts");
+    git(root, "commit", "-q", "-m", "first");
+    const seed = makeSeed(root);
+    const far = mkdtempSync(join(tmpdir(), "rlocal-seed-read-"));
+    try {
+      git(far, "init", "-q");
+      git(far, "fetch", "-q", seed.file, seed.refs.work);
+      const carried = git(far, "ls-tree", "-r", "--name-only", "FETCH_HEAD").split("\n").filter(Boolean).sort();
+      assert.deepEqual(carried, [".env.example", ".gitignore", ".railway/railway.ts", "apps/api/src/index.ts"]);
+      // Each secret file is one by the seed's own rule, is named as left out, and is not in the bundle.
+      const secrets = [".env", ".railway/local.env", "apps/api/.env.local", "apps/api/certs/dev.pem"];
+      for (const path of secrets) assert.ok(secretUntracked(root, path) && !carried.includes(path), path);
+      assert.deepEqual(seed.leftOut, [...secrets].sort());
+      // An ignored file, rlocal's state and the agent's configuration are not secrets by name, and do not travel either.
+      assert.ok(!carried.some(path => path.startsWith(".railway/local/") || path.includes("node_modules") || path.startsWith("ignored-dir") || path.endsWith(".secret-notes") || path === ".mcp.json" || path.startsWith(".claude/")));
+      assert.equal(spawnSync("git", ["grep", "-c", "-e", "hunter2", "-e", "sk_live_x", "-e", "TOKEN=abc", "-e", "PRIVATE KEY", "FETCH_HEAD"], { cwd: far, encoding: "utf8" }).stdout, "");
+    } finally {
+      dropSeedRefs(root, seed.refs);
+      seed.dispose();
+      rmSync(far, { recursive: true, force: true });
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

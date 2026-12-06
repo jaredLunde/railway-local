@@ -221,10 +221,21 @@ test("a checkout a sandbox cannot be seeded from is refused before anything is c
   assert.throws(() => seedable(empty), /no commit yet/);
   const root = checkout();
   mkdirSync(join(root, "sub"));
-  assert.throws(() => seedable(join(root, "sub")), /directory sub\/ of a larger git repository/);
+  assert.throws(() => seedable(join(root, "sub")), /directory sub\/ of a larger git repository[\s\S]*run from the repository's top\.$/);
+  // Decision no-workspace-means-refused: each of the four says what to do within the one model; none offers a way to
+  // run without the workspace (the old path's switch is named in none of them).
+  const said = [plain, empty, join(root, "sub")].map(dir => { try { seedable(dir); return ""; } catch (error) { return (error as Error).message; } });
+  for (const words of said) {
+    assert.ok(words.length > 0);
+    assert.doesNotMatch(words, /RLOCAL_WORKSPACE|without the workspace|old path/);
+  }
   const shallow = scratch("shallow");
   spawnSync("git", ["clone", "-q", "--depth", "1", `file://${root}`, shallow]);
-  assert.throws(() => seedable(shallow), /shallow clone[\s\S]*git fetch --unshallow/);
+  assert.throws(() => seedable(shallow), error => /shallow clone[\s\S]*git fetch --unshallow/.test((error as Error).message) && !/RLOCAL_WORKSPACE/.test((error as Error).message));
+  // The daemon's own "not ready" sentence (src/cli.ts) offers no way round it either.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.match(cli, /so the project is not ready for the workspace tools\. Run rlocal up again: it starts the daemon if none runs and waits for its answer\.`\)/);
+  assert.doesNotMatch(cli, /RLOCAL_WORKSPACE= \(unset\)/);
 });
 
 test("resume from exported refs alone: the branch's commit is seeded and the work in progress comes back as uncommitted changes, deletions and new files included", () => {

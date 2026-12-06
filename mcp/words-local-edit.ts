@@ -1,5 +1,5 @@
 // The words of the first build's model: the agent edits its own checkout and each start copies it into the sandbox.
-// They are spoken only while workspace mode is off (RAILWAY_MCP_WORKSPACE unset), and this file is deleted with the
+// They are spoken only while workspace mode is off (RAILWAY_MCP_WORKSPACE=0, since the flip), and this file is deleted with the
 // old path (docs/design/workspace.md, build step 12). Nothing here is used in workspace mode.
 
 /** Each pair: the text the tool definitions carry (the workspace model's), and what it was on the old path. */

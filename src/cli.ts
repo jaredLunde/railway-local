@@ -8,7 +8,7 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer, workspaceSwitch } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, noWorkspaceRefusal, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -47,9 +47,8 @@ Usage: rlocal <command> [options]
 Commands:
   up                Build and start everything in .railway/railway.ts
                     and keep it following the project: an edit to the IaC file or to a
-                    service's source is applied as you save, by a small background process
-                    (rlocal status shows it, rlocal down stops it; --no-watch or
-                    RLOCAL_NO_WATCH=1 for none; --watch follows in the foreground instead)
+                    service's source is built and applied as you save, by rlocal's daemon
+                    (rlocal status shows it, rlocal down stops it)
   plan              Show what would run, and what changed since the last up
   status            Show what is running
   check             Prove the wiring: connect along every reference in the graph
@@ -275,6 +274,9 @@ async function sandbox(argv: string[]): Promise<void> {
     } else inner.push(arg);
   }
   if (target !== "railway" && target !== "raildev") throw new Error(`Unknown sandbox target "${target}". Use railway or raildev.`);
+  // Where the workspace path cannot run the command is refused, in words; nothing falls back to the old path.
+  const refused = noWorkspaceRefusal(target);
+  if (refused) throw new Error(refused);
   // Nothing runs on this machine, so this machine's Docker is not asked: a local copy of the project must not block a sandbox.
   let loaded: Loaded;
   try {
@@ -310,7 +312,11 @@ async function sandbox(argv: string[]): Promise<void> {
       mark("sandbox-up:end", { code: Number(process.exitCode ?? 0) });
       // Leave the sandbox following the working tree (raildev; --no-watch for none).
       // Not once it has forks: each fork then holds its own version, and an edit goes where `sandbox up --box` sends it.
-      if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
+      // On the workspace path there is nothing to follow: the sandbox holds the workspace and its daemon watches it.
+      // No follower is started, and one an earlier start on the old path left for this sandbox is stopped.
+      if (workspacePath()) {
+        if (process.exitCode === 0 && watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox is the workspace: its daemon watches it")) mark("follower:stopped");
+      } else if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
         const token = heldToken();
         const instance = process.env.RLOCAL_INSTANCE;
         const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(instance ? { instance } : {}), sandbox: { target } }, token ? { RLOCAL_RAILDEV_TOKEN: token } : {});
@@ -512,7 +518,15 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
   return (symbol, name, detail, tail = "") => out(`  ${symbol}  ${pad(c.bold(name), nameWidth)}  ${tail ? pad(detail, 46) : detail}  ${tail}`.trimEnd());
 }
 
+/**
+ * `rlocal up --watch` is a watcher in this process. The daemon already watches the workspace and applies each edit,
+ * so a second one would apply every edit twice, or race it: on the workspace path it is refused, before anything is
+ * started. It still runs under the `0` escape, and is deleted with the old path.
+ */
+const WATCH_REFUSED = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
+
 async function up(flags: Flags): Promise<void> {
+  if (flags.watch && workspaceSwitch()) throw new Error(WATCH_REFUSED);
   requireDocker();
   if (flags.serve) return serve(flags);
   // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
@@ -533,10 +547,10 @@ async function up(flags: Flags): Promise<void> {
     // Exactly one watcher per project: the foreground one replaces a background follower.
     watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
     await watchFiles(flags, loaded);
-  } else if (process.env.RLOCAL_WORKSPACE === "1") {
+  } else if (workspaceSwitch()) {
     // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
-    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace (RLOCAL_WORKSPACE=1)");
-    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."));
+    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
+    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved."));
   } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
     watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
   } else {
@@ -629,7 +643,7 @@ async function ensureHoldPort(stateDir: string): Promise<number> {
   return port;
 }
 
-const serverMode = (): string => (process.env.RLOCAL_WORKSPACE === "1" ? "workspace" : "");
+const serverMode = (): string => (workspaceSwitch() ? "workspace" : "");
 
 const pidAlive = (pid: number): boolean => {
   try {
@@ -850,7 +864,7 @@ async function serve(flags: Flags): Promise<void> {
   };
 
   // The workspace core (src/workspace-server.ts): the watcher and generation, edit, read, run, and the barrier, on this
-  // same socket. With RLOCAL_WORKSPACE=1 a new generation is built by this process itself; without it the old path's
+  // same socket. A new generation is built by this process itself; with RLOCAL_WORKSPACE=0 the old path's
   // follower asks for applies as before and this only keeps count.
   const building = ({ signal }: { signal: AbortSignal }, env: Record<string, string> = {}): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; printed?: string[] }> => {
       busy += 1;
@@ -882,7 +896,7 @@ async function serve(flags: Flags): Promise<void> {
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
-    autoBuild: process.env.RLOCAL_WORKSPACE === "1",
+    autoBuild: workspaceSwitch(),
     ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
     publish: (applied, pending, services) => {
       // For the router's public sites: small files beside its own, read on every response. What is applied, what is
@@ -1561,7 +1575,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   mark("up:built", { services: toBuild.length });
   // Built images are known now, so this is the compose file that will run.
   // The workspace path: the port the daemon answers the router's hold on is chosen before the router's file is written.
-  if (process.env.RLOCAL_WORKSPACE === "1") await ensureHoldPort(state.dir);
+  if (workspaceSwitch()) await ensureHoldPort(state.dir);
   const rendered = (loaded.rendered = render(plan, state.dir));
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 
@@ -1703,7 +1717,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     const there = answers ? undefined : await requestServer(state.dir, "/state", {}).catch(() => undefined);
     const why = there?.status === 200 ? lockLine(there.reply as LockSeen) : undefined;
     if (!answers && why) throw new Error(`the project's services are up and rlocal's daemon answers, but ${why}: it serves no workspace tool until that is lifted.`);
-    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s (${there ? `it answered ${there.status} to /state` : `nothing listens on its socket${readServer(state.dir) ? `; its record names pid ${readServer(state.dir)!.pid}` : "; it left no record"}`}), so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.`);
+    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s (${there ? `it answered ${there.status} to /state` : `nothing listens on its socket${readServer(state.dir) ? `; its record names pid ${readServer(state.dir)!.pid}` : "; it left no record"}`}), so the project is not ready for the workspace tools. Run rlocal up again: it starts the daemon if none runs and waits for its answer.`);
   }
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];

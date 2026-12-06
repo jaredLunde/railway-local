@@ -40,8 +40,31 @@ import type { Canvas, ForkTree, ForkView, JobProgress, JobView, SandboxView, Sta
 
 const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
 
+/**
+ * Whether this server runs the workspace model (docs/design/workspace.md): the code is in the sandbox, the six workspace
+ * tools are offered, and the rlocal it starts builds each generation itself. The one place `RAILWAY_MCP_WORKSPACE` is
+ * read for this process (mcp/server.ts asks through its own `workspaceMode`). It is the mode unless the variable is
+ * exactly `0`: a temporary way back to the local-edit tools until the old path is deleted, and the variable with it.
+ */
+export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE !== "0";
+
 /** Which Railway the sandboxes are made on: production through the logged-in CLI, or the local development environment. */
 export const sandboxBackend = (): Target => (process.env.RLOCAL_SANDBOX_TARGET === "raildev" ? "raildev" : "railway");
+
+/**
+ * Decision no-workspace-means-refused: this server's sandboxes are on the production platform unless it is started
+ * with RLOCAL_SANDBOX_TARGET=raildev, and there the workspace path cannot run. In workspace mode nothing is started
+ * or reached there and nothing falls back to sending a local tree: the three ways this server reaches the platform
+ * (its own connection, a job, a command of rlocal's) refuse with these words. Pure.
+ */
+export function backendRefusal(facts: { workspace: boolean; backend: Target } = { workspace: workspaceMode(), backend: sandboxBackend() }): string | undefined {
+  if (!facts.workspace || facts.backend === "raildev") return undefined;
+  return 'Nothing was done: this server would make or reach a sandbox on Railway\'s production platform (it was started without RLOCAL_SANDBOX_TARGET=raildev), and it does neither there. A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Start this server with RLOCAL_SANDBOX_TARGET=raildev for a sandbox, or work on this machine: target="local".';
+}
+const refuseBackend = (): void => {
+  const refused = backendRefusal();
+  if (refused) throw new Error(refused);
+};
 
 /** What a sandbox call works from: the project as evaluated, and where its records live. */
 export interface Site {
@@ -121,6 +144,7 @@ let connected = false;
 /** Mints the raildev token (about 15 s, once) and aims the CLI. Never blocks the event loop. */
 export function connect(): Promise<void> {
   connecting ??= (async () => {
+    refuseBackend();
     const backend = sandboxBackend();
     if (backend === "raildev") await mintToken();
     await useTarget(backend);
@@ -232,11 +256,13 @@ export function upVerified(progress: JobProgress): boolean {
 /** The environment a child `rlocal sandbox …` runs with: the target, the instance, and the token already in memory so it need not mint its own. */
 function childEnv(site: Site): NodeJS.ProcessEnv {
   const token = sandboxBackend() === "raildev" ? heldToken() : undefined;
-  // Workspace mode: the sandbox's daemon is started watching and building by itself (src/sandbox.ts reads the same switch).
-  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(process.env.RAILWAY_MCP_WORKSPACE === "1" ? { RLOCAL_WORKSPACE: "1" } : {}), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
+  // The rlocal this server starts is told which path the server is on, both ways: workspace mode (the sandbox's daemon
+  // watches and builds by itself; src/sandbox.ts reads the same switch), or `0`, which must reach the child too.
+  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), RLOCAL_WORKSPACE: workspaceMode() ? "1" : "0", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {
+  refuseBackend();
   const id = randomBytes(4).toString("hex");
   mkdirSync(mcpDir(site), { recursive: true });
   const job: JobFile = { id, pid: 0, startedAt: new Date().toISOString(), args, log: join(mcpDir(site), `${name}-${id}.log`), exit: join(mcpDir(site), `${name}-${id}.exit`) };
@@ -1213,7 +1239,7 @@ export function sandboxView(site: Site, plan: LocalPlan, saved: Saved | undefine
   const state: SandboxView["state"] = !box?.id ? (running ? "creating" : "gone") : running ? (!created ? "creating" : !synced ? "syncing" : "starting") : "running";
   const volumes = label === "base" || !saved ? Object.entries(saved?.volumes ?? {}) : Object.entries(saved.volumes ?? {});
   return {
-    ...(process.env.RAILWAY_MCP_WORKSPACE === "1" ? { workspace: true } : {}),
+    ...(workspaceMode() ? { workspace: true } : {}),
     backend: sandboxBackend(),
     id: box?.id ?? progress?.id ?? "",
     label,
@@ -1466,6 +1492,8 @@ export function platformAnswered(output: string): boolean {
 
 /** Runs `rlocal sandbox …` on this machine and waits for it, up to a limit. */
 export function runCli(site: Site, args: string[], timeoutMs: number): Promise<{ status: number; output: string; timedOut: boolean }> {
+  const refused = backendRefusal();
+  if (refused) return Promise.reject(new Error(refused));
   return new Promise(done => {
     const child = spawn(RLOCAL, args, { cwd: site.root, stdio: ["ignore", "pipe", "pipe"], env: childEnv(site), detached: true });
     let output = "";
