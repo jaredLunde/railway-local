@@ -29,6 +29,7 @@ import { REPO, SERVER_NAME, cleanup, git, inputText, inside, newRun, openSession
 import type { Copy, Fixture, Inside, Run, Session, Stage, Step } from "../loops/lib.ts";
 import type { Saved } from "../../src/sandbox.ts";
 import { liveSandboxes } from "../../src/raildev.ts";
+import { hostSwap, swapDelta } from "../harness/host-swap.ts";
 import { connectionTo } from "../../src/connection.ts";
 
 export const NODE_ARGS = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--use-system-ca"];
@@ -436,6 +437,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   const load = { runningSandboxesInTheEnvironment: liveAtStart.length, loadAverage: loadavg().map(value => Math.round(value * 100) / 100), cpus: cpus().length, at: new Date().toISOString() };
   run.note("load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)", load);
   run.numbers.loadAtStart = load;
+  const swapAtStart = hostSwap();
   const treeBefore = treeOf(project);
   const headBefore = git(project, "rev-parse", "HEAD").trim();
   const extraSandboxes: string[] = [];
@@ -499,6 +501,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
     sandboxes: new Set<string>(extraSandboxes),
     async turn(name, prompt, minutes, how = "next", during) {
       const began = Date.now();
+      const swapBefore = hostSwap();
       if (how === "new-thread") stepsSeen = 0;
       const sent = how === "next" ? await session.send(prompt) : session.startThread(prompt);
       const none: Turn = { ok: false, steps: [], calls: [], reply: "", seconds: 0, endedAt: Date.now(), beat: {} };
@@ -551,7 +554,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
         routerSeen = routerNow;
       }
       const ownShell = steps.filter(step => step.native === "shell").map(step => ({ endedAt: step.at ? new Date(step.at).toISOString() : null, toSandboxAddress: /railway-develop\.app/.test(inputText(step)), command: run.redact(inputText(step)).slice(0, 3000), output: run.redact(String(step.output ?? "")).slice(0, 4000) }));
-      const beat: Record<string, unknown> = { unheldWhilePendingThisTurn: unheldThisTurn, routerCounters: routerNow ?? "not read (no sandbox recorded, or its daemon did not answer /state)", turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
+      const beat: Record<string, unknown> = { hostSwap: swapDelta(swapBefore, hostSwap()), unheldWhilePendingThisTurn: unheldThisTurn, routerCounters: routerNow ?? "not read (no sandbox recorded, or its daemon did not answer /state)", turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
       // What each railway tool answered, in its own words (redacted, the first 1,500 characters): the evidence a check is read against.
       (beat as Record<string, unknown>).results = steps.filter(step => step.tool.startsWith("railway_")).map(step => ({ tool: step.tool.replace("railway_", ""), input: run.oneLine(JSON.stringify(step.input ?? {}).replace(/"cwd":"[^"]*",?/, ""), 300), output: run.redact(String(step.output ?? "").replace(/\\n/g, "\n").slice(0, 1500)) }));
       story.beats.push(beat);
@@ -614,6 +617,8 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const editTimes = story.beats.flatMap(beat => (beat.editsToVerified as Measures["editsToVerified"]).map(entry => entry.seconds)).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
       run.numbers = {
         ...run.numbers,
+        // This machine's paging over the whole run and over each turn (decision host-pace; the turns' own are in each beat).
+        hostSwap: { run: swapDelta(swapAtStart, hostSwap()), turns: Object.fromEntries(story.beats.map(beat => [String(beat.turn), beat.hostSwap])) },
         loadAtEnd: { loadAverage: loadavg().map(value => Math.round(value * 100) / 100), at: new Date().toISOString() },
         threadWallSeconds: story.beats.reduce((sum, beat) => sum + Number(beat.wallSeconds), 0),
         toolSeconds: Math.round(story.beats.reduce((sum, beat) => sum + Number(beat.toolSeconds), 0) * 10) / 10,
