@@ -16,7 +16,7 @@ import { SMALL_MACHINE_MB, buildFitWarning, buildService, ensureRailpack, machin
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeploysHeld, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, nextProbeDelay, predeploysHeld, probeTest, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -1072,6 +1072,7 @@ async function serve(flags: Flags): Promise<void> {
   let gone = 0;
   let replacedAt = 0;
   let seenRunning = false;
+  let ticks = 0;
   const bornAt = Date.now();
   setInterval(async () => {
     // Never in the middle of an apply: whoever asked is owed its answer.
@@ -1095,6 +1096,9 @@ async function serve(flags: Flags): Promise<void> {
     }
     // Its socket's path is gone (something removed it): nobody can reach this daemon, so it makes room for one they can.
     if (!existsSync(socket)) leave(1);
+    // A durable daemon whose project runs asks Docker one tick in four (once a minute): each asking is a process, and
+    // on a sandbox at rest nothing else of the daemon's starts one.
+    if (flags.durable && seenRunning && ticks++ % 4 !== 0) return;
     const rows = await docker(["ps", "-aq", "--filter", `label=com.docker.compose.project=${slug}`]);
     const none = rows.status === 0 && rows.stdout.trim() === "";
     // An apply that began while Docker was asked: this look is not acted on.
@@ -1699,22 +1703,22 @@ async function follow(
           for (const row of mine) if ((await restartCountAsync(row.name)) >= 3) return fail(key, row, "keeps crashing (restarted 3 times)");
         }
         // Ask a new container's healthcheck ourselves while Docker still calls it starting.
-        const test = service?.healthcheck?.test;
+        const test = service?.healthcheck ? probeTest(service.healthcheck) : undefined;
         if (test) {
           for (const row of mine) {
             if (before.has(row.id) || row.state !== "running" || row.health !== "starting") continue;
-            const probe = probes.get(row.id) ?? { passed: false, asking: false, nextAt: now, delay: 50, asked: 0 };
+            const probe = probes.get(row.id) ?? { passed: false, asking: false, nextAt: now, delay: PROBE_FIRST_MS, asked: 0 };
             probes.set(row.id, probe);
             if (probe.passed) continue;
             if (!probe.asking && now >= probe.nextAt) {
               probe.asking = true;
+              const askedAt = performance.now();
               void execOk(row.name, ["/bin/sh", "-c", test]).then(ok => {
                 probe.asking = false;
                 probe.passed = ok;
                 if (ok) mark("up:probe-passed", { service: key });
-                // Quick for the first few seconds, then less and less often: a slow starter is not asked ten times a second for long.
                 probe.asked += 1;
-                probe.delay = probe.asked < 20 ? 50 : Math.min(1000, Math.round(probe.delay * 1.5));
+                probe.delay = nextProbeDelay(probe.asked, probe.delay, performance.now() - askedAt);
                 probe.nextAt = Date.now() + probe.delay;
                 nudge();
               });

@@ -1620,8 +1620,25 @@ export function wakes(name: string): boolean {
 
 /** The least time between two documents from the refresher. */
 const RENDER_GAP_MS = 250;
-/** How often the refresher asks the kernel whether the network guard is in place. */
+/** How often the refresher asks the kernel whether the network guard is in place, while something is going on. */
 const GUARD_EVERY_MS = 5000;
+/** A stack counts as at rest when Docker has reported nothing for this long and no `up` is at work. */
+const REST_AFTER_MS = 20_000;
+/**
+ * At rest, Docker and the kernel are asked this often. Each asking is a child process, and on a one-CPU sandbox a
+ * `docker ps` every 2.5 s and an `nft list` every 5 s were most of the refresher's quarter of the CPU (measured).
+ * Docker's events say when a container starts, dies or changes health, at once; this is only what catches what the
+ * events might miss.
+ */
+const REST_EVERY_MS = 30_000;
+
+/**
+ * How long since the last asking before Docker (or the kernel) is asked again with nothing reported: `busyMs` while
+ * something is going on (an `up` at work, or an event in the last `REST_AFTER_MS`), `REST_EVERY_MS` at rest. Pure.
+ */
+export function askEvery(busyMs: number, quietForMs: number, working: boolean): number {
+  return working || quietForMs < REST_AFTER_MS ? busyMs : REST_EVERY_MS;
+}
 
 function alive(pid: number | undefined): boolean {
   if (!pid) return false;
@@ -1842,6 +1859,8 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
   let firstLook = true;
   let rows: Container[] | undefined;
   let askedDocker = 0;
+  // When Docker last reported anything: at rest it is asked far less often.
+  let lastEventAt = Date.now();
   for (;;) {
     // At most four documents a second, however fast things happen (a container event still gets its document within 250 ms).
     const since = Date.now() - last;
@@ -1868,7 +1887,9 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     }
     for (const key of Object.keys(crashLines)) if (!crashed[key]) delete crashLines[key];
     const moved = firstLook || happened.some(event => event.action === "start" || event.action === "destroy" || event.action === "die");
-    const guardDue = Date.now() - guardReadAt >= GUARD_EVERY_MS;
+    if (happened.length) lastEventAt = Date.now();
+    const working = saved.phase === "building" || saved.phase === "starting";
+    const guardDue = Date.now() - guardReadAt >= askEvery(GUARD_EVERY_MS, Date.now() - lastEventAt, working);
     if (moved || guardDue) {
       readMachine(stateDir, slug, { mounts: moved, guard: guardDue });
       if (guardDue) guardReadAt = Date.now();
@@ -1876,7 +1897,7 @@ async function refresh(stateDir: string, slug: string): Promise<void> {
     }
     // Docker is asked only when it said something happened, or the fallback interval has passed: a build that prints
     // a hundred lines a second moves the document's build step, not the containers.
-    if (happened.length || !rows || Date.now() - askedDocker >= INTERVAL_MS) {
+    if (happened.length || !rows || Date.now() - askedDocker >= askEvery(INTERVAL_MS, Date.now() - lastEventAt, working)) {
       rows = await containersAsync(slug);
       askedDocker = Date.now();
     }

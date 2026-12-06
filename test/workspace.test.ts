@@ -3275,3 +3275,36 @@ test("/state carries the machine's facts while a build is in hand, and only then
     core.close();
   }
 });
+
+test("the process table is read from /proc with no child process: parent, age, CPU time, command, zombies and kernel threads as ps says them; a command with spaces and brackets in its name is parsed from the last bracket", async () => {
+  const { procTable, descendants } = await import("../src/workspace-server.ts");
+  const stat = (pid: number, comm: string, state: string, ppid: number, utime: number, stime: number, start: number) => `${pid} (${comm}) ${state} ${ppid} ${pid} ${pid} 0 -1 4194560 100 0 0 0 ${utime} ${stime} 0 0 20 0 1 0 ${start} 1000 100 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0`;
+  const files: Record<string, string> = {
+    "/proc/uptime": "1000.50 900.00\n",
+    "/proc/1/stat": stat(1, "init", "S", 0, 50, 50, 0),
+    "/proc/1/cmdline": "/sbin/init\0",
+    "/proc/200/stat": stat(200, "node", "S", 1, 1234, 266, 90_000),
+    "/proc/200/cmdline": "node\0/opt/t3/server.js\0--port\x003773\0",
+    "/proc/201/stat": stat(201, "tricky) S 9 (name", "R", 200, 10, 0, 99_000),
+    "/proc/201/cmdline": "sh\0-c\0sleep 30\0",
+    "/proc/202/stat": stat(202, "sleep", "Z", 200, 0, 0, 99_900),
+    "/proc/202/cmdline": "",
+    "/proc/2/stat": stat(2, "kthreadd", "S", 0, 0, 0, 0),
+    "/proc/2/cmdline": "",
+  };
+  const read = (path: string): string => {
+    if (!(path in files)) throw new Error("ENOENT");
+    return files[path]!;
+  };
+  const table = procTable(read, () => ["1", "2", "200", "201", "202", "self", "meminfo", "303"])!;
+  assert.deepEqual(table, [
+    { pid: 1, parent: 0, ageSec: 1001, cpuSec: 1, command: "/sbin/init" },
+    { pid: 2, parent: 0, ageSec: 1001, cpuSec: 0, command: "[kthreadd]" },
+    { pid: 200, parent: 1, ageSec: 101, cpuSec: 15, command: "node /opt/t3/server.js --port 3773" },
+    { pid: 201, parent: 200, ageSec: 11, cpuSec: 0, command: "sh -c sleep 30" },
+    { pid: 202, parent: 200, ageSec: 2, cpuSec: 0, command: "[sleep] <defunct>", zombie: true },
+  ]);
+  assert.deepEqual(descendants(table, 200).map(row => row.pid), [201, 202]);
+  // No /proc (macOS): undefined, and the caller asks ps.
+  assert.equal(procTable(() => { throw new Error("ENOENT"); }, () => []), undefined);
+});

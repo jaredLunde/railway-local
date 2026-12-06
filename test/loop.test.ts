@@ -367,3 +367,111 @@ test("a build that may not fit is warned about before it starts, never refused: 
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   assert.ok(cli.indexOf("fitWarning = buildFitWarning(") > 0 && cli.indexOf("fitWarning = buildFitWarning(") < cli.indexOf("await buildService("), "said before the build");
 });
+
+test("a health probe is one cheap process: the tool is found once per container and remembered, bash's /dev/tcp comes first, and it still means an HTTP 2xx on the health path; Docker asks every 10 s once healthy and no faster than the CPUs allow while starting; the follower paces its own asking by what an asking costs", async () => {
+  const { HEALTH_INTERVAL_SEC, healthStartIntervalMs, nextProbeDelay, probeTest, PROBE_FIRST_MS } = await import("../src/compose.ts");
+  const { createServer } = await import("node:http");
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // A store's own check, and a path that would need quoting, are run as planned.
+  assert.equal(probeTest({ test: "pg_isready -q" }), "pg_isready -q");
+  assert.equal(probeTest({ test: "the planned test", path: "/he'alth" }), "the planned test");
+  const test = probeTest({ test: "the planned test", path: "/health" });
+  assert.ok(!/command -v curl/.test(test.split("\n")[2] ?? ""), "no tool is looked for on the path a remembered tool takes");
+  assert.match(test, /^bash\) exec bash -c 'exec 3<>\/dev\/tcp\/127\.0\.0\.1\/\$PORT/m);
+  let status = 200;
+  let asked: string[] = [];
+  const server = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`);
+    response.writeHead(status, status === 302 ? { location: "/elsewhere" } : {}).end(status === 200 ? "ok" : "");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = String((server.address() as { port: number }).port);
+  const dir = mkdtempSync(join(tmpdir(), "rl-probe-"));
+  const cache = join(dir, "probe");
+  // The server answers from this process, so the probe must not block it: spawned, awaited.
+  const run = async (env: Record<string, string> = {}): Promise<number> => {
+    const { spawn } = await import("node:child_process");
+    return await new Promise<number>(resolve => spawn("/bin/sh", ["-c", test], { env: { PATH: process.env.PATH ?? "", PORT: port, RLOCAL_PROBE_CACHE: cache, ...env }, stdio: "ignore" }).on("close", code => resolve(code ?? 1)));
+  };
+  try {
+    // First run: the tool is found (bash is here) and remembered; the service is asked GET /health and says 200.
+    assert.equal(await run(), 0);
+    assert.deepEqual([readFileSync(cache, "utf8").trim(), asked], ["bash", ["GET /health"]]);
+    // Later runs read the file: with a PATH that holds no tool finder's targets but bash's own directory, it still works.
+    assert.equal(await run(), 0);
+    // Not a 2xx: unhealthy. A redirect is not followed and is not healthy (said in the function's own words).
+    status = 500;
+    assert.equal(await run(), 1);
+    status = 302;
+    assert.equal(await run(), 1);
+    status = 204;
+    assert.equal(await run(), 0);
+    // The same meaning through another remembered tool, where the machine has it.
+    if (spawnSync("sh", ["-c", "command -v curl"]).status === 0) {
+      writeFileSync(cache, "curl\n");
+      asked = [];
+      status = 200;
+      assert.equal(await run(), 0);
+      status = 500;
+      assert.notEqual(await run(), 0, "any exit but 0 is unhealthy to Docker; curl's own is 22");
+      assert.deepEqual(asked, ["GET /health", "GET /health"]);
+    }
+    // No tool in the image at all: taken as healthy, as before. Anything else in the file: not healthy, and found again.
+    writeFileSync(cache, "none\n");
+    assert.equal(await run(), 0);
+    writeFileSync(cache, "\n");
+    status = 200;
+    assert.equal(await run(), 1);
+    assert.equal(existsSync(cache), false);
+    assert.equal(await run(), 0);
+    // Nothing listens: unhealthy.
+    writeFileSync(cache, "bash\n");
+    assert.equal(await run({ PORT: "1" }), 1);
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // What Docker is told.
+  assert.equal(HEALTH_INTERVAL_SEC, 10);
+  assert.deepEqual([healthStartIntervalMs(1), healthStartIntervalMs(2), healthStartIntervalMs(3), healthStartIntervalMs(4), healthStartIntervalMs(16)], [2000, 1000, 1000, 500, 500]);
+  const { render } = await import("../src/compose.ts");
+  const { planLocal } = await import("../src/plan.ts");
+  const { evaluate } = await import("../src/evaluate.ts");
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: join(evaluated.root, repo), clone: false }), maxReplicas: 2 });
+  const stateDir = mkdtempSync(join(tmpdir(), "rl-render-"));
+  try {
+    const services = render(plan, stateDir).compose.services as Record<string, { healthcheck?: { test: string[]; interval: string; start_interval: string; retries: number } }>;
+    const checks = Object.values(services).flatMap(service => (service.healthcheck ? [service.healthcheck] : []));
+    assert.ok(checks.length > 0);
+    for (const check of checks) {
+      assert.equal(check.interval, "10s");
+      assert.equal(check.start_interval, `${healthStartIntervalMs()}ms`);
+      assert.ok(!/command -v curl >\/dev\/null 2>&1; then curl/.test(check.test[1]!), "the per-run chain is gone from every rendered check");
+    }
+    const http = plan.services.find(service => service.healthcheck?.path);
+    if (http) assert.match(services[http.key]!.healthcheck!.test[1]!, /\/dev\/tcp\/127\.0\.0\.1\/\$\$PORT/);
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+  // The follower: ten quick askings a tenth of a second apart, then slower to a second; never sooner than four times what an asking took.
+  assert.equal(PROBE_FIRST_MS, 100);
+  assert.equal(nextProbeDelay(1, 100, 20), 100);
+  assert.equal(nextProbeDelay(9, 100, 20), 100);
+  assert.equal(nextProbeDelay(10, 100, 20), 150);
+  assert.equal(nextProbeDelay(30, 900, 20), 1000);
+  assert.equal(nextProbeDelay(1, 100, 1000), 4000, "an asking that took a second on a starved machine is not repeated at once");
+  assert.equal(nextProbeDelay(1, 100, 60_000), 5000);
+});
+
+test("the state feed asks Docker and the kernel rarely when the stack is at rest, and as before while an up is at work or Docker has just reported something", async () => {
+  const { askEvery } = await import("../src/state-feed.ts");
+  assert.equal(askEvery(2500, 60_000, false), 30_000, "at rest");
+  assert.equal(askEvery(2500, 5_000, false), 2500, "Docker reported something five seconds ago");
+  assert.equal(askEvery(2500, 60_000, true), 2500, "an up is at work");
+  assert.equal(askEvery(5000, 19_999, false), 5000);
+  assert.equal(askEvery(5000, 20_000, false), 30_000);
+});

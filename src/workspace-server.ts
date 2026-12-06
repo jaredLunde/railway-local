@@ -71,8 +71,44 @@ export function psSeconds(text: string): number {
   return rest.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) + days * 86_400;
 }
 
-/** Every process, as `ps` lists them here (the same columns on Linux and macOS). */
+/**
+ * Every process, read from /proc with no child process (the daemon looks every few seconds, and on a small machine
+ * a `ps` every few seconds is not free). Undefined where there is no /proc. `read` and `list` are for the tests.
+ */
+export function procTable(read: (path: string) => string = path => readFileSync(path, "utf8"), list: () => string[] = () => readdirSync("/proc")): ProcessRow[] | undefined {
+  let uptime: number;
+  try {
+    uptime = Number(read("/proc/uptime").split(" ")[0]);
+  } catch {
+    return undefined;
+  }
+  if (!Number.isFinite(uptime)) return undefined;
+  const rows: ProcessRow[] = [];
+  for (const name of list()) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      // "pid (comm) state ppid ... utime stime ... starttime": the command may hold spaces and brackets, so the fields are counted from the last ")".
+      const stat = read(`/proc/${name}/stat`);
+      const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const zombie = fields[0] === "Z";
+      let command = "";
+      try {
+        command = read(`/proc/${name}/cmdline`).replace(/\0+$/, "").replaceAll("\0", " ");
+      } catch {}
+      // A kernel thread or a zombie has no command line: as ps prints them.
+      if (!command) command = zombie ? `[${comm}] <defunct>` : `[${comm}]`;
+      // Clock ticks are hundredths of a second in /proc on every Linux.
+      rows.push({ pid: Number(name), parent: Number(fields[1]), ageSec: Math.max(0, Math.round(uptime - Number(fields[19]) / 100)), cpuSec: Math.round((Number(fields[11]) + Number(fields[12])) / 100), command, ...(zombie ? { zombie: true } : {}) });
+    } catch {}
+  }
+  return rows.length ? rows : undefined;
+}
+
+/** Every process: from /proc where there is one, else as `ps` lists them (the same columns on Linux and macOS). */
 export function processTable(): ProcessRow[] {
+  const direct = procTable();
+  if (direct) return direct;
   const listed = spawnSync("ps", ["-axo", "pid=,ppid=,stat=,etime=,time=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   return (listed.stdout ?? "").split("\n").flatMap(line => {
     const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);

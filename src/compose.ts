@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { ISOLATED_RESOLVERS, hostResolvConf, privateNetwork, resolveAttached } from "./isolation.ts";
 import { caddyFramedProxy } from "./preview-headers.ts";
@@ -197,11 +198,11 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
       restart: "on-failure",
       healthcheck: {
         test: ["CMD-SHELL", `nc -z 127.0.0.1 ${plan.storage.port}`],
-        interval: "2s",
+        interval: `${HEALTH_INTERVAL_SEC}s`,
         timeout: "3s",
         retries: 30,
         start_period: "20s",
-        start_interval: "500ms",
+        start_interval: `${healthStartIntervalMs()}ms`,
       },
       labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "storage" },
       stop_grace_period: "3s",
@@ -278,16 +279,82 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
   };
 }
 
+/** In a container: which tool its HTTP health probe uses, found once (the image does not change under a container). */
+const PROBE_CACHE = "/tmp/.rlocal-probe";
+
+/**
+ * The command a health probe runs in the container, for Docker's healthcheck and for the follower's own asking.
+ *
+ * A service that declares a health path is asked `GET <path>` on its own port and is healthy on a 2xx status line,
+ * as before. What changed is the cost: the old test looked for a tool with a chain of `command -v` on every run and
+ * took the first of curl, wget, bun, node, python3; on a Railpack bun image that is a `bun` runtime started per
+ * check per replica (measured: about 29 processes and 0.44 to 1.3 s per check; half of a one-vCPU sandbox at rest).
+ * Now the tool is found ONCE per container and remembered in a file there, and bash comes first: `/dev/tcp`, `printf`,
+ * `read` and `case` are all the shell's own, so a probe is one process (the shell Docker starts, replaced by bash)
+ * and starts no runtime. Without bash: curl, wget, then a runtime, as before; with none of them the service is
+ * taken as healthy, as before.
+ * What differs in meaning: bash reads the status line of the first answer and follows no redirect (wget, bun and
+ * node followed them; curl did not), so a health path that answers 3xx is not healthy where bash is used.
+ * A store's own check (pg_isready, redis-cli ping) and any test with no path are run as they are.
+ */
+export function probeTest(check: { test: string; path?: string }, cache = `\${RLOCAL_PROBE_CACHE:-${PROBE_CACHE}}`): string {
+  if (!check.path) return check.test;
+  const path = check.path.startsWith("/") ? check.path : `/${check.path}`;
+  // A path that would need quoting inside the shell's quotes: the test as planned.
+  if (!/^[A-Za-z0-9/_.~?&=%:@,+-]+$/.test(path)) return check.test;
+  const bash = `exec 3<>/dev/tcp/127.0.0.1/$PORT || exit 1; printf "GET %s HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n" "${path}" >&3; read -r -t 4 l <&3 || exit 1; case "$l" in HTTP/*" 2"[0-9][0-9]*) exit 0;; esac; exit 1`;
+  return [
+    `c="${cache}"; u="http://127.0.0.1:\${PORT}${path}"`,
+    `{ read -r t < "$c"; } 2>/dev/null || { t=none; for x in bash curl wget bun node python3; do if command -v "$x" >/dev/null 2>&1; then t=$x; break; fi; done; echo "$t" > "$c"; } 2>/dev/null`,
+    `case "$t" in`,
+    `bash) exec bash -c '${bash}' ;;`,
+    `curl) exec curl -fsS -o /dev/null "$u" ;;`,
+    `wget) exec wget -q -O /dev/null "$u" ;;`,
+    `bun) exec bun -e 'const r=await fetch(process.argv[1]);process.exit(r.ok?0:1)' "$u" ;;`,
+    `node) exec node -e 'fetch(process.argv[1]).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' "$u" ;;`,
+    `python3) exec python3 -c 'import sys,urllib.request;urllib.request.urlopen(sys.argv[1],timeout=4)' "$u" ;;`,
+    // No tool at all: taken as healthy, as before. Anything else in the file is not a tool's name: found again next time.
+    `none) exit 0 ;;`,
+    `*) rm -f "$c"; exit 1 ;;`,
+    `esac`,
+  ].join("\n");
+}
+
+/** Once healthy, Docker asks this often. A check costs a process in the container and work in the engine; nothing here acts on a healthy service turning unhealthy faster than this. */
+export const HEALTH_INTERVAL_SEC = 10;
+
+/**
+ * While a container starts, Docker asks this often. The follower of an `up` asks by itself, sooner (src/cli.ts), so
+ * Docker's own asking need not be quick; and on a machine with one CPU every probe competes with the service that is
+ * starting, once per replica. 500 ms where there are CPUs to spare, 1 s with two or three, 2 s with one.
+ */
+export const healthStartIntervalMs = (cpus: number = availableParallelism()): number => (cpus >= 4 ? 500 : cpus >= 2 ? 1000 : 2000);
+
+/** The follower's first wait between two askings of a starting container's health. */
+export const PROBE_FIRST_MS = 100;
+
+/**
+ * How long the follower waits before it asks a starting container's health again. Each asking is a `docker exec`:
+ * a process in the container and work in the engine, on the same CPUs the service is starting on. So the wait is
+ * never shorter than four times what the last asking took (the probes of one container use a fifth of a CPU at
+ * most: on a starved one-CPU machine an asking takes a second, and is then repeated every four, not at once), and
+ * grows from 100 ms by half each time after the first ten, to a second. Pure.
+ */
+export function nextProbeDelay(asked: number, delay: number, tookMs: number): number {
+  const paced = asked < 10 ? PROBE_FIRST_MS : Math.min(1000, Math.round(Math.max(delay, PROBE_FIRST_MS) * 1.5));
+  return Math.max(paced, Math.min(5000, Math.round(tookMs * 4)));
+}
+
 function healthcheck(service: LocalService): Record<string, unknown> {
   const check = service.healthcheck!;
-  const interval = 2;
   return {
-    test: ["CMD-SHELL", escape(check.test)],
-    interval: `${interval}s`,
+    test: ["CMD-SHELL", escape(probeTest(check))],
+    interval: `${HEALTH_INTERVAL_SEC}s`,
     timeout: "5s",
-    retries: Math.max(3, Math.ceil(check.timeoutSec / interval)),
+    // The same time to "unhealthy" as before: the service's own timeout.
+    retries: Math.max(3, Math.ceil(check.timeoutSec / HEALTH_INTERVAL_SEC)),
     start_period: `${Math.min(check.timeoutSec, 120)}s`,
-    start_interval: "500ms",
+    start_interval: `${healthStartIntervalMs()}ms`,
   };
 }
 
