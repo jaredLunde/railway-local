@@ -1,0 +1,3 @@
+the ship copy as found: schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77
+after ship.ts --reset (exit 0, 46s): schema version 2 (2 rows); flag on: no service; handle-audit: false; 7 services; handle_renames: no table; repository main ef07ce77
+at its starting state

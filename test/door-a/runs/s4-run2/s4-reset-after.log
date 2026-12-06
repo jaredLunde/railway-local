@@ -1,0 +1,9 @@
+
+The ship environment is not at main's first deploy (schema version 2); resetting it
+Merge ef07ce7..ef07ce7 -> launchpad-app-ship-330452e4 / production (raildev)
+  Nothing to ship: the environment already matches this commit.
+
+  railway config plan: ✓ Your Railway configuration is already up to date.
+
+Nothing to ship. Nothing was changed.
+  applied the base commit's IaC file: nothing-to-ship

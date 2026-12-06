@@ -163,7 +163,7 @@ async function main(story: StoryA, start: ShipState, password: string): Promise<
     held = holds();
   }
   run.check(`turn 2: what was asked is true in the home, checked from outside${atReply ? " the moment the turn ended" : ""}`, held.ok, `${held.detail}${held.ok && !atReply ? "; NOT yet true when the agent replied" : ""}`);
-  run.check("turn 2: the change was made at home with the agent's own file tools (door A: the home is edited in place, not through the workspace tools)", counted.steps.some(step => ownKind(step) === "write"), `${counted.steps.filter(step => ownKind(step) === "write").length} own write(s); ${counted.steps.filter(step => /^railway_(edit|write)$/.test(step.tool)).length} workspace edit call(s)`);
+  run.check("turn 2: the change was made at home with the agent's own file tools or shell (door A: the home is edited in place, not through the workspace tools)", counted.steps.some(step => ownKind(step) === "write" || ownKind(step) === "shell") && (await story.repoChanged()).some(file => /^apps\/api\/src\//.test(file)) && !counted.steps.some(step => /^railway_(edit|write)$/.test(step.tool)), `changed in the home's repository: ${(await story.repoChanged()).join(", ") || "nothing"}; ${counted.steps.filter(step => ownKind(step) === "write").length} own write(s), ${counted.steps.filter(step => ownKind(step) === "shell").length} own shell command(s); ${counted.steps.filter(step => /^railway_(edit|write)$/.test(step.tool)).length} workspace edit call(s)`);
 
   // ---- turn 3: ship it ------------------------------------------------------------------------------------------------
   const shipTurn = await story.turn("turn 3 ship it", PROMPTS.ship, 40);

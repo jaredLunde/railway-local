@@ -1,0 +1,185 @@
+{"ts":1796560956730,"pid":61704,"phase":"cli:start","command":"sandbox up","sinceProcessStartMs":132}
+{"ts":1796560956790,"pid":61704,"phase":"cli:loaded"}
+{"ts":1796560956905,"pid":61704,"phase":"cli:target-ready"}
+{"ts":1796560956905,"pid":61704,"phase":"changes:shipped-before"}
+{"ts":1796560956906,"pid":61704,"phase":"apply-lock:held"}
+{"ts":1796560956906,"pid":61704,"phase":"sandbox-up:start"}
+{"ts":1796560957193,"pid":32271,"phase":"gql","op":"sandboxCheckpoints","ms":512,"ok":true}
+{"ts":1796560957195,"pid":32271,"phase":"gql","op":"sandboxCheckpoints","ms":512,"ok":true}
+{"ts":1796560957449,"pid":61704,"phase":"gql","op":"sandboxCheckpoints","ms":482,"ok":true}
+{"ts":1796560957571,"pid":61704,"phase":"gql","op":"environment","ms":606,"ok":true}
+{"ts":1796560957571,"pid":61704,"phase":"volumes:resolved","count":1}
+{"ts":1796560957572,"pid":61704,"phase":"create:request","attempt":1,"sized":true,"from":"automatic-template"}
+{"ts":1796560958509,"pid":61704,"phase":"gql","op":"environment","ms":936,"ok":true}
+{"ts":1796560959112,"pid":61704,"phase":"gql","op":"project","ms":603,"ok":true}
+{"ts":1796560960939,"pid":61704,"phase":"gql","op":"sandboxCreate","ms":3367,"ok":true}
+{"ts":1796560960939,"pid":61704,"phase":"create:answered","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","status":"CREATING","volumes":1,"domains":0}
+{"ts":1796560961426,"pid":61704,"phase":"gql","op":"sandbox","ms":487,"ok":true}
+{"ts":1796560961426,"pid":61704,"phase":"vm:status","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","status":"CREATING","domains":0,"volumes":1,"polls":1}
+{"ts":1796560962184,"pid":61704,"phase":"gql","op":"sandbox","ms":506,"ok":true}
+{"ts":1796560962936,"pid":61704,"phase":"gql","op":"sandbox","ms":501,"ok":true}
+{"ts":1796560963725,"pid":61704,"phase":"gql","op":"sandbox","ms":539,"ok":true}
+{"ts":1796560963725,"pid":61704,"phase":"vm:status","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","status":"CREATING","domains":4,"volumes":1,"polls":4}
+{"ts":1796560964499,"pid":61704,"phase":"gql","op":"sandbox","ms":524,"ok":true}
+{"ts":1796560965269,"pid":61704,"phase":"gql","op":"sandbox","ms":518,"ok":true}
+{"ts":1796560966076,"pid":61704,"phase":"gql","op":"sandbox","ms":557,"ok":true}
+{"ts":1796560966077,"pid":61704,"phase":"vm:status","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","status":"RUNNING","domains":4,"volumes":1,"polls":7}
+{"ts":1796560966077,"pid":61704,"phase":"vm:running","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","volumes":1,"domains":4}
+{"ts":1796560970655,"pid":61704,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":4578,"inBytes":0}
+{"ts":1796560970656,"pid":61704,"phase":"template:read","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","found":true,"how":"exec"}
+{"ts":1796560970664,"pid":61704,"phase":"bringup:start","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757"}
+{"ts":1796560970939,"pid":61704,"phase":"environment:read","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","bytes":290013,"withheld":115}
+{"ts":1796560971026,"pid":61704,"phase":"remote:exec-start","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","attempt":1,"bytes":566784}
+{"ts":1796560971061,"pid":61704,"phase":"trust:system","added":4,"ms":34}
+{"ts":1796560973975,"pid":61704,"phase":"vm:reachable","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ok":true}
+{"ts":1796560975386,"pid":61704,"phase":"seed:uploaded","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","bytes":75610,"ms":4478}
+{"ts":1796560977783,"pid":61704,"phase":"disk:checked","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3778}
+{"ts":1796560984563,"pid":61704,"phase":"boot:state","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","guard":"off","running":0,"stopped":0,"router":0}
+{"ts":1796560984900,"pid":61704,"phase":"template:data-cleared","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","volumes":2}
+{"ts":1796560985226,"pid":61704,"phase":"seed:over","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","refs":3}
+{"ts":1796560985376,"pid":61704,"phase":"seed:done","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","head":"9cd4b4ba9a7c152634a18d4e47f56bddd8a167cd","bytes":75610,"commits":4,"uncommitted":false,"makeMs":251}
+{"ts":1796560985436,"pid":61704,"phase":"remote:cpu","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","step":"stage","stealPct":20.4,"jiffies":1854}
+{"ts":1796560985439,"pid":61704,"phase":"remote:staged","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":14774,"bytes":566784,"toolBytes":399360,"toolSent":17,"toolFull":false,"projectSent":0,"projectFull":false,"snapshot":"sent"}
+{"ts":1796560986955,"pid":61704,"phase":"durable:started","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":1516}
+{"ts":1796560986955,"pid":61704,"phase":"stream:open","ms":0,"streams":1,"resend":1}
+{"ts":1796560988424,"pid":61704,"phase":"stream:reply","route":"/state","ms":1469,"status":503}
+{"ts":1796560989753,"pid":61704,"phase":"stream:reply","route":"/state","ms":329,"status":200}
+{"ts":1796560989753,"pid":61704,"phase":"copy:lock-before","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","lock":"preparing","ms":2798,"attempt":1}
+{"ts":1796560990727,"pid":61704,"phase":"stream:reply","route":"/ready","ms":974,"status":200}
+{"ts":1796560990728,"pid":61704,"phase":"copy:ready","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","kind":"restore","ms":3772}
+{"ts":1796561015238,"pid":61704,"phase":"remote:cpu","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","step":"up","stealPct":19.3,"jiffies":5819}
+{"ts":1796561015249,"pid":61704,"phase":"exec","how":"streaming","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":44223,"inBytes":566784}
+{"ts":1796561015249,"pid":61704,"phase":"remote:exec-end","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","status":0,"staged":true}
+{"ts":1796561015766,"pid":32271,"phase":"gql","op":"sandboxes","ms":490,"ok":true}
+{"ts":1796561016442,"pid":61704,"phase":"preview:answered","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","count":3}
+{"ts":1796561016442,"pid":61704,"phase":"preview:probed","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757"}
+{"ts":1796561016443,"pid":61704,"phase":"sandbox-up:end","code":0}
+{"ts":1796561016444,"pid":61704,"phase":"follower:started","started":true}
+{"ts":1796561016904,"pid":48407,"phase":"follow:burst-settled","sinceChangeMs":0}
+{"ts":1796561016904,"pid":48407,"phase":"follow:lock-held","sinceChangeMs":0}
+{"ts":1796561017045,"pid":61704,"phase":"cli:exit","command":"sandbox up","code":0}
+{"ts":1796561018227,"pid":32271,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2951,"inBytes":0}
+{"ts":1796561018355,"pid":32271,"phase":"trust:system","added":0,"ms":0}
+{"ts":1796561018913,"pid":32271,"phase":"stream:open","ms":623,"streams":1,"resend":1}
+{"ts":1796561019324,"pid":48407,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2421,"inBytes":443}
+{"ts":1796561019325,"pid":48407,"phase":"follow:changes-shipped","atStart":true}
+{"ts":1796561021237,"pid":32271,"phase":"stream:reply","route":"/git","ms":2948,"status":200}
+{"ts":1796561021941,"pid":32271,"phase":"stream:reply","route":"/state","ms":617,"status":200}
+{"ts":1796561022534,"pid":32271,"phase":"stream:reply","route":"/state","ms":592,"status":200}
+{"ts":1796561022535,"pid":32271,"phase":"stream:reply","route":"/state","ms":366,"status":200}
+{"ts":1796561050186,"pid":73541,"phase":"trust:system","added":0,"ms":0}
+{"ts":1796561050708,"pid":73541,"phase":"stream:open","ms":643,"streams":1,"resend":1}
+{"ts":1796561055917,"pid":73541,"phase":"stream:reply","route":"/git","ms":5852,"status":200}
+{"ts":1796561073169,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":17250,"inBytes":0}
+{"ts":1796561073507,"pid":73541,"phase":"stream:reply","route":"/state","ms":337,"status":200}
+{"ts":1796561073508,"pid":73541,"phase":"stream:reply","route":"/state","ms":338,"status":200}
+{"ts":1796561073829,"pid":73541,"phase":"stream:reply","route":"/state","ms":321,"status":200}
+{"ts":1796561076459,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2627,"inBytes":0}
+{"ts":1796561076929,"pid":73541,"phase":"gql","op":"sshPublicKeyCreate","ms":454,"ok":true}
+{"ts":1796561115348,"pid":73541,"phase":"stream:reply","route":"/git","ms":353,"status":200}
+{"ts":1796561121325,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5977,"inBytes":0}
+{"ts":1796561121699,"pid":73541,"phase":"stream:reply","route":"/state","ms":373,"status":200}
+{"ts":1796561122015,"pid":73541,"phase":"stream:reply","route":"/host","ms":316,"status":200}
+{"ts":1796561122403,"pid":73541,"phase":"stream:reply","route":"/state","ms":388,"status":200}
+{"ts":1796561124956,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2552,"inBytes":0}
+{"ts":1796561230064,"pid":20725,"phase":"gql","op":"sandboxes","ms":508,"ok":true}
+{"ts":1796561230591,"pid":20725,"phase":"gql","op":"sandboxes","ms":485,"ok":true}
+{"ts":1796561232931,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2339,"inBytes":0}
+{"ts":1796561235242,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2311,"inBytes":0}
+{"ts":1796561237473,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2230,"inBytes":0}
+{"ts":1796561238118,"pid":20725,"phase":"gql","op":"variables","ms":637,"ok":true}
+{"ts":1796561240399,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2219,"inBytes":0}
+{"ts":1796561242646,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2247,"inBytes":0}
+{"ts":1796561244979,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2324,"inBytes":0}
+{"ts":1796561247429,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2449,"inBytes":0}
+{"ts":1796561255661,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3140,"inBytes":0}
+{"ts":1796561258486,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2824,"inBytes":0}
+{"ts":1796561269511,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":8023,"inBytes":0}
+{"ts":1796561270044,"pid":73541,"phase":"gql","op":"sandboxes","ms":487,"ok":true}
+{"ts":1796561272467,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2910,"inBytes":0}
+{"ts":1796561272910,"pid":73541,"phase":"stream:reply","route":"/git","ms":371,"status":200}
+{"ts":1796561273300,"pid":73541,"phase":"stream:reply","route":"/state","ms":331,"status":200}
+{"ts":1796561273701,"pid":73541,"phase":"stream:reply","route":"/state","ms":342,"status":200}
+{"ts":1796561273702,"pid":73541,"phase":"stream:up","route":"/tool"}
+{"ts":1796561276251,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":4238,"inBytes":0}
+{"ts":1796561285842,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":7090,"inBytes":0}
+{"ts":1796561292195,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3847,"inBytes":0}
+{"ts":1796561298636,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3939,"inBytes":0}
+{"ts":1796561304955,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3817,"inBytes":0}
+{"ts":1796561312754,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5297,"inBytes":0}
+{"ts":1796561318917,"pid":73541,"phase":"gql","op":"sandboxes","ms":490,"ok":true}
+{"ts":1796561320469,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5215,"inBytes":0}
+{"ts":1796561321123,"pid":73541,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2696,"inBytes":0}
+{"ts":1796561321566,"pid":73541,"phase":"stream:reply","route":"/git","ms":383,"status":200}
+{"ts":1796561321949,"pid":73541,"phase":"stream:reply","route":"/state","ms":325,"status":200}
+{"ts":1796561322505,"pid":73541,"phase":"stream:reply","route":"/state","ms":399,"status":200}
+{"ts":1796561322505,"pid":73541,"phase":"stream:up","route":"/tool"}
+{"ts":1796561326968,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3998,"inBytes":0}
+{"ts":1796561334486,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5017,"inBytes":0}
+{"ts":1796561338040,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3553,"inBytes":0}
+{"ts":1796561338531,"pid":20725,"phase":"gql","op":"sandboxes","ms":490,"ok":true}
+{"ts":1796561341043,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2512,"inBytes":0}
+{"ts":1796561343908,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2858,"inBytes":0}
+{"ts":1796561348568,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2847,"inBytes":0}
+{"ts":1796561353754,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5185,"inBytes":0}
+{"ts":1796561365834,"pid":47935,"phase":"gql","op":"environment","ms":1747,"ok":true}
+{"ts":1796561366471,"pid":47935,"phase":"gql","op":"project","ms":636,"ok":true}
+{"ts":1796561372749,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3852,"inBytes":0}
+{"ts":1796561376079,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3323,"inBytes":0}
+{"ts":1796561378653,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2574,"inBytes":0}
+{"ts":1796561382462,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2860,"inBytes":0}
+{"ts":1796561403215,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":17752,"inBytes":0}
+{"ts":1796561416147,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":10431,"inBytes":0}
+{"ts":1796561423924,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5276,"inBytes":0}
+{"ts":1796561432144,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5717,"inBytes":0}
+{"ts":1796561442239,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":7593,"inBytes":0}
+{"ts":1796561453384,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":8643,"inBytes":0}
+{"ts":1796561464854,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":8970,"inBytes":0}
+{"ts":1796561478643,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":11287,"inBytes":0}
+{"ts":1796561491464,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":10319,"inBytes":0}
+{"ts":1796561505322,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":11357,"inBytes":0}
+{"ts":1796561508133,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2811,"inBytes":0}
+{"ts":1796561508628,"pid":20725,"phase":"gql","op":"sandboxes","ms":495,"ok":true}
+{"ts":1796561511267,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2638,"inBytes":0}
+{"ts":1796561516079,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3206,"inBytes":0}
+{"ts":1796561518606,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2519,"inBytes":0}
+{"ts":1796561521067,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2461,"inBytes":0}
+{"ts":1796561524627,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2608,"inBytes":0}
+{"ts":1796561535038,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":7409,"inBytes":0}
+{"ts":1796561541428,"pid":73541,"phase":"stream:reply","route":"/git","ms":382,"status":200}
+{"ts":1796561542091,"pid":73541,"phase":"stream:reply","route":"/snapshot","ms":525,"status":200}
+{"ts":1796561542598,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5059,"inBytes":0}
+{"ts":1796561546583,"pid":73541,"phase":"export","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","complete":true,"generation":2,"updated":1,"moved":0,"bytes":1125,"ms":5035}
+{"ts":1796561547492,"pid":73541,"phase":"stream:up","route":"/tool"}
+{"ts":1796561549524,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":4424,"inBytes":0}
+{"ts":1796561558187,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":6128,"inBytes":0}
+{"ts":1796561560788,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2600,"inBytes":0}
+{"ts":1796561561269,"pid":20725,"phase":"gql","op":"sandboxes","ms":481,"ok":true}
+{"ts":1796561564119,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2849,"inBytes":0}
+{"ts":1796561567353,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3225,"inBytes":0}
+{"ts":1796561569687,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2332,"inBytes":0}
+{"ts":1796561587832,"pid":90283,"phase":"gql","op":"environment","ms":945,"ok":true}
+{"ts":1796561588410,"pid":90283,"phase":"gql","op":"project","ms":577,"ok":true}
+{"ts":1796561596290,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":3322,"inBytes":0}
+{"ts":1796561598661,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2361,"inBytes":0}
+{"ts":1796561601294,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2633,"inBytes":0}
+{"ts":1796561604694,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2461,"inBytes":0}
+{"ts":1796561612716,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5020,"inBytes":0}
+{"ts":1796561619725,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":4507,"inBytes":0}
+{"ts":1796561622144,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2419,"inBytes":0}
+{"ts":1796561622654,"pid":20725,"phase":"gql","op":"sandboxes","ms":509,"ok":true}
+{"ts":1796561625155,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2501,"inBytes":0}
+{"ts":1796561628062,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2849,"inBytes":0}
+{"ts":1796561628585,"pid":20725,"phase":"gql","op":"sandboxes","ms":522,"ok":true}
+{"ts":1796561640616,"pid":23482,"phase":"gql","op":"environment","ms":880,"ok":true}
+{"ts":1796561641207,"pid":23482,"phase":"gql","op":"project","ms":590,"ok":true}
+{"ts":1796561652204,"pid":23482,"phase":"gql","op":"environment","ms":912,"ok":true}
+{"ts":1796561652792,"pid":23482,"phase":"gql","op":"project","ms":587,"ok":true}
+{"ts":1796561670537,"pid":35457,"phase":"gql","op":"environment","ms":916,"ok":true}
+{"ts":1796561671190,"pid":35457,"phase":"gql","op":"project","ms":652,"ok":true}
+{"ts":1796561691026,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":2617,"inBytes":0}
+{"ts":1796561695137,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":4107,"inBytes":0}
+{"ts":1796561700606,"pid":20725,"phase":"exec","how":"async","verb":"sandbox exec","box":"0349b5c9-5bf0-4edf-9a82-146b24e52757","ms":5467,"inBytes":0}
+{"ts":1796561771769,"pid":48407,"phase":"follow:change-seen"}
+{"ts":1796561771872,"pid":48407,"phase":"follow:burst-settled","sinceChangeMs":102}
+{"ts":1796561771873,"pid":48407,"phase":"follow:lock-held","sinceChangeMs":103}
