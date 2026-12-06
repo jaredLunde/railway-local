@@ -317,17 +317,22 @@ export function liveIn(environment: string, maxAgeMs = 2000): Promise<Listed[]> 
 export const forgetLive = (): void => asked.clear();
 
 /** Asks each running sandbox's daemon what it is doing, all at once: a sandbox that does not answer in time is listed with why, never left out. */
-export async function survey(live: Listed[], environment: string, ownProjectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string } = {}): Promise<Row[]> {
+export async function survey(live: Listed[], environment: string, ownProjectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string; timed?: (row: { id: string; locateMs: number; stateMs?: number }) => void } = {}): Promise<Row[]> {
   return Promise.all(
     live.map(async (sandbox): Promise<Row> => {
       const marks = { ...(options.labels?.[sandbox.id] ? { label: options.labels[sandbox.id]! } : {}), ...(options.home === sandbox.id ? { home: true } : {}) };
       if (sandbox.status !== "RUNNING") return { ...sandbox, ...marks, doing: {} };
+      const began = Date.now();
+      let locateMs = 0;
       try {
         // A sandbox this checkout started is where this checkout put it; any other says where its workspace is.
         const projectDir = await projectDirOf(environment, sandbox.id, options.labels?.[sandbox.id] ? ownProjectDir : undefined, ownProjectDir);
+        locateMs = Date.now() - began;
         const state = (await channelOf({ sandboxId: sandbox.id, environmentId: environment, projectDir }, { name: sandbox.name ?? undefined }).request("/state", {}, { timeoutMs: options.timeoutMs ?? 12_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
+        options.timed?.({ id: sandbox.id, locateMs, stateMs: Date.now() - began - locateMs });
         return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
       } catch (error) {
+        options.timed?.({ id: sandbox.id, locateMs: locateMs || Date.now() - began });
         return { ...sandbox, ...marks, doing: { error: error instanceof Error ? error.message : String(error) } };
       }
     }),

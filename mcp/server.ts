@@ -2205,12 +2205,19 @@ async function listEnvironment(options: Options): Promise<string> {
     // An aside to the answer, never the answer: it is given a bounded time (S5: it made a first status take 33 s).
     let live: Awaited<ReturnType<typeof liveIn>> | undefined;
     let labels: Record<string, string> = {};
+    // Where a listing's time goes, for whoever measures (the trace; nothing is said of it in the answer): the token and
+    // target, the platform's list, then per sandbox the read that locates its workspace and its daemon's own answer.
+    const timings: { connectMs?: number; liveMs?: number; rows: Array<{ id: string; locateMs: number; stateMs?: number }> } = { rows: [] };
     const listed = (async () => {
       await remote.connect();
+      timings.connectMs = Date.now() - began;
       live = await liveIn(environment);
+      timings.liveMs = Date.now() - began - timings.connectMs;
       const saved = remote.record(site);
       labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
-      return describeRows(await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS }), { inside: calls.getStore()?.caller !== undefined });
+      const rows = await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS, timed: row => timings.rows.push({ ...row, id: row.id.slice(0, 8) }) });
+      trace({ listing: timings, ms: Date.now() - began });
+      return describeRows(rows, { inside: calls.getStore()?.caller !== undefined });
     })();
     listed.catch(() => {});
     const late = "\u0000late";
