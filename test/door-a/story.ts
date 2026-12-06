@@ -7,7 +7,7 @@
 // Each turn records this Mac's load and how many sandboxes were live in the fixture's environment. From S5 on a
 // door A thread holds its own lock (/tmp/t3-door-a.lock), so a door B thread may have been running beside it.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { domainOf, fixture, inside, newRun, recordOf } from "../loops/lib.ts";
@@ -278,6 +278,26 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
         turns: beats.length,
         measuredFrom: "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running",
       } as any;
+      // The host's pace (decisions host-pace, host-pace-2): the daemon's own `up:pace` marks, read from each sandbox's marks
+      // file (written when RLOCAL_TIMING_FILE was set for the bring-up and for the door). The mark at an up's START judges
+      // the host, healthy by size; a size with no recorded healthy value is not judged. This harness's own dash-loop mark
+      // (paceMsAtStart and "pace N ms" in each beat) is recorded only.
+      const HEALTHY_START_MS: Record<string, number> = { small: 22 };
+      const hostPace: Array<Record<string, unknown>> = [];
+      for (const id of [...new Set([state.sandbox!.id, ...state.created])]) {
+        const got = await Promise.race([execInSandbox(state, `echo "cpus $(nproc)"; grep -h '"up:pace"' /work/.rlocal-timing.jsonl 2>/dev/null | tail -40`, 25_000, id).catch(() => undefined), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 30_000))]);
+        if (!got) continue;
+        const marks = got.output.split("\n").flatMap(line => { try { const mark = JSON.parse(line) as { at?: string; ms?: number }; return mark.ms !== undefined ? [{ at: String(mark.at), ms: Math.round(Number(mark.ms) * 10) / 10 }] : []; } catch { return []; } });
+        const cpus = Number(/^cpus (\d+)/m.exec(got.output)?.[1] ?? 0);
+        const size = id === state.sandbox!.id ? (state.sandbox!.size ?? "?") : cpus === 1 ? "small" : `${cpus} vCPU`;
+        const starts = marks.filter(mark => mark.at === "start").map(mark => mark.ms);
+        const healthy = HEALTHY_START_MS[size];
+        hostPace.push({ sandbox: id.slice(0, 8), home: id === state.sandbox!.id, size, cpus, startMs: starts, endMsRecordedOnly: marks.filter(mark => mark.at === "end").map(mark => mark.ms), judged: !starts.length ? "no up:pace mark" : healthy === undefined ? `not judged: no healthy value recorded for ${size}` : starts.some(ms => ms > healthy * 1.5) ? `HOST SLOW: a start mark over ${healthy * 1.5} ms (healthy about ${healthy} for ${size})` : `healthy: every start mark at or under ${healthy * 1.5} ms` });
+      }
+      run.observations.hostPace = { marks: hostPace, least: { medium: hostPace.filter(one => one.size === "medium").flatMap(one => one.startMs as number[]).sort((a, b) => a - b)[0] ?? null, small: hostPace.filter(one => one.size === "small").flatMap(one => one.startMs as number[]).sort((a, b) => a - b)[0] ?? null }, hostSlow: hostPace.some(one => String(one.judged).startsWith("HOST SLOW")), heavySwap: beats.some(beat => { const swap = beat.hostSwap as { swapinsPerSecond?: number; swapoutsPerSecond?: number } | undefined; return Math.max(swap?.swapinsPerSecond ?? 0, swap?.swapoutsPerSecond ?? 0) >= 500; }), rule: "the daemon's up:pace mark at an up's START judges the host (healthy by size: small 22 ms, slow over 1.5 times; a size with no healthy value is not judged); the end mark and this harness's own dash-loop mark in each beat are recorded only; swap from test/harness/host-swap.ts, heavy at 500 pages a second" };
+      // The two lines a start prints about a copy's disk, kept from every bring-up's and door's output and every tool result.
+      const startLines = [...new Set([...(existsSync(evidenceDir(state)) ? readdirSync(evidenceDir(state)).filter(name => /\.(out|txt|log)$/.test(name) && name !== "desktop.log").map(name => { try { return readFileSync(join(evidenceDir(state), name), "utf8"); } catch { return ""; } }) : []), JSON.stringify(steps).replaceAll("\\n", "\n")].flatMap(text => [...text.matchAll(/(disk check passed in \d+ ms|made ready by this side's \/ready \([^)]*\) in \d+ ms)[^\n"\\]*/g)].map(found => found[0].slice(0, 260))))];
+      run.observations.startLines = startLines.length ? startLines : ["neither line seen in this run's outputs (a home from nothing is not a copy)"];
       run.observations.prompts = prompts;
       run.observations.replies = [...past.replies, ...(threadId ? repliesOf(await threadShow(state, threadId).catch(() => undefined)) : [])].map(text => run.redact(text));
       return run.finish(
