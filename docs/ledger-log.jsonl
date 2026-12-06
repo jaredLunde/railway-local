@@ -122,3 +122,9 @@
 {"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G3","result":"failing","check":"G3.3","why":"test/reports/s3-door-b.json: 35 of 36 passed","definition":"cd339f40"}
 {"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G5","result":"verified","definition":"b440e649"}
 {"at":"2026-12-06T10:06:22Z","commit":"3b66ad1a24","dirty":5,"row":"G6","result":"verified","definition":"4f5fb3fe"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"A3","result":"failing","check":"A3.1","why":"docs/ARCHITECTURE.md has uncommitted changes; evidence is what is committed","definition":"2fb9964c"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"B6","result":"failing","check":"B6.1","why":"docs/speed/sandbox.md has uncommitted changes; evidence is what is committed","definition":"cd28f31c"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"C1","result":"failing","check":"C1.1","why":"docs/ARCHITECTURE.md has uncommitted changes; evidence is what is committed","definition":"380f702b"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"D2","result":"failing","check":"D2.1","why":"`git --no-optional-locks status --porcelain` printed 9 line(s), expected none: M docs/ARCHITECTURE.md M docs/architecture/anchors.json M docs/speed/sandbox.md M mcp/remote.ts M mcp/server.ts M src/sandbox.ts M test/harness/workspace.ts M test/mcp/tools.test.t…","definition":"948750ac"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"G3","result":"verified","definition":"cd339f40"}
+{"at":"2026-12-06T11:06:22Z","commit":"555c0dd10b","dirty":3,"row":"G7","result":"verified","definition":"e13584f5"}
