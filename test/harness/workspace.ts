@@ -807,13 +807,16 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
   );
   // copy-always-preparing, live: the copy came up preparing and this side's /ready opened it.
   const readyMark = marks.find(entry => entry.phase === "copy:ready");
-  const lockBefore = marks.find(entry => entry.phase === "up:lock-before");
+  const lockBefore = marks.find(entry => entry.phase === "copy:lock-before");
+  // The pre-deploy's own record: its container in the copy, when Docker started it and how it ended, against when this start was asked for.
+  const ran = (await execOnce(there, `for c in $(docker ps -a --format '{{.Names}}' | grep -- '-predeploy'); do docker inspect -f '{{.Name}} started {{.State.StartedAt}} exit {{.State.ExitCode}} {{.State.Status}}' "$c"; done`, { cwd: there.projectDir })).output.trim().split("\n").filter(Boolean);
+  const ranAfter = ran.length > 0 && ran.every(line => { const at = Date.parse(/started (\S+)/.exec(line)?.[1] ?? ""); return at >= upBegan && / exit 0 exited$/.test(line); });
   const state = await connectionTo(there).request<{ lock?: string }>("/state", {}).catch(() => undefined);
   const list = await connectionTo(there).request("/list", { path: "." }).catch(() => undefined);
   run.check(
     "template: the copy comes up preparing and is made ready by this side's /ready (restore, fresh data); its daemon is open and /list answers",
-    Boolean(readyMark) && state?.reply.lock === "open" && list?.status === 200,
-    `copy:ready ${readyMark ? `${readyMark.kind} in ${readyMark.ms} ms` : "no mark"}; the up inside found the lock ${lockBefore?.lock ?? "no mark"} and chose ${lockBefore?.action ?? "?"}; lock now ${state?.reply.lock}, /list ${list?.status}; the pre-deploy ran again on the fresh data: ${/pre-deploy/.test(up.output) ? up.output.split("\n").find(line => /pre-deploy/.test(line))?.trim() : "no pre-deploy line"}; start ${up.seconds} s (run 22, before this rule: 112.6 s at steal 22.1% / 21.5%)`,
+    Boolean(readyMark) && lockBefore?.lock === "preparing" && state?.reply.lock === "open" && list?.status === 200 && ranAfter,
+    `copy:ready ${readyMark ? `${readyMark.kind} in ${readyMark.ms} ms` : "no mark"}; the lock this side read before it asked: ${lockBefore?.lock ?? "no mark"}; lock now ${state?.reply.lock}, /list ${list?.status}; the pre-deploy ran again on the fresh data, by Docker's record in the copy (this start was asked for at ${new Date(upBegan).toISOString()}): ${ran.join("; ") || "no pre-deploy container"}; start ${up.seconds} s (run 22, before this rule: 112.6 s at steal 22.1% / 21.5%)`,
   );
   const seen = await execOnce(there, [`echo "branch=$(git symbolic-ref --short HEAD)"`, `echo "parent=$(git rev-parse HEAD^)"`, `echo "refs=$(git for-each-ref --format='%(refname)' | tr '\n' ' ')"`, `echo "old=$(git for-each-ref --format='%(refname)' | grep -c -- '${baseName}$')"`, `git fsck --connectivity-only >/dev/null 2>&1; echo "fsck=$?"`, `echo "leg=$([ -e apps/api/template-leg.harness.txt ] && echo present || echo absent)"`].join("\n"), { cwd: there.projectDir });
   const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
