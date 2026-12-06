@@ -287,3 +287,30 @@ export function forkSplit(marks: Mark[], insideOf: (label: string) => string | u
 
 /** The split as a table: step, owner, start, end, seconds. Every step is on the critical path (that is what the split is of). */
 export const splitTable = (steps: SplitStep[]): string => ["| step | owner | start | end | seconds |", "|---|---|---|---|---|", ...steps.map(step => `| ${step.step} | ${step.owner} | ${step.start.toFixed(1)} | ${step.end.toFixed(1)} | ${(step.end - step.start).toFixed(1)} |`)].join("\n");
+
+/** One copy's harm mark, as test/harness/fsmark.sh prints it (the daemon owner's script): the root filesystem's own counters, the kernel's words, a walk of the root, Docker. */
+export interface FsMark {
+  errors_count?: string;
+  warning_count?: string;
+  walked?: number;
+  walkErrors?: string;
+  ext4Words?: string;
+  bootLines?: number;
+  docker?: string;
+}
+
+/**
+ * Whether a copy's harm mark says it is damaged, and why (run 33-B2: a root ext4 with no journal, thawed before the
+ * copy's content is fixed, can hold damage nothing replays). Damaged: the filesystem's error count is not 0, the
+ * walk of the root or the kernel said anything, or Docker did not list its containers. A mark that could not be
+ * read is not counted as clean. Pure.
+ */
+export function fsDamaged(mark: FsMark | undefined): string | undefined {
+  if (!mark) return "the mark could not be read";
+  if (String(mark.errors_count ?? "").trim() !== "0") return `errors_count ${String(mark.errors_count ?? "unread").trim() || "empty"}`;
+  if (mark.walkErrors) return `the walk: ${mark.walkErrors}`;
+  if (mark.ext4Words) return `the kernel: ${mark.ext4Words}`;
+  if (!/^\d+ containers listed$/.test(String(mark.docker ?? ""))) return `docker: ${mark.docker ?? "no answer"}`;
+  return undefined;
+}
+

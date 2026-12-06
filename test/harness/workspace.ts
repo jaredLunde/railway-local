@@ -34,7 +34,8 @@ import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } fr
 import type { Stage } from "../loops/lib.ts";
 import { hostSwap, swapDelta } from "./host-swap.ts";
 import type { SwapDelta } from "./host-swap.ts";
-import { checkTold, factsOf, forkSplit, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./sweep-facts.ts";
+import type { FsMark } from "./sweep-facts.ts";
+import { checkTold, factsOf, forkSplit, fsDamaged, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, splitTable, startedSaid } from "./sweep-facts.ts";
 import type { StoreFacts } from "./sweep-facts.ts";
 
 const run = newRun(option("--suite", "workspace"));
@@ -610,9 +611,14 @@ async function doorb(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await pass(staged, target, where, { name: "doorb", order: "together", labels: ["u", "v", "w", "x"], before: ["i", "j", "k", "l", "q", "r", "s", "t"], env: {}, how: "asked through door B (railway_fork, the job borrowing the server's stream)", door: "tool" });
 }
 
+/** Door B once more (`--with doorb2`, after `again2`): the second sample of the pair. */
+async function doorb2(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "doorb2", order: "together", labels: ["m", "n", "o", "p"], before: ["i", "j", "k", "l", "q", "r", "s", "t", "u", "v", "w", "x"], env: {}, how: "asked through door B (railway_fork, the job borrowing the server's stream; a second time)", door: "tool" });
+}
+
 /** The same once more (`--with again2`): a second sample of the default order on a base copied before. */
 async function again2(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
-  await pass(staged, target, where, { name: "again2", order: "together", labels: ["q", "r", "s", "t"], before: ["i", "j", "k", "l"], env: {}, how: "every copy asked of the sealed base at once (the default, a third time)" });
+  await pass(staged, target, where, { name: "again2", order: "together", labels: ["q", "r", "s", "t"], before: ["i", "j", "k", "l", "u", "v", "w", "x"], env: {}, how: "every copy asked of the sealed base at once (the default, a third time)" });
 }
 
 /**
@@ -811,7 +817,9 @@ async function forkByTool(staged: Stage, target: SandboxTarget, name: string, la
   let status = "";
   let calls = 0;
   const attachBegan = Date.now();
-  for (let attempt = 0; attempt < 6 && !server.relayOf(target.sandboxId); attempt += 1) {
+  // At least one status, also when the relay is attached already: it is what gives the server its recent count of the
+  // environment's sandboxes, by which railway_fork starts its job beside the room check (the tools owner's 14dd999).
+  for (let attempt = 0; attempt < 6 && (attempt === 0 || !server.relayOf(target.sandboxId)); attempt += 1) {
     if (attempt) await sleep(3000);
     calls += 1;
     status = said(await server.callTool("railway_status", { cwd: project, target: "sandbox", wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] })));
@@ -927,6 +935,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   for (const fork of made) if (fork?.id && !extraSandboxes.includes(fork.id)) extraSandboxes.push(fork.id);
   const table = forkTable(timing);
   await evidence(target, name, made);
+  await harm(target, name, made);
   passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
   splitSaid(name, timing);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
@@ -1070,6 +1079,33 @@ async function evidence(target: SandboxTarget, name: string, forks: Array<{ id: 
     return `${fork!.label}: ${/^record-pid=.*$/m.exec(seen.output)?.[0] ?? `no answer (exit ${seen.status})`}; ${/^== when .*$/m.exec(seen.output)?.[0].slice(3) ?? ""}`;
   }));
   run.note(`${name}: each fork's daemon record and the pid it names (the rest is in evidence-${name}-<label>.txt)`, said.join(" | "));
+}
+
+/**
+ * The harm mark (the daemon owner's script, test/harness/fsmark.sh; coordinator's ruling after run 33-B2): the
+ * sandbox's root is one ext4 without a journal, and the platform thaws it before it fixes a copy's content, so a copy
+ * can hold damage that nothing replays. Run in every copy once it is ready: the filesystem's own error counters, the
+ * kernel's EXT4 words, a walk of every inode on the root, and whether Docker answers. A copy is DAMAGED when the
+ * error count is not 0, the walk or the kernel said anything, or Docker did not answer. Counted per pass, with
+ * whether the source had the daemon's `seal-quiet` switch on.
+ */
+const FS_MARK_SHELL = readFileSync(join(REPO, "test", "harness", "fsmark.sh"), "utf8");
+async function harm(target: SandboxTarget, name: string, copies: Array<{ id: string; label: string } | undefined>, source: SandboxTarget | undefined = target): Promise<void> {
+  const quiet = source ? (await execOnce(source, `if [ -e /work/.rlocal/seal-quiet ]; then echo on-file; elif tr '\\0' '\\n' < /proc/$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' .railway/local/apply-server.json 2>/dev/null | head -1)/environ 2>/dev/null | grep -q '^RLOCAL_SEAL_QUIET=1$'; then echo on-env; else echo off; fi`, { cwd: source.projectDir, timeoutSec: 20 }).catch(() => ({ output: "unread" }))).output.trim() : "source gone";
+  const each = await Promise.all(copies.filter((copy): copy is { id: string; label: string } => Boolean(copy?.id)).map(async copy => {
+    const seen = await execOnce({ ...target, sandboxId: copy.id }, FS_MARK_SHELL, { cwd: "/", timeoutSec: 180 }).catch(error => ({ status: 1, output: String(error) }));
+    let mark: FsMark | undefined;
+    try {
+      mark = JSON.parse(seen.output.split("\n").filter(line => line.startsWith("{")).at(-1) ?? "") as FsMark;
+    } catch {
+      mark = undefined;
+    }
+    const why = fsDamaged(mark);
+    return { label: copy.label, id: copy.id, ...(why ? { damaged: why } : {}), mark: mark ?? run.oneLine(seen.output, 300) };
+  }));
+  const damaged = each.filter(copy => copy.damaged);
+  run.numbers[`${name}Harm`] = { copies: each.length, damaged: damaged.length, sealQuiet: quiet, each };
+  run.check(`${name}: no copy is damaged (the filesystem's error count, the kernel's words, a walk of the root, Docker answering)`, each.length > 0 && damaged.length === 0, `${each.length} copies, ${damaged.length} damaged${damaged.length ? `: ${damaged.map(copy => `${copy.label} (${copy.id.slice(0, 8)}): ${copy.damaged}`).join("; ")}` : ""}; seal-quiet in the source: ${quiet}; ${each.map(copy => `${copy.label}: ${typeof copy.mark === "string" ? copy.mark : `errors ${copy.mark.errors_count}, warnings ${copy.mark.warning_count}, walked ${copy.mark.walked}, boot lines ${copy.mark.bootLines}, ${copy.mark.docker}`}`).join(" | ")}`);
 }
 
 /** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
@@ -1603,6 +1639,7 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
     return undefined;
   }
   if (!extraSandboxes.includes(saved.id)) extraSandboxes.push(saved.id);
+  await harm(target, `${leg}-resume`, [{ id: saved.id, label: "resumed" }], undefined);
   const marks = marksOf(timing);
   const disk = marks.find(entry => entry.phase === "capture:disk");
   const vouching = about.filter(line => /capture's manifest is its own teardown step's/.test(line)).length;
@@ -1723,8 +1760,10 @@ try {
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
-      if (WITH.has("again2")) await again2(staged, target, where);
+      // The pair, and its repeat: terminal, door B, terminal, door B, on the one base.
       if (WITH.has("doorb")) await doorb(staged, target, where);
+      if (WITH.has("again2")) await again2(staged, target, where);
+      if (WITH.has("doorb2")) await doorb2(staged, target, where);
       if (WITH.has("auto")) await saveLogKept(staged);
       if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);

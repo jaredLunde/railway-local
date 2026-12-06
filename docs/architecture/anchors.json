@@ -262,12 +262,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1591
+  1592
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1420
+  1421
  ],
  [
   "src/cli.ts",
@@ -282,7 +282,7 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1471
+  1472
  ],
  [
   "src/cli.ts",

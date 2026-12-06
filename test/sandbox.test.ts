@@ -2135,3 +2135,19 @@ test("ready failed: a step the daemon marks damaged says the disk cannot be used
   // The resume's vouching sentence names Docker's own directory among what no manifest covers.
   assert.ok(source.includes("Docker's own directory (its containers' state and the engine's own files), which no manifest covers; and the data stores, which recover by themselves"));
 });
+
+test("sweep facts: a copy's harm mark is damaged on an error count, a word from the walk or the kernel, Docker not answering, or no mark at all", async () => {
+  const { fsDamaged } = await import("./harness/sweep-facts.ts");
+  const clean = { errors_count: "0", warning_count: "0", walked: 121328, walkErrors: "", ext4Words: "", bootLines: 2, docker: "7 containers listed" };
+  assert.equal(fsDamaged(clean), undefined);
+  assert.equal(fsDamaged({ ...clean, docker: "0 containers listed" }), undefined);
+  assert.equal(fsDamaged(undefined), "the mark could not be read");
+  assert.equal(fsDamaged({ ...clean, errors_count: "3" }), "errors_count 3");
+  assert.match(fsDamaged({ ...clean, errors_count: "cat: /sys/fs/ext4//errors_count: No such file or directory" })!, /^errors_count cat:/);
+  assert.match(fsDamaged({ ...clean, walkErrors: "find: '/var/lib/docker/containers/558a': Structure needs cleaning;" })!, /^the walk: find:/);
+  assert.match(fsDamaged({ ...clean, ext4Words: "EXT4-fs error (device vdc): ext4_lookup:1855: inode #12: comm find: deleted inode referenced;" })!, /^the kernel: EXT4-fs error/);
+  assert.equal(fsDamaged({ ...clean, docker: "" }), "docker: ");
+  // The script is in the repository and prints the fields the rule reads.
+  const script = (await import("node:fs")).readFileSync(new URL("./harness/fsmark.sh", import.meta.url), "utf8");
+  for (const field of ["errors_count", "warning_count", "walked", "walkErrors", "ext4Words", "bootLines", "docker"]) assert.ok(script.includes(`"${field}"`), field);
+});
