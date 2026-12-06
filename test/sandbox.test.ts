@@ -596,3 +596,47 @@ test("the bring-up's wait for a copy's daemon is bounded by the clock, says what
   writeFileSync(answer, `{"id":"x","status":200,"reply":{"lock":"failed"}}\n`);
   assert.equal(wait({ totalSec: 5, silentSec: 1 }).status, 48);
 });
+
+test("before a base is copied its rlocal is brought to this checkout's tree: nothing when it already is, the difference in one exec, the whole tree when it holds another's", async () => {
+  const { bringToolTo } = await import("../src/sandbox.ts");
+  const local = temp("rlocal-tool");
+  const remote = join(temp("rlocal-opt"), "rlocal");
+  const loaded = { state: new StateDir(temp("rlocal-state")) };
+  writeFileSync(join(local, "a.ts"), "one\n");
+  const box = { id: "base-1", project: "p", environment: "e", domains: {} } as never;
+  const commands: string[] = [];
+  // The exec, here: the command run by sh with what was sent on its stdin.
+  const run = async (_cwd: string, _box: unknown, command: string, input?: Buffer, sink?: (text: string) => void): Promise<number> => {
+    commands.push(command);
+    const ran = spawnSync("sh", ["-c", command], { input, encoding: "utf8" });
+    sink?.(ran.stdout);
+    return ran.status ?? 1;
+  };
+  const bring = () => bringToolTo(loaded, box, local, run as never, local, remote);
+  // Never sent: the whole tree, one exec.
+  assert.deepEqual({ ...(await bring()), bytes: 0 }, { sent: 1, removed: 0, bytes: 0, full: true, execs: 1, ok: true });
+  assert.equal(readFileSync(join(remote, "a.ts"), "utf8"), "one\n");
+  // The same tree: no exec at all.
+  assert.deepEqual(await bring(), { sent: 0, removed: 0, bytes: 0, full: false, execs: 0, ok: true });
+  assert.equal(commands.length, 1);
+  // One file changed, one added: the difference, one exec; a copy of the base then needs nothing (a fork inherits the base's record).
+  writeFileSync(join(local, "a.ts"), "two\n");
+  writeFileSync(join(local, "b.ts"), "new\n");
+  const delta = await bring();
+  assert.deepEqual([delta.sent, delta.full, delta.execs, delta.ok], [2, false, 1, true]);
+  assert.equal(readFileSync(join(remote, "a.ts"), "utf8"), "two\n");
+  const fork = stageSync(loaded, "base-1", "tool", local, remote, ["./node_modules", "./.git", "./demo", "./test", "./docs", ".railway/local"]);
+  assert.equal(fork.sent + fork.removed, 0);
+  assert.equal(fork.part, undefined);
+  // The sandbox holds a tree this checkout did not send (another checkout's): refused untouched, then the whole tree, two execs.
+  writeFileSync(join(remote, ".rlocal-sync"), "someone-elses");
+  writeFileSync(join(local, "a.ts"), "three\n");
+  const resent = await bring();
+  assert.deepEqual([resent.full, resent.execs, resent.ok], [true, 2, true]);
+  assert.equal(readFileSync(join(remote, "a.ts"), "utf8"), "three\n");
+  // An exec that fails otherwise is reported, and nothing is recorded as held.
+  writeFileSync(join(local, "a.ts"), "four\n");
+  const failed = await bringToolTo(loaded, box, local, (async () => 1) as never, local, remote);
+  assert.equal(failed.ok, false);
+  assert.equal((await bring()).sent, 1);
+});

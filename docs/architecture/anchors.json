@@ -397,7 +397,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1606
+  1637
  ],
  [
   "src/sandbox.ts",
@@ -412,7 +412,7 @@
  [
   "src/sandbox.ts",
   "Forked volumes need the sandbox API",
-  782
+  813
  ],
  [
   "src/sandbox.ts",
@@ -422,12 +422,12 @@
  [
   "src/sandbox.ts",
   "async function bringUp",
-  920
+  951
  ],
  [
   "src/sandbox.ts",
   "async function stillThere",
-  730
+  761
  ],
  [
   "src/sandbox.ts",
@@ -437,7 +437,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2181
+  2220
  ],
  [
   "src/sandbox.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2643
+  2682
  ],
  [
   "src/sandbox.ts",
@@ -477,17 +477,17 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2061
+  2100
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2141
+  2180
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1329
+  1360
  ],
  [
   "src/sandbox.ts",
@@ -497,7 +497,7 @@
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1184
+  1215
  ],
  [
   "src/sandbox.ts",
@@ -512,12 +512,12 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  1667
+  1698
  ],
  [
   "src/sandbox.ts",
   "export function loadForSandbox",
-  712
+  743
  ],
  [
   "src/sandbox.ts",
@@ -527,17 +527,17 @@
  [
   "src/sandbox.ts",
   "export function planInSandbox",
-  692
+  723
  ],
  [
   "src/sandbox.ts",
   "export function readEnvironmentFor",
-  840
+  871
  ],
  [
   "src/sandbox.ts",
   "export function treeDifference",
-  675
+  706
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2599
+  2638
  ],
  [
   "src/sandbox.ts",
@@ -562,7 +562,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2081
+  2120
  ],
  [
   "src/sandbox.ts",
@@ -577,22 +577,22 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2631
+  2670
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  1948
+  1983
  ],
  [
   "src/sandbox.ts",
   "umask 077 && gunzip",
-  1020
+  1051
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1369
+  1400
  ],
  [
   "src/state-feed.ts",
