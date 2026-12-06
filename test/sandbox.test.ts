@@ -8,7 +8,7 @@ import { COPY_BOOT_SHELL, HOLD_SHELL, RELEASE_SHELL } from "../src/isolation.ts"
 import { sandboxCreateInput } from "../src/raildev.ts";
 import { autoTemplateName, buildInputs, chooseStart, framePolicy, loadForSandbox, packParts, signalFilter, stageSync, supersededTemplates, templateDataShell, templateStartRequest } from "../src/sandbox.ts";
 import { StateDir } from "../src/state.ts";
-import { checkCount, factsOf, gitSound, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./harness/sweep-facts.ts";
+import { checkCount, checkTold, factsOf, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./harness/sweep-facts.ts";
 
 // Offline: no sandbox, no network. The rules of `rlocal sandbox` that can be stated as functions, and the shell
 // its one exec runs, run here against directories on this machine.
@@ -1523,7 +1523,7 @@ test("sweep facts: git is sound when fsck --full exits 0 and status can be read"
 
 test("sweep facts: the base's workload is the same processes after a freeze (start time and pid unchanged); a restarted or missing container is named", () => {
   const before = "/app-api-1 running 2026-12-06T10:00:00Z 411;/app-db-1 running 2026-12-06T10:00:01Z 380;";
-  assert.deepEqual(sameProcesses(before, before), { same: true, count: 2, changed: [] });
+  assert.deepEqual(sameProcesses(before, before), { same: true, count: 2, changed: [], jobs: [] });
   const restarted = "/app-api-1 running 2026-12-06T10:09:00Z 911;/app-db-1 running 2026-12-06T10:00:01Z 380;";
   const said = sameProcesses(before, restarted);
   assert.equal(said.same, false);
@@ -1533,6 +1533,37 @@ test("sweep facts: the base's workload is the same processes after a freeze (sta
   assert.equal(sameProcesses(before, before.replace("running 2026-12-06T10:00:01Z 380", "paused 2026-12-06T10:00:01Z 380")).same, false, "still paused is not the same as running");
   assert.equal(sameProcesses("", "").same, false, "nothing read is not 'the same'");
   assert.equal(sameProcesses(undefined, before).same, false);
+});
+
+test("sweep facts: a job run by a schedule is not one of 'the same processes'; one that started meanwhile is listed apart with its time, placed against the seal", () => {
+  // Run 30 B: the fixture's cron job had never run before the seal and had run by the read after the unseal.
+  const before = "/app-api-1 running 2026-12-06T14:28:33Z 3763 -;/app-trending-1 created 0001-01-01T00:00:00Z 0 job;";
+  const after = "/app-api-1 running 2026-12-06T14:28:33Z 3763 -;/app-trending-1 exited 2026-12-06T14:30:41.167Z 0 job;";
+  const said = sameProcesses(before, after);
+  assert.deepEqual(said, { same: true, count: 1, changed: [], jobs: [{ name: "app-trending-1", started: "2026-12-06T14:30:41.167Z" }] });
+  assert.deepEqual(sameProcesses(before, before).jobs, [], "a job that did not start is not listed");
+  assert.equal(sameProcesses(before, after.replace("3763 -", "9000 -")).same, false, "a long-running container that changed still fails beside a job");
+  assert.equal(sameProcesses("/app-trending-1 created 0001-01-01T00:00:00Z 0 job;", "/app-trending-1 created 0001-01-01T00:00:00Z 0 job;").same, false, "only jobs read is not 'the same processes'");
+  const asked = Date.parse("2026-12-06T14:29:23.800Z");
+  const answered = Date.parse("2026-12-06T14:30:41.347Z");
+  const inside = jobsSaid(said.jobs, asked, answered);
+  assert.equal(inside.inside, 1);
+  assert.match(inside.text, /INSIDE the seal: 77367 ms after it was asked, 180 ms before the unseal answered/);
+  assert.match(jobsSaid(said.jobs, asked, answered - 1000).text, /820 ms AFTER the unseal answered/);
+  assert.equal(jobsSaid(said.jobs, asked, answered - 1000).inside, 0);
+  assert.match(jobsSaid(said.jobs, answered, answered + 5).text, /BEFORE the seal was asked/);
+  assert.match(jobsSaid(said.jobs, undefined, answered).text, /seal's times were not read/);
+  assert.deepEqual(jobsSaid([], asked, answered), { inside: 0, text: "no job started" });
+});
+
+test("sweep facts: a fork's check says how long after its up it was asked; a first fail asked again stays a fail with both kept", () => {
+  const up = Date.parse("2026-12-06T14:31:53.500Z");
+  assert.deepEqual(checkTold({ check: "23 of 23 checks passed", checkAt: "2026-12-06T14:31:56.000Z" }, up), { ok: true, text: "check 23 of 23, asked 2.5 s after its up returned" });
+  const twice = checkTold({ check: "✗ web\n4 of 23 checks failed", checkAt: "2026-12-06T14:31:56.000Z", checkAgain: "23 of 23 checks passed" }, up);
+  assert.equal(twice.ok, false, "a pass on the second ask does not re-score the first");
+  assert.match(twice.text, /4 of 23 FAILED, asked 2\.5 s after its up returned; asked again 30 s later: check 23 of 23/);
+  assert.match(checkTold({ check: "4 of 23 checks failed", checkAgain: "2 of 23 checks failed" }, undefined).text, /time not read; asked again 30 s later: check: 2 of 23 FAILED/);
+  assert.equal(checkTold(undefined, up).ok, false);
 });
 
 test("sweep facts: rlocal check's own count is n of n, or it is not a pass", () => {

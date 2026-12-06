@@ -9,6 +9,10 @@ export interface StoreFacts {
   containers?: string;
   daemon?: { pid?: number; sealInEnv?: string[]; error?: string };
   check?: string;
+  checkAt?: string;
+  checkEndedAt?: string;
+  checkAgain?: string;
+  checkAgainAt?: string;
 }
 
 /** The one JSON line the script printed, or undefined (an exec that failed prints none). */
@@ -84,17 +88,59 @@ export function gitSound(git: StoreFacts["git"]): { ok: boolean; text: string } 
   return { ok: fsckExit === "0" && statusExit === "0", text: `fsck --full exit ${fsckExit}${fsckSaid.length ? ` (${fsckSaid.join(" | ").slice(0, 160)})` : ""}; status exit ${statusExit}, ${lines ?? "?"} line(s), sum ${sum ?? "?"}; ${git?.branch ?? "?"} at ${git?.head ?? "?"}` };
 }
 
-/** `name status startedAt pid;…` -> name -> the process it is. */
-const processesOf = (containers: string | undefined): Map<string, string> => new Map((containers ?? "").split(";").filter(Boolean).map(row => row.trim().split(" ")).filter(parts => parts.length >= 4).map(([name, status, started, pid]) => [name!, `${status} since ${started} pid ${pid}`]));
+/** `name status startedAt pid [job];…` -> name -> the process it is. A fifth word `job` marks one run to completion by a schedule. */
+const processesOf = (containers: string | undefined): Map<string, { said: string; started: string; job: boolean }> =>
+  new Map(
+    (containers ?? "")
+      .split(";")
+      .filter(Boolean)
+      .map(row => row.trim().split(" "))
+      .filter(parts => parts.length >= 4)
+      .map(([name, status, started, pid, kind]) => [name!, { said: `${status} since ${started} pid ${pid}`, started: started!, job: kind === "job" }]),
+  );
 
 /**
  * Whether the base's workload is the SAME processes after the unseal as before the seal (a freeze thaws them: start
- * time and pid unchanged), and which are not. Under a stop every one is a new process; that is what a stop is.
+ * time and pid unchanged), and which are not. Under a stop every one is a new process; that is what a stop is. A JOB
+ * container (run to completion by a schedule) is not part of "the same processes": one that started in between is
+ * listed apart, in `jobs`, with its start time, since when it started is the fact that matters (`jobsSaid`).
  */
-export function sameProcesses(before: string | undefined, after: string | undefined): { same: boolean; count: number; changed: string[] } {
+export function sameProcesses(before: string | undefined, after: string | undefined): { same: boolean; count: number; changed: string[]; jobs: Array<{ name: string; started: string }> } {
   const [was, now] = [processesOf(before), processesOf(after)];
-  const changed = [...was].filter(([name, process]) => now.get(name) !== process).map(([name, process]) => `${name.replace(/^\//, "")}: ${process} -> ${now.get(name) ?? "gone"}`);
-  return { same: was.size > 0 && changed.length === 0 && now.size === was.size, count: was.size, changed };
+  const isJob = (name: string): boolean => Boolean(was.get(name)?.job || now.get(name)?.job);
+  const kept = [...was].filter(([name]) => !isJob(name));
+  const changed = kept.filter(([name, process]) => now.get(name)?.said !== process.said).map(([name, process]) => `${name.replace(/^\//, "")}: ${process.said} -> ${now.get(name)?.said ?? "gone"}`);
+  const jobs = [...now].filter(([name, process]) => isJob(name) && was.get(name)?.said !== process.said).map(([name, process]) => ({ name: name.replace(/^\//, ""), started: process.started }));
+  return { same: kept.length > 0 && changed.length === 0 && [...now].filter(([name]) => !isJob(name)).length === kept.length, count: kept.length, changed, jobs };
+}
+
+/**
+ * Where each job that started falls against the seal: before it was asked, between the ask and the unseal's answer
+ * (`inside`), or after. The job's time is the sandbox's clock and the seal's are this machine's, so a few hundred
+ * milliseconds either side of an edge is not decided by this; the times are printed for that reason.
+ */
+export function jobsSaid(jobs: Array<{ name: string; started: string }>, sealAskedMs: number | undefined, unsealAnsweredMs: number | undefined): { inside: number; text: string } {
+  if (!jobs.length) return { inside: 0, text: "no job started" };
+  let inside = 0;
+  const said = jobs.map(job => {
+    const at = Date.parse(job.started);
+    if (!Number.isFinite(at) || sealAskedMs === undefined || unsealAnsweredMs === undefined) return `${job.name} started ${job.started} (the seal's times were not read)`;
+    if (at < sealAskedMs) return `${job.name} started ${job.started}, ${sealAskedMs - at} ms BEFORE the seal was asked`;
+    if (at > unsealAnsweredMs) return `${job.name} started ${job.started}, ${at - unsealAnsweredMs} ms AFTER the unseal answered`;
+    inside += 1;
+    return `${job.name} started ${job.started}, INSIDE the seal: ${at - sealAskedMs} ms after it was asked, ${unsealAnsweredMs - at} ms before the unseal answered`;
+  });
+  return { inside, text: said.join("; ") };
+}
+
+/** How long after its up returned a fork's check was asked, and what a second ask 30 s later said if the first failed. */
+export function checkTold(facts: StoreFacts | undefined, upEndedMs: number | undefined): { ok: boolean; text: string } {
+  const first = checkCount(facts?.check);
+  const asked = facts?.checkAt ? Date.parse(facts.checkAt) : Number.NaN;
+  const since = Number.isFinite(asked) && upEndedMs !== undefined ? `asked ${((asked - upEndedMs) / 1000).toFixed(1)} s after its up returned` : "asked at a time not read";
+  if (first.ok || facts?.checkAgain === undefined) return { ok: first.ok, text: `${first.text}, ${since}` };
+  const second = checkCount(facts.checkAgain);
+  return { ok: false, text: `${first.text}, ${since}; asked again 30 s later: ${second.text}` };
 }
 
 /** `rlocal check`'s own count: `n of n checks passed`, or how many failed. */

@@ -34,7 +34,7 @@ import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } fr
 import type { Stage } from "../loops/lib.ts";
 import { hostSwap, swapDelta } from "./host-swap.ts";
 import type { SwapDelta } from "./host-swap.ts";
-import { checkCount, factsOf, gitSound, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./sweep-facts.ts";
+import { checkTold, factsOf, gitSound, jobsSaid, leftBehind, sameProcesses, sameStores, sealShown, startedSaid } from "./sweep-facts.ts";
 import type { StoreFacts } from "./sweep-facts.ts";
 
 const run = newRun(option("--suite", "workspace"));
@@ -635,7 +635,7 @@ async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: str
     after.length === 1 && after[0]!.ok === true && all("fork:not-vouched").length === 0 && all("disk:checked").length === forks.length && forks.length === pass.made.length,
     `after-check: ${after.map(entry => `ok ${entry.ok} in ${entry.execMs} ms${entry.why ? ` (${entry.why})` : ""}`).join(", ") || "no mark"}; forks destroyed as not vouched: ${all("fork:not-vouched").length}; forks whose own disk check passed: ${all("disk:checked").length} of ${pass.made.length}`,
   );
-  // The base after the unseal, and every fork, read together (a dump and a check in each: nothing is timed from here on).
+  // The base after the unseal, and every fork, read together (a check first, then a dump, in each: nothing is timed from here on).
   const [base, ...inForks] = await Promise.all([storeFacts(target, `${name}-base-after`, "read", tag), ...forks.map(fork => storeFacts({ ...target, sandboxId: fork.id }, `${name}-${fork.label}`, "read", tag, "check"))]);
   for (const fork of forks) disconnect({ ...target, sandboxId: fork.id });
   // (iii) Every fork's data is the base's at the seal, by the marker and the sums; its Postgres says how it started; check n of n.
@@ -643,7 +643,9 @@ async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: str
     const facts = inForks[index];
     const stores = sameStores(base, facts);
     const started = facts?.db?.absent ? { ok: true, text: "no database" } : startedSaid(facts?.db?.started, took);
-    const checked = checkCount(facts?.check);
+    // The check is asked first in each fork, before the dump and the fsck; a fail is asked again after 30 s and stays a fail.
+    const upEnded = all("fork:up-end").find(entry => entry.label === fork.label)?.ts;
+    const checked = checkTold(facts, typeof upEnded === "number" ? upEnded : undefined);
     return { ok: stores.ok && started.ok && checked.ok, text: `${fork.label}: ${stores.text}; Postgres ${started.text}; ${checked.text}` };
   });
   run.check(
@@ -659,8 +661,13 @@ async function sealFacts(staged: Stage, target: SandboxTarget, pass: { name: str
   const processes = sameProcesses(pass.before?.containers, base?.containers);
   const unsealed = all("copy:unsealed")[0] as { sealedMs?: number; ok?: boolean } | undefined;
   const sealedSaid = `the base was sealed ${unsealed?.sealedMs !== undefined ? (unsealed.sealedMs / 1000).toFixed(1) : "?"} s for ${pass.made.length} forks`;
-  if (took === "freeze") run.check(`${name}: after the unseal the base's workload is the same processes as before the seal (start times and pids unchanged)`, processes.same, `${processes.count} container(s) before; ${processes.changed.length ? `changed: ${processes.changed.join("; ")}` : "none changed"}; ${sealedSaid}`);
+  if (took === "freeze") run.check(`${name}: after the unseal the base's workload is the same processes as before the seal (start times and pids unchanged; jobs run by a schedule are counted apart)`, processes.same, `${processes.count} container(s) before, jobs apart; ${processes.changed.length ? `changed: ${processes.changed.join("; ")}` : "none changed"}; ${sealedSaid}`);
   else run.note(`${name}: the base's workload after a stop (new processes are what a stop is)`, `${processes.count} container(s) before; ${processes.changed.length} changed; ${sealedSaid}`);
+  // Jobs a schedule started in the base meanwhile: recorded with their times against the seal, not judged here.
+  const sealedMark = all("copy:sealed")[0] as { ts?: number; ms?: number } | undefined;
+  const unsealedAt = (unsealed as { ts?: number } | undefined)?.ts;
+  const jobs = jobsSaid(processes.jobs, sealedMark?.ts !== undefined && sealedMark.ms !== undefined ? sealedMark.ts - sealedMark.ms : undefined, unsealedAt);
+  run.note(`${name}: jobs started in the base between the read before the seal and the read after the unseal (${jobs.inside} between the seal's ask and the unseal's answer)`, `${jobs.text}; the job's time is the sandbox's clock, the seal's (asked ${sealedMark?.ts !== undefined && sealedMark.ms !== undefined ? new Date(sealedMark.ts - sealedMark.ms).toISOString() : "?"}, unseal answered ${unsealedAt !== undefined ? new Date(unsealedAt).toISOString() : "?"}) are this machine's`);
 }
 
 /**
@@ -679,6 +686,38 @@ function sealOf(marks: Array<Record<string, unknown>>): string {
   const step = marks.find(entry => entry.phase === "seal:steps");
   if (!step || typeof step.seal !== "string") return "seal not said";
   return `seal ${step.seal}${step.asked ? ` (asked for by name: ${String(step.asked)})` : " (the daemon's default)"}${step.fellBack ? `, fell back: ${String(step.fellBack)}` : ""}`;
+}
+
+/**
+ * What a person meets (decision auto-template-on): with `--with auto` the base is brought up with the automatic
+ * template ON, so a save of it is taken in the background soon after it is ready. `--with auto,settled` waits here
+ * until that save has been taken, checked and named (its own log says so) before any fork is asked for, and reports
+ * the save's times by its marks; `--with auto` alone asks for the forks at once, while the save may be in flight.
+ * The wait is bounded on no progress (the save's log not growing for five minutes), never on total time.
+ */
+async function settled(staged: Stage, target: SandboxTarget): Promise<void> {
+  const log = join(staged.copy.project, ".railway", "local", "auto-template.log");
+  const began = Date.now();
+  let [text, grewAt, kept, gaveUp] = ["", Date.now(), false, false];
+  while (!kept && !gaveUp && Date.now() - grewAt < 5 * 60_000) {
+    const now = existsSync(log) ? readFileSync(log, "utf8") : "";
+    if (now.length !== text.length) grewAt = Date.now();
+    text = now;
+    kept = /automatic template \S+ saved from sandbox/.test(text);
+    gaveUp = /no automatic template was (saved|kept)/.test(text);
+    if (!kept && !gaveUp) await sleep(3000);
+  }
+  const marks = marksOf(join(LOGS, "base-timing.jsonl"));
+  const at = (phase: string) => marks.filter(entry => entry.phase === phase).at(-1);
+  const [asked, answered, after, named] = [at("save:request"), at("save:answered"), at("save:after"), at("save:named")];
+  const span = (from: Record<string, unknown> | undefined, to: Record<string, unknown> | undefined) => (from && to ? `${((Number(to.ts) - Number(from.ts)) / 1000).toFixed(1)} s` : "no marks");
+  run.check(
+    "auto: the base's background save was taken, checked and named before any fork was asked for",
+    kept,
+    `waited ${Math.round((Date.now() - began) / 1000)} s after the bring-up returned; the platform answered the save ${span(asked, answered)} after it was asked (${marks.filter(entry => entry.phase === "save:request").length} request(s)); the after-check ${after ? `ok ${after.ok}` : "no mark"}; named in ${named?.ms ?? "?"} ms; the save's log: ${run.oneLine(text.split("\n").filter(Boolean).slice(-4).join(" | "), 500)}`,
+  );
+  // The base at rest again before the timed fork: the save's hold released, nothing building.
+  await sleep(15_000);
 }
 
 /** A fourth pass on the same base, the default order under the STOP seal (RLOCAL_SEAL=stop sent with /seal), to set beside the freeze like for like. */
@@ -1375,7 +1414,7 @@ try {
     // Every time of this run is of this slice and size: a time from another slice is never set beside it.
     run.note("the slice and size every time of this run is of", `${ONLY === "all" ? "the whole fixture (no --only)" : `--only ${ONLY}`}, size ${SIZE}`);
     // The template leg needs the base's bring-up to save its automatic template.
-    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up", 20 * 60_000, WITH.has("template") ? { RLOCAL_TIMING_FILE: join(LOGS, "base-timing.jsonl") } : {});
+    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !((WITH.has("template") || WITH.has("auto")) && arg === "--no-auto-template"))], "1-up", 20 * 60_000, WITH.has("template") || WITH.has("auto") ? { RLOCAL_TIMING_FILE: join(LOGS, "base-timing.jsonl") } : {});
     const saved = recordOf(copy.project);
     run.timings.upS = up.seconds;
     run.check("bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started", up.status === 0 && Boolean(saved?.id) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; ${run.oneLine(up.output.split("\n").filter(line => /Ready in|daemon|could not/i.test(line)).join(" | "), 240)}`);
@@ -1391,6 +1430,7 @@ try {
       }
       if (WITH.has("once")) await once(staged, target, where);
       if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
+      if (WITH.has("settled")) await settled(staged, target);
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);

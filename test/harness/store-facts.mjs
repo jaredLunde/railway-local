@@ -4,8 +4,10 @@
 //   mark <tag>   writes a marker into every store there is: a Postgres row, a Redis key, a bucket object.
 //   read <tag>   one JSON line: the stores (the marker of <tag>, rows, checksums, how Postgres started), git, the
 //                containers' start times and pids, the daemon's own environment for RLOCAL_SEAL. With a third
-//                argument: `check` adds `rlocal check`'s count; `light` leaves out what loads the machine (the
-//                dump, git fsck), for a read made just before a timed command.
+//                argument: `check` adds `rlocal check`'s count, asked FIRST, before the dump and the fsck load the
+//                machine, with the time it was asked; one that fails is asked once more 30 s later and both are
+//                kept. `light` leaves out what loads the machine (the dump, git fsck), for a read made just before
+//                a timed command.
 // No secret is printed: passwords are read inside the store's own container and never echoed.
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -38,6 +40,19 @@ if (mode === "mark") {
   console.log(JSON.stringify(out));
 } else {
   const out = { mode: "read", tag, at: new Date().toISOString(), sandbox: process.env.RAILWAY_SANDBOX_ID };
+  if (extra === "check") {
+    // Before anything that loads the machine: a check that times out beside a dump says nothing of the routes.
+    const ask = () => sh("NO_COLOR=1 /opt/rlocal/bin/rlocal check 2>&1 | grep -E '✗|checks (passed|failed)' | cut -c1-200 | head -6", 240_000);
+    const passed = text => /(\d+) of \1 checks passed/.test(text) && !text.includes("✗");
+    out.checkAt = new Date().toISOString();
+    out.check = ask();
+    out.checkEndedAt = new Date().toISOString();
+    if (!passed(out.check)) {
+      sh("sleep 30");
+      out.checkAgainAt = new Date().toISOString();
+      out.checkAgain = ask();
+    }
+  }
   out.db = !db
     ? { absent: true }
     : {
@@ -75,8 +90,9 @@ if (mode === "mark") {
     head: sh("git rev-parse --short HEAD"),
     branch: sh("git symbolic-ref --short HEAD"),
   };
-  // The workload's processes: a container that was frozen and thawed keeps its start time and its pid.
-  out.containers = sh(`docker ps -a --format '{{.Names}}' | grep -v -- '-railway-router-' | sort | while read -r n; do docker inspect -f '{{.Name}} {{.State.Status}} {{.State.StartedAt}} {{.State.Pid}}' "$n"; done | tr '\\n' ';'`);
+  // The workload's processes: a container that was frozen and thawed keeps its start time and its pid. A fifth word
+  // says which are jobs (run to completion by a schedule: the cron label), which are not "the same processes".
+  out.containers = sh(`docker ps -a --format '{{.Names}}' | grep -v -- '-railway-router-' | sort | while read -r n; do docker inspect -f '{{.Name}} {{.State.Status}} {{.State.StartedAt}} {{.State.Pid}} {{if index .Config.Labels "dev.railway.local.cron"}}job{{else}}-{{end}}' "$n"; done | tr '\\n' ';'`);
   // The daemon's own environment: whether a seal kind was forced on it (RLOCAL_SEAL's word if it is set: stop or freeze, nothing secret).
   try {
     const pid = JSON.parse(readFileSync(".railway/local/apply-server.json", "utf8")).pid;
@@ -84,6 +100,5 @@ if (mode === "mark") {
   } catch (error) {
     out.daemon = { error: String(error).slice(0, 160) };
   }
-  if (extra === "check") out.check = sh("NO_COLOR=1 /opt/rlocal/bin/rlocal check 2>&1 | grep -E '✗|checks (passed|failed)' | cut -c1-200 | head -6", 240_000);
   console.log(JSON.stringify(out));
 }
