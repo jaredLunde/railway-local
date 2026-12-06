@@ -371,7 +371,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_ship",
     title: "Ship the verified commit",
     description:
-      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it, in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it (with an address, how to ask it yourself; with none and a deploy that reported success, say yes by the deploy\'s own output first and the limit after), in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
     inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -2381,11 +2381,17 @@ export function notShippable(record: VerifiedRecord | undefined, now: { head: st
  */
 export function productionAddresses(site: Pick<remote.Site, "evaluated" | "stateDir">): Address[] {
   const found: Address[] = [];
+  const health = new Map<string, string>();
   const add = (service: string, domain: string, from: string, root?: string | null) => {
     if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(domain)) return;
-    if (!found.some(each => each.url === `https://${domain}`)) found.push({ service, url: `https://${domain}`, from, ...(root ? { root } : {}) });
+    if (!found.some(each => each.url === `https://${domain}`)) found.push({ service, url: `https://${domain}`, from, ...(root ? { root } : {}), ...(health.get(service) ? { health: health.get(service)! } : {}) });
   };
   const roots = new Map<string, string>();
+  try {
+    for (const resource of site.evaluated.project.resources ?? []) if (resource.deploy?.healthcheckPath) health.set(resource.name, resource.deploy.healthcheckPath);
+  } catch {
+    // No health path is read: the address is given without one.
+  }
   try {
     for (const resource of site.evaluated.project.resources ?? []) {
       if (resource.source?.rootDirectory) roots.set(resource.name, resource.source.rootDirectory);

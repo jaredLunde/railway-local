@@ -1626,11 +1626,11 @@ test("production's public addresses are read without asking the platform: the do
   const { join } = await import("node:path");
   const stateDir = mkdtempSync(join(tmpdir(), "rlocal-addresses-"));
   try {
-    const evaluated = { project: { resources: [{ name: "web", type: "service", source: { rootDirectory: "apps/web" }, networking: { serviceDomains: { "web-production.example.app": { port: 8080 } }, customDomains: { "launchpad.example.com": null } } }, { name: "api", type: "service", source: { rootDirectory: "apps/api" } }, { name: "db", type: "database" }] } };
+    const evaluated = { project: { resources: [{ name: "web", type: "service", source: { rootDirectory: "apps/web" }, deploy: { healthcheckPath: "/healthz" }, networking: { serviceDomains: { "web-production.example.app": { port: 8080 } }, customDomains: { "launchpad.example.com": null } } }, { name: "api", type: "service", source: { rootDirectory: "apps/api" } }, { name: "db", type: "database" }] } };
     const site = { evaluated, stateDir } as unknown as Parameters<typeof server.productionAddresses>[0];
     assert.deepEqual(server.productionAddresses(site), [
-      { service: "web", url: "https://web-production.example.app", from: "the Railway file", root: "apps/web" },
-      { service: "web", url: "https://launchpad.example.com", from: "the Railway file", root: "apps/web" },
+      { service: "web", url: "https://web-production.example.app", from: "the Railway file", root: "apps/web", health: "/healthz" },
+      { service: "web", url: "https://launchpad.example.com", from: "the Railway file", root: "apps/web", health: "/healthz" },
     ]);
     // The record a start from an environment keeps: only names and domains are taken; a variable in it never appears.
     writeFileSync(join(stateDir, "environment.json"), JSON.stringify({ services: [{ name: "api", variables: { SECRET: "hunter2secret" }, serviceDomains: [{ domain: "api-production.example.app" }], customDomains: [] }, { name: "web", serviceDomains: [{ domain: "web-production.example.app" }] }] }));

@@ -676,7 +676,7 @@ scene("ship: a push held silent by the remote before the branch moves is said to
 
 // ---- 8. the way to look, and what to tell the person (door B, S4 run 2) --------------------------------------------------
 
-import { addressesIn, closingLines, describeAddresses } from "../../mcp/ship.ts";
+import { addressesIn, askYourself, claimsSuccess, closingLines, describeAddresses, productionSaid } from "../../mcp/ship.ts";
 
 scene("ship: a merge's result ends with the three things to tell the person, in order (merged at which commit; the branch holds what was verified; production and how that is known), then production's addresses with the services the merge changed first", async w => {
   deployHook(w, `  echo "deploying api"\n  echo "api: https://api-production.example.app/health 200"\n  echo "SHIPPED $new: api in 83.9s; health 200"`);
@@ -691,7 +691,7 @@ scene("ship: a merge's result ends with the three things to tell the person, in 
     "Tell the person these three things, in this order:",
     `  1. Merged: main on origin is at ${tip.slice(0, 8)}.`,
     `  2. main holds exactly what was verified: its tree is the tree railway_check passed on (${w.verified.tree.slice(0, 8)}).`,
-    `  3. Production: by origin's own output during the push, whose last line was "SHIPPED ${tip}: api in 83.9s; health 200". That is the remote's account, not something this tool looked at: say it as that, or look yourself and say what you saw.`,
+    `  3. Production: YES, by the deploy's own output (origin's own output during the push), whose last line was "SHIPPED ${tip}: api in 83.9s; health 200". Say that first; then ask it yourself and say what you saw: curl -i https://launchpad.example.com ; curl -i https://api-production.example.app/health (production answers: only read).`,
   ]);
   // The world's change is in a.txt at the root: the service whose directory is the root is marked changed and comes first; the address the remote printed is there with where it came from.
   assert.match(closing, /\nTo look at production yourself, request the services this merge changed \(an HTTP request from here; what answers is production, so only read\): site https:\/\/launchpad\.example\.com \(from the environment's record on this machine\)\.\nOther public addresses of production: api https:\/\/api-production\.example\.app\/health \(from origin's own lines\); web https:\/\/web-production\.example\.app \(from the Railway file\)\.$/);
@@ -704,6 +704,41 @@ scene("ship: a merge's result ends with the three things to tell the person, in 
 scene("ship: with no address knowable the result says so in one line, and production is UNKNOWN rather than not deployed", async w => {
   const result = await ship({ ...base(w), merge: true, confirm: yes });
   assert.match(result.text, /  3\. Production: UNKNOWN to this tool \(see above for why\)\. Do not say nothing was deployed: say it is unknown, or look yourself and say what you saw\.\nNo public address of production is known to this tool \(none in the remote's lines, the Railway file, or an environment record on this machine\): to look at production yourself, ask the person for its address\.$/);
+});
+
+scene("ship: a deploy that reported success and no address known (door B, S4 run 3): the third line says YES by the deploy's own output first and the limit after, never to lead with what cannot be confirmed", async w => {
+  // The stand-in of that run: it names the merge, the services and a verdict, and prints no address; the Railway file declares no domain and no environment record is on the machine.
+  deployHook(w, `  echo "Merge $old..$new -> launchpad-app / production (raildev)"\n  echo "  api: deploying"\n  echo "SHIPPED $new: api in 81.4s, web in 38.4s; health 200; no failures"`);
+  const result = await ship({ ...base(w), merge: true, confirm: yes, addresses: [] });
+  const third = result.text.split("\n").find(line => line.startsWith("  3. Production:"))!;
+  assert.match(third, /^  3\. Production: YES, by the deploy's own output \(origin's own output during the push\), whose last line was "SHIPPED [0-9a-f]{40}: api in 81\.4s, web in 38\.4s; health 200; no failures"\. Asked "is production running it\?", answer YES by that output FIRST and quote the line; only then the limit: this tool did not request production itself, because no address of it is known here\. Do not lead with what you cannot confirm\.$/);
+  assert.ok(third.indexOf("YES") < third.indexOf("limit"), "the answer comes before the limit");
+  assert.match(result.text, /\nNo public address of production is known to this tool /);
+});
+
+test("ship: what a deploy printed last counts as success only by its own plain claim; how to ask production oneself names the changed services first, with the health path the Railway file declares", () => {
+  for (const line of ["SHIPPED 580ed71: api in 81.4s, web in 38.4s; health 200", "Deployment successful", "deploy complete", "api deployed"]) assert.equal(claimsSuccess(line), true, line);
+  for (const line of ["NOT SHIPPED 580ed71: api failed", "SHIPPED WITH PROBLEMS: web health 502", "deploying api", "remote: Resolving deltas: 100% (3/3), done.", "deploy failed", "health 200 then rolled back"]) assert.equal(claimsSuccess(line), false, line);
+  assert.equal(askYourself([]), "");
+  assert.equal(
+    askYourself([
+      { service: "web", url: "https://web.example.app", from: "the Railway file", health: "/" },
+      { service: "api", url: "https://api.example.app", from: "the Railway file", health: "/health", changed: true },
+      { service: "api", url: "https://api.example.app", from: "the environment's record on this machine" },
+      { service: "docs", url: "https://docs.example.app", from: "the Railway file" },
+    ]),
+    "ask it yourself and say what you saw: curl -i https://api.example.app/health ; curl -i https://web.example.app/ (production answers: only read)",
+  );
+  // A path the remote printed is kept as printed.
+  assert.match(askYourself([{ service: "api", url: "https://api.example.app/ready", from: "origin's own lines", health: "/health" }]), /curl -i https:\/\/api\.example\.app\/ready /);
+  const after = { remote: "origin", into: "main", tip: "b".repeat(40), via: "push" as const, said: ["deploying api", "api: still starting"], hooks: ["post-receive"], waitedMs: 0 };
+  // A last line that claims nothing is the remote's account, not a yes.
+  assert.equal(productionSaid(after), `by origin's own output during the push, whose last line was "api: still starting". That is the remote's account, not something this tool looked at: say it as that`);
+  assert.match(productionSaid(after, [{ service: "api", url: "https://api.example.app", from: "the Railway file", health: "/health" }]), /say it as that, or ask it yourself and say what you saw: curl -i https:\/\/api\.example\.app\/health /);
+  // Already merged: the output is that of the push that carried the merge.
+  assert.match(productionSaid({ ...after, via: "already", said: ["SHIPPED abc: health 200"] }), /^YES, by the deploy's own output \(origin's own output of the push that carried the merge\)/);
+  // GitHub's record of success, with an address: how to ask follows it.
+  assert.equal(productionSaid({ ...after, hooks: undefined, said: [], via: "site", deployments: [{ environment: "production", state: "success" } as never] }, [{ service: "web", url: "https://web.example.app", from: "the Railway file" }]), "RUNNING IT (production), as GitHub's deployment record says; ask it yourself and say what you saw: curl -i https://web.example.app (production answers: only read)");
 });
 
 test("ship: production in the closing lines is running it, in flight, failed or unknown by GitHub's record; a squash says the same files; addresses in the remote's lines leave out the repository's own", () => {

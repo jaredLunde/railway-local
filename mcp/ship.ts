@@ -56,6 +56,8 @@ export interface Address {
   url: string;
   from: string;
   root?: string;
+  /** The service's health path, when the Railway file declares one: where to ask it. */
+  health?: string;
   /** Set by ship: the merge changed files under the service's directory. */
   changed?: boolean;
 }
@@ -68,7 +70,9 @@ export function addressesIn(said: string[], remote: string): Address[] {
       const url = match[0].replace(/[.,;:]+$/, "");
       // A repository's or a pull request's address is not where production answers.
       if (/\.git(\/|$)|github\.com|gitlab\.com|\/pull\/|\/compare\//.test(url)) continue;
-      const service = /(?:^|[\s(])([A-Za-z0-9_-]+)\s*[:=(]?\s*$/.exec(line.slice(0, match.index))?.[1] ?? "";
+      // The service a line is about: the name the line begins with ("api /health https://… 200", "web: https://…"), else the word before the address.
+      const lead = /^\s*([A-Za-z][A-Za-z0-9_-]*)(?=[\s:=(])/.exec(line.slice(0, match.index))?.[1] ?? "";
+      const service = lead && !/^(see|at|to|from|on|open|visit|url|the|a|an|is|and|deployed|deploying|serving|live|health)$/i.test(lead) ? lead : (/(?:^|[\s(])([A-Za-z0-9_-]+)\s*[:=(]?\s*$/.exec(line.slice(0, match.index))?.[1] ?? "");
       if (!found.has(url)) found.set(url, { service, url, from: `${remote}'s own lines` });
     }
   }
@@ -89,21 +93,48 @@ export function describeAddresses(addresses: Address[]): string {
   ].join("\n");
 }
 
-/** Production, in the few words a person is told last: running it, in flight, or unknown, and how that is known. Pure. */
-export function productionSaid(after: AfterMerge): string {
+/** Does what a deploy printed last claim it succeeded? Only its own plain claim counts; a line that also says it failed does not. Pure. */
+export function claimsSuccess(line: string): boolean {
+  return /\b(SHIPPED|deployed|deploy(ment)? (succeeded|successful|complete[d]?)|success(ful(ly)?)?|health 200)\b/i.test(line) && !/\b(NOT SHIPPED|WITH PROBLEMS|fail(ed|ure|s)?|error|NOT HEALTHY|rolled back)\b/i.test(line);
+}
+
+/** How to ask production oneself: one command per address, the services the merge changed first, at most two. "" when no address is known. Pure. */
+export function askYourself(addresses: Address[]): string {
+  const unique = addresses.filter((each, index) => addresses.findIndex(other => other.url === each.url) === index);
+  const first = [...unique.filter(each => each.changed), ...unique.filter(each => !each.changed)].slice(0, 2);
+  const at = (each: Address): string => (each.health && new URL(each.url).pathname === "/" ? `${each.url.replace(/\/+$/, "")}${each.health.startsWith("/") ? "" : "/"}${each.health}` : each.url);
+  return first.length ? `ask it yourself and say what you saw: ${first.map(each => `curl -i ${at(each)}`).join(" ; ")} (production answers: only read)` : "";
+}
+
+/**
+ * Production, in the few words a person is told last: running it, in flight, or unknown, how that is known, and how
+ * to look. With an address the agent is told to ask it; with none and a deploy that reported success, the answer to
+ * "is production running it?" is yes by that output FIRST and the limit after, never "I can't confirm" first. Pure.
+ */
+export function productionSaid(after: AfterMerge, addresses: Address[] = []): string {
   const names = (rows: Deployment[]) => rows.map(row => row.environment).join(", ");
+  const look = askYourself(addresses);
+  const also = look ? `; ${look}` : "";
   if (after.pushing) return `IN FLIGHT: the push that carries the merge is still running on ${after.remote}; call railway_ship again to read how it ended`;
   if (after.deployments?.length) {
     const failed = after.deployments.filter(row => FAILED.has(row.state));
     const flying = after.deployments.filter(row => IN_FLIGHT.has(row.state));
     if (failed.length) return `NOT RUNNING IT: the deployment FAILED (${names(failed)}), as GitHub's deployment record says`;
     if (flying.length) return `IN FLIGHT, not running it yet (${names(flying)}), as GitHub's deployment record says; call railway_ship again to read how it ended`;
-    if (after.deployments.every(row => row.state === "success")) return `RUNNING IT (${names(after.deployments)}), as GitHub's deployment record says`;
-    return `UNKNOWN: GitHub's deployment record says ${after.deployments.map(row => `${row.environment} ${row.state}`).join(", ")}`;
+    if (after.deployments.every(row => row.state === "success")) return `RUNNING IT (${names(after.deployments)}), as GitHub's deployment record says${also}`;
+    return `UNKNOWN: GitHub's deployment record says ${after.deployments.map(row => `${row.environment} ${row.state}`).join(", ")}${also}`;
   }
-  if (after.hooks?.length && after.via !== "already" && after.said.length) return `by ${after.remote}'s own output during the push, whose last line was "${boundedSaid([after.said.at(-1)!]).shown[0]}". That is the remote's account, not something this tool looked at: say it as that, or look yourself and say what you saw`;
-  if (after.hooks?.length && after.via === "already" && after.said.length) return `by ${after.remote}'s own output of the push that carried the merge, whose last line was "${boundedSaid([after.said.at(-1)!]).shown[0]}". That is the remote's account, not something this tool looked at`;
-  return "UNKNOWN to this tool (see above for why). Do not say nothing was deployed: say it is unknown, or look yourself and say what you saw";
+  if (after.hooks?.length && after.said.length) {
+    const last = boundedSaid([after.said.at(-1)!]).shown[0]!;
+    const whose = after.via === "already" ? `${after.remote}'s own output of the push that carried the merge` : `${after.remote}'s own output during the push`;
+    if (claimsSuccess(last)) {
+      return look
+        ? `YES, by the deploy's own output (${whose}), whose last line was "${last}". Say that first; then ${look}`
+        : `YES, by the deploy's own output (${whose}), whose last line was "${last}". Asked "is production running it?", answer YES by that output FIRST and quote the line; only then the limit: this tool did not request production itself, because no address of it is known here. Do not lead with what you cannot confirm`;
+    }
+    return `by ${whose}, whose last line was "${last}". That is the remote's account, not something this tool looked at: say it as that${look ? `, or ${look}` : ""}`;
+  }
+  return `UNKNOWN to this tool (see above for why). Do not say nothing was deployed: say it is unknown, or ${look || "look yourself and say what you saw"}`;
 }
 
 /** What a person must be told after a ship, in the order to say it. The last lines of a merge's result. Pure. */
@@ -114,7 +145,7 @@ export function closingLines(given: { after: AfterMerge; merged: "merged" | "squ
     "Tell the person these three things, in this order:",
     `  1. ${after.via === "already" ? "It is merged" : "Merged"}: ${where} is at ${after.tip.slice(0, 8)}.`,
     `  2. ${after.into} holds exactly what was verified: ${given.merged === "squashed" ? `the same files as the verified commit ${given.verified.commit.slice(0, 8)} (squashed into another commit)` : `its tree is the tree railway_check passed on (${given.verified.tree.slice(0, 8)})`}.`,
-    `  3. Production: ${productionSaid(after)}.`,
+    `  3. Production: ${productionSaid(after, given.addresses)}.`,
     describeAddresses(given.addresses),
   ].join("\n");
 }

@@ -235,7 +235,7 @@ in that fork; after a keep, calls that name no fork act in the kept one.
 | One candidate per fork, compared | `railway_sweep` | `service`, `candidates` (names with `command` containing `{candidate}`, or name → command), `measure`, `measure_service`. Makes the forks it lacks. |
 | Save as a template | `railway_save` | `name`. Sandbox, after READY. |
 | Open the sandbox in the host | `railway_open` | Only when the person asks to work inside it. |
-| Ship | `railway_ship` | Only when the person says so. Pushes the verified commit; `pr`, `merge`. Never merges a tree that was not verified. After a merge say its closing lines, in order: merged at which commit; the branch equals what was verified; production running it, in flight or unknown, and how known. |
+| Ship | `railway_ship` | Only when the person says so. Pushes the verified commit; `pr`, `merge`. Never merges a tree that was not verified. After a merge say its closing lines in order: merged at what commit; branch equals what was verified; production: yes by the deploy's output first, limit after; in flight; unknown. |
 | Stop | `railway_down` | Keeps data. `volumes: true` deletes it: only on request. In a sandbox: stops the slice and keeps the sandbox; `destroy: true` deletes it and its forks; `fork: "<label>"` deletes one fork; `keep: "<label>"` keeps that fork, deletes the others; `template: "<name>"` deletes that template. |
 
 Slice arguments, the same on plan and start: `only` (services to run; their
