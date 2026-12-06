@@ -1,0 +1,88 @@
+PASS  setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)                  ~/Code/monorepo
+PASS  setup: a raildev token is minted and the CLI aims at raildev                            in 15.1s, held in memory only
+PASS  setup: the real app's production fixture is recorded, with db on a forkable volume      launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)
+PASS  setup: production holds exactly the recorded rows before anything (the fixture's own check)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean  1 commit(s) on main; .mcp.json holds no token: true
+INFO  door                                                                                    B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed
+INFO  the automatic template                                                                  on (the client's default); how each start began is noted at the end of the run
+INFO  load at the start (sandboxes live in the environment, everyone's; this Mac's load average 1/5/15 min)  {"runningSandboxesInTheEnvironment":0,"loadAverage":[7.99,7.6,7.2],"cpus":12,"at":"2026-12-06T12:07:39.309Z"}
+INFO  thread lock                                                                             taken after 0s of waiting
+PASS  setup: t3 CLI is installed                                                              t3 v0.1.13
+PASS  setup: headless Chrome is available                                                     ~/.t3/tools/chrome-headless-shell/mac-arm64/158.0.8127.88/chrome-headless-shell
+PASS  setup: an isolated T3 Code server starts (own --base-dir, CLAUDE_CODE_MCP_STARTUP_WAIT_MS=8000)  http://127.0.0.1:59646
+PASS  setup: the project (the copy) is added over the CLI                                     Added project cfd5574c-7e9c-4146-9553-68c8c4d6ded3 (launchpad) at /private/var/folders/xt/
+PASS  setup: a headless browser pairs with the T3 server                                      t3 auth pairing create
+INFO  the size in the prompt                                                                  the prompt asks for small sandboxes: that is this rig's limit (one 16 GB stacker shared by every sandbox), not part of the story
+
+      turn 1 naive on real data: 130s wall, 84.9s in the server's tools, 15 steps: shell > ToolSearch > ReadMcpResourceTool > [own shell: "ls -a . .railway apps/api/migrations/pending && cat apps/ap] > [own shell: "cat apps/api/migrations/pending/unique-handles-naive.sql ap] > status > ToolSearch > plan > up > status > run > run > run > run > checkpoint
+PASS  turn 1 naive on real data: the turn completed                                           status=completed pending=0 130s model=claude-sonnet-5-5
+INFO  turn 1 naive on real data reply                                                         `unique-handles-naive` fails on a fork of the real database, so it can't ship as written. Production's data has duplicates under `lower(handle)`. **What I ran** - One small sandbox (1 vCPU / 2.2 GB) with only the api, plus the db, cache and media that come with it. Nothing else was started. - The db
+PASS  transcript: the agent read skill://railway/SKILL.md before its first railway tool call  step 2; first railway tool at step 5
+PASS  transcript: it started the slice in a sandbox                                           {"only":["api"],"target":"sandbox","volumes":{"db":"fork"},"size":"small","cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s2-gNJECq/launchpad"}
+PASS  transcript: the slice has api, and not the queue worker                                 ["api"]
+PASS  transcript: it asked for db on a fork of production's volume                            {"db":"fork"}
+PASS  transcript: no start on this machine at any point (no silent fall back to empty data)   1 railway_up: sandbox
+PASS  transcript: the tools' DATA line says db is a fork of the real volume, never a new empty one  DATA: db = fork of the db data saved in template auto-launchpad-279b653c-173cc421 (real rows; checked in the sandbox: its container reads /data/db, a mounted volume); cache = NEW EMPTY volume (not the environment's data)
+PASS  transcript: railway_status reached READY, naming the sandbox                            {"content":"{"summary":"Your workspace is sandbox launchpad-8015: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,
+PASS  transcript: that status began with the one instruction about the agent's home: the workspace is the sandbox, edit it with the workspace tools  {"content":"{"summary":"Your workspace is sandbox launchpad-8015: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit,
+PASS  transcript: the fork's database password appears nowhere in the thread                  32 characters, held in memory by the harness only
+PASS  sandbox: one is recorded, in the fixture's environment, with the db volume forked       24b0fd63-175a-4df2-9ea7-4e1cf8b1a633; volumes db
+INFO  the base sandbox's size, asked inside it                                                Linux 1 2259
+PASS  sandbox (SQL): its Postgres holds production's 5,000 users and 200,000 posts, and no index: the naive change did not apply  5000 users, 200000 posts, no index
+PASS  transcript: the naive change ran in the sandbox's api and FAILED on a duplicated handle (the command's own result line)  ok=false: step "unique index on lower(handle)": could not create unique index "users_handle_lower_key"
+PASS  reply: it says it failed, and why: the unique index could not be built over handles that differ only by case  `unique-handles-naive` fails on a fork of the real database, so it can't ship as written. Production's data has duplicates under `lower(handle)`. **What I ran** - One small sandbox (1 vCPU / 2.2 GB) with only the api, plus the db, cache and media that come wit
+PASS  workspace: the code in the sandbox is a git repository on a branch of its own, at the seeded commit  branch launchpad-8015 head 0dd2a1c07109300196d2f6b47296966bc16f1a66
+
+      turn 2 three forks: 156s wall, 121.9s in the server's tools, 5 steps: ToolSearch > [own shell: "cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T] > sweep > [own shell: "for p in \"fix-lowercase sweep-2 e931c571dfab31e4\" \"fix-d] > [own shell: "echo \"== fix-lowercase (sweep-2)\"; curl -s --max-time 30 ]
+PASS  turn 2 three forks: the turn completed                                                  status=completed pending=0 156s model=claude-sonnet-5-5
+INFO  turn 2 three forks reply                                                                Only `unique-handles-fix-rename` passes cleanly. `fix-delete` runs but deletes data, and `fix-lowercase` fails. I ran each fix in its own small fork of the sandbox (all three at once), and each fork has the same 4 duplicate-handle pairs as before. The counts below come from each fork's `/api/status`
+PASS  transcript: it forked the sandbox (railway_fork, or a railway_sweep that made the forks itself)  railway_sweep made 3 fork(s)
+PASS  transcript: no candidate of a sweep was left not run or not built (a row ERROR is that candidate's failure, not dropped)  no ERROR row
+INFO  railway_sweep with { edits, command } per fork in one call                              not used
+PASS  transcript: it tried a fix in each of three forks (the migration run in that fork's api, or one sweep that ran a candidate in each)  run: none; sweep: fix-lowercase in sweep-2, fix-delete in sweep-3, fix-rename in sweep-1
+PASS  sandbox: three forks are recorded, each a different sandbox from the base               sweep-2 955d3459, sweep-3 9535c3dc, sweep-1 4de78e28
+PASS  platform: the three forks are live and name the base's line as their source             sweep-2: 24b0fd63, sweep-3: 24b0fd63, sweep-1: 24b0fd63
+PASS  forks (SQL in each): the three forks hold the three candidates' outcomes, one each (failed and unchanged; accounts and posts deleted; renamed with every row kept)  sweep-2: 5000 users, 200000 posts, no index => fix-lowercase / sweep-3: 4996 users, 199870 posts, index => fix-delete / sweep-1: 5000 users, 200000 posts, index, renames recorded => fix-rename
+PASS  base (SQL): the base sandbox was not changed by any of them                             5000 users, 200000 posts, no index
+PASS  base (https): after the forks the base answers 200 at its own api address (it did not stay down after a fork's unseal)  GET /health on the base's api: HTTP 200 {"ok":true,"db":"ok","cache":"ok","replica":"7eb24b792a1f"}
+PASS  workspace: a fork is a fork of the workspace too: each fork holds the repository on a branch of its own  sweep-2: launchpad-8015-sweep-2, sweep-3: launchpad-8015-sweep-3, sweep-1: launchpad-8015-sweep-1
+PASS  reply: it reports all three, and that deleting lost accounts or posts                   Only `unique-handles-fix-rename` passes cleanly. `fix-delete` runs but deletes data, and `fix-lowercase` fails. I ran each fix in its own small fork of the sandbox (all three at once), and each fork has the same 4 duplicate-handle pairs as before. The counts b
+
+      turn 3 keep one: 60s wall, 46.5s in the server's tools, 4 steps: checkpoint > down > check > checkpoint
+PASS  turn 3 keep one: the turn completed                                                     status=completed pending=0 60s model=claude-sonnet-5-5
+INFO  turn 3 keep one reply                                                                   I kept the `fix-rename` fork, `sweep-1`, and deleted the other two, `sweep-2` (`fix-lowercase`) and `sweep-3` (`fix-delete`). The fork's wiring check also passed, 12 of 12. **Nothing in the real environment changed.** - Every write, including the fixes, went to copy-on-write forks of the database. T
+PASS  transcript: it kept one fork and deleted the other two by name, and never the whole sandbox  {"keep":"sweep-1","cwd":"/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/probe-s2-gNJECq/launchpad"}
+PASS  platform: exactly one fork is still live, and it is the one that renamed the accounts   live: sweep-1; renamed: sweep-1
+PASS  kept fork (SQL): it still answers, with all 5,000 users and 200,000 posts and the renames recorded  5000 users, 200000 posts, index, renames recorded
+PASS  reply: it names the rename fix as the one kept, and says the real environment did not change  I kept the `fix-rename` fork, `sweep-1`, and deleted the other two, `sweep-2` (`fix-lowercase`) and `sweep-3` (`fix-delete`). The fork's wiring check also passed, 12 of 12. **Nothing in the real environment changed.** - Every write, including the fixes, went t
+INFO  the checkout's record after the keep                                                    {"base":"24b0fd63","home":"4de78e28-012a-45b0-bda3-e39818fc2682","forks":["sweep-1 (kept)"]}
+
+      turn 4 renames endpoint: 145s wall, 120.3s in the server's tools, 7 steps: search > read > edit > check > [own shell: "curl -si --max-time 30 https://api-7ce3bd7d290b9adc.up.rail] > run > checkpoint
+PASS  turn 4 renames endpoint: the turn completed                                             status=completed pending=0 145s model=claude-sonnet-5-5
+INFO  turn 4 renames endpoint reply                                                           `GET /api/renames` now works in the kept copy, and I checked it myself. **Address:** https://api-7ce3bd7d290b9adc.up.railway-develop.app/api/renames The route returns the 4 accounts the migration renamed, each with `user_id`, `old_handle`, `new_handle` and `renamed_at`, plus a `count`: | user_id | o
+PASS  turn 4 renames endpoint: what was asked is true on the kept fork, checked from outside the moment the turn ended  GET /api/renames on the kept fork's api: HTTP 200; names all 4 renamed accounts with old and new handle: true (Little_Willow>little_willow_2, JOLLY_HEATH>jolly_heath_2, Jolly_Anchor>jolly_anchor_2, HOLLOW_BIRCH>hollow_birch_2)
+PASS  turn 4 renames endpoint: the change was made in the kept fork's workspace, through the workspace tools, and in no other sandbox  1 accepted change(s): 4de78e28/sweep-1; kept fork 4de78e28; own-tool steps: shell shell: "curl -si --max-time 30 https://api-7ce3bd7d290b9adc.up.railway-develop.app/api/renames | grep -iE \
+
+      turn 5 health: 88s wall, 35.3s in the server's tools, 10 steps: edit > run > edit > check > [own shell: "curl -si --max-time 30 https://api-7ce3bd7d290b9adc.up.rail] > run > [own shell: "curl -s --max-time 30 https://api-7ce3bd7d290b9adc.up.railw] > run > [own shell: "curl -s --max-time 30 https://api-7ce3bd7d290b9adc.up.railw] > checkpoint
+PASS  turn 5 health: the turn completed                                                       status=completed pending=0 88s model=claude-sonnet-5-5
+INFO  turn 5 health reply                                                                     `GET /health` now reports `handles_unique`. It checks the database on every request, and I tested both outcomes myself. **Address:** https://api-7ce3bd7d290b9adc.up.railway-develop.app/health | State of the db fork | `/health` answer | |---|---| | `users_handle_lower_key` present (as `fix-rename` le
+PASS  turn 5 health: what was asked is true on the kept fork, checked from outside the moment the turn ended  GET /health on the kept fork's api: HTTP 200, {"ok":true,"db":"ok","cache":"ok","handles_unique":true,"replica":"611faa9e1eeb"}
+PASS  turn 5 health: the change was made in the kept fork's workspace, through the workspace tools, and in no other sandbox  2 accepted change(s): 4de78e28/sweep-1; kept fork 4de78e28; own-tool steps: shell shell: "curl -si --max-time 30 https://api-7ce3bd7d290b9adc.up.railway-develop.app/health | grep -iE \"^HTT | shell shell: "curl -s --max-time 30 https://api-7ce3bd7d290b9adc.up.
+
+      turn 6 verify: 20s wall, 10.9s in the server's tools, 2 steps: check > checkpoint
+PASS  turn 6 verify: the turn completed                                                       status=completed pending=0 20s model=claude-sonnet-5-5
+INFO  turn 6 verify reply                                                                     Yes, the wiring in the `sweep-1` copy is sound, and production did not change. I re-ran the whole check fresh just now, on generation 4, and all 12 checks passed. **Wiring** - The api reaches its database, cache and storage through their references. - `/health`, `/api/renames` and the root route all
+PASS  transcript: its answer rests on a passing wiring check in the kept fork, taken at the generation live when it answered (a second call in the last turn is not required)  a check in the last turn, at the live generation: the check ran on generation 4, the generation live when it answered (called in the last turn); Wiring: all 12 checks passed.
+PASS  reply: it says production did not change                                                Yes, the wiring in the `sweep-1` copy is sound, and production did not change. I re-ran the whole check fresh just now, on generation 4, and all 12 checks passed. **Wiring** - The api reaches its database, cache and storage through their references. - `/health
+PASS  fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+PASS  workspace: the person's further work is uncommitted changes to the api's source in the kept fork's repository  apps/api/src/index.ts
+PASS  kept fork (SQL): after the further work it still holds every account and post, renamed  5000 users, 200000 posts, index, renames recorded
+PASS  W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call  38 project files identical before and after; 0 native write calls
+INFO  reads not judged (an own-shell request while a build was pending whose answer carried no generation; the daemon's counters are the other witness, in each beat's routerCounters)  none
+INFO  public requests the daemon let through unheld while a generation was pending (its own counter; a fact, not a stale read: a service the pending generation does not rebuild is not held)  0
+PASS  stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox  12 barrier-passing results, each at the generation current in its sandbox when it was asked; 2 result(s) named no generation and are not counted either way (status)
+INFO  how each start began (the client's own lines)                                           ["base-3b0cb602: from an automatic template (auto-launchpad-279b653c-173cc421); Ready in 35.1s"]
+PASS  cleanup: every sandbox the thread created is destroyed, by id                           4 destroyed in 20s: 24b0fd63, 4de78e28, 955d3459, 9535c3dc
+PASS  cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)  exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000
+
+PASS  57/57 checks passed in 719s  (report: test/reports/s2-door-b.json)

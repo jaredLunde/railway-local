@@ -782,3 +782,19 @@ code is what's answering." One refused ship on the way (uncommitted change; it c
 again, shipped). Stale reads 0; unheld-while-pending 0; local touches 0.
 Pace: start marks 23.6 and 25.5 ms on a small (healthy), end marks 57.4 and 113.6; swapping here
 752 pages in, 0 out over the run: not host slow.
+
+### S2 Migration three ways: GREEN, run 2, 57/57 in 719 s on 8e7eeb9
+
+Report `test/reports/s2-door-b.json` (run `s2-door-b-20261206T120716Z`; copy `s2-door-b.run2.json`),
+film `test/probe/film/probe-s2-20261206T120742.mp4` (also `docs/video/s2-door-b.mp4`), one small
+base and three small forks, no other sandbox live at the start, load 8.0 / 7.6 / 7.2. Base "from
+an automatic template (auto-launchpad-279b653c-173cc421); Ready in 35.1s".
+Turns 130 / 156 / 60 / 145 / 88 / 20 s; edit to verified 19.7 / 27.5 / 121.1 s (n=3, median
+27.5). One `railway_sweep`: "3 forks were made by this call … 3 candidates, one per fork, all at
+once in 17.8 s (35.7 s of runs): 1 passed, 1 passed but should not ship, 1 failed" (lowercase
+FAIL duplicate key; delete WARN users 5000 → 4996, posts 200000 → 199870; rename PASS). It kept
+sweep-1 (rename), deleted the other two, and made both further changes in the kept fork; wiring
+12 of 12 there at generation 4. After the forks the base answered 200 at its own api address.
+Stale reads 0; unheld-while-pending 0; local touches 0.
+Pace: the base's start mark 23.7 ms on a small (healthy), end 38.5; swapping here 439 pages in,
+0 out over the run: not host slow.

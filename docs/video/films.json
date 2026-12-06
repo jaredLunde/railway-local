@@ -71,6 +71,13 @@
       "size": 15342833
     },
     {
+      "file": "docs/video/s2-door-b.mp4",
+      "report": "test/reports/s2-door-b.json",
+      "run": "s2-door-b-20261206T120716Z",
+      "sha256": "121c70cf0ce23f76cdff2c3716754e7855a521db226987c0723ce215abfbafcf",
+      "size": 13966756
+    },
+    {
       "file": "docs/video/s7-door-a.mp4",
       "report": "test/reports/s7-door-a.json",
       "run": "s7-door-a-20261206T101135Z",
