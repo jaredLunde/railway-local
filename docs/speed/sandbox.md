@@ -1477,3 +1477,77 @@ Built against the daemon's `6fc7bfb`; not measured. What changed on the client:
 | the base, off the workspace path | the hold and the release of restart policies | no | the old path, with no daemon |
 | a named save | the record and the precheck | only as a fallback | when the Files API or the connection's exec fails |
 | an automatic save | the record with the hold, the manifest, the after-check, the release | not a fork's path | it takes no seal (`holds-and-seals-apart`), so the daemon's take is not asked for it; it runs behind the up |
+
+## The take's steps asked of the daemon, measured (run 31: H and N; 2026-12-06 17:32 to 18:02 UTC)
+
+Run from a clean worktree at `387ce58` (the client's `ec0a000` plus the harness's quiet file and a second repeat of
+the default pass; the daemon in it is `6fc7bfb`, which still passes a one-second look under a stop seal and patches
+the shell's text under a freeze). api slice, small. `/tmp/raildev-quiet` was held over each fork command. Evidence:
+the scratchpad's `evidence/run-31-H` and `evidence/run-31-N`.
+
+**31-H: PASS 41/41.** A first pass on the fresh base (128.3 s, the first copy's cost, not quoted), then two timed
+passes of four forks together on the base copied before: **86.2 s and 82.4 s** (run 30-A pass 3: 91.2 s). The
+host's pace at each up's start: 21.8, 22.7, 22.7, 22.8 ms and 21.9, 23.6, 27.0, 24.1 ms (healthy about 22, slow
+over 33): neither pass host slow; swap-ins 16 and 40 over the pass, no swap-outs.
+
+| | 30-A pass 3 | 31-H again | 31-H again2 |
+|---|---|---|---|
+| total | 91.1 | 86.0 | 82.2 |
+| ours | 31.3 | 24.1 | 21.3 |
+| platform | 38.6 | 38.6 | 37.3 |
+| workload | 21.2 | 23.3 | 23.7 |
+
+Row by row, seconds on the path of the fork that ended last (k, then t). All measured in the run named.
+
+| step | owner | 30-A pass 3 | again | again2 |
+|---|---|---|---|---|
+| the client starts and reaches the base's daemon | ours | 1.9 | 2.2 | 1.7 |
+| seal: the request, what was in hand, the snapshot | ours | 5.6 (the whole seal; not split then) | 5.4 | 3.5 |
+| freeze: the containers listed and paused | ours | in the 5.6 | 0.4 | 0.6 |
+| durable: the stores made durable | ours | in the 5.6 | 0.7 | 0.9 |
+| manifest: the look for a still disk | ours | 10.2 (one exec: look 1 s, syncs and manifest 4.4, the rest transport) | 0.3 | 0.3 |
+| manifest: two syncs and the manifest, by the daemon | ours | in the 10.2 | 3.6 | 3.7 |
+| copy asked to answered | platform | 13.0 | 13.5 | 12.8 |
+| CREATING to RUNNING | platform | 7.2 | 6.9 | 7.4 |
+| wait for the base's after-check | ours | 2.5 | 0.0 | 0.0 |
+| the first exec reaches the copy | platform | 6.3 | 5.8 | 5.1 |
+| the fork's own disk check | ours | 3.6 | 2.7 | 3.4 |
+| Docker's engine answers in the copy | platform | 12.1 | 12.3 | 12.1 |
+| /state and /ready | ours | 3.4 | 5.3 | 3.2 |
+| `rlocal up` in the fork, before its containers | ours | 3.2 | 2.4 | 3.0 |
+| the fork's containers come up | workload | 21.2 | 23.3 | 23.7 |
+| `rlocal up`, after its containers | ours | 0.3 | 0.4 | 0.3 |
+| results gathered, exit | ours | 0.6 | 0.6 | 0.6 |
+
+- **The manifest: 10.2 s to 3.9 and 4.0 s.** Written by the daemon inside `/seal`'s answer (`fork:whole` says
+  `by: daemon` in all three passes). The look for a still disk was asked as 0.2 s and took 0.35 and 0.33 s; the
+  syncs and the manifest 3.6 and 3.7 s. No exec.
+- **The wait for the after-check: 2.5 s to 0.0 s.** `/take-check` answered `whole=ok` in 2.9 and 2.7 s
+  (`fork:after` says `by: daemon`), 29.2 and 26.3 s into the command, before the last copy was RUNNING (33.1 and
+  30.9 s): no fork waited for it.
+- **The seal: not shorter.** The same work (request, freeze, durable) took 6.5 and 5.0 s against 5.6 s. The
+  daemon's own steps before the manifest sum to 1.25 and 1.66 s; the client waited 5.3 and 3.4 s more than the
+  daemon's steps account for, between its stream opening and `/seal`'s answer. A `/state` on the same connection
+  just after answered in 0.32 and 0.39 s, so it is not the round trip. Inferred, not measured: it is the relay
+  starting in the guest, a `node --experimental-strip-types … apply-client.ts --relay` process that the first
+  request on a new stream waits for (`relayCommand`, src/connection.ts), on a small guest with tasks waiting for a
+  CPU. No mark separates it yet. It is the largest piece of ours left on the base's side.
+- The manifest's form is as before: the file is `template-whole.fork.<token>`, and all twelve forks' own disk
+  checks (the same check as before, run in the copy) passed against it.
+- Not shown: a stop seal; any fallback path.
+
+**31-N (`named` alone): PASS 14/14.** The save took 111.5 s (30-N: 130.4 s), with a writer filling a tree beside it
+as that leg always has (the precheck waited 51.7 s for it).
+
+- The record went through the Files API (`save:record-written`: `by: files`). On the saved disk:
+  `/work/.rlocal-template.json`, mode 644, root:root, 9287 bytes, sha256 `759ebb7f…` : the size and hash the client
+  sent, nothing left beside it. The exec had not been read for its owner before, so root:root is recorded, not
+  compared.
+- `/seal` carried the take of kind `named`; the daemon wrote `template-whole.save.d847e6fa4b95` (`save:whole`:
+  `by: daemon`, look 0.70 s, syncs and manifest 4.67 s). The after-check was `/take-check`: `whole=ok` in 2.55 s.
+- The save started no `sandbox exec` process: its timing file holds no `exec` mark.
+- The rename came after the unseal: `save:sealed` (unsealed: true) at 17:58:59.7, `save:named` 2.5 s later, from
+  `unchecked.c02e5633.mxc5ajzp`. Backboard's row names the saved sandbox. A new sandbox started from the save in
+  78 s (pace 28.5 ms at its up's start, not host slow) with the same commit, branch, `git status`, bytes and rows.
+- Under this seal the stores' durable step took 5.98 s (0.7 to 0.9 s in the fork passes): the database had just
+  been written to by the leg.
