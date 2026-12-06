@@ -1674,15 +1674,14 @@ function refresherStamp(): string {
 }
 
 /**
- * Whether the refresher must write nothing right now (decision seal-quiet): the switch is on (the file
- * `<workspace's parent>/.rlocal/seal-quiet`, the same path `sealQuietFile` in src/teardown.ts gives, or
- * RLOCAL_SEAL_QUIET=1) and the daemon's lock file says the workspace is being sealed or is sealed. Measured on a
+ * Whether the refresher must write nothing right now (decision seal-quiet; no switch: a status feed does not write
+ * the disk under a seal): the daemon's lock file says the workspace is being sealed or is sealed. Measured on a
  * sandbox: under a freezing seal this process was the one writer of the root (two documents renamed into place
- * every few seconds), on a filesystem with no journal that the platform copies while it is written. The documents
- * then stand as they were at the seal until it is lifted. `stateDir` is `<root>/.railway/local`.
+ * every few seconds, 3.7 MB in 40 s), on a filesystem with no journal that the platform copies while it is
+ * written; with this, 0 bytes and no file newer than the seal in 40 s. The documents stand as they were at the
+ * seal until it is lifted. `stateDir` is `<root>/.railway/local`.
  */
-export function quietUnderSeal(stateDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.RLOCAL_SEAL_QUIET !== "1" && !existsSync(join(dirname(dirname(dirname(stateDir))), ".rlocal", "seal-quiet"))) return false;
+export function quietUnderSeal(stateDir: string): boolean {
   const lock = readJson<{ lock?: string }>(join(stateDir, "workspace", "lock.json"))?.lock;
   return lock === "sealing" || lock === "sealed";
 }

@@ -452,6 +452,12 @@ export interface WorkspaceOptions {
   root: string;
   /** Where the generation is kept and the flush sentinels are written: outside the repository. */
   stateDir: string;
+  /**
+   * Where the flush sentinels are written instead of `<stateDir>/flush`: in a sandbox a tmpfs, so that a read asked
+   * under a seal writes nothing to the disk a copy is taken of (measured: the sentinel was the daemon's one write
+   * there). After its sentinel a flush looks at the tree itself, so nothing depends on which filesystem holds it.
+   */
+  flushDir?: string;
   /** How long without an event ends a burst. */
   quietMs?: number;
   /** Called when a generation is raised, with the paths whose content changed since the one before. */
@@ -494,7 +500,7 @@ export class Workspace {
   constructor(options: WorkspaceOptions) {
     this.root = resolve(options.root);
     this.stateFile = join(options.stateDir, "workspace.json");
-    this.flushDir = join(options.stateDir, "flush");
+    this.flushDir = options.flushDir ?? join(options.stateDir, "flush");
     this.quietMs = options.quietMs ?? 100;
     this.onGeneration = options.onGeneration;
     this.ignored = createIgnore(this.root);

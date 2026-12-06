@@ -680,7 +680,7 @@ export class WorkspaceCore {
     this.options = options;
     this.stateFile = join(options.stateDir, "applied.json");
     this.replies = join(options.stateDir, "replies");
-    this.workspace = new Workspace({ root: options.root, stateDir: options.stateDir, ...(options.quietMs ? { quietMs: options.quietMs } : {}), onGeneration: (generation, changed) => this.onGeneration(generation, changed) });
+    this.workspace = new Workspace({ root: options.root, stateDir: options.stateDir, ...(options.quietDir ? { flushDir: join(options.quietDir, "flush") } : {}), ...(options.quietMs ? { quietMs: options.quietMs } : {}), onGeneration: (generation, changed) => this.onGeneration(generation, changed) });
   }
 
   start(): this {
