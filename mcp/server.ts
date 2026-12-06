@@ -1246,6 +1246,10 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     if (!input.view) await connecting;
   }
   const forksView = input.view === true && input.forks === true;
+  // The fork that may follow this status finds a recent count of the environment's sandboxes and starts without waiting
+  // for one. Asked now, beside everything below (found live, run 34-P: asked as the status ended, the count was still
+  // out when the fork came a moment later, and the fork asked again and waited 2.3 to 2.9 s).
+  if (!input.view) warmRoom(remote.record(site)?.environment, remote.record(site)?.project);
   // The wait: for the bring-up, the forks, the sweep or the edit that is in flight, and not a moment longer. A view never waits.
   const began = Date.now();
   const waitingOn = remote.readJob(site, fork)?.job.id ?? "";
@@ -1304,8 +1308,6 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
     const homeSaid = homeChannel ? describeHome(homeStateOf(await within(homeChannel.request("/state", {}, { timeoutMs: 5000 }).catch(() => undefined), 6000, undefined)), "status") : "";
     // The attached client answers the relay for the sandbox an agent may be running in (design 6.3).
     if (!gone && described) attachRelay(site, described);
-    // The fork that may follow finds a recent count of the environment's sandboxes and starts without waiting for one.
-    if (!gone && !fork) warmRoom(remote.record(site)?.environment, remote.record(site)?.project);
     // Asked from inside that very sandbox (relayed): home is where the caller is, and it edits there natively.
     const caller = calls.getStore()?.caller;
     const inside = described && caller === described.id;
@@ -1874,12 +1876,32 @@ export function roomFirst(seen: RoomSeen | undefined, count: number, now: number
   if (seen.limit === undefined) return false;
   return seen.live + count + ROOM_MARGIN > seen.limit;
 }
-const askRoom = (environment: string, project?: string): Promise<Awaited<ReturnType<typeof sandboxRoom>> | undefined> =>
-  Promise.race([sandboxRoom(environment, project).catch(() => undefined), sleep(8000).then(() => undefined)]).then(room => {
-    if (room) roomSeen.set(environment, { at: Date.now(), live: room.live.length, ...(room.limit === undefined ? {} : { limit: room.limit }) });
-    return room;
+/**
+ * One question in flight per key: a second asker while the first is unanswered is given the same answer, not a
+ * question of its own (the fork that follows a status by a moment joins the count the status asked for). Cleared when it settles.
+ */
+export function askOnce<T>(flying: Map<string, Promise<T>>, key: string, ask: () => Promise<T>): Promise<T> {
+  const held = flying.get(key);
+  if (held) return held;
+  const asking = ask().finally(() => {
+    if (flying.get(key) === asking) flying.delete(key);
   });
-/** Asked ahead (by a status of the sandbox), so the fork that follows finds a recent count and starts at once. Never waited for. */
+  flying.set(key, asking);
+  return asking;
+}
+type Room = Awaited<ReturnType<typeof sandboxRoom>> | undefined;
+const roomAsking = new Map<string, Promise<Room>>();
+const askRoom = (environment: string, project?: string): Promise<Room> =>
+  askOnce(roomAsking, environment, () =>
+    Promise.race([sandboxRoom(environment, project).catch(() => undefined), sleep(8000).then(() => undefined)]).then(room => {
+      if (room) roomSeen.set(environment, { at: Date.now(), live: room.live.length, ...(room.limit === undefined ? {} : { limit: room.limit }) });
+      return room;
+    }),
+  );
+/**
+ * Asked ahead by a status of the sandbox, AS IT STARTS, so the count is in by the time the status has answered (the
+ * count takes 2 to 3 s; a status takes longer) and the fork that follows starts at once. Never waited for by the status.
+ */
 function warmRoom(environment: string | undefined, project?: string): void {
   const seen = environment ? roomSeen.get(environment) : undefined;
   if (!environment || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || (seen && Date.now() - seen.at < 60_000)) return;

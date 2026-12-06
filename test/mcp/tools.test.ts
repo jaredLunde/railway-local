@@ -2523,7 +2523,6 @@ test("railway_fork starts its job before the room check answers when a recent co
   assert.match(fork, /trace\(\{ fork: \{ beforeStart: \{ \.\.\.marks, totalMs: Date\.now\(\) - began \} \} \}\);/);
   for (const mark of ["siteMs", "connectMs", "roomMs", "earlierForksMs", "spawnMs"]) assert.ok(fork.includes(`marks.${mark}`) || fork.includes(`{ ${mark}:`), mark);
   // A status of the sandbox asks ahead, at most once a minute, and is never waited for.
-  assert.match(source, /if \(!gone && !fork\) warmRoom\(remote\.record\(site\)\?\.environment, remote\.record\(site\)\?\.project\);/);
   assert.match(source, /\(seen && Date\.now\(\) - seen\.at < 60_000\)\) return;\n  void askRoom\(environment, project\);/);
 });
 
@@ -2572,4 +2571,46 @@ test("a live report never carries a path under the home directory: the harnesses
   assert.equal(run.redact(`token=abc123456 at ${homedir()}/Code/x`), "token=<redacted> at ~/Code/x");
   // Every live harness of the tools wraps its run.
   for (const name of ["inside-live", "owed-live", "lastcheck-live", "down-base-live"]) assert.match(readFileSync(new URL(`./${name}.ts`, import.meta.url), "utf8"), /const run = redactHome\(newRun\("/, name);
+});
+
+test("a status feeds the fork that follows it: the count is asked as the status STARTS, and a fork that comes while it is still out joins that question (found live, run 34-P: 2.3 to 2.9 s waited on a second question)", async () => {
+  const { askOnce } = await import("../../mcp/server.ts");
+  const flying = new Map<string, Promise<number>>();
+  let asked = 0;
+  let answer: (value: number) => void = () => {};
+  const ask = (): Promise<number> => {
+    asked += 1;
+    return new Promise<number>(resolve => {
+      answer = resolve;
+    });
+  };
+  // The status asks; the fork arrives before the answer: one question, the same answer to both.
+  const first = askOnce(flying, "env-1", ask);
+  const second = askOnce(flying, "env-1", ask);
+  assert.equal(asked, 1);
+  assert.equal(first, second);
+  // Another environment is its own question.
+  void askOnce(flying, "env-2", () => Promise.resolve(7));
+  assert.equal(asked, 1);
+  answer(3);
+  assert.equal(await first, 3);
+  assert.equal(await second, 3);
+  // Once answered, the next asker asks again (the count is then as old as roomFirst allows, not older).
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(flying.has("env-1"), false);
+  void askOnce(flying, "env-1", ask);
+  assert.equal(asked, 2);
+  // A question that fails is cleared too, and its failure is the asker's.
+  const failing = askOnce(flying, "env-3", () => Promise.reject(new Error("no answer")));
+  await assert.rejects(failing, /no answer/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(flying.has("env-3"), false);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  // In the status: asked before the wait and the look at the sandbox, by every call that is not a view's refresh, whichever sandbox or fork it names.
+  const warm = source.indexOf("if (!input.view) warmRoom(remote.record(site)?.environment, remote.record(site)?.project);");
+  assert.ok(warm > 0 && warm < source.indexOf("await remote.settle(site, fork, deadline, { onProgress:") && warm < source.indexOf("const look = () => remote.snapshot({ tool: forksView"));
+  assert.equal(source.split("warmRoom(remote.record(site)").length, 2, "asked in one place");
+  // The room question itself goes through askOnce, keyed by the environment.
+  assert.match(source, /const askRoom = \(environment: string, project\?: string\): Promise<Room> =>\n  askOnce\(roomAsking, environment, \(\) =>/);
+  assert.match(source, /\(seen && Date\.now\(\) - seen\.at < 60_000\)\) return;\n  void askRoom\(environment, project\);/);
 });
