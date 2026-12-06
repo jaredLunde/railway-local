@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -310,7 +310,11 @@ async function sandbox(argv: string[]): Promise<void> {
       mark("sandbox-up:end", { code: Number(process.exitCode ?? 0) });
       // Leave the sandbox following the working tree (raildev; --no-watch for none).
       // Not once it has forks: each fork then holds its own version, and an edit goes where `sandbox up --box` sends it.
-      if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
+      // On the workspace path there is nothing to follow: the sandbox holds the workspace and its daemon watches it.
+      // No follower is started, and one an earlier start on the old path left for this sandbox is stopped.
+      if (workspacePath()) {
+        if (process.exitCode === 0 && watching.stopFollowing(loaded.state.dir, { target: target as Target }, "the sandbox is the workspace: its daemon watches it")) mark("follower:stopped");
+      } else if (process.exitCode === 0 && target === "raildev" && !inner.includes("--no-watch") && process.env.RLOCAL_NO_WATCH !== "1" && !own.box && !readRecord(loaded.state.dir, "raildev")?.forks?.length) {
         const token = heldToken();
         const instance = process.env.RLOCAL_INSTANCE;
         const { started } = watching.startFollowing({ root: loaded.evaluated.root, ...(instance ? { instance } : {}), sandbox: { target } }, token ? { RLOCAL_RAILDEV_TOKEN: token } : {});

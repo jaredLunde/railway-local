@@ -287,6 +287,35 @@ test("the workspace switch is read in one place on each side: RLOCAL_WORKSPACE i
   assert.deepEqual(readers("RAILWAY_MCP_WORKSPACE"), ["mcp/remote.ts"]);
 });
 
+test("the follower is started from two places in src/cli.ts and nowhere else, and neither is reached on the workspace path (today: with RLOCAL_WORKSPACE=1)", async () => {
+  // The follower (src/watch.ts) is the old path's way for an edit to travel. Where it may still be started is pinned
+  // here: `rlocal up` on this machine and `rlocal sandbox up`, each on the arm the workspace switch does not take.
+  const starters = [...SRC, ...MCP].filter(file => rel(file) !== "src/watch.ts" && /\bstartFollowing\(/.test(code(file))).map(rel);
+  assert.deepEqual(starters, ["src/cli.ts"]);
+  const cli = code(join(ROOT, "src", "cli.ts"));
+  const starts = [...cli.matchAll(/\bstartFollowing\(/g)].map(match => match.index!);
+  assert.equal(starts.length, 2, "a third place starts a follower: say here which arm it is on");
+  // Each start is the last arm of an if-chain; the arm the workspace path takes comes before it and starts nothing.
+  const chainBefore = (at: number, opens: string): string => {
+    const from = cli.lastIndexOf(opens, at);
+    assert.ok(from >= 0 && at - from < 1500, `the chain that guards the follower's start no longer opens with ${opens}`);
+    return cli.slice(from, at);
+  };
+  // `rlocal sandbox up`: the workspace path's arm, then the old condition.
+  const sandbox = chainBefore(starts[0]!, "if (workspacePath()) {");
+  assert.match(sandbox, /^if \(workspacePath\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \([^\n]*target === "raildev"[^\n]*\) \{\n[\s\S]*$/, "sandbox up: the follower's start is the else of the workspace path's arm, and that arm stops a follower");
+  // `rlocal up`: --watch (the foreground watcher, asked for by name), the workspace switch, --no-watch, then the follower.
+  const local = chainBefore(starts[1]!, "if (flags.watch) {");
+  assert.match(local, /\} else if \(workspaceSwitch\(\)\) \{[\s\S]*?stopFollowing\([\s\S]*?\} else if \(flags\.noWatch[^\n]*\{\n[\s\S]*?\} else \{\n[\s\S]*$/, "up: the follower's start comes after the workspace switch's arm, and that arm stops a follower");
+  // The sandbox arm's condition is the switch and the one target the old condition could follow (raildev): wherever
+  // the old arm could start a follower, the workspace path's arm is taken instead when the switch is on.
+  assert.match(code(join(ROOT, "src", "sandbox.ts")), /export const workspacePath = \(\): boolean => workspaceSwitch\(\) && backend\.target === "raildev";/);
+  // The switch itself, asked as each arm asks it.
+  const { workspaceSwitch } = await import("../src/apply-client.ts");
+  assert.equal(workspaceSwitch({ RLOCAL_WORKSPACE: "1" }), true);
+  assert.equal(workspaceSwitch({}), false, "today the old path, with its follower, is the default");
+});
+
 // ---- the document itself ------------------------------------------------------------------
 
 const MONOREPO = process.env.LADDER_MONOREPO ?? process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");

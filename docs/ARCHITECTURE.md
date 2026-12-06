@@ -367,6 +367,8 @@ never do. "Runs" says where its processes execute.
   - On raildev only: the throwaway project it creates and its ledger (`src/raildev.ts:173`).
   - **On the workspace path** (`RLOCAL_WORKSPACE=1`, built beside the old path until it is the
     only one; `workspacePath` in `src/sandbox.ts`):
+    - No follower: `rlocal sandbox up` starts none on this path and stops one an earlier start
+      left for the sandbox (`src/cli.ts`); the sandbox's daemon watches the workspace.
     - The held connection to a sandbox's daemon (`src/connection.ts`): one exec stream per
       sandbox through the public SDK (`railway`), whose command is the daemon's relay; requests
       carry ids, are pipelined, and are resent under the same ids on a new stream. The same
