@@ -58,7 +58,7 @@ import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts"
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, checkVerdict, failureWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, checkVerdict, failureWords, lockedWords, forInsideHome, notReadyWords, otherCopyWords, describeImageRuns, imageRunNote, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, CheckSummary, ImageRun, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1890,6 +1890,8 @@ function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: st
         answer = await requestServer(stateDir, route, body, id);
       }
       if (!answer) throw new Error(NO_LOCAL_DAEMON);
+      const locked = answer.status !== 200 ? lockedWords("for this directory", route, answer.reply) : undefined;
+      if (locked) throw new Error(locked);
       if (answer.status !== 200) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
       return answer.reply;
     },

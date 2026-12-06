@@ -1461,3 +1461,52 @@ test("railway_down says where the work is truthfully: commits on the branch, wha
   assert.match(said, /A branch holds the COMMITS made there; what was changed and NOT committed is not on it: it is one snapshot commit beside it, refs\/rlocal\/f83f5e95\/wip\/launchpad-1aa5-sweep-1 \(git diff rlocal-f83f5e95\/launchpad-1aa5-sweep-1 refs\/rlocal\/f83f5e95\/wip\/launchpad-1aa5-sweep-1 shows it; there is no such ref when nothing was uncommitted\)\./);
   assert.equal(describeLeft([{ label: "base" }]), "");
 });
+
+test("a daemon that answers and does not serve is never said to be not answering: its lock and why, in the client's own form, on every channel; and what held its loop is said from a second up", async () => {
+  const { lockWords, lockedWords } = await import("../../mcp/workspace.ts");
+  const { lockLine } = await import("../../src/apply-client.ts");
+  const { describeBlocks, describeHome, homeStateOf } = await import("../../mcp/open.ts");
+  const { doingWords } = await import("../../mcp/sandboxes.ts");
+  const { sendUp } = await import("../../mcp/inside.ts");
+  // The same words as the client's, for the shapes the daemon gives.
+  const preparing = { lock: "preparing", step: { n: 0, what: "this disk is a copy of aaaaaaaa: waiting for the ready procedure" } };
+  const failed = { lock: "failed", step: { n: 2, what: "install the isolation guard and verify it", reason: "nft is missing" } };
+  for (const reply of [preparing, failed, { lock: "sealed" }, { lock: "open" }, {}]) assert.equal(lockWords(reply), lockLine(reply as never));
+  assert.equal(lockWords(preparing), "its lock is preparing (this disk is a copy of aaaaaaaa: waiting for the ready procedure)");
+  // A refusal with a lock: "answers, but", what was not done, what lifts it. With none: the caller's own words stand.
+  const said = lockedWords("in sandbox launchpad-88b3 (2c19784f)", "/read", { error: "not ready", ...preparing })!;
+  assert.match(said, /^The workspace daemon in sandbox launchpad-88b3 \(2c19784f\) answers, but its lock is preparing \(this disk is a copy of aaaaaaaa: waiting for the ready procedure\): it did not serve \/read, and nothing was read, changed or run\. It is being made ready and opens by itself/);
+  assert.doesNotMatch(said, /not answering|did not answer|No workspace daemon/);
+  assert.match(lockedWords("x", "/edit", failed)!, /its lock is failed \(step 2: install the isolation guard and verify it: nft is missing\)[^\n]*can only be destroyed/);
+  assert.match(lockedWords("x", "/run", { lock: "sealed" })!, /sealed for a fork or a save/);
+  assert.match(lockedWords("x", "/run", { lock: "closing" })!, /closing is final/);
+  assert.equal(lockedWords("x", "/run", { error: "no" }), undefined);
+  assert.equal(lockedWords("x", "/run", { lock: "open" }), undefined);
+  // The three channels use it: a sandbox by name or record, the daemon on this machine, the relay from inside.
+  assert.match(readFileSync(new URL("../../mcp/sandboxes.ts", import.meta.url), "utf8"), /const locked = answer\.status !== 200 \? lockedWords\(`in sandbox \$\{who\}`, route, answer\.reply\) : undefined;\n\s*if \(locked\) throw new Error\(locked\);/);
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const locked = answer\.status !== 200 \? lockedWords\("for this directory", route, answer\.reply\) : undefined;/);
+  const relayed = await sendUp({ tool: "railway_fork", arguments: {} }, async () => ({ status: 503, reply: { error: "not ready", ...preparing } }));
+  assert.equal(relayed.isError, true);
+  assert.match(relayed.content[0]!.text, /^railway_fork: The workspace daemon of this sandbox answers, but its lock is preparing/);
+  assert.doesNotMatch(relayed.content[0]!.text, /not answering|the relay refused/);
+  // The relay's own answers are untouched: nobody attached, and no daemon at all.
+  assert.match((await sendUp({ tool: "railway_fork", arguments: {} }, async () => ({ status: 503, reply: { noClient: true } }))).content[0]!.text, /No client is attached/);
+  assert.match((await sendUp({ tool: "railway_fork", arguments: {} }, async () => undefined)).content[0]!.text, /is not answering/);
+  // The listing: a row whose daemon answered with its lock is not "did not answer".
+  const row = doingWords({ status: "RUNNING", doing: { error: said } });
+  assert.equal(row, "its workspace daemon answers, but its lock is preparing (this disk is a copy of aaaaaaaa: waiting for the ready procedure)");
+  assert.match(doingWords({ status: "RUNNING", doing: { error: "socket hang up" } }), /did not answer \(socket hang up\)/);
+  // /state: the lock, and loop.blocks from a second up, lead railway_open and railway_status with the rest.
+  const state = { where: {}, lock: "preparing", step: preparing.step, loop: { lagMs: 3, blocks: [{ at: 1, ms: 150, what: "docker ps", where: "src/a.ts:1" }, { at: 2, ms: 2310, what: "docker compose version", where: "src/isolation.ts:188" }, { at: 3, ms: 1200, what: "nft list ruleset", where: "src/isolation.ts:90" }, { bad: true }] } };
+  const home = homeStateOf(state);
+  assert.equal(home.lock, "its lock is preparing (this disk is a copy of aaaaaaaa: waiting for the ready procedure)");
+  assert.equal(home.blocks?.length, 3);
+  const lines = describeHome(home, "status");
+  assert.match(lines, /^The sandbox's workspace daemon answers, but its lock is preparing \([^)]*\): it serves no read, edit or run until that is lifted\.\n/);
+  assert.match(lines, /The sandbox's daemon was held by 2 slow calls of its own in the last five minutes, and answers nothing while one runs \(a tool call, an edit included, waits behind it\): docker compose version 2\.3 s \(src\/isolation\.ts:188\); nft list ruleset 1\.2 s \(src\/isolation\.ts:90\)\./);
+  assert.doesNotMatch(lines, /docker ps/);
+  assert.equal(describeBlocks([{ ms: 999, what: "docker ps" }]), "");
+  assert.equal(describeHome(homeStateOf({ where: {}, lock: "open", loop: { lagMs: 1 } }), "open"), "");
+  // The daemon's field, as it gives it.
+  assert.match(readFileSync(new URL("../../src/workspace-server.ts", import.meta.url), "utf8"), /blocks: slowSyncCalls\(\)/);
+});

@@ -19,6 +19,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { settleShellLine } from "../src/settle.ts";
+import { lockWords } from "./workspace.ts";
 
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -177,13 +178,34 @@ export interface HomeState {
   orphanedTurns?: string[];
   /** Present only while a host is registered and the machine has under 4 GB. */
   homeFit?: string;
+  /** The daemon's lock when it is not open, in the client's form: it answers and does not serve. */
+  lock?: string;
+  /** Synchronous calls that held the daemon's loop in the last five minutes (`loop.blocks`), the longest first. */
+  blocks?: Array<{ ms: number; what: string; where?: string }>;
 }
+
+/** A held loop is said from this long: shorter ones are in /state for whoever measures, and are not news to an agent. */
+export const BLOCK_SAID_MS = 1000;
 
 /** Those two fields out of a `/state` reply, whatever else it holds. Pure. */
 export function homeStateOf(state: unknown): HomeState {
   const read = (state ?? {}) as { orphanedTurns?: unknown; homeFit?: unknown };
   const turns = Array.isArray(read.orphanedTurns) ? read.orphanedTurns.filter((each): each is string => typeof each === "string" && each.trim() !== "") : [];
-  return { ...(turns.length ? { orphanedTurns: turns } : {}), ...(typeof read.homeFit === "string" && read.homeFit.trim() ? { homeFit: read.homeFit } : {}) };
+  const lock = lockWords(state);
+  const rows = (state as { loop?: { blocks?: unknown } } | null | undefined)?.loop?.blocks;
+  const blocks = (Array.isArray(rows) ? rows : []).filter((row): row is { ms: number; what: string; where?: string } => Boolean(row) && typeof (row as { ms?: unknown }).ms === "number" && typeof (row as { what?: unknown }).what === "string").map(row => ({ ms: row.ms, what: row.what, ...(typeof row.where === "string" ? { where: row.where } : {}) }));
+  return { ...(turns.length ? { orphanedTurns: turns } : {}), ...(typeof read.homeFit === "string" && read.homeFit.trim() ? { homeFit: read.homeFit } : {}), ...(lock ? { lock } : {}), ...(blocks.length ? { blocks } : {}) };
+}
+
+/**
+ * The daemon's own account of what held its loop: said when a call held it for a second or more in the last five
+ * minutes, because every tool call (an edit included) waits behind such a call. The longest three, as the daemon
+ * names them (the program and its first plain words, and the line of rlocal that called it). "" otherwise. Pure.
+ */
+export function describeBlocks(blocks: HomeState["blocks"]): string {
+  const slow = (blocks ?? []).filter(row => row.ms >= BLOCK_SAID_MS).sort((a, b) => b.ms - a.ms);
+  if (!slow.length) return "";
+  return `The sandbox's daemon was held by ${slow.length} slow call${slow.length === 1 ? "" : "s"} of its own in the last five minutes, and answers nothing while one runs (a tool call, an edit included, waits behind it): ${slow.slice(0, 3).map(row => `${row.what} ${(row.ms / 1000).toFixed(1)} s${row.where ? ` (${row.where})` : ""}`).join("; ")}. That is the daemon's own account; if calls to this sandbox were slow, this is one reason, and it is rlocal's, not your code's.`;
 }
 
 /**
@@ -199,6 +221,8 @@ export function describeHome(home: HomeState | undefined, tool: "open" | "status
     turns.length
       ? `What to do: ${tool === "open" ? "open the sandbox in the host application now (the steps below)" : "open the sandbox in the host application again (railway_open says how)"}, so that the host's server starts there. Until then the thread's turn will go on reading as running in the host application, and nothing is working on it; tell the person that.`
       : "",
+    home?.lock ? `The sandbox's workspace daemon answers, but ${home.lock}: it serves no read, edit or run until that is lifted${/^its lock is failed/.test(home.lock) ? " (a sandbox that failed to become ready can only be destroyed)" : /^its lock is closing/.test(home.lock) ? " (it is being destroyed)" : ""}.` : "",
+    describeBlocks(home?.blocks),
     home?.homeFit ? `TOO SMALL TO BE AN AGENT'S HOME: ${home.homeFit}. A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the default). Tell the person before more work is started in this one.` : "",
   ].filter(Boolean).join("\n");
 }

@@ -13,6 +13,7 @@
 //   inside   `travels` (does this call stay home?), `sendUp` (ask the daemon to send it up, read the answer)
 //   outside  `answerUp` (the handler: route "/tool" runs the tool)
 import { existsSync, readFileSync } from "node:fs";
+import { lockedWords } from "./workspace.ts";
 
 export type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
 export interface UpCall {
@@ -111,6 +112,8 @@ export async function sendUp(call: { tool: string; arguments: Record<string, unk
   // 503 from the daemon: nobody attached. 501 from a client: attached, but nothing there serves tool calls.
   if (reply?.noClient || answer.status === 501) return failed(`${call.tool}: ${NO_CLIENT}`);
   if (reply?.gone || answer.status === 502) return unknown("the client on your machine went away before it answered.");
+  const locked = answer.status !== 200 ? lockedWords("of this sandbox", "the call to your machine", answer.reply) : undefined;
+  if (locked) return failed(`${call.tool}: ${locked}`);
   if (answer.status !== 200 || !reply || !Array.isArray(reply.content)) return failed(`${call.tool}: the relay refused the call (${String(reply?.error ?? `status ${answer.status}`).slice(0, 300)}). Nothing was done.`);
   return reply as unknown as ToolResult;
 }

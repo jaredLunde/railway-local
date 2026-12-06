@@ -800,6 +800,36 @@ export function imageRunNote(paths: string[], runs: ImageRun[], at: { target: "l
  * are Docker's and outlive the daemon (seen in story S8: railway_status said READY, from Docker, between two of these),
  * and an agent told only "railway_up starts it" rightly would not restart a healthy slice to answer a question.
  */
+/** What a daemon's reply says of its lock, in the client's own form ("its lock is preparing (step 2: …)"; src/apply-client.ts `lockLine`). Undefined when it is open or says none. Pure. */
+export function lockWords(reply: unknown): string | undefined {
+  const seen = (reply ?? {}) as { lock?: unknown; step?: { n?: number; what?: string; reason?: string } | null };
+  if (typeof seen.lock !== "string" || !seen.lock || seen.lock === "open") return undefined;
+  const step = seen.step && typeof seen.step.what === "string" ? ` (${seen.step.n ? `step ${seen.step.n}: ` : ""}${seen.step.what}${seen.step.reason ? `: ${seen.step.reason}` : ""})` : "";
+  return `its lock is ${seen.lock}${step}`;
+}
+
+/**
+ * A daemon that ANSWERS and does not serve: never said as "not answering". Who, that it answers, what its lock is and
+ * why, that nothing was done, and what lifts it. Undefined when the reply carries no lock (the caller's own words
+ * stand). Pure.
+ */
+export function lockedWords(who: string, route: string, reply: unknown): string | undefined {
+  const line = lockWords(reply);
+  if (!line) return undefined;
+  const lock = (reply as { lock: string }).lock;
+  const lifted =
+    lock === "preparing"
+      ? "It is being made ready and opens by itself when that ends: call again shortly (railway_status says when it is open)."
+      : lock === "failed"
+        ? "A sandbox that failed to become ready is not used: it can only be destroyed, and another started."
+        : lock === "sealing" || lock === "sealed"
+          ? "It is sealed for a fork or a save, and whoever sealed it lifts it when that ends: call again shortly."
+          : lock === "closing"
+            ? "It is being destroyed: closing is final."
+            : "It is lifted by whoever set it.";
+  return `The workspace daemon ${who} answers, but ${line}: it did not serve ${route}, and nothing was read, changed or run. ${lifted}`;
+}
+
 /**
  * A result about the sandbox the asking agent runs IN, with every sentence that sends it to the workspace tools for
  * its own code said for where it is: it edits here with its own file tools and shell (door A, from inside: one status

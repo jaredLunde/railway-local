@@ -9,6 +9,7 @@
 import { connectionTo } from "../src/connection.ts";
 import { listCaptures, liveSandboxes } from "../src/raildev.ts";
 import { attachByName } from "../src/sandbox.ts";
+import { lockedWords } from "./workspace.ts";
 import type { Channel, Where } from "./workspace.ts";
 
 // ---- pure ------------------------------------------------------------------------------------------------------
@@ -89,6 +90,8 @@ export function lineageWords(live: Listed[], sandbox: Listed): string {
 export function doingWords(row: Pick<Row, "status" | "doing">): string {
   const { where, lock, step, error } = row.doing;
   if (row.status !== "RUNNING") return `${row.status.toLowerCase()} (the platform's word; it was not asked anything)`;
+  // A daemon that answered with its lock is not one that did not answer.
+  if (!where && error && /\banswers, but its lock is\b/.test(error)) return `its workspace daemon answers, but ${/answers, but (its lock is [^\n]*?): it did not serve/.exec(error)?.[1] ?? "its lock is not open"}`;
   if (!where) return error ? `its workspace daemon did not answer (${error.split("\n")[0]!.slice(0, 160)})` : "its workspace daemon was not asked";
   const branch = where.branch ? `branch ${where.branch}` : "no branch (it holds no git repository: brought up the old way)";
   const generation =
@@ -256,6 +259,9 @@ function answerOf(route: string, answer: { status: number; reply: unknown }, who
   const said = (answer.reply as { error?: unknown } | null)?.error;
   // The relay's own 503 (no daemon on the other side of it) is told apart from the daemon's (not ready, failed): the daemon's carries its lock.
   if (answer.status === 503 && (answer.reply as { lock?: unknown } | null)?.lock === undefined) throw new Error(`No workspace daemon answers in sandbox ${who}. It is started by the bring-up (railway_up); a sandbox brought up before the workspace path has none.`);
+  // A daemon that answers and does not serve (its lock is not open) is said as that, never as silent or as a bare refusal.
+  const locked = answer.status !== 200 ? lockedWords(`in sandbox ${who}`, route, answer.reply) : undefined;
+  if (locked) throw new Error(locked);
   if (answer.status !== 200) throw new Error(`Sandbox ${who} refused ${route}${said ? `: ${String(said).slice(0, 400)}` : ` (${answer.status}): ${JSON.stringify(answer.reply).slice(0, 300)}`}`);
   return answer.reply;
 }
