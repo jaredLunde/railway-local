@@ -80,6 +80,8 @@
   /* ---- the row: a mark, a name, one fact, one action. Every view is a list of these. ---- */
   .list { padding: 0 8px 8px; } .list.under { padding-top: 8px; border-top: 1px solid var(--gray-100); }
   body[data-display-mode="fullscreen"] .list { width: 100%; max-width: 720px; margin: 0 auto; }
+  /* Under a full-screen canvas the rows run the frame's width, so their right edge is the header's. */
+  body[data-display-mode="fullscreen"] .list.under { max-width: none; }
   /* The value is the row's right edge, always. The action does not hold a column: it comes in over the row's end when the pointer or the keyboard is on it. */
   .r-line { position: relative; border-radius: 8px; }
   .r-line:has(> button.r-main):hover, .r:focus-within > .r-line:has(> button.r-main) { background: var(--row-hover); }
@@ -102,7 +104,7 @@
   /* Shown for comparison only (preview harness): the choices that lost. */
   :root[data-alt~="grey-ok"] .m-ok { color: var(--gray-500); }
   :root[data-alt~="fork-dot"] .fk { grid-auto-flow: column; gap: 4px; margin-left: -14px; } :root[data-alt~="fork-dot"] .fk .m-fork { color: var(--gray-500); } :root[data-alt~="fork-dot"] .fk .dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--green-500); }
-  .r-act { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 3px 0 30px; border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
+  .r-act { position: absolute; right: 24px; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 0 0 30px; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
   .r-act:empty { display: none; }
   .r-line:hover .r-act, .r:focus-within > .r-line .r-act { opacity: 1; pointer-events: auto; }
   /* A row that opens says so at rest: a small grey chevron in a slot at the frame's right edge, under the header's figure. Every row keeps the slot, so the values make one column just left of it. */
