@@ -668,6 +668,11 @@ test("the follower's own asking is a connection from its process, and healthy me
   assert.deepEqual([...found], [["aaa", "172.18.0.3"], ["bbb", "172.18.0.4"]]);
   assert.equal(calls.length, 1);
   assert.deepEqual((await containerAddresses([], async () => assert.fail("nothing to ask"))).size, 0);
+  // Asked by short ids (Compose's listing gives twelve characters), answered by Docker with whole ones: keyed as asked.
+  // (Found live: every address came back unmatched, so no container was ever asked directly.)
+  const whole = { a: "0123456789ab" + "c".repeat(52), b: "fedcba987654" + "d".repeat(52) };
+  const short = await containerAddresses(["0123456789ab", "fedcba987654"], async () => ({ status: 0, stdout: `${whole.a} 172.18.0.5 \n${whole.b} 172.18.0.6 \n`, stderr: "" }));
+  assert.deepEqual([...short], [["0123456789ab", "172.18.0.5"], ["fedcba987654", "172.18.0.6"]]);
   // In the follower: by a connection on Linux, the check in the container where there is no asking of this kind, when
   // the address is unreachable, and once every few seconds beside it; RLOCAL_PROBE=exec is the old asking.
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");

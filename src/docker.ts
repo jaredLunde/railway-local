@@ -517,8 +517,8 @@ export class WaveRetries {
 }
 
 /**
- * Each container's address on its (first) network, by id: one `docker inspect` for all of them. A container with no
- * address (not running, host network) is left out.
+ * Each container's address on its (first) network, by the id it was asked by (whole or short): one `docker inspect`
+ * for all of them. A container with no address (not running, host network) is left out.
  */
 export async function containerAddresses(ids: string[], run: DockerRun = docker): Promise<Map<string, string>> {
   const found = new Map<string, string>();
@@ -526,7 +526,10 @@ export async function containerAddresses(ids: string[], run: DockerRun = docker)
   const ran = await run(["inspect", "--format", "{{.Id}} {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", ...ids]);
   for (const line of ran.stdout.split("\n")) {
     const [id, address] = line.trim().split(/\s+/);
-    if (id && address) found.set(id, address);
+    if (!id || !address) continue;
+    // Docker answers with the whole id; the caller may have asked by a short one (Compose's listing gives twelve
+    // characters). The answer is keyed by what was asked.
+    for (const asked of ids) if (asked && (id === asked || id.startsWith(asked))) found.set(asked, address);
   }
   return found;
 }
