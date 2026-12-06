@@ -136,39 +136,38 @@ export interface Prepared {
   hostState?: string[];
 }
 
-/** What railway_fork says when an agent INSIDE the base asked for the fork: the copy holds the asking turn, and what becomes of it when the fork is opened. */
-export const FORK_CARRIES =
-  "Each fork's disk is a copy of this sandbox's as it was at that moment, the host's own state included: its threads, this conversation among them, and THIS TURN, which the copy holds as in flight. A fork is NOT open in the host until it is opened (railway_open fork=<label>); opening it makes it an environment of its own. When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as cancelled, with a 'Server restarted' notice, and nothing runs until someone asks (claimed for T3 0.1.x; for another host, or one started on the fork before its daemon, NOT claimed). What you do next happens here, not in the forks.";
+/**
+ * What is known today of a carried turn after a settle, and no more (decision copy-identity): the design claims it for
+ * NO host until its proof legs pass. Seen once, from outside, for T3 0.1.x, with a stand-in doing the settle.
+ */
+const SETTLE_SEEN = "That is NOT proven yet, for any host: for T3 0.1.x it has been seen once, from outside, with a stand-in doing the settle (the carried turn showed as cancelled, with a 'Server restarted' notice). Do not rely on it. If a host's server was already running on the copy before the settle, nothing was settled.";
 
-/** How T3 shows a carried turn the settle stopped (door A's live run, measured once, from outside). */
-const SETTLED_TURN = "its thread shows it as cancelled, with a 'Server restarted' notice";
+/** What railway_fork says when an agent INSIDE the base asked for the fork: the copy holds the asking turn, and what is and is not known of it when the fork is opened. */
+export const FORK_CARRIES = `Each fork's disk is a copy of this sandbox's as it was at that moment, the host's own state included: its threads, this conversation among them, and THIS TURN, which the copy holds as in flight. A fork is NOT open in the host until it is opened (railway_open fork=<label>); opening it makes it an environment of its own. The fork's daemon settles what was carried before a host starts there, so that the turn it carried is cancelled and not carried on by itself. ${SETTLE_SEEN} What you do next happens here, not in the forks.`;
 
 /**
  * For a sandbox whose disk is a COPY: what it carries of a host, who settles it, and what is not claimed. railway_open
- * itself removes nothing. A fork and a start from a template are NEW environments to the host (a new identity); a
- * resume of a sandbox that no longer exists CONTINUES it (the identity is kept; decision long-think-2). In all three a
- * carried turn is settled. Empty for a sandbox that is not a copy. Pure.
+ * itself removes nothing. EVERY copy gets a new host identity: a fork, a start from a template, and a resume of a
+ * sandbox that no longer exists too (the host lists it as a new environment holding the carried threads; the old
+ * entry stays dead). Empty for a sandbox that is not a copy. Pure.
  */
 export function describeCopy(target: OpenTarget, prepared: Prepared): string {
   const kind = target.copy ?? (target.fork ? "fork" : undefined);
   if (!kind) return "";
   const found = SETTLED_HOSTS.filter(host => prepared.hostState?.includes(host.name));
+  const it = kind === "fork" ? "this fork" : "this sandbox";
+  const from = kind === "fork" ? "the base" : kind === "template" ? "the saved sandbox" : "the sandbox it continues";
   const what =
     kind === "fork"
       ? "This is a fork: its disk is a copy of the base's, a host's own state included (its threads, the base's identity, and any turn that was in flight in the base when the fork was made, the asking turn among them when an agent inside asked for the fork)."
       : kind === "template"
         ? "This sandbox was started from a template: its disk is a copy of the saved sandbox's, a host's own state included (its threads, the saved sandbox's identity, and any turn that was in flight when it was saved)."
-        : "This sandbox CONTINUES one that no longer exists (resumed from the disk the platform held): a host's own state is on it as it was (its threads, its identity, and any turn that was in flight when the disk was taken).";
-  const settled = `a carried turn does not go on here by itself; it is stopped, and ${SETTLED_TURN}`;
-  const owner =
-    kind === "resume"
-      ? `This tool removed nothing of it, and the host's identity is KEPT, so the host application takes this sandbox for the same environment it had. The sandbox's daemon still settles the turns that were carried (at its own start and when the sandbox is made ready): ${settled}.`
-      : `This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried (at its own start and when the copy is made ready), so that the host takes this ${kind === "fork" ? "fork" : "sandbox"} for an environment of its own (a new identity) and ${settled}.`;
-  const running = prepared.serving !== undefined ? ` A host's server is ALREADY RUNNING here (pid ${prepared.serving}): if it started before the daemon settled this ${kind === "resume" ? "sandbox" : "copy"}, it started on the carried state, and this tool cannot tell which.` : "";
-  const it = kind === "fork" ? "this fork" : "this sandbox";
-  const from = kind === "fork" ? "the base" : kind === "template" ? "the saved sandbox" : "the sandbox it continues";
-  if (found.length) return `  note  ${what} ${owner} That is claimed for ${found.map(host => host.claimed).join(", ")}, whose state is on this disk; for another host, or another version of it, it is NOT claimed.${running}`;
-  return `  note  ${what} ${owner} NO state of a host the daemon knows (${SETTLED_HOSTS.map(host => host.name).join(", ")}) is on this disk: if you open ${it} in any other host, nothing settles what that host carried, and that no turn carried from ${from} runs here unasked is NOT claimed.${running}`;
+        : "This sandbox was RESUMED from the disk the platform held of one that no longer exists: a host's own state is on it (its threads, the old sandbox's identity, and any turn that was in flight when the disk was taken).";
+  const identity = kind === "resume" ? `the host takes ${it} for a NEW environment, as with every copy: the host application lists it as a new environment that holds the carried threads, and the entry of the sandbox it continues stays dead` : `the host takes ${it} for a NEW environment of its own`;
+  const owner = `This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried, before a host starts there (at its own start and when the copy is made ready), so that ${identity}, and a carried turn is cancelled and not carried on by itself.`;
+  const running = prepared.serving !== undefined ? ` A host's server is ALREADY RUNNING here (pid ${prepared.serving}): if it started before the daemon's settle, it started on the carried state and nothing was settled; this tool cannot tell which.` : "";
+  if (found.length) return `  note  ${what} ${owner} ${SETTLE_SEEN} The daemon has an entry for ${found.map(host => host.name).join(", ")}, whose state is on this disk; a host it has no entry for is not settled at all.${running}`;
+  return `  note  ${what} ${owner} ${SETTLE_SEEN} NO state of a host the daemon knows (${SETTLED_HOSTS.map(host => host.name).join(", ")}) is on this disk: if you open ${it} in any other host, nothing settles what that host carried, and that no turn carried from ${from} runs here unasked is NOT claimed.${running}`;
 }
 
 /**

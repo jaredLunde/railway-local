@@ -688,6 +688,15 @@ export const RUN_PROPERTIES = {
 /** Where a tool call is aimed, as a key for what this server remembers about that workspace. */
 export const targetKey = (input: { sandbox?: unknown; fork?: unknown }): string => `${text(input.sandbox) || "home"}/${text(input.fork) || "base"}`;
 
+/**
+ * Said when the daemon of the local workspace does not answer (no record of one in the project's state directory, or
+ * nothing listening on the socket its record names; waited for). It must not read as "nothing runs": the services
+ * are Docker's and outlive the daemon (seen in story S8: railway_status said READY, from Docker, between two of these),
+ * and an agent told only "railway_up starts it" rightly would not restart a healthy slice to answer a question.
+ */
+export const NO_LOCAL_DAEMON =
+  "The workspace daemon for this directory is not answering (waited 15 s): it has stopped, or was replaced and the new one is not up. That is the daemon only: the SERVICES may all still be running (railway_status says; it reads Docker, not the daemon), but this tool works through the daemon and did nothing. To get it back, call railway_up with the same arguments as before: it starts the daemon and applies the slice as it is, and a service whose inputs have not changed is left running, not restarted. Then make this call again.";
+
 /** A refusal as a result carries it: never with the file's hash now, in words or in data (only a read gives a hash). */
 const quiet = ({ currentHash: _hash, ...rest }: NonNullable<EditReply["refused"]>): Omit<NonNullable<EditReply["refused"]>, "currentHash"> => rest;
 

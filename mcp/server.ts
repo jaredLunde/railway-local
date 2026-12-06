@@ -57,7 +57,7 @@ import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeOpen, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, NO_LOCAL_DAEMON, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -1795,7 +1795,7 @@ function channelFor(input: Record<string, unknown>): (Channel & { sandboxId?: st
         });
         answer = await requestServer(stateDir, route, body, id);
       }
-      if (!answer) throw new Error("No workspace daemon is running for this project on this machine. railway_up starts it; then call this again.");
+      if (!answer) throw new Error(NO_LOCAL_DAEMON);
       if (answer.status !== 200) throw new Error(`The workspace daemon refused ${route} (${answer.status}): ${String((answer.reply as { error?: unknown } | null)?.error ?? JSON.stringify(answer.reply)).slice(0, 400)}`);
       return answer.reply;
     },

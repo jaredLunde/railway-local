@@ -11,6 +11,8 @@
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning test/mcp/inside-live.ts
 //
 // The relay's carrier is the daemon's POST /up and the client's Connection.serve (docs/speed/mcp.md 8.10).
+// A live harness is never a unit test: `node --test` with no file names runs every file under test/, this one included (it happened). Under the test runner it leaves at once.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

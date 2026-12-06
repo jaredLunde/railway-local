@@ -733,6 +733,16 @@ test("railway_open makes sure the sandbox's counted session runs before it repor
   assert.match(source, /const session = await ensureSession\(\{[\s\S]{0,400}startSession\(\{ sandboxId: box\.id, environmentId: environment, projectDir: target\.projectDir \}, \{ force: true \}\)[\s\S]{0,900}describeOpen\(target, prepared, \{ ms: Date\.now\(\) - started \}, registered, session\)/);
 });
 
+test("the local daemon not answering is not said as 'nothing runs': the words say the services may still be running, that railway_up brings the daemon back without restarting what has not changed, and that this call did nothing", async () => {
+  const { NO_LOCAL_DAEMON } = await import("../../mcp/workspace.ts");
+  assert.match(NO_LOCAL_DAEMON, /^The workspace daemon for this directory is not answering \(waited 15 s\)/);
+  assert.match(NO_LOCAL_DAEMON, /That is the daemon only: the SERVICES may all still be running \(railway_status says; it reads Docker, not the daemon\), but this tool works through the daemon and did nothing\./);
+  assert.match(NO_LOCAL_DAEMON, /call railway_up with the same arguments as before: it starts the daemon and applies the slice as it is, and a service whose inputs have not changed is left running, not restarted\. Then make this call again\.$/);
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /if \(!answer\) throw new Error\(NO_LOCAL_DAEMON\);/);
+  assert.doesNotMatch(source, /railway_up starts it; then call this again\."\);\n\s+if \(answer\.status !== 200\) throw new Error\(`The workspace daemon refused/, "the old sentence is gone from the local channel");
+});
+
 test("railway_open on a copy removes nothing of a host's state and writes no mark (the daemon is the one owner of a copy's carried identity); it says whose state was found, who settles it, and what is not claimed", async () => {
   const { describeCopy, SETTLED_HOSTS } = await import("../../mcp/open.ts");
   const base = { sandboxId: "052f4c33-255f-4150-818a-13ade27709bd", environmentId: "env-1", name: "pinned", projectDir: "/work/launchpad" };
@@ -764,29 +774,33 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   assert.deepEqual(prepared("__serving none\n__hoststate t3 \n").hostState, ["t3"]);
   assert.equal(describeCopy(base, prepared("__serving none\n__hoststate t3 \n")), "", "not a copy: no line");
   const known = describeCopy(fork, prepared("__serving none\n__hoststate t3 \n"));
+  const SEEN = /That is NOT proven yet, for any host: for T3 0\.1\.x it has been seen once, from outside, with a stand-in doing the settle \(the carried turn showed as cancelled, with a 'Server restarted' notice\)\. Do not rely on it\. If a host's server was already running on the copy before the settle, nothing was settled\./;
   assert.match(known, /^ {2}note {2}This is a fork: its disk is a copy of the base's, a host's own state included \(its threads, the base's identity, and any turn that was in flight in the base when the fork was made, the asking turn among them/);
-  assert.match(known, /This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried/);
-  assert.match(known, /That is claimed for T3 0\.1\.x, whose state is on this disk; for another host, or another version of it, it is NOT claimed\.$/);
+  assert.match(known, /This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried, before a host starts there[^\n]*so that the host takes this fork for a NEW environment of its own, and a carried turn is cancelled and not carried on by itself\./);
+  assert.match(known, SEEN);
+  assert.match(known, /The daemon has an entry for t3, whose state is on this disk; a host it has no entry for is not settled at all\.$/);
+  assert.doesNotMatch(known, /claimed for T3/, "nothing is claimed for any host until the proof legs pass");
   // A host with no entry in the daemon's list: the guarantee is not claimed, and the result says so.
   const unknown = describeCopy(fork, prepared("__serving none\n__hoststate \n"));
   assert.match(unknown, /NO state of a host the daemon knows \(t3\) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed\.$/);
-  assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon settled this copy, it started on the carried state, and this tool cannot tell which\.$/);
+  assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon's settle, it started on the carried state and nothing was settled; this tool cannot tell which\.$/);
   assert.match(describeOpen(fork, prepared("__serving none\n__hoststate \n"), { ms: 1 }), /\n {2}note {2}This is a fork[^\n]*NOT claimed\.\n/);
-  assert.match(known, /so that the host takes this fork for an environment of its own \(a new identity\) and a carried turn does not go on here by itself; it is stopped, and its thread shows it as cancelled, with a 'Server restarted' notice\./);
-  // The other copies. A start from a template: a new identity, the same settle, no "asking turn".
+  // The other copies: EVERY copy gets a new host identity (decision copy-identity). A start from a template: no "asking turn".
   const template = describeCopy({ ...base, copy: "template" }, prepared("__serving none\n__hoststate t3 \n"));
-  assert.match(template, /^ {2}note {2}This sandbox was started from a template: its disk is a copy of the saved sandbox's, a host's own state included \(its threads, the saved sandbox's identity, and any turn that was in flight when it was saved\)\. This tool removed nothing of it[^\n]*takes this sandbox for an environment of its own \(a new identity\)[^\n]*cancelled, with a 'Server restarted' notice/);
+  assert.match(template, /^ {2}note {2}This sandbox was started from a template: its disk is a copy of the saved sandbox's, a host's own state included \(its threads, the saved sandbox's identity, and any turn that was in flight when it was saved\)\. This tool removed nothing of it[^\n]*the host takes this sandbox for a NEW environment of its own, and a carried turn is cancelled/);
+  assert.match(template, SEEN);
   assert.doesNotMatch(template, /asking turn/);
-  // A resume of a sandbox that no longer exists CONTINUES it: the identity is kept, carried turns are still settled.
+  // A resume of a sandbox that no longer exists: a NEW environment too; the host lists it anew with the carried threads, the old entry stays dead.
   const resumed = describeCopy({ ...base, copy: "resume" }, prepared("__serving none\n__hoststate \n"));
-  assert.match(resumed, /^ {2}note {2}This sandbox CONTINUES one that no longer exists \(resumed from the disk the platform held\)[^\n]*the host's identity is KEPT, so the host application takes this sandbox for the same environment it had\. The sandbox's daemon still settles the turns that were carried[^\n]*a carried turn does not go on here by itself/);
+  assert.match(resumed, /^ {2}note {2}This sandbox was RESUMED from the disk the platform held of one that no longer exists[^\n]*the host takes this sandbox for a NEW environment, as with every copy: the host application lists it as a new environment that holds the carried threads, and the entry of the sandbox it continues stays dead, and a carried turn is cancelled/);
   assert.match(resumed, /that no turn carried from the sandbox it continues runs here unasked is NOT claimed\.$/);
-  assert.doesNotMatch(resumed, /a new identity/);
+  assert.doesNotMatch(resumed, /KEPT|same environment/);
   assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const copyKind = isFork \? \("fork" as const\) : home\?\.id !== box\.id \? undefined : upLog && \/case 2 of 3\/\.test\(resumeSaid\(headOf\(upLog\)\)\) \? \("resume" as const\) : home\?\.template \? \("template" as const\) : undefined;/);
   // railway_fork asked from inside: the fork carries the asking turn, and what becomes of it when the fork is opened.
   const { FORK_CARRIES } = await import("../../mcp/open.ts");
   assert.match(FORK_CARRIES, /its threads, this conversation among them, and THIS TURN, which the copy holds as in flight\. A fork is NOT open in the host until it is opened \(railway_open fork=<label>\)/);
-  assert.match(FORK_CARRIES, /When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as cancelled, with a 'Server restarted' notice, and nothing runs until someone asks \(claimed for T3 0\.1\.x; for another host, or one started on the fork before its daemon, NOT claimed\)/);
+  assert.match(FORK_CARRIES, /The fork's daemon settles what was carried before a host starts there, so that the turn it carried is cancelled and not carried on by itself\. That is NOT proven yet, for any host: for T3 0\.1\.x it has been seen once, from outside, with a stand-in doing the settle[^\n]*Do not rely on it\. If a host's server was already running on the copy before the settle, nothing was settled\. What you do next happens here, not in the forks\.$/);
+  assert.doesNotMatch(FORK_CARRIES, /claimed for T3/);
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.match(source, /calls\.getStore\(\)\?\.caller !== undefined\s*\?\s*`\$\{FORK_CARRIES\} /, "said when the fork was asked for from inside (a relayed call), and only then");
 });
