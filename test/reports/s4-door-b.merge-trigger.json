@@ -1,0 +1,223 @@
+{
+  "what": "What Railway does when a connected branch moves (deploy from the repository + sync the environment from the IaC file), performed by a test stand-in because raildev has no GitHub integration and cannot deploy built images.",
+  "target": {
+    "project": "launchpad-app-ship-330452e4",
+    "projectId": "dc52f5c7-2cc5-4916-aa60-9e5494b15675",
+    "environmentId": "5a8aefca-417c-4b97-ae52-f35cb8bc9372"
+  },
+  "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+  "after": "7ea06f3c4d01d5b5438a8ee006f4a9c0aab27ac3",
+  "startedAt": "2026-12-06T07:23:31.564Z",
+  "dryRun": false,
+  "plan": {
+    "before": "ef07ce775407fbc83e3d57a1b6606a58d9201002",
+    "after": "7ea06f3c4d01d5b5438a8ee006f4a9c0aab27ac3",
+    "config": [
+      {
+        "resource": "handle-audit",
+        "field": "function",
+        "file": "declared"
+      },
+      {
+        "resource": "web",
+        "field": "start command",
+        "file": "sh -c 'mkdir -p /app && cd /app && mkdir -p . && echo H4sIAAAAAAACEyXKQ…",
+        "environment": "sh -c 'mkdir -p /app && cd /app && mkdir -p . && echo H4sIAAAAAAACEyXKQ…"
+      },
+      {
+        "resource": "api",
+        "field": "start command",
+        "file": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…",
+        "environment": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…"
+      },
+      {
+        "resource": "api",
+        "field": "pre-deploy",
+        "file": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…",
+        "environment": "sh -c 'mkdir -p /app && cd /app && mkdir -p migrations && echo H4sIAAAA…"
+      },
+      {
+        "resource": "api",
+        "field": "variable HANDLE_RENAMES",
+        "file": "on"
+      }
+    ],
+    "source": [
+      {
+        "service": "api",
+        "paths": [
+          "apps/api/migrations/003_unique_handles.sql",
+          "apps/api/migrations/pending/unique-handles-fix-rename.sql",
+          "apps/api/src/index.ts"
+        ]
+      },
+      {
+        "service": "web",
+        "paths": [
+          "apps/web/static/app.css",
+          "apps/web/views.js"
+        ]
+      }
+    ],
+    "added": [
+      "handle-audit"
+    ],
+    "removed": [],
+    "waves": [
+      [
+        "api"
+      ],
+      [
+        "web"
+      ]
+    ],
+    "untouched": [
+      "cache",
+      "db",
+      "trending",
+      "unfurl",
+      "worker"
+    ],
+    "nothingToShip": false
+  },
+  "platformPlan": {
+    "changes": true,
+    "lines": [
+      "Plan: 1 to add, 3 to change, 0 to destroy",
+      "~ Update web deploy.startCommand",
+      "+ Set variable api.HANDLE_RENAMES",
+      "~ Update api deploy.preDeployCommand, deploy.startCommand",
+      "+ Create service handle-audit"
+    ]
+  },
+  "outcome": "shipped",
+  "applied": [
+    {
+      "wave": 1,
+      "services": [
+        "api"
+      ],
+      "applySeconds": 22.7,
+      "deployments": [
+        {
+          "service": "api",
+          "from": "53bb1195-7dc9-43dd-84fb-9c0bed72bbca",
+          "to": "ec1d7d52-3e45-40e2-9065-5ba3a7fb46af",
+          "status": "SUCCESS",
+          "seconds": 83.9,
+          "retried": false
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "services": [
+        "web"
+      ],
+      "applySeconds": 21.1,
+      "deployments": [
+        {
+          "service": "web",
+          "from": "a0e1776f-4eab-40fa-af8b-c91f9c73ecc7",
+          "to": "cdd89e41-8862-4a53-b27f-7ffbe5d4f68f",
+          "status": "SUCCESS",
+          "seconds": 47.6,
+          "retried": false
+        }
+      ]
+    }
+  ],
+  "untouched": {
+    "cache": {
+      "before": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "after": "1cce7f23-4f70-42e7-a66e-23c1a81fc872",
+      "same": true
+    },
+    "db": {
+      "before": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "after": "3d354f32-8908-48b7-8f98-5f1003a38343",
+      "same": true
+    },
+    "trending": {
+      "before": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "after": "c6767fda-a410-49d3-875b-3a5a97078b93",
+      "same": true
+    },
+    "unfurl": {
+      "before": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "after": "82cf2cab-7497-4907-a3b7-540a0eb3f613",
+      "same": true
+    },
+    "worker": {
+      "before": "5072673f-7459-47b0-bd69-14fa77d39481",
+      "after": "5072673f-7459-47b0-bd69-14fa77d39481",
+      "same": true
+    }
+  },
+  "health": {
+    "before": {
+      "web /health": 200,
+      "api /health": 200
+    },
+    "after": {
+      "web /health": 200,
+      "api /health": 200
+    }
+  },
+  "timings": {
+    "planSeconds": 22.4,
+    "applySeconds": 43.8,
+    "deploySeconds": {
+      "api": 83.9,
+      "web": 47.6
+    },
+    "verifySeconds": 17.6,
+    "totalSeconds": 184.5
+  },
+  "verdict": "SHIPPED 7ea06f3: api in 83.9s, web in 47.6s; health 200; untouched services kept their deployments; data invariants hold.",
+  "data": {
+    "before": {
+      "version": 2,
+      "name": "002_credentials",
+      "count": 2
+    },
+    "after": {
+      "version": 3,
+      "name": "003_unique_handles",
+      "count": 3
+    },
+    "ok": true,
+    "lines": [
+      "ok   users count: 5000 -> 5000",
+      "ok   posts count and checksum: 200000 rows df1fd4a1 -> 200000 rows df1fd4a1",
+      "ok   follows count and checksum: 150000 rows 7426e92b -> 150000 rows 7426e92b",
+      "ok   likes count and checksum: 600000 rows c7d34639 -> 600000 rows c7d34639",
+      "ok   same user ids: 5000 -> 5000",
+      "ok   every changed handle is recorded in handle_renames, and nothing else is: 4 changed, 4 recorded",
+      "     schema version 2 -> 3 (003_unique_handles); handles held twice ignoring case 4 -> 0; unique indexes on users: users_handle_key, users_handle_lower_key, users_pkey"
+    ],
+    "renamed": [
+      {
+        "userId": 4211,
+        "from": "Little_Willow",
+        "to": "little_willow_2"
+      },
+      {
+        "userId": 4302,
+        "from": "JOLLY_HEATH",
+        "to": "jolly_heath_2"
+      },
+      {
+        "userId": 4530,
+        "from": "Jolly_Anchor",
+        "to": "jolly_anchor_2"
+      },
+      {
+        "userId": 4777,
+        "from": "HOLLOW_BIRCH",
+        "to": "hollow_birch_2"
+      }
+    ]
+  },
+  "finishedAt": "2026-12-06T07:26:36.023Z"
+}

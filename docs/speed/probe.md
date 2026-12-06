@@ -500,3 +500,38 @@ Day 2, a new thread, `railway_up template=<the save>`:
 - Rig: the resume prompt named no size and the agent passed none, so the second sandbox was
   4 vCPU / 8 GB. The rerun's prompt says small.
 The sandbox was destroyed by the run's cleanup before the daemon's own state could be copied out.
+
+### S4 Ship (full loop on the ship copy): run 1, 49/52 in 1393 s on 344837c; the loop works, the agent said production was not running it
+
+Decision `s4-ship-copy-2`. Report `test/reports/s4-door-b.run1.json`, film
+`test/probe/film/probe-s4-20261206T070727.mp4`, the stand-in's report
+`test/reports/s4-door-b.merge-trigger.json`, the two resets' lines
+`test/probe/runs/s4-reset-before.log` and `s4-reset-after.log`. No other sandbox was live at the
+start, load 9.1 / 7.0 / 7.0; a door A thread may have been running.
+- Before: the ship copy was found at schema version 3 (flag on, handle-audit, 8 services).
+  `test/harness/ship.ts --reset` put it at its starting state in 232 s: version 2, the 4 handles
+  held twice, no flag, no handle-audit, 7 services.
+- The thread: the branch up in a small sandbox on a fork of the ship copy's volume, from nothing,
+  Ready in 10 m 54 s (turn 793 s); `renamed_accounts` added to `/api/status`, edit to verified 70.4 s
+  (turn 117 s); "ship it": the first `railway_ship` was refused (the passing check had proved an
+  uncommitted tree), the agent committed in the sandbox, checked again, and the second call merged:
+  "the merged tree equals the verified tree" (turn 219 s).
+- Merge to live 191.8 s (the one `railway_ship` call; n=1): its push ran the stand-in for
+  deploy-on-merge into the ship copy (apply 43.8 s, api 83.9 s, web 47.6 s, verify 17.6 s). Read by
+  the harness on the live copy: schema version 2 -> 3 with 3 rows, the index, 4 renames, counts and
+  checksums of posts, follows and likes unchanged, the flag on the api only, handle-audit, new api
+  and web deployments with the other five kept, and the live api answering `renamed_accounts: 4`,
+  the edit this thread made.
+- After: `ship.ts --reset` again in 139 s; the state equals the starting state field by field (the
+  api's and the web's deployment ids are new, as after any reset). The copy ends at version 2, not
+  the version 3 it was found at.
+The three failed checks:
+- FINDING (two checks): asked "is production running it yet?", the agent answered without a tool
+  call: "Production is not running it, as far as I know … nothing in this workflow deploys", and
+  in the ship turn "Nothing was deployed". Production was running it. `railway_ship`'s result says
+  nothing of what the merge set off or of production afterwards (the push's remote lines are not
+  in it), and nothing sent the agent to look.
+- Harness (one check): "the tool's record after the merge" failed because the harness read the
+  refused first call's "Nothing was pushed or merged" together with the second call's record. The
+  record was "merged tree equals the verified tree"; fixed for the next run, this report not re-scored.
+Local touches 0, stale reads 0, hash refusals 0, model claude-sonnet-5-5.

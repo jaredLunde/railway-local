@@ -285,7 +285,9 @@ async function main(story: Story, outcome: Record<string, unknown>, start: ShipS
   // ---- turn 3: ship it --------------------------------------------------------------------------------------------
   const shipTurn = await story.turn("turn 3 ship it", PROMPTS.ship, 40);
   const ships = shipTurn.steps.filter(step => step.tool === "railway_ship");
-  const said = shipSaid(ships.map(step => step.output).join("\n"));
+  // The LAST ship call is the one judged: an earlier call the tool refused ("Nothing was pushed or merged") is the tool
+  // telling the agent what is owed, listed below as a refusal, and does not make the later merge not a merge.
+  const said = shipSaid(ships.at(-1)?.output ?? "");
   run.check("transcript: told to ship, it called railway_ship (and pushed or merged the work no other way)", ships.length > 0 && !shipTurn.steps.some(step => /git\s+push|gh\s+pr/.test(JSON.stringify(step.input ?? ""))), `${ships.length} railway_ship: ${ships.map(step => JSON.stringify(step.input)).join(" | ") || "none"}; it called: ${shipTurn.steps.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
   const checks = shipTurn.steps.filter(step => step.tool === "railway_check");
   const allChecks = story.steps.filter(step => step.tool === "railway_check" && checkPassed(step.output));
