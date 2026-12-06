@@ -884,3 +884,40 @@ test("the look at production: only allowed addresses, GET only, bounded, an addr
   const body = source.slice(source.indexOf("async function toolShip"));
   assert.ok(body.indexOf("if (input.look === true) {") > 0 && body.indexOf("if (input.look === true) {") < body.indexOf("const reached ="));
 });
+
+// file-copy-never-merges (docs/decisions.md; review round 20 e1): the sandbox cannot be asked at ship time, a file on
+// this machine still holds an earlier pass (the check inside has failed since, which the file cannot know): the branch
+// is pushed, the pull request is named, and nothing merges, merge=true included.
+scene("a ship that rests on this machine's copy of the record pushes and does not merge, merge=true included, and says why", async w => {
+  const server = await import("../../mcp/server.ts");
+  const { changesOf, verifiedForShip } = await import("../../mcp/changes.ts");
+  const SANDBOX = "40c6e2e8-8652-4b6a-9f98-268a226afd67";
+  // The inside check failed: while the sandbox answers, there is no record and nothing ships.
+  const answering = await changesOf({ request: async () => ({ where: { generation: 3, applied: 3 }, branch: "feature", head: w.verified.commit, tree: w.verified.tree, base: w.verified.base, commits: [], uncommitted: [], stat: "", lastCheckFailed: { at: "2026-12-06T14:02:03.000Z", generation: 3, head: w.verified.commit, tree: w.verified.tree } }) } as never);
+  const stale = { sandbox: SANDBOX, branch: "feature", commit: w.verified.commit, tree: w.verified.tree, base: w.verified.base, generation: 2, at: "2026-12-06T13:00:00.000Z", uncommitted: [] as string[] };
+  assert.equal(verifiedForShip(answering, SANDBOX, stale), undefined);
+  // At ship time /git does not answer: the stale file is all there is, and it is marked as that.
+  const now = await changesOf({ request: async () => { throw new Error("the sandbox did not answer"); } } as never).catch(() => undefined);
+  assert.equal(now, undefined);
+  const record = verifiedForShip(now, SANDBOX, stale);
+  assert.equal(record?.fromFile, true);
+  assert.equal(server.notShippable(record, undefined, "sandbox 40c6e2e8"), "", "the copy still lets the branch be pushed");
+  const byCopy = server.fileCopyShip(record, { pr: false, merge: true });
+  assert.deepEqual(byCopy, { pr: true, merge: false, said: "The sandbox could not be asked, so this rests on this machine's copy of its record: pushed, NOT merged (merge=true was asked and not done). Ask again when the sandbox answers, or merge the pull request yourself." });
+  const main = w.remoteHead("main");
+  const result = await ship({ ...base(w), pr: byCopy.pr, merge: byCopy.merge, confirm: async () => assert.fail("a ship on the copy asks nothing: it does not merge") });
+  assert.equal(result.isError, undefined);
+  assert.equal(w.remoteHead("feature"), w.verified.commit, "pushed");
+  assert.equal(w.remoteHead("main"), main, "NOT merged");
+  assert.equal(result.merged, undefined);
+  assert.match(result.text, /^Pushed [0-9a-f]{12} to feature on origin/);
+  assert.match(result.text, /pull request/i, "the pull request is named");
+  // With the sandbox's own answer what was asked stands; with pr only, the words do not speak of a merge that was not asked.
+  assert.deepEqual(server.fileCopyShip({}, { pr: false, merge: true }), { pr: false, merge: true, said: "" });
+  assert.deepEqual(server.fileCopyShip(record, { pr: false, merge: false }), { pr: false, merge: false, said: "The sandbox could not be asked, so this rests on this machine's copy of its record: pushed, not merged." });
+  // toolShip goes by it.
+  const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
+  assert.match(source, /const byCopy = fileCopyShip\(record, \{ pr: input\.pr === true, merge: input\.merge === true \}\);/);
+  assert.match(source, /\n    pr: byCopy\.pr,\n    merge: byCopy\.merge,\n/);
+  assert.doesNotMatch(source.slice(source.indexOf("async function toolShip")), /merge: input\.merge === true,\n    confirm/);
+});

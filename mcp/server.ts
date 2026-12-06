@@ -2665,6 +2665,17 @@ export async function lookAgain(kept: Address[], fromFile: Address[], look: (add
   return text(`Production, ${lookedSaid(looked)}.${allOk ? "" : " NOT every address answered with success: say which did not."} Nothing was shipped or changed: this was a look. Quote it as what the person's machine saw at that time; the addresses are the ones the remote's own lines named at the last ship and the Railway file's.`, { looked });
 }
 
+/**
+ * Decision file-copy-never-merges: a ship that had to read this machine's copy of the verified record, because the
+ * sandbox could not be asked, pushes the branch and names the pull request and does NOT merge, merge=true included:
+ * the copy cannot know of a check that failed since, or of code that moved. What ship is asked to do then, and the
+ * words. With the sandbox's own answer, what was asked stands. Pure.
+ */
+export function fileCopyShip(record: { fromFile?: true } | undefined, asked: { pr: boolean; merge: boolean }): { pr: boolean; merge: boolean; said: string } {
+  if (!record?.fromFile) return { ...asked, said: "" };
+  return { pr: asked.pr || asked.merge, merge: false, said: asked.merge ? "The sandbox could not be asked, so this rests on this machine's copy of its record: pushed, NOT merged (merge=true was asked and not done). Ask again when the sandbox answers, or merge the pull request yourself." : "The sandbox could not be asked, so this rests on this machine's copy of its record: pushed, not merged." };
+}
+
 async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   if (input.look === true) {
@@ -2710,6 +2721,7 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   // agent host is the confirmation to merge. Asked from inside a sandbox, the call is relayed here and merges exactly
   // as one asked here does; the result says who did what.
   const confirmation = shipConfirmation(calls.getStore()?.caller);
+  const byCopy = fileCopyShip(record, { pr: input.pr === true, merge: input.merge === true });
   // On what rows the verified check ran, from this checkout's record of the sandbox (decisions: data-line-says-when).
   const saved = remote.record(site);
   const forkLabel = typeof input.fork === "string" && input.fork.trim() && input.fork !== "base" ? input.fork.trim() : undefined;
@@ -2721,8 +2733,8 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
     branch: typeof input.branch === "string" && input.branch.trim() ? input.branch.trim() : record.branch,
     ...(typeof input.remote === "string" && input.remote.trim() ? { remote: input.remote.trim() } : {}),
     ...(typeof input.into === "string" && input.into.trim() ? { into: input.into.trim() } : {}),
-    pr: input.pr === true,
-    merge: input.merge === true,
+    pr: byCopy.pr,
+    merge: byCopy.merge,
     confirm: confirmation.confirm,
     // Asked from inside a sandbox, the agent cannot request production (the network guard): this machine does, read-only.
     ...(confirmation.from ? { look: (addresses: Address[]) => lookAt(addresses) } : {}),
@@ -2733,8 +2745,8 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   keepLookAddresses(cwd, (shipped.structured.addresses as Address[] | undefined) ?? []);
   const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
   // What a remote printed is its own text: an address with a password in it is masked like any other this server returns.
-  const before = [copySaid, shipped.isError ? "" : confirmation.said, shipped.isError ? "" : provedOn].filter(Boolean).join("\n");
-  return { ...text(`${before ? `${before}\n` : ""}${maskUrlPasswords(shipped.text)}${exportNote}`, { ...shipped.structured, ...(confirmation.from ? { askedFrom: confirmation.from, pushedBy: "the client on the person's machine" } : {}), ...(record.fromFile ? { verifiedFrom: "this machine's copy" } : {}), verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
+  const before = [copySaid, shipped.isError ? "" : byCopy.said, shipped.isError ? "" : confirmation.said, shipped.isError ? "" : provedOn].filter(Boolean).join("\n");
+  return { ...text(`${before ? `${before}\n` : ""}${maskUrlPasswords(shipped.text)}${exportNote}`, { ...shipped.structured, ...(confirmation.from ? { askedFrom: confirmation.from, pushedBy: "the client on the person's machine" } : {}), ...(record.fromFile ? { verifiedFrom: "this machine's copy", ...(input.merge === true ? { merged: false, notMergedWhy: "the sandbox could not be asked" } : {}) } : {}), verified: { commit: record.commit, tree: record.tree, base: record.base, at: record.at, generation: record.generation } }), ...(shipped.isError ? { isError: true } : {}) };
 }
 
 // ---- open (design 6.1; what the tool does itself is mcp/open.ts) -----------------------------------------------------------
