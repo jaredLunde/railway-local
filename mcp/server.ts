@@ -724,9 +724,17 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
   if (workspaceMode() && named(input)) return namedStatus(input as Record<string, unknown>);
   if (targetOf(input, options) === "sandbox") return sandboxStatus(input, options);
   // A thread that has just arrived on a machine with nothing of this project running: what there is to pick up is in the environment.
+  // This checkout has no sandbox on record and saved its work earlier: that leads whatever this machine says (asked beside the look, bounded).
+  const leading = workspaceMode() && !input.view ? ownSaveLeadFor(options) : Promise.resolve("");
+  const led = async (answer: ToolResult): Promise<ToolResult> => {
+    const lead = await leading;
+    if (!lead || !answer.content[0] || answer.content[0].text.includes(lead)) return answer;
+    const body = `${lead}\n${answer.content[0].text}`;
+    return { ...answer, content: [{ type: "text", text: body }, ...answer.content.slice(1)], ...(answer.structuredContent ? { structuredContent: { ...answer.structuredContent, summary: `${lead}\n${String(answer.structuredContent.summary ?? "")}` } } : {}) };
+  };
   if (workspaceMode() && !input.view && !dockerAvailable()) {
     const listing = await environmentListing(options);
-    if (listing) return text(`Nothing of this project runs on this machine (Docker is not running here).\n${listing}`);
+    if (listing) return led(text(`Nothing of this project runs on this machine (Docker is not running here).\n${listing}`));
   }
   requireDocker();
   const deadline = Date.now() + waitOf(input.wait_seconds) * 1000;
@@ -734,7 +742,7 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
   // started beside the look, bounded from then, and whoever needs it below takes that same answer.
   const beside = workspaceMode() && !input.view ? setTimeout(() => void environmentListing(options), LISTING_BESIDE_MS) : undefined;
   try {
-    return await localStatus(input, options, deadline);
+    return await led(await localStatus(input, options, deadline));
   } catch (error) {
     clearTimeout(beside);
     // This machine could not answer for the project (seen: another copy of it runs here under the same name). What
@@ -743,11 +751,29 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
     const message = error instanceof Error ? error.message : String(error);
     const said = otherCopyWords(message);
     // Another directory's slice holds the name: that is an answer about this directory (nothing of it runs), not an error.
-    if (said !== message) return text([said, listing].filter(Boolean).join("\n"));
+    if (said !== message) return led(text([said, listing].filter(Boolean).join("\n")));
     if (!listing) throw error;
-    return text(`Nothing is known to run for this directory on this machine: ${message}\n${listing}`);
+    return led(text(`Nothing is known to run for this directory on this machine: ${message}\n${listing}`));
   } finally {
     clearTimeout(beside);
+  }
+}
+
+/**
+ * The lead of a status asked in a checkout with NO sandbox on record (it was destroyed, or never started here) that
+ * saved its work earlier: its newest own save and how to come back, then its saves and the others'. "" when this
+ * checkout's own records hold no save (the platform is not asked then), and bounded when it is asked.
+ */
+async function ownSaveLeadFor(options: Options): Promise<string> {
+  try {
+    if (remote.sandboxBackend() !== "raildev") return "";
+    const site = remote.siteFor(options);
+    if (remote.record(site)?.id || !remote.hasOwnSaves(site)) return "";
+    const list = await within(remote.templates(site, 4000), 4500, []);
+    const lead = remote.ownSaveLead(list);
+    return lead ? [lead, remote.describeSaves(list)].filter(Boolean).join("\n") : "";
+  } catch {
+    return "";
   }
 }
 

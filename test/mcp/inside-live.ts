@@ -96,9 +96,13 @@ try {
   process.env.RAILWAY_MCP_TRACE = traceFile;
   const server = await import("../../mcp/server.ts");
   const remote = await import("../../mcp/remote.ts");
+  // A third checkout, for the leg that needs two checkouts with a sandbox and a save each (whose save is whose).
+  const third = prepareCopy("mcp2-third");
   track = (): void => {
-    const record = recordOf(home.project);
-    created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
+    for (const project of [home.project, third.project]) {
+      const record = recordOf(project);
+      created = [...new Set([...created, record?.id, ...(record?.forks ?? []).map(fork => fork.id)].filter((id): id is string => Boolean(id)))];
+    }
   };
   // Beside every time: this machine's load when the call returned, and the newest reading of the sandbox's own CPU
   // pressure and steal (one small exec, at most every 45 s, so the readings do not become the load they measure).
@@ -269,6 +273,35 @@ try {
   if (listedAfter !== false) await call("save: the template is deleted again", "railway_down", { template: saveName }, /deleted|there is no saved template/);
   const leftOver = await listTemplates(facts.environmentId).then(list => list.some(entry => entry.name === saveName), () => undefined);
   run.check("save: no template of this run is left on the platform", leftOver === false, `listed: ${leftOver}`);
+
+  // ---- whose save is whose, and whose sandbox (door B S7 run 3): two checkouts, a sandbox and a save each, one environment ----
+  const mine = { cwd: third.project };
+  const saveA = `whose-a-${nonce}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40);
+  const saveB = `whose-b-${nonce}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40);
+  await call("whose: the first checkout saves its sandbox, and the result says it is on this checkout's record as its own", "railway_save", { name: saveA }, /saved as template "[^"]+"[\s\S]*It is on this checkout's record as its own \(saved from THIS checkout's sandbox /);
+  await call("whose: a third checkout starts its own small sandbox in the same environment", "railway_up", { ...mine, target: "sandbox", only: ["api"], volumes: { db: "fork" }, size: "small" }, /Started in the background/);
+  track();
+  await call("whose: the third checkout's sandbox is READY", "railway_status", { ...mine }, /: READY/);
+  track();
+  const thirdBox = recordOf(third.project);
+  const thirdName = thirdBox?.name ?? thirdBox?.id.slice(0, 8) ?? "";
+  // Started while the first checkout's save existed: the start says which saves it passed by, and that they are not this checkout's.
+  await call("whose: the third checkout saves its sandbox under a near-identical name", "railway_save", { ...mine, name: saveB }, /saved as template "[^"]+"[\s\S]*on this checkout's record as its own/);
+  const notOurs = (asked: string) => new RegExp(`^${asked} was made from another checkout or machine, not by this one`);
+  await call("not ours: railway_status by name, from the first checkout, of the third checkout's sandbox says first that it is not this checkout's", "railway_status", { sandbox: thirdName }, notOurs(thirdName));
+  await call("not ours: and from the third checkout, of the first checkout's sandbox, the same", "railway_status", { ...mine, sandbox: name }, notOurs(name));
+  await call("ours: railway_status by name of its own sandbox does not say so", "railway_status", { ...mine, sandbox: thirdName }, new RegExp(`^(?![\\s\\S]*was made from another checkout)[\\s\\S]*${thirdName}`));
+  await call("whose: the third checkout destroys its sandbox (its save stays)", "railway_down", { ...mine, destroy: true }, /deleted/);
+  const comeBack = await call("whose: railway_status in the third checkout, its sandbox gone, LEADS with its own save and how to come back", "railway_status", { ...mine, wait_seconds: 0 }, new RegExp(`^YOUR WORK WAS SAVED as "${saveB}" at [^\\n]* from this checkout's sandbox ${thirdName}[^\\n]*come back to it with railway_up target="sandbox" template="${saveB}"`));
+  run.check("whose: its own save is listed first as saved from THIS checkout's sandbox, by name", new RegExp(`Saved by THIS checkout[^\\n]*\\n  "${saveB}": saved from THIS checkout's sandbox ${thirdName} at `).test(comeBack), comeBack.split("\n").find(line => line.includes(`"${saveB}"`) && line.includes("THIS checkout's sandbox"))?.slice(0, 400) ?? "(no such line)");
+  run.check("whose: the first checkout's save is listed as another checkout's or machine's, after it", new RegExp(`NOT this checkout's[^\\n]*\\n(  [^\\n]*\\n)*  "${saveA}": saved from another checkout or machine`).test(comeBack) && comeBack.indexOf(`"${saveB}": saved from THIS`) < comeBack.indexOf(`"${saveA}": saved from another`), comeBack.split("\n").find(line => line.includes(`"${saveA}":`))?.slice(0, 400) ?? "(no such line)");
+  run.check("whose: the way back names this checkout's own save and never the other's", comeBack.includes(`To come back to this checkout's work: railway_up target="sandbox" template="${saveB}" (its newest own save)`) && !comeBack.includes(`template="${saveA}"`), comeBack.split("\n").find(line => line.startsWith("To come back"))?.slice(0, 300) ?? "(no such line)");
+  const planned = await call("whose: railway_plan in the third checkout lists the same, its own first", "railway_plan", { ...mine, target: "sandbox", only: ["api"] }, new RegExp(`Saved by THIS checkout[\\s\\S]*"${saveB}": saved from THIS checkout's sandbox[\\s\\S]*"${saveA}": saved from another checkout or machine`));
+  run.note("whose: the plan's lines", planned.split("\n").filter(line => /Saved by THIS|NOT this checkout|saved from/.test(line)).join(" | ").slice(0, 1200));
+  await call("whose: the first checkout's save is deleted", "railway_down", { template: saveA }, /deleted|there is no saved template/);
+  await call("whose: the third checkout's save is deleted", "railway_down", { ...mine, template: saveB }, /deleted|there is no saved template/);
+  const whoseLeft = await listTemplates(facts.environmentId).then(list => list.filter(entry => entry.name === saveA || entry.name === saveB).map(entry => entry.name), () => undefined);
+  run.check("whose: neither save of this leg is left on the platform", whoseLeft !== undefined && whoseLeft.length === 0, `listed: ${whoseLeft === undefined ? "(could not be read)" : whoseLeft.join(", ") || "none"}`);
   }
   run.check("any sandbox: nothing was written in either checkout by any of it", !readFileSync(join(home.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && !readFileSync(join(other.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && recordOf(other.project) === undefined, "the nonce is in neither local file; the second checkout still has no sandbox record");
 

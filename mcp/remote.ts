@@ -970,6 +970,9 @@ export function ownSaveLead(list: TemplateView[]): string {
   return `YOUR WORK WAS SAVED as "${own.name}" at ${own.savedAt.slice(0, 16).replace("T", " ")} UTC from this checkout's sandbox ${own.fromName ?? own.from?.slice(0, 8) ?? "(name not recorded)"}${own.branch ? ` (this checkout was on ${own.branch}${own.commit ? ` at ${own.commit.slice(0, 8)}` : ""})` : ""}: come back to it with railway_up target="sandbox" template="${own.name}". It is this checkout's newest own save; other saves listed below are other checkouts' work, whatever their names or times.`;
 }
 
+/** Does this checkout's own record hold a save that is not an automatic template? Local: nothing is asked. */
+export const hasOwnSaves = (site: Site): boolean => Object.values(readTemplateRecords(site.stateDir, sandboxBackend())).some(entry => !entry.automatic);
+
 /** The sandboxes this checkout made, as far as its own records say: the recorded one, its forks, and the ones its saves were taken from. */
 export function madeHere(site: Site): Set<string> {
   const saved = record(site);
