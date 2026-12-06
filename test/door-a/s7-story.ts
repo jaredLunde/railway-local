@@ -25,7 +25,7 @@ import { loadavg } from "node:os";
 import { join } from "node:path";
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes } from "../../src/raildev.ts";
 import { httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
-import { CHECKSUM_SQL, DATA_SQL, MIGRATED, PROMPTS, codeOf, sameCode } from "../probe/s7.ts";
+import { CHECKSUM_SQL, DATA_SQL, MIGRATED, PROMPTS, SAVE_NAME, codeOf, sameCode } from "../probe/s7.ts";
 import { confirmBackend, deliverLink, environmentsText } from "./desktop.ts";
 import { REPO, alive, evidenceDir, inputText, killPid, loadState, option, redact, saveState } from "./lib.ts";
 import type { Step } from "./lib.ts";
@@ -136,8 +136,9 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   // by name, and both agents chose the same name by themselves (run 2's save was deleted under it). The one sentence
   // naming it is added to door B's words.
   const saveName = `unique-handles-rename-applied-a-${story.runId.replace(/^.*-(\d{8}T\d{6}Z)$/, "$1").toLowerCase()}`;
-  const savePrompt = `${PROMPTS.save} Save it under the name ${saveName}.`;
-  run.note("the save prompt", `door B's words plus one sentence: "Save it under the name ${saveName}."`);
+  const savePrompt = PROMPTS.save.replace(SAVE_NAME, saveName);
+  if (!savePrompt.includes(saveName)) throw new Error("door B's save prompt no longer names its save: the name cannot be put in its place");
+  run.note("the save prompt", `door B's words, with this door's name for the save in the place of door B's: ${saveName}`);
   const saving = await story.turn("day 1, turn 3 save", savePrompt, 20);
   const saves = saving.steps.filter(step => step.tool === "railway_save");
   run.check("day 1: asked to save it for another day, the agent saved the sandbox it lives in under a name (railway_save, called from inside, relayed to the client attached on the laptop)", saves.length > 0 && !saves.some(step => /NOT SAVED|could not|failed/i.test(step.output.split("\n")[0] ?? "")), saves.map(step => `${inputText(step).slice(0, 120)} → ${run.oneLine(step.output, 200)}`).join(" | ") || `no railway_save; it called: ${saving.steps.map(step => step.tool).join(" > ") || "nothing"}`);
