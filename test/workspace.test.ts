@@ -5603,3 +5603,71 @@ test("a daemon on a copied disk comes up and answers whatever the disk carries (
   const cli = readFileSync(join(import.meta.dirname, "..", "src", "cli.ts"), "utf8");
   assert.ok(cli.indexOf("await readyBeforeUp(flags)") > 0 && cli.indexOf("await readyBeforeUp(flags)") < cli.indexOf("const release = await watching.applyLock(flags.cwd, flags.file);"));
 });
+
+test("the seal-quiet switch: under a seal the daemon keeps its replies in memory and writes them at the unseal, the lock file is written once, the refresher writes nothing, and the prepare stops rlocal's own writers before its sync", async () => {
+  const { sealQuietFile, sealQuietAsked, quietOwnWriters, teardownPrepare } = await import("../src/teardown.ts");
+  const { quietUnderSeal } = await import("../src/state-feed.ts");
+  let quiet = false;
+  const { state, root, make } = await sealable({ sealQuiet: () => quiet });
+  const daemon = await make();
+  const kept = () => readdirSync(join(state, "replies")).filter(name => name.endsWith(".json")).sort();
+  const lockAt = () => statSync(join(state, "lock.json")).mtimeMs;
+  // Without the switch, as before: a reply asked under the seal is on the disk at once, and a joiner rewrites the lock.
+  assert.equal(((await daemon.handle("/seal", { token: "one" }, "seal-1")).reply as { ok: boolean }).ok, true);
+  await daemon.handle("/state", {}, "state-1");
+  assert.deepEqual(kept(), ["seal-1.json", "state-1.json"]);
+  await daemon.handle("/unseal", { token: "one" }, "unseal-1");
+  // With it: the seal's steps end with the sync, after the lock file says sealed with its holder.
+  quiet = true;
+  const sealed = (await daemon.handle("/seal", { token: "two" }, "seal-2")).reply as { ok: boolean; steps: Array<{ step: string }> };
+  assert.equal(sealed.steps.at(-1)!.step, "sync");
+  const lock = JSON.parse(readFileSync(join(state, "lock.json"), "utf8")) as { lock: string; holders: Array<{ token: string }> };
+  assert.deepEqual([lock.lock, lock.holders.map(each => each.token)], ["sealed", ["two"]]);
+  const written = lockAt();
+  // Nothing more is written while it is sealed: not the seal's own reply, not a state's, not a joiner's hold.
+  const first = await daemon.handle("/state", {}, "state-2");
+  await daemon.handle("/seal", { token: "three" }, "seal-3");
+  assert.deepEqual([kept().filter(name => /-[23]\.json$/.test(name)), lockAt()], [[], written]);
+  // Asked again by the same id, it is the same reply, from memory; the joiner holds all the same.
+  assert.deepEqual(await daemon.handle("/state", {}, "state-2"), first);
+  assert.equal(((await daemon.handle("/unseal", { token: "two" }, "unseal-2")).reply as { stillSealed?: boolean }).stillSealed, true);
+  assert.equal(lockAt(), written);
+  // Lifted: every reply held is on the disk, as it would have been.
+  assert.equal(((await daemon.handle("/unseal", { token: "three", wait: true }, "unseal-3")).reply as { ok: boolean }).ok, true);
+  for (const name of ["seal-2.json", "state-2.json", "seal-3.json", "unseal-2.json"]) assert.ok(kept().includes(name), name);
+  assert.deepEqual(JSON.parse(readFileSync(join(state, "replies", "state-2.json"), "utf8")), first);
+  daemon.close();
+
+  // The switch is a file beside the teardown record, or the variable.
+  const { root: project } = scratch();
+  assert.deepEqual([sealQuietAsked(project, {}), sealQuietAsked(project, { RLOCAL_SEAL_QUIET: "1" })], [false, true]);
+  // The refresher: quiet only with the switch AND a lock that says sealing or sealed.
+  const local = join(project, ".railway", "local");
+  mkdirSync(join(local, "workspace"), { recursive: true });
+  const lockIs = (word: string) => writeFileSync(join(local, "workspace", "lock.json"), JSON.stringify({ lock: word }));
+  lockIs("sealed");
+  assert.equal(quietUnderSeal(local, {}), false);
+  mkdirSync(dirname(sealQuietFile(project)), { recursive: true });
+  writeFileSync(sealQuietFile(project), "");
+  assert.deepEqual([quietUnderSeal(local, {}), (lockIs("sealing"), quietUnderSeal(local, {})), (lockIs("open"), quietUnderSeal(local, {}))], [true, true, false]);
+  rmSync(join(local, "workspace", "lock.json"));
+  assert.equal(quietUnderSeal(local, {}), false);
+  // The prepare: with the switch, the refresher and the daemon are stopped (a STOP, which a CONT undoes) before the sync, and the record says so; never itself.
+  writeFileSync(join(local, "feed.pid"), "4242\nstamp\n");
+  writeFileSync(join(local, "apply-server.json"), JSON.stringify({ pid: 4343 }));
+  const signals: string[] = [];
+  assert.deepEqual(quietOwnWriters(project, { kill: (pid, signal) => void signals.push(`${pid} ${signal}`) }), ["the status refresher (pid 4242)", "the daemon (pid 4343)"]);
+  assert.deepEqual(signals, ["4242 SIGSTOP", "4343 SIGSTOP"]);
+  writeFileSync(join(local, "feed.pid"), `${process.pid}\nstamp\n`);
+  assert.deepEqual(quietOwnWriters(project, { kill: () => undefined }), ["the daemon (pid 4343)"]);
+  git(project, "init", "-q", "-b", "main");
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "one");
+  const limits = { snapshot: 5000, containers: 2000, sync: 5000 };
+  const on = teardownPrepare(project, limits, { removeContainers: () => ({ ok: true, removed: [] }), sandboxId: "sbx-q", quietOwnWriters: () => ["the daemon (pid 4343)"] });
+  assert.deepEqual(on.quieted, ["the daemon (pid 4343)"]);
+  rmSync(sealQuietFile(project));
+  const off = teardownPrepare(project, limits, { removeContainers: () => ({ ok: true, removed: [] }), sandboxId: "sbx-q", quietOwnWriters: () => assert.fail("not asked without the switch") });
+  assert.equal(off.quieted, undefined);
+  void root;
+});

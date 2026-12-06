@@ -66,6 +66,8 @@ export interface TeardownRecord {
   startedAt: string;
   /** Absent while the prepare runs: a record with no `finishedAt` is of a prepare that was cut short, and `steps` says how far it got. */
   finishedAt?: string;
+  /** Behind the seal-quiet switch: rlocal's own writers of the root that the prepare stopped (SIGSTOP) before its sync. */
+  quieted?: string[];
   sandboxId?: string;
   generation?: number;
   branch?: string;
@@ -93,6 +95,47 @@ const ENGINE_MOST_MS = 8000;
 /** The switch for step 5: `<workspace's parent>/.rlocal/teardown-stop-engine` (the platform's environment for the file holds no variable of ours). */
 export const stopEngineFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "teardown-stop-engine");
 const stopEngineAsked = (root: string): boolean => process.env.RLOCAL_TEARDOWN_STOP_ENGINE === "1" || existsSync(stopEngineFile(root));
+
+/**
+ * The switch for "nothing of ours writes the root while a copy of it is taken" (decision seal-quiet; measured: the
+ * sandbox's root is one ext4 WITHOUT a journal, the platform thaws it before it fixes the copy's content, and under
+ * a freezing seal the one process that wrote it was rlocal's own status refresher, a rename every few seconds):
+ * the file `<workspace's parent>/.rlocal/seal-quiet`, or RLOCAL_SEAL_QUIET=1. Read by the daemon (its seal), by
+ * the refresher (`src/state-feed.ts`, which computes the same path) and by the prepare below.
+ */
+export const sealQuietFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "seal-quiet");
+export const sealQuietAsked = (root: string, env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_SEAL_QUIET === "1" || existsSync(sealQuietFile(root));
+
+/**
+ * Stops (SIGSTOP: a SIGCONT undoes it) rlocal's own writers of the root before the prepare's sync: the status
+ * refresher and the daemon, by the pids in their own files. Only behind the seal-quiet switch, and only in the
+ * prepare: like the engine's stop it leaves a sandbox that is NOT torn down afterwards with nothing answering.
+ * Returns what it stopped, by name.
+ */
+export function quietOwnWriters(root: string, deps: { kill?: (pid: number, signal: NodeJS.Signals) => void } = {}): string[] {
+  const kill = deps.kill ?? ((pid, signal) => process.kill(pid, signal));
+  const stopped: string[] = [];
+  const pidIn = (file: string, read: (text: string) => unknown): number | undefined => {
+    try {
+      const pid = Number(read(readFileSync(file, "utf8")));
+      return Number.isInteger(pid) && pid > 1 && pid !== process.pid ? pid : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const local = join(resolve(root), ".railway", "local");
+  for (const [name, pid] of [
+    ["the status refresher", pidIn(join(local, "feed.pid"), text => text.split("\n")[0])],
+    ["the daemon", pidIn(join(local, "apply-server.json"), text => (JSON.parse(text) as { pid?: number }).pid)],
+  ] as const) {
+    if (pid === undefined) continue;
+    try {
+      kill(pid, "SIGSTOP");
+      stopped.push(`${name} (pid ${pid})`);
+    } catch {}
+  }
+  return stopped;
+}
 
 /**
  * Stops Docker's engine and waits until its process is gone: by the service manager where there is one, else by a
@@ -124,7 +167,7 @@ export function stopEngine(
 }
 
 /** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
-export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers; sandboxId?: string; stopEngine?: typeof stopEngine } = {}): TeardownRecord {
+export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers; sandboxId?: string; stopEngine?: typeof stopEngine; quietOwnWriters?: typeof quietOwnWriters } = {}): TeardownRecord {
   const startedMs = Date.now();
   // Whose prepare this is. The platform runs the file with NO RAILWAY_SANDBOX_ID in its environment (found live: a
   // real teardown looked for `template-whole.capture.unknown`, recorded a sound manifest as not written, and its
@@ -187,6 +230,12 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
     const removed = (deps.removeContainers ?? removeWorkloadContainers)(resolve(root), limits.containers);
     return removed.ok ? { ok: true, detail: removed.removed.length ? `removed ${removed.removed.join(", ")}` : "none to remove" } : { ok: false, detail: removed.detail ?? "could not be removed" };
   });
+  // Behind the seal-quiet switch: rlocal's own writers of the root are stopped before the sync, so that nothing of
+  // ours writes it between this sync and the moment the platform takes the disk. Said in the record.
+  if (sealQuietAsked(root)) {
+    const quieted = (deps.quietOwnWriters ?? quietOwnWriters)(root);
+    if (quieted.length) record.quieted = quieted;
+  }
   // What the record says of `sync` has to be on the disk before it: written with the step's outcome assumed, then corrected.
   const began = Date.now();
   record.steps.push({ step: "sync", ok: true, ms: 0, detail: "synced" });
@@ -238,6 +287,10 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
   // images), and the disk is synced once more. Nothing of Docker's can then be in flight when the disk is taken
   // (run 33-B2: a capture called prepared held one of the engine's own files half written). A stop that does not
   // end well is said; the manifest stands as it would have without this step.
+  // MUST NOT become the default unless the platform's teardown is certain to follow the prepare (the coordinator's
+  // ruling after the live run): measured, with the engine gone `docker ps` does not fail, it HANGS (the socket file
+  // stays and nothing starts the engine again), so a sandbox whose prepare ran and which was then not torn down
+  // answers nothing about its containers. One clean resume from such a capture shows no harm; it does not show a cure.
   if (stopEngineAsked(root)) {
     const left = Math.min(ENGINE_MOST_MS, (limits.budget ?? TEARDOWN_BUDGET_MS) - (Date.now() - startedMs) - 1000);
     if (left < 1000) {

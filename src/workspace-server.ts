@@ -363,6 +363,14 @@ export interface CoreOptions {
    * (RLOCAL_SEAL=stop is the switch back); a core given no `sealKind` stops.
    */
   sealKind?: () => "stop" | "freeze";
+  /**
+   * The seal-quiet switch (decision seal-quiet; `sealQuietAsked` in src/teardown.ts): while the workspace is
+   * sealed, this daemon writes nothing to the disk a copy is being taken of. A reply that would be kept is held in
+   * memory and written when the seal is lifted; a holder that joins or leaves a seal still held is in memory until
+   * the lock next changes. What a daemon that dies under such a seal loses is exactly those: its successor reads the
+   * lock as the seal's first holder left it.
+   */
+  sealQuiet?: () => boolean;
   freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string; ms?: FreezeMs }>;
   /**
    * A sealing take's manifest, written by the daemon itself once the seal is taken or joined (decision
@@ -1087,10 +1095,14 @@ export class WorkspaceCore {
     return this.lockNow;
   }
   set lock(next: LockState) {
+    const was = this.lockNow;
     this.lockNow = next;
-    this.keepLock();
+    this.keepLock(was !== next);
+    if (next !== "sealed" && next !== "sealing" && this.heldReplies.size) this.writeHeldReplies();
   }
   private started = false;
+  /** Whether the lock file already says "sealed" with a holder: under a quiet seal it is then not written again. */
+  private sealedWritten = false;
   /** Set when this daemon found a seal that another daemon began and did not finish: what it did about it, for /state. */
   private interrupted: string | undefined;
 
@@ -1099,8 +1111,12 @@ export class WorkspaceCore {
   }
 
   /** Writes the lock, "down" and what changed while sealed; removes the file when there is nothing a successor must know. */
-  private keepLock(): void {
+  private keepLock(changed = false): void {
     if (!this.started) return;
+    // Under a quiet seal only a change of the lock itself is written (the seal being taken, the seal taken): a
+    // holder that joins or leaves a seal still held is in memory until the lock next changes.
+    if (!changed && this.lockNow === "sealed" && this.sealedWritten && this.options.sealQuiet?.()) return;
+    this.sealedWritten = this.lockNow === "sealed" && this.sealers.size > 0;
     try {
       const held = this.lockNow === "sealing" || this.lockNow === "sealed" || this.lockNow === "closing";
       if (!held && !this.downNow && !this.frozenNow) return void rmSync(this.lockFile(), { force: true });
@@ -1425,8 +1441,6 @@ export class WorkspaceCore {
     // With it, the turns in flight at this moment (a save asked from inside catches its own): a copy's settle reads them.
     if (this.options.sandbox) recordTurnsAtSave(this.options.stateDir, this.options.sandbox.id, this.options.carried ?? {});
     did("manifest");
-    spawnSync("sync", [], { stdio: "ignore" });
-    did("sync");
     // Before the lock says sealed, so that the file never says "sealed" without saying which kind.
     if (freeze) this.frozen = true;
     else this.down = true;
@@ -1435,6 +1449,11 @@ export class WorkspaceCore {
     this.upAgain.clear();
     this.restarted = undefined;
     this.holdSeal(options);
+    // The sync is the seal's LAST write of its own (decision seal-quiet): the lock file that says "sealed", its
+    // kind and its holder, and the check record, are written before it, not after. They used to follow it, and
+    // reached the disk only by whatever flushed next; a copy's daemon reads exactly those files.
+    spawnSync("sync", [], { stdio: "ignore" });
+    did("sync");
     // The take's own manifest, last, under the seal just taken (decision take-steps-in-the-daemon). A manifest that
     // could not be written does not undo the seal: the answer says so (`take.ok`), and its asker lifts its hold.
     let written: TakeWritten | undefined;
@@ -2047,6 +2066,8 @@ export class WorkspaceCore {
   async handle(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
     const key = id ? safeId(id) : undefined;
     if (!key) return this.answer(route, body, id);
+    const held = this.heldReplies.get(key);
+    if (held) return held;
     try {
       return JSON.parse(readFileSync(join(this.replies, `${key}.json`), "utf8")) as { status: number; reply: unknown };
     } catch {}
@@ -2070,14 +2091,9 @@ export class WorkspaceCore {
       // Kept: everything that did, or may have done, something. Not kept: an answer that says nothing was done because
       // of how things stand right now (no such route; preparing; sealed; no client attached), which must not outlive
       // the moment it was true.
-      if (!NOT_KEPT.has(answer.status)) {
-        try {
-          const file = join(this.replies, `${key}.json`);
-          writeFileSync(`${file}.tmp-${process.pid}`, JSON.stringify(answer));
-          renameSync(`${file}.tmp-${process.pid}`, file);
-          this.prune();
-        } catch {}
-      }
+      // Sealed, with the seal-quiet switch on: kept in memory, and written when the seal is lifted.
+      if (!NOT_KEPT.has(answer.status) && this.quietNow()) this.heldReplies.set(key, answer);
+      else if (!NOT_KEPT.has(answer.status)) this.keepReply(key, answer);
       // Answered (kept, or nothing was done): no longer "begun and not known".
       if (changes) rmSync(began, { force: true });
       return answer;
@@ -2087,6 +2103,25 @@ export class WorkspaceCore {
     return answering;
   }
   private readonly answering = new Map<string, Promise<{ status: number; reply: unknown }>>();
+  /** Replies answered under a quiet seal: asked again by the same id they are answered from here; written at the unseal. */
+  private readonly heldReplies = new Map<string, { status: number; reply: unknown }>();
+  /** Whether this daemon must write nothing to the disk right now: sealed (or being sealed), with the seal-quiet switch on. */
+  private quietNow(): boolean {
+    return (this.lockNow === "sealed" || this.lockNow === "sealing") && Boolean(this.options.sealQuiet?.());
+  }
+  private keepReply(key: string, answer: { status: number; reply: unknown }): void {
+    try {
+      const file = join(this.replies, `${key}.json`);
+      writeFileSync(`${file}.tmp-${process.pid}`, JSON.stringify(answer));
+      renameSync(`${file}.tmp-${process.pid}`, file);
+      this.prune();
+    } catch {}
+  }
+  /** At the unseal: what was answered under the quiet seal is written, as it would have been. */
+  private writeHeldReplies(): void {
+    for (const [key, answer] of this.heldReplies) this.keepReply(key, answer);
+    this.heldReplies.clear();
+  }
 
   // ---- lifetime (design 4.6): work in hand, as the daemon itself can see it ---------------------------------------
 

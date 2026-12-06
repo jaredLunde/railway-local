@@ -10,7 +10,7 @@ import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, li
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
-import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
+import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, sealQuietAsked, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -932,6 +932,7 @@ async function serve(flags: Flags): Promise<void> {
     // The seal freezes the workload in place of stopping it (decision seal-freeze-3); RLOCAL_SEAL=stop is the
     // switch back. A store is a database service or rlocal's bucket storage.
     sealKind: () => sealKindOf(process.env),
+    sealQuiet: () => sealQuietAsked(first.evaluated.root),
     // A service that is not a store and mounts a volume has no durable command: with one in the plan the whole
     // workload is stopped, as under RLOCAL_SEAL=stop, and /state says so (`sealFellBack`).
     freezeServices: () =>
