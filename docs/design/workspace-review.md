@@ -3751,3 +3751,170 @@ address.
   `src/cli.ts` that the design names.
 
 **2026-12-05 verdict on v14 (`docs/design/workspace.md` at commit `c702404`): does not pass; 0 open blocker, 1 open major, 6 open minor.**
+
+## Review of v15 (round 15)
+
+Reviewed: `docs/design/workspace.md` v15 at commit `b27f9fa` (read as `git diff c702404
+b27f9fa`), with `docs/ARCHITECTURE.md` at `9b43369` and `docs/decisions.md` at `167e1d8`
+(long-think-2). Code is cited by commit: this repository at `9b43369` (HEAD), where the daemon
+is at `a0b30df`, the client at `04823ae` and the tools at `f1ab050`; the hosted tools on the
+branch at `97c39b5619`. Working tree only, and not relied on: `mcp/open.ts`, `mcp/server.ts`,
+`test/door-a/{door,lib}.ts` modified. Nothing was run.
+
+**Verdict: does not pass. 0 blocker, 1 major, 6 minor.** Round 14's major is closed: the turn is
+bounded, the forward rule is withdrawn and W17's legs no longer contradict each other, and the
+slow person has a paragraph. v1 to v6 are closed. The new major is in the one thing
+long-think-2 added that the review did not ask for: a resume keeps the host's identity, with
+no rule for who establishes that the source is gone.
+
+### 1. The round-14 findings
+
+| Round 14 | v15 | Closed? |
+|---|---|---|
+| Major 1 (a): no bound on a turn | two hours from the request, in the host's entry; W17 (b3) | Yes as decided; the build has another number: w1 |
+| Major 1 (b): the forward rule against the idle host | withdrawn; the daemon tells an attached client; every reply says no session; W17 (b5), (b6) | Yes; who can be told: w3 |
+| Major 1 (c): the slow person | one paragraph in 4.6; section 10's row | Yes; two sentences in it are firmer than the rest of 4.6: w4 |
+| v1 (lifetime sentences) | principle 6, 4.6, section 10's two rows, W17's title | Yes |
+| v2 (no mark) | the mark defined; no mark and own manifest: an original | Yes |
+| v3 (three cases) | not-claimed 5, 6, 7 | Yes |
+| v4 (the refusal's words) | the sentence is the daemon's, printed by both homes; decided, not built; the hosted row at `97c39b5619` | Yes |
+| v5 (long-think and copy-settle) | item 6; W17 (b9), (b10) | Yes; "one reading serves both" is no longer exact: w5 |
+| v6 (facts' marks; the door's sentence) | fact 2 marked; gate 6c traced (`9112d81`); the sentence set beside the trace | Yes |
+
+### 2. Decided against built
+
+The design says of long-think-2 "all of it is decided and none of it is at a commit", and of
+copy-settle-2 that point (a) is not built, (b) is after the guard, the settle command is "an
+untracked `src/settle.ts`" and "the daemon's mark is in no commit". **Its own parent commit says
+otherwise**: `a0b30df` ("daemon: one settle step for a copy ...") and `04823ae` ("long-think-2,
+the client's half") both precede `b27f9fa`; the design read the repository at `d986a0a`.
+
+| Thing | The design says | At `9b43369` |
+|---|---|---|
+| The settle at the daemon's start and first in ready | (a) not built; (b) after the guard | built: `settleNow` in `start()` (`src/workspace-server.ts:345`) and first in `ready` (`:645`, failing as step 0) |
+| The settle as a command for the login files | in no commit | `src/settle.ts`, committed in `a0b30df` |
+| The mark | in no commit | `settled-for`, owned by `src/hosts.ts` |
+| Restore with no `/host`; the times in the host's entry | not built | built: `restoreAfterMs`, `restoreByMs` in T3's entry; a tender that finds the server |
+| A turn in flight is work, where the host's server runs | in no commit | built: `turnsInFlight`. **Its bound is six hours** (`turnMaxMs: 6 * 3600_000`, `src/hosts.ts:163`), not the two the decision and W17 state |
+| A host found already running on a copy | not in the design | built: "NOT settled: its server was already running on this copy", nothing changed under it (`src/hosts.ts:117-119`) |
+| The daemon tells an attached client "work in hand, no session" | not built | the client's receiver is built (`SESSION_ROUTE` in `src/connection.ts:72, 240`, `04823ae`); **nothing in `src/` sends it** (`git grep '"/session"\|SESSION_ROUTE' 9b43369 -- src mcp`: the receiver only) |
+| No-session on every reply; `/keep` and `/host` say so | in no commit | built in `a0b30df` by its message (`session: false` in `where`, `src/workspace-server.ts:961`) |
+| A resume keeps the host's identity | decided; not run | the client writes `continues` (`src/sandbox.ts:1685`, `src/seed.ts:215`); **the daemon reads it nowhere** and removes the identity on every copy (`src/hosts.ts:125-128`) |
+| One sentence for a refusal, the daemon's | decided, not built | so |
+
+None of this has a live run recorded. The design errs toward "not built" in every row; w1 is
+about the two rows where what is built is not what is decided.
+
+### Findings
+
+#### Major 1. "A resume keeps the host's identity" can put one identity on two live sandboxes, and the settle's earliest points run before anything says which kind of copy the disk is
+
+Sections: 5.2 ("Which kind of copy, and what each keeps"; "A resume keeps the identity and
+nothing else"), 4.6 (the slow person), W24, 15 item 15. The identity is cleared on a copy
+because "the host's app takes the copy for the original and saves nothing" (6.7, item 3, seen
+live). The new row reintroduces a carried identity for one kind of copy and rests on one
+phrase, "a resume of a sandbox that no longer exists", with no word on who establishes it.
+
+(a) **As the client decides it, "no longer exists" is "no live sandbox has the word that was
+asked for as its name or id".** `chooseResume` (`9b43369:src/sandbox.ts`) returns `running`
+only for a live box whose name or id equals the word; otherwise any capture or save whose
+source name, source id or own key matches is a `capture`, and `continues` is written whenever
+that capture has a source (`:1685`), for a save as for a teardown capture. So: a save of a
+sandbox that is still running, resumed by the save's own key, continues a sandbox that exists;
+the same key resumed twice gives two sandboxes that both continue the one source (the second
+call's word is the key, which is no live sandbox's name); a source listed as `STOPPED` is
+treated as gone. Each ends with two live sandboxes carrying one host identity as soon as the
+daemon honours the record, which is the decided behaviour. The design names none of these and
+W24 has no leg for them.
+
+(b) **The settle is "one idempotent step at the earliest points the core has", and the kind of
+copy is "said by the client in the record it writes for the copy".** The daemon's start with
+no client and the login-file command are the points that exist because no client need be
+there. At those points the record on the disk is the source's. The design does not say what
+the step does with the identity then; removing it is not undone by a record that arrives
+later, and keeping it is the hazard of 6.7 item 3 on every fork whose host starts first. A
+fork of a resumed sandbox carries a record that says `continues` until the client rewrites it.
+
+(c) **Not built on the side that matters, and the design does not know which side.** The
+daemon at `a0b30df` removes the identity on every copy and reads no `continues`; the design
+says the daemon's mark is in no commit and that the row "has not been run".
+
+What would close it: state who establishes that the source is gone and by what (the platform's
+listing of the source's id at resume time, not a name match), and what a resume of a live
+sandbox's save and a second resume of one capture get (a new identity); state the step's rule
+when the record does not yet name this sandbox (the identity set aside, not removed, until
+the kind is known; or new by default); add W24 legs: a save resumed while its source runs, one
+capture resumed twice, a fork of a resumed sandbox, and the host started before the client's
+record on a resume.
+
+#### Minors
+
+**w1. Two things are built differently from what is decided, and the design reports neither
+because it reports nothing of `a0b30df`.** The turn's bound is six hours in the host's entry
+against "two hours from the turn's request" in the decision, 4.6 and W17 (b3). A host's server
+found already running on a copy is left unsettled and said to be so, which is a not-claimed
+case the list lacks (it is case 1 seen from the daemon's side, and now has words in the
+product). Bring 4.6, 5.2 and the per-point table to `a0b30df` and `04823ae`, and say which
+number is right.
+
+**w2. The upward ask has a receiver and no sender.** Item 3's first rule is the answer to gate
+6c's exact sequence (W17 (b5)). At `9b43369` the connection answers `/session`
+(`src/connection.ts:240`) and nothing in the daemon sends it. The design says item 3 is in no
+commit; with `04823ae` cited by the coordinator as "the client's half committed", the design
+should say the half that decides the leg is not there.
+
+**w3. Who can be told is narrower than "an outside client that holds a connection" reads.**
+By the client owner's statement a client holds its stream only while it serves or has
+something to send. So an idle door-B server holds none and cannot be told; the hosted tools
+"may hold a stream" and nothing says their transport answers `/session`; the one client that
+holds a connection with nobody calling is door A's door. 4.6 item 3 and W17 (b5) should say
+that this rule is the door's and that for every other client the second rule (the reply to its
+next request) is all there is.
+
+**w4. The slow-person paragraph is firmer than the section around it in two places.** (a) "The
+sandbox [lasts] its idle timeout from the last touch from outside": the same section still
+says "about 2.5 times its idle timeout after its last work", gives three readings that "do not
+agree" (1.2, 1.95, 2.3) and has W17 (f) assert against 2.5; gate 6c's trace is a fourth reading
+(reaped 6 min 41 s after the session ended on a six-minute timeout) and is not added there.
+(b) "The host's threads come back from the capture": 4.6's "what the user sees after an
+idle-out" marks the same thing `[unverified]`. Carry the marks into the paragraph and add the
+fourth reading.
+
+**w5. "One reading serves both" is no longer one reading.** Item 6 says the query "is any run
+without a completion time" tells both that the recovery has run and that there is work. With
+the bound, work is "any such run younger than the bound"; a row never closed stops being work
+and still says "recovery not run", so the restore then rests on the forced time (not-claimed
+case 7). Say so.
+
+**w6. The fork's words claim what the design claims for no host.** `FORK_CARRIES`
+(`9b43369:mcp/open.ts:138`) tells the agent "the turn it carried does not go on there by
+itself ... (claimed for T3 0.1.x ...)". 5.2 and 15 item 14b: "the claim is made for no host
+until [W24's legs] pass". The writer listed this as found and not fixed; it is a product
+sentence ahead of its proof, and directive 6b applies to it as to the design. The other two
+things the writer listed (section 16's sentences on the branch at `96122e539c`; three
+`[reported]` facts with no file) are marked where they stand and are not counted here.
+
+### The questions pressed, in one line each
+
+- **Do W17's legs hold together?** Yes as written: (b3) bounds (b2); (b5) and (b6) differ by
+  work in hand, not by traffic; (b9) and (b10) cover the copy. (b5) cannot pass as built (w2).
+- **The two-hour bound against the hold and the reaper.** Coherent: a hold is bounded
+  separately (240 minutes) and holds nothing without a session; after the bound the session
+  ends one linger later and the reaper's rule applies. An agent still working after two hours
+  is held by its requests, file changes and commands, not by the turn. The built number is
+  six (w1).
+- **Did the design soften or drop anything of the decision?** No item is dropped. Item 4's "a
+  sandbox that no longer exists" is carried over as loosely as the decision has it, which is
+  Major 1.
+
+### What stands
+
+- Gate 6c is traced and written as what it was: a turn begun nine seconds into "no session",
+  with a hold renewed from inside holding nothing.
+- The harness's byte-count door (`d986a0a`) is named as the withdrawn rule and as removed
+  (`35f5ce3`); the personal details are out of the evidence.
+- The hash rule is built in the daemon and both homes with no hash in a refusal; the single
+  sentence is decided and said to be unbuilt.
+- The not-claimed list has seven cases and no sentence I found still promises one of them.
+
+**2026-12-05 verdict on v15 (`docs/design/workspace.md` at commit `b27f9fa`): does not pass; 0 open blocker, 1 open major, 6 open minor.**
