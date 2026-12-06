@@ -134,3 +134,21 @@ test("a film is verified by its committed record, since films are not in git: ab
   // The films stay out of git.
   assert.match(readFileSync(new URL("../.gitignore", import.meta.url), "utf8"), /^docs\/video\/\*\.mp4$/m);
 });
+
+test("strays: the newest automatic template of a slice is rlocal's by design; an older one of the same slice and every other name is a stray", async () => {
+  const { AUTOMATIC, strayTemplatesOf } = await import("./ledger/strays-rule.ts");
+  assert.match("auto-launchpad-279b653c-ce7c64c0", AUTOMATIC, "today's two-hash name");
+  assert.doesNotMatch("auto-launchpad-279b653cce7c64c0", AUTOMATIC, "the earlier one-hash name is asked for by no start");
+  assert.doesNotMatch("harness-named-mxbxzmn7", AUTOMATIC);
+  const at = (name: string, createdAt: string) => ({ name, createdAt });
+  // The only template of its slice is kept; so is each slice's own.
+  assert.deepEqual([...strayTemplatesOf([at("auto-launchpad-1268b2c0-173cc421", "2026-12-06T13:03:57Z"), at("auto-launchpad-0bc31f11-173cc421", "2026-12-06T12:32:22Z")])], []);
+  // Two of one slice: the older is the stray, whatever the order listed.
+  const two = [at("auto-launchpad-279b653c-173cc421", "2026-12-06T13:24:08Z"), at("auto-launchpad-279b653c-ce7c64c0", "2026-12-06T14:55:51Z")];
+  assert.deepEqual([...strayTemplatesOf(two)], ["auto-launchpad-279b653c-173cc421"]);
+  assert.deepEqual([...strayTemplatesOf([...two].reverse())], ["auto-launchpad-279b653c-173cc421"]);
+  // Every other name is a stray: a named save, a teardown capture, a save never checked, a built recipe.
+  const others = ["harness-named-mxbxzmn7", "teardown.12ed95b8-a804-49f7-badb-d7307ea7b2d7", "unchecked.a7064aa7.mxby0alc", "ab".repeat(32)];
+  assert.deepEqual([...strayTemplatesOf([...others.map(name => at(name, "2026-12-06T10:00:00Z")), two[1]!])].sort(), [...others].sort());
+  assert.deepEqual([...strayTemplatesOf([])], []);
+});

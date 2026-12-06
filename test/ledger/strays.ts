@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { raildevGql } from "../../src/raildev.ts";
 import { ROOT, loadLedger, runCheck } from "./lib.ts";
+import { AUTOMATIC, strayTemplatesOf } from "./strays-rule.ts";
 
 // What agents left behind on raildev: every sandbox and template in the fixture environments, the harness lock, the
 // slot directories and harness processes. Writes test/reports/strays.json, which ledger row D4 reads.
@@ -15,9 +16,10 @@ import { ROOT, loadLedger, runCheck } from "./lib.ts";
 // Rules:
 //   - A live sandbox in a fixture environment is a stray, whoever owns it. One that belongs to a run in progress is
 //     listed with its owner and still fails, so this report cannot stay green after that run ends without cleaning up.
-//   - rlocal keeps ONE automatic template per project by design (`auto-<project>-<hash>`, src/sandbox.ts
-//     `autoTemplateName`; a new one replaces the old). That single template is not a stray. A second automatic
-//     template in the same project is, and so is every template with any other name.
+//   - rlocal keeps the latest automatic template of each SLICE of a project by design (`auto-<project>-<slice>-<build
+//     inputs>`, src/sandbox.ts `autoTemplateName`; a new one replaces the older ones of its slice). The newest of a
+//     slice in an environment is not a stray. An older one of the same slice is, and so is every template with any
+//     other name (test/ledger/strays-rule.ts, unit-tested).
 //   - The lock, slot and process checks are row D4's own command checks, run here as the ledger runs them.
 
 // As the benchmarks do: without a token in the environment, rlocal asks the monorepo checkout for one (`raildev token`).
@@ -32,7 +34,6 @@ const FIXTURES = [
 /** What is known about an id or a template name (who made it, who owns it), passed in by whoever runs this. */
 const KNOWN: Record<string, { createdBy: string; owner: string }> = JSON.parse(process.env.STRAYS_KNOWN ?? "{}");
 const unknown = { createdBy: "not determined", owner: "not determined" };
-const AUTOMATIC = /^auto-.+-[0-9a-f]{16}$/;
 
 const environments: any[] = [];
 for (const fixture of FIXTURES) {
@@ -53,23 +54,16 @@ for (const fixture of FIXTURES) {
 }
 
 const boxes = environments.flatMap(env => env.sandboxes.map((box: any) => `${box.id} (${env.projectName})`));
-// Per project: its automatic templates. One is rlocal's by design; more than one means an old one was not replaced.
+// Per environment: the newest automatic template of each slice is rlocal's by design; every other template is a stray.
 const strayTemplates: string[] = [];
 const keptAutomatic: string[] = [];
-for (const fixture of FIXTURES) {
-  const mine = environments.filter(env => env.projectId === fixture.project);
-  const all = mine.flatMap(env => env.templates.map((item: any) => ({ ...item, projectName: env.projectName })));
-  const automatic = all.filter(item => item.automatic);
-  for (const item of all) {
-    if (item.automatic && automatic.length === 1) {
-      item.stray = false;
-      keptAutomatic.push(`${item.name} (${item.projectName})`);
-    } else {
-      item.stray = true;
-      strayTemplates.push(`${item.name} (${item.projectName})${item.automatic ? `, one of ${automatic.length} automatic templates in this project` : ""}`);
-    }
+for (const env of environments) {
+  const strays = strayTemplatesOf(env.templates);
+  for (const item of env.templates) {
+    item.stray = strays.has(item.name);
+    if (item.stray) strayTemplates.push(`${item.name} (${env.projectName})${item.automatic ? ", an older automatic template of its slice" : ""}`);
+    else keptAutomatic.push(`${item.name} (${env.projectName})`);
   }
-  for (const env of mine) for (const item of env.templates) item.stray = !(item.automatic && automatic.length === 1);
 }
 
 const d4 = loadLedger().rows.find(row => row.id === "D4");
@@ -81,7 +75,7 @@ const local = (d4?.checks ?? [])
   });
 const checks = [
   { suite: "strays", name: "sandbox: no live sandbox is left in any fixture environment", ok: boxes.length === 0, detail: boxes.length ? `${boxes.length} live: ${boxes.join(", ")}` : `0 live in ${environments.length} environments` },
-  { suite: "strays", name: "template: no saved template is left in any fixture environment, beyond the one automatic template rlocal keeps per project", ok: strayTemplates.length === 0, detail: `${strayTemplates.length ? `${strayTemplates.length} stray: ${strayTemplates.join(", ")}` : `0 stray in ${environments.length} environments`}${keptAutomatic.length ? `; kept by design: ${keptAutomatic.join(", ")}` : ""}` },
+  { suite: "strays", name: "template: no saved template is left in any fixture environment, beyond the newest automatic template rlocal keeps per slice", ok: strayTemplates.length === 0, detail: `${strayTemplates.length ? `${strayTemplates.length} stray: ${strayTemplates.join(", ")}` : `0 stray in ${environments.length} environments`}${keptAutomatic.length ? `; kept by design: ${keptAutomatic.join(", ")}` : ""}` },
   ...local,
 ];
 const passed = checks.filter(check => check.ok).length;
@@ -94,7 +88,7 @@ const report = {
   failed: checks.length - passed,
   total: checks.length,
   target: "raildev, read with src/raildev.ts's GraphQL helper; nothing is created or destroyed by this report",
-  rule: "A live sandbox is a stray whoever owns it. A project's single automatic template (auto-<project>-<hash>) is rlocal's by design and is not; a second automatic template in the same project, or any other template, is.",
+  rule: "A live sandbox is a stray whoever owns it. The newest automatic template of a slice in an environment (auto-<project>-<slice>-<build inputs>) is rlocal's by design and is not; an older one of the same slice, or any other template, is.",
   checks,
   environments,
   destroyed: JSON.parse(process.env.STRAYS_DESTROYED ?? "[]"),

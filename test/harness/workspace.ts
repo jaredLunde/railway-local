@@ -861,7 +861,8 @@ function passDone(name: string, seconds: number, steal: number | undefined, ok: 
   passes.push(now);
 }
 /** Every fork's pace marks, from the evidence files a pass has just written. */
-const pacesOfPass = (name: string, labels: string[]): Pace[] => labels.flatMap(label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? pacesIn(readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8")) : []));
+// A fork's disk is a copy of its base's, so its timing text can begin with the base's own marks: the fork's are the last two.
+const pacesOfPass = (name: string, labels: string[]): Pace[] => labels.flatMap(label => (existsSync(join(LOGS, `evidence-${name}-${label}.txt`)) ? pacesIn(readFileSync(join(LOGS, `evidence-${name}-${label}.txt`), "utf8")).slice(-2) : []));
 
 /**
  * After a fork pass the base must be serving again: its api answers 200 at its public address within a bound of the
