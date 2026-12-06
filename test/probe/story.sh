@@ -36,11 +36,17 @@ trap release EXIT
 trap 'exit 130' INT TERM
 [ "$slot" = "none" ] || printf 'story agent (test/probe): door-B story %s (%s): the sandboxes of one real T3 thread, small\npid %s, since %s\n' "$story" "$kind" "$$" "$(date -u +%H:%M:%SZ)" > "$slot/owner"
 echo "story.sh: holding $lock and $slot after ${waited}s" >&2
-film="$PWD/test/probe/film"
+# STORY_MAIN: the main checkout, when this runs from a clean worktree pinned to a commit (a ledger run): the film is
+# recorded there, and the report and the trace are copied there when the run ends.
+film="${STORY_MAIN:-$PWD}/test/probe/film"
 T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \
   node --experimental-strip-types --disable-warning=ExperimentalWarning --use-system-ca "test/probe/$story.ts" "$@" > "$log" 2>&1
 code=$?
 release; trap - EXIT
+if [ -n "$STORY_MAIN" ] && [ "$STORY_MAIN" != "$PWD" ]; then
+  cp "test/reports/$story-door-b.json" "$STORY_MAIN/test/reports/$story-door-b.json" 2>/dev/null
+  cp "test/probe/runs/$story-door-b.mcp-trace.jsonl" "$STORY_MAIN/test/probe/runs/$story-door-b.mcp-trace.jsonl" 2>/dev/null
+fi
 # The film: encoded in the background when the browser closed. Wait for it, then drop its raw frames.
 label=$(ls "$film/raw" 2>/dev/null | grep "^probe-$story-" | sort | tail -1)
 if [ -n "$label" ]; then

@@ -323,7 +323,7 @@ function filmOf(id: string): Record<string, unknown> | undefined {
   const raw = join(dir, "raw");
   const labels = existsSync(raw) ? readdirSync(raw).filter(name => name.startsWith(`probe-${id}-`)).sort() : [];
   const label = labels.at(-1);
-  return label ? { path: relative(REPO, join(dir, `${label}.mp4`)), framesPerSecond: Number(process.env.T3_RECORD_FPS ?? 6), note: "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames" } : { dir: relative(REPO, dir) };
+  return label ? { path: relative(process.env.STORY_MAIN || REPO, join(dir, `${label}.mp4`)), framesPerSecond: Number(process.env.T3_RECORD_FPS ?? 6), note: "encoded when the browser closes (test/t3/cdp.ts); the wrapper test/probe/story.sh waits for it and removes the raw frames" } : { dir: relative(REPO, dir) };
 }
 
 export async function openStory(options: StoryOptions): Promise<Story | undefined> {
@@ -481,7 +481,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const HASH_REFUSAL = /needs hash: the file's hash as you last saw it|is not what the hash you passed names/;
       const refusedForHash = story.beats.map((beat, index) => ({ turn: String(beat.turn), refused: turnSteps[index]?.filter(step => /^railway_(edit|write|run)$/.test(step.tool) && HASH_REFUSAL.test(step.output)).length ?? 0, callsInTurn: turnSteps[index]?.length ?? 0 })).filter(entry => entry.refused > 0);
       const dirtyProduct = spawnSync("git", ["-C", REPO, "status", "--porcelain", "--", "src", "mcp", "bin"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).map(line => line.slice(3));
-      const tree = { commit, productFilesNotCommitted: dirtyProduct, hashContract: existsSync(join(REPO, "mcp", "workspace.ts")) && /needs hash: the file's hash as you last saw it/.test(readFileSync(join(REPO, "mcp", "workspace.ts"), "utf8")) ? "the tree's tools require a hash from the caller for an edit of an existing file" : "old contract: the tools attach the hash themselves" };
+      const tree = { commit, clean: dirtyProduct.length === 0, checkout: REPO.replace(process.env.HOME ?? "~", "~"), productFilesNotCommitted: dirtyProduct, hashContract: existsSync(join(REPO, "mcp", "workspace.ts")) && /needs hash: the file's hash as you last saw it/.test(readFileSync(join(REPO, "mcp", "workspace.ts"), "utf8")) ? "the tree's tools require a hash from the caller for an edit of an existing file" : "old contract: the tools attach the hash themselves" };
       const label = process.env.STORY_LABEL || (dirtyProduct.length ? "BASELINE, not for the ledger: product files in the tree were not committed when this ran" : "");
       extra = { ...extra, tree, hashRefusals: { edits: refusedForHash.reduce((sum, entry) => sum + entry.refused, 0), byTurn: refusedForHash}, ...(label ? { label } : {}) };
       return run.finish({ loop: options.loop, door: "B", workspace: options.local ? "local" : "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
