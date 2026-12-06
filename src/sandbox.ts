@@ -307,10 +307,12 @@ export function pickBox(saved: Saved, name?: string): Box {
 const WARNING = /^Warning: Railway sandboxes are experimental.*\n/m;
 
 /** Runs a shell command in the sandbox, streaming its output. */
-export function execStreaming(cwd: string, saved: Box, command: string, input?: Buffer, sink: (text: string) => void = text => void process.stdout.write(text)): Promise<number> {
+export function execStreaming(cwd: string, saved: Box, command: string, input?: Buffer, sink: (text: string) => void = text => void process.stdout.write(text), ended?: AbortSignal): Promise<number> {
   return new Promise(resolve => {
     const began = performance.now();
     const child = spawn(backend.bin, ["sandbox", "exec", "--id", saved.id, ...scope(saved), "--", command], { cwd, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"], env: backend.env });
+    // Ended from here (a step that passed its bound): the process that holds the stream is killed; what ran in the sandbox is not.
+    ended?.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
     child.on("close", () => mark("exec", { how: "streaming", verb: "sandbox exec", box: saved.id, ms: Math.round(performance.now() - began), inBytes: input?.length ?? 0 }));
     const forward = (chunk: Buffer) => {
       const text = chunk.toString().replace(WARNING, "");
@@ -327,6 +329,52 @@ export function execStreaming(cwd: string, saved: Box, command: string, input?: 
  * Runs a shell command in the sandbox and returns what it printed, without
  * blocking this process: the MCP server calls it while it answers other tools.
  */
+/**
+ * The bring-up's one exec has steps, and each has a bound that fits it: no step waits without one.
+ *
+ * - `reach`: from the exec being sent to the first line from a shell in the sandbox. Normally about 3 s plus the
+ *   time to send what it carries (measured: 0.6 s for 25 KB, 1.3 s for 100 KB). Bound: 45 s plus 1 s per 50 KB.
+ *   Nothing has run there but `mkdir -p`, `mktemp -d` and an unpack into that new directory: safe to run again.
+ * - `stage`: from that line to "staged" (the trees put in place, the seed taken, a copy's Docker awaited). Normally
+ *   3 to 15 s; the copy's Docker wait alone is bounded at 60 s inside. Bound: 180 s. Every stage script checks what
+ *   is there before it changes it (a tree by its digest, a seed by its mark), so it is safe to run again.
+ * - `up`: `rlocal up` in the sandbox, which builds: minutes, with its own bounds inside and its output streaming. It
+ *   is not ended from here, and NOT run again by itself (a second `rlocal up` beside a first is not this side's to
+ *   start); a silence is said, once a minute.
+ *
+ * `check()` is asked once a second: `hung` ends the exec; `tell` is a line for the person.
+ */
+export function stepWatch(inputBytes: number, now: () => number = () => performance.now(), bounds: { reachMs?: number; stageMs?: number; tellMs?: number; silenceMs?: number } = {}) {
+  const reachMs = bounds.reachMs ?? 45_000 + Math.ceil(inputBytes / 50_000) * 1000;
+  const stageMs = bounds.stageMs ?? 180_000;
+  const tellMs = bounds.tellMs ?? 10_000;
+  const silenceMs = bounds.silenceMs ?? 60_000;
+  let step: "reach" | "stage" | "up" = "reach";
+  let began = now();
+  let heard = now();
+  let told = -Infinity;
+  const seconds = (ms: number) => Math.round(ms / 1000);
+  return {
+    get step() {
+      return step;
+    },
+    reached: (): void => void ((step = "stage"), (began = now()), (heard = now()), (told = -Infinity)),
+    staged: (): void => void ((step = "up"), (began = now()), (heard = now()), (told = -Infinity)),
+    output: (): void => void (heard = now()),
+    check(): { hung?: { step: "reach" | "stage"; seconds: number; what: string }; tell?: string } {
+      const waited = now() - began;
+      if (step === "reach") {
+        if (waited > reachMs) return { hung: { step, seconds: seconds(waited), what: "the sandbox did not answer the exec that carries rlocal and the workspace" } };
+        if (waited > tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to answer its first exec (${seconds(waited)} s so far; it is ended and sent again after ${seconds(reachMs)} s)` };
+      } else if (step === "stage") {
+        if (waited > stageMs) return { hung: { step, seconds: seconds(waited), what: "the sandbox answered but did not finish putting rlocal and the workspace in place" } };
+        if (waited > 2 * tellMs && told === -Infinity) return (told = now()), { tell: `waiting for the sandbox to put rlocal and the workspace in place (${seconds(waited)} s so far; ended and tried again after ${seconds(stageMs)} s)` };
+      } else if (now() - heard > silenceMs && now() - told > silenceMs) return (told = now()), { tell: `nothing from rlocal up in the sandbox for ${seconds(now() - heard)} s (it is still running there; its own steps are bounded inside)` };
+      return {};
+    },
+  };
+}
+
 /**
  * True when what an exec printed is the transport giving up, not the command's own failure: the CLI could not read
  * the platform's answer (a body that is not JSON, or cut) or the stream to the sandbox was reset. The command may or
@@ -1146,12 +1194,29 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       } else if (line.startsWith("held ")) held = line.split(" ")[2] ?? "";
       else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };
+    const watch = stepWatch(input?.length ?? 0);
     const filter = signalFilter(text => {
+      watch.output();
       (sink ?? (shown => void process.stdout.write(shown)))(text);
       options.onOutput?.(text);
-    }, onSignal);
+    }, line => {
+      if (/^size \d+ \d+$/.test(line)) watch.reached();
+      else if (line === "staged") watch.staged();
+      onSignal(line);
+    });
     mark("remote:exec-start", { box: box.id, attempt, bytes: input?.length ?? 0 });
-    const status = await execStreaming(cwd, box, command, input, filter);
+    const ending = new AbortController();
+    let hung: { step: "reach" | "stage"; seconds: number; what: string } | undefined;
+    const ticking = setInterval(() => {
+      const seen = watch.check();
+      if (seen.tell) say(c.dim(`  ${seen.tell}`));
+      if (seen.hung && !hung) {
+        hung = seen.hung;
+        mark("remote:exec-hung", { box: box.id, attempt, step: hung.step, seconds: hung.seconds });
+        ending.abort();
+      }
+    }, 1000);
+    const status = await execStreaming(cwd, box, command, input, filter, ending.signal).finally(() => clearInterval(ticking));
     filter.flush();
     mark("remote:exec-end", { box: box.id, status, staged });
     result = { ...result, status };
@@ -1164,6 +1229,17 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       seeding = Promise.resolve().then(() => makeSeed(cwd));
       say(c.dim("  the sandbox's workspace is not seeded yet; sending this repository as a git bundle"));
       continue;
+    }
+    if (hung) {
+      // Ended from here at its bound. Both steps are safe to run again (see stepWatch); after the last try the
+      // sandbox is left as it is, for the caller to destroy or keep.
+      if (attempt < 3) {
+        say(c.dim(`  ${hung.what} in ${hung.seconds} s (try ${attempt} of 3); that exec is ended and sent again`));
+        continue;
+      }
+      await settleSeed(false);
+      say(`${sym.fail} ${c.dim(`${hung.what}: ${hung.seconds} s on the third try, sandbox ${box.id}${box.name ? ` (${box.name})` : ""}. The platform says whether it is RUNNING; nothing more was done to it. rlocal sandbox destroy deletes it; rlocal sandbox up tries this step again.`)}`);
+      return { ...result, status: 124, refused: `failed ${hung.what} in ${hung.seconds} s` };
     }
     await settleSeed(Boolean(result.workspace?.seeded));
     const daemonFailed = await daemon;

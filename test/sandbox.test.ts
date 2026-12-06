@@ -638,3 +638,40 @@ test("an exec that is safe to run twice is run again when the transport gave up,
   const own = await execAgain(async () => ((runs += 1), { status: 2, output: "no such file" }), 2, 1);
   assert.deepEqual([own.status, own.output, runs], [2, "no such file", 1]);
 });
+
+test("the bring-up's exec has a bound for each step: a first exec that never answers is ended and sent again, a staging that hangs too, and a long build is only said, never ended", async () => {
+  const { stepWatch } = await import("../src/sandbox.ts");
+  let clock = 0;
+  const watch = stepWatch(300_000, () => clock);
+  // reach: 45 s + 1 s per 50 KB sent = 51 s here. Told once after 10 s, hung past the bound.
+  clock = 9_000;
+  assert.deepEqual(watch.check(), {});
+  clock = 11_000;
+  assert.match(watch.check().tell!, /waiting for the sandbox to answer its first exec \(11 s so far; it is ended and sent again after 51 s\)/);
+  assert.deepEqual(watch.check(), {}, "said once");
+  clock = 50_000;
+  assert.equal(watch.check().hung, undefined);
+  clock = 52_000;
+  assert.deepEqual(watch.check().hung, { step: "reach", seconds: 52, what: "the sandbox did not answer the exec that carries rlocal and the workspace" });
+  // The S6 case: 19 minutes with nothing. Without a bound it waited; with one it is hung at 52 s.
+  // stage: bounded at 180 s from the first line.
+  const second = stepWatch(0, () => clock);
+  second.reached();
+  clock += 30_000;
+  assert.match(second.check().tell!, /put rlocal and the workspace in place \(30 s so far/);
+  clock += 151_000;
+  assert.equal(second.check().hung?.step, "stage");
+  // up: never hung from here; a silence of a minute is said, once a minute, and output resets it.
+  const third = stepWatch(0, () => clock);
+  third.reached();
+  third.staged();
+  clock += 20 * 60_000;
+  const quiet = third.check();
+  assert.equal(quiet.hung, undefined);
+  assert.match(quiet.tell!, /nothing from rlocal up in the sandbox for 1200 s/);
+  assert.deepEqual(third.check(), {});
+  third.output();
+  clock += 30_000;
+  assert.deepEqual(third.check(), {});
+  assert.equal(third.step, "up");
+});
