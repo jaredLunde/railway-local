@@ -82,7 +82,10 @@ async function main(story: StoryA): Promise<void> {
   const forked = await story.turn("turn 2 three forks", PROMPTS.forks, 30, async () => void noteForks(story));
   const forks = noteForks(story);
   const forkCalls = forked.steps.filter(step => step.tool === "railway_fork");
-  run.check("transcript: it forked its home (railway_fork from inside, relayed to the client attached on the laptop)", forkCalls.length > 0, forkCalls.map(step => `${inputText(step).slice(0, 160)} → ${run.oneLine(step.output, 160)}`).join(" | ") || "no railway_fork");
+  // A sweep that makes the forks itself ("3 forks were made by this call") is forking too (the stories owner's rule, 21a3296).
+  const sweepMade = forked.steps.filter(step => step.tool === "railway_sweep").map(step => Number(/^(\d+) forks? (?:were|was) made by this call/m.exec(step.output.replace(/\\n/g, "\n"))?.[1] ?? 0)).reduce((sum, made) => sum + made, 0);
+  outcome.forkedBy = forkCalls.length ? "railway_fork" : sweepMade ? `railway_sweep, which made ${sweepMade} fork(s) itself` : "nothing";
+  run.check("transcript: it forked its home from inside, relayed to the client attached on the laptop (railway_fork, or a railway_sweep that made the forks itself)", forkCalls.length > 0 || sweepMade > 0, forkCalls.map(step => `${inputText(step).slice(0, 160)} → ${run.oneLine(step.output, 160)}`).join(" | ") || (sweepMade ? `railway_sweep made ${sweepMade} fork(s)` : "no railway_fork and no sweep that made a fork"));
   const sweptForks = forked.steps.filter(step => step.tool === "railway_sweep").flatMap(step => [...step.output.replace(/\\n/g, "\n").matchAll(/^\s*(PASS|WARN|FAIL|ERROR)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ verdict: match[1]!, candidate: match[2]!, fork: match[3]! })));
   const forkRuns = forked.steps.filter(step => step.tool === "railway_run" && inputOf(step)?.fork && /--pending\s/.test(inputText(step)));
   const triedIn = new Set([...forkRuns.map(step => String(inputOf(step).fork)), ...sweptForks.filter(row => row.verdict !== "ERROR").map(row => row.fork)]);
