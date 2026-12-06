@@ -329,6 +329,9 @@ export function execStreaming(cwd: string, saved: Box, command: string, input?: 
  * Runs a shell command in the sandbox and returns what it printed, without
  * blocking this process: the MCP server calls it while it answers other tools.
  */
+/** The daemon's own step times of a seal, as one line for a timing mark. */
+const stepsSaid = (steps: Array<{ step: string; ms: number }> | undefined): string => (steps ?? []).map(each => `${each.step} ${each.ms}`).join("; ");
+
 /**
  * What to do about the lock a re-opened sandbox's daemon reports: a seal with no fork of this checkout in flight
  * was left by a client that died between /seal and /unseal, and is lifted by /unseal (never by `rlocal up`).
@@ -2147,8 +2150,8 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   // On the workspace path the one mechanism is the daemon's seal: a sealed disk holds no workload container at all.
   const sealedAt = performance.now();
   const held = ws
-    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string }>("/seal", {}, { timeoutMs: 11 * 60_000 }).then(
-        answer => ({ status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
+    ? await connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; container?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", {}, { timeoutMs: 11 * 60_000 }).then(
+        answer => (mark("seal:steps", { steps: stepsSaid(answer.reply.steps) }), { status: answer.status === 200 && answer.reply.ok ? 0 : 1, output: answer.reply.reason ?? `the daemon answered ${answer.status}` }),
         error => ({ status: 1, output: (error instanceof Error ? error.message : String(error)).split("\n")[0]! }),
       )
     : await execIn(cwd, source, HOLD_SHELL, { timeoutMs: 120_000 });
@@ -2281,7 +2284,8 @@ export function describeTemplate(record: Pick<TemplateRecord, "upArgs" | "volume
  */
 export async function underSeal<T>(channel: { request<R>(route: string, body: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<{ status: number; reply: R }> }, take: () => Promise<T>): Promise<{ taken: T; sealMs: number; sealedMs: number; unsealed: boolean; changedWhileSealed: string[] }> {
   const began = performance.now();
-  const sealed = await channel.request<{ ok?: boolean; reason?: string }>("/seal", {}, { timeoutMs: 11 * 60_000 });
+  const sealed = await channel.request<{ ok?: boolean; reason?: string; steps?: Array<{ step: string; ms: number }> }>("/seal", {}, { timeoutMs: 11 * 60_000 });
+  mark("seal:steps", { steps: stepsSaid(sealed.reply?.steps) });
   if (sealed.status !== 200 || !sealed.reply.ok) throw new Error(`the workspace could not be sealed (${sealed.reply?.reason ?? `the daemon answered ${sealed.status}`}); nothing was saved`);
   const sealMs = Math.round(performance.now() - began);
   let lifted: { status: number; reply: { ok?: boolean; changedWhileSealed?: string[] } } | undefined;
