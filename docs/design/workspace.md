@@ -1,6 +1,35 @@
 # Workspace: one sandbox, the same work through either door
 
-Status: v13, proposed 2026-12-06. Replaces v12.
+Status: v14, proposed 2026-12-06. Replaces v13.
+
+**What changed in v14.** v14 answers the review of v13 (`docs/design/workspace-review.md`,
+"Review of v13 (round 13)": 0 blocker, 1 major, 8 minor, u1 to u8) and carries the decision made
+on its major (`docs/decisions.md`, copy-settle-2, commit `95707af`). Round 12's second major
+(whose hash) is closed.
+
+- **The major: the ready procedure does not stand between a copy and a host's server.** Only
+  the rlocal client sends `/ready`, and a host's own launcher passes through none of it; v13
+  moved the settle there with an argument that applied to the new place as well. Decided
+  (copy-settle-2): the settle is **one idempotent step** run at the earliest points the core
+  has (the daemon's own start, before it listens; first in ready; and the login profile, which
+  covers a host launched through a login shell, **if** the host's launcher uses one:
+  `[unknown]` for T3 until door A's run). **What that still does not cover is listed as NOT
+  CLAIMED** (5.2). W6's "runs nothing" is scoped to the daemon's own routes and services. The
+  restore needs no `/host` from anyone. The daemon is the one owner of a copy's carried
+  identity and its mark; `railway_open` removes nothing of a host's state. Home, for the tools,
+  is read from the sandbox's own record or the platform's identity. 5.2, 6.1, 6.6, section 10,
+  W6, W24 and 15 item 14b carry it.
+- **The minors.** u1 (7.2, W8, section 10: a refusal gives no hash; the built words quoted
+  only where built); u2 (5.2: the session's pid file, the runs' pids, where the settle sits);
+  u3 (5.2, 6.1: one owner); u4 (5.2: the source of home); u5 (5.1, 5.2: the two interim
+  results are decided words, in no code); u6 (5.2: door A's mid-turn evidence as committed at
+  `978607b`); u7 (7.2, W8, W21: a sweep's per-fork edit); u8 (5.2: the restore's timing lives
+  in the host list, with a bound). Each is marked where it is closed.
+- **Built since v13, said as found** (mark `[code-14]`): the daemon's hash rule and a first
+  settle in ready (`9950aa0`), the stand-in's hash contract (`2850922`), and a request id not
+  carried out twice across a daemon's restart (`5c7c395`, which closes s6 of round 11; 16.0).
+  Each is to the decisions before copy-settle-2, and 5.2 and 7.2 say where each now differs
+  from what is decided.
 
 **What changed in v13.** v13 answers the review of v12 (`docs/design/workspace-review.md`,
 "Review of v12 (round 12)": 0 blocker, 2 major, 9 minor, t1 to t9) and carries the two decisions
@@ -69,7 +98,7 @@ how the settle is now understood, and 6.7 gains items 8 and 9.
   before the host's server starts, so no turn ever runs in a fork unasked. Not built: a stated
   hazard until it is (6.6, 6.7, W24). 16.7 lists the product capabilities this showed missing.
 
-**v13 has not been reviewed.** The last verdict is on v12 (round 12: does not pass).
+**v14 has not been reviewed.** The last verdict is on v13 (round 13: does not pass).
 
 **What changed in v11.** v11 carries one decision (`docs/decisions.md`, production-home-3), closes
 the nine minors of the review of v10 (`docs/design/workspace-review.md`, "Review of v10 (round
@@ -234,6 +263,11 @@ facts are not mistaken for the earlier writer's:
   change to `src/workspace.ts` as it stood in the working tree, and the monorepo's commit
   `04c57fe1c2` ("sandbox edits require the file's hash; a call with no answer says so"), the tip
   of the hosted-tools owner's worktree, on no branch and not what raildev runs.
+- `[code-14]`: read first-hand on 2026-12-06 for v14, nothing run: this repository at `95707af`
+  (`src/workspace.ts`, `src/workspace-server.ts`, `src/cli.ts`, `src/hosts.ts`,
+  `mcp/workspace.ts`, `mcp/open.ts`), and, said as such where used, the uncommitted change to
+  `mcp/inside.ts` in the working tree. Door A's mid-turn evidence is read as committed at
+  `978607b`.
   Nothing was run.
 - `[measured-D]`: measured live on raildev on 2026-12-06 by door A's owner, in gates login, 1 and 2 to
   6a2 [t9]
@@ -1158,9 +1192,9 @@ every fork of S2 and S9 through door A carries that turn marked as running in th
 on the copied disk, and what it carries is the instruction that made the fork, which may itself
 say fork, ship or keep. A host's server started on such a copy continued it unasked, once, in
 the one run there is (6.7, item 4). So this is not a race to be avoided: it is what a copy is,
-and 5.2 says what every copy's ready procedure clears before it ends open. Until that is built
-the fork's result says, from inside always, that the copy carries the asking turn and that a
-host opened on it may run it again.
+and 5.2 says what is cleared on every copy and when. **Decided words, in no code** [u5]: until
+that is built and proven, a fork's result, asked for from inside, is to say that the copy
+carries the asking turn and that a host opened on it may run it again. No tool says so today.
 
 ### 5.2 The ready procedure
 
@@ -1170,6 +1204,7 @@ tells a copy from an original. The id comes from `RAILWAY_SANDBOX_ID` if the sta
 
 | Step | If it cannot be completed |
 |---|---|
+| 0. **The settle** (below): clear what the disk carried that can act or hold by itself, then write this sandbox's id as the mark. First, before any step that can fail; the same step the daemon runs at its own start. Decided (copy-settle-2); as built it comes after step 2. | `failed`, having cleared what it could |
 | 1. Remove any workload container without starting it. | `failed` |
 | 2. Install the isolation guard and verify it (a probe to the private range is rejected). | `failed` |
 | 3. Remove stale git lock files (safe: nothing has run since boot). | `failed` |
@@ -1208,125 +1243,185 @@ procedure to end without step 9:
 - The guard is not affected: step 2 verifies it before step 9 in either case, and the caller's
   `rlocal up` starts containers only after `/ready` has answered `open`.
 
-**What a copy's ready clears: everything carried that can act or hold by itself** (decided:
-`docs/decisions.md`, copy-settle, commit `ff92715`, on the first major of round 12; **not built;
-for T3 the mechanism is read in a bundle and not proven by a run; a stated hazard until then**).
+**The settle: what a copy carried is cleared at the earliest points the core has** (decided:
+`docs/decisions.md`, copy-settle, `ff92715`, and copy-settle-2, `95707af`, on the major of round
+13. **Built in part, to the first decision only; the T3 mechanism seen to hold once, from
+outside, by a stand-in; what is not covered is listed below as not claimed**).
 
-*Where, and why here.* In the ready procedure, before it ends `open` (the decision's words;
-proposed here: after step 7 and before step 9). Every copy passes it (a fork, a start from a saved template, a resume from a save or a
-capture: each has a sandbox id that differs from the manifest's), and nothing of the copy is
-served before it. It is not in `railway_open` and not in a door's script, where v12 put it,
-because a host's own launcher can start the host's server with no tool of ours in the path:
-`railway_open` as built does not start it ("NOT done here ... starting the host's server",
-the header of `mcp/open.ts`) `[code-13]`, and in the gates the harness's door did. The cost,
-said plainly: the core now knows the names of a host's files. That is against the spirit of
-W19 (the core cannot tell the doors apart) and is taken on purpose; it is confined to one
-list of known hosts in the daemon, each entry being what to clear and what to restore.
-Proposed, not in the decision: a clearing that cannot be completed ends in `failed`, like any
-other step.
+*Why not "in the ready procedure", as v13 had it.* v13 moved the settle out of the open because
+"nothing that must happen before a host's server starts can rest on a step that no tool of ours
+performs". The same sentence was true of where it was moved. `/ready` is a request a client
+sends; its one sender is the rlocal client's `makeReady` (`src/sandbox.ts`), and the hosted
+tools send none `[reviewer]`. It gates the daemon's own routes and nothing else. A host's
+server is started over SSH by the host's launcher and asks the daemon nothing, so it could meet
+an unsettled disk on a copy still `preparing` (the mid-turn fork of the evidence was READY
+199 s after it was asked for, `idle.json`), on a copy that ended `failed` before the settle,
+and on a copy rlocal did not make.
 
-*What it clears* [t1]:
+*One step, idempotent, run at each of three points* (copy-settle-2, item 1). The step is: "this
+disk's mark names another sandbox's id, or there is no mark: clear what was carried, then write
+this sandbox's id". Run again on a settled disk it does nothing.
 
-| Carried on the disk | Why it cannot stay | Cleared how |
+| Point | Covers | State |
 |---|---|---|
-| The explicit hold (`keep.json`: an absolute end time, up to 240 minutes) | A fork inherits its base's hold and stays up with no work until it ends; twelve forks alike | removed |
-| The host's registration (`host.json`: a pid) | The pid names whatever process has that number on the copy | removed |
-| The counted session's pid file (`alive.pid`) | The same: `aliveRunning` answers for any process with that number | removed |
-| For each host the daemon knows: its carried identity | The host's app takes the copy for the original and saves nothing (6.7, item 3) | For T3: `~/.t3/userdata/environment-id` removed; the server mints its own |
-| For each host the daemon knows: its carried in-flight turns | The host's server, started on the copy, runs them again with nobody asking (6.7, item 4) | For T3 0.1.x, below |
+| (a) The daemon's own start, before it listens | every copy on which a daemon starts, with no client and no `/ready` | **Not built** |
+| (b) First in the ready procedure (step 0) | a copy whose daemon was already up when the id changed under it; and it makes "nothing of ours is served before the settle" true by order | **Built after the guard, not first** (`ready` in `src/workspace-server.ts`, `9950aa0`: its own step between steps 2 and 3) `[code-14]` |
+| (c) The login profile: the prepare already writes a guard line into `/root/.profile` (6.1, step 1); the settle step goes with it | a host launched through a login shell on a copy, before its server starts, with no daemon running | **Not built. Whether it covers T3 is `[unknown]`**: the spike found T3's launcher runs `sh -l` `[measured-S]`, which is why the guard line exists, but that the launcher's shell runs the profile to its end before the server starts on a copy is being established by door A's owner by a run, per host, and is not assumed |
 
-As the code stands, `ready` removes git lock files and, on fresh data, the `runs` directory, and
-none of the rows above (`src/workspace-server.ts` at `cb457d6`) `[reviewer]`.
+*What it clears* [t1] [u2]:
 
-*For T3 (0.1.x), as understood* `[reported]` (read in 0.1.13's server bundle by door A's owner,
-recorded in `test/door-a/runs/gate/gate-5.fork-rerun.txt`, item 4; the writer did not read the
-bundle; **being proven by door A's owner on a fork taken mid-turn**): at startup T3 itself
-cancels every run its stored state still marks as active, and starts a continuation only where
-the setting `continueThreadsAfterServerUpdate` is true. That setting is in the server's
-settings (`userdata/settings.json`, default true) **and can be overridden per project**. So
-the clearing sets it false in the server's settings **and in every per-project override**,
-remembering what each was; the cancelling is then T3's own, and nothing of ours edits its run
-rows. **The daemon puts each value back** when that host's server registers with it (`/host`)
-and its recovery has run, so the copy does not lose T3's own continuation after a real server
-update. **What tells the daemon that the recovery has run** (v13 left this open) `[reported]`
-(read in the bundle by door A's owner, and seen live below): T3 reads its settings once, at the
-top of its startup reconcile, before the loop over threads; the recovery is done when no row of
+| Carried on the disk | Why it cannot stay | Cleared how | As built at `95707af` `[code-14]` |
+|---|---|---|---|
+| The explicit hold (`keep.json`: an absolute end time, up to 240 minutes) | A fork inherits its base's hold and stays up with no work until it ends | removed | removed, in ready |
+| The host's registration (`host.json`: a pid) | The pid names whatever process has that number on the copy | removed | removed, in ready |
+| The pid of each run that was in flight on the source (`runs/<name>/pid` with no `status`) | The daemon answers "running" for any live process with that number. v13 listed these runs as "carried and left alone"; that was wrong [u2] | the pid file removed; the run then reads "unknown", which is true on a copy | removed, in ready |
+| The counted session's pid file (`alive.pid`) | A carried pid can name a live process on the copy | **Not removed outright** [u2]: on a copy the client starts `rlocal alive` before any `/ready`, and that session overwrites the file with its own pid, so an unconditional removal would remove the copy's own. Removed only when its pid is dead; a carried pid that happens to be alive is replaced when the copy's own session starts | removed when its pid is dead (`settle` in `src/cli.ts`) |
+| For each host in the host list: its carried identity | The host's app takes the copy for the original and saves nothing (6.7, item 3) | For T3: `~/.t3/userdata/environment-id` removed; the server mints its own | in `src/hosts.ts` (`settleHosts`), called from ready |
+| For each host in the host list: its carried in-flight turns | The host's server, started on the copy, runs them again with nobody asking (6.7, item 4) | For T3 0.1.x, below | the same |
+
+*The host list, and what T3's entry holds.* One list in the daemon (`src/hosts.ts` `[code-14]`),
+and the only place in `src/` that names a host: for each, where its state is, how to settle it,
+how to tell that its recovery has run, what to restore, **what its server looks like among the
+processes, and every time that only that host explains** [u8]. The cost, said plainly: the core
+knows the names of a host's files. That is against the spirit of W19 and is taken on purpose,
+confined to this list.
+
+For T3 0.1.x `[reported]` (read in 0.1.13's bundle by door A's owner,
+`test/door-a/runs/gate/gate-5.fork-rerun.txt`, item 4; the writer did not read the bundle):
+at startup T3 reads `userdata/settings.json` once, at the top of its startup reconcile, then
+cancels every run its stored state marks as active and continues one only where
+`continueThreadsAfterServerUpdate` holds for the thread's project: the server-wide key (default
+true when absent) or that project's own under `projectSettingsOverrides`. So the settle sets
+the key false server-wide **and in every override**, remembering what each was; the cancelling
+is T3's own and nothing of ours edits its run rows. Recovery is done when no row of
 `orchestration_v2_projection_runs` in `userdata/statev2.sqlite` has a null `completed_at`.
-Per-project overrides are in the same `settings.json`, under
-`projectSettingsOverrides: { "<projectId>": { continueThreadsAfterServerUpdate } }`, resolved
-by each thread's project.
 
-*Proven live, once, from outside, by a stand-in* `[measured-D]` (door A's owner, 2026-12-06,
-rlocal at `cb457d6` with uncommitted changes; the evidence is in `test/door-a/runs/gate/`:
-`idle.json`, `fork-open.settled.txt`, `door-idle-1.out`, `door-idle-1.json`,
-`door-idle-1.host.txt`, `door-idle-1.after-open-again.txt`, **none committed when the writer
-read them**, and `idle-fork.out`, committed at `ae2957e` and changed since in the tree). A fork
-(`idle-1`, small, six-minute idle timeout) was taken from outside while a turn was in flight
-in the base. Before T3's server was started on it, `railway_open` removed the carried
-`environment-id` and wrote its mark with the fork's id, and the door's script wrote
-`continueThreadsAfterServerUpdate: false`. Then:
+*The version* (copy-settle-2, item 3): **read at settle time from what is installed.** A
+version with an entry is settled and claimed. A version with none is settled the same way,
+and marked not claimed. Nothing reads a version today `[reviewer]`. A server installed later
+by the launcher, of a version the list does not know, is in the not-claimed list below.
+
+*The restore needs no `/host` from anyone* (copy-settle-2, item 3). v13 had the daemon put the
+settings back "when that host's server registers (`/host`)". `/host` is posted by
+`railway_open` when it finds a server already up, and by the harness; with the product's
+order (the open first, then T3's own launcher) nothing registers, and the setting would stay
+false on every copy for good `[reviewer]`. Decided: **the daemon itself finds a known host's
+server among the processes** (the host list names what to look for), registers it, and puts
+the host's settings back when that host's recovery has run. The same finding is what counts
+that host's work (4.6), so a host that started itself is not uncounted. **The bound** [u8]:
+the restore waits for the recovery, and where that cannot be told it waits a fixed time and
+then restores; both times are the host's entry's. As built at `95707af` the restore starts
+only on `/host` (`hostRegistered` in `src/cli.ts`), on a timer in the daemon's memory that is
+lost with the process, with T3's two times (not before 5 s; forced at 60 s whatever the
+recovery says) in the command line's code and not in the list `[code-14]`: three things the
+decision changes, none built.
+
+*One owner of a copy's carried identity and its mark: the daemon* [u3] (copy-settle-2, item 4).
+The mark holds **the sandbox's id, never its name** [t2] (names are unique among live
+sandboxes only, 9.1 item 2). **`railway_open` removes nothing of a host's state.** At
+`95707af` there are two owners deciding by different marks: the daemon's stash under its own
+state directory, deleted at restore, and `railway_open`'s `/root/.t3/rlocal-opened-for`
+(`HOST_OPENED_FOR` in `mcp/open.ts`) `[code-14]`. On a copy the daemon settled and T3's
+launcher opened, a later `railway_open` with the server stopped finds no mark of its own and
+removes the copy's own identity `[reviewer]`. The opener's removal and its mark, and the
+harness's host script, go in the same change that gives the daemon the mark. **A resume is a
+copy**: its id is new, so it is settled like a fork, and a save or a capture taken mid-turn
+does not continue that turn when it is resumed; the person asks again.
+
+*Home, for the tools* [u4] (copy-settle-2, item 5): in a process the host's launcher started,
+home is read at run time **from the sandbox's own record on its disk, or the platform's own
+identity file**, never from the environment of whoever registered the server. Why not the
+environment: a fork's copy of the registration named the base (`RAILWAY_MCP_INSIDE=<the base's
+id>`, `gate-5.json`, check 3) `[measured-D]`, and a server started over SSH by the host's
+launcher may not have `RAILWAY_SANDBOX_ID` at all (the comment in `mcp/inside.ts` says that is
+why the registered variable exists). Why the record is right in time: the settle writes this
+sandbox's id as its first act at each of the three points, before a host's server starts where
+it is claimed at all. As it stands: at `95707af` `selfOf` takes the registered variable first
+`[code-14]`; an uncommitted change in the working tree takes `RAILWAY_SANDBOX_ID`, then the
+seed record's `sandbox`, then the registration. The seed record is rewritten by ready, not by
+the settle, so in a process started before ready ends that order can still name the base.
+Where the platform's identity file is, and that it is present in a session the launcher
+started, is `[unknown]` and is a leg of W24.
+
+*What is promised, and what is NOT CLAIMED* (W24; copy-settle-2, item 2). "No turn runs in a
+copy unasked" is claimed **per host**: for a host with an entry in the host list at a version
+the entry covers (today T3 0.1.x, once the legs of W24 pass), and for a host that keeps no
+turn that restarts by itself (a terminal; Claude Code run by hand, `railway_open --terminal`).
+**It is not claimed for:**
+
+1. **A host started on a copy through no login shell before any daemon has started there.**
+   Nothing of ours has run on that disk.
+2. **A sandbox rlocal did not make** (the platform's own fork of a sandbox, from the
+   dashboard, the CLI or a hosted tool): no daemon need ever start there.
+3. **A host, or a version of one, with no entry in the host list**, including a server the
+   launcher installs after the settle.
+
+A host opened by its own launcher gets no result from a tool of ours, so "opening a copy in
+one says so" has no speaker there. **Decided words, in no code** [u5]: where a tool of ours
+does the opening (`railway_open`), its result says the invariant is not claimed for that host;
+`railway_status` on a copy says which of the three cases, if any, the copy is in.
+
+**W6 is scoped accordingly**: "a copy that is `preparing` or `failed` runs nothing" is true of
+**the daemon's own routes and services**. It does not bind a host's launcher. A `failed` copy
+on which the settle could not run still holds the carried identity and turn; that is case 1
+unless a daemon started there.
+
+*Seen live, once, from outside, by a stand-in* `[measured-D]` [u6] (door A's owner, 2026-12-06,
+rlocal at `cb457d6` with uncommitted changes; evidence committed at `978607b` in
+`test/door-a/runs/gate/`: `idle.json`, `fork-open.settled.txt`, `door-idle-1.out`,
+`door-idle-1.json`, `door-idle-1.host.txt`, `door-idle-1.after-open-again.txt`,
+`idle-pair.trace.txt`, `fork-alive.readings.txt`, `idle-fork.out`). A fork (`idle-1`, small,
+six-minute idle timeout) was taken from outside while a turn was in flight in the base.
+Before T3's server was started on it, `railway_open` removed the carried `environment-id` and
+wrote its mark with the fork's id. Then:
 
 - T3's own recovery cancelled the carried run (requested 02:39:38.578Z, cancelled
   02:44:39.670Z) and wrote its `server-recovery` notice at the same instant; there was no
   `restart-continuation` item and no run after it; no agent process was running; the keeper
-  logged "idle: no run in flight". The check that records this is named "a minute after T3's
-  server started on the fork".
-- The setting was back as it had been (the key absent, which is its default) and nothing had
-  started. The earlier thread was listed and readable (gate 2's, 13 assistant messages).
+  logged "idle: no run in flight". The check is named "a minute after T3's server started on
+  the fork".
+- Afterwards the setting was as it had been (the key absent, which is its default) and
+  nothing had started. The earlier thread was listed and readable.
 - T3 minted an identity of its own for the fork, different from the base's.
-- The server answered HTTP 200 before the rows were settled by the first poll, as given to
-  the writer `[reported]`; the files record the settled rows, not the order.
+- **The app paired with the fork on the first click** (`idle-pair.trace.txt`: the app's own
+  trace, a pairing registered at 02:48:31Z and `ConnectionDriver.connect` to the fork's new
+  identity in 3.9 s). `idle.json` records that check as FAIL: the harness looked for the
+  fork's hostname in the app's Connections text 6 s after the click and did not find it; the
+  cause of the text miss is untraced. v13 marked the pairing `[reported]` for want of a file;
+  the file exists since.
+- **What no file records: the setting being written false, or its value when T3 read it**
+  [u6]. The files hold the outcome and the end state. That the write is the cause rests on
+  the harness's source and on one run against one: gate 5, where no write was made and the
+  turn ran again, and which differed in another way too (its fork was made from inside). So
+  this is "the outcome was seen once; the write is the harness's code", not a proof of the
+  cause.
 
-**What the files do not bear out, as the writer read them.** The writer was told the app
-paired with the fork on the first click `[reported]`. `idle.json`'s last check, "the fork,
-opened with an identity of its own, is added to the app as another environment with one
-click", is recorded **FAIL** ("listed: false", at 02:50:11Z); no file the writer found
-records it passing. It stays `[reported]` until a file does.
+**Not proven, each named:** the settle done by **the daemon** at any of its three points (it
+was done here by `railway_open` and the door's script); **a fork made from inside**, the
+ordinary case (5.1); a server started while the copy is `preparing`; a copy that failed
+before the settle; a copy the platform made with no rlocal client; T3's own launcher with no
+`/host` from any tool and the setting back afterwards; the per-project override; a second
+plain restart; a template start and a resume; the login-profile point. W24 has each as a
+leg. **The claim is made for no host until they pass.**
 
-**Not proven, each named:** the settle done by **the daemon's ready**, which is the decided
-home and is not built (here it was done by `railway_open` and the door's script, the two
-places the decision moves it out of); **a fork made from inside**, which is the ordinary case
-(5.1); the per-project override; a second plain restart of the server on the same fork; a
-start from a template and a resume. So the mark on this section is: **the T3 mechanism proven
-live once, from outside, by a stand-in; the decided home unbuilt.** W24 is claimed for no
-host until the daemon does it and the run from inside passes.
-
-*An idle host is not work, on that fork* (4.6; commit `9401bfa`) `[measured-D]`
-(`door-idle-1.after-open-again.txt`): with the host's server registered and no turn, the
-daemon's `/alive` answered `work: []` with `idleMs` 10,905 against a linger of 180,000, the
-host registered with `["claude"]`. Later readings of 64.6 s and 137.1 s with no reset were
-given to the writer `[reported]` and are in no file the writer found. The first registration
-on that fork listed five entries, helpers among them (`door-idle-1.host.txt`); the second,
-after the open was run again, one.
-
-*Carried or own* [t2]: a mark beside the host's state holding **the sandbox's id, never its
-name** (names are unique among live sandboxes only, 9.1 item 2, so a new sandbox that takes a
-destroyed one's name would read a carried identity as its own). An identity whose mark holds
-another id, or that has no mark, is carried. **A resume is a copy**: its id is new, so its
-ready clears like a fork's, and a save or a capture taken mid-turn does not continue that turn
-when it is resumed; the person asks again. The code written since v12 uses the id in
-`railway_open` (`HOST_OPENED_FOR` in `mcp/open.ts`) and in the harness's host script
-(`test/door-a/lib.ts`) `[code-13]`; both are in places the decision moves the settle out of.
-
-*The scope of what is promised* (W24): "no turn runs in a copy unasked" is claimed **per
-host**. It is claimed for a host the daemon has a settle for (today T3 0.1.x, **once
-proven**), and for a host that keeps no turn that restarts by itself (a terminal; Claude Code
-run by hand, `railway_open --terminal`). **For any other host it is not claimed**, and opening
-a copy in one says so in the result.
-
-*The tools' registration must not name the base as home.* A fork's copy of the agent's tool
-registration named the base (`RAILWAY_MCP_INSIDE=<the base's id>`, `gate-5.json`, check 3)
-`[measured-D]`, and `selfOf` in `mcp/inside.ts` takes that variable before the VM's own id
-`[code-13]`: any turn in a fork before the registration is rewritten runs tools that believe
-they are in the base. **Decided** (copy-settle, item 5): home is read at run time from the
-sandbox's own identity, never from a value written at registration. Not built.
+*An idle host is not work, on that fork* (4.6; commit `9401bfa`) `[measured-D]` [u6]
+(`fork-alive.readings.txt`). With the host's server registered (`["claude"]` alone, the
+second registration; the first, by the stand-in's script, listed five entries, and no reading
+was taken between them) and no turn, `/alive` answered `work: []` four times: `idleMs` 10,905;
+about 130 s later 137,102, with no reset between; then a request the harness sent on purpose
+reset it to 7; about 65 s later 64,574, with no reset. The linger there was 180,000. **So
+the longest stretch seen with no reset is 137 s, under the 180 s linger, and the harness
+reset the clock itself**: no copy with a registered idle host has been seen to idle out. The
+readings as first relayed (10.9, 64.6, 137.1 s as one climb) were in the wrong order, as the
+file says. Readings 2 to 4 were copied into the file from the session's output, not written
+when taken.
 
 *Carried and left alone*, because each is inert or already designed: `once` claims (inherited
-on purpose, 4.5); named runs with no process (answered "unknown", never run again); kept
-replies; the hand-over note. *Carried and worth knowing*: the host's pairings (the fork's
-server listed two clients paired through the base's door beside its own, `gate-5c.json`,
-check 4 `[measured-D]`) and the provider's sign-in. **Decided: both are left**, a copy being
-the same user's; a pairing made through another sandbox's door answers at no address of the copy's.
+on purpose, 4.5); kept replies; the hand-over note. *Carried and worth knowing*: the host's
+pairings (the fork's server listed two clients paired through the base's door beside its own,
+`gate-5c.json`, check 4 `[measured-D]`) and the provider's sign-in. **Decided: both are
+left**, a copy being the same user's; a pairing made through another sandbox's door answers at
+no address of the copy's.
 
 **A container found on a booted disk never runs before the guard.** Sealed captures and a
 completed teardown prepare leave no workload container on the disk. A capture whose prepare was
@@ -1384,7 +1479,11 @@ captures and evicts none.
    (`test/door-a/door.ts`). **Decided: `railway_open` does not start the host's server; the
    product's launcher is the host's own.** That is why the settle is in the ready procedure
    and not here: nothing that must happen before a host's server starts can rest on a step
-   that no tool of ours performs (5.2).
+   that no tool of ours performs (5.2). By the same argument it cannot rest on `/ready`
+   alone either, which only a client of ours sends: 5.2 binds it to the daemon's start, to
+   the first step of ready, and to the login profile this prepare writes. **`railway_open`
+   removes nothing of a host's state** (decided, copy-settle-2; at `95707af` it still
+   removes a carried `environment-id` by a mark of its own, which goes) `[code-14]`.
 3. **Holds the door open**: one process on the user's machine holds the port forward and is the
    attached client (export, relay, ship). When it exits the door's UI disconnects; the sandbox,
    its work, and an agent turn in flight are untouched (4.6). This process is a **stand-in for**
@@ -1407,7 +1506,9 @@ captures and evicts none.
    the UI takes a user name with colons is `[unverified]`.
 5. **Configures the agent's tools in that home**: the `railway-dev` MCP server and the skill are
    present in the sandbox and registered with the host's agent there, pointed at the local daemon.
-   The registration carries no sandbox id: home is read at run time (5.2; decided, not built).
+   The registration says only "inside": home is read at run time from the sandbox's own
+   record or the platform's identity (5.2; decided; begun in an uncommitted change to
+   `mcp/inside.ts`).
    How T3's remote server picks up an MCP server configuration is `[unverified]`; rule: it is
    registered the way the provider CLI in the sandbox reads it (for Claude Code, its own
    configuration under the home directory), which the spike showed T3 drives.
@@ -1507,13 +1608,14 @@ ready 210 s after the call.
   agent changed since the caller last read it carries a stale hash and is refused with the current
   one, so the tools never overwrite a native write unknowingly. **That "never" holds for an edit
   that carries the hash its caller read, and by decision every edit of an existing file must**
-  (edit-hash-required, corrected by edit-hash-from-the-caller; 7.2). **Until the daemon
-  enforces it, it does not hold in either home.** v12 said here that it held through the
+  (edit-hash-required, corrected by edit-hash-from-the-caller; 7.2). **The daemon
+  enforces it since `9950aa0` and the stand-in passes the caller's hash since `2850922`; neither
+  has been run live, and the hosted tools on raildev's branch do not yet** (7.2). v12 said here that it held through the
   prototype's server, which attaches a hash itself: that was wrong. A hash the server attaches
   is the server's newest, not what the model saw, so it protects against another writer only
   as far as the server has kept up, and not at all against the model's own repeat (7.2).
-  Through the hosted tools on the branch it holds only for edits whose caller chose to send
-  one `[reviewer]`. The reverse is the
+  Through the hosted tools on the branch an edit may still be sent with no hash; the daemon now
+  refuses it. The reverse is the
   host's own behaviour. Checks and runs from either side pass the same barrier and name the same generation.
 - **Back to B.** The user closes the environment or the door's process. The sandbox, the code and
   the data stay; the door-B thread reads the door-A agent's changes on its next read.
@@ -1629,17 +1731,21 @@ every later tool call without a name acts there. Nothing else changes.
    unverified: with the carried file deleted before its server starts, T3's server gives itself
    a new one and the app lists both `[measured-D]`.
    **Decided** (`docs/decisions.md`, copy-settle, commit `ff92715`, which replaces the
-   mechanism of fork-open-for-host, `02097c6`, and keeps its aim): **the settle is in the
-   ready procedure every copy passes, not in the open** (5.2). Before the kept fork was ever
-   `open` its ready had removed the carried identity, set aside the carried in-flight turns,
-   and cleared the carried hold and pids; so when a host's server starts there, by
-   `railway_open`, by a door or by the host's own launcher, it finds an identity to mint and
-   no turn to continue. Why not in the open, as v12 had it: the product's own tool does not
+   mechanism of fork-open-for-host, `02097c6`, and keeps its aim; and copy-settle-2,
+   `95707af`): **the settle is one step the daemon owns, run at its own start, first in ready
+   and from the login profile; not in the open** (5.2). A kept fork has been through ready,
+   so by then the carried identity is removed, the carried in-flight turns set aside, and the
+   carried hold and pids cleared; a host's server started on it afterwards, by a door or by
+   the host's own launcher, finds an identity to mint and no turn to continue. **That
+   sentence is true after the settle has run, and v13 wrote it as if nothing could come
+   before**: a host's server started on a copy before any of the three points is not covered
+   and is listed as not claimed (5.2). Why not in the open, as v12 had it: the product's own tool does not
    start the server, so a rule bound to "before the opener starts it" covered only the
    harness (6.1, step 2). **What is promised is promised per host** (5.2, W24): for T3 0.1.x
-   once proven, and for a host that keeps no turn that restarts by itself; for any other host
-   it is not claimed and the open says so. **All of it is decided and none of it is built; the
-   T3 mechanism is read in a bundle and is being proven by door A's owner. Until then this is
+   once the legs of W24 pass, and for a host that keeps no turn that restarts by itself; 5.2
+   lists what it is not claimed for. **Built in part and to the earlier decision only (a
+   settle inside ready, restored on `/host`); the T3 mechanism was seen to hold once, from
+   outside, by a stand-in. Until the daemon does it at its start and the legs pass, this is
    a stated hazard**: a host's server started on a copy whose source had a turn in flight can
    run that turn again, on the copy's code and the copy's data; and a fork asked for from
    inside always has one (5.1).
@@ -1673,8 +1779,8 @@ continue from your machine through door B. Opening `<fork>` as its own environme
 yet." Both of those work by this design without the run. The hand-over is tested (W24).
 Since the gates of 6.7, opening a fork as its own environment has been done once by hand of the
 harness (the identity removed, the app listing both); it stays "not offered" in the tool until
-5.2's clearing is built and proven for the host in question, because a host's server started on
-a copy without it can run a turn unasked.
+5.2's settle is built at the daemon's start and W24's legs pass for the host in question, because
+a host's server started on a copy without it can run a turn unasked.
 
 ### 6.7 Door A, as measured (gates login, 1 and 2 to 6a2)
 
@@ -1901,8 +2007,13 @@ of round 11; corrected by edit-hash-from-the-caller, 2026-12-06, on the second m
 
 - **The rule.** Replace, rename, delete, and overwrite by write, of a file that exists: the
   operation carries the hash, and **the daemon refuses one without it, for every caller in every
-  home**. The refusal's words say to read the file first, and it carries the current hash and
-  the nearest text. Creating a file that does not exist needs no hash, and is refused if the
+  home**. **The refusal says to read the file, and gives no hash** [u1] (copy-settle-2, item 6:
+  "only a read gives a hash", in the daemon and in both homes). Through v13 this sentence
+  said the refusal "carries the current hash"; with the hash in the refusal a model that never
+  read the file is handed what it needs to edit it unseen on its next call, and a repeat
+  refused as stale lands on the third call, so "read it first" was words only. That holds for
+  a refusal for no hash and for a stale one alike. A refusal for no match still shows the
+  nearest text. Creating a file that does not exist needs no hash, and is refused if the
   file exists. Through v11 this section said "for a file the caller never read, an exact-string
   replace must match exactly once"; that sentence is withdrawn. The cost is one read before a
   first edit of a file.
@@ -1929,20 +2040,22 @@ of round 11; corrected by edit-hash-from-the-caller, 2026-12-06, on the second m
   attach the hash of that moment (`attachHashes`). It is the opposite of this rule: the model
   edits a file it never read and is not refused; and it is a second request inside one call,
   which W15 does not allow. Decided: it goes.
-- **What the code does, per home, at the commits read** `[code-13]`:
+- **A sweep's per-fork edit** [u7] (copy-settle-2, item 7) carries the hash of the file **in the
+  base, as the agent read it there**. A fork is a copy, so that is the fork's hash too until
+  something edits the fork. It follows that a candidate run against a fork that has been
+  edited since is refused as stale, which is right: the agent has not read that fork's file.
+- **What the code does, per home, as found at `95707af`** `[code-14]` (hosted: `[code-13]`):
 
-  | Where | State | What it does |
+  | Where | State against the decisions | What it does |
   |---|---|---|
-  | The daemon (`src/workspace.ts`) | **Not built at any commit.** An uncommitted change in the working tree begins it | Committed (`cb457d6`): a write over an existing file and a delete always check; a replace and a rename check only when a hash came with them `[reviewer]`. Uncommitted, as read: every operation on a file that exists is refused without the hash, as `stale` with `hashRequired: true` and the current hash |
-  | The hosted tools | **Built in a worktree** (`04c57fe1c2`), on no branch, not on raildev | `editOperations` refuses a replace, rename or delete with no hash before asking the sandbox; the hash is the tool's argument, described as "from sandbox-read or from the result of your last edit". Test titles: "refuses a replace, a delete and a rename with no hash, before asking the sandbox", "an edit sent twice with the hash it was made against applies once: the second is stale" `[reviewer]`, not run by the writer. On the branch (`96122e539c`) `hash` is still optional |
-  | The prototype's server (`mcp/workspace.ts`) | **Decided; being changed by the tools' owner; not changed at `cb457d6`** | Today it does what the decision withdraws: `Seen` remembers a hash per file, `hashed` in `editOperations` attaches it, `noteEdit` moves it on with each edit, and `attachHashes` reads an unread file inside the call. It takes no hash from the model |
+  | The daemon (`src/workspace.ts`) | **The rule: built** (`9950aa0`), unit-tested (the reviewer ran its test on the tree it was then in, round 13). **The refusal without a hash: not built** | Every operation on a file that exists is refused without the hash, as `stale` with `hashRequired: true`. The refusal still carries `currentHash`, for a missing hash and a stale one alike, which the decision removes |
+  | The hosted tools | **Built in a worktree** (`04c57fe1c2`), on no branch, not on raildev. **The refusal without a hash: not built** | `editOperations` refuses a replace, rename or delete with no hash before asking the sandbox; the hash is the tool's argument. A stale refusal prints "The file's hash is now ..." `[reviewer]`. On the branch (`96122e539c`) `hash` is still optional |
+  | The prototype's server (`mcp/workspace.ts`) | **The contract: built** (`2850922`). **The refusal without a hash: not built** | `hash` is an argument of edit, write, run's edits and a sweep's candidates; `attachHashes` is gone and `Seen` is "NOT a source of the hash an edit carries" by its own comment. An edit with none is answered "The edit of <path> needs hash: the file's hash as you last saw it ... Nothing was changed". A stale refusal prints "The file's hash is now <hash>. If you were repeating an edit, it may already be applied: read the file before deciding", which the decision removes |
 
-- **So today the two homes differ on the same call, in both directions.** A model that edits a
-  file it has not read: applied by the stand-in with a note, refused by the hosted tools of
-  the worktree. A model that sends one edit twice: applied twice by the stand-in, refused the
-  second time by the hosted tools of the worktree. The nine stories are run on the stand-in.
-  **Until the three rows above are built, W8's new legs hold in no home that raildev or the
-  prototype runs.**
+- **So the two homes now agree on the same call** (the reviewer found the two contracts the
+  same text almost word for word, round 13), and both hand out the hash in a refusal, which is
+  decided to go from the daemon and from both. **W8's legs on the refusal's words fail in
+  every home until that is built.** None of it has been run live.
 
 For the local target (S8) the same tools reach the daemon on the user's machine directly.
 
@@ -2340,16 +2453,16 @@ The panel stays read-only.
 | The door-A process on the user's machine exits | No export and no relay until it is back (6.3). The agent in the sandbox keeps its home and the sandbox lives while it has work in hand; with none for one linger it idles out and is captured. |
 | Two clients on one machine attach to one sandbox | One holds the target's export lock and exports and answers the relay; the other does neither. |
 | The daemon crashes or is replaced by new code | The next caller starts it; generation, lock and claims are on disk; an interrupted build runs again; an `edit` either renamed its files or did not. |
-| Two callers edit one file; a native write races an `edit` | The later `edit` carries a stale hash and is refused with the current one: **true of an edit that carries the hash its caller read, which every edit of an existing file must (7.2; decided, not built)**. Today an edit sent with no hash, or with a hash the stand-in's server attached, is applied [t3]. |
+| Two callers edit one file; a native write races an `edit` | The later `edit` carries a stale hash and is refused, told to read the file, and given no hash: **true of an edit that carries the hash its caller read, which every edit of an existing file must (7.2)**. The rule is built in the daemon (`9950aa0`) and the stand-in (`2850922`) and not run live; as built the refusal still gives the current hash, decided to go [t3] [u1]. |
 | Two callers, one runs | The barrier waits for the generation current at its flush; the reply names it. |
 | A branch in the sandbox is named `wip`, `old`, `foo.1` or `wip/main` | Exported like any branch; snapshots and old tips are outside the branch namespace `[ran]`. |
 | A branch is deleted or renamed in the sandbox, to a name that is a prefix of the old one or the reverse | Its exported ref is moved under `old/` before the fetch; export carries on `[ran]`. |
 | The base moved between verification and "merge it" | The merge is refused before it happens, with the differing paths and the way to verify again. |
 | A service dies while the daemon is being replaced | The daemon reconciles on start and applies that service's restart policy. |
 | A fork is requested mid-write, mid-commit, mid-build | The seal waits, then stops the containers; if it cannot, no fork is made. A native write or commit during the capture is reported by the fork. |
-| A copy is made while a door-A turn is in flight (always so for a fork asked for from inside; also a save or capture taken mid-turn), and a host's server then starts on the copy | Decided (copy-settle; 5.2): the copy's ready procedure, which every copy passes before it is open, removes the carried identity and sets the carried turn aside, so a host for which the daemon has a settle continues nothing. Claimed per host: T3 0.1.x once proven; a host that keeps no self-restarting turn; **no other**. **As built: nothing is cleared; T3's server on the fork cancelled the carried run and started a continuation of it by itself, and the turn ran again in the fork with nobody asking** (6.7, item 4). A stated hazard until 5.2's clearing is built and door A's run proves it. Reaching a copy through the tools, without a host's server started there, runs nothing. |
-| A ready step cannot be completed | `failed`: listed, serving nothing, running nothing, destroyable only. The source is unaffected. |
-| The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. |
+| A copy is made while a door-A turn is in flight (always so for a fork asked for from inside; also a save or capture taken mid-turn), and a host's server then starts on the copy | Decided (copy-settle, copy-settle-2; 5.2): one settle step, at the daemon's start, first in ready and from the login profile, removes the carried identity and sets the carried turn aside, so a host in the host list continues nothing **once that step has run**. **Not claimed** (5.2): a host started through no login shell before any daemon started there; a sandbox rlocal did not make; a host or version with no entry. **As built: the settle runs inside ready only, after the guard, and is restored only on `/host`.** With nothing settled, T3's server on a fork cancelled the carried run and started a continuation by itself, and the turn ran again with nobody asking (6.7, item 4); with the settle done by a stand-in from outside, it did not (5.2). A stated hazard until W24's legs pass. Reaching a copy through the tools, with no host's server started there, runs nothing. |
+| A ready step cannot be completed | `failed`: listed, serving nothing and running nothing **of the daemon's own routes and services**, destroyable only. The source is unaffected. That does not bind a host's launcher: the settle is step 0 so that a copy that fails later is already settled; one on which the settle itself could not run is not claimed (5.2). |
+| The client dies between the platform fork and ready | The fork stays `preparing`; the next caller completes it; untouched, it idles out. A host's server started on it meanwhile meets a disk the daemon settled at its own start (5.2; decided, not built: today nothing is settled before `/ready`). |
 | Destroy races an edit | `closing` first: an earlier request is in the final export, a later one is refused; a native write after the final snapshot means no `discard`, so the disk is captured. |
 | The connection drops during a migration | The durable session keeps running; a retry reattaches or returns the result; after a machine death the claim reads "started, outcome unknown" and nothing reruns unasked. |
 | The seed or an import is interrupted | The SHA-256 or the fetch fails; nothing was fetched; create fails cleanly, an import is retried. |
@@ -2382,14 +2495,14 @@ at once; the results must be the same.
 | W3 | Work up to the last finished export is in the target; rlocal passes `discard` only after verifying. | client, daemon | Kill the client at each step of an export, 100 times: the target is always a complete earlier or later state. An `edit` just before and just after `closing`. A native write after the final snapshot: destroy is sent without `discard`. Branches named `wip`, `wip/main`, `old`, `foo.1` and `rlocal/x` in the sandbox: all exported, snapshots intact. After an export: `wip/main` deleted and `wip` created; `fix` renamed to `fix/login`; `feat/login` renamed to `feat`; a branch deleted: each next export succeeds and the old tip is under `old/`. Two clients on one target: one exporter. |
 | W4 | A destroy without `discard` captures the disk first, whatever the prepare does. | Backboard | Unit: idle path; explicit destroy; `discard`; prepare ok, failing, hanging, absent (a capture in all four, outcome recorded); capture failure; lock held; expiry; cap and eviction; added time ≤ 210 s. Live: kill the client, let a short idle timer fire, boot the capture, find the uncommitted file. |
 | W5 | An untracked secret-named file is in no snapshot and no exported object, and is named. | daemon, client | An untracked `.env` in the checkout at seed and one created in the sandbox: no exported ref reaches either blob; both are named in the result. |
-| W6 | A copied disk serves nothing and runs nothing until it is on its own branch behind a verified guard; an impossible step ends in `failed`. **And it holds nothing carried** (5.2; decided, not built): no hold, no host registration, no session pid, no known host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (fails today). Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
+| W6 | A copied disk serves nothing and runs nothing **of the daemon's own routes and services** until it is on its own branch behind a verified guard (it does not bind a host's launcher: 5.2); an impossible step ends in `failed`. **And it holds nothing carried once the settle has run** (5.2), which is before the daemon listens: no hold, no host registration, no carried run's pid, no dead session pid, no listed host's identity or in-flight turn from its source. | daemon | Client withheld: no container, all requests refused. A copy of a source with a 240-minute hold, a registered host pid and a live session pid: after ready, `/state` shows none of the three and the copy idles out as an untouched fork does (built in ready at `9950aa0`, unit-tested, not run live). **The same with no `/ready` sent: the daemon started on the copy and nothing else (fails today). The same on a copy made to fail at step 1 and at step 2: already settled (fails today, the settle being after step 2).** A run in flight on the source reads "unknown" on the copy, not "running", with a live process of that pid present. Kill after each step: the next caller completes. Stale `index.lock`: succeeds. Corrupt repository; guard cannot be installed: `failed`. HEAD moved after seal: succeeds, reported. |
 | W7 | A fork's data matches the code applied at the seal. | daemon | Live: write database and workspace in a loop, fork, compare the fork's last row with its last file; the database starts without recovery. |
-| W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. **Every caller, by decision (7.2), and the hash is the caller's:** a replace, a rename, a delete and an overwrite of an existing file with no hash: each refused, with the current hash and the words "read the file first"; a create of a file that exists: refused. **The repeat:** one replace whose new text contains its old, sent twice with the hash the caller read: the second is refused as stale and the file is changed once. **In both homes alike:** the same two legs through the hosted `sandbox-edit` and through the prototype's `railway_edit`, each on a file its thread never read (refused, and no read is made inside the call) and each sent twice (changed once). **Where it stands** (7.2): the daemon, not built at a commit; the hosted tools, built in a worktree (`04c57fe1c2`); the prototype's server, decided and being changed, and at `cb457d6` it fails both legs by construction (it attaches its own hash: the repeat changed the file twice with a hash on both, run by the reviewer; and it reads an unread file inside the call). |
+| W8 | A stale `edit` is refused, never merged; no reader sees half a file. | daemon | Two clients, same base hash: one succeeds. A native write between read and `edit`: refused. 1,000 edits under a looping reader. Named cases: CRLF and `.gitattributes`, modes, symlinks, a file over the cap, paths outside the workspace, a deleted file, a case-only rename. **Every caller, by decision (7.2), and the hash is the caller's:** a replace, a rename, a delete and an overwrite of an existing file with no hash: each refused, **with no hash in the refusal** and told to read the file [u1] (as built in the daemon and both homes the refusal gives the current hash and says "needs hash"; decided to change, 7.2); a create of a file that exists: refused. **A stale edit is refused with no hash too:** refused, the offered text carries none, and the third call cannot be made without a read. **The repeat:** one replace whose new text contains its old, sent twice with the hash the caller read: the second is refused as stale and the file is changed once. **In both homes alike:** the same two legs through the hosted `sandbox-edit` and through the prototype's `railway_edit`, each on a file its thread never read (refused, and no read is made inside the call) and each sent twice (changed once). **A sweep** [u7]: each candidate's edit carries the base's hash as the agent read it; against a new fork it applies, against a fork edited since it is stale. **Where it stands** (7.2): the rule is built in the daemon (`9950aa0`), in the prototype's server (`2850922`) and, in a worktree, in the hosted tools (`04c57fe1c2`); the refusal with no hash is built in none; nothing is run live. |
 | W9 | A `once` command runs at most once per data, never again after an unknown outcome unless named. | daemon | Live: kill the client mid-migration, retry: one run, one result, not reaped meanwhile. Unit: concurrent claims; no session and no result reports "outcome unknown"; `rerun`; another command under the same name refused; fresh data clears claims. |
 | W12 | No workload container starts before the guard is verified. | daemon | Unit, local Docker: a `restart: no` container that was running is not started by a Docker restart; a service configured never, on-failure with a limit, and always is restarted (or not) by the daemon accordingly; a service killed while the daemon is down is reconciled when it starts. Live: boot a fork, a save, and a teardown capture whose prepare was killed before it removed containers, with the client withheld 60 s: no workload container runs; connect; the guard precedes the first container start in the event log. |
 | W13 | No sandbox fact is owned by a checkout; the user's git configuration is untouched. | client | Create from one directory; attach, edit, export, destroy from an empty one by name. The target's `.git/config` byte-identical across an export. |
 | W14 | The public feed serves no source or logs. | runtime | The test of `75706c2`, re-run after the changes document is computed in the sandbox. |
-| W15 | Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox. | MCP, client | Count frames per tool call in the story harness. **An edit of a file the thread has not read is one round trip too: refused, with no read inside the call** (7.2). At `cb457d6` the prototype's server makes a second request there (`attachHashes`, from `7d0a000`, withdrawn by decision); with it gone W15 holds in both homes again. The refusal path's second read (`settleEdit`, section 10 M4 of `docs/ARCHITECTURE.md`) is the one exception already listed. |
+| W15 | Every workspace tool call is one round trip from the user's machine, and two messages by the relay from inside a sandbox. | MCP, client | Count frames per tool call in the story harness. **An edit of a file the thread has not read is one round trip too: refused, with no read inside the call** (7.2). The prototype's server made a second request there (`attachHashes`, from `7d0a000`); it is gone since `2850922`, so W15 holds in both homes again as far as the code reads. The refusal path's second read (`settleEdit`, section 10 M4 of `docs/ARCHITECTURE.md`) is the one exception already listed. |
 | W16 | A story run is green only with a local-touch count of zero. | harness | Recorded per run, per door; first measured by the probe. |
 | W17 | Work in hand keeps a sandbox alive without the user's machine; nothing else does. | daemon | Live, short idle timeout: (a) a detached `rlocal-alive` session alone holds the reaper off for three idle timeouts; (b) door A, client killed, agent mid-turn (and, separately, a ten-minute own-shell command) for longer than the idle timeout: not reaped; (c) then no work: `rlocal alive` exits after the linger, the sandbox is reaped and captured, and the next call returns the idled-out message; (d) an open host with an idle thread: reaped; (e) a `sleep` left in the agent's shell stops counting after 2 hours (unit, simulated time); (f) the time from the last work to the reap is recorded on the shortest idle timeout the plan allows and on one longer, from the session's end and from the last exec separately; it is asserted against 2.5 times the idle timeout plus the margin the first runs measured (1.95 and 2.3 for the reaper's part on a one-minute timeout), and the margin is reported; (g) work begun inside with no session and no client is reported by the next `status`. (h-hosted) the same through the hosted tools [s3]: after an idle exit a `sandbox-*` call's reply carries `session: false`, the Backboard process starts the counted session as a durable exec beside handing the reply over, and the sandbox is not reaped under a hosted call that waits 110 s nor under a command `sandbox-run` left running by name, on the shortest idle timeout (unit-tested in a worktree, 16.0; never run live; not on raildev); (h) after an idle exit and before the reap, a call from outside (door B with the host left attached) is answered with `session: false` on its reply line, the connection starts the alive session on that answer with no round trip of its own, and the sandbox is not reaped while that user works (built and unit-tested, 4.6; the live leg has not been run); (i) a fork that no client visits, waiting in `preparing` at ready step 8, idles out one linger after the wait began and is captured; the same for `sealed` after its client is killed, and for `failed`; (j) a daemon killed mid-work is started again within 30 s and the sandbox is not reaped; a daemon that cannot start ends the session after one linger. At every observation the guest's session list is recorded, and the idle timeout the linger was derived from (after a resume it must be the resumed sandbox's own). |
 | W18 | Submodules and LFS files arrive as they are in the checkout. | client, daemon | A fixture with a nested submodule and an LFS file, network to their servers blocked: every file equals the checkout's. |
@@ -2397,9 +2510,9 @@ at once; the results must be the same.
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused, **which is asserted with the hash the caller read, and with none (refused, "read the file first"); the second fails today (7.2)** [t3]. |
 | W22 | A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. The same legs with `curl` at the public address from outside the VM, and with node's `fetch` and with a client that sends no `User-Agent`: each is held. A build longer than the bound answers the words every time it is asked, never the old version and never a 502 (run live once, 288 s). A request to the public address with a browser's `User-Agent` is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`; while a build stays failed it gets the running version and a client that is not a browser gets the 503. The feed's own probe is not held. A workload's request to a sibling by its internal name during a build is not held; by the sibling's public address it is held. A generation that rebuilds two services, one of which calls the other's public address while starting: the apply completes, because the hold on a service is released when that service's replicas are ready. A request to a service the pending generation does not rebuild is not held. Its label is the pending generation's at once: after an edit that rebuilds only the api, an answer from web carries the edit's generation. During the build of two services the first to be ready answers under the new label while `railway_status` still says the generation is pending. `X-Rlocal-Wait: 0` gets the 503 at once. With the daemon stopped: a request on either site is passed on with `X-Rlocal-Daemon: gone` and no generation label. `/state` reports `stale` 0 by the per-service definition of 4.2 (a correctly released request to the first of two rebuilt services is not stale), and the other counts; a pass with the daemon gone appears as `daemonGone` once the daemon is back. The stale-read count of every story run is recorded and zero. |
 | W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. A client that cannot ask: the pull request's address is printed and nothing merges. With no client attached, from A: "needs your machine". |
-| W25 | **Backboard holds no session; it may hold a stream.** No answer depends on which Backboard process or which stream carried a call or the one before it, and nothing is done twice by a resend. | Backboard, daemon | New in v12 [s8]; no test exists. Unit, against a stand-in socket: with two transports standing for two processes, a read by one and an edit with its hash by the other is applied; the same sequence with every stream closed between calls gives the same answers. Live: between two calls, kill the Backboard process (or close the stream from the gateway's side): the next call answers as it would have. Under a call: close the stream after the daemon has the request: the call is answered from the kept reply, and the daemon's log shows the request carried out once. Kill the Backboard process after the daemon applied an edit and before the reply, and repeat the call: the file is changed once (needs 7.2's rule built). **Known not to hold, and asserted as such until closed** (16.0): a repeat of a command that is not `once` runs it again; a daemon restarted between carrying a request out and keeping its reply carries a resent id out again. |
-| W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle; decided, not built; for T3 unproven): claimed for a host the daemon has a settle for (T3 0.1.x, once proven) and for a host that keeps no turn that restarts by itself (a terminal; Claude Code run by hand). **Not claimed for any other host**; opening a copy in one says so. | daemon, harness | **The proof the decision asks for** (door A's owner, live; fails today, 6.7 item 4): from inside the base, a turn forks the base; the host's server is then started on the fork by each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): the fork's server has an environment identity of its own, no run on the fork is running or started, no step is added to any thread there until a person or the agent in the base asks, and the setting is back as it was, in the server's settings and in each per-project override, after the server registered. The same with a project override set true before the fork. The same for a start from a template and a resume from a save, each taken mid-turn. The fork's tools say the fork is home with the base's registration carried (5.2). A host with no settle: the open's result says the invariant is not claimed. Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
-| W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep, keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
+| W25 | **Backboard holds no session; it may hold a stream.** No answer depends on which Backboard process or which stream carried a call or the one before it, and nothing is done twice by a resend. | Backboard, daemon | New in v12 [s8]; no test exists. Unit, against a stand-in socket: with two transports standing for two processes, a read by one and an edit with its hash by the other is applied; the same sequence with every stream closed between calls gives the same answers. Live: between two calls, kill the Backboard process (or close the stream from the gateway's side): the next call answers as it would have. Under a call: close the stream after the daemon has the request: the call is answered from the kept reply, and the daemon's log shows the request carried out once. Kill the Backboard process after the daemon applied an edit and before the reply, and repeat the call: the file is changed once (needs 7.2's rule built). **Known not to hold, and asserted as such until closed** (16.0): a repeat of a command that is not `once` runs it again. **Closed in code since v13** (`5c7c395`, unit-tested by its commit, not run live): a daemon restarted between carrying a request out and keeping its reply answers a resent id "interrupted, not known" and does not carry it out again. |
+| W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers (T3 0.1.x, once these legs pass) and for a host that keeps no turn that restarts by itself. **Not claimed**: a host started through no login shell before any daemon started there; a sandbox rlocal did not make; a host or version with no entry. | daemon, harness | **Seen once, from outside, by a stand-in** (5.2): the T3 mechanism held. **The legs, all live, none run with the daemon doing the settle:** (1) from inside the base, a turn forks the base; the host's server is started on the fork each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): an identity of its own, no run running or started, no step added to any thread until a person or the agent in the base asks. (2) **The server started while the copy is still `preparing`** (the client withheld): the same. (3) **On a copy made to fail at each ready step**: the same, the settle being first. (4) **On a copy the platform made with no rlocal client**: with a daemon started there, the same; with none, asserted as not claimed and said so by `railway_status`. (5) **T3's own launcher, no `/host` from any tool**: the daemon finds the server among the processes, and the setting is back as it was, server-wide and in each per-project override, after the recovery; and the host's work is counted (4.6). (6) A project override set true before the fork. (7) A second plain restart of the server on the copy: nothing starts. (8) A start from a template and a resume from a save, each taken mid-turn. (9) **One owner**: after the daemon settled a copy and T3's launcher opened it, `railway_open` with the server stopped leaves the copy's identity in place. (10) **Home**: in a server the host's launcher started on a fork, before and after ready, the tools say the fork is home, with the base's registration carried and with `RAILWAY_SANDBOX_ID` absent. (11) A version of the host with no entry: settled, and marked not claimed. (12) The login-profile point: whether T3's launcher reaches it before its server starts (`[unknown]`). Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
+| W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep (each candidate's edit sent with the base's hash as read [u7]), keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
 
 W10 and W11 of v2 (no git credential in a sandbox; no production variable on a captured disk) are
 withdrawn under directive 7e; their numbers are not reused.
@@ -2504,8 +2617,11 @@ that follows this revision:
 - The pinned lists: the hosted tools open `/ws/exec` and, for the session, start a durable exec.
 - **For v13:** W8 said per home with the hash as the caller's; W24 said per host; and a second
   crossing, the other way: **the daemon knows a host's files** (5.2: for each known host, what
-  a copy's ready clears and what it restores), named in section 3.3 there as a list with one
-  owner, decided and not built.
+  the settle clears and what it restores), named in section 3.3 there as a list with one
+  owner.
+- **For v14:** the settle bound to the daemon's start, first in ready and the login profile;
+  the not-claimed list; the restore with no `/host`; one owner of the carried identity; W6
+  scoped to the daemon's routes and services; and what of it is built (`src/hosts.ts`).
 
 ## 15. Open: each needs a measurement or a run
 
@@ -2584,13 +2700,17 @@ For door A, before step 10 starts:
 14. **The kept fork as home (6.6):** a fork's copied `~/.t3` state; giving it its own environment
     identity; `railway_open` on it; what threads the host shows there. **Run once** (6.7, items
     3 and 4) `[measured-D]`: what a copy carries and what the host does with it are known; a
-    carried in-flight turn is a hazard with a decided remedy that is not built (5.2).
-    14b. **The proof of 5.2's clearing** (W24): a fork taken mid-turn from inside, the host's
-    server started on it each way it can be, nothing run; with a per-project override set;
-    a second plain restart; a template start and a resume. **Run once so far, from outside
-    and by a stand-in: the T3 mechanism held** (5.2) `[measured-D]`; the rest is not run, and
-    the daemon's own settle is not built. Until those pass, "no turn runs in a copy unasked"
-    is claimed for no host that keeps turns.
+    carried in-flight turn is a hazard with a decided remedy that is built in part (5.2).
+    14b. **The proof of 5.2's settle** (W24, legs 1 to 12). **Run once so far, from outside
+    and by a stand-in: the T3 mechanism held** (5.2) `[measured-D]`, the pairing included.
+    Not run: the daemon doing the settle at its own start; a fork made from inside; a server
+    started while the copy is `preparing`; a copy failed at each step; a copy the platform
+    made with no rlocal client; T3's own launcher with no `/host` and the setting back; the
+    per-project override; a second plain restart; a template start and a resume; one owner of
+    the identity; home in a launcher-started server; an unlisted version; and **whether T3's
+    launcher passes through the login profile before its server starts** (`[unknown]`, being
+    established by door A's owner). Until those pass, "no turn runs in a copy unasked" is
+    claimed for no host that keeps turns.
     14a. Whether a sandbox's own public addresses connect from inside it anywhere but raildev
     (6.7, item 5): `[unknown]`.
 15. What the host shows when its environment vanishes, when the laptop wakes after a sleep, and
@@ -2765,8 +2885,11 @@ process. It follows that:
     `<name>` and no command says whether it was started, is running, or finished"), and says
     that `once` makes a repeat safe. That covers a call that gives up and still answers. A
     call whose Backboard process dies answers nothing, and that case is as stated above.
-- **A daemon that restarts between carrying a request out and keeping its reply runs a resent
-  id again. Known, and not closed** [s6]. The reply is written after the request has been
+- **A daemon that restarts between carrying a request out and keeping its reply ran a resent
+  id again. Closed in code since v13** (`5c7c395`: an edit or an unnamed run begun and not
+  answered is answered "interrupted ... whether it was carried out is not known" when its id is
+  sent again, from a record on disk; unit-tested by its commit; not run live) `[code-14]`.
+  What follows is how it stood through v13, kept for the reason [s6]. The reply is written after the request has been
   carried out, and the record of a request still being answered is in the daemon's memory
   (`answering`) `[reviewer]`. A daemon that goes in between (it is replaced when rlocal's source
   changes; 4.6 starts one again that does not answer) has neither when the same id comes back,
@@ -3043,9 +3166,9 @@ at tag v5.77.2 (commit `1a71951`). `[code-6]` unless marked.
   section 11 named them through v11; **W25 does now** (new in v12; no test). W8 (a stale edit is
   refused, never merged) and W9 (a `once` command runs at most once) are the daemon's. v11 said
   they "hold for any caller": W9 does; **W8 holds for any caller only once the daemon refuses an
-  edit of an existing file that carries no hash** (7.2; decided, not built). Today it is true of
-  the daemon and not of what reaches it: the hosted tools on the branch let an edit carry none, and the
-  prototype's server attaches a hash of its own, which is not the caller's (7.2). W15 (one round
+  edit of an existing file that carries no hash** (7.2). It does since `9950aa0`, by the code and
+  its unit test, not by a live run; the hosted tools on the branch still let an edit carry none
+  (refused there by the daemon), and the prototype's server passes the caller's since `2850922`. W15 (one round
   trip per call)
   is stated for the prototype's channel and needs a hosted leg before it can be claimed there.
 
@@ -3059,7 +3182,7 @@ row and are not repeated. "Hosted server" is Railway's hosted MCP server in Back
 | Piece | In the prototype | Production home | Stands in for | Lacks today |
 |---|---|---|---|---|
 | The in-sandbox daemon (the core) | rlocal's own source, uploaded from the user's machine to `/opt/rlocal` at create and run with `node` as a durable session (`src/sandbox.ts`: `stageSync` of `"tool"` in the bring-up, and `daemonCommand`, started by `startDurable`) `[code-6]`. **The tree is compared by its digest first** (commit `56a1c76`; `stageSync`) `[code-11]`: the sandbox keeps the digest of the tree it holds in a marker file (a hash of every file's mode and content, never a time), and the script that rides in the bring-up's exec reads it before it touches anything. If the sandbox already holds exactly this tree (another checkout of the same code sent it, or a copy inherited it from its source), it is left as it is, whatever this checkout's own record says. If it holds the tree this checkout last sent, only the difference is applied. If it holds anything else, nothing is touched, the script says which tree is there, and the bring-up says why the whole tree then travels. What is staged still rides in that one exec: nothing when the checkout's record already matches, the difference when it does not, the whole tree when the checkout has no record; "left as it is" means not unpacked, not that no byte was sent. The same code syncs the project tree on the old path. Unit-tested (`test/sandbox.test.ts`, "a sync sends the whole tree once, then only what changed, and refuses ... when the sandbox holds something else", extended in that commit) `[unit-11]`; no time is claimed for it here. | The sandbox. The same process with the same role, with full hardening: every invariant of section 11 that names the daemon. | Nothing: it is the real piece. Only its delivery is a stand-in: the upload from the user's machine stands in for an install that needs no user machine. | A published build of the daemon, and a step at create that puts it on the disk. Whether that is the sandbox image (out of this work's reach, directive 5) or a fetch at create is `[unknown]`. |
-| The six workspace tools (read, write, edit, search, list, run) | `mcp/workspace.ts`, inside a stdio MCP server on the user's machine; each call is one request on a stream held from that machine (`src/connection.ts`). The file imports only `node:crypto` and reaches everything through the `Channel` it is handed `[code-6]`. **The file needs nothing on the user's machine. The call does**: which sandbox it means, and which fork is home, are read from the checkout (16.3). | **The hosted server, over a held stream (16.0; production-home-3).** The `http` surface, beside `agent-read`, `agent-write`, `agent-edit` and `agent-bash` `[code-6]`; a prototype is on the monorepo's branch `[code-11]`. A process on the user's machine that holds the stream (v10's candidate L) is the prototype's stand-in and nothing more. | The local MCP server and the stream it holds stand in for the hosted tools and the stream a Backboard process holds. | (a) **which sandbox a call means, with no checkout and no local record**: the call names the sandbox (by `Sandbox.name` or id) and its environment, which is what the prototype on the branch does `[code-11]`; or a project's linked environment has exactly one; (b) **where "home" lives after a keep** (6.6): today a file in the checkout; in production Backboard's listing carries it (a field on the base's and the kept fork's records, which outlives the base), or every call names its sandbox; the base's daemon cannot be the only owner, because the base idles out as 6.6 says it will, and a handler that keeps nothing between requests cannot be the owner either; which of the two is open (16.7); (c) **the plan for every view computed in the sandbox**, not only for create (16.3); (d) **the verified record kept by the daemon alone** (it already records one when it runs the check itself; the copy in the checkout goes). Also: the default transport made `held` and the `exec` transport removed (16.0); the live runs of 15 item 9a; **`hash` required on every edit of an existing file, in the hosted tool's schema and refused by the daemon without it** (7.2; decided, not built: today the hashes of files read are sent by the caller only if the caller chooses, where the prototype's server attaches its own (`Seen` in `mcp/workspace.ts`). v12 concluded from that "the production home is at present weaker than the stand-in on W8"; that was wrong: the server's hash does not stop a repeat, and by decision the stand-in stops attaching one, 7.2. All three are built in the worktree, `04c57fe1c2`, on no branch); the give-up words "not known whether carried out" (16.0); nothing needs a definition of "caller" for the hashes; the daemon's kept replies are kept by request id, not per client (16.0); and the limits: a hosted call ends at 120 s `[code-6]`, where `railway_run` allows 600 s (`runTool`), `railway_check` waits at the barrier for up to 15 minutes (`workspaceCheck`) and `railway_status` takes `wait_seconds` `[code-7]`, so each comes down to the edge's limit and 7.2's "still running, read it by name" carries the rest. |
+| The six workspace tools (read, write, edit, search, list, run) | `mcp/workspace.ts`, inside a stdio MCP server on the user's machine; each call is one request on a stream held from that machine (`src/connection.ts`). The file imports only `node:crypto` and reaches everything through the `Channel` it is handed `[code-6]`. **The file needs nothing on the user's machine. The call does**: which sandbox it means, and which fork is home, are read from the checkout (16.3). | **The hosted server, over a held stream (16.0; production-home-3).** The `http` surface, beside `agent-read`, `agent-write`, `agent-edit` and `agent-bash` `[code-6]`; a prototype is on the monorepo's branch `[code-11]`. A process on the user's machine that holds the stream (v10's candidate L) is the prototype's stand-in and nothing more. | The local MCP server and the stream it holds stand in for the hosted tools and the stream a Backboard process holds. | (a) **which sandbox a call means, with no checkout and no local record**: the call names the sandbox (by `Sandbox.name` or id) and its environment, which is what the prototype on the branch does `[code-11]`; or a project's linked environment has exactly one; (b) **where "home" lives after a keep** (6.6): today a file in the checkout; in production Backboard's listing carries it (a field on the base's and the kept fork's records, which outlives the base), or every call names its sandbox; the base's daemon cannot be the only owner, because the base idles out as 6.6 says it will, and a handler that keeps nothing between requests cannot be the owner either; which of the two is open (16.7); (c) **the plan for every view computed in the sandbox**, not only for create (16.3); (d) **the verified record kept by the daemon alone** (it already records one when it runs the check itself; the copy in the checkout goes). Also: the default transport made `held` and the `exec` transport removed (16.0); the live runs of 15 item 9a; **`hash` required on every edit of an existing file, in the hosted tool's schema and refused by the daemon without it** (7.2; decided: on the branch the caller sends a hash only if it chooses; the daemon refuses an edit without one since `9950aa0`. v12 concluded "the production home is at present weaker than the stand-in on W8" because the prototype's server attached its own; that was wrong: the server's hash did not stop a repeat, and the stand-in stopped attaching one at `2850922`, 7.2. All three are built in the worktree, `04c57fe1c2`, on no branch); the give-up words "not known whether carried out" (16.0); nothing needs a definition of "caller" for the hashes; the daemon's kept replies are kept by request id, not per client (16.0); and the limits: a hosted call ends at 120 s `[code-6]`, where `railway_run` allows 600 s (`runTool`), `railway_check` waits at the barrier for up to 15 minutes (`workspaceCheck`) and `railway_status` takes `wait_seconds` `[code-7]`, so each comes down to the edge's limit and 7.2's "still running, read it by name" carries the rest. |
 | Status, check, logs, env, show, plan | The MCP server evaluates the plan file in the user's directory on every call, computes the canvas there, and finds the sandbox from records under `.railway/local` (16.3) `[code-7]`. **Needs the user's directory on every call.** | With the tools: the hosted server, calling Backboard's controllers in process and the daemon for the rest. The plan and the canvas come from the daemon, which has the workspace (9.3 already moves the build there). | The rlocal client stands in for hosted tools; the `raildev token` stands in for the OAuth sign-in. | (a), (c) and (d) of the row above. A route on the daemon that returns the plan and the view. `railway_check`'s fetch of the preview pages, which runs on the user's machine today (`requestPages`): from a hosted server it is a request from Railway to the sandbox's public address, which works only for a public preview. |
 | Create, fork, sweep, save, resume | The MCP server starts `bin/rlocal` from the checkout as a job (`startUp`, `startFork`, `runCli` in `mcp/remote.ts`), which sends GraphQL to raildev's Backboard (`src/raildev.ts`) and spawns `railway sandbox exec`. It reads the plan from the checkout and keeps job logs, the fork list and the sweep's rows under `.railway/local` `[code-7]`. **Needs Backboard; and the user's directory for the plan and for records that only it holds.** | The hosted server, calling Backboard's controllers in process, as `create-sandbox` and `fork-create` do `[code-6]`. The fork list is Backboard's own listing; the sweep's rows are kept by the base's daemon. | As above. | `create-sandbox` for editors (it is `ssh` and `agent` only `[code-6]`); the plan computed in the sandbox with no checkout; a job's progress read from Backboard or the daemon instead of a local log; a sweep or a bring-up longer than 120 s reported as running and read back, or served through the tasks extension the hosted server registers for two kinds of task today (the monorepo's `mcp/server.ts` lines 175 to 176 `[code-6]`). |
 | Down, and `keep=` | As the row above, plus: before a destroy with `discard` the client verifies its export complete (5.4; `exportForDestroy`, `sandboxDestroy`) `[code-6]`. **Needs the user's repository**, for that export. | Follows "Export" (16.4): the hosted server destroys with `discard` only when the daemon reports that every commit and the last snapshot are in the place the export goes, with no file changed since; otherwise it destroys without `discard` and Backboard captures (5.4 as written). | The client's check of its own fetch stands in for a check the daemon and the remote can answer. | The row "Verification before `discard`" below. |
@@ -3290,11 +3413,11 @@ step is what the stand-in buys, and it does not carry over.
     thinks. Stand-in: a keeper that reads T3's private state database (6.7, item 7), in `test/`.
   - **A host identity that does not travel with a copied disk**, or a supported way to reset
     it. Today: delete `~/.t3/userdata/environment-id` before the server starts; decided to be
-    done by every copy's ready procedure (5.2).
+    the daemon's settle (5.2).
   - **A supported way to settle a host's in-flight runs on a copied disk**, so that a host
     started on a fork continues nothing by itself. Today: none; T3's server starts a
-    continuation run unasked (6.7, item 4). Decided that every copy's ready procedure sets
-    them aside (5.2). How, for T3 0.1.x, is understood from its bundle and not proven [t2]:
+    continuation run unasked (6.7, item 4). Decided that the daemon's settle sets them aside
+    (5.2). How, for T3 0.1.x, is understood from its bundle and was seen to hold once [t2]:
     one setting, in the server's settings and per project, turned off before the server
     starts and put back after its recovery. It is a private setting of one version of one
     host; a supported way would be the host's own.
@@ -3322,8 +3445,9 @@ shows no open objection.)
 blocker, 0 open major, 9 open minor". Round 11, on v11 at commit `8737eb7`, reads "does not pass;
 0 open blocker, 1 open major, 11 open minor". v12 answers that major and those eleven and adds
 door A's measurements. Round 12, on v12 at commit `5b73e65`, reads "does not pass; 0 open
-blocker, 2 open major, 9 open minor". v13 answers those two and those nine; **v13 has not been
-reviewed.**)
+blocker, 2 open major, 9 open minor". Round 13, on v13 at commit `f6979a7`, reads "does not
+pass; 0 open blocker, 1 open major, 8 open minor". v14 answers that one and those eight; **v14
+has not been reviewed.**)
 
 **2026-12-05 verdict on v5 (re-review, commit `0f69c66`): the design passes review; 0 open blocker, 0 open major, 1 open minor.**
 Full text: `docs/design/workspace-review.md`, "Re-review of v5".
