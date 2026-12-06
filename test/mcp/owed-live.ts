@@ -291,16 +291,18 @@ window.addEventListener("message", event => {
             await sleep(1000);
             after = await shown();
           }
+          run.check("keep: as soon as the keep has ended the frame says Kept and offers no Keep, whatever picture it had asked for meanwhile", !after.button && /Kept/.test(after.text), `button ${after.button ? `"${after.button.text}"` : "none"}; frame: ${run.oneLine(after.text, 400)}`);
           await picture("keep-4-kept-before-the-refresh.png");
           writeFileSync(join(EVIDENCE, "keep-4-kept-before-the-refresh.txt"), after.text);
           // The frame then asks for the picture again (its own refresh): what it shows once that has answered is what the person is left with.
-          for (let waited = 0; waited < 60_000 && !(carried.length > 1 && carried.every(entry => entry.answered) && (await shown()).refresh); waited += 500) await sleep(500);
-          await sleep(6000);
+          // A status asked before the keep ended still lists both forks; the one asked after it names the kept fork.
+          for (let waited = 0; waited < 90_000 && !carried.some(entry => entry.answered && entry.given.includes("KEPT")); waited += 500) await sleep(500);
+          await sleep(1500);
           after = await shown();
           await picture("keep-5-after-the-refresh.png");
           writeFileSync(join(EVIDENCE, "keep-5-after-the-refresh.txt"), after.text);
           const asked = carried.filter(entry => entry.name !== "railway_down").map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}, ${entry.answered || "not answered yet"}${entry.given ? ` [${entry.given}]` : ""}`);
-          run.check("keep: after the keep the frame asks for the picture again, and what it then shows names the kept fork, says the other is deleted and offers no Keep", carried.length > 1 && after.refresh === "ok" && !after.button && /[Kk]ept/.test(after.text) && /deleted/i.test(after.text), `the frame asked: ${asked.join("; ") || "nothing"}; refresh "${after.refresh}"; button ${after.button ? `"${after.button.text}"${after.button.disabled ? " (disabled)" : ""}` : "none"}; frame: ${run.oneLine(after.text, 600)}`);
+          run.check("keep: after the keep the frame asks for the picture again, and what it then shows names the kept fork, says the other is deleted and offers no Keep", carried.some(entry => entry.given.includes("KEPT")) && after.refresh === "ok" && !after.button && /Kept/.test(after.text) && /deleted/i.test(after.text), `the frame asked: ${asked.join("; ") || "nothing"}; refresh "${after.refresh}"; button ${after.button ? `"${after.button.text}"${after.button.disabled ? " (disabled)" : ""}` : "none"}; frame: ${run.oneLine(after.text, 600)}`);
           const down = carried.find(entry => entry.name === "railway_down");
           run.numbers.keepPress = { label, down: down ? { arguments: down.arguments, ms: down.ms, isError: down.isError } : null, carried: carried.map(entry => `${entry.name} ${entry.ms} ms${entry.isError ? " (error)" : ""}`), hostSaw: await browser.evaluate<string[]>("window.__seen") };
           run.check("keep: the second press makes the frame call railway_down keep=<that fork>, and nothing else is deleted by name", Boolean(down) && down!.arguments.keep === label && !down!.isError, down ? `${JSON.stringify(down.arguments)} in ${down.ms} ms: ${run.oneLine(down.said, 600)}` : "no railway_down was carried");

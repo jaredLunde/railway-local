@@ -2526,3 +2526,13 @@ test("railway_fork starts its job before the room check answers when a recent co
   assert.match(source, /if \(!gone && !fork\) warmRoom\(remote\.record\(site\)\?\.environment, remote\.record\(site\)\?\.project\);/);
   assert.match(source, /\(seen && Date\.now\(\) - seen\.at < 60_000\)\) return;\n  void askRoom\(environment, project\);/);
 });
+
+test("the app's Keep: the fork its own press kept counts as kept at once, and the picture is asked for again after any refresh already in flight (found live: the frame offered Keep again)", () => {
+  const app = readFileSync(new URL("../../mcp/app/canvas.html", import.meta.url), "utf8");
+  // A tree asked for before the keep ended has no kept fork: the frame's own press decides until a newer tree does.
+  assert.match(app, /const kept = tree\.forks\.find\(fork => fork\.kept \|\| \(S\.keptLabel && fork\.label === S\.keptLabel\)\);/);
+  assert.match(app, /canKeep: fork => Boolean\(S\.caps\.serverTools\) && !kept && fork\.state === "ready"/);
+  const keep = app.slice(app.indexOf("async function keepFork"), app.indexOf('document.addEventListener("click", event => {\n    const keep'));
+  const order = ["S.keptLabel = label;", "render();", "for (let waited = 0; S.refreshing && waited < 30000;", "if (!(await refresh(true))) render();"].map(piece => keep.indexOf(piece));
+  assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]!)), JSON.stringify(order));
+});
