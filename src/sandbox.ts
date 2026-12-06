@@ -924,6 +924,8 @@ interface BringUpOptions {
   /** Workspace path: this machine is a copy of a seeded one (a fork). Its workspace came with its disk; it is never seeded. */
   copy?: boolean;
   /** Workspace path: the idle timeout the sandbox was created with, written into its own seed record (the daemon's linger is half of it, at most ten minutes). */
+  /** A resume: the id of the sandbox, now gone, that this copy carries on (written into the copy's own record as `continues`). */
+  continues?: string;
   idleMinutes?: number;
   /**
    * Workspace path, a copy: the ready procedure (design 5.2) is asked of the copy's daemon as soon as it is started,
@@ -1015,7 +1017,7 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
-    if (workspace && options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}) }));
+    if (workspace && options.copy) stage.push(seedRecordScript(`${WORK_DIR}/.rlocal/seed.json`, { sandbox: box.id, ...(box.name ? { name: box.name } : {}), branch: workBranch(box), ...(options.idleMinutes ? { idleTimeoutMinutes: options.idleMinutes } : {}), ...(options.continues ? { continues: options.continues } : {}) }));
     if (early) stage.push(signal("session"), ...(options.before?.scripts ?? []));
     if (workspace && !options.copy) {
       // rlocal's own input, the one file of the project's that is not the repository's (see manifestOf): handed over as it is now.
@@ -1679,7 +1681,8 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     seed: seedMaking,
     idleMinutes: flags.idleMinutes,
     // Booted from a capture or a save: a copy of that disk. Its workspace is kept as it lay, on its branch; what ran once on the old data has not run on this data.
-    ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData } } : {}),
+    // A resume: the sandbox this disk was captured from is gone (a live one of that name is attached to instead), and this one carries it on.
+    ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
   });
   if (up.refused === "stale template" && record.template) {
     // This checkout's record of the template is of an earlier save under the same name: ask the disk itself, and go again.

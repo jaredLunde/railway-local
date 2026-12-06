@@ -289,3 +289,50 @@ test("one start of a sandbox's session at a time in a process: a bring-up's star
   disconnect(target);
   disconnect({ ...target, sandboxId: "gate-2" });
 });
+
+test("long-think-2: the daemon says, up a held connection, that it has work and no counted session; an attached client that makes no call starts the session, once", async () => {
+  const relay = daemon();
+  const starts: number[] = [];
+  let finish!: () => void;
+  const connection = new Connection(relay.open, { startSession: () => new Promise<void>(resolve => (starts.push(Date.now()), (finish = resolve))), sessionRestartMs: 50 });
+  // Attached and silent: it serves (a door holding a forward), so its stream is open, and it sends nothing.
+  connection.serve(async () => ({}));
+  const settle = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+  await settle();
+  const up = (): Array<{ up: string; status: number; reply: { starting?: boolean } }> => relay.streams.at(-1)!.lines.filter(line => line.includes('"up"')).map(line => JSON.parse(line));
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "s1", route: "/session", body: { work: "a turn" } })}\n`);
+  await settle();
+  assert.equal(starts.length, 1, "started with no call of this side's");
+  assert.deepEqual(up().find(line => line.up === "s1"), { up: "s1", status: 200, reply: { starting: true } });
+  // Asked again while that start is in flight, and just after it: no second start.
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "s2", route: "/session", body: {} })}\n`);
+  await settle();
+  finish();
+  await settle(5);
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "s3", route: "/session", body: {} })}\n`);
+  await settle(5);
+  assert.equal(starts.length, 1);
+  assert.equal(up().filter(line => line.status === 200).length, 3, "each ask is answered");
+  // The session ended again later (the quiet time over): the next ask starts it again.
+  await settle(80);
+  relay.streams[0]!.deliver(`${JSON.stringify({ up: "s4", route: "/session", body: {} })}\n`);
+  await settle();
+  assert.equal(starts.length, 2);
+  finish();
+  // The same said as a bare line with no id (`session: false`) is taken the same way.
+  await settle(80);
+  relay.streams[0]!.deliver(`${JSON.stringify({ session: false })}\n`);
+  await settle();
+  assert.equal(starts.length, 3);
+  finish();
+  connection.close();
+  // A client that cannot start one says so, and the daemon does not wait on it.
+  const other = daemon();
+  const plain = new Connection(other.open);
+  plain.serve(async () => ({}));
+  await settle();
+  other.streams[0]!.deliver(`${JSON.stringify({ up: "s1", route: "/session", body: {} })}\n`);
+  await settle();
+  assert.equal(JSON.parse(other.streams[0]!.lines.find(line => line.includes('"up"'))!).status, 501);
+  plain.close();
+});

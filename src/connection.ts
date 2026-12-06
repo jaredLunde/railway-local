@@ -68,6 +68,9 @@ export interface ConnectionOptions {
   sessionRestartMs?: number;
 }
 
+/** The route of the line the daemon sends UP a held connection when it has work in hand and no counted session is running. */
+export const SESSION_ROUTE = "/session";
+
 /**
  * Whether a reply line says the counted session has ended. Two places, either is enough: the line's own
  * `"session": false` (the relay adds it to any reply while the session is not running, and nothing while it is), and
@@ -231,6 +234,15 @@ export class Connection {
       }
       // A request coming UP the stream: the daemon asks, this side answers (`serve`).
       if (typeof parsed.up === "string") {
+        // The daemon's own ask, "there is work in hand and no counted session is running" (decision long-think-2): an
+        // attached client that is silent (a door holding a forward, an open panel) makes no call whose reply could
+        // say so. Answered by this connection itself, handler or not, through the same one-start gate as a reply.
+        if (parsed.route === SESSION_ROUTE) {
+          const can = Boolean(this.options.startSession);
+          this.restartSession();
+          this.writeUp(`${JSON.stringify({ up: parsed.up, status: can ? 200 : 501, reply: can ? { starting: true } : { error: "this client cannot start the sandbox's session" } })}\n`);
+          continue;
+        }
         void this.answerUp(parsed.up, String(parsed.route ?? ""), parsed.body);
         continue;
       }
@@ -296,6 +308,12 @@ export class Connection {
     } catch {
       // The stream is ending: the daemon asks again on the next one, and the kept reply answers it.
     }
+  }
+
+  private writeUp(text: string): void {
+    void Promise.resolve()
+      .then(() => this.stream?.write(text))
+      .catch(() => {});
   }
 
   private fail(error: Error): void {

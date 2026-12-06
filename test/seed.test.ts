@@ -336,6 +336,11 @@ test("a copy's seed record is made its own: the new sandbox's id, name, branch a
   // A fork: its own name and branch; no idle timeout given leaves the one that is there.
   assert.equal(sh(seedRecordScript(file, { sandbox: "cccc", name: "app-1f2e-one", branch: "app-1f2e-one" })).status, 0);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...first, sandbox: "cccc", name: "app-1f2e-one", branch: "app-1f2e-one", idleTimeoutMinutes: 2 });
+  // A resume of a sandbox that is gone says which one it carries on; a fork of THAT sandbox does not carry the word.
+  assert.equal(sh(seedRecordScript(file, { sandbox: "eeee", name: "app-1f2e", branch: "app-1f2e", continues: "aaaa" })).status, 0);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).continues, "aaaa");
+  assert.equal(sh(seedRecordScript(file, { sandbox: "ffff", name: "app-1f2e-one", branch: "app-1f2e-one" })).status, 0);
+  assert.equal("continues" in JSON.parse(readFileSync(file, "utf8")), false);
   // A name with a quote in it does not break out of the command.
   assert.equal(sh(seedRecordScript(file, { sandbox: "dddd", name: "it's", branch: "b" })).status, 0);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).name, "it's");

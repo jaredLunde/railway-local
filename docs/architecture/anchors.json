@@ -157,12 +157,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2345
+  2349
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2363
+  2367
  ],
  [
   "mcp/server.ts",
@@ -172,7 +172,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2223
+  2227
  ],
  [
   "mcp/server.ts",
@@ -397,7 +397,7 @@
  [
   "src/sandbox.ts",
   "${WORK_DIR}/.rlocal-origin.json`]",
-  1649
+  1651
  ],
  [
   "src/sandbox.ts",
@@ -422,7 +422,7 @@
  [
   "src/sandbox.ts",
   "async function bringUp",
-  953
+  955
  ],
  [
   "src/sandbox.ts",
@@ -437,7 +437,7 @@
  [
   "src/sandbox.ts",
   "cat > ${TEMPLATE_FILE}.tmp",
-  2236
+  2239
  ],
  [
   "src/sandbox.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2711
+  2714
  ],
  [
   "src/sandbox.ts",
@@ -477,17 +477,17 @@
  [
   "src/sandbox.ts",
   "const templatesFile",
-  2115
+  2118
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2195
+  2198
  ],
  [
   "src/sandbox.ts",
   "export async function sandboxUp",
-  1372
+  1374
  ],
  [
   "src/sandbox.ts",
@@ -497,7 +497,7 @@
  [
   "src/sandbox.ts",
   "export function chooseStart",
-  1227
+  1229
  ],
  [
   "src/sandbox.ts",
@@ -512,7 +512,7 @@
  [
   "src/sandbox.ts",
   "export function forkUpArgs",
-  1710
+  1713
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2667
+  2670
  ],
  [
   "src/sandbox.ts",
@@ -562,7 +562,7 @@
  [
   "src/sandbox.ts",
   "function readTemplateInside",
-  2135
+  2138
  ],
  [
   "src/sandbox.ts",
@@ -577,22 +577,22 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2699
+  2702
  ],
  [
   "src/sandbox.ts",
   "sync[record.id] =",
-  1995
+  1998
  ],
  [
   "src/sandbox.ts",
   "umask 077 && gunzip",
-  1058
+  1060
  ],
  [
   "src/sandbox.ts",
   "was not saved from this checkout",
-  1412
+  1414
  ],
  [
   "src/state-feed.ts",
