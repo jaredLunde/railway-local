@@ -117,6 +117,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   /** Threads that ended on a home that is gone (a story with a night in it): their steps and replies, read before the home went. */
   const past: { threads: string[]; steps: Step[]; replies: string[] } = { threads: [], steps: [], replies: [] };
   let newThreadTried = "";
+  let rehomed = false;
   let page: Page | undefined;
   let threadId = "";
   const sentBy: string[] = [];
@@ -147,7 +148,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
         // With two environments in the app that both hold the project (a home resumed after a night: the dead entry stays),
         // the button of THIS home's environment is the one whose draft's address names its environment id.
         let chosen = "";
-        const many = past.threads.length > 0 ? await newThreadButtons(page, state.slug!) : 1;
+        const many = past.threads.length > 0 || rehomed ? await newThreadButtons(page, state.slug!) : 1;
         for (const index of many > 1 ? [...Array(many).keys()].reverse() : [0]) {
           chosen = await newThreadInApp(page, state.slug!, modelName, index);
           const at = await page.evaluate<string>("location.hash");
@@ -222,6 +223,7 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
       threadId = "";
     },
     rehome: async () => {
+      rehomed = true;
       state = loadState(label);
       saved = recordOf(copy.project);
       box = inside(copy.project, saved!, facts);

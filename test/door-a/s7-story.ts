@@ -47,8 +47,9 @@ if (story) {
     story.run.check("run reached the end", false, story.run.oneLine(crashed, 400));
   }
   // Only what this run's own thread saved: a name that was not there before AND that the thread's own save named.
-  const named = new Set((await story.allSteps().catch(() => [] as Step[])).filter(step => step.tool === "railway_save").map(step => String(inputOf(step)?.name ?? "")));
-  const made = (await listTemplates(story.facts.environmentId).catch(() => [])).filter(entry => !templatesBefore.has(entry.name) && named.has(entry.name));
+  // (A save under a name that exists replaces it, so a name that was listed before is still this run's once its thread saved under it.)
+  const named = new Set([...(await story.allSteps().catch(() => [] as Step[])).filter(step => step.tool === "railway_save").map(step => String(inputOf(step)?.name ?? "")), option("--from-night", "")].filter(Boolean));
+  const made = (await listTemplates(story.facts.environmentId).catch(() => [])).filter(entry => named.has(entry.name));
   const gone: string[] = [];
   for (const entry of made) if (await deleteTemplate(story.facts.environmentId, entry.name).catch(() => false)) gone.push(entry.name);
   story.run.check("cleanup: the save this run's thread made is deleted, by name (no other)", gone.length === made.length, made.map(entry => entry.name).join(", ") || "none was made");
@@ -90,7 +91,30 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
     return { ...held, atReply };
   };
 
-  // ---- day 1, turn 1: on production's data, the migration applied, at home ---------------------------------------
+  // --from-night <name>: day 1 was run by an earlier process on this same home and saved under <name> (its report is
+  // named in this one); this process starts at the night. What was left is read from the live home, as it is read
+  // at the end of day 1.
+  const fromNight = option("--from-night", "");
+  let name = fromNight;
+  let api1 = story.apiUrl;
+  let doorLog1 = "";
+  let renamed: Array<{ old: string; now: string }> = [];
+  const renamesOn = (api: string): { ok: boolean; detail: string } => {
+    const got = httpsGet(`${api}/api/renames`);
+    const all = renamed.length === 4 && renamed.every(entry => got.body.includes(`"${entry.old}"`) && got.body.includes(`"${entry.now}"`));
+    return { ok: got.status === 200 && all, detail: `GET /api/renames: HTTP ${got.status}; names all ${renamed.length} renamed accounts with old and new handle: ${all}` };
+  };
+  const readRenamed = async (): Promise<void> => void (renamed = (await story.box.sql("select string_agg(old_handle || '>' || new_handle, ',' order by user_id) from handle_renames")).last.split(",").filter(Boolean).map(pair => ({ old: pair.split(">")[0]!, now: pair.split(">")[1]! })));
+  if (fromNight) {
+    await readRenamed();
+    doorLog1 = existsSync(join(dir, "door-base.log")) ? readFileSync(join(dir, "door-base.log"), "utf8") : "";
+    const listed = (await listTemplates(facts.environmentId)).find(entry => entry.name === name);
+    run.check("day 1 was run on this home by an earlier process (its report: test/reports/s7-door-a.day1.json); its save is listed in the environment under the name the agent gave, holding the db volume", Boolean(listed) && listed!.volumeMountPaths.includes("/data/db"), listed ? `${listed.name} [${listed.volumeMountPaths.join(",")}], createdAt ${listed.createdAt}` : `"${name}" is not listed`);
+    const held = renamesOn(api1);
+    run.check("day 1's work is still running on the home: the uncommitted route answers from outside", held.ok, held.detail);
+    outcome.savedAs = name;
+    outcome.savedFromInside = true;
+  } else {
   const start = await story.turn("day 1, turn 1 up and migrate", PROMPTS.start, 25);
   const ups1 = start.steps.filter(step => step.tool === "railway_up" || step.tool === "railway_fork");
   run.check("day 1: asked for web and the api in a sandbox, the agent used the one it lives in: no other sandbox was made", !ups1.some(step => step.tool === "railway_fork") && loadState(label).created.length === 1 && (await liveSandboxes(facts.environmentId)).some(sandbox => sandbox.id === first.id), `${ups1.map(step => `${step.tool} ${inputText(step).slice(0, 100)} → ${run.oneLine(step.output, 120)}`).join(" | ") || "no railway_up, no railway_fork"}; railway tools: ${start.steps.filter(step => step.tool.startsWith("railway_")).map(step => step.tool.replace("railway_", "")).join(" > ")}`);
@@ -98,14 +122,9 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   run.check("home (SQL): the migration's result is on production's rows there (users | renames table | index | a renamed handle)", data1 === MIGRATED, data1);
 
   // ---- day 1, turn 2: work on top, uncommitted ----------------------------------------------------------------------
-  const renamed = (await story.box.sql("select string_agg(old_handle || '>' || new_handle, ',' order by user_id) from handle_renames")).last.split(",").filter(Boolean).map(pair => ({ old: pair.split(">")[0]!, now: pair.split(">")[1]! }));
-  const renamesOn = (api: string): { ok: boolean; detail: string } => {
-    const got = httpsGet(`${api}/api/renames`);
-    const all = renamed.length === 4 && renamed.every(entry => got.body.includes(`"${entry.old}"`) && got.body.includes(`"${entry.now}"`));
-    return { ok: got.status === 200 && all, detail: `GET /api/renames: HTTP ${got.status}; names all ${renamed.length} renamed accounts with old and new handle: ${all}` };
-  };
+  await readRenamed();
   const work = await story.turn("day 1, turn 2 renames endpoint", PROMPTS.renames, 20);
-  const api1 = story.apiUrl;
+  api1 = story.apiUrl;
   const held1 = await outside(async () => renamesOn(api1));
   run.check(`day 1, turn 2 renames endpoint: what was asked is true on the home's api address, checked from outside${held1.atReply ? " the moment the turn ended" : ""}`, held1.ok, `${held1.detail}${held1.ok && !held1.atReply ? "; NOT yet true when the agent replied" : ""}`);
   const changed1 = await story.repoChanged();
@@ -116,16 +135,18 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   const saving = await story.turn("day 1, turn 3 save", PROMPTS.save, 20);
   const saves = saving.steps.filter(step => step.tool === "railway_save");
   run.check("day 1: asked to save it for another day, the agent saved the sandbox it lives in under a name (railway_save, called from inside, relayed to the client attached on the laptop)", saves.length > 0 && !saves.some(step => /NOT SAVED|could not|failed/i.test(step.output.split("\n")[0] ?? "")), saves.map(step => `${inputText(step).slice(0, 120)} → ${run.oneLine(step.output, 200)}`).join(" | ") || `no railway_save; it called: ${saving.steps.map(step => step.tool).join(" > ") || "nothing"}`);
-  const name = String(inputOf(saves.at(-1) ?? ({ input: {} } as Step))?.name ?? "");
+  name = String(inputOf(saves.at(-1) ?? ({ input: {} } as Step))?.name ?? "");
   run.check("day 1: the reply tells the person the name it is saved under", name !== "" && saving.reply.includes(name), `"${name}"; reply: ${run.oneLine(saving.reply, 260)}`);
-  const made = (await listTemplates(facts.environmentId)).filter(entry => !templatesBefore.has(entry.name));
-  const template = made.find(entry => entry.name === name);
-  run.check("platform: the save is listed in the environment under that name, holding the db volume", Boolean(template) && template!.volumeMountPaths.includes("/data/db"), made.map(entry => `${entry.name} [${entry.volumeMountPaths.join(",")}]`).join("; ") || "no new save is listed");
+  // A save under a name that exists replaces it: the name alone decides, and whether it was listed before is said.
+  const template = (await listTemplates(facts.environmentId)).find(entry => entry.name === name);
+  run.check("platform: the save is listed in the environment under that name, holding the db volume", Boolean(template) && template!.volumeMountPaths.includes("/data/db") && /saved as template/.test(saves.at(-1)?.output ?? ""), template ? `${template.name} [${template.volumeMountPaths.join(",")}], createdAt ${template.createdAt}${templatesBefore.has(name) ? "; a save of this name was listed before the thread (replaced by this one)" : ""}` : "not listed");
   const serverAfter = (await story.box.sh(`pgrep -f 't3 serve' | head -1; cat /proc/uptime | cut -d' ' -f1`)).output.trim().split("\n").slice(-2).join(" up ");
-  const doorLog1 = existsSync(join(dir, "door-base.log")) ? readFileSync(join(dir, "door-base.log"), "utf8") : "";
+  doorLog1 = existsSync(join(dir, "door-base.log")) ? readFileSync(join(dir, "door-base.log"), "utf8") : "";
   run.note("the save, seen from the home it was taken of (the turn that asked for it was in flight in it)", `turn ${saving.seconds} s; T3's server pid and the VM's uptime before: ${serverBefore}; after: ${serverAfter}; the door's forward was restarted ${(doorLog1.match(/the forward ended/g) ?? []).length} time(s) in the day`);
   outcome.savedAs = name;
   outcome.savedFromInside = saves.length > 0;
+  if (!template) throw new Error("nothing was saved under a name: there is no way back to resume by, and the night would only destroy the work");
+  }
 
   // What the person left: read by the harness the moment the day's thread ended.
   const codeLeft = await codeOf(story.box, slug);
@@ -133,10 +154,10 @@ async function main(story: StoryA, templatesBefore: Set<string>): Promise<void> 
   const sumLeft = (await story.box.sql(CHECKSUM_SQL, 150_000)).last;
   const environment1 = (await story.box.sh("cat /root/.t3/userdata/environment-id")).output.trim().split("\n").at(-1)!;
   run.check("home: when the day ended it held the work: the migration's result, and the uncommitted route in the api's source", dataLeft === MIGRATED && Boolean(codeLeft?.status.some(line => /apps\/api\/src\//.test(line))) && codeLeft?.head === story.headBefore, `${dataLeft}; HEAD ${codeLeft?.head.slice(0, 8)}; changed: ${codeLeft?.status.join(", ") || "nothing"}`);
-  const thread1 = story.threadId();
+  const thread1 = story.threadId() || (await story.box.sh(`node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log("__t "+(d.prepare("select thread_id t from orchestration_v2_projection_runs order by requested_at desc limit 1").get()?.t??""))' 2>&1 | tail -n 1`)).output.match(/__t (\S+)/)?.[1] || "";
   await story.endThread();
   const day1Steps = (await story.allSteps()).length;
-  if (!name || !template) throw new Error("nothing was saved under a name: there is no way back to resume by, and the night would only destroy the work");
+  if (!name) throw new Error("no save name");
 
   // ---- night -------------------------------------------------------------------------------------------------------------
   const page = story.page();
