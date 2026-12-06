@@ -688,3 +688,20 @@ answered in 1.3 s, the READY status came 75.5 s after it, and the first workspac
 53.5 and 71.1 s over the run; wiring 17 of 17 at the live generation. Which side called /ready is
 not in the client's lines. Unheld-while-pending requests (a fact, not a stale read): 28.
 Start logs `test/probe/runs/s7-run3-sandbox-up-base-*.log`.
+
+### S3 Build: GREEN, run 3, 36/36 in 717 s on 0816b22 (host slow: times not to be compared)
+
+Report `test/reports/s3-door-b.json` (run `s3-door-b-20261206T102455Z`; copy `s3-door-b.run3.json`),
+film `test/probe/film/probe-s3-20261206T102516.mp4` (also `docs/video/s3-door-b.mp4`). The prompt
+names no size; the agent passed none and the default gave 4 vCPU / 7.9 GB. Automatic template on;
+the first start was from nothing. 2 other sandboxes live at the start, load 6.1 / 6.5 / 7.0.
+Turns 327 / 293 / 18 s; edit to verified 14.6 / 38.1 / 117.9 s (n=3, median 38.1); both staged
+failures fixed in the sandbox, uncommitted; api and web healthy; local touches 0, hash refusals 0.
+- The crash was told by a result, on the right witness this time: `railway_status` carried
+  "HANDLE_SALT is not set; refusing to start (handle digests need a salt every replica shares)".
+- Wiring: an earlier check at generation 6, still live when it answered (17 of 17).
+- Stale reads 0 by the corrected rule (router.stale 0, no sample, no older generation header); no
+  own-shell read left "not judged"; unheld-while-pending 28, recorded as a fact.
+- Pace (host-pace): eight marks over four ups, 22.6 to 55.2 ms against 22 ms healthy, so the run
+  is marked host slow (worst 2.5 times); this machine's swapping over the run: 114 pages in, 0 out
+  (not heavy), 5.0 GB of swap in use throughout.

@@ -36,6 +36,11 @@
       "run": "s8-door-b-20261206T082032Z"
     },
     {
+      "file": "docs/video/s3-door-b.mp4",
+      "report": "test/reports/s3-door-b.json",
+      "run": "s3-door-b-20261206T102455Z"
+    },
+    {
       "file": "docs/video/s7-door-a.mp4",
       "report": "test/reports/s7-door-a.json",
       "run": "s7-door-a-20261206T101135Z"
