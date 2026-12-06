@@ -1,0 +1,63 @@
+{
+  "sandbox": "launchpad-60f4",
+  "sandboxId": "e68bdf55-c537-4bf9-bc96-3a37ef259ca0",
+  "pid": 96996,
+  "localPort": 56844,
+  "remotePort": 3773,
+  "openedInMs": 152244,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 54886,
+      "detail": "Sandbox launchpad-60f4 (e68bdf55) is prepared to be opened as a remote environment (40.8 s). Nothing was copied or converted: it is the same sandbox, code and d"
+    },
+    {
+      "stage": "attached",
+      "ms": 0,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 2810,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 64583,
+      "detail": "install cold 185312913 bytes 27370 ms; server started pid 5511 28556 ms; as root uid=0 home=/root; 4051 total 2293 available cpus 2; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "opened again",
+      "ms": 16381,
+      "detail": "TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 4,051 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target=\"sandbox\" size=\"medium\" or larger, which is the def || daemon: __host {\"pid\":5511,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":3042,\"lingerMs\":600000} "
+    },
+    {
+      "stage": "project",
+      "ms": 6956,
+      "detail": "Added project 49fdf7de-f29a-4fe9-8bfc-47c8fc25bc90 (launchpad) at /work/launchpad."
+    },
+    {
+      "stage": "forward",
+      "ms": 2532,
+      "detail": "127.0.0.1:56844 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 4096,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T08:54:26.837Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "cold 185312913 bytes 27370 ms",
+    "server": "started pid 5511 28556 ms",
+    "environmentId": "6cf65e4d-ac30-49e6-81e4-21276b6e12fb",
+    "memory": "4051 total 2293 available cpus 2",
+    "registered": "not by the door (left to railway_open)",
+    "keeper": "off (not started; one found running was stopped)",
+    "carried": "not judged by the door (its own settle is off)",
+    "settled": "",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

@@ -1,0 +1,47 @@
+[08:22:08Z +13.8s] preparing the sandbox
+[08:22:49Z +54.9s] prepared: Sandbox launchpad-60f4 (e68bdf55) is prepared to be opened as a remote environment (40.8 s). Nothing was copied or converted: it is the same sandbox, code and d (54.9 s)
+[08:22:49Z +54.9s] attached: this process is the client attached to the sandbox's daemon (the relay answers the tools from inside) (0.0 s)
+[08:22:52Z +57.7s] agent settings: /root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied (2.8 s)
+[08:22:52Z +58.2s] starting the host's server (installing it first when this disk does not have it: 185 MB)
+[08:23:57Z +122.3s] the server's environment (from the login profile, not from the door): IS_SANDBOX=1 T3CODE_SERVER_BROWSER_SANDBOX=0
+[08:23:57Z +122.3s] host: install cold 185312913 bytes 27370 ms; server started pid 5511 28556 ms; as root uid=0 home=/root; 4051 total 2293 available cpus 2; login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root; daemon told the host's server is not by the door (left to railway_open); keeper off (not started; one found running was stopped); 0 refused SSH connection(s) (64.6 s)
+[08:23:57Z +122.3s] carried state: not judged by the door (its own settle is off)
+[08:24:13Z +138.7s] opened again: TOO SMALL TO BE AN AGENT'S HOME: this sandbox has 4,051 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up). A sandbox's size cannot be changed: a larger one is a new sandbox (railway_up target="sandbox" size="medium" or larger, which is the def || daemon: __host {"pid":5511,"providers":["claude"]} __alive {"work":[],"idleMs":3042,"lingerMs":600000}  (16.4 s)
+[08:24:20Z +145.6s] project: Added project 49fdf7de-f29a-4fe9-8bfc-47c8fc25bc90 (launchpad) at /work/launchpad. (7.0 s)
+[08:24:20Z +145.6s] forwarding
+[08:24:20Z +145.6s] Opened on local port 56844, a port no sandbox was opened on from this machine before.
+[08:24:22Z +148.1s] forward: 127.0.0.1:56844 answers HTTP 200 from the server in the sandbox (port 3773 there) (2.5 s)
+[08:24:22Z +148.1s] pairing
+[08:24:27Z +152.2s] pairing: a one-time pairing made by the server's own CLI (expires 2026-12-06T08:54:26.837Z); the app link is in a file of mode 600 outside the repository (4.1 s)
+[08:24:27Z +152.2s] open: launchpad-60f4 (152.2 s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:56844?", one click on Confirm.
+[08:25:27Z +212.2s] holding: forward pid 58180 (restarted 0×), 0 tool call(s) from inside answered
+[08:26:27Z +272.2s] holding: forward pid 58180 (restarted 0×), 0 tool call(s) from inside answered
+[08:27:27Z +332.2s] holding: forward pid 58180 (restarted 0×), 1 tool call(s) from inside answered
+[08:28:27Z +392.2s] holding: forward pid 58180 (restarted 0×), 2 tool call(s) from inside answered
+[08:29:27Z +452.2s] holding: forward pid 58180 (restarted 0×), 2 tool call(s) from inside answered
+[08:30:27Z +512.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:31:27Z +572.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:32:27Z +632.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:33:27Z +692.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:34:27Z +752.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:35:27Z +812.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:36:27Z +872.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:37:27Z +932.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:38:27Z +992.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:39:27Z +1052.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:40:27Z +1112.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:41:27Z +1172.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:42:27Z +1232.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:43:27Z +1292.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:44:27Z +1352.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:45:27Z +1412.2s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:46:27Z +1472.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:47:27Z +1532.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:48:27Z +1592.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:49:27Z +1652.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:50:27Z +1712.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:51:27Z +1772.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:52:27Z +1832.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:53:27Z +1892.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:54:27Z +1952.3s] holding: forward pid 58180 (restarted 0×), 3 tool call(s) from inside answered
+[08:55:04Z +1990.1s] closing: SIGTERM. The forward and the relay go; the sandbox, its server and any turn in flight are not touched.

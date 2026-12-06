@@ -1,0 +1,3 @@
+# rlocal sandbox save s7-door-a-save-probe --target raildev, by hand from the home's checkout, home e68bdf55-c537-4bf9-bc96-3a37ef259ca0 live with T3's server idle (no turn in flight); began 2026-12-06T08:37:21.495Z, exit -1 after 1039 s; this Mac's load 7.5 7.3 7.1
+error Nothing was saved: files in sandbox e68bdf55-c537-4bf9-bc96-3a37ef259ca0 changed while the platform took the disk (/root/.t3/userdata/logs/server.trace.ndjson was written after the disk was synced for the save), so the copy could hold names without their contents; it was deleted. Save again when nothing is writing there.
+
