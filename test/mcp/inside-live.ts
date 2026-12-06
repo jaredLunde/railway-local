@@ -10,7 +10,7 @@
 //
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning test/mcp/inside-live.ts
 //
-// What is real and what is a stand-in is in docs/speed/mcp.md: the relay's carrier is mcp/uplink.ts on its own stream.
+// The relay's carrier is the daemon's POST /up and the client's Connection.serve (docs/speed/mcp.md 8.10).
 import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -214,7 +214,13 @@ try {
   // Everything this run created is destroyed by id, and checked gone.
   let left: string[] = created;
   for (let attempt = 0; attempt < 50 && left.length; attempt += 1) {
-    const live = new Set((await liveSandboxes(facts.environmentId).catch(() => [])).map(sandbox => sandbox.id));
+    // A list that could not be read is not an empty list: nothing is called gone on the strength of a failed request.
+    const listed = await liveSandboxes(facts.environmentId).catch(() => undefined);
+    if (!listed) {
+      await sleep(4000);
+      continue;
+    }
+    const live = new Set(listed.map(sandbox => sandbox.id));
     left = created.filter(id => live.has(id));
     if (!left.length) break;
     if (attempt % 5 === 0) for (const id of left) await destroySandbox(id, facts.environmentId).catch(() => {});
@@ -223,4 +229,4 @@ try {
   run.check("cleanup: every sandbox this run created is gone from the platform's list", left.length === 0, left.length ? `still listed: ${left.join(", ")}` : `${created.length} destroyed by id`);
   releaseSlot();
 }
-run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "mcp/uplink.ts on a stream of its own (a stand-in for the daemon's upward request)", numbers }, crashed);
+run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve", numbers }, crashed);

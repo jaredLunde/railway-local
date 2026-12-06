@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CLIENTS_WORK, NO_CLIENT, TOOL_ROUTE, answerUp, atHome, clientAttached, selfOf, sendUp, travels } from "../../mcp/inside.ts";
+import { CLIENTS_WORK, NO_CLIENT, TOOL_ROUTE, answerUp, atHome, clientAttached, holdRelay, selfOf, sendUp, travels } from "../../mcp/inside.ts";
 import type { AskDaemon, ToolResult } from "../../mcp/inside.ts";
 
 // The tools from inside a sandbox (design 6.3, W21): which calls stay home, what goes up through the daemon's /up and
@@ -138,4 +138,43 @@ test("tools from inside: in the server itself, a call on home is answered by the
     server.setDaemonHere(undefined);
     for (const key of ["RAILWAY_MCP_WORKSPACE", "RAILWAY_MCP_INSIDE", "RAILWAY_MCP_SANDBOX_NAME", "RAILWAY_MCP_SKILL"]) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key];
   }
+});
+
+test("tools from inside: the attached client serves on the held connection with no timer, asks the daemon once, and stopping closes the connection", async () => {
+  const log: string[] = [];
+  let handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown }>) | undefined;
+  const connection = {
+    serve(next: typeof handler) {
+      handler = next;
+      log.push(next ? "serve" : "unserve");
+    },
+    async request(route: string) {
+      log.push(`request ${route}`);
+      return { status: 200 };
+    },
+  };
+  const timers = setInterval;
+  let intervals = 0;
+  globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => ((intervals += 1), timers(...args))) as typeof setInterval;
+  try {
+    const serving = holdRelay(connection, () => log.push("disconnect"), async (tool, args) => ({ content: [{ type: "text", text: `${tool} ${JSON.stringify(args)}` }] }));
+    assert.equal(await serving.attached, true);
+    // The connection keeps its own stream open while it serves: nothing here asks again.
+    assert.equal(intervals, 0);
+    assert.deepEqual(log, ["serve", "request /state"]);
+    const answer = await handler!(TOOL_ROUTE, { tool: "railway_read", arguments: { fork: "a" } });
+    assert.equal(answer.status, 200);
+    assert.equal(said(answer.reply as ToolResult), 'railway_read {"fork":"a"}');
+    assert.equal(serving.answered(), 1);
+    // A serving process holds a live socket: stopping ends it, once.
+    serving.stop();
+    serving.stop();
+    assert.deepEqual(log, ["serve", "request /state", "unserve", "disconnect"]);
+    assert.equal(handler, undefined);
+  } finally {
+    globalThis.setInterval = timers;
+  }
+  // A daemon that cannot be reached: attached is false, never a throw.
+  const unreachable = holdRelay({ serve() {}, request: async () => Promise.reject(new Error("no stream")) }, () => {}, async () => ({ content: [] }));
+  assert.equal(await unreachable.attached, false);
 });

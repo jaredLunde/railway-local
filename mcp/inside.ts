@@ -131,3 +131,41 @@ export function answerUp(run: (tool: string, args: Record<string, unknown>) => P
     }
   };
 }
+
+/** The held connection as the relay's client end needs it (src/connection.ts `Connection`): serve what comes up, ask once. */
+export interface Held {
+  serve(handler: ((route: string, body: unknown) => Promise<{ status: number; reply: unknown }>) | undefined): void;
+  request(route: string, body?: unknown, options?: { timeoutMs?: number }): Promise<{ status: number }>;
+}
+
+/** This server as the client attached to one sandbox: it serves the requests that sandbox's daemon sends up. */
+export interface Serving {
+  /** Resolves true once the daemon has answered on the held stream (so a relay is attached there), false if it could not be reached. */
+  readonly attached: Promise<boolean>;
+  /** Tool calls from inside answered so far. */
+  answered(): number;
+  /** Stops serving and closes the connection: a serving connection holds a live socket, and reopens it for as long as it serves. */
+  stop(): void;
+}
+
+/**
+ * Serves tool calls on a held connection until stopped. The connection keeps its own stream open while a handler is
+ * set (src/connection.ts `serve`), so nothing here asks again on a timer: one request says whether the daemon is
+ * reachable now. `close` is the connection's own end (`disconnect(target)`): stopping without it would leave the
+ * socket open, and the daemon counting a client that answers nothing.
+ */
+export function holdRelay(connection: Held, close: () => void, run: (tool: string, args: Record<string, unknown>) => Promise<ToolResult>): Serving {
+  let count = 0;
+  let stopped = false;
+  connection.serve(answerUp((tool, args) => ((count += 1), run(tool, args))));
+  return {
+    attached: connection.request("/state", {}, { timeoutMs: 12_000 }).then(answer => answer.status === 200, () => false),
+    answered: () => count,
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      connection.serve(undefined);
+      close();
+    },
+  };
+}

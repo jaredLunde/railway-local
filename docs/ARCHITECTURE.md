@@ -321,15 +321,19 @@ never do. "Runs" says where its processes execute.
   - **Any sandbox of the environment, by name or id** (`mcp/sandboxes.ts`): `sandbox=` on the
     six tools, `railway_status`, `railway_check`, `railway_open` and `railway_ship` is looked up
     among the environment's live sandboxes (`liveSandboxes`: the platform's `Sandbox.name`,
-    lineage by `sourceSandboxId`), not in this checkout's record. `railway_status` with nothing
+    lineage by `sourceSandboxId`), not in this checkout's record. Where a sandbox this checkout did
+    not start keeps its workspace is read from that sandbox's own seed record (`attachByName`),
+    not taken from this checkout's project name. `railway_status` with nothing
     running here lists them, each asked what it is doing (`/state` on its daemon).
   - **The same server inside a sandbox** (`mcp/inside.ts`; design 6.3): home is the sandbox it
     runs in (the local daemon); a call that names a fork or another sandbox, and the client's
     own work (`railway_fork`, `_sweep`, `_save`, `_down`, `_up`, `_ship`, `_open`), is relayed:
     one `POST /up { route: "/tool", body: { tool, arguments } }` to the local daemon, which
     sends it up the stream the attached client already holds; that client's handler
-    (`connectionTo(…).serve`, set in `mcp/server.ts` `attachRelay`) runs the same `callTool`
-    with the caller's sandbox id and returns its result. `mcp/` holds no carrier of its own.
+    (`connectionTo(…).serve`, set by `mcp/inside.ts` `holdRelay` from `mcp/server.ts`
+    `attachRelay`) runs the same `callTool` with the caller's sandbox id and returns its result.
+    The connection keeps its own stream open while it serves; detaching closes it
+    (`disconnect`). `mcp/` holds no carrier of its own.
   - **`railway_ship`** (`mcp/ship.ts`): the person's own git on the person's repository, after
     one export by rlocal's exporter (`sandboxExport`, `loadForSandbox`: pinned). It ships the
     commit the last passing check recorded: the daemon's own record when the daemon ran the
@@ -355,8 +359,8 @@ never do. "Runs" says where its processes execute.
   | `src/evaluate.ts`, `src/graph.ts`, `src/link.ts` | `evaluate`, `findConfigFile`, `projectSlug`, `projectRoot`, `warmToken` |
   | `src/plan.ts`, `src/state.ts`, `src/ui.ts` | `CRON_KEY`, `ROUTER_KEY`, `STORAGE_KEY`, `StateDir`, `mask` |
   | `src/docker.ts` | `containerLogs`, `dockerAvailable`, `sleep` |
-  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
-  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `requestServer` |
+  | `src/sandbox.ts` | `MAX_FORKS`, `SANDBOX_SIZES`, `attachByName`, `describeTemplate`, `execIn`, `forkLabels`, `loadForSandbox`, `pickBox`, `planInSandbox`, `readRecord`, `readTemplateRecords`, `remoteRlocal`, `sandboxExport`, `toSandboxSize`, `treeDifference`, `useTarget` |
+  | `src/connection.ts`, `src/apply-client.ts` | `connectionTo`, `disconnect`, `requestServer` |
   | `src/raildev.ts` | `heldToken`, `listCaptures`, `listTemplates`, `liveSandboxes`, `mintToken`, `panelUrl`, `sandboxRoom`, `templateName` |
   | `src/watch.ts` | `editInFlight`, `following`, `followingLines`, `stopFollowing` |
 
@@ -770,7 +774,6 @@ fork and a checkpoint already copy the disk, so they would carry code that lived
 |---|---|---|---|---|
 | M2 | A check this server runs by exec (`rlocal check`, for the per-probe view) is not seen by the daemon, so what it verified is kept by the checkout it was asked from | `mcp/server.ts` `writeVerified` | The daemon runs every check and returns the probes (`/run` with `check` records it already) | Low |
 | M4 | A refused replacement reads the file again to show the nearest text, and to apply a whitespace-only match (a second and third request on the refusal path) | `mcp/workspace.ts` `settleEdit` | The daemon's `/edit` does both | Low |
-| M5 | A client that serves upward requests keeps its stream open by asking the daemon's state every 15 s | `mcp/server.ts` `attachRelay` | `Connection` keeps its stream open while a handler is set (sandbox client) | Low |
 
 ## 11. Known gaps and open decisions
 

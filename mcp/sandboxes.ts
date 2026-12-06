@@ -8,6 +8,7 @@
 // checkout except, for a sandbox this checkout did start, the label its fork was given here.
 import { connectionTo } from "../src/connection.ts";
 import { listCaptures, liveSandboxes } from "../src/raildev.ts";
+import { attachByName } from "../src/sandbox.ts";
 import type { Channel, Where } from "./workspace.ts";
 
 // ---- pure ------------------------------------------------------------------------------------------------------
@@ -169,6 +170,62 @@ export function goneWords(sandbox: { id?: string; name?: string | null }, captur
   ].join(" ");
 }
 
+/**
+ * What a named sandbox is to the checkout a call was made from: its base, one of its forks (by the label given
+ * here), or a sandbox it did not start. Pure.
+ */
+export type Aim = { kind: "base" } | { kind: "fork"; label: string } | { kind: "other" };
+export function aimOf(sandbox: Pick<Listed, "id">, saved: { id?: string; forks?: Array<{ id: string; label: string }> } | undefined): Aim {
+  if (saved?.id === sandbox.id) return { kind: "base" };
+  const fork = saved?.forks?.find(candidate => candidate.id === sandbox.id);
+  return fork ? { kind: "fork", label: fork.label } : { kind: "other" };
+}
+
+/** Tools that read one sandbox and so reach any sandbox of the environment, and tools that act through this checkout's record of its base and forks. */
+export const READS_ANY = new Set(["railway_logs", "railway_env", "railway_show"]);
+export const ACTS_ON_OWN = new Set(["railway_save", "railway_fork", "railway_sweep", "railway_down"]);
+
+/**
+ * `sandbox=` on the tools that are not the six: the arguments the tool's own handler takes (no `sandbox`; `fork` set
+ * for a fork of this checkout), or `other` when the handler cannot be used because the sandbox was not started here,
+ * or a refusal in words. Nothing is guessed: a tool that acts through this checkout's record says so of a sandbox
+ * that is not in it, and how to bring it in. Pure.
+ */
+export function namedArguments(tool: string, args: Record<string, unknown>, sandbox: Pick<Listed, "id" | "name">, aim: Aim): { args: Record<string, unknown> } | { other: true } | { refusal: string } {
+  const { sandbox: _named, ...rest } = args;
+  if (typeof args.fork === "string" && args.fork.trim()) return { refusal: "Give sandbox (any sandbox of the environment, by its name or id) or fork (a fork of your home, by its label), not both. Nothing was changed." };
+  const who = nameOf(sandbox);
+  if (aim.kind === "base") return { args: { ...rest, fork: "base" } };
+  if (aim.kind === "fork") {
+    if (tool === "railway_fork" || tool === "railway_sweep") return { refusal: `Sandbox ${who} is fork "${aim.label}" of your sandbox, and ${tool} works from the base: forks are made of the base, and a sweep runs in the base's forks. Leave sandbox out. Nothing was changed.` };
+    return { args: { ...rest, fork: aim.label } };
+  }
+  if (READS_ANY.has(tool)) return { other: true };
+  return { refusal: `Sandbox ${who} is running, but it was not started from this directory, and ${tool} acts through this directory's own record of its sandbox and forks. railway_up target="sandbox" resume="${sandbox.name ?? sandbox.id}" points this directory at it without restarting it; then call ${tool} again. Reading, editing, running, checking, its logs and its variables need none of that: name it with sandbox= on those. Nothing was changed.` };
+}
+
+/**
+ * Where a sandbox's workspace is inside it. A sandbox this checkout started is where this checkout put it; any other
+ * says so itself, in the record its seed left on its disk (the client's `attachByName`: one read through the Files
+ * API, kept for the life of this process, since a workspace does not move). Never assumed from this checkout's name.
+ */
+type Locate = (environment: string, id: string) => Promise<string>;
+let locate: Locate = async (environment, id) => (await attachByName(environment, id)).target.projectDir;
+export const setLocate = (next: Locate | undefined): void => void ((locate = next ?? (async (environment, id) => (await attachByName(environment, id)).target.projectDir)), located.clear());
+const located = new Map<string, Promise<string>>();
+export function projectDirOf(environment: string, id: string, own?: string, fallback?: string): Promise<string> {
+  if (own) return Promise.resolve(own);
+  // A sandbox with no seed record (brought up before the workspace path) says nothing: the caller's own project is then the only candidate.
+  if (fallback) return projectDirOf(environment, id).catch(() => fallback);
+  let found = located.get(id);
+  if (!found) {
+    found = locate(environment, id);
+    located.set(id, found);
+    found.catch(() => located.get(id) === found && located.delete(id));
+  }
+  return found;
+}
+
 // ---- reaching one --------------------------------------------------------------------------------------------------
 
 /** The daemon's answer as a tool result needs it: the reply, or an error in words. A refusal is never returned as a reply. */
@@ -210,12 +267,14 @@ export function liveIn(environment: string, maxAgeMs = 2000): Promise<Listed[]> 
 export const forgetLive = (): void => asked.clear();
 
 /** Asks each running sandbox's daemon what it is doing, all at once: a sandbox that does not answer in time is listed with why, never left out. */
-export async function survey(live: Listed[], environment: string, projectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string } = {}): Promise<Row[]> {
+export async function survey(live: Listed[], environment: string, ownProjectDir: string, options: { timeoutMs?: number; labels?: Record<string, string>; home?: string } = {}): Promise<Row[]> {
   return Promise.all(
     live.map(async (sandbox): Promise<Row> => {
       const marks = { ...(options.labels?.[sandbox.id] ? { label: options.labels[sandbox.id]! } : {}), ...(options.home === sandbox.id ? { home: true } : {}) };
       if (sandbox.status !== "RUNNING") return { ...sandbox, ...marks, doing: {} };
       try {
+        // A sandbox this checkout started is where this checkout put it; any other says where its workspace is.
+        const projectDir = await projectDirOf(environment, sandbox.id, options.labels?.[sandbox.id] ? ownProjectDir : undefined, ownProjectDir);
         const state = (await channelOf({ sandboxId: sandbox.id, environmentId: environment, projectDir }, { name: sandbox.name ?? undefined }).request("/state", {}, { timeoutMs: options.timeoutMs ?? 12_000 })) as { where: Where; lock?: string; step?: Doing["step"] };
         return { ...sandbox, ...marks, doing: { where: state.where, ...(state.lock ? { lock: state.lock } : {}), ...(state.step ? { step: state.step } : {}) } };
       } catch (error) {

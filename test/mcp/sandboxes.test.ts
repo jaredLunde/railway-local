@@ -104,3 +104,48 @@ test("resume from the tools' side: a sandbox that is gone is said to be gone, by
   // Two sandboxes that shared a name: the newest is shown and said to be one of several.
   assert.match(goneWords({ name: BASE.name }, [...captures, { key: "teardown.older", createdAt: "2026-12-01T00:00:00Z", sourceSandboxId: "older", sourceSandboxName: BASE.name, volumeMountPaths: [] }]), /2 disks of sandboxes of that name are held; this is the newest\./);
 });
+
+test("any sandbox: where its workspace is comes from the sandbox itself, once; this checkout's own are where it put them; no record falls back to the caller's project", async () => {
+  const { projectDirOf, setLocate } = await import("../../mcp/sandboxes.ts");
+  const asked: string[] = [];
+  setLocate(async (_environment, id) => {
+    asked.push(id);
+    if (id === "old-way") throw new Error("does not say where its workspace is");
+    return "/work/another-project";
+  });
+  try {
+    assert.equal(await projectDirOf("env", "theirs"), "/work/another-project");
+    assert.equal(await projectDirOf("env", "theirs", undefined, "/work/mine"), "/work/another-project");
+    assert.deepEqual(asked, ["theirs"], "asked of the sandbox once, then kept");
+    assert.equal(await projectDirOf("env", "mine", "/work/mine"), "/work/mine");
+    assert.deepEqual(asked, ["theirs"], "this checkout's own sandbox is not asked");
+    await assert.rejects(projectDirOf("env", "old-way"), /does not say where/);
+    assert.equal(await projectDirOf("env", "old-way", undefined, "/work/mine"), "/work/mine");
+    // A failure is not kept: it is asked again.
+    assert.equal(asked.filter(id => id === "old-way").length, 2);
+  } finally {
+    setLocate(undefined);
+  }
+});
+
+test("any sandbox: sandbox= on the other tools maps to this checkout's base or fork, reads reach any sandbox, and a tool that acts through the record refuses one it does not hold, with the way in", async () => {
+  const { aimOf, namedArguments } = await import("../../mcp/sandboxes.ts");
+  const saved = { id: "base-id", forks: [{ id: "fork-id", label: "try-1" }] };
+  assert.deepEqual(aimOf({ id: "base-id" }, saved), { kind: "base" });
+  assert.deepEqual(aimOf({ id: "fork-id" }, saved), { kind: "fork", label: "try-1" });
+  assert.deepEqual(aimOf({ id: "x" }, saved), { kind: "other" });
+  assert.deepEqual(aimOf({ id: "x" }, undefined), { kind: "other" });
+  const box = { id: "12345678-aaaa", name: "web-ab12" };
+  assert.deepEqual(namedArguments("railway_logs", { sandbox: "web-ab12", service: "api" }, box, { kind: "base" }), { args: { service: "api", fork: "base" } });
+  assert.deepEqual(namedArguments("railway_down", { sandbox: "web-ab12" }, box, { kind: "fork", label: "try-1" }), { args: { fork: "try-1" } });
+  assert.deepEqual(namedArguments("railway_save", { sandbox: "web-ab12", name: "t" }, box, { kind: "fork", label: "try-1" }), { args: { name: "t", fork: "try-1" } });
+  for (const tool of ["railway_fork", "railway_sweep"]) assert.match((namedArguments(tool, { sandbox: "x" }, box, { kind: "fork", label: "try-1" }) as { refusal: string }).refusal, /works from the base[\s\S]*Nothing was changed/);
+  for (const tool of ["railway_logs", "railway_env", "railway_show"]) assert.deepEqual(namedArguments(tool, { sandbox: "x" }, box, { kind: "other" }), { other: true });
+  for (const tool of ["railway_save", "railway_fork", "railway_sweep", "railway_down"]) {
+    const refusal = (namedArguments(tool, { sandbox: "x" }, box, { kind: "other" }) as { refusal: string }).refusal;
+    assert.match(refusal, /Sandbox web-ab12 \(12345678\) is running, but it was not started from this directory/);
+    assert.match(refusal, /railway_up target="sandbox" resume="web-ab12"/);
+    assert.match(refusal, /Nothing was changed\.$/);
+  }
+  assert.match((namedArguments("railway_logs", { sandbox: "x", fork: "a" }, box, { kind: "base" }) as { refusal: string }).refusal, /not both/);
+});

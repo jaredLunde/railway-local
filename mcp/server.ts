@@ -23,7 +23,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { requestServer } from "../src/apply-client.ts";
-import { connectionTo } from "../src/connection.ts";
+import { connectionTo, disconnect } from "../src/connection.ts";
 import { check } from "../src/check.ts";
 import { diffApplied } from "../src/diff.ts";
 import { containerLogs, dockerAvailable, sleep } from "../src/docker.ts";
@@ -45,9 +45,10 @@ import { registerSkills } from "./skills.ts";
 import { buildCanvas, describeCanvas, framed, leanStatus, maskUrlPasswords, onScreen, parseUpLog, planSecrets, scrub, toOptions, toTarget, toUpArgs, toVolumes } from "./model.ts";
 import type { Canvas, JobView, SliceInput, TargetName } from "./model.ts";
 import * as remote from "./remote.ts";
-import { NO_CLIENT, answerUp, atHome, clientAttached, selfOf, sendUp, travels } from "./inside.ts";
-import type { AskDaemon } from "./inside.ts";
-import { NoSuchSandbox, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, pick, survey } from "./sandboxes.ts";
+import { NO_CLIENT, atHome, clientAttached, holdRelay, selfOf, sendUp, travels } from "./inside.ts";
+import type { AskDaemon, Serving } from "./inside.ts";
+export type { Serving } from "./inside.ts";
+import { NoSuchSandbox, capturesIn, channelOf, describeRows, doingWords, goneWords, lineageWords, liveIn, nameOf, pick, projectDirOf, survey } from "./sandboxes.ts";
 import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
@@ -1695,7 +1696,7 @@ function seenNow(): Seen {
 const named = (input: { sandbox?: unknown }): string => (typeof input.sandbox === "string" ? input.sandbox.trim() : "");
 
 /** The sandbox a call names: looked up among the environment's live sandboxes (one query, shared by calls made together), with the channel to its daemon. */
-async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; environment: string; site: remote.Site; live: Listed[]; home: boolean; channel: Channel & { sandboxId: string } }> {
+async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; environment: string; site: remote.Site; live: Listed[]; home: boolean; projectDir: string; channel: Channel & { sandboxId: string } }> {
   const asked = named(input);
   if (typeof input.fork === "string" && input.fork.trim()) throw new Error("Give sandbox (any sandbox of the environment, by its name or id) or fork (a fork of your home, by its label), not both.");
   if (remote.sandboxBackend() !== "raildev") throw new Error("A sandbox can be named only where the platform names sandboxes: Railway's development environment, for now. This server's sandboxes are elsewhere.");
@@ -1722,7 +1723,10 @@ async function reach(input: Record<string, unknown>): Promise<{ facts: Listed; e
   const fork = saved?.id === facts.id ? undefined : saved?.forks?.find(candidate => candidate.id === facts.id)?.label;
   const target = remote.readTarget(site.stateDir, site.instance);
   const home = target?.target === "sandbox" && (target.home ? fork === target.home : saved?.id === facts.id);
-  return { facts, environment, site, live, home, channel: channelOf({ sandboxId: facts.id, environmentId: environment, projectDir: `/work/${site.slug}` }, { name: facts.name, ...(fork ? { fork } : {}) }) };
+  // Where its workspace is: this checkout's own sandboxes are where this checkout put them; any other says so itself.
+  const own = saved?.id === facts.id || fork !== undefined;
+  const projectDir = await projectDirOf(environment, facts.id, own ? `/work/${site.slug}` : undefined, `/work/${site.slug}`);
+  return { facts, environment, site, live, home, projectDir, channel: channelOf({ sandboxId: facts.id, environmentId: environment, projectDir }, { name: facts.name, ...(fork ? { fork } : {}) }) };
 }
 
 /**
@@ -1799,46 +1803,35 @@ async function namedStatus(input: Record<string, unknown>): Promise<ToolResult> 
 
 // ---- the relay's client end (mcp/inside.ts): this server answers tool calls made inside the sandbox ------------------
 
-/** This server as the client attached to one sandbox: it serves the requests that sandbox's daemon sends up. */
-export interface Serving {
-  /** Resolves true once the daemon has answered on the held stream (so a relay is attached there), false if it could not be reached. */
-  readonly attached: Promise<boolean>;
-  /** Tool calls from inside answered so far. */
-  answered(): number;
-  stop(): void;
-}
-const relays = new Map<string, Serving>();
+const relays = new Map<string, { serving: Serving; site: remote.Site; box: { id: string; environment: string } }>();
 
 /**
  * Attaches this server to a sandbox as the client that answers its relay (design 6.3): a tool call made by an agent
- * running in that sandbox comes up the held connection (`Connection.serve`) and is run here, as that caller.
- * The connection opens its stream only when it has something to send, and a daemon with no stream attached says "no
- * client": so while this server serves, it asks the daemon's state every 15 s, which reopens a dropped stream within
- * that time. (Asked of the client's owner: a connection that serves should keep its own stream open.)
+ * running in that sandbox comes up the held connection (`Connection.serve`) and is run here, as that caller. The
+ * connection keeps its stream open, and reopens it on a drop, for as long as it serves.
  */
 function attachRelay(site: remote.Site, box: { id: string; environment?: string }): void {
   const environment = box.environment ?? remote.record(site)?.environment;
   if (relays.has(box.id) || !environment || selfOf() || !remote.isConnected() || remote.sandboxBackend() !== "raildev" || process.env.RAILWAY_MCP_RELAY === "0") return;
-  const connection = connectionTo({ sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` });
-  let count = 0;
-  connection.serve(answerUp((tool, args) => ((count += 1), callTool(tool, { ...args, cwd: site.root, instance: site.instance }, undefined, box.id))));
-  const touch = (): Promise<boolean> => connection.request("/state", {}, { timeoutMs: 12_000 }).then(answer => answer.status === 200, () => false);
-  const timer = setInterval(() => void touch(), 15_000);
-  timer.unref();
-  relays.set(box.id, {
-    attached: touch(),
-    answered: () => count,
-    stop() {
-      clearInterval(timer);
-      connection.serve(undefined);
-    },
-  });
+  const target = { sandboxId: box.id, environmentId: environment, projectDir: `/work/${site.slug}` };
+  const serving = holdRelay(connectionTo(target), () => disconnect(target), (tool, args) => callTool(tool, { ...args, cwd: site.root, instance: site.instance }, undefined, box.id));
+  relays.set(box.id, { serving, site, box: { id: box.id, environment } });
 }
 /** The relay this server holds to a sandbox, for a harness and for railway_down. */
-export const relayOf = (sandboxId: string): Serving | undefined => relays.get(sandboxId);
+export const relayOf = (sandboxId: string): Serving | undefined => relays.get(sandboxId)?.serving;
 function detachRelay(sandboxId: string): void {
-  relays.get(sandboxId)?.stop();
+  relays.get(sandboxId)?.serving.stop();
   relays.delete(sandboxId);
+}
+/**
+ * rlocal's exporter closes every held connection of this process when it is done (it is written for a command that
+ * then exits). A relay served on one of them is served again on a new one, so later calls from inside are answered.
+ */
+function reattachRelays(): void {
+  for (const [id, held] of [...relays]) {
+    detachRelay(id);
+    attachRelay(held.site, held.box);
+  }
 }
 
 /** Inside a sandbox: one request to the daemon beside this server, on its socket. A test hands in another. */
@@ -1971,6 +1964,7 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   } catch (error) {
     owed = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300);
   }
+  reattachRelays();
   const relayed = calls.getStore()?.caller !== undefined;
   const shipped = await ship({
     repo: site.root,
@@ -2000,7 +1994,7 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   const environment = box?.environment ?? remote.record(site)?.environment;
   if (!box || !environment || remote.sandboxBackend() !== "raildev") return { content: [{ type: "text", text: "railway_open opens a sandbox, and there is none to open for this call (or this server's sandboxes are not on Railway's development environment, the only place a sandbox's SSH endpoint has been measured). Nothing was changed." }], isError: true };
   const started = Date.now();
-  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: `/work/${site.slug}` };
+  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: reached?.projectDir ?? `/work/${site.slug}` };
   progress("reading where the work stands, for the hand-over note", 0, 3);
   await remote.connect();
   const channel = reached?.channel ?? channelFor(input);
