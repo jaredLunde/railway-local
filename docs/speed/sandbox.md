@@ -1551,3 +1551,91 @@ as that leg always has (the precheck waited 51.7 s for it).
   78 s (pace 28.5 ms at its up's start, not host slow) with the same commit, branch, `git status`, bytes and rows.
 - Under this seal the stores' durable step took 5.98 s (0.7 to 0.9 s in the fork passes): the database had just
   been written to by the leg.
+
+## One process for the hashing, one walk, one Docker call, the relay's start; a resume from the platform's teardown capture (run 32: H, T, T2; 2026-12-06 18:26 to 19:19 UTC)
+
+Run from a clean worktree at `379e990` (the daemon in it is `244592f`'s). api slice, small. `/tmp/raildev-quiet`
+held over each fork command by the harness. Evidence: the scratchpad's `evidence/run-32-H`.
+
+What changed on this side since run 31 (`6075452`, `379e990`): the manifest's hashing is one process over one walk
+of each tree (`whash`, `wdiff`; the manifest's bytes are the same as before, shown by `cmp` in a Debian container
+against the old shell), the images are one `docker images` call, each step prints `<name>_ms=`, the relay runs with
+a compile cache (`NODE_COMPILE_CACHE=/tmp/rlocal-relay-compile-cache`), and a copy's stream is opened when its
+guest is first reachable (`Connection.warm()`), not by the first request.
+
+**32-H: PASS 41/41.** A warming pass on the fresh base, not quoted, then two timed passes of four forks together:
+**73.3 s and 75.6 s** (run 31: 86.2 and 82.4 s). The host's pace at each up's start: 22.5, 21.7, 21.7, 22.1 ms and
+23.9, 31.4, 23.0, 24.2 ms (slow over 33): neither pass host slow. Swap-ins 28 over the first pass and 174 (2 a
+second) over the second, no swap-outs.
+
+**The label of one row changed after this run** (decision `exec-start-is-the-platforms`, `a166f30`): the time from
+our stream being open to the relay's process beginning in the guest is the platform starting a process we asked
+for, and is its row. As measured under the old label ours was 12.6 and 13.7 s; under the new it is **9.2 and
+10.2 s**. Every figure below, and from here on, is under the new label.
+
+| | 31-H again2 (old label) | 32-H again | 32-H again2 |
+|---|---|---|---|
+| total | 82.2 | 73.3 | 75.6 |
+| ours | 21.3 | 9.2 | 10.2 |
+| platform | 37.3 | 44.1 | 41.4 |
+| workload | 23.7 | 20.0 | 24.0 |
+
+Row by row, seconds on the path of the fork that ended last (k, then r).
+
+| step | owner | again | again2 |
+|---|---|---|---|
+| the client starts and opens its stream to the base | ours | 1.6 | 2.4 |
+| starting our process: stream open to the relay's process begun | platform | 3.4 | 3.5 |
+| seal: the relay loads, the request, what was in hand, the snapshot | ours | 0.6 | 0.5 |
+| freeze: the containers listed and paused | ours | 0.6 | 0.4 |
+| durable: the stores made durable | ours | 0.9 | 1.1 |
+| manifest: the look for a still disk | ours | 0.3 | 0.3 |
+| manifest: two syncs and the manifest, by the daemon | ours | 0.6 | 0.6 |
+| copy asked to answered | platform | 13.6 | 11.3 |
+| CREATING to RUNNING | platform | 8.1 | 7.6 |
+| wait for the base's after-check | ours | 0.0 | 0.0 |
+| the first exec reaches the copy | platform | 7.9 | 6.6 |
+| the fork's own disk check | ours | 0.5 | 0.3 |
+| Docker's engine answers in the copy | platform | 11.1 | 12.4 |
+| /state and /ready | ours | 1.4 | 1.7 |
+| `rlocal up` in the fork, before its containers | ours | 1.9 | 1.8 |
+| the fork's containers come up | workload | 20.0 | 24.0 |
+| `rlocal up`, after its containers | ours | 0.2 | 0.4 |
+| results gathered, exit | ours | 0.7 | 0.7 |
+
+- **The manifest's syncs and writing: 3.6 and 3.7 s to 0.6 s.** The guest's own split of one of them: sync 25 ms,
+  walk 117, images 236, hash 121, second sync 66.
+- **`/take-check`: 2.9 and 2.7 s to 0.9 and 1.2 s.** The fork's own disk check: 2.7 and 3.4 s to 0.5 and 0.3 s.
+- **`/state` and `/ready` on a copy: 5.3 and 3.2 s to 1.4 and 1.7 s.** The copies' relays had loaded 4.9 to 7.1 s
+  before their first line was sent: the warm stream took the relay's start off this row.
+- **The relay's own load on the base: 0.21 and 0.17 s** (`stream:relay`'s `loadMs`), with the compile cache. What
+  run 31 could only infer is now marked: the relay's process began 3.4 and 3.5 s after the stream was open, and
+  that wait is the row moved to the platform.
+- Not shown: a stop seal; any fallback path.
+
+**32-T and 32-T2: a resume from the platform's own teardown capture** (decision `resume-record-is-of-this-sandbox`;
+harness legs `teardown` and `teardowncut`, which destroy the sandbox without discarding and resume it by name with
+no slice named). Evidence: the scratchpad's `evidence/run-32-T` and `evidence/run-32-T2`.
+
+- **After a good teardown step (32-T, at `32d3305`): all four checks PASS.** Destroyed in 80 s; the platform kept
+  `teardown.2d9c8165…`. The resume ended ready in 98.7 s in a new sandbox. It said ONE sentence of the step: "the
+  capture's manifest is its own teardown step's: closed, of this sandbox, of the kind a teardown writes; no file in
+  6 vouched trees … is newer than the moment that step found the disk still, and the 200 files it hashed are what
+  it saved", and nothing of a failure (`capture:disk` whole: true; the platform's word, `ok`, only as the mark
+  `resume:platform-prepare`). With no slice named: "it comes back as it was last applied there: --only api --tree
+  web,api,worker" (`resume:applied` found: true), the same six containers running after as before, and the file
+  left uncommitted before the destroy read back with its bytes.
+- **After a step cut short (32-T2, at `50f4bbe`, the leg alone on a fresh base): PASS 13/13.** The installed
+  `/etc/sandbox/pre-teardown` was given `RLOCAL_TEARDOWN_LIMITS_MS=1,1,1` just before the destroy; the step's own
+  record on the captured disk says `snapshot` ok: false after 44 ms, and the platform's word was `failed`. The
+  resume ended ready in 90 s and said ONE sentence: "this capture is a crash image, not a save (its teardown
+  step's own record says the snapshot step did not end well, so nothing is vouched for whatever manifest is on
+  the disk)", with no vouching line (`capture:disk` whole: false). The slice came back the same way, the same six
+  containers, and the uncommitted file read back with its bytes.
+- **The cut-short leg failed once in 32-T, by the harness's fault (14/15).** Run second, after the first leg, it
+  resumed by name, and the resumed sandbox keeps the name: two teardown captures carried it, and the resume was
+  refused in 9 s with "More than one sandbox was named launchpad-0d9e. Say which by its id:" and both listed. That
+  is the rule as written, seen live. The leg now names the sandbox by its id and can run alone (`50f4bbe`).
+- After both: 0 sandboxes live, the three teardown captures deleted, the slot released.
+- Not shown: a sandbox saved as api, applied as the whole project, resumed as the whole (to be run later); a
+  record of another sandbox on the disk (unit only).
