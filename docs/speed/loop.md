@@ -1870,3 +1870,56 @@ copy" is in the fork's own `rlocal up`, after `/ready`, and found the lock open 
 
 The base's daemon log was not kept by the harness: the evidence directory holds the forks' files and the
 base's facts only.
+
+## The fourth slot: the five fixes, the marks on real streams, a holder that dies (live, at `d0bd0fc`)
+
+Measured on raildev from a clean worktree at `d0bd0fc`: small bases of the api slice, one fork at a time.
+
+**The five fixes of `23a8fa5`, live.**
+
+1. The prepare finds its own capture file. A base that went at its idle timeout (a real platform teardown) is
+   listed by the platform as `prepare ok` (before: "prepare failed"). Run by hand in a fork with
+   `RAILWAY_SANDBOX_ID` taken out of the environment: exit 0, four steps ok, the record names the fork, the
+   manifest is `template-whole.capture.<the fork's id>` with the first line `save <id> capture`, no
+   `capture.unknown`, and the six real containers removed. The resume of such a capture is the client owner's
+   proof (its resume legs, the same day).
+2. `/wait` in a fork, asked once a second from the first exec: 503 "not ready" 19 times over 34 s, each at
+   once, then 200 from half a second before the fork's `rlocal up` process was seen gone. Six of seven
+   containers were up seven seconds earlier: nothing said ready before the services were.
+3. The guard's sentence reads the table: in the fork after the client's in-sandbox up, `guard.read: true`,
+   `at` the read's time, `installed.at` the install's, two minutes earlier.
+4. After a 45 s freeze Docker called all five containers unhealthy (failing streak 0); `/wait` answered 200 in
+   55 ms and `/state.health` said "own probe passed at …, Docker's word pending" with the five names. A check
+   then ran and its verified record stood when Docker's word caught up.
+5. The fork's take was written with the 0.2 s look (still 484 ms).
+
+**The marks on a fresh stream whose first request is `/seal` with a take** (five runs: three on the base, two
+on a fork; seconds from the moment the client sent):
+
+| run | client's `stream:open` | relay's process began | its code loaded | the line arrived | the daemon had it | `seal()` entered | seal returned | reply at the client |
+|---|---|---|---|---|---|---|---|---|
+| base 1 | 1.09 | 6.20 | 8.38 | 8.45 | 8.46 | 8.46 | 16.80 | 16.92 |
+| base 2 | 1.53 | 4.59 | 5.05 | 5.09 | 5.13 | 5.13 | 24.51 | 24.67 |
+| base 3 | 2.05 | 8.68 | 9.72 | 9.73 | 9.74 | 9.74 | 15.53 | 15.96 |
+| fork 1 | 2.02 | 8.00 | 12.72 | 12.82 | 13.00 | 13.02 | 24.38 | 24.48 |
+| fork 2 | 1.51 | 6.65 | 7.17 | 7.20 | 7.21 | 7.21 | 11.33 | 11.45 |
+
+So the inference of the read above is half right. The wait IS before the seal and none of it is the daemon's:
+it has the request 10 to 180 ms after the relay has the line and enters the seal within 20 ms;
+`sealingWaitMs` is 0 and `enteredAt + stepsMs` is `returnedAt` every time. But the relay's own start is the
+smaller part: 0.46 to 4.72 s from the process beginning to its code being loaded (0.16 to 0.26 s when run by
+hand in the same guest; `node` there is a mise shim, 37 to 144 ms for `node -e 0`). The larger part, 3.1 to
+6.6 s, lies between the client's `stream:open` and the guest starting the command at all, which is the
+client's and the platform's side of the stream. The return leg is 0.10 to 0.43 s, so the clocks agree.
+`parts.request.blocks` named one call in two of the five seals: the seal's own `sync`, 127 and 196 ms.
+(Base 2 was sealed right after an unseal: its freeze took 15.1 s, 10.0 s of it Docker's listing.)
+
+Asked on the same stream while a seal was in flight, three `/state` were answered with lock `sealing` each
+time, 0.3 s after the relay was up in the quiet case and 2.4 s in base 2. One stream left idle answered after
+2, 5 and 8 more minutes of silence (15 minutes in all, one stream throughout).
+
+**A holder that dies.** A client sealed with a token, a take and `forSec: 20`, and exited. Its `until` was
+19:34:31.416; the daemon released it at 19:34:31.422 and, nobody holding, opened: seven seconds later the lock
+was open, nothing paused, `/wait` 200, `/state.sealLapsed` naming it. The dead holder's `/unseal` is answered
+`ok: false, lapsed: true` with the time; its take's after-check says `whole=the container launchpad-api-1 was
+running while a disk with data was taken` and removes the take's file. The take is never vouched.
