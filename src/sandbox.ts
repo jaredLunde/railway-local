@@ -1817,6 +1817,11 @@ export function wholePrecheckShell(trees: string[], waitS = 10): string {
  * and no file newer than the moment the disk was still (content or inode: an in-place rewrite and a name without its
  * contents are both seen); no store holds anything newer; the 200 hashed files are what they were. `whole_images`:
  * Docker holds the image ids that were saved (asked once Docker answers). Each prints why not, and fails.
+ *
+ * `whole` is the SOURCE's test (the after-check: the machine that was saved, still running). A copy is asked
+ * `whole_copy`: by the time anything of ours runs in it, it has booted (Docker rewrites its volume directory, a
+ * volume is mounted over a store's path), so "newer than the save" is true of the copy's own boot and says nothing of
+ * the save. Nothing judged on a copy depends on the copy not having booted.
  */
 const WHOLE_TEST = [
   WHOLE_LIB,
@@ -1826,6 +1831,19 @@ const WHOLE_TEST = [
   `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t" "$M.at"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
   `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
   `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
+  `}`,
+  // The same question asked on a COPY, which has booted: the platform, Docker and rlocal's own daemon have already
+  // written to it, so nothing here is judged by what is newer than the save. A file the copy itself wrote since (newer
+  // than the save's mark, or gone from a directory that is) is the copy's own and is not judged; every hashed file the
+  // copy has not touched must be what was saved. The stores are not read at all: the save vouched for them, under its
+  // seal, on the source.
+  `whole_copy() {`,
+  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
+  `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
+  `  grep '^hash ' "$M" | while read -r _ h p; do`,
+  `    if [ -e "$p" ]; then own=$(find "$p" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); else own=$(find "$(dirname "$p")" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); [ -e "$(dirname "$p")" ] || own=gone; fi`,
+  `    [ -n "$own" ] || [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
+  `  done || return 1`,
   `}`,
   `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,
 ].join("\n");
@@ -1845,7 +1863,7 @@ export function wholeAfterShell(slug: string, vouched: Vouched): string {
  * saved. A disk that is not refuses with a `stale disk …` line (exit 45). `lenient`: a disk with no manifest at all
  * is let through (a save a person named before there was one is never thrown away on that ground).
  */
-export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole() { :; }\n` : ""}C0=$(date +%s%N); why=$(whole) || { ${signal("stale disk $why")}; exit 45; }; ${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`;
+export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${lenient ? `[ -e "$M" ] || whole_copy() { :; }\n` : ""}C0=$(date +%s%N); why=$(whole_copy) || { ${signal("stale disk $why")}; exit 45; }; ${signal("disk-checked $(( ($(date +%s%N) - C0) / 1000000 ))")}`;
 /** The same for Docker's images, once Docker answers (after the wait for it). */
 export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
 
@@ -1857,10 +1875,14 @@ export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal
  * rebuilds it from the exported branch and snapshot ref, or says there is none.
  */
 export const captureCheckShell = (slug: string): string =>
-  `${WHOLE_TEST}\nif why=$(whole); then ${signal("disk whole")}; else ${signal("disk crash-image $why")}; rm -rf ${TOOL_DIR}/${MARKER} ${TOOL_DIR}/node_modules; git -C ${remoteProjectDir(slug)} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }; fi`;
+  `${WHOLE_TEST}\nif why=$(whole_copy); then ${signal("disk whole")}; else ${signal("disk crash-image $why")}; rm -rf ${TOOL_DIR}/${MARKER} ${TOOL_DIR}/node_modules; git -C ${remoteProjectDir(slug)} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }; fi`;
 
 /** Shell for the platform's pre-teardown step to run LAST (src/teardown.ts): the same manifest a save writes, so a resume can tell a capture that was prepared from a crash image. The step has 30 s: the wait for stillness is 10 s at most. */
 export const teardownWholeShell = (slug: string, sandboxId: string, stores: string[] = []): string => wholeWriteShell(sandboxId, "capture", vouchedFor(slug, "capture", stores), 10);
+
+/** What a start from a named save that is not whole says. Pure. The sandbox is destroyed (so the next bring-up starts clean); the save is a person's and is kept. */
+export const notWholeSaid = (template: string, why: string, sandboxId: string, destroyed: boolean): string =>
+  `Template ${template} cannot be started from: its disk is not what was saved (${why}). Nothing was started; ${destroyed ? `sandbox ${sandboxId} was destroyed, so the next \`rlocal sandbox up\` starts from nothing or from another save` : `sandbox ${sandboxId} could not be destroyed: run \`rlocal sandbox destroy\``}. The template itself is kept; save it again from a running sandbox to replace it.`;
 
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
@@ -2275,16 +2297,20 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   if (notWhole && record.template) {
     // The disk is not the one that was saved (a capture that took names without their contents): nothing was started on it.
     mark("template:not-whole", { box: record.id, template: record.template, why: notWhole, automatic: began.path === "automatic-template" });
-    if (began.path !== "automatic-template") throw new Error(`Template ${record.template} cannot be started from: its disk is not what was saved (${notWhole}). Nothing was started in sandbox ${record.id}; destroy it (rlocal sandbox destroy) and save the template again from a running sandbox.`);
-    out(`${sym.warn} ${c.dim(`the automatic template ${record.template} is not whole (${notWhole}); it is deleted, and this bring-up starts from nothing`)}`);
+    // Either way the sandbox is not left behind: a copy that was refused is one every later bring-up would refuse too.
+    const automatic = began.path === "automatic-template";
+    if (automatic) out(`${sym.warn} ${c.dim(`the automatic template ${record.template} is not whole (${notWhole}); it is deleted, and this bring-up starts from nothing`)}`);
     disconnect(targetOf(record, loaded.plan.slug));
-    await destroySandbox(record.id, record.environment!, { discard: true }).catch(() => {});
-    await deleteTemplate(record.environment!, record.template).catch(() => false);
-    const { [record.template]: _gone, ...rest } = readTemplates(loaded);
-    writeTemplates(loaded, rest);
-    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => key === record.id || key.startsWith(`template:${record.template}@`)));
+    const destroyed = await destroySandbox(record.id, record.environment!, { discard: true }).then(() => true, () => false);
+    if (automatic) {
+      await deleteTemplate(record.environment!, record.template).catch(() => false);
+      const { [record.template]: _gone, ...rest } = readTemplates(loaded);
+      writeTemplates(loaded, rest);
+    }
+    forgetSync(loaded, Object.keys(readSync(loaded)).filter(key => key === record.id || (automatic && key.startsWith(`template:${record.template}@`))));
     const { id: _id, name: _name, template: _template, volumes: _volumes, domains: _domains, ...kept } = record as Saved & { template?: string };
     writeSaved(loaded, { ...kept, id: "", domains: {} } as Saved);
+    if (!automatic) throw new Error(notWholeSaid(record.template, notWhole, record.id, destroyed));
     return sandboxUpHeld(loaded, flags, rlocalArgs);
   }
   if (up.refused === "stale template" && record.template) {

@@ -913,14 +913,15 @@ test("save-vouched 5, 6: a start checks first; an automatic template or a named 
   assert.match(strict, /it holds no manifest of a save/);
   assert.match(strict, /stale disk \$why/);
   assert.match(strict, /exit 45/);
-  assert.doesNotMatch(strict, /whole\(\) \{ :; \}/);
-  assert.match(wholeCheckShell(true), /\[ -e "\$M" \] \|\| whole\(\) \{ :; \}/, "a named save from before there was a manifest is let through");
+  assert.doesNotMatch(strict, /whole_copy\(\) \{ :; \}/);
+  assert.match(strict, /why=\$\(whole_copy\)/, "a start asks the copy's own question, never the source's");
+  assert.match(wholeCheckShell(true), /\[ -e "\$M" \] \|\| whole_copy\(\) \{ :; \}/, "a named save from before there was a manifest is let through");
   assert.match(wholeImagesShell(), /whole_images\) \|\| \{.*stale disk \$why.*exit 45/);
   assert.equal(diskNotWhole("stale disk /opt/rlocal held 3700 files at the save and holds 3699"), "/opt/rlocal held 3700 files at the save and holds 3699");
   assert.equal(diskNotWhole("stale template"), undefined);
   assert.equal(diskNotWhole(undefined), undefined);
   const capture = captureCheckShell("app");
-  assert.match(capture, /if why=\$\(whole\); then .*disk whole/);
+  assert.match(capture, /if why=\$\(whole_copy\); then .*disk whole/);
   assert.match(capture, /disk crash-image \$why.*rm -rf \/opt\/rlocal\/\.rlocal-sync \/opt\/rlocal\/node_modules; git -C \/work\/app fsck --connectivity-only .*stale workspace.*exit 46/);
   assert.doesNotMatch(capture, /stale disk/, "a capture is never refused for its manifest");
   // The teardown step's own: the same manifest, of kind capture, within the step's 30 s.
@@ -1013,4 +1014,57 @@ test("what can be known before a seal is checked before it: the trees a seal doe
   assert.doesNotMatch(pre, /\nsync/, "it writes nothing and syncs nothing");
   const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   assert.ok(source.indexOf("wholePrecheckShell(vouchedFor(loaded.plan.slug") < source.indexOf("await underSeal(connectionTo(targetOf(box, loaded.plan.slug)), takeCopy)"), "asked before the seal");
+});
+
+test("a copy has booted before anything of ours runs in it: its check judges nothing by what is newer than the save (Docker's volume directory rewritten at boot, a volume mounted over a store, the copy's own writes), and still refuses names without their contents", async () => {
+  const { wholeCheckShell, wholeAfterShell, vouchedFor, notWholeSaid, WHOLE_FILE } = await import("../src/sandbox.ts");
+  const { createHash } = await import("node:crypto");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-copy-check-"));
+  const [manifest, volumes, tool] = [join(root, "template-whole"), join(root, "volumes"), join(root, "tool")];
+  mkdirSync(join(volumes, "v1", "_data"), { recursive: true });
+  mkdirSync(tool);
+  const files = ["a", "b", "c"].map(name => join(tool, name));
+  for (const file of files) writeFileSync(file, `contents of ${file}\n`);
+  writeFileSync(join(volumes, "metadata.db"), "as saved");
+  const sha = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
+  const body = [`save box-1 named`, `tree 3 ${tool}`, `store ${volumes}`, ...files.map(file => `hash ${sha(readFileSync(file))} ${file}`)].map(line => `${line}\n`).join("");
+  writeFileSync(manifest, `${body}end ${sha(body)}\n`);
+  // The copy's question alone, on this machine's sh: GNU `head -n -1` stood in for, the timing line left out.
+  const shell = wholeCheckShell().split("\n").filter(line => !line.startsWith("C0=")).join("\n").replaceAll(WHOLE_FILE, manifest);
+  const ask = () => spawnSync("sh", ["-c", `head() { if [ "$2" = "-1" ]; then sed '$d' "$3"; else command head "$@"; fi; }\n${shell}\nwhy=$(whole_copy) && echo whole || { echo "$why"; exit 45; }`], { encoding: "utf8" });
+  const stamp = (path: string, at: string) => assert.equal(spawnSync("touch", ["-t", at, path]).status, 0);
+  // The save's mark is of the past; everything saved is older than it.
+  for (const path of [...files, tool, volumes, join(volumes, "metadata.db")]) stamp(path, "202001010000");
+  writeFileSync(`${manifest}.at`, "");
+  stamp(`${manifest}.at`, "202001020000");
+  // (ctime cannot be set back here, so the mark is moved up to now for the files; what follows is written after it.)
+  spawnSync("touch", [`${manifest}.at`]);
+  spawnSync("sleep", ["1.1"]);
+  assert.equal(ask().stdout.trim(), "whole", ask().stderr);
+  // Boot: Docker rewrites its volume directory, a volume is mounted, a container's files appear.
+  writeFileSync(join(volumes, "metadata.db"), "rewritten at boot");
+  mkdirSync(join(volumes, "v2"));
+  assert.equal(ask().stdout.trim(), "whole", "a store is not judged on a copy");
+  // The copy's own writes since: a rewrite, a removal.
+  writeFileSync(files[0]!, "rewritten by the copy\n");
+  spawnSync("rm", [files[1]!]);
+  assert.equal(ask().stdout.trim(), "whole", "what the copy wrote since the save is its own");
+  // Names without their contents: a hashed file that is not what was saved and that nothing wrote since.
+  // (The mark is moved up past these writes, standing in for a disk where they are older than the save.)
+  for (const file of files.slice(0, 2)) writeFileSync(file, `contents of ${file}\n`);
+  writeFileSync(files[2]!, "");
+  spawnSync("sleep", ["1.1"]);
+  spawnSync("touch", [`${manifest}.at`]);
+  const refused = ask();
+  assert.equal(refused.status, 45);
+  assert.match(refused.stdout, /tool\/c is not what was saved, and nothing wrote it since the save/);
+  // The source's after-check keeps the strict test, stores included.
+  const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db"]));
+  assert.match(after, /why=\$\(whole\) && why=\$\(whole_images\)/);
+  assert.doesNotMatch(wholeCheckShell().split("\n").filter(line => line.startsWith("C0=")).join(""), /\$\(whole\)/);
+  // A named save that is refused leaves no sandbox behind, and keeps the save.
+  const said = notWholeSaid("mine", "x is not what was saved", "box-9", true);
+  assert.match(said, /sandbox box-9 was destroyed/);
+  assert.match(said, /The template itself is kept/);
+  assert.match(notWholeSaid("mine", "x", "box-9", false), /could not be destroyed: run `rlocal sandbox destroy`/);
 });
