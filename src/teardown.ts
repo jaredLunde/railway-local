@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,4 +247,107 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const record = teardownPrepare(process.argv[2] ?? process.cwd(), limits.length === 3 && limits.every(value => value > 0) ? { snapshot: limits[0]!, containers: limits[1]!, sync: limits[2]! } : TEARDOWN_LIMITS_MS);
   for (const each of record.steps) process.stdout.write(`${each.ok ? "ok" : "FAILED"} ${each.step} (${each.ms} ms): ${each.detail}\n`);
   process.exit(record.steps.every(each => each.ok) ? 0 : 1);
+}
+
+// ---- a take's manifest and its after-check, run by the daemon (decision take-steps-in-the-daemon) ----
+//
+// The shells are the client's own (src/sandbox.ts `wholeWriteShell`, `wholeAfterShell`), so the manifest, the verdict
+// and the words are what they were when the client ran them through `sandbox exec`. What changes is who starts the
+// shell: the daemon, over the connection the client already holds, with no new exec process on a fork's path.
+
+/** What writing a take's manifest came to. `stillMs` is the wait for a still disk; `wholeMs` the syncs and the manifest (the shell's own figure). */
+export interface TakeWritten {
+  ok: boolean;
+  file: string;
+  /** The manifest's first line as written (`save <sandbox> <kind>`). */
+  firstLine?: string;
+  /** Why not, in the shell's words: `the disk was still being written (<file>)` after its wait, or how it ended. */
+  reason?: string;
+  totalMs: number;
+  stillMs?: number;
+  wholeMs?: number;
+  /** The length of one look for a still disk, in seconds (1, or the shorter one taken under a freeze). */
+  stillLookS: number;
+}
+
+/** What the source's after-check of a take said: `whole=ok`, or `whole=<why>` (the client's words, unchanged). The take's file is removed either way. */
+export interface TakeChecked {
+  ok: boolean;
+  said: string;
+  why?: string;
+  ms: number;
+}
+
+/** One look for a still disk under a freeze, in seconds: see `shorterStill`. */
+export const TAKE_STILL_FROZEN_S = 0.2;
+
+/**
+ * The client's manifest shell with a shorter look for a still disk. The shell touches a mark, waits ONE SECOND, and
+ * asks whether anything vouched is newer than the mark; then the mark becomes `<manifest>.at`, and the after-check
+ * refuses the take if anything vouched is newer than it. So what vouches is the after-check against a mark taken
+ * BEFORE the wait: every write after the mark is caught there, however long the wait was. The wait only decides how
+ * early a writer is noticed (before the capture instead of after it), and it must outlast the clock's tick so that
+ * "newer than the mark" can be true of a write that follows it (the kernel's coarse clock: 10 ms at most).
+ *
+ * Under a freeze the stores have no writer at all (their containers are frozen), so the one thing the second waits
+ * for there is somebody writing the workspace, the home or rlocal's own tree beside the daemon, which the
+ * after-check catches all the same. The wait is cut to `seconds` under a freeze only; under a stop seal, and for a
+ * take with no seal, it stays one second. Returns the shell unchanged when its wait is not found exactly once.
+ */
+export function shorterStill(shell: string, seconds: number): { shell: string; changed: boolean } {
+  const wait = "sleep 1; moved=";
+  if (!(seconds > 0 && seconds < 1) || shell.split(wait).length !== 2) return { shell, changed: false };
+  return { shell: shell.replace(wait, "sleep " + seconds + "; moved="), changed: true };
+}
+
+/** Runs one shell, awaited (the daemon answers meanwhile), bounded: its exit, what it printed, how long it took. */
+export function runTakeShell(script: string, timeoutMs: number): Promise<{ status: number; out: string; ms: number; timedOut?: boolean }> {
+  return new Promise(done => {
+    const began = performance.now();
+    let out = "";
+    let timedOut = false;
+    const child = spawn("sh", ["-c", script], { stdio: ["ignore", "pipe", "pipe"] });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.stdout.on("data", chunk => (out += chunk));
+    child.stderr.on("data", chunk => (out += chunk));
+    child.on("error", error => {
+      clearTimeout(timer);
+      done({ status: 127, out: String(error), ms: Math.round(performance.now() - began) });
+    });
+    child.on("close", code => {
+      clearTimeout(timer);
+      done({ status: code ?? 1, out, ms: Math.round(performance.now() - began), ...(timedOut ? { timedOut } : {}) });
+    });
+  });
+}
+
+/** What the manifest shell's run came to (`waited_s=`, `whole_ms=`; `whole=moving <file>` and exit 47 when the disk never stood still). */
+export function takeWritten(ran: { status: number; out: string; ms: number; timedOut?: boolean }, file: string, stillLookS: number): TakeWritten {
+  const wholeMs = Number(/(?:^|\n)whole_ms=(\d+)/.exec(ran.out)?.[1]);
+  const moving = /(?:^|\n)whole=moving (.*)/.exec(ran.out)?.[1];
+  let firstLine: string | undefined;
+  try {
+    firstLine = readFileSync(file, "utf8").split("\n")[0];
+  } catch {}
+  const ok = ran.status === 0 && Number.isFinite(wholeMs) && Boolean(firstLine) && existsSync(`${file}.at`);
+  const last = ran.out.trim().split("\n").filter(Boolean).pop() ?? "";
+  return {
+    ok,
+    file,
+    ...(ok ? { firstLine } : { reason: ran.timedOut ? "not finished in its time" : ran.status === 47 ? `the disk was still being written (${moving ?? last})` : ran.status === 0 ? "the shell ended well and the manifest is not there" : `exit ${ran.status}${last ? ` (${last.slice(0, 200)})` : ""}` }),
+    totalMs: ran.ms,
+    ...(Number.isFinite(wholeMs) ? { wholeMs, stillMs: Math.max(0, ran.ms - wholeMs) } : {}),
+    stillLookS,
+  };
+}
+
+/** What the after-check's run came to: the shell's last `whole=` line is the verdict, word for word. */
+export function takeChecked(ran: { status: number; out: string; ms: number; timedOut?: boolean }): TakeChecked {
+  const said = ran.out.trim().split("\n").filter(line => line.startsWith("whole=")).pop() ?? "";
+  if (ran.status === 0 && said === "whole=ok") return { ok: true, said, ms: ran.ms };
+  const why = said.startsWith("whole=") && said !== "whole=ok" ? said.slice("whole=".length) : ran.timedOut ? "the check did not finish in its time" : `the check ended with ${ran.status} and no verdict${ran.out.trim() ? ` (${ran.out.trim().split("\n").pop().slice(0, 200)})` : ""}`;
+  return { ok: false, said: said && said !== "whole=ok" ? said : `whole=${why}`, why, ms: ran.ms };
 }

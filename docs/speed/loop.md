@@ -1701,3 +1701,21 @@ drop then. `savedAs` reads the take's own file (`template-whole.<save|fork|captu
 if several) and the old path only when there is none, so the client's copy to the old path in a copy can go.
 
 The prepare's copy to the old path is dropped: a resume reads the capture's own file by name (client `d60c96d`).
+
+### A sealing take's manifest and its after-check are the daemon's (decision `take-steps-in-the-daemon`; unit only)
+
+`POST /seal { token, by, take: { kind: "fork" | "named", token, stores? } }` seals (or joins), then writes that
+take's manifest into `template-whole.<fork|save>.<token>` by the client's own shell, run by the daemon. The answer
+carries `take { ok, file, firstLine, reason?, totalMs, stillMs, wholeMs, stillLookS }` and
+`parts { freeze { list, pauseApps, durable, pauseStores }, take { stillMs, wholeMs, totalMs } }`, all ms. A manifest
+that could not be written leaves the seal standing and says so in `take`. `POST /take-check { kind, token, stores? }`
+runs the client's own after-check for that take and answers `{ ok, said, why?, ms }`, `said` being the shell's
+`whole=…` line; the take's file is removed either way. A client that sends no `take` is answered as before.
+
+The one-second look for a still disk is 0.2 s under a freeze, and one second otherwise. Why that is sound, read
+from the client's shells: the mark is touched before the wait and becomes the manifest's `.at`; the after-check
+refuses the take if anything vouched is newer than that mark. So every write after the mark is caught by the
+after-check however long the wait was, and the wait only decides whether a writer is noticed before the capture
+or after it. It must outlast the clock's tick (10 ms at most). Under a freeze the stores have no writer; what the
+second waited for there is somebody writing the workspace, the home or rlocal's own tree beside the daemon. Not
+measured: what the shorter look and the daemon-run shell save live.

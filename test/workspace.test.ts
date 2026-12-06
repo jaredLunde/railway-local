@@ -1872,6 +1872,140 @@ test("a hold renewed by its own holder is accepted under a seal (decision holds-
   }
 });
 
+test("a sealing take's manifest is written by the daemon as part of /seal, and its after-check is a daemon request (decision take-steps-in-the-daemon): the client's own shells, the take's own file, timings by part; a client that sends no take is answered as before", async () => {
+  const { WorkspaceCore, takeOf } = await import("../src/workspace-server.ts");
+  const { TAKE_STILL_FROZEN_S, runTakeShell, shorterStill, takeChecked, takeWritten } = await import("../src/teardown.ts");
+  const { freezeWorkload } = await import("../src/docker.ts");
+  const { manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell } = await import("../src/sandbox.ts");
+
+  // What a take is: its kind (the manifest's first line), a token (the end of its file's name), and optionally its stores.
+  assert.deepEqual(takeOf({ kind: "fork", token: "abc123" }), { take: { kind: "fork", token: "abc123" } });
+  assert.deepEqual(takeOf({ kind: "named", token: "0123456789ab", stores: ["/data/db", "/var/lib/docker/volumes"] }).take?.stores, ["/data/db", "/var/lib/docker/volumes"]);
+  assert.match(String(takeOf({ kind: "automatic", token: "abc" }).error), /fork or named/);
+  for (const token of ["", "../x", "a b", "abc.at", "x".repeat(81)]) assert.match(String(takeOf({ kind: "fork", token }).error), /letters and digits/);
+  for (const stores of [["relative"], ["/a'; rm -rf /"], ["/a$(x)"], "/data"]) assert.match(String(takeOf({ kind: "fork", token: "abc", stores }).error), /absolute paths/);
+
+  // The shell is the client's own, told the take's own file; under a freeze its one-second look is shorter, and
+  // nothing else of it changes. A shell whose wait is not found exactly once is left as it is.
+  const file = manifestFile("fork", "abc123");
+  const whole = wholeWriteShell("sbx-1", "fork", vouchedFor("app", "fork", ["/data/db"]), 120, file);
+  assert.ok(whole.includes("save sbx-1 fork") && whole.includes(`M=${file}`) && whole.split("sleep 1; moved=").length === 2);
+  const shorter = shorterStill(whole, TAKE_STILL_FROZEN_S);
+  assert.deepEqual([shorter.changed, shorter.shell, TAKE_STILL_FROZEN_S], [true, whole.replace("sleep 1; moved=", "sleep 0.2; moved="), 0.2]);
+  // The mark is touched before the wait and becomes the manifest's `.at`, which the after-check judges by: that
+  // order is what makes the shorter wait sound, and it is the client's shell's own.
+  assert.ok(shorter.shell.indexOf('touch "$M.mark"') < shorter.shell.indexOf("sleep 0.2") && shorter.shell.indexOf("sleep 0.2") < shorter.shell.indexOf('mv "$M.mark" "$M.at"'));
+  assert.ok(wholeAfterShell("app", vouchedFor("app", "fork", ["/data/db"]), file).includes('wnew "$t" "$M.at"'));
+  assert.deepEqual([shorterStill("echo nothing to wait for", 0.2).changed, shorterStill(`${whole}\nsleep 1; moved=`, 0.2).changed, shorterStill(whole, 1).changed, shorterStill(whole, 0).changed], [false, false, false, false]);
+
+  // The shell run by the daemon, awaited: what it wrote and what each part took.
+  const dir = scratchDir("rlocal-take-");
+  const own = join(dir, "template-whole.fork.abc123");
+  const wrote = takeWritten(await runTakeShell(`touch '${own}.at'; echo waited_s=0; echo "save sbx-1 fork" > '${own}'; sleep 0.1; echo whole_ms=40`, 5000), own, 0.2);
+  assert.deepEqual([wrote.ok, wrote.file, wrote.firstLine, wrote.wholeMs, wrote.stillLookS, wrote.reason], [true, own, "save sbx-1 fork", 40, 0.2, undefined]);
+  assert.ok(wrote.totalMs >= 100 && wrote.stillMs === wrote.totalMs - 40);
+  const moving = takeWritten(await runTakeShell(`echo "whole=moving /work/app/x"; exit 47`, 5000), join(dir, "none"), 1);
+  assert.deepEqual([moving.ok, moving.reason, moving.stillLookS], [false, "the disk was still being written (/work/app/x)", 1]);
+  const cut = takeWritten(await runTakeShell("sleep 5", 100), join(dir, "none"), 1);
+  assert.deepEqual([cut.ok, cut.reason], [false, "not finished in its time"]);
+  assert.match(String(takeWritten(await runTakeShell("echo no; exit 1", 5000), join(dir, "none"), 1).reason), /^exit 1 \(no\)$/);
+  // The after-check's verdict is the shell's line, word for word.
+  assert.deepEqual(takeChecked({ status: 0, out: "whole=ok\n", ms: 7 }), { ok: true, said: "whole=ok", ms: 7 });
+  assert.deepEqual(takeChecked({ status: 48, out: "whole=/work/app/x was written after the disk was synced for the save\n", ms: 9 }), { ok: false, said: "whole=/work/app/x was written after the disk was synced for the save", why: "/work/app/x was written after the disk was synced for the save", ms: 9 });
+  assert.equal(takeChecked({ status: 2, out: "sh: no\n", ms: 1 }).ok, false);
+  assert.equal(takeChecked({ status: 1, out: "whole=ok\n", ms: 1 }).ok, false, "a pass needs the shell to have ended well");
+
+  // The freeze says what each of its parts took.
+  const row = (service: string) => ({ id: `id-${service}`, service, name: `app-${service}-1`, state: "running", health: "", exitCode: 0, root: "/work/app" });
+  const frozen = await freezeWorkload("app", "railway-router", service => service === "db", () => false, { rows: async () => [row("api"), row("db")], run: async args => ({ status: 0, stdout: args[0] === "exec" ? "postgres: CHECKPOINT\n" : "", stderr: "" }) });
+  assert.deepEqual([frozen.ok, Object.keys(frozen.ms ?? {}).sort()], [true, ["durable", "list", "pauseApps", "pauseStores"]]);
+
+  // The daemon: /seal with a take seals, then writes that take's manifest; the answer carries it and the parts.
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const asked: Array<{ what: string; take: unknown; frozen?: boolean; lock: string }> = [];
+  let daemon: InstanceType<typeof WorkspaceCore>;
+  const options = {
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "the-base" },
+    build: async () => ({ ok: true }),
+    sealKind: () => "freeze" as const,
+    freezeServices: async () => ({ ok: true, frozen: ["api-1", "db-1"], durable: ["db: postgres: CHECKPOINT"], ms: { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 } }),
+    thawServices: async () => ({ ok: true, missing: [] as string[] }),
+    stopServices: async () => ({ ok: true }),
+    restartServices: async () => ({ ok: true }),
+    writeTake: async (take: { kind: string; token: string }, context: { frozen: boolean }) => {
+      asked.push({ what: "write", take, frozen: context.frozen, lock: daemon.lock });
+      return take.token === "moving" ? { ok: false, file: `/w/template-whole.fork.${take.token}`, reason: "the disk was still being written (/work/app/x)", totalMs: 120_000, stillLookS: 0.2 } : { ok: true, file: `/w/template-whole.${take.kind === "fork" ? "fork" : "save"}.${take.token}`, firstLine: `save the-base ${take.kind}`, totalMs: 650, stillMs: 210, wholeMs: 440, stillLookS: 0.2 };
+    },
+    checkTake: async (take: { kind: string; token: string }) => (asked.push({ what: "check", take, lock: daemon.lock }), take.token === "abc123" ? { ok: true, said: "whole=ok", ms: 5 } : { ok: false, said: "whole=/x was written after the disk was synced for the save", why: "/x was written after the disk was synced for the save", ms: 6 }),
+  };
+  daemon = new WorkspaceCore(options).start();
+  const post = async (route: string, body: Record<string, unknown> = {}) => (await daemon.handle(route, body)).reply as Record<string, any>;
+  try {
+    await daemon.barrier();
+    // Not a take: refused before anything is sealed.
+    const refused = await post("/seal", { token: "fork-0", take: { kind: "fork", token: "../etc" } });
+    assert.deepEqual([refused.ok, daemon.lock, asked.length], [false, "open", 0]);
+    assert.match(refused.reason, /letters and digits/);
+    // A fork's take: sealed first (the manifest is written under the seal, the workload frozen), then the manifest.
+    const fork = await post("/seal", { token: "fork-1", by: "fork", take: { kind: "fork", token: "abc123", stores: ["/data/db"] } });
+    assert.deepEqual(asked, [{ what: "write", take: { kind: "fork", token: "abc123", stores: ["/data/db"] }, frozen: true, lock: "sealed" }]);
+    assert.deepEqual([fork.ok, fork.take.ok, fork.take.file, fork.take.firstLine, fork.take.stillLookS], [true, true, "/w/template-whole.fork.abc123", "save the-base fork", 0.2]);
+    // The seal's parts, for whoever splits its time: the freeze by its Docker calls, the manifest by its wait and its writing.
+    assert.deepEqual(fork.parts, { freeze: { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 }, take: { stillMs: 210, wholeMs: 440, totalMs: 650 } });
+    assert.match(fork.steps.map((step: { step: string }) => step.step).join("|"), /freeze the workload containers.*\|manifest\|sync\|the take's manifest \(template-whole\.fork\.abc123: still 210 ms, syncs and manifest 440 ms\)$/);
+    // A named save in flight beside it joins the seal and writes ITS OWN manifest.
+    const save = await post("/seal", { token: "save-1", by: "save", take: { kind: "named", token: "0123456789ab" } });
+    assert.deepEqual([save.ok, save.joined, save.take.file, save.take.firstLine, save.parts], [true, true, "/w/template-whole.save.0123456789ab", "save the-base named", { take: { stillMs: 210, wholeMs: 440, totalMs: 650 } }]);
+    // The after-check of each take is a request, answered under the seal; each names its own take.
+    const checked = await post("/take-check", { kind: "fork", token: "abc123", stores: ["/data/db"] });
+    assert.deepEqual([checked.ok, checked.said, checked.ms, asked.at(-1)], [true, "whole=ok", 5, { what: "check", take: { kind: "fork", token: "abc123", stores: ["/data/db"] }, lock: "sealed" }]);
+    const moved = await post("/take-check", { kind: "named", token: "0123456789ab" });
+    assert.deepEqual([moved.ok, moved.said, moved.why], [false, "whole=/x was written after the disk was synced for the save", "/x was written after the disk was synced for the save"]);
+    assert.match((await post("/take-check", { kind: "fork", token: "no/pe" })).error, /letters and digits/);
+    await post("/unseal", { token: "fork-1" });
+    await post("/unseal", { token: "save-1", wait: true });
+    // A manifest that could not be written: the seal stands and the answer says so; its asker lifts its hold.
+    const still = await post("/seal", { token: "fork-2", take: { kind: "fork", token: "moving" } });
+    assert.deepEqual([still.ok, still.take.ok, still.take.reason, daemon.lock], [true, false, "the disk was still being written (/work/app/x)", "sealed"]);
+    assert.match(still.steps.at(-1).step, /^the take's manifest \(NOT written: the disk was still being written/);
+    await post("/unseal", { token: "fork-2", wait: true });
+    // A client that sends no take is answered as before: sealed, no take, no manifest of a take written.
+    const before = asked.length;
+    const old = await post("/seal", {});
+    assert.deepEqual([old.ok, "take" in old, asked.length - before, old.parts], [true, false, 0, { freeze: { list: 11, pauseApps: 22, durable: 33, pauseStores: 44 } }]);
+    await post("/unseal", { wait: true });
+  } finally {
+    daemon.close();
+  }
+  // A daemon with no way to write or check a take says so, and its asker runs the shell as before.
+  const { root: bareRoot, state: bareState } = scratch();
+  git(bareRoot, "init", "-q", "-b", "main");
+  git(bareRoot, "add", "-A");
+  git(bareRoot, "commit", "-q", "-m", "one");
+  const bare = new WorkspaceCore({ root: bareRoot, stateDir: bareState, quietMs: 20, build: async () => ({ ok: true }), stopServices: async () => ({ ok: true }), restartServices: async () => ({ ok: true }) }).start();
+  try {
+    await bare.barrier();
+    const answer = (await bare.handle("/seal", { take: { kind: "fork", token: "abc" } })).reply as Record<string, any>;
+    assert.deepEqual([answer.ok, answer.take.ok], [true, false]);
+    assert.match(answer.take.reason, /cannot write a take's manifest/);
+    assert.match(((await bare.handle("/take-check", { kind: "fork", token: "abc" })).reply as Record<string, any>).error, /cannot check a take/);
+  } finally {
+    bare.close();
+  }
+  // And the daemon gives its core the client's own shells, the take's own file, and the shorter look only under a freeze.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  const hooks = cli.slice(cli.indexOf("writeTake: async (take, context) => {"), cli.indexOf("checkTake: async take =>") + 400);
+  assert.ok(hooks.includes('manifestFile(take.kind === "fork" ? "fork" : "save", take.token)') && hooks.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file)'));
+  assert.ok(hooks.includes("context.frozen ? shorterStill(whole, TAKE_STILL_FROZEN_S) : { shell: whole, changed: false }"));
+  assert.ok(hooks.includes("takeChecked(await runTakeShell(wholeAfterShell(slug, vouchedFor(slug, take.kind, take.stores ?? takeStores()), manifestFile("));
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);

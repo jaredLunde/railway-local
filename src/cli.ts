@@ -10,7 +10,7 @@ import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, li
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
-import { captureManifestFile, installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
+import { TAKE_STILL_FROZEN_S, captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, shorterStill, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, vouchedFor, wholeWriteShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -869,6 +869,8 @@ async function serve(flags: Flags): Promise<void> {
   };
   // Made after the core (its gate reads the core's lock); /state reads it through this.
   let restarts: RestartSupervisor | undefined;
+  // The data a sealing take vouches for when its asker names none: the plan's mounted volumes and Docker's own.
+  const takeStores = (): string[] => [...new Set(current.plan.services.flatMap(service => service.volumes.flatMap(volume => (volume.hostPath ? [volume.hostPath] : []))))].concat(DOCKER_VOLUMES);
   // The guard, installed and read back now, at this daemon's start: before the core starts, and so before anything
   // is started or carried (decision guard-at-start). The supervisor's gate only reads the answer; /state says it. A guard
   // that could not be installed is asked again by the record itself, and the first that holds releases what was held.
@@ -944,6 +946,22 @@ async function serve(flags: Flags): Promise<void> {
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb, undefined, sizeRecord(first.evaluated.root)),
     notStarted: () => restarts?.notStarted() ?? [],
+    // A sealing take's manifest and its after-check, run here over the connection the client already holds
+    // (decision take-steps-in-the-daemon): the client's own shells (src/sandbox.ts), so the file, the first line,
+    // the verdict and the words are what they were through `sandbox exec`. The stores are the asker's, or this
+    // plan's mounts and Docker's volumes as the client takes them under a seal.
+    ...(process.env.RAILWAY_SANDBOX_ID
+      ? {
+          writeTake: async (take, context) => {
+            const file = manifestFile(take.kind === "fork" ? "fork" : "save", take.token);
+            const whole = wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file);
+            // Under a freeze the look for a still disk is shorter (src/teardown.ts `shorterStill` says why it is sound).
+            const still = context.frozen ? shorterStill(whole, TAKE_STILL_FROZEN_S) : { shell: whole, changed: false };
+            return takeWritten(await runTakeShell(still.shell, 300_000), file, still.changed ? TAKE_STILL_FROZEN_S : 1);
+          },
+          checkTake: async take => takeChecked(await runTakeShell(wholeAfterShell(slug, vouchedFor(slug, take.kind, take.stores ?? takeStores()), manifestFile(take.kind === "fork" ? "fork" : "save", take.token)), 120_000)),
+        }
+      : {}),
     // A check is answered from its record only if no workload container died, started or restarted since (the
     // supervisor's own events, and Docker's start and finish times for what happened while no daemon watched) and
     // every one is healthy now (Docker's word, asked each time).

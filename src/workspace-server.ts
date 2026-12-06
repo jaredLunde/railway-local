@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
+import type { TakeChecked, TakeWritten } from "./teardown.ts";
 import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
@@ -246,6 +247,25 @@ interface VerifiedRecord {
   failures?: string[];
 }
 
+/** One take of this disk that seals: a fork's, or a named save's. `token` names its manifest's file; `stores` are the data paths it vouches for (the asker's, or the daemon's own plan's when none are given). */
+export interface Take {
+  kind: "fork" | "named";
+  token: string;
+  stores?: string[];
+}
+
+/** A take as a request gives it, or why it is not one. The token is letters and digits only: it is the end of a file's name. */
+export function takeOf(body: unknown): { take?: Take; error?: string } {
+  const given = (body ?? {}) as { kind?: unknown; token?: unknown; stores?: unknown };
+  if (given.kind !== "fork" && given.kind !== "named") return { error: "a take's kind is fork or named" };
+  if (typeof given.token !== "string" || !/^[A-Za-z0-9]{1,80}$/.test(given.token)) return { error: "a take's token is 1 to 80 letters and digits" };
+  if (given.stores !== undefined && !(Array.isArray(given.stores) && given.stores.length <= 50 && given.stores.every(path => typeof path === "string" && /^\/[^\0\n'"`$\\]{1,400}$/.test(path)))) return { error: "a take's stores are absolute paths" };
+  return { take: { kind: given.kind, token: given.token, ...(given.stores ? { stores: given.stores as string[] } : {}) } };
+}
+
+/** The freeze's own parts, each in ms: the listing, the apps' pause, the stores' durable commands, the stores' pause. */
+export type FreezeMs = { list: number; pauseApps?: number; durable?: number; pauseStores?: number };
+
 /** What a check answers: how many passed and failed, the failures as sentences, and each check's row. */
 export type CheckAnswer = { passed: number; failed: number; failures?: string[]; results?: Array<{ group: string; ok: boolean; subject: string; what: string; target: string; detail: string }> };
 
@@ -308,7 +328,15 @@ export interface CoreOptions {
    * (RLOCAL_SEAL=stop is the switch back); a core given no `sealKind` stops.
    */
   sealKind?: () => "stop" | "freeze";
-  freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string }>;
+  freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; notDurable?: string[]; container?: string; detail?: string; ms?: FreezeMs }>;
+  /**
+   * A sealing take's manifest, written by the daemon itself once the seal is taken or joined (decision
+   * take-steps-in-the-daemon): the still-disk wait, the syncs and the manifest, into the take's own file. `frozen`
+   * says whether the workload is frozen (the wait for a still disk may then be shorter).
+   */
+  writeTake?: (take: Take, context: { frozen: boolean }) => Promise<TakeWritten>;
+  /** The source's after-check of a take: reads and removes that take's file only. */
+  checkTake?: (take: Take) => Promise<TakeChecked>;
   thawServices?: () => Promise<{ ok: boolean; missing?: string[]; detail?: string }>;
   /**
    * After a thaw: resolves when no workload container fails or awaits a healthcheck any more (Docker's probes fail
@@ -1156,13 +1184,40 @@ export class WorkspaceCore {
     if (this.sealers.size === 0 && this.lock === "sealed") await this.unseal({ lapse: true }).catch(() => undefined);
   }
 
+  /** Writes a take's manifest under the seal in force. Never throws: what went wrong is the answer. */
+  private async takeManifest(take: Take): Promise<TakeWritten> {
+    if (!this.options.writeTake) return { ok: false, file: "", reason: "this daemon cannot write a take's manifest: run the shell as before", totalMs: 0, stillLookS: 1 };
+    try {
+      return await this.options.writeTake(take, { frozen: this.frozen });
+    } catch (error) {
+      return { ok: false, file: "", reason: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200), totalMs: 0, stillLookS: 1 };
+    }
+  }
+
+  /**
+   * `POST /take-check { kind, token, stores? }`: the source's after-check of one take, once the platform has
+   * acknowledged its capture. Nothing vouched moved since the take's mark and no container of a store ran
+   * (`whole=ok`), or what did (`whole=<why>`): the client's own shell and words, run here. That take's file and
+   * mark are removed whatever the answer; no other take's is read or touched. Answered at any lock.
+   */
+  private async takeCheck(body: unknown): Promise<Record<string, unknown>> {
+    const { take, error } = takeOf(body);
+    if (!take) return { ok: false, error };
+    if (!this.options.checkTake) return { ok: false, error: "this daemon cannot check a take: run the shell as before" };
+    try {
+      return { ...(await this.options.checkTake(take)) };
+    } catch (failed) {
+      return { ok: false, error: (failed instanceof Error ? failed.message : String(failed)).split("\n")[0]!.slice(0, 200) };
+    }
+  }
+
   /**
    * Seal (design 4.4), for a fork or a save: requests in flight and the build are waited for, no git process is
    * running, the work in progress is committed, the workload containers are stopped and removed, HEAD, branch and
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]> }> {
+  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number; take?: Take } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]>; take?: TakeWritten; parts?: { freeze?: FreezeMs; take?: { stillMs?: number; wholeMs?: number; totalMs: number } } }> {
     // Another seal is being taken right now: this one waits for THAT seal to end and joins it (or, if it was given
     // up, takes its own). It never waits for the other holder to release.
     if (this.lock === "sealing") await this.until(() => this.lock !== "sealing", options.waitMs ?? 10 * 60_000);
@@ -1170,7 +1225,9 @@ export class WorkspaceCore {
     // kind this one asked for, and stays so until the last holder releases.
     if (this.lock === "sealed") {
       this.holdSeal(options);
-      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid() };
+      // A take that joins writes its own manifest too: the base is as still for it as for the take that sealed.
+      const written = options.take ? await this.takeManifest(options.take) : undefined;
+      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid(), ...(written ? { take: written, parts: { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } } : {}) };
     }
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -1204,7 +1261,7 @@ export class WorkspaceCore {
     // One seal may say its own kind (`/seal { kind }`: a measurement of the two on one base); otherwise the daemon's.
     let freeze = (options.kind ?? this.options.sealKind?.()) === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
     const stop = async (): Promise<{ ok: boolean; container?: string; detail?: string }> => (this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true });
-    let stopped: { ok: boolean; container?: string; detail?: string; durable?: string[]; notDurable?: string[] } = freeze ? await freeze().catch(error => ({ ok: false, container: String(error) })) : await stop();
+    let stopped: { ok: boolean; container?: string; detail?: string; durable?: string[]; notDurable?: string[]; ms?: FreezeMs } = freeze ? await freeze().catch(error => ({ ok: false, container: String(error) })) : await stop();
     // Correct before fast: a store that could not be made durable (its command failed, or it is a store no
     // command is known for) is never frozen as it is. The whole workload is thawed and stopped cleanly, as a seal
     // under RLOCAL_SEAL=stop does, and the reply and /state say so.
@@ -1240,7 +1297,16 @@ export class WorkspaceCore {
     this.upAgain.clear();
     this.restarted = undefined;
     this.holdSeal(options);
-    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid() };
+    // The take's own manifest, last, under the seal just taken (decision take-steps-in-the-daemon). A manifest that
+    // could not be written does not undo the seal: the answer says so (`take.ok`), and its asker lifts its hold.
+    let written: TakeWritten | undefined;
+    if (options.take) {
+      written = await this.takeManifest(options.take);
+      did(`the take's manifest (${written.ok ? `${written.file.split("/").pop()}: still ${written.stillMs ?? "?"} ms, syncs and manifest ${written.wholeMs ?? "?"} ms` : `NOT written: ${written.reason}`})`);
+    }
+    // The seal's own parts for whoever splits its time: the freeze by its Docker calls, the take's manifest by its wait and its writing.
+    const parts = { ...(freeze && stopped.ms ? { freeze: stopped.ms } : {}), ...(written ? { take: { ...(written.stillMs !== undefined ? { stillMs: written.stillMs } : {}), ...(written.wholeMs !== undefined ? { wholeMs: written.wholeMs } : {}), totalMs: written.totalMs } } : {}) };
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid(), ...(written ? { take: written } : {}), ...(Object.keys(parts).length ? { parts } : {}) };
   }
 
   /**
@@ -2148,7 +2214,12 @@ export class WorkspaceCore {
       return { status: taken.held ? 200 : 409, reply: { where: this.where(), ...taken } };
     }
     if (route === "/release") return { status: 200, reply: { where: this.where(), ...this.release() } };
-    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}), ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(typeof body.by === "string" && body.by ? { by: body.by.slice(0, 80) } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}) })) } };
+    if (route === "/take-check") return { status: 200, reply: { where: this.where(), ...(await this.takeCheck(body)) } };
+    if (route === "/seal") {
+      // A take that is not one is refused before anything is sealed: its asker would wait for a manifest that never comes.
+      if (body.take !== undefined && !takeOf(body.take).take) return { status: 200, reply: { where: this.where(), ok: false, reason: takeOf(body.take).error } };
+    }
+    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(body.take !== undefined ? { take: takeOf(body.take).take! } : {}), ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}), ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(typeof body.by === "string" && body.by ? { by: body.by.slice(0, 80) } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}) })) } };
     if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true, ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(body.force === true ? { force: true } : {}) })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
