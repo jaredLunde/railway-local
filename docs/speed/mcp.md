@@ -690,7 +690,7 @@ proven, on a sandbox of the same project); twelve forks.
 Commits `1dea65d`, `b1d6342`, `cb457d6`, `2850922`, `f1ab050`, `034f8e8`, `d657d4f`, `5527531` (`7d0a000` is
 withdrawn by `2850922`). Each item: what it is, and how it is known. Where 8.8 says "missing" for one of these,
 this section is what is true now. "Unit" names a test in `test/mcp/tools.test.ts` unless another file is named.
-Live: no item of this section has been run live by this layer yet (one run is queued behind the stories').
+Live: see "Seen live" below the table (two runs on 2026-12-06; the by-name and from-inside legs were not in them).
 
 | Item | What the tools do now | Known by |
 |---|---|---|
@@ -714,6 +714,35 @@ Live: no item of this section has been run live by this layer yet (one run is qu
 
 Crossings added to `MCP_ENTRY_POINTS`: `startSession` (src/connection.ts), `mapTrees` (src/link.ts),
 `settleShellLine` (src/settle.ts).
+
+#### Seen live (2026-12-06, `test/mcp/inside-live.ts` without `MCP_LIVE_FULL`, report `test/reports/tools-from-inside.json`)
+
+Two runs, each one small sandbox (1 vCPU / 2 GB asked, 2,259 MB reported) and two small forks, `RLOCAL_AUTO_TEMPLATE=off`,
+beside three other owners' sandboxes. Run 1 at `c0906ce`: 33 of 42. Run 2 at `8823bb0`: **38 of 42** in 882 s; every
+sandbox destroyed by id and verified gone both times. Times are one sample each, taken under load, and are not
+comparisons: beside each is this Mac's 1-minute load, and the sandbox's own CPU pressure (avg10) and steal over the
+last sampling window (read in the sandbox at most every 45 s). The report has them per step.
+
+| Item | Seen (run 2 unless said) | Time, load, sandbox CPU pressure / steal |
+|---|---|---|
+| A waiting status on a start that went quiet (8.13 of the hand-backs, `843dc70`) | Run 1: the first `railway_status` returned "gone quiet" at 377 s, STARTING, right after the start's own "built in 5m2s" and "Start" lines. Cause: the silence was taken from the client's "nothing from … for 301 s" line, whose counter had not restarted at those lines. Fixed in `8823bb0` (silence is what the log proves: since the first line of the trailing run). Run 2: one `railway_status` waited to READY, no quiet return. | 280.5 s to READY; load 12.4; 58 % / n/a |
+| Logs by name, from a checkout with no record | The api's log of a sandbox that checkout did not start. | 6.7 s; 11.9; 58 % |
+| The hash on an edit is the caller's | Read, then an edit carrying the read's hash, applied; the shifted edit applied at the file's own indentation; the result shows the region as it stands. | read 0.7 s, edit 1.3 s; 11.9; 58 % |
+| Old files on this machine | The edit's result and the next `railway_status` name the file that is now old here. | status 5.6 s; 11.7; 58 % |
+| `railway_run` behind the build barrier | The command saw the edit's generation. | 45.3 s (the build); 8.6; 80 % / 34.5 % |
+| Logs behind the barrier (S3, S5) | `railway_logs` called at once after an edit waited for the build and named the edit's generation. | 64.0 s; 13.6; 71 % / 32.7 % |
+| Sweep, an edit per candidate (S2, S9) | Two forks made, each edited and built, the command run in each, each row one generation past the base; each fork holds only its own edit, the base neither. | 297.5 s; 6.9; 29 % / 9.2 % |
+| Where the work is (S1) | Run 1: the branch named did NOT hold the uncommitted edit (it was at the seed commit); the edit was in `refs/rlocal/<id8>/wip/<branch>`. The words were wrong for uncommitted work; fixed in `8823bb0` (the result names the snapshot ref beside the branch). Run 2: fork and base, the snapshot ref named holds the edit (read with git). | down fork 12.8 s and 13.3 s, destroy 11.1 s; 7 to 7.4 |
+| Pages under a check; production behind (S4) | The named page and the service's root requested at the preview address, a 404 listed; status then says production is behind what was verified. | check 21.0 s, status 5.4 s; 9.1; 54 % / 5.7 % |
+| `railway_open` | Prepared in one exec: login-file lines, the server loads inside, registered with the agent CLI, hand-over note; with no host's server running, "nothing was registered" is said. After a resume by name it prepares that sandbox. | 21.9 s first, 14.4 s after the resume; 9.7 and 8.1; 54 % and 70 % |
+| Resume, case 1 (S7) | `railway_up resume=<name>` from the checkout with no record: status says RESUMED, still running, the same sandbox; the other thread's edits are there. | status 33.8 s; 8; 70 % / 10.4 % |
+| Resume when gone (S7, cases 2 and 3) | **FAILED both runs**, 4 checks: the client refused in 1 s with "Nothing named <name> can be resumed … the platform holds no capture or save of one, and this repository holds no branch it exported". The repository did hold its branch: by read of `chooseResume` (src/sandbox.ts) and the refs in the run's checkout, the sweep's two forks had each exported their own copy of the base's branch, so three refs end in `/<name>` and the refs case, which wants exactly one, answers "nothing". Why no capture was listed was not looked into. Not this layer's code. | refusal 8.5 s; 8.6 |
+
+Not exercised live by this layer (the legs are behind `MCP_LIVE_FULL=1`, which was not run): everything by name except
+logs (status, read, edit, run, check with the "Wiring:" line, pages and `fresh` by name, the fork refusal), a second
+`railway_open` and open by name, and all the tools from inside (the relay, forks from inside, keep-one, the inside
+words). Not exercised at all: the unreachable-sandbox words, the daemon's `orphanedTurns` and `homeFit`, the door's
+port record, a copy opened for a host. The feed is rewritten every 10 s at rest now, not 2.5 s (`94e32f8`).
 
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
