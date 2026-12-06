@@ -237,11 +237,16 @@ never do. "Runs" says where its processes execute.
     (`/etc/sandbox/pre-teardown`, `src/teardown.ts`: snapshot, force-remove the workload containers, sync, each
     under its own limit; then, with what is left of 26 s, the save's manifest by the client's shell, so a prepared
     capture is not read as a crash image: an earlier save's manifest is removed first, and a prepare cut anywhere
-    leaves none; `c00cb7c`, unit only). The daemon starts no container it found on the disk unless the lock is
+    leaves none, and so does one whose containers or sync step failed: nothing is vouched for, and paused containers
+    are killed before removal; `c00cb7c`, `689b5fe`, unit, and once live under the freeze). The daemon starts no container it found on the disk unless the lock is
     open and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`; `/state.notStarted`
-    says what was left and why; `0b382d0`, unit only). The ready procedure takes what the copy's data is from its
+    says what was left and why; `0b382d0`. The guard is installed at the first need, not at the daemon's start, and what
+    the gate held is kept in `not-started.json`, asked again every 30 s and taken as due by a successor; `e7f683e`;
+    measured live, `test/reports/seal-freeze-live.json`). The ready procedure takes what the copy's data is from its
     caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;
-    decision ready-says-data; `4b05450`, unit only); `POST /saved` has the daemon name its sandbox in its own
+    decision ready-says-data; `4b05450`, unit only; when the disk cannot say, the data is `unknown` and once-claims
+    stand, and a daemon names its sandbox in a manifest that names none at its first start, unless the settle mark
+    names another: then it comes up preparing; decision ready-data-unknown, `30c42d6`, unit only); `POST /saved` has the daemon name its sandbox in its own
     manifest before an unsealed save. `POST /hold` and `/release` keep builds and applies from starting over an
     automatic save's capture (edits are answered at once, a `/run` is not refused, it lifts by itself in 60 s at
     most; asked again by its holder it is renewed whatever has queued; `9cb5b40`, `5243c5d`, unit only). A seal says what it waits for (`/state.sealing`) and its wait is bounded
