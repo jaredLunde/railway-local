@@ -211,3 +211,16 @@ test("S7: the code tree a person left and gets back, how the second thread came 
   assert.equal(bringUpSeconds([call("railway_up", 10_100, 100, "Started"), call("railway_status", 70_000, 59_000, "launchpad: FAILED.")]), null);
   assert.doesNotMatch(Object.values(PROMPTS).join(" "), /railway_|template|capture|resume\b/);
 });
+
+test("S7: what the tools said of the data decides which check the way back is held to", async () => {
+  const { dataTold } = await import("./s7.ts");
+  assert.equal(dataTold(["resuming x from its save of 2026-12-05 02:00 UTC (k): code … Its data is the data saved with it."]), "as left");
+  assert.equal(dataTold(["This sandbox was RESUMED, from the disk the platform held (case 2 of 3). Its data is gone: this is a fresh fork of the environment as it is now."]), "gone");
+  assert.equal(dataTold(["generation 1, live"]), "not said");
+});
+test("S9: a sweep row ERROR is a candidate that got no trial", async () => {
+  const { sweepErrors, ranWhere } = await import("./s9.ts");
+  const steps = [{ tool: "railway_sweep", input: {}, output: "  PASS  sweep-05-rename-then-index  fork a  on generation 1  ok\n  ERROR  sweep-02-lower-in-place  fork b  on generation 1  Not run\n" }];
+  assert.deepEqual(sweepErrors(steps), [{ candidate: "sweep-02-lower-in-place", fork: "b" }]);
+  assert.deepEqual([...ranWhere(steps)], [["a", "05"]]);
+});

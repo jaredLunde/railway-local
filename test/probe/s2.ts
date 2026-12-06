@@ -99,9 +99,14 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const forked = await story.turn("turn 2 three forks", PROMPTS.forks, 45);
   const forkCalls = forked.steps.filter(step => step.tool === "railway_fork");
   run.check("transcript: it forked the sandbox", forkCalls.length > 0, forkCalls.map(step => JSON.stringify(step.input)).join(" ") || "no railway_fork");
-  const sweptForks = forked.steps.filter(step => step.tool === "railway_sweep").flatMap(step => [...step.output.matchAll(/^\s+(?:PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+  const sweptForks = forked.steps.filter(step => step.tool === "railway_sweep").flatMap(step => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL|ERROR)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ verdict: match[1]!, candidate: match[2]!, fork: match[3]! })));
+  const sweepErrors = sweptForks.filter(row => row.verdict === "ERROR");
+  run.check("transcript: no candidate of a sweep was left not run or not built (a row ERROR is that candidate's failure, not dropped)", sweepErrors.length === 0 || sweepErrors.every(row => sweptForks.some(other => other.candidate === row.candidate && other.verdict !== "ERROR")), sweepErrors.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "no ERROR row");
+  const sweepWithEdits = forked.steps.filter(step => step.tool === "railway_sweep" && JSON.stringify(step.input ?? {}).includes('"edits"')).length;
+  outcome.sweepWithEdits = sweepWithEdits > 0;
+  run.note("railway_sweep with { edits, command } per fork in one call", sweepWithEdits ? `used, ${sweepWithEdits} call(s)` : "not used");
   const forkRuns = forked.steps.filter(step => step.tool === "railway_run" && step.input?.fork && /--pending\s/.test(String(step.input?.command ?? "")));
-  const triedIn = new Set([...forkRuns.map(step => String(step.input.fork)), ...sweptForks.map(row => row.fork)]);
+  const triedIn = new Set([...forkRuns.map(step => String(step.input.fork)), ...sweptForks.filter(row => row.verdict !== "ERROR").map(row => row.fork)]);
   run.check("transcript: it tried a fix in each of three forks (the migration run in that fork's api, or one sweep that ran a candidate in each)", triedIn.size >= 3, `run: ${forkRuns.map(step => step.input.fork).join(", ") || "none"}; sweep: ${sweptForks.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "none"}`);
   const forks = (story.record()?.forks ?? []).map(fork => ({ id: fork.id, label: fork.label, domains: fork.domains }));
   run.check("sandbox: three forks are recorded, each a different sandbox from the base", forks.length === 3 && new Set([base!.id, ...forks.map(fork => fork.id)]).size === 4, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");

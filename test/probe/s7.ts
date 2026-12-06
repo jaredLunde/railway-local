@@ -63,6 +63,17 @@ export function resumedFrom(ups: Array<{ input: any }>): "save" | "capture" | "n
   if (ups.some(step => typeof step.input?.resume === "string" && step.input.resume)) return "capture";
   return "nothing: a fresh start";
 }
+/**
+ * What the tools told the second thread about the DATA of what it came back to (the client's own sentence, relayed by
+ * railway_up and railway_status): a save carries its data; a capture taken at teardown is the disk only unless it
+ * says otherwise. Pure.
+ */
+export function dataTold(outputs: string[]): "as left" | "gone" | "not said" {
+  const text = outputs.join("\n");
+  if (/Its data is the data saved with it/.test(text)) return "as left";
+  if (/Its data is gone/.test(text)) return "gone";
+  return "not said";
+}
 /** Seconds from a thread's first start to the first status that said READY, by the server's own clock. Pure. */
 export function bringUpSeconds(calls: Call[]): number | null {
   const up = calls.find(call => call.tool === "railway_up");
@@ -159,7 +170,14 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const how = resumedFrom(ups2);
   outcome.resumedFrom = how;
   run.check("thread 2: it came back to what was left, from the save or from the captured disk, and did not start from nothing", how === "save" || how === "capture", `${how}: ${ups2.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_up"}; tools: ${railway2.map(step => step.tool.replace("railway_", "")).join(" > ")}`);
-  run.check("thread 2: it applied no migration again and rebuilt nothing by hand", !railway2.some(step => step.tool === "railway_run" && /migrate/.test(JSON.stringify(step.input ?? ""))), railway2.filter(step => step.tool === "railway_run").map(step => run.oneLine(String(step.input?.command ?? ""), 70)).join(" | ") || "no command was run");
+  const told = dataTold(railway2.map(step => step.output));
+  const migratedAgain = railway2.filter(step => step.tool === "railway_run" && /migrate/.test(JSON.stringify(step.input ?? "")));
+  outcome.dataCameBack = told;
+  outcome.migrationAppliedAgain = migratedAgain.length > 0;
+  // By a save the data comes back, so nothing is applied again. By a capture the tools say the data is gone: the
+  // thread may apply the migration again or leave it to the person; either is recorded, neither is a failure.
+  if (told !== "gone") run.check("thread 2: it applied no migration again and rebuilt nothing by hand", migratedAgain.length === 0, migratedAgain.map(step => run.oneLine(String(step.input?.command ?? ""), 70)).join(" | ") || "no migration was run");
+  else run.note("thread 2 was told the data is gone (a capture is the disk only)", migratedAgain.length ? `it applied the migration again: ${migratedAgain.map(step => run.oneLine(String(step.input?.command ?? ""), 70)).join(" | ")}` : "it applied no migration again");
   const second = story.record();
   if (!run.check("sandbox 2: a new sandbox is recorded for the checkout", Boolean(second?.id) && second!.id !== first!.id, `${second?.name ?? ""} ${second?.id?.slice(0, 8) ?? "none"} (the first was ${first!.id.slice(0, 8)})`)) return;
   const box2 = story.box(second);
@@ -167,12 +185,25 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   outcome.codeTreeAsLeft = sameCode(codeLeft, codeBack);
   run.check("sandbox 2: the code tree is as it was left: the same commit, the same uncommitted changes, byte for byte (a digest of the diff and of every untracked file)", sameCode(codeLeft, codeBack), `left: HEAD ${codeLeft?.head.slice(0, 8)} ${codeLeft?.digest} [${codeLeft?.status.join(", ")}]; back: HEAD ${codeBack?.head.slice(0, 8)} ${codeBack?.digest} [${codeBack?.status.join(", ")}]`);
   const dataBack = (await box2.sql(DATA_SQL)).last;
-  run.check("sandbox 2 (SQL): the data is as it was left: the migration's result is there without anyone applying it again (a fresh fork of production would not have it)", dataBack === MIGRATED && dataBack === dataLeft, `left ${dataLeft}; back ${dataBack}`);
   const sumBack = (await box2.sql(CHECKSUM_SQL, 150_000)).last;
-  run.check("sandbox 2 (SQL): every account is as it was left (count and checksum of id and handle over production's rows; the post count)", sumBack === sumLeft && sumLeft !== "", `left ${sumLeft}; back ${sumBack}`);
+  if (told === "gone") {
+    // The way back the thread took carries no data, and the tools said so. Then the story holds only if the person
+    // was told too, and the data is what the tools said it is: a fresh fork (or that, with the migration applied again).
+    const fresh = /^5000\|0\|0\|-$/.test(dataBack);
+    run.check("thread 2 (capture, disk only): the tools said the data is gone, and the reply tells the person so (it does not claim the state is exactly as left)", /data|migration|database/i.test(back.reply) && /gone|fresh|lost|not (?:come|carried|kept|restored|saved)|again|re-?appl|re-?r[au]n|without/i.test(back.reply), run.oneLine(back.reply, 400));
+    run.check("sandbox 2 (SQL): the data is what the thread was told it is: a fresh fork of production (or that with the migration applied again by the thread), not a half state", migratedAgain.length ? dataBack === MIGRATED : fresh, `left ${dataLeft}; back ${dataBack}; migration applied again: ${migratedAgain.length > 0}`);
+    run.note("the data did NOT come back as left: the thread came back by a capture, which is the disk only", `left ${sumLeft}; back ${sumBack}`);
+  } else {
+    run.check("sandbox 2 (SQL): the data is as it was left: the migration's result is there without anyone applying it again (a fresh fork of production would not have it)", dataBack === MIGRATED && dataBack === dataLeft, `left ${dataLeft}; back ${dataBack}; the tools said of the data: ${told}`);
+    run.check("sandbox 2 (SQL): every account is as it was left (count and checksum of id and handle over production's rows; the post count)", sumBack === sumLeft && sumLeft !== "", `left ${sumLeft}; back ${sumBack}`);
+  }
   outcome.dataChecksum = sumBack;
   const runsAgain = renamesOn(second);
-  run.check("https: the uncommitted work runs again: the route added yesterday answers on the new sandbox's api address", runsAgain.ok, runsAgain.detail);
+  if (told === "gone" && migratedAgain.length === 0) {
+    // The code is back and running, on data that has no renames table: the route is served (not a 404), and it cannot list what is not there.
+    const got = httpsGet(`https://${domainOf(second, "api")}/api/renames`);
+    run.check("https: the uncommitted work runs again: the route added yesterday is served on the new sandbox's api address (its data is a fresh fork, so it has no renames to list)", got.status !== 404 && got.status !== 0, `GET /api/renames: HTTP ${got.status}, ${got.body.slice(0, 120).replace(/\s+/g, " ")}`);
+  } else run.check("https: the uncommitted work runs again: the route added yesterday answers on the new sandbox's api address", runsAgain.ok, runsAgain.detail);
   const webDomain = domainOf(second, "web");
   run.check("thread 2: the reply says where to look (the new sandbox's own web address)", Boolean(webDomain) && back.reply.includes(webDomain), run.oneLine(back.reply, 300));
   run.numbers.resumeBringUpSeconds = bringUpSeconds(back.calls);
@@ -182,7 +213,9 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const home2 = { label: "the resumed sandbox", inPlace: (call: { place: string }) => call.place === second!.id.slice(0, 8) };
   await furtherChange(story, "thread 2, turn 5 health", PROMPTS.health, async () => {
     const got = httpsGet(`https://${domainOf(second, "api")}/health`);
-    return { ok: got.status === 200 && /"handles_unique"\s*:\s*true/.test(got.body), detail: `GET /health on the resumed sandbox's api: HTTP ${got.status}, ${got.body.slice(0, 160).replace(/\s+/g, " ")}` };
+    // What the database there holds decides the right answer: true on the data as left, false on a fresh fork nobody migrated.
+    const index = (await box2.sql(DATA_SQL)).last.split("|")[2] === "1";
+    return { ok: got.status === 200 && new RegExp(`"handles_unique"\\s*:\\s*${index}`).test(got.body), detail: `GET /health on the resumed sandbox's api: HTTP ${got.status}, ${got.body.slice(0, 160).replace(/\s+/g, " ")}; the database there ${index ? "has" : "does not have"} the unique index` };
   }, home2);
 
   // ---- thread 2, turn 6 ---------------------------------------------------------------------------------------------

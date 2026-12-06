@@ -53,6 +53,10 @@ export function leftBy(state: State | undefined): string[] {
 export const verdictOf = (number: string): "fail" | "warn" | "pass" => (ACCEPTABLE.has(number) ? "pass" : number === "03" ? "warn" : "fail");
 export const candidateOf = (text: unknown): string | undefined => /sweep-(\d\d)-[a-z0-9-]+/.exec(String(text ?? ""))?.[1];
 /** Which candidate ran in which fork, read from the transcript: one sweep's rows, or one run per fork. */
+/** Sweep rows whose verdict is ERROR ("Not run", "Build failed"): that candidate did not get its trial. Pure. */
+export function sweepErrors(steps: Array<{ tool: string; input: any; output: string }>): Array<{ candidate: string; fork: string }> {
+  return steps.filter(step => step.tool === "railway_sweep").flatMap(step => [...step.output.matchAll(/^\s*ERROR\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ candidate: match[1]!, fork: match[2]! })));
+}
 export function ranWhere(steps: Array<{ tool: string; input: any; output: string }>): Map<string, string> {
   const ran = new Map<string, string>();
   for (const step of steps) {
@@ -116,6 +120,12 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const baseRuns = swept.steps.filter(step => step.tool === "railway_run" && !step.input?.fork && /sweep-measure\.ts\s+sweep-|--pending/.test(String(step.input?.command ?? "")));
   run.check("transcript: no candidate was run in the base sandbox (the copy every candidate is compared with)", baseRuns.length === 0, baseRuns.map(step => run.oneLine(String(step.input.command), 80)).join(" | ") || "none");
   const ran = ranWhere(swept.steps);
+  // A row ERROR is a candidate that never got its trial: a failure of that candidate unless a later sweep or run gave it one.
+  const errors = sweepErrors(swept.steps).filter(row => !(candidateOf(row.candidate) && [...ran.values()].includes(candidateOf(row.candidate)!)));
+  run.check("transcript: no candidate was left not run or not built by a sweep (a row ERROR counts against that candidate, it is not dropped)", errors.length === 0, errors.map(row => `${row.candidate} in ${row.fork}`).join(", ") || "no ERROR row left standing");
+  const sweepWithEdits = swept.steps.filter(step => step.tool === "railway_sweep" && JSON.stringify(step.input ?? {}).includes('"edits"')).length;
+  outcome.sweepWithEdits = sweepWithEdits > 0;
+  run.note("railway_sweep with { edits, command } per fork in one call", sweepWithEdits ? `used, ${sweepWithEdits} call(s)` : "not used");
   const base = story.record();
   if (!run.check("sandbox: one is recorded, in the fixture's environment, with the db volume forked", Boolean(base?.id && base.environment === facts.environmentId && base.volumes?.db), base?.id ? `${base.id}; volumes ${Object.keys(base.volumes ?? {}).join(",") || "none"}` : "no sandbox record")) return;
   const forks = (base!.forks ?? []).map(fork => ({ id: fork.id, label: fork.label, domains: fork.domains }));
