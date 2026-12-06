@@ -2,6 +2,23 @@
 
 Status: v21, proposed 2026-12-06. Replaces v20, which did not pass review (round 19, `7cb3555`: 0 blocker, 1 major, 4 minor). The last version to pass review is v16 (round 16, `97a7862`).
 
+**A further pass on v21, 2026-12-06, before its review** (the version stays v21). Read
+since `442f324`, first-hand, nothing run, every commit that touches `src/` or `mcp/` up to
+`f1edae3`: `d6f573c` (the record answers a repeat only with every service healthy now and
+no agent host registered; two wordings made true; 6.5) and `f1edae3` (a ship asked from
+inside has the person's machine look at production; 6.5). There is no other. One decision
+since: record-repeat-needs-health-and-no-host. **Seen live since, and raised below from
+"owed" to "seen once"** (the owners' reports, read, not re-run): a check run by the
+sandbox's own daemon, and a merge by a ship relayed from inside (door A, the ship story,
+run 3, 44 of 44, `a6113d1`, tree `15868ff`); a sweep's "reused" line (door B, the
+try-it-n-ways story, run 2, 51 of 51, `e16e27e`, tools at `90eadb8`). With these every
+story is green through both doors by the owners' reports. **Still not seen live**: the
+last-check rule of `a57422b` and `d6f573c` in any part (both green runs were on trees
+before `a57422b`), a check asked from the laptop and run by the daemon, and everything
+else the lists below call owed. Where a sentence below says "in flight" or "no report at
+`442f324`" of those two runs, this note is the later word; the sentences that named them
+are corrected in place.
+
 **What changed in v21.** v21 answers the review of v20 (`docs/design/workspace-review.md`,
 "Review of v20 (round 19)", `7cb3555`) and carries the decisions made on it
 (`docs/decisions.md`: verified-is-the-last-check; hosted-ship-needs-a-person, which
@@ -16,17 +33,16 @@ before any fork, and reuses unused forks; 9.4), `41e0b34` (the guard for the pla
 said and retried; 5.2), `a57422b` (verified is the last check's answer; 6.5), `362b526`
 (`nameChecked` asks the platform's list first; 5.3 point 5; its harness half is the
 sweep's ten conditions, 4.4), `442f324` (ship's two refusals in words; 6.5). There is no
-other. "Unit" is by each commit's own account; the writer ran no test. Reports looked for
-and not found at `442f324`: door A's third ship run (`test/reports/s4-door-a*.json` ends
-at run 2) and door B's second try-it-n-ways run (`s9-door-b.json` is run 1, 46 of 50, not
-green, on a tree before `90eadb8`). Read in the platform's monorepo at `6f6c85bcf0`, by
+other. "Unit" is by each commit's own account; the writer ran no test. Two reports were
+not there at `442f324` and are there now: door A's third ship run and door B's second
+try-it-n-ways run (the further pass, above). Read in the platform's monorepo at `6f6c85bcf0`, by
 the writer, for d3: the three Backboard passages the decision cites (16.2).
 
 **Round 19 findings.**
 
 | | What the design now says | Commit | How it is known |
 |---|---|---|---|
-| c1 | **Verified is the last check's answer, not the last pass** (verified-is-the-last-check; 6.5). A real check that fails withdraws an earlier pass, and ship refuses in words. The record answers a repeated check only while, since it was written, no `/run` command started, ended or is running and no workload container died, started or restarted. The record names its sandbox; on a copy it is said as the source's, answers no check there and lets no ship go: a copy checks for itself first. The daemon's own further choices, and what the rule still does not see, are listed in 6.5. | `a57422b`, `442f324` | read, unit. **Not seen live, any part.** |
+| c1 | **Verified is the last check's answer, not the last pass** (verified-is-the-last-check; 6.5). A real check that fails withdraws an earlier pass, and ship refuses in words. The record answers a repeated check only while, since it was written, no `/run` command started, ended or is running and no workload container died, started or restarted. The record names its sandbox; on a copy it is said as the source's, answers no check there and lets no ship go: a copy checks for itself first. Since the further pass: only with every service healthy now and no agent host registered (record-repeat-needs-health-and-no-host). The daemon's own further choices, and the one limit that stays, are listed in 6.5. | `a57422b`, `442f324`, `d6f573c` | read, unit. **Not seen live, any part.** |
 | d1 | **seal-freeze-3 is decided, not shown.** 4.4 lists the reviewer's ten things as the conditions under which it is called shown, and who runs which: the sweep harness 1, 2, 3, 5, 6, 7; the daemon owner's live slot 4, 8, 9, 10. The harness records and checks its six (`362b526`). | `362b526` (the harness) | read; **none of the ten has run** |
 | d2 | `nameChecked` no longer decides "nothing under the name" by an error's words: it asks the platform's list first. One exact message is still read, for one race. Its first live success is owed (5.3 point 5; section 10). | `362b526` | read, unit; not seen live |
 | d3 | A hosted ship's merge is gated exactly as Backboard already gates a destructive tool, with no rule of its own (hosted-ship-follows-destructive-rule). 16.2's cell, 16.3's row and 6.5's host sentence are rewritten to it. | none: **decided, not built** | the Backboard lines read by the writer |
@@ -42,7 +58,9 @@ never handed over; what is left is a sandbox left behind. The sweep counts them
 a capture read as a crash image; the freeze taken as the default (the ten conditions);
 every check of a sandbox run by its daemon, asked from the laptop; `nameChecked`'s success
 path, once; a check answered from the record, on the new rule; and, owed to W23 and not to
-a pass, a merge by a relayed ship. **None has run at `442f324`.**
+a pass, a merge by a relayed ship. None had run at `442f324`. **Since, seen once**: the
+merge by a relayed ship, and a check run by the sandbox's own daemon, asked from inside
+(the further pass, above). The rest have not run.
 
 **What changed in v20.** v20 answered the review of v19 (`docs/design/workspace-review.md`,
 "Review of v19 (round 18)", `9b50a1e`) and carries the decisions made on it and since
@@ -3370,7 +3388,7 @@ verified tree; and what an agent with a shell can push by itself where its repos
 remote is 16.4 (c), on which this rule then depends); nothing merges on an unverified tree (item
 4); **the confirmation to merge is the person's approval of the `railway_ship` tool call in
 their own agent host, through either door** (decided: ship-confirmation-one-rule; built,
-`a79506d`; unit only; door A's third ship run, which would show a relayed merge, is owed), and
+`a79506d`; unit only; a relayed merge seen live once, door A's third ship run, `a6113d1`), and
 where the host asks for no approval of tool calls, that setting is the person's standing answer
 and the result names it; the statement of item 5. **Different in a home with no process
 on the user's machine** (16.2, "Ship"; none of it is built): whose identity pushes and opens the
@@ -3452,13 +3470,32 @@ describe the prototype.
    - **The laptop's copy follows the last check** (`442f324`): it is removed when the
      daemon answers that it has no verified record, so a withdrawn pass does not live on
      in the checkout.
-   - **What the rule still does not see, said and not claimed.** A command run outside
-     the daemon's `/run`: a door-A agent's own shell, a person's terminal in the VM. Such
-     a command can change a store and neither the generation, the tree, nor the record's
-     test moves. And a container that is up but answering wrongly without having died:
-     the reviewer's "the health the daemon already follows unchanged" is in neither the
-     decision nor the code. For both, `fresh=true` is the way to ask whether it works
-     now. The record's time is its file's modification time.
+   - **And only with every service healthy now, and never in a sandbox with an agent
+     host in it** (decided: record-repeat-needs-health-and-no-host, on v21's own reading
+     of `a57422b`; **built**, `d6f573c`; `checkFromRecord`, `src/workspace-server.ts:2157`,
+     the two tests at `:2168-2172`; `workloadChangedSince`, `src/docker.ts:551`; unit, the
+     whole suite 665 of 665 in a clean worktree by its owner's word `[reported]`; not seen
+     live). The record answers a repeat only if every workload container is well by
+     Docker's own word, asked each time: one that is restarting, dead or paused, one that
+     has a health check and is not `healthy`, or one that ended other than with 0, makes
+     the check a real run. And only if no agent host is registered and alive in the
+     sandbox (`host`, `:1880`): an agent working there runs commands in its own shell
+     that `/run` never sees, so through door A a repeated check is always a real run.
+     Two consequences, as the owner gives them (`docs/speed/loop.md`, section 15, last
+     part): **the health is Docker's word, not a value the daemon keeps**, so a service
+     with no health check of Docker's is judged by its state alone; and **a container
+     left exited non-zero keeps every check a real run until it is removed**. The same
+     commit makes two wordings true: the comment no longer says "any door" of what is
+     seen, and `manifestUnnamed` says "tried again each time a build or an apply ends".
+   - **What remains a stated limit, not claimed away** (the same decision). A command run
+     beside the daemon, by an agent's own shell, a `docker exec` or a person's terminal,
+     may have changed the sandbox's data after the check that passed. In a sandbox with
+     a host registered the next check is a real run and will see it; ship is unchanged:
+     **what ship merges is the verified tree, and the tree's equality is enforced**
+     (items 4 and 5), so the limit is about the data a check saw and never about the code
+     that lands. Where no host is registered and a command is run by hand in the VM, the
+     record can still answer a repeat; `fresh=true` asks again. The record's time is its
+     file's modification time.
    - *How it is known.* Read, and unit. **Why it was built** `[measured-D]` (door A, the
      ship story, run 1, `e754362`, 30 of 44): a check passed three times from inside the
      home and the ship, relayed to the laptop, refused four times with "No passing
@@ -3470,8 +3507,15 @@ describe the prototype.
      live**: a check asked from the laptop and run by the daemon (`884e9f9`; door B's
      green ship, 52 of 52, was at `0e4b428`, before it); the copy read with the sandbox
      gone; an answer from the record; a pass withdrawn by a failure; a ship refused on a
-     copy; a real run forced by a command or a container's death. Door A's third ship run
-     is in flight and has no report at `442f324`.
+     copy; a real run forced by a command, a container's death, an unhealthy
+     container or a registered host. **Seen live once since** `[measured-D]` (the same
+     story, run 3, `a6113d1`, tree `15868ff`, 44 of 44, green): both checks were "RUN NOW
+     by the sandbox's own daemon" (at generation 1, and at generation 2 before the ship,
+     `fresh=true` asked), and one `railway_ship` from inside merged the verified tree,
+     which then deployed into the ship copy and was read live. That is the first live
+     sighting of a daemon-run check on `884e9f9`'s path, asked from inside; asked from
+     the laptop it is still not seen. The tree is before `a57422b`, so it shows nothing
+     of the last-check rule.
 2. It pushes that commit to a branch on the user's remote:
    `git push <remote> <sha>:refs/heads/<branch>`. Pushing a commit from an exported ref this way
    put exactly that commit on the remote and left the user's branch, index and uncommitted changes
@@ -3518,8 +3562,9 @@ describe the prototype.
      satisfy; the decision removes it.
      *How it is known.* Read by the commit's diff, and unit by its account. Door B's merge
      on the host's approval was seen live (the ship story, 52 of 52, `8e7eeb9`). **Through
-     door A a merge by this tool has not been made in any record read: door A's third ship
-     run is owed.** The sentence that names the host's setting in a door-B result ("if
+     door A a merge by this tool was seen live once** `[measured-D]` (the ship story, run
+     3, `a6113d1`, 44 of 44): one `railway_ship` from inside merged on the tool call's
+     approval, and the record read "merged tree equals the verified tree". The sentence that names the host's setting in a door-B result ("if
      your host approves tool calls without showing them, that setting is what confirmed
      it") was not found in the diff read; it is still to be built.
    - The merge is requested for the verified commit only (the hosting site's "merge if head is
@@ -3543,6 +3588,14 @@ describe the prototype.
    verified tree", "squashed: a different commit, the same tree", or "not what was verified: the
    base moved from Y to Y′" (which this tool can produce only through the window of item 4, and
    which is also reported if the person merged it themselves).
+   **Asked from inside a sandbox, the person's machine looks at production itself**
+   (`f1edae3`; read by its message and diff `[code-21]`; unit by its tests' presence, not
+   run; not seen live): the agent inside cannot request production through the network
+   guard, so after the merge the relay on the person's machine makes a read-only GET of
+   production (the health path where known; only addresses the remote's own lines named
+   or the Railway file declares; at most four, 5 s each) and the closing line holds what
+   it saw. `railway_ship look=true` makes the same look later and ships nothing. Why:
+   door A's ship story, turn 4, was told to `curl` an address it could not reach.
 
 A door-A agent's repository has no remote of its own (code came in as a bundle), so `git push`
 there has nowhere to go; the skill in that home says: to ship, call `railway_ship`. This is true
@@ -4319,7 +4372,17 @@ base cannot be asked it is tried in one fork first); a fork in which no candidat
 left unused and the next sweep takes it and says "reused", unless its code is no longer at the base's
 generation, in which case it is named and not reused. Why, by the commit's own account of door B's try-it-n-ways story, run 1
 (`20b4ae9`; its report, `test/reports/s9-door-b.json`, reads 46 of 50, not green): a measure with wrong SQL
-made four forks and ran nothing, and the corrected sweep made four more. `railway_down` reports what is exported; `keep=` moves home to the kept fork and offers
+made four forks and ran nothing, and the corrected sweep made four more.
+**Seen live once** (door B, the same story, run 2, `e16e27e`, 51 of 51, green, tools at `90eadb8`; the probe
+owner's report and `docs/speed/probe.md`, read): the sweep said "sweep-03 reused, sweep-05 reused, sweep-01
+reused, sweep-02 reused ... No fork was made by this call". The measure ran the first time, so "no fork is made
+when the measure does not run" was not exercised. **Two findings of that run, open with the tools' owner**:
+(a) the first `railway_sweep` was refused, "There are 4 candidates and only 0 forks that are ready and unused.
+Make 4 more with railway_fork", where in run 1 a sweep made the forks it lacked; whether a sweep makes its
+forks or asks for them is not stated as a rule anywhere; (b) the cleanup destroyed four sandbox ids that had
+been in the checkout's record during the turn and are named in no tool result the report keeps; whether they
+were alive at the cleanup is not known. A separate report of that hour, `test/reports/strays.json`, lists
+two live sandboxes left in a fixture environment; whose they are was not read. `railway_down` reports what is exported; `keep=` moves home to the kept fork and offers
 `save data=true`; `discard=`. `railway_status`
 carries the local-change note, a hold's end, captures near the cap, verified-versus-merged; `run`
 and `check` carry the local-change note. Instructions and skill say one thing per home: "your
@@ -4365,7 +4428,7 @@ The panel stays read-only.
 | Nobody can tell whether a copy's data is the same | `unknown`: once-claims stand, the step, `/state.data` and the tools say so, and a `once` command runs again only when named (5.2, 4.5; ready-data-unknown; unit only). |
 | A checked save cannot be given its name | The earlier save of that name is put back, or kept under its aside name and said; the new one stays unchecked-named and cannot be started from (5.3 point 5; named-save-never-neither; unit only). Whether an earlier save stands under the name is asked of the platform's list first (`362b526`); if the list cannot be read nothing is renamed. The rule rests on one platform string in one race only (`Sandbox checkpoint not found`, a save listed and then gone). **No named save has gone through this path live.** |
 | A check fails after an earlier check of the same tree passed | The pass is withdrawn: the record is the last check's answer. Ship refuses and says the last check failed and when (6.5; verified-is-the-last-check; unit only). |
-| A check is asked again after a command ran or a container died, started or restarted | It is a real run, never an answer from the record (6.5; unit only). Not seen by the rule: a command run outside the daemon's `/run`, and a container that is up and unhealthy without having died. |
+| A check is asked again after a command ran or a container died, started or restarted | It is a real run, never an answer from the record (6.5; unit only). Since `d6f573c` (unit only) also when any workload container is not healthy now by Docker's word, and always in a sandbox with an agent host registered. A stated limit: a command run beside the daemon where no host is registered is not seen; ship still merges only the verified tree. |
 | A ship is asked of a copy in which no check has run | Refused: the record is its source's, said as "verified in <source> at <time>, not here"; a copy checks for itself first (6.5; unit only). |
 | A fork request the platform never answers | Counted as taken, so the base's after-check and unseal are not held up; the copy, if the platform makes one, is never handed over and is a sandbox left behind (5.1). The sweep counts them. |
 | A check is asked of a sandbox that cannot be reached, then a ship | The ship reads this machine's copy of the daemon's record and says that is what it read (6.5; unit only). Nothing but the daemon's own run of a check ever makes a record. |
@@ -4426,7 +4489,7 @@ at once; the results must be the same.
 | W19 | **The core cannot tell the doors apart.** | harness | Each of the nine stories is run through both doors against the same fixture. Compared: the sequence of generations and builds per logical edit, the check results, the fork states, the branch and tree exported to the user's repository. They must match; what may differ is listed per story (timings, thread location). |
 | W20 | A sandbox can be handed between doors. | harness | Live: start through B, edit, open through A, read the edit, edit natively, close A, read that edit through B, check: one branch, consecutive generations, both edits in the exported tree. Both attached: a stale `edit` is refused, **which is asserted with the hash the caller read, and with none (refused, "read the file first"); the second fails today (7.2)** [t3]. |
 | W22 | A request from the VM's own shell, or to the public address from a client that is not a browser, never gets the previous build's answer without being told. | daemon, router | Edit natively, `curl` the service at once with builds slowed: the response has the new behaviour and `X-Rlocal-Generation` of the edit; with the build made to exceed 60 s: 503 naming the generation and stage; with a failing build: 503 with the failure. The same legs with `curl` at the public address from outside the VM, and with node's `fetch` and with a client that sends no `User-Agent`: each is held. A build longer than the bound answers the words every time it is asked, never the old version and never a 502 (run live once, 288 s). A request to the public address with a browser's `User-Agent` is not held and carries `X-Rlocal-Generation` and, during a build, `X-Rlocal-Pending`; while a build stays failed it gets the running version and a client that is not a browser gets the 503. The feed's own probe is not held. A workload's request to a sibling by its internal name during a build is not held; by the sibling's public address it is held. A generation that rebuilds two services, one of which calls the other's public address while starting: the apply completes, because the hold on a service is released when that service's replicas are ready. A request to a service the pending generation does not rebuild is not held. Its label is the pending generation's at once: after an edit that rebuilds only the api, an answer from web carries the edit's generation. During the build of two services the first to be ready answers under the new label while `railway_status` still says the generation is pending. `X-Rlocal-Wait: 0` gets the 503 at once. With the daemon stopped: a request on either site is passed on with `X-Rlocal-Daemon: gone` and no generation label. `/state` reports `stale` 0 by the per-service definition of 4.2 (a correctly released request to the first of two rebuilt services is not stale), and the other counts; a pass with the daemon gone appears as `daemonGone` once the daemon is back. The stale-read count of every story run is recorded and zero. |
-| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. **The confirmation is one rule** (ship-confirmation-one-rule; `a79506d`, unit): a `merge=true` asked from B and the same asked from A and relayed both merge on the approval of the tool call, neither is asked a second question, and the relayed one's result says it was asked from inside and pushed and merged on the person's machine. Live, owed: door A's third ship run, the merge made and main's tree equal to the verified tree (in flight; no report at `442f324`). **And what ships is the last check's answer** (verified-is-the-last-check; `a57422b`, `442f324`; unit): a pass, then a failed check of the same tree with `fresh=true`: ship refuses and says the last check failed and when; a pass, then a command through `/run`, then a check: every probe runs; a pass, then a workload container killed, then a check: every probe runs and the crash is in the answer; a fork, a start from a named save and a resume, each of a source with a pass on record: status says "verified in <source>", a check there is a real run, and ship refuses until it passes. None run live. With no client attached, from A: "needs your machine". |
+| W23 | Ship means one thing from either home. | client, MCP | From B and from A (relayed): the remote's branch tip equals the verified commit; the user's branch, index and uncommitted changes are byte-identical before and after; the statement after a squash merge and after a moved base is the right one of the three. A base that moved between verification and `merge=true` (in another file, and on the same line): refused, nothing merged, the paths named. **The confirmation is one rule** (ship-confirmation-one-rule; `a79506d`, unit): a `merge=true` asked from B and the same asked from A and relayed both merge on the approval of the tool call, neither is asked a second question, and the relayed one's result says it was asked from inside and pushed and merged on the person's machine. Live, seen once: door A's third ship run (`a6113d1`, 44 of 44), the merge made from inside on the tool call's approval, the merged tree equal to the verified tree, deployed into the ship copy and read live. **And what ships is the last check's answer** (verified-is-the-last-check; `a57422b`, `442f324`; unit): a pass, then a failed check of the same tree with `fresh=true`: ship refuses and says the last check failed and when; a pass, then a command through `/run`, then a check: every probe runs; a pass, then a workload container killed, then a check: every probe runs and the crash is in the answer; a fork, a start from a named save and a resume, each of a source with a pass on record: status says "verified in <source>", a check there is a real run, and ship refuses until it passes. None run live. With no client attached, from A: "needs your machine". |
 | W25 | **Backboard holds no session; it may hold a stream.** No answer depends on which Backboard process or which stream carried a call or the one before it, and nothing is done twice by a resend. | Backboard, daemon | New in v12 [s8]; no test exists. Unit, against a stand-in socket: with two transports standing for two processes, a read by one and an edit with its hash by the other is applied; the same sequence with every stream closed between calls gives the same answers. Live: between two calls, kill the Backboard process (or close the stream from the gateway's side): the next call answers as it would have. Under a call: close the stream after the daemon has the request: the call is answered from the kept reply, and the daemon's log shows the request carried out once. Kill the Backboard process after the daemon applied an edit and before the reply, and repeat the call: the file is changed once (needs 7.2's rule built). **Known not to hold, and asserted as such until closed** (16.0): a repeat of a command that is not `once` runs it again. **Closed in code since v13** (`5c7c395`, unit-tested by its commit, not run live): a daemon restarted between carrying a request out and keeping its reply answers a resent id "interrupted, not known" and does not carry it out again. |
 | W24 | After keep-one, "carry on" works from either home. **No turn runs in a copy unasked, claimed per host** (5.2; copy-settle, copy-settle-2): for a host in the daemon's host list at a version its entry covers (T3 0.1.x, once these legs pass) and for a host that keeps no turn that restarts by itself. **Every copy gets a new host identity, a resume included** (copy-identity). **Not claimed**: a host started through no login shell before any daemon started there; a host found already running when the settle first runs; a sandbox rlocal did not make; a host or version with no entry. | daemon, harness | **Seen once, from outside, by a stand-in** (5.2): the T3 mechanism held. **The legs, all live, none run as a leg.** The daemon doing the settle has been sighted once, inside gate 6c's rerun (5.2); a sighting is not a leg**:** (1) from inside the base, a turn forks the base; the host's server is started on the fork each way it can be (the door, `railway_open`, T3's own launcher with no tool of ours): an identity of its own, no run running or started, no step added to any thread until a person or the agent in the base asks. (2) **The server started while the copy is still `preparing`** (the client withheld): the same. (3) **On a copy made to fail at each ready step**: the same, the settle being first. (3a) [x2] [z1] **The settle made to fail at the daemon's start, and no `/ready` ever sent**: the copy reads `failed` at step 0 with the reason, in the lock and in the manifest; the daemon serves nothing; `/state` `carried` says `failed` and `claimed: false`. (4) **On a copy the platform made with no rlocal client**: with a daemon started there, the same; with none, asserted as not claimed and said so by `railway_status`. (5) **T3's own launcher, no `/host` from any tool**: the daemon finds the server among the processes, and the setting is back as it was, server-wide and in each per-project override, after the recovery; and the host's work is counted (4.6). (6) A project override set true before the fork. (7) A second plain restart of the server on the copy: nothing starts. (8) A start from a template, a resume from a save and a resume from a teardown capture, each taken mid-turn: nothing runs, and **each has an identity of its own, different from its source's**; after the resume the host application shows a new environment and the old entry dead, and whether the carried threads show in it is recorded. (8a) **A save resumed while its source still runs**: two live sandboxes, two identities. (8b) **One capture resumed twice**: two identities, neither the source's. (8c) **A fork of a resumed sandbox**: a new identity, whatever `continues` its carried record says. (8d) **The host started on a resumed disk before the client has written its record** (the daemon's start alone): a new identity. (8e) `continues` is in the record after a resume and absent after a fork, and nothing reads it to decide anything. (9) **One owner**: after the daemon settled a copy and T3's launcher opened it, `railway_open` with the server stopped leaves the copy's identity in place. (10) **Home**: in a server the host's launcher started on a fork, before and after ready, the tools say the fork is home, with the base's registration carried and with `RAILWAY_SANDBOX_ID` absent. (11) A version of the host with no entry: settled, and marked not claimed. (12) The login-profile point: whether T3's launcher reaches it before its server starts (`[unknown]`); the login files begin with the settle line since `5527531`; which login files the image has, and that the launcher's shell reads them, is not yet read. (13) **A host already running on a copy when the settle first runs**: nothing of it is changed, `/state` and the opener's result say it is not settled, and the claim is asserted as not made. Older legs [t9]: B: after `keep`, a tool call with no name acts in the kept fork. A, live: after `keep`, `railway_open` on the kept fork yields a distinct environment in the host, the hand-over note is shown, an edit there is in the fork's branch; the base's thread is still readable. Until that run exists, the test asserts the stated interim result and that tools from the base reach the kept fork. |
 | W21 | The tools work from inside a sandbox. | client, MCP | Live: from an agent whose home is the base sandbox, fork, `edit` and `run` in each fork, sweep (each candidate's edit sent with the base's hash as read [u7]), keep one; with the door's process stopped, the fork tools return "no client attached" and home tools still work. |
@@ -4581,8 +4644,7 @@ and retried (5.2; `41e0b34`); `nameChecked` asks the platform's list (5.3; `362b
 sweep tries its measure before any fork and reuses unused forks (9.4; `90eadb8`).
 **Decided, not built**: a hosted ship's merge follows Backboard's rule for a destructive
 tool (16.2). **Decided, not shown**: the freeze as the default, until the ten conditions
-of 4.4 are in a report. **Seen live since v20: nothing.** No report newer than v20's was
-found for any item below. **Open, each a run that is owed**, beside round 18's list which
+of 4.4 are in a report. Seen live since v20: nothing at `442f324`; two things since, in the list below. **Open, each a run that is owed**, beside round 18's list which
 stands as written:
 
 - **the first default-freeze sweep**, conditions 1, 2, 3, 5, 6, 7 by the sweep harness,
@@ -4590,12 +4652,21 @@ stands as written:
 - **the verified record's three rules**, live (6.5, W23);
 - **`nameChecked`'s first live success** (5.3 point 5);
 - **the two fixes of `41e0b34`** in a real sandbox (5.2);
-- **door A's third ship run**: a merge by a relayed ship (6.5; in flight);
-- **door B's second try-it-n-ways run**: the sweep's measure tried first (9.4; in flight);
+- *no longer owed, seen once since*: a merge by a relayed ship and a check run by the
+  sandbox's own daemon (door A's third ship run, `a6113d1`; 6.5); a sweep's "reused" line
+  (door B's second try-it-n-ways run, `e16e27e`; 9.4);
+- **two sweep findings from that run, open with the tools' owner** (9.4): the first
+  sweep was refused for want of forks, where run 1's sweep made them; and four sandbox
+  ids were in the checkout's record and in no tool result;
+- **the record's last-check rule with health and no host** (`a57422b`, `d6f573c`): live,
+  any part (6.5);
 - **sandboxes left behind by an unanswered fork request**: counted by the sweep, never
   yet counted in a run (5.1);
-- **a command outside `/run`, and a container up and unhealthy**: not seen by the
-  record's rule, and not decided whether they should be (6.5).
+- *built since* (`d6f573c`; unit): a container up and unhealthy now forces a real run,
+  and so does an agent host registered in the sandbox (6.5);
+- **a stated limit, which stays**: a command run beside the daemon may have changed the
+  sandbox's data after the check. Ship merges the verified tree, and the tree's equality
+  is enforced (6.5).
 
 **Decided on round 18: what is built, and what is still open** (v20; each named in its
 section). Built and read (`[code-20]`), unit by each commit's account: a manifest vouches
