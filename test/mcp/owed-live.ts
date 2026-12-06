@@ -254,8 +254,8 @@ window.addEventListener("message", event => {
         await browser.goto(pathToFileURL(file).href);
         for (let waited = 0; waited < 30_000 && (await browser.evaluate<string>("(document.body && document.body.dataset.done) || ''")) !== "1"; waited += 200) await sleep(200);
         await sleep(800);
-        const shown = async (): Promise<{ text: string; kept: string; button: { x: number; y: number; w: number; h: number; text: string; keep: string; others: string; disabled: boolean } | null }> =>
-          (await browser.frameEvaluate<{ text: string; kept: string; button: { x: number; y: number; w: number; h: number; text: string; keep: string; others: string; disabled: boolean } | null }>("about:srcdoc", `(() => { const b = [...document.querySelectorAll('[data-keep]')].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || document.querySelector('[data-keep]'); const r = b && b.getBoundingClientRect(); return { text: document.body.innerText, kept: document.body.dataset.kept || '', button: b ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: b.textContent, keep: b.dataset.keep, others: b.dataset.others || '', disabled: b.disabled } : null }; })()`))[0]!;
+        const shown = async (): Promise<{ text: string; kept: string; refresh: string; button: { x: number; y: number; w: number; h: number; text: string; keep: string; others: string; disabled: boolean } | null }> =>
+          (await browser.frameEvaluate<{ text: string; kept: string; refresh: string; button: { x: number; y: number; w: number; h: number; text: string; keep: string; others: string; disabled: boolean } | null }>("about:srcdoc", `(() => { const b = [...document.querySelectorAll('[data-keep]')].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || document.querySelector('[data-keep]'); const r = b && b.getBoundingClientRect(); return { text: document.body.innerText, kept: document.body.dataset.kept || '', refresh: document.body.dataset.refresh || '', button: b ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: b.textContent, keep: b.dataset.keep, others: b.dataset.others || '', disabled: b.disabled } : null }; })()`))[0]!;
         const picture = async (name: string): Promise<void> => writeFileSync(join(EVIDENCE, name), await browser.screenshot());
         const frameAt = async (): Promise<{ x: number; y: number }> => browser.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return { x: r.x, y: r.y }; })()");
         const press = async (button: { x: number; y: number }): Promise<void> => {
@@ -284,10 +284,16 @@ window.addEventListener("message", event => {
             await sleep(1000);
             after = await shown();
           }
+          await picture("keep-4-kept-before-the-refresh.png");
+          writeFileSync(join(EVIDENCE, "keep-4-kept-before-the-refresh.txt"), after.text);
+          // The frame then asks for the picture again (its own refresh): what it shows once that has answered is what the person is left with.
+          for (let waited = 0; waited < 60_000 && !(carried.length > 1 && (await shown()).refresh); waited += 500) await sleep(500);
           await sleep(1500);
           after = await shown();
-          await picture("keep-4-kept.png");
-          writeFileSync(join(EVIDENCE, "keep-4-kept.txt"), after.text);
+          await picture("keep-5-after-the-refresh.png");
+          writeFileSync(join(EVIDENCE, "keep-5-after-the-refresh.txt"), after.text);
+          const asked = carried.slice(1).map(entry => `${entry.name} ${JSON.stringify(Object.fromEntries(Object.entries(entry.arguments).filter(([key]) => key !== "cwd")))} ${entry.ms} ms${entry.isError ? " (error)" : ""}`);
+          run.check("keep: after the keep the frame asks for the picture again, and what it then shows names the kept fork, says the other is deleted and offers no Keep", carried.length > 1 && after.refresh === "ok" && !after.button && /[Kk]ept/.test(after.text) && /deleted/i.test(after.text), `the frame asked: ${asked.join("; ") || "nothing"}; refresh "${after.refresh}"; button ${after.button ? `"${after.button.text}"${after.button.disabled ? " (disabled)" : ""}` : "none"}; frame: ${run.oneLine(after.text, 600)}`);
           const down = carried.find(entry => entry.name === "railway_down");
           run.numbers.keepPress = { label, down: down ? { arguments: down.arguments, ms: down.ms, isError: down.isError } : null, carried: carried.map(entry => `${entry.name} ${entry.ms} ms${entry.isError ? " (error)" : ""}`), hostSaw: await browser.evaluate<string[]>("window.__seen") };
           run.check("keep: the second press makes the frame call railway_down keep=<that fork>, and nothing else is deleted by name", Boolean(down) && down!.arguments.keep === label && !down!.isError, down ? `${JSON.stringify(down.arguments)} in ${down.ms} ms: ${run.oneLine(down.said, 600)}` : "no railway_down was carried");
