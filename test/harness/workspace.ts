@@ -1591,6 +1591,32 @@ async function teardownResume(staged: Stage, target: SandboxTarget, where: strin
   return there;
 }
 
+/**
+ * Saved as one slice, applied as the whole, resumed as the whole (`--with teardownwhole`; decided: a resume brings
+ * back what was last applied). The base was brought up as the slice the run names; the whole project is applied to
+ * it (the same `sandbox up` with no slice named), and then it goes through the teardown leg: destroyed without
+ * discard, resumed by name with no slice named. What must come back is the whole, by the sandbox's own state, not
+ * the slice the checkout's record was first written with.
+ */
+async function teardownWhole(staged: Stage, target: SandboxTarget, where: string[], upArgs: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const whole = withoutSlice(upArgs);
+  const sliced = whole.length < upArgs.length;
+  const containers = async (): Promise<string> => (await execOnce(target, `docker ps --format '{{.Names}}' | sort | tr '\n' ' '`, { cwd: target.projectDir }).catch(() => ({ output: "" }))).output.trim();
+  const before = await containers();
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...whole], "12-whole-up", 25 * 60_000);
+  const after = await containers();
+  const state = (await execOnce(target, `node -e 'const s=require("./.railway/local/state.json");console.log(JSON.stringify(s.slice??null))'`, { cwd: target.projectDir }).catch(() => ({ output: "unread" }))).output.trim();
+  const more = after.split(" ").filter(Boolean).length > before.split(" ").filter(Boolean).length;
+  if (!run.check("teardownwhole: the base, brought up as one slice, has the whole project applied to it (the same command with no slice named)", sliced && up.status === 0 && /Ready in/.test(up.output) && more, `the run's slice: ${upArgs.filter(arg => !whole.includes(arg)).join(" ") || "NONE (run it with HARNESS_ONLY)"}; exit ${up.status} in ${up.seconds} s; containers before: ${before}; after: ${after}; the sandbox's state says slice ${state.slice(0, 200)}`)) return;
+  const resumed = await teardownResume(staged, target, where, upArgs, false);
+  if (!resumed) return;
+  const applied = marksOf(join(LOGS, "teardown-timing.jsonl")).find(entry => entry.phase === "resume:applied");
+  const back = (await execOnce(resumed, `docker ps --format '{{.Names}}' | sort | tr '\n' ' '`, { cwd: resumed.projectDir }).catch(() => ({ output: "" }))).output.trim();
+  const names = (text: string) => text.split(" ").filter(Boolean).map(each => each.replace(/^[^-]*-/, "").replace(/-\d+$/, "")).sort().join(",");
+  run.check("teardownwhole: resumed with no slice named, the WHOLE comes back (what was last applied there), not the slice it was first brought up as", applied?.found === true && !/--only/.test(String(applied?.slice ?? "")) && names(back) === names(after) && names(back) !== names(before), `resume:applied found=${applied?.found} slice=${JSON.stringify(applied?.slice ?? "")}; services first: ${names(before)}; with the whole applied: ${names(after)}; after the resume: ${names(back)}`);
+}
+
 /** Design 4.6, W17 (h): the counted session has ended; one ordinary call from outside starts it again, and the sandbox lives. */
 async function returning(target: SandboxTarget, idleMinutes: number): Promise<void> {
   disconnect(target);
@@ -1681,6 +1707,7 @@ try {
         const resumed = await teardownResume(staged, target, where, upArgs, false);
         if (resumed && WITH.has("teardowncut")) await teardownResume(staged, resumed, where, upArgs, true);
       } else if (WITH.has("teardowncut")) await teardownResume(staged, target, where, upArgs, true);
+      else if (WITH.has("teardownwhole")) await teardownWhole(staged, target, where, upArgs);
       if (WITH.has("named")) await named(staged, target, where, upArgs);
       else if (WITH.has("refs")) await refs(staged, target, where, saved.name ?? "", upArgs);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
