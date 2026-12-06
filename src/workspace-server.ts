@@ -58,7 +58,12 @@ export interface ProcessRow {
   ageSec: number;
   cpuSec: number;
   command: string;
+  /** Exited and waiting to be reaped (state Z): not running, whatever its row says. */
+  zombie?: boolean;
 }
+
+/** A process that has exited and only waits for its parent to reap it: by ps's state, or by how ps prints its command. */
+const isZombie = (row: { command: string; zombie?: boolean }): boolean => row.zombie === true || /<defunct>\s*$/.test(row.command);
 
 /** `[[dd-]hh:]mm:ss[.cc]`, as ps prints elapsed and CPU time, in seconds. */
 export function psSeconds(text: string): number {
@@ -68,10 +73,10 @@ export function psSeconds(text: string): number {
 
 /** Every process, as `ps` lists them here (the same columns on Linux and macOS). */
 export function processTable(): ProcessRow[] {
-  const listed = spawnSync("ps", ["-axo", "pid=,ppid=,etime=,time=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  const listed = spawnSync("ps", ["-axo", "pid=,ppid=,stat=,etime=,time=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   return (listed.stdout ?? "").split("\n").flatMap(line => {
-    const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
-    return found ? [{ pid: Number(found[1]), parent: Number(found[2]), ageSec: psSeconds(found[3]!), cpuSec: psSeconds(found[4]!), command: found[5]! }] : [];
+    const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
+    return found ? [{ pid: Number(found[1]), parent: Number(found[2]), ageSec: psSeconds(found[4]!), cpuSec: psSeconds(found[5]!), command: found[6]!, ...(found[3]!.startsWith("Z") ? { zombie: true } : {}) }] : [];
   });
 }
 
@@ -121,7 +126,8 @@ export const HOST_EQUIPMENT_SEC = 10;
  * two hours).
  */
 export function hostWorkOf(table: ProcessRow[], host: { pid: number; providers: string[] }, before: HostSeen, now: number): { work: string[]; seen: HostSeen } {
-  const under = descendants(table, host.pid);
+  // A zombie is not a command running and uses no CPU: it counts neither way, however long its parent leaves it.
+  const under = descendants(table, host.pid).filter(row => !isZombie(row));
   const byPid = new Map(table.map(row => [row.pid, row]));
   const isProvider = (row: ProcessRow) => host.providers.some(name => row.command.includes(name));
   /** The nearest provider process above `row`, below the server. */

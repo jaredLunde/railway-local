@@ -2164,8 +2164,8 @@ test("W6 (/ready { start: false }): the procedure ends open without starting a s
 });
 
 test("W17 (door A's host, the rule on process tables): an idle host with its helpers, the provider's MCP server and watchdog shows no work; a command the agent started counts for at most two hours of its life; a provider's idle tick does not count and sustained CPU does", async () => {
-  const { hostWorkOf, HOST_COMMAND_MAX_SEC, HOST_WORKING_WINDOW_MS } = await import("../src/workspace-server.ts");
-  type Row = { pid: number; parent: number; ageSec: number; cpuSec: number; command: string };
+  const { hostWorkOf, processTable, HOST_COMMAND_MAX_SEC, HOST_WORKING_WINDOW_MS } = await import("../src/workspace-server.ts");
+  type Row = { pid: number; parent: number; ageSec: number; cpuSec: number; command: string; zombie?: boolean };
   const host = { pid: 100, providers: ["claude"] };
   // As door A found it: the server, its launcher and monitor, a kept provider process with its watchdog and MCP server.
   const idle = (age: number, cpu: Record<number, number> = {}): Row[] => [
@@ -2191,6 +2191,15 @@ test("W17 (door A's host, the rule on process tables): an idle host with its hel
   const withCommand = (age: number, commandAge: number): Row[] => [...idle(age), { pid: 300, parent: 200, ageSec: commandAge, cpuSec: 0, command: "/bin/zsh -c npm run dev" }, { pid: 301, parent: 300, ageSec: commandAge, cpuSec: 0, command: "node server.js" }];
   const started = hostWorkOf(withCommand(4000, 3), host, new Map(), 0);
   assert.deepEqual(started.work, ["2 commands are running under the host's server (/bin/zsh -c npm run dev; node server.js)"]);
+  // Zombies (exited, not yet reaped by a parent that never waits; found live at the end of a nine-minute think):
+  // not commands, and not work by CPU either, whether ps says so by state or only by how it prints the command.
+  const zombies: Row[] = [...idle(4000), { pid: 310, parent: 200, ageSec: 30, cpuSec: 0, command: "[bash] <defunct>" }, { pid: 311, parent: 200, ageSec: 30, cpuSec: 50, command: "bash", zombie: true }];
+  let withZombies = hostWorkOf(zombies, host, new Map(), 0);
+  assert.deepEqual(withZombies.work, []);
+  withZombies = hostWorkOf(zombies.map(row => (row.pid === 311 ? { ...row, cpuSec: 60 } : row)), host, withZombies.seen, 30_000);
+  assert.deepEqual(withZombies.work, []);
+  // The real table says which are zombies (ps's state column); this process is not one.
+  assert.equal(processTable().find(row => row.pid === process.pid)?.zombie, undefined);
   // Still there with no CPU used (a dev server waiting): still work; past two hours of its life: no longer.
   assert.equal(hostWorkOf(withCommand(4000 + 3600, 3603), host, started.seen, 3_600_000).work.length, 1);
   assert.deepEqual(hostWorkOf(withCommand(4000 + HOST_COMMAND_MAX_SEC + 10, HOST_COMMAND_MAX_SEC + 13), host, new Map(), 0).work, []);
