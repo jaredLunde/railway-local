@@ -1190,8 +1190,13 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
  * tracked file changed, a new file), a named save, the base destroyed, `sandbox up --from-template <name>` from the
  * same checkout: `git status` and both files' hashes are what they were at the save.
  */
-async function named(staged: Stage, target: SandboxTarget, where: string[], upArgs: string[]): Promise<void> {
+async function named(staged: Stage, base: SandboxTarget, where: string[], upArgs: string[]): Promise<void> {
   const project = staged.copy.project;
+  // `sandbox save` saves the checkout's HOME. After a sweep's keep-one the home is the kept fork, not the base this
+  // run brought up (run 30 B wrote its work into the base and compared the save with it: a harness fault).
+  const home = recordOf(project)?.id;
+  const target: SandboxTarget = home && home !== base.sandboxId ? { ...base, sandboxId: home } : base;
+  if (target !== base) run.note("named: the checkout's home is not the run's base (a kept fork): the leg writes into, saves and compares the home", `home ${target.sandboxId.slice(0, 8)}, base ${base.sandboxId.slice(0, 8)}`);
   const facts = [
     `echo "head=$(git rev-parse HEAD)"`,
     `echo "branch=$(git symbolic-ref --short HEAD)"`,
@@ -1223,6 +1228,10 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   const afterMark = marksOf(saveTiming).find(entry => entry.phase === "save:after");
   run.note("named: the save waited for the writer and made the disk whole", `waited ${wholeMark?.waitedS} s for the trees to be still; the two syncs and the manifest ${wholeMark?.ms} ms; the trees unmoved when the platform acknowledged: ${afterMark?.ok}; the written tree in the base after the save: ${before.treefiles}, sha256 of its listing ${before.tree}`);
   if (!run.check("named: the base, holding uncommitted work (a tracked file changed and a new file), is saved under a name", done.status === 0 && Boolean(before.tracked) && Boolean(before.fresh) && /named-save\.harness/.test(before.status ?? ""), `exit ${done.status} in ${done.seconds} s as ${saveName}; HEAD ${before.head?.slice(0, 8)} on ${before.branch}; git status: ${before.status}`)) return;
+  // Backboard's own row for the save: the sandbox it was taken of, by id and name (filled by Backboard at the checkpoint).
+  const row = (await listCaptures(target.environmentId).catch(() => undefined))?.find(entry => entry.key === saveName);
+  const sourceName = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.name;
+  run.check("named: Backboard's row for the save names the sandbox it was taken of (sourceSandboxId, sourceSandboxName)", row?.sourceSandboxId === target.sandboxId, row ? `row ${row.key}: sourceSandboxId ${row.sourceSandboxId ?? "EMPTY"} (the saved sandbox is ${target.sandboxId}); sourceSandboxName ${row.sourceSandboxName ?? "EMPTY"} (the sandbox's name: ${sourceName ?? "not read"})` : "no row of that name in the environment's checkpoints, or they could not be listed");
   disconnect(target);
   const gone = await cli(project, ["sandbox", "destroy", ...where], "10-named-destroy", 10 * 60_000);
   let status = "";
