@@ -20,9 +20,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, wr
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, newRun, prepareCopy, recordOf, sleep } from "../loops/lib.ts";
+import { redactHome } from "./redact.ts";
 
 const REPO = join(import.meta.dirname, "..", "..");
-const run = newRun("mcp-last-check");
+// Every line of the report goes through the run's redaction: an absolute path under the home directory is written with ~.
+const run = redactHome(newRun("mcp-last-check"));
 const flag = (name: string): string | undefined => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const EVIDENCE = flag("--evidence") ?? mkdtempSync(join(tmpdir(), "mcp-last-check-"));
 mkdirSync(EVIDENCE, { recursive: true });

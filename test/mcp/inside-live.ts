@@ -18,9 +18,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync }
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fixture, newRun, prepareCopy, recordOf, sleep } from "../loops/lib.ts";
+import { redactHome } from "./redact.ts";
 
 const REPO = join(import.meta.dirname, "..", "..");
-const run = newRun("tools-from-inside");
+// Every line of the report goes through the run's redaction: an absolute path under the home directory is written with ~.
+const run = redactHome(newRun("tools-from-inside"));
 process.env.T3_RECORD = "0";
 process.env.RLOCAL_RAILDEV_ROOT ??= join(homedir(), "Code", "monorepo");
 

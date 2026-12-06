@@ -2557,3 +2557,19 @@ test("railway_down fork=<the base> is refused before anything is touched: the ba
   assert.ok(at("if (notAFork) return {") < at("const cancelled = remote.cancelUp(site, fork);") && at("const cancelled = remote.cancelUp(site, fork);") < at('"--box", fork]') && at('"--box", fork]') < at("if (input.destroy === true) {"));
   assert.match(down, /if \(notAFork\) return \{ \.\.\.text\([^\n]*destroyed: false, state: "refused" \}\), isError: true \};/);
 });
+
+test("a live report never carries a path under the home directory: the harnesses' redaction writes it with ~", async () => {
+  const { homeAsTilde, redactHome } = await import("./redact.ts");
+  const home = "/Users/someone";
+  assert.equal(homeAsTilde(`started from another directory (${home}/Code/railway-local/demo, as "launchpad")`, [home]), 'started from another directory (~/Code/railway-local/demo, as "launchpad")');
+  assert.equal(homeAsTilde(`${home} and ${home}/a and /private${home}/b`, [home, `/private${home}`]), "~ and ~/a and ~/b");
+  assert.equal(homeAsTilde("/tmp/x and /var/folders/y", [home]), "/tmp/x and /var/folders/y");
+  // An empty or root home replaces nothing.
+  assert.equal(homeAsTilde("/a/b", ["", "/"]), "/a/b");
+  // With this machine's own home, and through a run's redaction (what every check, note and report line goes through).
+  const { homedir } = await import("node:os");
+  const run = redactHome({ redact: (text: string) => text.replace("token=abc123456", "token=<redacted>") });
+  assert.equal(run.redact(`token=abc123456 at ${homedir()}/Code/x`), "token=<redacted> at ~/Code/x");
+  // Every live harness of the tools wraps its run.
+  for (const name of ["inside-live", "owed-live", "lastcheck-live", "down-base-live"]) assert.match(readFileSync(new URL(`./${name}.ts`, import.meta.url), "utf8"), /const run = redactHome\(newRun\("/, name);
+});

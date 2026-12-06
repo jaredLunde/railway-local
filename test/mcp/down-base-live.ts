@@ -12,9 +12,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, wr
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, newRun, prepareCopy, recordOf, sleep } from "../loops/lib.ts";
+import { redactHome } from "./redact.ts";
 
 const REPO = join(import.meta.dirname, "..", "..");
-const run = newRun("mcp-down-base");
+// Every line of the report goes through the run's redaction: an absolute path under the home directory is written with ~.
+const run = redactHome(newRun("mcp-down-base"));
 const flag = (name: string): string | undefined => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const EVIDENCE = flag("--evidence") ?? mkdtempSync(join(tmpdir(), "mcp-down-base-"));
 mkdirSync(EVIDENCE, { recursive: true });
