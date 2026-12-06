@@ -560,7 +560,7 @@
     const all = S.open[`${id}:tries`];
     return l(`<span class="why">${esc(String(failure.reason || failure.title).replace(/^./, ch => ch.toUpperCase()))}</span>`) +
       (failure.log && failure.log.length ? `<pre class="log" data-log tabindex="0" aria-label="Last ${count(failure.log.length, "line")} of the ${esc(failure.logSource || "log")}">${esc(failure.log.join("\n"))}</pre>` : "") +
-      (all ? tries : tries.slice(0, 1)).map(entry => l(code(entry), "data-try")).join("") +
+      (tries.length ? `<div role="group" aria-label="What to try">${(all ? tries : tries.slice(0, 1)).map(entry => l(code(entry), "data-try")).join("")}</div>` : "") +
       (!all && tries.length > 1 ? l(`<button type="button" class="t-btn" data-all="${esc(id)}:tries">${tries.length - 1} more to try</button>`) : "");
   }
   // The services the person asked for by name, when they have an address: what a ready bring-up leads with.
@@ -582,7 +582,7 @@
     // The one fact: while it starts, the stage it is in; once up, where it answers; for data with no address here, what it is on.
     const fact = bad || mode === "progress" || (!up && mode !== "ready") ? `${esc(status.label)}` : address ? `<span class="mono">${esc(bare(address))}</span>` : volume && volume.how !== "volume" ? esc(dataWord(volume)) : esc(status.label);
     const more = (failure ? failureMore(failure, node.name) : "") +
-      (address ? addressLine(address, Boolean(node.url)) : "") +
+      (node.url && address ? addressLine(node.url, true) : "") +
       (failure ? "" : l(esc(subLine(node, mode))) +
       (node.volumes || []).map(entry => l(esc(volumeHow(entry).long), `data-volume="${esc(entry.source)}"`)).join("") +
       l(stagesLine(node.stages), "data-stages"));
