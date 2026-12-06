@@ -1540,6 +1540,46 @@ test("in workspace mode nothing the server says is the old model: instructions, 
   assert.ok(then.instructions.length < 2050);
 });
 
+// ---- experience invariant E3 (docs/ARCHITECTURE.md, section 8) ---------------------------------------------------------
+
+test("every wait is told: a start, a fork, a save and an apply in flight each read as in flight, with the stage, never as done", async () => {
+  const { editInFlight } = await import("../src/watch.ts");
+  const { saveOutcome } = await import("../mcp/server.ts");
+  // A start: every service of the slice is already up, the job has not ended. It is STARTING, at its stage; not READY.
+  const { plan, evaluated } = demoPlan({ only: ["api"] });
+  const starting = buildCanvas({ tool: "railway_status", plan, project: evaluated.project, cwd: plan.root, containers: containersFor(plan), job: job("running", { step: "start", built: ["api"], started: ["db"] }) });
+  assert.deepEqual([starting.phase, starting.ready], ["starting", false]);
+  assert.match(describeCanvas(starting), /: STARTING, not ready yet\./);
+  assert.doesNotMatch(describeCanvas(starting), /: READY\./);
+
+  // A fork: one being started and one still queued are jobs that run, each with its step; neither is counted as made.
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-waits-"));
+  const site = { stateDir, root: stateDir, slug: "launchpad", remoteProject: "launchpad" } as any;
+  mkdirSync(join(stateDir, "mcp", "forks"), { recursive: true });
+  const write = (label: string, progress: object) => writeFileSync(join(stateDir, "mcp", "forks", `fork-${label}.json`), JSON.stringify({ label, pid: process.pid, requestedAt: new Date(Date.now() - 20_000).toISOString(), ...progress }));
+  write("w-1", { step: "starting", id: "sbx-1" });
+  write("w-2", { step: "queued", busy: 1 });
+  write("w-3", { step: "ready", id: "sbx-3", endedAt: new Date().toISOString() });
+  assert.deepEqual(forksInFlight(site).map(entry => [entry.label, entry.step]), [["w-1", "starting"], ["w-2", "queued"]]);
+  assert.deepEqual(["w-1", "w-2", "w-3"].map(label => readSandboxJob(site, label)!.job.state), ["running", "running", "succeeded"]);
+
+  // A save this tool stopped waiting for: not saved yet, with what the client was doing; the name is not given as a way back.
+  for (const output of ["asking the platform to take the disk (attempt 1 of 3)\n", "  waiting for the sandbox to stop writing\n"]) {
+    const save = saveOutcome({ name: "n", status: 0, timedOut: true, output, listed: false, limitSeconds: 280 });
+    assert.equal(save.saved, false);
+    assert.notEqual(save.state, "saved");
+    assert.match(save.words, /^NOT SAVED/);
+    assert.ok(save.words.includes(output.trim()), "the stage the client was at is in the words");
+    assert.doesNotMatch(save.words, /Tell the person: saved/);
+  }
+  assert.equal(saveOutcome({ name: "n", status: 0, timedOut: true, output: "asking the platform to take the disk (attempt 1 of 3)\n", listed: false, limitSeconds: 280 }).state, "in-progress");
+
+  // An apply: while the follower is applying a saved edit, a result that reads the running code leads with that.
+  const follower = { v: 1, pid: 1, mode: "local", options: { root: "/p" }, slug: "p", startedAt: "2026-12-04T10:00:00.000Z", applies: 0, unchanged: 0, watching: ["apps/api"], alive: true } as any;
+  assert.match(editInFlight({ ...follower, state: "applying" }, "railway_up"), /^NOT YET THE CODE YOU SAVED: an edit is being applied right now/);
+  assert.equal(editInFlight({ ...follower, state: "watching" }, "railway_up"), "", "and says nothing once nothing is in flight");
+});
+
 // The tools built after the six: each in its own file beside this one, run as part of this file.
 import "./mcp/sandboxes.test.ts";
 import "./mcp/inside.test.ts";
