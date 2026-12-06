@@ -2912,6 +2912,69 @@ test("the lock survives the daemon: replaced while sealed stays sealed; started 
   copy.close();
 });
 
+test("the freezing seal (an experiment, off unless asked): frozen in place of stopped; edits are refused as under any seal; replaced or crashed while frozen it comes back frozen and its unseal thaws; a container that died while frozen has the services started again; a freeze that does not take is undone and the workspace reopens; without the switch a seal stops as before", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const did: string[] = [];
+  let kind: "stop" | "freeze" = "freeze";
+  let freezes = true;
+  let missing: string[] = [];
+  const options = {
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "the-base" },
+    build: async () => ({ ok: true }),
+    sealKind: () => kind,
+    stopServices: async () => (did.push("stop"), { ok: true }),
+    freezeServices: async () => (did.push("freeze"), freezes ? { ok: true, frozen: ["api-1", "db-1"], durable: ["db: postgres: CHECKPOINT", "cache: redis: SAVE"] } : { ok: false, container: "api-1", detail: "cannot pause" }),
+    thawServices: async () => (did.push("thaw"), { ok: true, missing }),
+    restartServices: async () => (did.push("restart"), { ok: true }),
+  };
+  const lockOf = () => (existsSync(join(state, "lock.json")) ? (JSON.parse(readFileSync(join(state, "lock.json"), "utf8")) as { lock: string; down: boolean; kind?: string; frozen?: boolean }) : undefined);
+  const first = new WorkspaceCore(options).start();
+  await first.barrier();
+  const sealed = await first.seal();
+  assert.deepEqual([sealed.ok, sealed.frozen, did], [true, { durable: ["db: postgres: CHECKPOINT", "cache: redis: SAVE"] }, ["freeze"]]);
+  assert.match(sealed.steps!.map(row => row.step).join("|"), /freeze the workload containers \(the stores made durable first: db: postgres: CHECKPOINT; cache: redis: SAVE\)/);
+  // The lock file says which kind; nothing is "down" (nothing was stopped).
+  assert.deepEqual([lockOf()?.lock, lockOf()?.kind, lockOf()?.frozen, lockOf()?.down], ["sealed", "freeze", true, false]);
+  // (3) Edits and runs are refused as under any seal.
+  first.sealedWaitMs = 30;
+  assert.equal((await first.handle("/edit", { operations: [{ op: "write", path: "src/no.ts", content: "x" }] })).status, 423);
+  assert.equal((await first.handle("/run", { command: "true" })).status, 423);
+  // (4) Replaced, then crashed, while frozen: each successor is sealed and knows it is frozen; nothing is thawed or started by coming up.
+  const second = new WorkspaceCore(options).start();
+  first.close();
+  const third = new WorkspaceCore(options).start();
+  second.close();
+  assert.deepEqual([third.lock, Boolean((third.state() as { frozen?: unknown }).frozen), (third.state() as { down?: boolean }).down, did], ["sealed", true, undefined, ["freeze"]]);
+  // Its unseal thaws, and starts nothing: the containers were never stopped.
+  const lifted = await third.unseal({ wait: true });
+  assert.deepEqual([lifted.ok, third.lock, did, lockOf()], [true, "open", ["freeze", "thaw"], undefined]);
+  assert.match(lifted.steps!.map(row => row.step).join("|"), /^unfreeze the workload containers\|open/);
+  // (5) A container that died or was killed while frozen: said, and the services are started again behind the answer.
+  assert.equal((await third.seal()).ok, true);
+  missing = ["cache-1"];
+  const again = await third.unseal({ wait: true });
+  assert.match(again.steps![0]!.step, /unfreeze the workload containers \(not running afterwards: cache-1: the services are started again\)/);
+  assert.deepEqual(did.slice(-3), ["freeze", "thaw", "restart"]);
+  missing = [];
+  // A freeze that does not take: thawed again, the workspace is open, the answer names the container.
+  freezes = false;
+  const refused = await third.seal();
+  assert.deepEqual([refused.ok, refused.container, third.lock, did.slice(-2), lockOf()], [false, "api-1", "open", ["freeze", "thaw"], undefined]);
+  assert.match(refused.reason ?? "", /api-1 would not freeze \(cannot pause\)/);
+  // Without the switch: stopped and removed, as the design says.
+  kind = "stop";
+  const stopped = await third.seal();
+  assert.deepEqual([stopped.ok, stopped.frozen, did.at(-1), lockOf()?.down, lockOf()?.frozen], [true, undefined, "stop", true, undefined]);
+  third.close();
+});
+
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();

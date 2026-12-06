@@ -18,7 +18,7 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, restartCountAsync } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, freezeWorkload, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -834,6 +834,11 @@ async function serve(flags: Flags): Promise<void> {
       : {}),
     // What the last teardown prepare on this disk did (a disk booted from a capture says how its capture was made).
     teardown: () => readTeardown(first.evaluated.root),
+    // The experiment (RLOCAL_SEAL=freeze, off by default): the workload frozen in place of stopped. A store is a
+    // database service or rlocal's bucket storage.
+    sealKind: () => (process.env.RLOCAL_SEAL === "freeze" ? "freeze" : "stop"),
+    freezeServices: () => freezeWorkload(slug, ROUTER_KEY, key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database")),
+    thawServices: () => thawWorkload(slug, ROUTER_KEY),
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
     stopServices: async () => {
       const stopped = await first.compose.removeAllButAsync(ROUTER_KEY);
@@ -1925,6 +1930,8 @@ async function down(flags: Flags): Promise<void> {
   stopServer(state.dir);
   // A person taking the stack down ends a seal with it: the next `up` starts from nothing. (Not `closing`: that never ends.)
   if (lockOnDisk(join(state.dir, "workspace"), process.env.RAILWAY_SANDBOX_ID ?? "")?.lock !== "closing") rmSync(join(state.dir, "workspace", "lock.json"), { force: true });
+  // Containers a freezing seal left frozen are thawed first: Compose stops them with their own signal like any other.
+  await thawWorkload(local.slug, "");
   const result = compose.run(["down", "--remove-orphans", "--timeout", "5", ...(flags.volumes ? ["--volumes"] : [])]);
   if (result.status !== 0) throw new Error(result.stderr.trim());
   feed.publish(loaded, { phase: "stopped", containers: [] });

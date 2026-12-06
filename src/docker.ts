@@ -139,6 +139,52 @@ function containerRows(stdout: string): Container[] {
   return rows;
 }
 
+// ---- a seal that freezes instead of stopping (an experiment, RLOCAL_SEAL=freeze; design 4.4 is "stopped and removed") ----
+
+/** Run inside a store's container before it is frozen: makes what it holds durable without stopping it, and says what it did. */
+const DURABLE = [
+  'if command -v psql >/dev/null 2>&1; then PGPASSWORD="${POSTGRES_PASSWORD:-$PGPASSWORD}" psql -U "${POSTGRES_USER:-${PGUSER:-postgres}}" -d "${POSTGRES_DB:-${PGDATABASE:-postgres}}" -qAtc CHECKPOINT >/dev/null && echo "postgres: CHECKPOINT";',
+  'elif command -v redis-cli >/dev/null 2>&1; then REDISCLI_AUTH="${REDIS_PASSWORD:-${REDISCLI_AUTH:-}}" redis-cli SAVE >/dev/null && echo "redis: SAVE";',
+  'else sync; echo "no command known for this store: its files are as its own writes left them (sync was run in it)"; fi',
+].join(" ");
+
+/**
+ * Freezes the project's running containers but `keep`'s: first everything that is not a store (so nothing writes any
+ * more), then each store is made durable while it still runs (Postgres CHECKPOINT, Redis SAVE; a store with neither
+ * gets a `sync` and is as its own writes left it), then the stores. Nothing is stopped or removed. `container` names
+ * one that is not frozen afterwards; the caller then thaws.
+ */
+export async function freezeWorkload(project: string, keep: string, isStore: (service: string) => boolean): Promise<{ ok: boolean; frozen: string[]; durable: string[]; container?: string; detail?: string }> {
+  const running = (await containersAsync(project)).filter(row => row.service !== keep && row.state === "running");
+  const apps = running.filter(row => !isStore(row.service));
+  const stores = running.filter(row => isStore(row.service));
+  const durable: string[] = [];
+  let detail = "";
+  if (apps.length) detail = (await docker(["pause", ...apps.map(row => row.id)])).stderr.trim();
+  for (const store of stores) {
+    const ran = await docker(["exec", store.id, "sh", "-c", DURABLE]);
+    durable.push(`${store.service}: ${ran.status === 0 ? ran.stdout.trim().split("\n").pop() || "done" : `NOT made durable (${(ran.stderr || ran.stdout).trim().split("\n").pop() ?? `exit ${ran.status}`}): as its own writes left it`}`);
+  }
+  if (stores.length) detail = (await docker(["pause", ...stores.map(row => row.id)])).stderr.trim() || detail;
+  const after = (await containersAsync(project)).filter(row => row.service !== keep);
+  const left = after.find(row => row.state === "running" || row.state === "restarting");
+  return left ? { ok: false, frozen: [], durable, container: left.name, detail: detail.split("\n").pop() ?? "" } : { ok: true, frozen: after.filter(row => row.state === "paused").map(row => row.name), durable };
+}
+
+/**
+ * Thaws every frozen container of the project. `missing` names the containers that are not running afterwards (one
+ * that died or was killed while frozen): the caller starts the services again for those.
+ */
+export async function thawWorkload(project: string, keep: string): Promise<{ ok: boolean; thawed: string[]; missing: string[]; detail?: string }> {
+  const paused = (await containersAsync(project)).filter(row => row.service !== keep && row.state === "paused");
+  const ran = paused.length ? await docker(["unpause", ...paused.map(row => row.id)]) : { status: 0, stderr: "" };
+  const after = (await containersAsync(project)).filter(row => row.service !== keep);
+  const stuck = after.filter(row => row.state === "paused");
+  // A one-shot that exited 0 (a pre-deploy, a cron's last run) is not missing; anything else that is not running is.
+  const missing = after.filter(row => row.state !== "running" && row.state !== "paused" && !(row.state === "exited" && row.exitCode === 0) && row.state !== "created").map(row => row.name);
+  return { ok: stuck.length === 0, thawed: paused.map(row => row.name), missing, ...(stuck.length ? { detail: `${stuck[0]!.name} is still frozen${ran.stderr ? ` (${ran.stderr.trim().split("\n").pop()})` : ""}` } : {}) };
+}
+
 export function dockerAvailable(): string | undefined {
   const result = spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : undefined;

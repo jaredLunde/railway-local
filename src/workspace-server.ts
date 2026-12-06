@@ -215,6 +215,14 @@ export interface CoreOptions {
   fork?: string;
   /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
   stopServices?: () => Promise<{ ok: boolean; container?: string; detail?: string }>;
+  /**
+   * An experiment, off unless `sealKind` says "freeze" (RLOCAL_SEAL=freeze): a seal that freezes the workload
+   * containers after making the stores durable, in place of stopping and removing them; and what thaws them.
+   * Design 4.4 is "stopped and removed": this is not the design until it has been proven and decided.
+   */
+  sealKind?: () => "stop" | "freeze";
+  freezeServices?: () => Promise<{ ok: boolean; frozen?: string[]; durable?: string[]; container?: string; detail?: string }>;
+  thawServices?: () => Promise<{ ok: boolean; missing?: string[]; detail?: string }>;
   /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
   carried?: { home?: string; hosts?: Host[] };
   /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
@@ -437,6 +445,18 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
+  /** The seal in force froze the workload instead of stopping it (the experiment). Kept on disk with the lock, so a successor's unseal thaws. */
+  private frozenNow = false;
+  private get frozen(): boolean {
+    return this.frozenNow;
+  }
+  private set frozen(next: boolean) {
+    this.frozenNow = next;
+    this.keepLock();
+  }
+  /** What the last freeze made durable, store by store, for the seal's reply and /state. */
+  private durable: string[] = [];
+
   /** The workload was stopped and removed by a seal and has not been started again since. Kept on disk with the lock. */
   private downNow = false;
   private get down(): boolean {
@@ -537,17 +557,17 @@ export class WorkspaceCore {
     if (!this.started) return;
     try {
       const held = this.lockNow === "sealing" || this.lockNow === "sealed" || this.lockNow === "closing";
-      if (!held && !this.downNow) return void rmSync(this.lockFile(), { force: true });
+      if (!held && !this.downNow && !this.frozenNow) return void rmSync(this.lockFile(), { force: true });
       mkdirSync(this.options.stateDir, { recursive: true });
       const temp = `${this.lockFile()}.tmp-${process.pid}`;
-      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
+      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, ...(this.frozenNow ? { kind: "freeze", frozen: true } : {}), sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
       renameSync(temp, this.lockFile());
     } catch {}
   }
 
   /** At start, before anything is served: the state the daemon before this one was in. */
   private takeLock(): void {
-    let kept: { sandbox?: string; lock?: LockState; down?: boolean; sinceSeal?: string[] } | undefined;
+    let kept: { sandbox?: string; lock?: LockState; down?: boolean; frozen?: boolean; sinceSeal?: string[] } | undefined;
     try {
       kept = JSON.parse(readFileSync(this.lockFile(), "utf8")) as typeof kept;
     } catch {}
@@ -557,6 +577,8 @@ export class WorkspaceCore {
     if ((kept.sandbox ?? "") !== (this.options.sandbox?.id ?? "") || this.lockNow !== "open") return void (this.lockNow === "open" ? rmSync(this.lockFile(), { force: true }) : undefined);
     for (const path of kept.sinceSeal ?? []) this.sinceSeal.add(path);
     this.downNow = kept.down === true;
+    // Frozen containers stay frozen whatever becomes of the daemon: the successor knows, and its unseal thaws them.
+    this.frozenNow = kept.frozen === true;
     if (kept.lock === "sealed" || kept.lock === "closing") this.lockNow = kept.lock;
     else if (kept.lock === "sealing") {
       // A seal was begun and its daemon went before it ended: nobody was told "sealed", so it is not. Containers
@@ -634,7 +656,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -643,7 +665,7 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; steps?: StepTime[] }> {
+  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; steps?: StepTime[] }> {
     if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
@@ -666,23 +688,33 @@ export class WorkspaceCore {
     if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
     // What the snapshot holds is not "changed while sealed": only what is written from here on.
     this.sinceSeal.clear();
-    const stopped = this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true };
-    did("stop and remove the workload containers");
+    const freeze = this.options.sealKind?.() === "freeze" && this.options.freezeServices ? this.options.freezeServices : undefined;
+    const stopped: { ok: boolean; container?: string; detail?: string; durable?: string[] } = freeze
+      ? await freeze().catch(error => ({ ok: false, container: String(error) }))
+      : this.options.stopServices
+        ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) }))
+        : { ok: true };
+    did(freeze ? `freeze the workload containers (the stores made durable first: ${(stopped.durable ?? []).join("; ") || "none"})` : "stop and remove the workload containers");
     if (!stopped.ok) {
-      const { container, detail } = stopped as { container?: string; detail?: string };
-      return reopen(`${container ?? "a container"} would not stop${detail ? ` (${detail})` : ""}`, container);
+      const { container, detail } = stopped;
+      // A freeze that did not take is undone: nothing is left frozen under an open lock.
+      if (freeze) await this.options.thawServices?.().catch(() => undefined);
+      return reopen(`${container ?? "a container"} would not ${freeze ? "freeze" : "stop"}${detail ? ` (${detail})` : ""}`, container);
     }
+    this.durable = freeze ? (stopped.durable ?? []) : [];
     const head = this.git(["rev-parse", "-q", "--verify", "HEAD"]);
     const manifest: Manifest = { ...this.manifest(), ...(this.options.sandbox ? { sandboxId: this.options.sandbox.id } : {}), branch: taken.branch, ...(head.ok ? { head: head.out } : {}), generation: this.workspace.generation, sealedAt: new Date().toISOString() };
     this.writeManifest(manifest);
     did("manifest");
     spawnSync("sync", [], { stdio: "ignore" });
     did("sync");
+    // Before the lock says sealed, so that the file never says "sealed" without saying which kind.
+    if (freeze) this.frozen = true;
+    else this.down = true;
     this.lock = "sealed";
-    this.down = true;
     this.upAgain.clear();
     this.restarted = undefined;
-    return { ok: true, manifest, snapshot: taken, steps };
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), steps };
   }
 
   /**
@@ -696,6 +728,14 @@ export class WorkspaceCore {
     if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
     const steps: StepTime[] = [];
     const did = stepTimer("unseal", steps);
+    // A frozen workload is thawed before the workspace opens. A container that is not running afterwards (it died
+    // or was killed while frozen), or a thaw that failed, is handled as "down": the services are started again.
+    if (this.frozen) {
+      const thawed = this.options.thawServices ? await this.options.thawServices().catch(error => ({ ok: false, missing: [] as string[], detail: String(error) })) : { ok: true, missing: [] as string[] };
+      did(`unfreeze the workload containers${thawed.missing?.length ? ` (not running afterwards: ${thawed.missing.join(", ")}: the services are started again)` : ""}${thawed.ok ? "" : ` (FAILED: ${thawed.detail ?? "unknown"}: the services are started again)`}`);
+      if (!thawed.ok || thawed.missing?.length) this.down = true;
+      this.frozen = false;
+    }
     const changed = [...this.sinceSeal].sort();
     this.sinceSeal.clear();
     this.lock = "open";
