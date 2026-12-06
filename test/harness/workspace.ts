@@ -878,9 +878,13 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
     `echo "tracked=$(sha256sum "$(git ls-files '*.md' | head -1)" | cut -d' ' -f1)"`,
     `echo "fresh=$(sha256sum apps/api/named-save.harness.txt 2>/dev/null | cut -d' ' -f1)"`,
     `echo "status=$(git status --porcelain | sort | tr '\\n' ';')"`,
+    `echo "rows=$(docker exec launchpad-db-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select (select count(*) from users) || chr(58) || (select count(*) from posts) || chr(58) || (select count(*) from follows) || chr(58) || (select count(*) from likes) || chr(58) || (select note from named_save_marker)"' 2>&1 | tail -1)"`,
+    `echo "cpu=$({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
+    `echo "load=$(cut -d' ' -f1-3 /proc/loadavg)"`,
   ].join("\n");
   const read = async (at: SandboxTarget) => Object.fromEntries([...(await execOnce(at, facts, { cwd: at.projectDir })).output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   await execOnce(target, `f=$(git ls-files '*.md' | head -1); echo "named save ${Date.now().toString(36)}" >> "$f"; echo "new at the named save ${Date.now().toString(36)}" > apps/api/named-save.harness.txt`, { cwd: target.projectDir });
+  await execOnce(target, `docker exec launchpad-db-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "create table named_save_marker as select chr(109) || ${Date.now()}::text as note"'`, { cwd: target.projectDir });
   const before = await read(target);
   const saveName = `harness-named-${Date.now().toString(36)}`;
   disconnect(target);
@@ -906,12 +910,32 @@ async function named(staged: Stage, target: SandboxTarget, where: string[], upAr
   run.note("named: what the start said", run.oneLine(said).slice(0, 400));
   if (!run.check("named: a new sandbox starts from the named save and ends ready", up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(saveName) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)}); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}`) || !saved?.id) return;
   const there: SandboxTarget = { ...target, sandboxId: saved.id };
-  const after = await read(there);
+  // Tools usable: the daemon's lock is open and /list answers 200, counted from the moment the start returned.
+  const readyAt = Date.now();
+  let usable: { lock?: string; list?: number; ms?: number } = {};
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const state = await connectionTo(there).request<{ lock?: string }>("/state", {}).catch(() => undefined);
+    const list = await connectionTo(there).request("/list", { path: "." }).catch(() => undefined);
+    usable = { lock: state?.reply.lock, list: list?.status, ms: Date.now() - readyAt };
+    if (state?.reply.lock === "open" && list?.status === 200) break;
+    await sleep(2000);
+  }
   const marks = marksOf(timing);
+  const mine = marks.find(entry => entry.phase === "copy:ready");
+  const before0 = marks.find(entry => entry.phase === "up:lock-before");
+  const made = marks.find(entry => entry.phase === "up:made-ready");
+  run.timings.namedUsableMs = usable.ms ?? -1;
   run.check(
-    "named: the workspace is the one the save carried: the same commit and branch, the same `git status`, the same bytes in the changed file and in the new one; nothing was seeded over it",
-    after.head === before.head && after.branch === before.branch && after.status === before.status && after.tracked === before.tracked && after.fresh === before.fresh && !/is a clone of this repository/.test(up.output) && !marks.some(entry => entry.phase === "template:no-workspace"),
-    `HEAD ${after.head?.slice(0, 8)} (saved ${before.head?.slice(0, 8)}); branch ${after.branch} (saved ${before.branch}); git status: ${after.status} (saved: ${before.status}); changed file sha256 ${after.tracked?.slice(0, 16)} (saved ${before.tracked?.slice(0, 16)}); new file sha256 ${after.fresh?.slice(0, 16)} (saved ${before.fresh?.slice(0, 16)}); said "a clone of this repository": ${/is a clone of this repository/.test(up.output)}`,
+    "named: the daemon on the new sandbox is open and its tools answer (/list 200) once the start has returned",
+    usable.lock === "open" && usable.list === 200,
+    `lock ${usable.lock}, /list ${usable.list}, ${usable.ms} ms after the start returned; /ready called by this side (copy:ready): ${mine ? `yes, ${mine.kind}, ${mine.ms} ms` : "no mark"}; the up inside found the lock ${before0?.lock ?? "no mark"} and chose ${before0?.action ?? "?"}; it made the copy ready itself: ${made ? String(made.ok) : "no"}; host steal by step: ${marks.filter(entry => entry.phase === "remote:cpu").map(entry => `${entry.step} ${entry.stealPct}%`).join(", ") || "not read"}; this machine's load ${loadavg().map(value => value.toFixed(1)).join(" ")}`,
+  );
+  const after = await read(there);
+  run.note("named: load, and steal then CPU pressure, on the base at the save and on the new sandbox after", `base: load ${before.load}, ${before.cpu}; new: load ${after.load}, ${after.cpu}`);
+  run.check(
+    "named: the workspace is the one the save carried: the same commit and branch, the same `git status`, the same bytes in the changed file and in the new one, the same rows; nothing was seeded over it",
+    after.head === before.head && after.branch === before.branch && after.status === before.status && after.tracked === before.tracked && after.fresh === before.fresh && after.rows === before.rows && /^\d+:\d+:\d+:\d+:m\d+$/.test(after.rows ?? "") && !/is a clone of this repository/.test(up.output) && !marks.some(entry => entry.phase === "template:no-workspace"),
+    `HEAD ${after.head?.slice(0, 8)} (saved ${before.head?.slice(0, 8)}); branch ${after.branch} (saved ${before.branch}); git status: ${after.status} (saved: ${before.status}); changed file sha256 ${after.tracked?.slice(0, 16)} (saved ${before.tracked?.slice(0, 16)}); new file sha256 ${after.fresh?.slice(0, 16)} (saved ${before.fresh?.slice(0, 16)}); rows users:posts:follows:likes:marker ${after.rows} (saved ${before.rows}); said "a clone of this repository": ${/is a clone of this repository/.test(up.output)}`,
   );
   disconnect(there);
 }
