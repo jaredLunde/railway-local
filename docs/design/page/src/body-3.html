@@ -284,7 +284,7 @@ sequenceDiagram
 <div class="scroll"><table class="w8">
 <thead><tr><th>Beat</th><th>Transport cost</th><th>On this raildev</th></tr></thead>
 <tbody>
-<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: 30 ms <i class="k">budget</i></td></tr>
+<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: target 30 ms <i class="k">budget</i>. Measured for an edit: about 1.5 s in the daemon, with no network <i class="k m">measured</i>; being cut, target under 200 ms for an edit that rebuilds nothing.</td></tr>
 <tr><td><code>run</code>, <code>check</code>, <code>logs</code></td><td>R + the barrier's wait (the real build) + the command</td><td>Check itself: 16.5 s of probes inside the sandbox today <i class="k m">measured</i></td></tr>
 <tr><td>k independent calls</td><td>Pipelined: about R in all, not k × R</td><td>21.7 ms per extra request <i class="k m">measured</i></td></tr>
 <tr><td>A tool call on a fork from inside the base sandbox</td><td>Two messages by the relay: about 2R, independent calls pipelined</td><td><i class="k u">unknown</i></td></tr>
@@ -293,7 +293,7 @@ sequenceDiagram
 <tr><td>Opening the stream</td><td>Once per sandbox per session</td><td>1,282 ms to first reply <i class="k m">measured</i></td></tr>
 <tr><td>Export after a change</td><td>Off the reply path, through the Files API</td><td>Within 5 s <i class="k">budget</i></td></tr>
 </tbody></table></div>
-<p><strong>What a turn costs.</strong> One edit and one verified run: 2R on transport. Ten verified edits in a row: 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s. A model call takes seconds. A tool call that needs more than one round trip is a defect in the tool.</p>
+<p><strong>What a turn costs: transport only, on the prototype's stream.</strong> One edit and one verified run: 2R on transport. Ten verified edits in a row: 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s. With the daemon's 1.5 s per edit these are about 2.1 s and about 21 s. Through the hosted route they are 3.2 s and 32 s on raildev, summed from medians (section 5). A model call takes seconds. A tool call that needs more than one round trip is a defect in the tool.</p>
 
 <h3>What is an artefact of this raildev</h3>
 <div class="scroll"><table class="w6 plain">

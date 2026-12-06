@@ -132,7 +132,7 @@ svg.dg .grid { stroke: var(--line); stroke-width: 1; } svg.dg .fillsoft { fill: 
   <p class="lead">A coding agent works on a real Railway app, against a copy of its real data, in a Railway sandbox. The code lives in the sandbox as a git repository. The agent reaches it through either of two doors, on the same sandbox, and the user's work is always in their own repository.</p>
   <dl class="status">
     <div><dt>Status</dt><dd>Proposed. Not built.</dd></div>
-    <div><dt>Design text</dt><dd><code>docs/design/workspace.md</code> v11, commit <code>cb0a13f</code></dd></div>
+    <div><dt>Design text</dt><dd><code>docs/design/workspace.md</code> v11, commit <code>8737eb7</code></dd></div>
     <div><dt>Review</dt><dd>v5 passes independent review: no blocker, no major, 1 minor open. v6 added where each piece would live in production (section 5); its review did not pass: no blocker, 6 major, all in that part. v7 to v9 answered the reviews before them; v9's review did not pass (no blocker, 3 major). v10 answers it: what the label on an answer means now that the wait is released per service; three rules of lifetime (a state that does not end holds a sandbox for one linger only; a silent daemon is restarted; every call from outside starts the keep-alive session first). v10 passes independent review (round 10, review commit <code>ec72337</code>): no blocker, no major, 9 minor open. v11 carries one decision made since (the six workspace tools' production home is Railway's hosted MCP, over a stream a Backboard process holds as a cache: section 5), answers those nine minors, and says what three commits built since v10 do. <strong>v11 has not been reviewed.</strong> The pass on v10 does not cover what v11 adds.</dd></div>
     <div><dt>Date</dt><dd>2026-12-05</dd></div>
   </dl>
@@ -388,16 +388,16 @@ svg.dg .grid { stroke: var(--line); stroke-width: 1; } svg.dg .fillsoft { fill: 
 <p>The test of the rule: any Backboard process may be killed, and any stream closed, at any moment between two calls, and no later call's answer changes.</p>
 <p><strong>What the id does not cover.</strong> The id is made inside one tool call. A call whose Backboard process dies under it, or that its caller retries whole, is a new call with a new id. For an edit the hash decides: an applied edit changed the file's hash, so the repeat is refused as stale. For a command the name decides: one given <code>once</code> is not run twice; any other command asked for again runs again. A request that times out is not resent, and the result says that whether it was carried out is not known <i class="k">code</i>.</p>
 <table>
-<thead><tr><th>Through the hosted route, on raildev</th><th>An exec per call</th><th>The held stream</th></tr></thead>
+<thead><tr><th>Through the hosted route, on raildev; median / p95, N=20</th><th>An exec per call</th><th>The held stream</th></tr></thead>
 <tbody>
-<tr><td><code>sandbox-read</code></td><td>1,797 ms</td><td>945 ms</td></tr>
-<tr><td><code>sandbox-run</code></td><td>1,834 ms</td><td>1,019 ms</td></tr>
-<tr><td><code>sandbox-edit</code></td><td>2,688 ms</td><td>2,188 ms</td></tr>
-<tr><td><code>sandbox-read</code>, 95th percentile</td><td>15,582 ms</td><td>1,002 ms</td></tr>
+<tr><td><code>sandbox-read</code></td><td>1,797 / 15,582 ms</td><td>945 / 1,002 ms</td></tr>
+<tr><td><code>sandbox-run</code></td><td>1,834 / 2,501 ms</td><td>1,019 / 1,126 ms</td></tr>
+<tr><td><code>sandbox-edit</code></td><td>2,688 / 4,081 ms</td><td>2,188 / 3,421 ms</td></tr>
 <tr><td>Sockets opened</td><td>one per call</td><td>one for 60 calls</td></tr>
 </tbody>
 </table>
-<p>Measured by an agent on raildev, N=20 per cell, through the hosted route <i class="k m">measured</i>; the figures are the decision record's, which does not say whether the first three rows are medians or means, and they were not re-run. Of a held read's 945 ms, about 540 ms is raildev's Backboard answering any authenticated request and about 330 ms is the round trip to the gateway. An edit costs about 1.5 s inside the daemon with no network at all: that is the daemon's to cut, and it is fifty times the 30 ms budgeted for the daemon's work.</p>
+<p>Measured by an agent on raildev, N=20 per cell, through the hosted route <i class="k m">measured</i>; each cell is a median with the 95th percentile beside it. The source is the bench script <code>scripts/sandbox/bench-workspace-tools.ts</code> in the monorepo's Backboard package at <code>96122e539c</code>. The raw samples were left in a scratch directory and are in no repository, so the table can be re-measured and cannot be recomputed. Not re-run. Of a held read's 945 ms, about 540 ms is raildev's Backboard answering any authenticated request and about 330 ms is the round trip to the gateway. An edit costs about 1.5 s inside the daemon with no network at all: that is the daemon's to cut, and it is fifty times the 30 ms target for the daemon's work. The daemon's owner is cutting it; the target for that cut is under 200 ms for an edit that rebuilds nothing, and no number after the cut exists yet.</p>
+<p><strong>What a turn costs through the hosted route</strong>, summed from the medians above; no story has been run through it. One edit and one verified run: 3.2 s, against 0.6 s of transport on the prototype's stream (about 2.1 s there with the daemon's edit). Ten verified edits in a row: 32 s, against 6.3 s (about 21 s). About 540 ms of every hosted call on raildev is raildev's Backboard itself, and production's figure for that is unknown <i class="k u">unknown</i>, so these sums are raildev's and not a forecast.</p>
 <p><strong>Unknown</strong> <i class="k u">unknown</i>. Production's milliseconds: nothing here was measured anywhere but raildev, and raildev cannot say them. The 540 ms: raildev's Backboard is a development process on a laptop, and what an authenticated request costs a production Backboard was not measured by anyone. It is more than half of a held read, so the held read's production figure cannot be estimated from the table.</p>
 <p><strong>Unit-tested, not proven live</strong>: search; a command over 90 s read back by its name; the refusal paths; reopening after a real drop; the stream closing itself after 5 minutes idle; several Backboard replicas serving one sandbox. Each is a run still to be made.</p>
 <p><strong>What changes for the measurements of section 12.</strong> They were made on a stream held from the user's machine and stay true of the prototype. Through the hosted route Backboard is on every call's path, where the prototype's stream survived a Backboard reload <i class="k m">measured</i>; one round trip R (316 ms) is no longer the cost of a call (a held read was 945 ms on the same raildev); and what several calls at once cost was not measured. At the commit read, the tools' default is still the exec per call; making the held stream the default is the decision's follow-up <i class="k">code</i>. The hosted tools do not yet start the keep-alive session: they reset the idle timer on each call <i class="k">code</i>.</p>
@@ -949,7 +949,7 @@ sequenceDiagram
 <div class="scroll"><table class="w8">
 <thead><tr><th>Beat</th><th>Transport cost</th><th>On this raildev</th></tr></thead>
 <tbody>
-<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: 30 ms <i class="k">budget</i></td></tr>
+<tr><td><code>read</code>, <code>search</code>, <code>list</code>, <code>edit</code></td><td>R</td><td>316 ms <i class="k m">measured</i> plus the daemon's work: target 30 ms <i class="k">budget</i>. Measured for an edit: about 1.5 s in the daemon, with no network <i class="k m">measured</i>; being cut, target under 200 ms for an edit that rebuilds nothing.</td></tr>
 <tr><td><code>run</code>, <code>check</code>, <code>logs</code></td><td>R + the barrier's wait (the real build) + the command</td><td>Check itself: 16.5 s of probes inside the sandbox today <i class="k m">measured</i></td></tr>
 <tr><td>k independent calls</td><td>Pipelined: about R in all, not k × R</td><td>21.7 ms per extra request <i class="k m">measured</i></td></tr>
 <tr><td>A tool call on a fork from inside the base sandbox</td><td>Two messages by the relay: about 2R, independent calls pipelined</td><td><i class="k u">unknown</i></td></tr>
@@ -958,7 +958,7 @@ sequenceDiagram
 <tr><td>Opening the stream</td><td>Once per sandbox per session</td><td>1,282 ms to first reply <i class="k m">measured</i></td></tr>
 <tr><td>Export after a change</td><td>Off the reply path, through the Files API</td><td>Within 5 s <i class="k">budget</i></td></tr>
 </tbody></table></div>
-<p><strong>What a turn costs.</strong> One edit and one verified run: 2R on transport. Ten verified edits in a row: 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s. A model call takes seconds. A tool call that needs more than one round trip is a defect in the tool.</p>
+<p><strong>What a turn costs: transport only, on the prototype's stream.</strong> One edit and one verified run: 2R on transport. Ten verified edits in a row: 20R, which is 6.3 s on this raildev, where today each exec costs about 2.3 s. With the daemon's 1.5 s per edit these are about 2.1 s and about 21 s. Through the hosted route they are 3.2 s and 32 s on raildev, summed from medians (section 5). A model call takes seconds. A tool call that needs more than one round trip is a defect in the tool.</p>
 
 <h3>What is an artefact of this raildev</h3>
 <div class="scroll"><table class="w6 plain">
