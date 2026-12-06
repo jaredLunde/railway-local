@@ -184,6 +184,32 @@ test("a sync sends the whole tree once, then only what changed, and refuses (tou
   assert.equal(readFileSync(join(remote, "a.txt"), "utf8"), "one\n");
   assert.equal(existsSync(join(remote, "b.txt")), true);
 
+  assert.match(refused.output, /\u001eheld project something-else/, "it says which tree it holds");
+
+  // The sandbox already holds exactly this tree, though this checkout's record says otherwise (another checkout of
+  // the same code sent it): nothing is refused and nothing is changed, by the tree's digest.
+  const twin = join(temp("rlocal-remote"), "work");
+  const other = { state: new StateDir(temp("rlocal-state")) };
+  const theirs = stageSync(other, "box-1", "project", local, twin, []);
+  assert.equal(runStaged(theirs).status, 0);
+  const before = readFileSync(join(twin, ".rlocal-sync"), "utf8");
+  const record = JSON.parse(readFileSync(loaded.state.path("sandbox.sync.json"), "utf8"));
+  record["box-1"][twin] = record["box-1"][remote]; // what this checkout believes is there: the tree before the edit
+  writeFileSync(loaded.state.path("sandbox.sync.json"), JSON.stringify(record));
+  const mineThere = stageSync(loaded, "box-1", "project", local, twin, []);
+  assert.equal(mineThere.full, false);
+  assert.equal(runStaged(mineThere).status, 0, "the same tree was refused because this checkout's record was old");
+  assert.equal(readFileSync(join(twin, ".rlocal-sync"), "utf8"), before);
+  assert.equal(readFileSync(join(twin, "a.txt"), "utf8"), "one, edited\n");
+  // And a checkout with no record of the sandbox at all: the whole tree is staged, and left unpacked when it is there already.
+  writeFileSync(join(twin, "kept-by-the-sandbox.txt"), "not in any tree\n");
+  const fresh = stageSync({ state: new StateDir(temp("rlocal-state")) }, "box-1", "project", local, twin, []);
+  assert.equal(fresh.full, true);
+  const left = runStaged(fresh);
+  assert.equal(left.status, 0);
+  assert.match(left.output, /\u001esame project/);
+  assert.equal(existsSync(join(twin, "kept-by-the-sandbox.txt")), true, "a tree that was already this one was replaced");
+
   // The whole tree is then staged instead, and rlocal's state inside (.railway/local) survives it.
   writeFileSync(join(remote, ".railway", "local", "state.json"), "{}");
   const whole = stageSync(loaded, "box-1", "project", local, remote, [], true);

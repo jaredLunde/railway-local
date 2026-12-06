@@ -467,12 +467,15 @@ export const untilOpen = (slug: string): string =>
  * Asks a copy's daemon to run the ready procedure, as soon as it listens. Resolves when the workspace is open;
  * rejects with the step and reason when it ended `failed`.
  */
+// `start: false`: the bring-up that asks runs `rlocal up` in the copy right after, with the copy's OWN arguments (its
+// public addresses differ from its source's, which are what the copied disk remembers). A start by the ready
+// procedure first is a start with the wrong addresses, done again seconds later (measured: 12.7 s per fork).
 async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>): Promise<void> {
   const began = performance.now();
   let last = "the daemon did not answer";
   for (let attempt = 0; performance.now() - began < 120_000; attempt += 1) {
     try {
-      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(ready.freshData ? { freshData: true } : {}) }, { timeoutMs: 15 * 60_000 });
+      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(ready.freshData ? { freshData: true } : {}), start: false }, { timeoutMs: 15 * 60_000 });
       if (answer.status === 200 && answer.reply.lock === "open") return void mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
       last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
@@ -620,18 +623,18 @@ export function stageSync(loaded: Pick<Loaded, "state">, boxId: string, name: st
   if (!plan.full && last) {
     const archive = plan.send.length ? tarball(local, excludes, plan.send) : undefined;
     const removals = plan.remove.map(path => `${remote}/${path}`).map(quote).join(" ");
-    const script = [
-      `{ [ "$(cat ${remote}/${MARKER} 2>/dev/null)" = "${last.digest}" ] || { ${signal(`stale ${name}`)}; exit 42; }; }`,
-      ...(archive ? [`tar -xzf ${file} -C ${remote}`] : []),
-      ...(removals ? [`rm -f ${removals}`] : []),
-      ...(archive || removals ? [`printf %s ${digest} > ${remote}/${MARKER}`] : []),
-    ].join(" && ");
+    // Three cases, by the digest of the tree the sandbox holds (a hash of every file's mode and content, never a
+    // time): it is already this tree (another checkout of the same code sent it, or a copy inherited it): nothing
+    // to do; it is the tree this checkout last sent: the difference is applied; anything else: refused, untouched,
+    // and it says which tree it holds, so the caller can say why the whole tree travels next.
+    const apply = [...(archive ? [`tar -xzf ${file} -C ${remote}`] : []), ...(removals ? [`rm -f ${removals}`] : []), ...(archive || removals ? [`printf %s ${digest} > ${remote}/${MARKER}`] : [])].join(" && ") || ":";
+    const script = `{ m=$(cat ${remote}/${MARKER} 2>/dev/null); if [ "$m" = "${digest}" ]; then :; elif [ "$m" = "${last.digest}" ]; then ${apply}; else ${signal(`held ${name} $m`)}; ${signal(`stale ${name}`)}; exit 42; fi; }`;
     return { ...(archive ? { part: { name: `${name}.tgz`, data: archive } } : {}), script, sent: plan.send.length, removed: plan.remove.length, bytes: archive?.length ?? 0, full: false, commit: archive || removals ? commit : () => {} };
   }
   // By list, not by letting tar walk the tree: what is sent is what the rules above chose, secrets left behind.
   const archive = tarball(local, excludes, Object.keys(current).sort());
   const keep = `${remote}.state`;
-  const script = [
+  const replace = [
     `rm -rf ${keep}`,
     `if [ -d ${remote}/.railway/local ]; then mv ${remote}/.railway/local ${keep}; fi`,
     `rm -rf ${remote} && mkdir -p ${remote}`,
@@ -639,6 +642,8 @@ export function stageSync(loaded: Pick<Loaded, "state">, boxId: string, name: st
     `if [ -d ${keep} ]; then mkdir -p ${remote}/.railway && mv ${keep} ${remote}/.railway/local; fi`,
     `printf %s ${digest} > ${remote}/${MARKER}`,
   ].join(" && ");
+  // A sandbox that already holds exactly this tree (by its digest) is left as it is.
+  const script = `{ if [ "$(cat ${remote}/${MARKER} 2>/dev/null)" = "${digest}" ]; then ${signal(`same ${name}`)}; else ${replace}; fi; }`;
   return { part: { name: `${name}.tgz`, data: archive }, script, sent: Object.keys(current).length, removed: 0, bytes: archive.length, full: true, commit };
 }
 
@@ -1015,6 +1020,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     let staged = false;
     let reached = false;
     let stale: string | undefined;
+    /** With `stale tool` or `stale project`: the digest of the tree the sandbox holds instead ("" when it holds none). */
+    let held: string | undefined;
     /** Workspace path: the daemon's durable session, started from here once the machine holds rlocal and the project's dependencies. */
     let daemon: Promise<string | undefined> | undefined;
     const what = (sync: StagedSync) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
@@ -1064,7 +1071,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
             () => undefined,
             error => (error instanceof Error ? error.message : String(error)).split("\n")[0],
           );
-      } else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
+      } else if (line.startsWith("held ")) held = line.split(" ")[2] ?? "";
+      else if (line.startsWith("stale ") || line.startsWith("failed ")) stale = line;
     };
     const filter = signalFilter(text => {
       (sink ?? (shown => void process.stdout.write(shown)))(text);
@@ -1092,7 +1100,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     // Not staged: the sandbox was not touched beyond what a refused script does (nothing), or could not be reached.
     if (stale === "stale tool" || stale === "stale project") {
       whole.add(stale.slice(6));
-      say(c.dim(`  the sandbox does not hold what was last synced there (${stale.slice(6)}); sending the whole tree`));
+      // Why the whole tree travels: this checkout's record of what the sandbox holds is not what it holds.
+      mark("sync:resent", { box: box.id, tree: stale.slice(6), held: held ?? "" });
+      say(c.dim(`  the sandbox's ${stale.slice(6) === "tool" ? "copy of rlocal" : "project tree"} is not the one this checkout last sent there (${held ? `it holds tree ${held.slice(0, 8)}, sent by another checkout or another version of rlocal` : "it holds none"}), and not this one either; sending the whole tree`));
       continue;
     }
     if (stale === "stale snapshot") {
