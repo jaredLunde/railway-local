@@ -10,6 +10,7 @@
   "loop": "S6 Review",
   "door": "B",
   "workspace": "sandbox",
+  "run": "s6-door-b-20261206T061020Z",
   "server": "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1",
   "commit": "977296e",
   "threads": 1,

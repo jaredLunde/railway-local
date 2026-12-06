@@ -122,6 +122,9 @@ export function readWhere(output: string): Where {
   return out;
 }
 
+/** The run's id, as the inside door's reports carry it (`run`): the film in docs/video/films.json is matched to the report by it. Pure. */
+export const runIdOf = (id: string, startedAt: Date): string => `${id}-door-b-${startedAt.toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
+
 /** For the report of every story whose prompt asks for small sandboxes. */
 export const SIZE_NOTE = "the prompt asks for small sandboxes: that is this rig's limit (one 16 GB stacker shared by every sandbox), not part of the story";
 
@@ -565,7 +568,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       const tree = { commit, clean: dirtyProduct.length === 0, checkout: REPO.replace(process.env.HOME ?? "~", "~"), productFilesNotCommitted: dirtyProduct, hashContract: existsSync(join(REPO, "mcp", "workspace.ts")) && /needs hash: the file's hash as you last saw it/.test(readFileSync(join(REPO, "mcp", "workspace.ts"), "utf8")) ? "the tree's tools require a hash from the caller for an edit of an existing file" : "old contract: the tools attach the hash themselves" };
       const label = process.env.STORY_LABEL || (dirtyProduct.length ? "BASELINE, not for the ledger: product files in the tree were not committed when this ran" : "");
       extra = { ...extra, tree, hashRefusals: { edits: refusedForHash.reduce((sum, entry) => sum + entry.refused, 0), byTurn: refusedForHash}, ...(label ? { label } : {}) };
-      return run.finish({ loop: options.loop, door: "B", workspace: options.local ? "local" : "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
+      return run.finish({ loop: options.loop, door: "B", workspace: options.local ? "local" : "sandbox", run: runIdOf(options.id, run.startedAt), server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
     },
   };
   return story;
