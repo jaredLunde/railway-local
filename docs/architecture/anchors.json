@@ -157,12 +157,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2336
+  2345
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2354
+  2363
  ],
  [
   "mcp/server.ts",
@@ -172,7 +172,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2214
+  2223
  ],
  [
   "mcp/server.ts",
@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1327
+  1309
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1193
+  1175
  ],
  [
   "src/cli.ts",
@@ -247,12 +247,12 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  714
+  710
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1229
+  1211
  ],
  [
   "src/cli.ts",
