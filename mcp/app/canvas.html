@@ -105,7 +105,11 @@
   .r-act { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 3px 0 30px; border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
   .r-act:empty { display: none; }
   .r-line:hover .r-act, .r:focus-within > .r-line .r-act { opacity: 1; pointer-events: auto; }
-  .chev svg { transition: transform 100ms ease-in-out; } .r.open .chev svg { transform: rotate(90deg); }
+  /* A row that opens says so at rest: a small grey chevron after its name, so the value still ends on the one right edge. */
+  .tick { display: inline-block; margin-left: 6px; vertical-align: -1px; color: var(--gray-400); transition: transform 100ms ease-in-out; } .r.open > .r-line .tick { transform: rotate(90deg); }
+  .r-more [data-one] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-btn { all: unset; box-sizing: border-box; height: 24px; padding: 0 10px; margin: 4px 0 2px; border-radius: 6px; border: 1px solid var(--gray-300); color: var(--foreground); font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .q-btn:hover { background: var(--hover-bg); } .q-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); } .q-btn[disabled] { opacity: .6; cursor: default; }
   /* Opened: the line that matters, then what to do. Set under the name, in the second grey. */
   .r-more { padding: 0 8px 10px 34px; color: var(--gray-600); overflow-wrap: anywhere; }
   .r.in .r-more { padding-left: 60px; }
@@ -130,7 +134,6 @@
   .cmp .c-what .r-main { grid-template-columns: minmax(0, 1fr); min-height: 26px; } .cmp .c-what .r-mark, .cmp .c-what .r-fact { display: none; } .cmp .c-what .r-name { color: var(--gray-500); } .cmp .c-what .r-more { padding-left: 8px; }
   .c-answer { margin: 8px 0 10px; }
   .c-why { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 8px 0 34px; color: var(--gray-600); }
-  .c-why.c-none { padding-left: 8px; margin: 4px 0 6px; }
   .c-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0 8px; min-height: 26px; align-items: center; color: var(--gray-500); }
   /* Button.tsx primary, small: the one filled thing in any frame. A second press confirms, because it deletes the rest. */
   .keep { all: unset; box-sizing: border-box; flex: none; height: 26px; padding: 0 12px; border-radius: 6px; background: var(--pink-500); color: #fff; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 50ms; }
@@ -544,8 +547,9 @@
   const isOpen = (id, auto) => (S.open[id] === undefined ? Boolean(auto) : S.open[id]);
   function row(o) {
     const open = Boolean(o.more) && isOpen(o.id, o.auto);
-    const act = o.act || (o.more ? `<button type="button" class="icon-btn chev" data-toggle tabindex="-1" aria-hidden="true">${ICON.chevron}</button>` : "");
-    const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}</span><span class="r-fact num">${o.fact || ""}</span>`;
+    const act = o.act || "";
+    const tick = o.more ? `<svg class="tick" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>` : "";
+    const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}${tick}</span><span class="r-fact num">${o.fact || ""}</span>`;
     const fresh = open && !S.shown[o.id];
     S.shown[o.id] = open;
     return `<div class="r${o.cls ? ` ${o.cls}` : ""}${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
@@ -741,29 +745,29 @@
   const keepButton = (model, fork) => `<button type="button" class="keep" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}" aria-label="Keep ${esc(model.short(fork))}">Keep</button>`;
   // What a candidate said, in words; then its numbers, where it ran, and its address.
   function candidateMore(model, fork, withKeep) {
-    const result = fork.result, gone = fork.state === "gone";
-    return l(esc(result.note || ""), "data-note") +
-      l(esc([...(result.numbers || []).map(numberOf), result.exitCode ? `exit ${result.exitCode}` : "", `ran in fork ${fork.label}`, gone ? "deleted with its copy of the data" : ""].filter(Boolean).join(" · "))) +
-      (fork.url && !gone ? addressLine(fork.url, true) : "") +
-      (withKeep && model.canKeep(fork) ? l(`<button type="button" class="t-btn" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}" data-plain>${model.best ? "Keep this one instead" : "Keep this one"}</button>`) : "");
+    const result = fork.result;
+    const rest = (result.numbers || []).filter(entry => entry.name !== model.metric).map(numberOf);
+    if (result.exitCode) rest.push(`exit ${result.exitCode}`);
+    return l(esc(rest.join(" · ") || (model.figure(fork) ? "" : result.note || "")), "data-note") +
+      (withKeep && model.canKeep(fork) ? l(`<button type="button" class="q-btn" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}">${model.best ? "Keep this one instead" : "Keep this one"}</button>`) : "");
   }
   function renderComparison(data, tree, prefix) {
     const model = compareModel(tree, prefix);
     const sweep = tree.sweep || {}, base = tree.base, n = model.tried.length, best = model.best;
-    const reasons = forks => forks.map(fork => l(`<b>${esc(model.short(fork))}</b> ${esc(fork.result.label)}${fork.result.verdict === "pass" ? (model.figure(fork) ? `, ${esc(model.measure)} ${esc(model.figure(fork))}` : "") : `: ${esc(fork.result.note || "")}`}`, `${forkAttrs(fork, false)} data-note`)).join("");
+    // One line per candidate: its name, then the reason cut to its first clause. The whole reason is in the title.
+    const clause = text => String(text || "").split(/[:;,(]| → /)[0].trim();
+    const reasons = forks => forks.map(fork => l(`<b>${esc(model.short(fork))}</b> ${esc(fork.result.verdict === "pass" ? fork.result.label : (clause(fork.result.note).split(" ").length > 2 ? clause(fork.result.note) : fork.result.label))}`, `data-one title="${esc(fork.result.note || fork.result.label)}" ${forkAttrs(fork, false)} data-note`)).join("");
     // What was compared, and by what: the line every figure below it refers to. It opens to how the run was made.
     const by = model.timed ? `, compared by ${model.measure} time` : model.metric ? `, each reporting ${model.measure}` : "";
     const asked = (sweep.question ? `<div class="c-q" data-question>${esc(sweep.question)}</div>` : "") +
       row({ id: "compared", mark: "", state: "", name: `${count(n, "candidate")}${esc(by)}`, fact: "", cls: "c-what",
-        more: (sweep.service ? l(`Each ran in <b>${esc(sweep.service)}</b> in its own fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.`, "data-sweep") : "") + (sweep.command ? l(`<span class="mono">${esc(sweep.command)}</span>`) : "") + (sweep.measure ? l(`Row counts were measured in ${esc(sweep.measure.service)} after each and compared with the base.`) : "") + l("The base was not touched.") + (base.url ? addressLine(base.url, true) : "") + forkFacts(base),
+        more: (sweep.command ? l(`<span class="mono">${esc(sweep.command)}</span>`, `data-one title="${esc(sweep.command)}" data-sweep`) : "") + l("Each in its own fork · base untouched"),
         attrs: forkAttrs(base, true) });
     // The answer: its name, the figure it won on, and in words why it is the one.
-    const why = model.kept ? `Kept. ${model.tree.forks.filter(fork => fork.state === "gone").length ? `The other ${count(model.tree.forks.filter(fork => fork.state === "gone").length, "fork")} and their data were deleted.` : ""}` : !best ? "" : model.passes.length === 1 ? `The only one of ${n} that passed` : `Lowest ${model.measure} of the ${model.passes.length} that passed`;
-    const answer = best ? `<div class="c-answer" data-answer>` + row({ id: best.label, mark: MARK.pass, state: model.kept ? "Kept" : "Passed", name: esc(model.short(best)), fact: esc(model.figure(best) ? `${model.figure(best)} ${model.measure}` : ""), loud: true, more: candidateMore(model, best, false), act: best.url && best.state !== "gone" ? linkAct(best.url, best.label) : "", attrs: forkAttrs(best, false) }) +
-      `<div class="c-why"><span>${esc(why)}</span>${model.canKeep(best) ? keepButton(model, best) : ""}</div></div>` : "";
+    const why = model.kept || !best ? "" : model.passes.length === 1 ? `The only one of ${n} that passed` : `Lowest ${model.measure} of the ${model.passes.length} that passed`;
+    const answer = best ? `<div class="c-answer" data-answer>` + row({ id: best.label, mark: MARK.pass, state: model.kept ? "Kept" : "Passed", name: esc(model.short(best)), fact: esc([model.kept ? "Kept" : "", model.figure(best) ? `${model.figure(best)} ${model.measure}` : ""].filter(Boolean).join(" · ")), loud: true, more: candidateMore(model, best, false), act: best.url && best.state !== "gone" ? linkAct(best.url, best.label) : "", attrs: forkAttrs(best, false) }) +
+      (why ? `<div class="c-why"><span>${esc(why)}</span>${model.canKeep(best) ? keepButton(model, best) : ""}</div>` : "") + `</div>` : "";
     const others = model.kept ? [] : model.passes.filter(fork => fork !== best);
-    // No time among the numbers: the app cannot know which way is better, so it says so and picks nothing.
-    const unranked = !best && model.passes.length > 1 ? `<div class="c-why c-none" data-unranked><span>${model.metric ? `${esc(cap(model.measure))} is not a time, so none is picked as best.` : "Nothing was measured, so none is picked as best."}${S.caps.serverTools ? " Open one to keep it." : ""}</span></div>` : "";
     // The figure's column says what it is, once.
     const label = others.length ? `<div class="c-label"><span>${best ? "Also passed" : "Passed, in the order given"}</span><span class="r-fact">${esc(cap(model.measure))}</span></div>` : "";
     const also = others.map(fork => row({ id: fork.label, mark: MARK.pass, state: "Passed", name: esc(model.short(fork)), fact: esc(model.figure(fork) || "Passed"), more: candidateMore(model, fork, true), act: fork.url && fork.state !== "gone" ? linkAct(fork.url, fork.label) : "", attrs: forkAttrs(fork, false) }));
@@ -772,9 +776,9 @@
     const meaning = cap(kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]}` : kinds[0] || "");
     const gone = model.tried.filter(fork => fork !== model.kept && fork.state === "gone");
     const fold = model.kept
-      ? (gone.length ? row({ id: "deleted", mark: MARK.gone, state: "Deleted", name: `${gone.length} deleted`, fact: `${gone.filter(fork => fork.result.verdict === "pass").length} had passed`, more: reasons(gone), attrs: 'data-fold="deleted"' }) : "")
+      ? (gone.length ? row({ id: "deleted", mark: MARK.gone, state: "Deleted", name: `${count(gone.length, "other")} deleted`, fact: "", more: reasons(gone), attrs: 'data-fold="deleted"' }) : "")
       : (model.out.length ? row({ id: "ruled-out", mark: MARK.gone, state: "Ruled out", name: `${model.out.length} ruled out`, fact: esc(meaning), auto: !model.passes.length, more: reasons(model.out), attrs: 'data-fold="ruled-out"' }) : "");
-    view.innerHTML = `<div class="list cmp" data-list data-tree data-dense data-compare="x">${asked}${answer}${unranked}${label}${also.join("")}${fold}</div>`;
+    view.innerHTML = `<div class="list cmp" data-list data-tree data-dense data-compare="x">${asked}${answer}${label}${also.join("")}${fold}</div>`;
   }
   // Keeping deletes the other forks and their copies of the data: the first press says so, the second does it.
   async function keepFork(button) {
