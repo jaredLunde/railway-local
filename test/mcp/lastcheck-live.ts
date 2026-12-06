@@ -141,7 +141,7 @@ try {
   const shell = async (command: string, seconds = 120): Promise<string> => (await remote.shellIn(site, remote.boxOf(site, "base")!, command, seconds * 1000).catch(error => ({ status: -1, output: String(error) }))).output.trim();
 
   // ---- 1. the check passes on the base ------------------------------------------------------------------------------------
-  await call("step 1: railway_check on the base is run by the daemon and passes", "railway_check", {}, /Every probe was RUN NOW by the sandbox's own daemon[\s\S]*Wiring: all \d+ checks passed/);
+  await call("step 1: railway_check on the base is run by the daemon and passes", "railway_check", {}, /Wiring: all \d+ checks passed[\s\S]*Every probe was RUN NOW by the sandbox's own daemon/);
   const one = await raw("step 1 (base, after a pass)");
   only("step 1", one, ["verified"]);
   run.check("step 1: the record file has check and containers, and is this sandbox's", Boolean(one) && one!.file.check === true && one!.file.containers !== undefined && one!.file.sandbox === base.id && !one!.file.failed, JSON.stringify(one?.file ?? null).slice(0, 500));
@@ -158,7 +158,8 @@ try {
   only("step 2", two, ["lastCheckFailed"]);
   run.check("step 2: lastCheckFailed names the failures and is of the current generation, commit and tree", Boolean(two?.state?.lastCheckFailed) && Array.isArray(two!.state!.lastCheckFailed!.failures) && two!.state!.lastCheckFailed!.failures!.length > 0 && two!.state!.lastCheckFailed!.generation === one?.state?.verified?.generation && two!.state!.lastCheckFailed!.head === one?.state?.verified?.head && two!.state!.lastCheckFailed!.tree === one?.state?.verified?.tree, JSON.stringify(two?.state?.lastCheckFailed ?? null).slice(0, 900));
   run.check("step 2: the record file says failed, with failures, and has neither check nor containers", Boolean(two) && two!.file.failed === true && two!.file.check === false && two!.file.containers === undefined, JSON.stringify(two?.file ?? null).slice(0, 600));
-  const FAILED = /The last check of this sandbox FAILED at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[^\n]*\(generation \d+, commit [0-9a-f]{8}\): not shippable until one passes\. An earlier pass does not count: the last check is the answer\./;
+  // Status speaks of "this sandbox"; ship names it by id.
+  const FAILED = /The last check of (this sandbox|sandbox [0-9a-f]{8}) FAILED at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[^\n]*\(generation \d+, commit [0-9a-f]{8}\): not shippable until one passes\. An earlier pass does not count: the last check is the answer\./;
   await call("step 2: railway_status says the last check FAILED and that the earlier pass does not count", "railway_status", { wait_seconds: 0 }, FAILED);
   await call("step 2: railway_ship is refused in the same words, and nothing is pushed", "railway_ship", {}, FAILED);
   run.check("step 2: the remote has no branch but main after the refused ship", spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/heads"], { cwd: origin, encoding: "utf8" }).stdout.trim() === "refs/heads/main", spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/heads"], { cwd: origin, encoding: "utf8" }).stdout.trim().replaceAll("\n", ", "));
@@ -182,7 +183,7 @@ try {
     await sleep(20_000);
   }
   run.numbers.step3Tries = tries + 1;
-  run.check("step 3: with the container started again, railway_check fresh=true passes", /Every probe was RUN NOW[\s\S]*Wiring: all \d+ checks passed/.test(passedSaid), `try ${tries + 1} of 4: ${passedSaid.slice(0, 700)}`);
+  run.check("step 3: with the container started again, railway_check fresh=true passes", /Wiring: all \d+ checks passed[\s\S]*Every probe was RUN NOW/.test(passedSaid), `try ${tries + 1} of 4: ${passedSaid.slice(0, 700)}`);
   const three = await raw("step 3 (base, after the pass that followed)");
   only("step 3", three, ["verified"]);
   run.check("step 3: verified is newer than step 1's and of the same generation", Boolean(three?.state?.verified && one?.state?.verified) && three!.state!.verified!.at > one!.state!.verified!.at && three!.state!.verified!.generation === one!.state!.verified!.generation, `step 1: ${JSON.stringify(one?.state?.verified ?? null)}; step 3: ${JSON.stringify(three?.state?.verified ?? null)}`);
@@ -207,7 +208,7 @@ try {
   const COPY = new RegExp(`is a copy, and its record is its source's: verified in sandbox ${base.id.slice(0, 8)} at [^\\n]*not here\\. No check has run in this sandbox, on its own data: run railway_check in this sandbox first, then ship\\.`);
   await call("step 4: railway_status of the fork says it is a copy whose record is its source's, and that no check has run there", "railway_status", { fork: "f-pass", wait_seconds: 0 }, COPY);
   await call("step 4: railway_ship from the fork is refused in the same words, and nothing is pushed", "railway_ship", { fork: "f-pass" }, COPY);
-  await call("step 4: railway_check in the fork runs there and passes", "railway_check", { fork: "f-pass" }, /Every probe was RUN NOW by the sandbox's own daemon[\s\S]*Wiring: all \d+ checks passed/);
+  await call("step 4: railway_check in the fork runs there and passes", "railway_check", { fork: "f-pass" }, /Wiring: all \d+ checks passed[\s\S]*Every probe was RUN NOW by the sandbox's own daemon/);
   const forkAfter = await raw("step 4 (fork, after its own check)", "f-pass");
   only("step 4, after the fork's own check", forkAfter, ["verified"]);
   const fork = recordOf(home.project)?.forks?.find(each => each.label === "f-pass");
@@ -216,7 +217,7 @@ try {
   run.check("step 4: the base's standing is unchanged by the fork's check", Boolean(baseAfter?.state?.verified) && JSON.stringify(baseAfter!.state) === JSON.stringify(five?.state ?? three?.state), `now ${JSON.stringify(baseAfter?.state ?? null)}`);
   run.check("no ship got past its refusal: the remote still has no branch but main", spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/heads"], { cwd: origin, encoding: "utf8" }).stdout.trim() === "refs/heads/main", spawnSync("git", ["for-each-ref", "--format=%(refname)", "refs/heads"], { cwd: origin, encoding: "utf8" }).stdout.trim().replaceAll("\n", ", "));
 
-  await call("left: railway_down destroy=true deletes the sandbox and its fork", "railway_down", { fork: "base", destroy: true }, /deleted/);
+  await call("left: railway_down destroy=true deletes the sandbox and its fork", "railway_down", { destroy: true }, /deleted/);
 } catch (error) {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.log(`CRASH ${crashed}`);
