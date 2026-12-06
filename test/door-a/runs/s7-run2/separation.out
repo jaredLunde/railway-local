@@ -1,0 +1,31 @@
+PASS  the home's door is open (the product's relay attached; no keeper)  ::  pid 44113, 127.0.0.1:57152; load 7.1 5.3 6.0
+FAIL  the home's idle timeout is short enough to wait past, and nothing else holds it (no keeper, no hold file)  ::  idle timeout in force 12 min (linger 6 min); keeper processes 0; keep.json "er 0"; pid file: 1305
+PASS  a turn is started on the home's own server  ::  {"threadId":"mcp:bd070139-4f58-4a81-89b5-9b0deb08524c","projectId":"0b1e9bc1-ac90-41e3-b9c8-6893ee994bdb","runId":"run:thread:mcp%3Abd070139-4f58-4a81-89b5-9b0deb08524c:ordinal:1"} 
+FAIL  the agent's process is stopped (SIGSTOP) the moment it exists, before it has run any shell: it has no shell child  ::  14914 T at 09:33:21.988, 1723 ms after it began; its tree (pid:state:program): 14914:T:claude 14915:S:; shell children 1; defunct processes in the sandbox 0
+PASS  with the door still attached, the daemon's own list of work names the turn in flight in T3  ::  {"work":["a command is running under the host's server (node --experimental-strip-types --disabl)","a turn is in flight in t3 (thread mcp:bd070139-4f58-4a81-89b5-9b0deb08524c, since 2026-12-06T09:33:21.185Z; counts as work until 2026-12-06T11:33:21.185Z)"],"idleMs":0,"lingerMs":360000}; {"clients":1,"sessionAsks":null}; pid file: 1305; 9 s after the turn began (load 7.1 5.4 6.0)
+PASS  the laptop side is gone: the home's door process has exited  ::  pid 44113
+[09:34:33Z] untouched for 1 min: RUNNING (load 6.5 5.6 6.0)
+[09:35:33Z] untouched for 2 min: RUNNING (load 7.3 6.0 6.1)
+[09:36:34Z] untouched for 3 min: RUNNING (load 6.7 6.1 6.1)
+[09:37:34Z] untouched for 4 min: RUNNING (load 7.7 6.5 6.3)
+[09:38:35Z] untouched for 5 min: RUNNING (load 7.2 6.6 6.4)
+[09:39:35Z] untouched for 6 min: RUNNING (load 6.7 6.5 6.3)
+[09:40:37Z] untouched for 7 min: RUNNING (load 7.1 6.7 6.4)
+[09:41:38Z] untouched for 8 min: RUNNING (load 10.9 7.9 6.9)
+[09:42:38Z] untouched for 9 min: RUNNING (load 12.4 9.0 7.4)
+[09:43:39Z] untouched for 10 min: RUNNING (load 8.7 8.6 7.3)
+[09:44:40Z] untouched for 11 min: RUNNING (load 7.5 8.2 7.3)
+[09:45:40Z] untouched for 12 min: RUNNING (load 6.1 7.6 7.1)
+[09:46:41Z] untouched for 13 min: RUNNING (load 5.9 7.3 7.0)
+[09:47:41Z] untouched for 14 min: RUNNING (load 6.3 7.2 7.0)
+[09:48:42Z] untouched for 15 min: RUNNING (load 6.8 7.2 7.0)
+[09:49:42Z] untouched for 16 min: RUNNING (load 8.4 7.5 7.1)
+[09:50:43Z] untouched for 17 min: RUNNING (load 6.9 7.2 7.0)
+[09:51:43Z] untouched for 18 min: RUNNING (load 5.1 6.6 6.8)
+PASS  after 18 minutes untouched (idle timeout 12 min, linger 6 min), the agent stopped before any shell, no laptop, no keeper: the sandbox is still there  ::  1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING, 10m RUNNING, 11m RUNNING, 12m RUNNING, 13m RUNNING, 14m RUNNING, 15m RUNNING, 16m RUNNING, 17m RUNNING, 18m RUNNING
+FAIL  what held it: the counted session still running, with no hold and no keeper  ::  pid file: none; running: no; ended: {"at":"2026-12-06T09:44:32.799Z","why":"no work in hand for 361 s (the linger is 360 s)"}; keep.json "er 0"; keeper processes 0
+FAIL  the separation: the daemon's list of work names the turn in flight in T3 and NO command (the stopped agent has no shell child and nothing defunct is counted)  ::  /alive: {"work":[],"idleMs":797629,"lingerMs":360000}; the agent's tree at the end (pid:state:program): 14914::; shell children 0; defunct 0
+PASS  the daemon's own count of attached clients at the end of the wait is zero  ::  {"clients":0,"sessionAsks":null}
+PASS  continued, the turn completed and did its work (with no door: nothing it needed was on the laptop)  ::  status completed; THINK.md: sepmxbn8rvh; reply: I created `/work/launchpad/THINK.md` with the single line `sepmxbn8rvh`, using the file writing tool.
+
+FAIL  separation: 7/11

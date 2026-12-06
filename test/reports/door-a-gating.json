@@ -1,0 +1,228 @@
+{
+  "suite": "door-a-gating",
+  "what": "The gating runs of door A (an agent whose home is in a Railway sandbox, driven from the T3 Code desktop app as a remote environment), on local raildev. A summary of the per-gate records; each row names its evidence. Rows that FAIL are the first attempts the write-up keeps as honest reds; the passing rerun is its own row.",
+  "writeUp": "docs/speed/door-a.md sections 2 and 3",
+  "builtAt": "2026-12-06T09:35:47Z",
+  "measured": "each gate is one run on local raildev, under whatever load the machine had; the per-gate files hold the load where it was recorded",
+  "gates": [
+    {
+      "gate": "login",
+      "what": "Claude Code in the sandbox takes the login given only to the server's environment",
+      "result": "PASS",
+      "passed": 3,
+      "total": 3,
+      "at": "2026-12-06T01:53:45.124Z",
+      "evidence": "test/door-a/runs/gate/gate-login.json"
+    },
+    {
+      "gate": "1",
+      "what": "pairing with no hand work: the isolated desktop app adds the sandbox with one click",
+      "result": "PASS",
+      "passed": 7,
+      "total": 7,
+      "at": "2026-12-06T01:57:52.915Z",
+      "evidence": "test/door-a/runs/gate/gate-1.json",
+      "note": "first attempt 6/7 kept as gate-1.first-attempt.json"
+    },
+    {
+      "gate": "2",
+      "what": "a real agent turn at home; edit to applied 36.7 s (gate-2.addendum.json)",
+      "result": "PASS",
+      "passed": 7,
+      "total": 7,
+      "at": "2026-12-06T02:07:38.549Z",
+      "evidence": "test/door-a/runs/gate/gate-2.json"
+    },
+    {
+      "gate": "3",
+      "what": "the railway tools from inside, and a fork, relayed to the attached client",
+      "result": "PASS",
+      "passed": 6,
+      "total": 6,
+      "at": "2026-12-06T02:19:25.712Z",
+      "evidence": "test/door-a/runs/gate/gate-3.json",
+      "note": "first reading 5/6 kept as gate-3.first-reading.json"
+    },
+    {
+      "gate": "4",
+      "what": "T3's server as root",
+      "result": "PASS",
+      "passed": 3,
+      "total": 3,
+      "at": "2026-12-06T02:19:49.344Z",
+      "evidence": "test/door-a/runs/gate/gate-4.json"
+    },
+    {
+      "gate": "5",
+      "what": "a fork's identity for the host",
+      "result": "PASS",
+      "passed": 3,
+      "total": 3,
+      "at": "2026-12-06T02:20:42.942Z",
+      "evidence": "test/door-a/runs/gate/gate-5.json"
+    },
+    {
+      "gate": "5b",
+      "what": "a fork opened as its own environment",
+      "result": "PASS",
+      "passed": 3,
+      "total": 3,
+      "at": "2026-12-06T02:25:14.485Z",
+      "evidence": "test/door-a/runs/gate/gate-5b.json"
+    },
+    {
+      "gate": "5c",
+      "what": "the fork's host settled",
+      "result": "PASS",
+      "passed": 4,
+      "total": 4,
+      "at": "2026-12-06T02:27:40.728Z",
+      "evidence": "test/door-a/runs/gate/gate-5c.json"
+    },
+    {
+      "gate": "6a",
+      "what": "the laptop side vanishes mid-turn; the turn goes on",
+      "result": "PASS",
+      "passed": 7,
+      "total": 7,
+      "at": "2026-12-06T02:32:04.315Z",
+      "evidence": "test/door-a/runs/gate/gate-6a.json"
+    },
+    {
+      "gate": "6a2",
+      "what": "the door reopened; the app reconnects by itself",
+      "result": "PASS",
+      "passed": 4,
+      "total": 4,
+      "at": "2026-12-06T02:37:19.539Z",
+      "evidence": "test/door-a/runs/gate/gate-6a2.json",
+      "note": "a too-early reading 2/4 kept as gate-6a2.too-early.json"
+    },
+    {
+      "gate": "6 lifetime: fork",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 3,
+      "total": 3,
+      "at": "2026-12-06T02:43:23.167Z",
+      "evidence": "test/door-a/runs/gate/idle.json"
+    },
+    {
+      "gate": "6 lifetime: settled",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 7,
+      "total": 7,
+      "at": "2026-12-06T02:47:19.346Z",
+      "evidence": "test/door-a/runs/gate/idle.json"
+    },
+    {
+      "gate": "6 lifetime: pair",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "FAIL",
+      "passed": 0,
+      "total": 1,
+      "at": "2026-12-06T02:50:11.978Z",
+      "evidence": "test/door-a/runs/gate/idle.json"
+    },
+    {
+      "gate": "6 lifetime: think",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "FAIL",
+      "passed": 2,
+      "total": 3,
+      "at": "2026-12-06T02:54:35.684Z",
+      "evidence": "test/door-a/runs/gate/idle.json"
+    },
+    {
+      "gate": "6 lifetime: inside-fork",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "FAIL",
+      "passed": 5,
+      "total": 6,
+      "at": "2026-12-06T03:59:35.007Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: carried",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 5,
+      "total": 5,
+      "at": "2026-12-06T04:00:06.796Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: settled2",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 9,
+      "total": 9,
+      "at": "2026-12-06T04:03:36.641Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: think2",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 10,
+      "total": 10,
+      "at": "2026-12-06T04:17:30.586Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: pair2",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 1,
+      "total": 1,
+      "at": "2026-12-06T04:21:47.984Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: idleout",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 2,
+      "total": 2,
+      "at": "2026-12-06T04:35:00.583Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: resume2",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 4,
+      "total": 4,
+      "at": "2026-12-06T04:36:59.834Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: resumed-thread",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "PASS",
+      "passed": 2,
+      "total": 2,
+      "at": "2026-12-06T04:39:35.564Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "6 lifetime: resumed-app2",
+      "what": "docs/speed/door-a.md section 3",
+      "result": "FAIL",
+      "passed": 4,
+      "total": 5,
+      "at": "2026-12-06T05:17:27.314Z",
+      "evidence": "test/door-a/runs/s1/idle2.json"
+    },
+    {
+      "gate": "login line, three cases",
+      "what": "the block railway_open writes at the top of /root/.profile",
+      "result": "PASS",
+      "passed": 7,
+      "total": 7,
+      "at": "2026-12-06T07:01:08.700Z",
+      "evidence": "test/door-a/runs/s3-run1/login-line.json"
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "sandbox": "4a62dee6-a3e3-41b8-822e-9ac8b6d9afda",
+  "size": "medium",
+  "idleMinutesAsked": 12,
+  "tree": {
+    "commit": "2d1814f",
+    "gitStatus": [
+      "M docs/video/films.json",
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s6/down.json",
+      "?? test/door-a/runs/s7/",
+      "?? test/reports/s7-door-a.day1.json",
+      "?? test/reports/s7-door-a.json"
+    ]
+  },
+  "startedAt": "2026-12-06T09:32:59.667Z",
+  "thread": "mcp:bd070139-4f58-4a81-89b5-9b0deb08524c",
+  "stoppedSeconds": 1108,
+  "minutes": [
+    "1m RUNNING",
+    "2m RUNNING",
+    "3m RUNNING",
+    "4m RUNNING",
+    "5m RUNNING",
+    "6m RUNNING",
+    "7m RUNNING",
+    "8m RUNNING",
+    "9m RUNNING",
+    "10m RUNNING",
+    "11m RUNNING",
+    "12m RUNNING",
+    "13m RUNNING",
+    "14m RUNNING",
+    "15m RUNNING",
+    "16m RUNNING",
+    "17m RUNNING",
+    "18m RUNNING"
+  ],
+  "idleInForce": 12,
+  "loadAtEnd": [
+    4.7,
+    6.5,
+    6.8
+  ],
+  "endedAt": "2026-12-06T09:52:00.910Z",
+  "passed": 7,
+  "total": 11,
+  "checks": [
+    {
+      "name": "the home's door is open (the product's relay attached; no keeper)",
+      "result": "PASS",
+      "detail": "pid 44113, 127.0.0.1:57152; load 7.1 5.3 6.0"
+    },
+    {
+      "name": "the home's idle timeout is short enough to wait past, and nothing else holds it (no keeper, no hold file)",
+      "result": "FAIL",
+      "detail": "idle timeout in force 12 min (linger 6 min); keeper processes 0; keep.json \"er 0\"; pid file: 1305"
+    },
+    {
+      "name": "a turn is started on the home's own server",
+      "result": "PASS",
+      "detail": "{\"threadId\":\"mcp:bd070139-4f58-4a81-89b5-9b0deb08524c\",\"projectId\":\"0b1e9bc1-ac90-41e3-b9c8-6893ee994bdb\",\"runId\":\"run:thread:mcp%3Abd070139-4f58-4a81-89b5-9b0deb08524c:ordinal:1\"}\n"
+    },
+    {
+      "name": "the agent's process is stopped (SIGSTOP) the moment it exists, before it has run any shell: it has no shell child",
+      "result": "FAIL",
+      "detail": "14914 T at 09:33:21.988, 1723 ms after it began; its tree (pid:state:program): 14914:T:claude 14915:S:; shell children 1; defunct processes in the sandbox 0"
+    },
+    {
+      "name": "with the door still attached, the daemon's own list of work names the turn in flight in T3",
+      "result": "PASS",
+      "detail": "{\"work\":[\"a command is running under the host's server (node --experimental-strip-types --disabl)\",\"a turn is in flight in t3 (thread mcp:bd070139-4f58-4a81-89b5-9b0deb08524c, since 2026-12-06T09:33:21.185Z; counts as work until 2026-12-06T11:33:21.185Z)\"],\"idleMs\":0,\"lingerMs\":360000}; {\"clients\":1,\"sessionAsks\":null}; pid file: 1305; 9 s after the turn began (load 7.1 5.4 6.0)"
+    },
+    {
+      "name": "the laptop side is gone: the home's door process has exited",
+      "result": "PASS",
+      "detail": "pid 44113"
+    },
+    {
+      "name": "after 18 minutes untouched (idle timeout 12 min, linger 6 min), the agent stopped before any shell, no laptop, no keeper: the sandbox is still there",
+      "result": "PASS",
+      "detail": "1m RUNNING, 2m RUNNING, 3m RUNNING, 4m RUNNING, 5m RUNNING, 6m RUNNING, 7m RUNNING, 8m RUNNING, 9m RUNNING, 10m RUNNING, 11m RUNNING, 12m RUNNING, 13m RUNNING, 14m RUNNING, 15m RUNNING, 16m RUNNING, 17m RUNNING, 18m RUNNING"
+    },
+    {
+      "name": "what held it: the counted session still running, with no hold and no keeper",
+      "result": "FAIL",
+      "detail": "pid file: none; running: no; ended: {\"at\":\"2026-12-06T09:44:32.799Z\",\"why\":\"no work in hand for 361 s (the linger is 360 s)\"}; keep.json \"er 0\"; keeper processes 0"
+    },
+    {
+      "name": "the separation: the daemon's list of work names the turn in flight in T3 and NO command (the stopped agent has no shell child and nothing defunct is counted)",
+      "result": "FAIL",
+      "detail": "/alive: {\"work\":[],\"idleMs\":797629,\"lingerMs\":360000}; the agent's tree at the end (pid:state:program): 14914::; shell children 0; defunct 0"
+    },
+    {
+      "name": "the daemon's own count of attached clients at the end of the wait is zero",
+      "result": "PASS",
+      "detail": "{\"clients\":0,\"sessionAsks\":null}"
+    },
+    {
+      "name": "continued, the turn completed and did its work (with no door: nothing it needed was on the laptop)",
+      "result": "PASS",
+      "detail": "status completed; THINK.md: sepmxbn8rvh; reply: I created `/work/launchpad/THINK.md` with the single line `sepmxbn8rvh`, using the file writing tool."
+    }
+  ]
+}

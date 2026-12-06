@@ -1,0 +1,62 @@
+{
+  "label": "s7",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg",
+  "startedAt": "2026-12-06T08:58:34.925Z",
+  "commit": "a1401b6",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s6/down.json",
+    "?? test/door-a/runs/s7/"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "6393ac5d-eae6-429e-af03-8f91ff27c32c",
+    "4a62dee6-a3e3-41b8-822e-9ac8b6d9afda"
+  ],
+  "doors": {
+    "day1": {
+      "pid": 67881,
+      "localPort": 63048,
+      "remotePort": 3773,
+      "sandboxId": "6393ac5d-eae6-429e-af03-8f91ff27c32c",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg/door-base.link",
+      "log": "test/door-a/runs/s7/door-base.log"
+    },
+    "base": {
+      "pid": 44113,
+      "localPort": 57152,
+      "remotePort": 3773,
+      "sandboxId": "4a62dee6-a3e3-41b8-822e-9ac8b6d9afda",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg/door-base.link",
+      "log": "test/door-a/runs/s7/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-fvqcEX",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-fvqcEX/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-fvqcEX/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-fvqcEX/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "4a62dee6-a3e3-41b8-822e-9ac8b6d9afda",
+    "name": "launchpad-2aaa",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg/known_hosts",
+    "keyId": "6f88572b-b548-4da1-aa0c-fb375d6888ea"
+  },
+  "desktop": {
+    "pid": 91954,
+    "debugPort": 63560,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s7-JkRQAg/desktop-home"
+  }
+}

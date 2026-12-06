@@ -1,0 +1,12 @@
+# sandbox 4a62dee6-a3e3-41b8-822e-9ac8b6d9afda, read 2026-12-06T09:25:18.058Z
+## marks written on this Mac by the up (RLOCAL_TIMING_FILE; instrumentation only)
+{"ts":1796548992687,"pid":39194,"phase":"copy:ready","box":"4a62dee6-a3e3-41b8-822e-9ac8b6d9afda","kind":"restore","ms":3540}
+## in the sandbox
+__marks {"ts":1796548994130,"pid":1629,"phase":"up:lock-before","lock":"open","action":"go"} 
+__manifest {"sandboxId":"4a62dee6","data":{"is":"copy","by":"caller","why":"the caller said so"},"sealedAt":"2026-12-06T09:18:45.971Z"}
+__settled {   "sandbox": "4a62dee6-a3e3-41b8-822e-9ac8b6d9afda",   "copy": true,   "from": "6393ac5d-eae6-429e-af03-8f91ff27c32c",   "cleared": [     "the registered host",     "3 runs of the source marked as its own",     "the source's session pid file",     "t3: the source's server record (server-runtime.json)",     "t3: its identity (environment-id)",     "t3: turns in flight will not continue by themselves (continueThreadsAfterServerUpdate off server-wide; 1 of them allowed it)",     "t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest"   ],   "at": "2026-12-06T09:23:09.228Z",   "restored": [     {       "host": "t3",       "at": "2026-12-06T09:24:26.603Z",       "by": "recovery",       "what": "t3: continueThreadsAfterServerUpdate as it was (absent); its startup recovery was seen finished (no run left open)"     }   ] } 
+__node v26.13.0 (the shell's); 26 26.13 26.13.0 global latest lts lts-lithium 
+__mark 4a62dee6
+__env 9b8a1e57-c14d-4717-9fc8-3b8a90dd7230
+__host fvm-a8aa2017-adc9-4832-806f-7aebb45ba5bc-1-0
+

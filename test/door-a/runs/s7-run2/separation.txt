@@ -1,0 +1,40 @@
+## before the turn
+
+__seed "idleTimeoutMinutes":12
+__keeper 0
+__keep 
+__prior server 4146; agents: 5857 
+__session pid file: 1305
+4a62dee6-a3e3-41b8-822e-9ac8b6d9afda; running: yes; ended: 
+
+
+## the stop
+
+__stopped 14914 T at 09:33:21.988, 1723 ms after it began
+__tree 14914:T:claude 14915:S: 
+__shells 1
+__defunct 0
+
+
+## before the door is killed
+
+__alive {"work":["a command is running under the host's server (node --experimental-strip-types --disabl)","a turn is in flight in t3 (thread mcp:bd070139-4f58-4a81-89b5-9b0deb08524c, since 2026-12-06T09:33:21.185Z; counts as work until 2026-12-06T11:33:21.185Z)"],"idleMs":0,"lingerMs":360000}
+__state {"clients":1,"sessionAsks":null}
+__session pid file: 1305
+4a62dee6-a3e3-41b8-822e-9ac8b6d9afda; running: yes; ended: 
+
+
+## after the wait (the first request since the door went)
+
+__at 2026-12-06T09:51:47Z
+__session pid file: none; running: no; ended: {"at":"2026-12-06T09:44:32.799Z","why":"no work in hand for 361 s (the linger is 360 s)"}
+__keeper 0
+__keep 
+__alive {"work":[],"idleMs":797629,"lingerMs":360000}
+__state {"clients":0,"sessionAsks":null}
+/usr/bin/bash: line 3: /proc/14914/cmdline: No such file or directory
+__tree 14914:: 
+__shells 0
+__defunct 0
+__continued 14914 at 09:51:49
+

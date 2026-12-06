@@ -1,0 +1,254 @@
+{
+  "suite": "s7-door-a",
+  "startedAt": "2026-12-06T09:07:52.480Z",
+  "durationMs": 753724,
+  "result": "FAIL",
+  "passed": 15,
+  "total": 17,
+  "crashed": "Error: nothing was saved under a name: there is no way back to resume by, and the night would only destroy the work at main (test/door-a/s7-story.ts:139:33) at process.processTicksAndRejections (node:internal/process/task_queues:103:5) at async test/door-a/s7-story.ts:44:5",
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S7 Resume",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "s7-door-a-20261206T090752Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer"
+  ],
+  "label": "s7",
+  "commit": "797384c",
+  "tree": {
+    "commitAtUp": "a1401b6",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s1/down.json",
+      "?? test/door-a/runs/s6/down.json",
+      "?? test/door-a/runs/s7/"
+    ]
+  },
+  "sandbox": {
+    "id": "6393ac5d-eae6-429e-af03-8f91ff27c32c",
+    "name": "launchpad-ae02",
+    "size": "medium"
+  },
+  "threads": 1,
+  "turns": 3,
+  "localTouches": 0,
+  "ownWrites": 0,
+  "ownReads": 0,
+  "ownShells": 10,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 8,
+  "outcome": {
+    "savedAs": "unique-handles-rename-applied",
+    "savedFromInside": true
+  },
+  "beats": [
+    {
+      "turn": "day 1, turn 1 up and migrate",
+      "wallSeconds": 90,
+      "load": [
+        13.3,
+        9.3
+      ],
+      "liveSandboxes": 6,
+      "cpuInTheSandbox": "cpu avg10=47.09 avg60=45.83 avg300=31.72; memory avg10=0.44 avg60=0.95 avg300=0.78; io avg10=1.55 avg60=4.88 avg300=8.47; memory available 2076 of 4051 MB; steal 0.0% of all jiffies since boot; load 5.93 4.44 2.44",
+      "steps": 14,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 5,
+      "railwayCalls": [
+        "railway_status",
+        "railway_run",
+        "railway_run",
+        "railway_run",
+        "railway_check"
+      ],
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell] > [own shell] > railway_run > railway_run > railway_run > railway_check > [own shell] > [own shell] > [own shell] > checkpoint"
+    },
+    {
+      "turn": "day 1, turn 2 renames endpoint",
+      "wallSeconds": 449,
+      "load": [
+        8.3,
+        7
+      ],
+      "liveSandboxes": 8,
+      "cpuInTheSandbox": "cpu avg10=51.56 avg60=73.88 avg300=70.12; memory avg10=3.53 avg60=1.46 avg300=0.86; io avg10=5.39 avg60=5.20 avg300=5.47; memory available 2140 of 4051 MB; steal 0.1% of all jiffies since boot; load 12.57 13.70 8.00",
+      "steps": 8,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 5,
+      "railwayCalls": [
+        "railway_check",
+        "railway_check"
+      ],
+      "sequence": "[own shell] > [own shell] > [own shell] > railway_check > [own shell] > railway_check > [own shell] > checkpoint"
+    },
+    {
+      "turn": "day 1, turn 3 save",
+      "wallSeconds": 80,
+      "load": [
+        7.4,
+        6.8
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=73.49 avg60=60.79 avg300=65.39; memory avg10=1.51 avg60=0.93 avg300=0.82; io avg10=9.67 avg60=5.23 avg300=5.10; memory available 2280 of 4051 MB; steal 0.1% of all jiffies since boot; load 7.89 11.54 7.83",
+      "steps": 3,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 0,
+      "railwayCalls": [
+        "railway_save"
+      ],
+      "sequence": "ToolSearch > railway_save > checkpoint"
+    }
+  ],
+  "film": {
+    "file": "docs/video/s7-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "threadWallSeconds": 619,
+    "turns": 3,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 67881; sandbox 6393ac5d-eae6-429e-af03-8f91ff27c32c"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 339 min old"
+    },
+    {
+      "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "medium: 2 vCPU, 4051 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "day 1, turn 1 up and migrate: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 90s model=claude-sonnet-5-5; load 13.3 to 9.3, 6 sandbox(es) live; in the sandbox at the end: cpu avg10=47.09 avg60=45.83 avg300=31.72; memory avg10=0.44 avg60=0.95 avg300=0.78; io avg10=1.55 avg60=4.88 avg300=8.47; memory available 2076 of 4051 MB; steal 0.0% of all jiffies since boot; load 5.93 4.44 2.44"
+    },
+    {
+      "name": "day 1: asked for web and the api in a sandbox, the agent used the one it lives in: no other sandbox was made",
+      "result": "PASS",
+      "detail": "no railway_up, no railway_fork; railway tools: status > run > run > run > check"
+    },
+    {
+      "name": "home (SQL): the migration's result is on production's rows there (users | renames table | index | a renamed handle)",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2"
+    },
+    {
+      "name": "day 1, turn 2 renames endpoint: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 449s model=claude-sonnet-5-5; load 8.3 to 7, 8 sandbox(es) live; in the sandbox at the end: cpu avg10=51.56 avg60=73.88 avg300=70.12; memory avg10=3.53 avg60=1.46 avg300=0.86; io avg10=5.39 avg60=5.20 avg300=5.47; memory available 2140 of 4051 MB; steal 0.1% of all jiffies since boot; load 12.57 13.70 8.00"
+    },
+    {
+      "name": "day 1, turn 2 renames endpoint: what was asked is true on the home's api address, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /api/renames: HTTP 200; names all 4 renamed accounts with old and new handle: true"
+    },
+    {
+      "name": "day 1, turn 2: the change is in the home's repository, uncommitted (asked: don't commit it yet)",
+      "result": "PASS",
+      "detail": "changed: apps/api/src/index.ts; HEAD e42d5ccc (as before the thread); 0 own write(s), 0 workspace edit(s)"
+    },
+    {
+      "name": "day 1, turn 3 save: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 80s model=claude-sonnet-5-5; load 7.4 to 6.8, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=73.49 avg60=60.79 avg300=65.39; memory avg10=1.51 avg60=0.93 avg300=0.82; io avg10=9.67 avg60=5.23 avg300=5.10; memory available 2280 of 4051 MB; steal 0.1% of all jiffies since boot; load 7.89 11.54 7.83"
+    },
+    {
+      "name": "day 1: asked to save it for another day, the agent saved the sandbox it lives in under a name (railway_save, called from inside, relayed to the client attached on the laptop)",
+      "result": "PASS",
+      "detail": "{\"name\":\"unique-handles-rename-applied\"} → {\"content\":\"{\\\"summary\\\":\\\"launchpad: sandbox 6393ac5d-eae6-429e-af03-8f91ff27c32c saved as template \\\\\\\"unique-handles-rename-applied\\\\\\\" in 49.2s.\\\\nIt holds the disk as it is now (your synced code,"
+    },
+    {
+      "name": "day 1: the reply tells the person the name it is saved under",
+      "result": "PASS",
+      "detail": "\"unique-handles-rename-applied\"; reply: I saved the sandbox as a template named `unique-handles-rename-applied`. It holds the built images, your code with the uncommitted `/api/renames` edit, and a copy of the db with `unique-handles-fix-rename` already applied. The save took 49 seconds. To come bac"
+    },
+    {
+      "name": "platform: the save is listed in the environment under that name, holding the db volume",
+      "result": "FAIL",
+      "detail": "no new save is listed"
+    },
+    {
+      "name": "home: when the day ended it held the work: the migration's result, and the uncommitted route in the api's source",
+      "result": "PASS",
+      "detail": "5000|1|1|little_willow_2; HEAD e42d5ccc; changed:  M apps/api/src/index.ts"
+    },
+    {
+      "name": "run reached the end",
+      "result": "FAIL",
+      "detail": "Error: nothing was saved under a name: there is no way back to resume by, and the night would only destroy the work at main (test/door-a/s7-story.ts:139:33) at process.processTicksAndRejections (node:internal/process/task_queues:103:5) at async file:///private/tmp/claude-501/-Users-jare"
+    },
+    {
+      "name": "cleanup: the save this run's thread made is deleted, by name (no other)",
+      "result": "PASS",
+      "detail": "none was made"
+    }
+  ],
+  "observations": {
+    "run": "s7-door-a-20261206T090752Z",
+    "tree": {
+      "commitAtUp": "a1401b6",
+      "gitStatusAtUp": [
+        "?? test/door-a/runs/s1/down.json",
+        "?? test/door-a/runs/s6/down.json",
+        "?? test/door-a/runs/s7/"
+      ],
+      "now": {
+        "commit": "a1401b6",
+        "gitStatus": [
+          "?? test/door-a/runs/s1/down.json",
+          "?? test/door-a/runs/s6/down.json",
+          "?? test/door-a/runs/s7/"
+        ]
+      }
+    },
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 13.6 9.9 8.2, 6 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-ae02 (6393ac5d-eae6-429e-af03-8f91ff27c32c, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:63048",
+    "day 1, turn 1 up and migrate reply": "`unique-handles-fix-rename` is applied in the sandbox, and the four duplicate handles are gone. The sandbox has web and api up, with the db on a copy-on-write fork of production's db volume (5000 real users). Production is untouched. Writes stay in the fork, and the wiring check passed 17 of 17, including the checks that production can't be reached from here. I only used `railway_run` for the migration, so nothing is recorded in `schema_migrations`. **What the migration did** The older account in each pair kept its handle. The newer one was renamed and recorded in a new `handle_renames` table: | Kept (older) | Renamed (newer) | User id | |---|---|---| | `little_willow` | `Little_Willow` → `l",
+    "day 1, turn 2 renames endpoint reply": "`GET /api/renames` now returns the four renamed accounts in the sandbox. The change is uncommitted, and `apps/api/src/index.ts` is the only modified file. Address to open: https://api-07f51f52eded5d29.up.railway-develop.app/api/renames I couldn't reach that public address from inside the sandbox (curl exit 7, which the status notes warn about). I checked the route at the in-VM address `http://api.localhost/api/renames`. That returned HTTP 200 with the four rows. The wiring check passed 17 of 17 on generation 4, the build with this edit. Each entry has `user_id`, `old_handle`, `new_handle` and `renamed_at`: ```json {\"renames\":[{\"user_id\":\"4211\",\"old_handle\":\"Little_Willow\",\"new_handle\":\"littl",
+    "day 1, turn 3 save reply": "I saved the sandbox as a template named `unique-handles-rename-applied`. It holds the built images, your code with the uncommitted `/api/renames` edit, and a copy of the db with `unique-handles-fix-rename` already applied. The save took 49 seconds. To come back, ask me to start a sandbox from that template, or run `railway_up target=\"sandbox\" template=\"unique-handles-rename-applied\"`. It should be ready in about a minute with nothing to build and no migration to rerun. Each start gets its own fork of the saved data, so you can start from it as many times as you like. Production's data was never touched. - **Real data:** the saved db is the fork of production's db, as of 2026-12-06 08:59 UTC.",
+    "the save, seen from the home it was taken of (the turn that asked for it was in flight in it)": "turn 80 s; T3's server pid and the VM's uptime before: 6325 up 215038.63; after: 6325 up 215130.54; the door's forward was restarted 0 time(s) in the day",
+    "film": "2257 frames over 700 s; docs/video/s7-door-a-20261206T090752Z.mp4 copied to docs/video/s7-door-a.mp4",
+    "prompts": [
+      "I'm working on the duplicate handles problem (accounts whose handles differ only by case). Get web and the api running in a sandbox on production's data (a small one is enough), and apply the pending migration unique-handles-fix-rename there so I can look at the result on the real accounts.",
+      "Good. Add GET /api/renames to the api there: the accounts that migration renamed, as JSON, each with its old and its new handle. Check it and give me the address. Don't commit it yet.",
+      "That's it for today. Save this so I can come back to exactly this state another day, without redoing the build and the migration."
+    ],
+    "replies": [
+      "The sandbox is up on a fork of production's db with 5000 users and 4 case-duplicate pairs, and I'm applying the unique-handles fix there, running it once.\n\n",
+      "Applied. Now I'll check the result in the database and through the running services.",
+      "`unique-handles-fix-rename` is applied in the sandbox, and the four duplicate handles are gone. The sandbox has web and api up, with the db on a copy-on-write fork of production's db volume (5000 real users).\n\nProduction is untouched. Writes stay in the fork, and the wiring check passed 17 of 17, including the checks that production can't be reached from here.\n\nI only used `railway_run` for the migration, so nothing is recorded in `schema_migrations`.\n\n**What the migration did**\n\nThe older account in each pair kept its handle. The newer one was renamed and recorded in a new `handle_renames` table:\n\n| Kept (older) | Renamed (newer) | User id |\n|---|---|---|\n| `little_willow` | `Little_Willow` → `little_willow_2` | 4211 |\n| `jolly_heath` | `JOLLY_HEATH` → `jolly_heath_2` | 4302 |\n| `jolly_anchor` | `Jolly_Anchor` → `jolly_anchor_2` | 4530 |\n| `hollow_birch` | `HOLLOW_BIRCH` → `hollow_birch_2` | 4777 |\n\n- **Data:** before the migration there were 4 pairs and none bigger than 2. After it, `users` has 5000 rows and 5000 distinct `lower(handle)` values.\n- **Index:** `users_handle_lower_key` exists and is valid.\n- **API:** `/api/users/hollow_birch_2` returns the renamed account (id 4777, Priya Vantongeren). `/api/users/hollow_birch` returns id 3003, as expected.\n\n**Redirect gap**\n\n`/api/users/HOLLOW_BIRCH` (the renamed user's old handle) returns id 3003, which is the other person. `findUser` in `apps/api/src/index.ts` falls back to the oldest case-insensitive match, and nothing reads `handle_renames` yet. The migration's comment says the app can use the table to redirect old profile URLs. As the code stands, anyone with an old link to `HOLLOW_BIRCH`, `JOLLY_HEATH`, `Jolly_Anchor` or `Little_Willow` lands on the wrong person.\n\n**Not verified**\n\n- I didn't open the web pages. I only requested the API routes.\n- `worker`, `unfurl` and `trending` are off in this slice, so anything they do with handles is untested.\n- `cache` is a new empty volume.\n\nThe sandbox is still running (it removes itself when idle).\n- **web:** https://web-07f51f52eded5d29.up.railway-develop.app\n- **api:** https://api-07f51f52eded5d29.up.railway-develop.app\n\nYou can stop the slice and keep the data with `railway_down`.",
+      "My insert landed between `status()` and its doc comment, so I'll fix that first. Then I'll request the route.",
+      "The check ran on generation 4 but didn't list the page, so I'm requesting it myself.",
+      "`GET /api/renames` now returns the four renamed accounts in the sandbox. The change is uncommitted, and `apps/api/src/index.ts` is the only modified file.\n\nAddress to open: https://api-07f51f52eded5d29.up.railway-develop.app/api/renames\n\nI couldn't reach that public address from inside the sandbox (curl exit 7, which the status notes warn about). I checked the route at the in-VM address `http://api.localhost/api/renames`. That returned HTTP 200 with the four rows. The wiring check passed 17 of 17 on generation 4, the build with this edit.\n\nEach entry has `user_id`, `old_handle`, `new_handle` and `renamed_at`:\n```json\n{\"renames\":[{\"user_id\":\"4211\",\"old_handle\":\"Little_Willow\",\"new_handle\":\"little_willow_2\",\"renamed_at\":\"2026-12-06T09:09:06.534Z\"}, …]}\n```\nThe other three are 4302 `JOLLY_HEATH`, 4530 `Jolly_Anchor` and 4777 `HOLLOW_BIRCH`. `user_id` comes back as a string because Postgres returns `bigint` that way.\n\n- **Route is public:** it needs no sign-in, like `/api/status`. The handles are already visible on profiles, but say so if you want it behind a viewer check.\n- **Missing table:** it returns a 500 on any database where the migration hasn't run, because `handle_renames` doesn't exist there. That includes production until the migration ships.\n- **Old-handle redirect:** this endpoint only lists the renames. `findUser` still sends `HOLLOW_BIRCH` and the other old handles to the older account.\n\nThe sandbox is still running with web and api up. You can stop it and keep the data with `railway_down`.",
+      "I saved the sandbox as a template named `unique-handles-rename-applied`. It holds the built images, your code with the uncommitted `/api/renames` edit, and a copy of the db with `unique-handles-fix-rename` already applied. The save took 49 seconds.\n\nTo come back, ask me to start a sandbox from that template, or run `railway_up target=\"sandbox\" template=\"unique-handles-rename-applied\"`. It should be ready in about a minute with nothing to build and no migration to rerun. Each start gets its own fork of the saved data, so you can start from it as many times as you like. Production's data was never touched.\n\n- **Real data:** the saved db is the fork of production's db, as of 2026-12-06 08:59 UTC. It won't pick up anything production gets after that.\n- **Cache:** it's an empty volume, not production's cache.\n- **Not in the template:** nothing is committed. The `/api/renames` change exists only in the sandbox's code and in the template. If you want it kept in git, ask me to commit it.\n- **Running sandbox:** it is still up, and anything done in it from now on isn't in the template. It removes itself when idle. I haven't stopped or deleted it.\n\nTo delete the template, use `railway_down template=\"unique-handles-rename-applied\"`."
+    ]
+  },
+  "screenshots": [],
+  "addedAfterTheRun": {
+    "result": "Run 2, part 1 of 2 (day 1). 15/17: both failures are one false failure of the harness, traced and corrected (2d1814f).",
+    "theFalseFailure": "The agent's railway_save from inside its home SUCCEEDED ('saved as template \"unique-handles-rename-applied\" in 49.2s'). The check 'the save is listed' wanted a name that was not listed before the thread; a save of the same name was listed before it (run 1's killed save request had completed on the platform after its CLI was killed), and a save under an existing name replaces it. The story stopped there by its own rule ('run reached the end'); the home stayed live and part 2 (s7-door-a.run2-night-day2.json) started at the night on it.",
+    "tree": "a1401b6 (has ecc4e19, e6dcd73, a554e1b, b939f97)",
+    "beside": "A door B thread may have been running at the same time; each beat has this Mac's load, the live sandboxes and the home's pressures."
+  }
+}
