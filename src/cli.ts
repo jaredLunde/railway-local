@@ -1029,6 +1029,9 @@ async function serve(flags: Flags): Promise<void> {
     // minute later). The new one tells this one to go and waits for it before it listens; until it does, this one
     // serves. (Found in a real thread: two quiet minutes, a file of rlocal's saved, and no daemon for the next tool.)
     if (sourceStamp() !== stamp) {
+      // Not while a seal is being carried out: whoever asked for it is owed "sealed" or "not sealed" by the daemon
+      // that began it. (Sealed, or anything else: the successor reads the lock from disk before it listens.)
+      if (core.lock === "sealing") return;
       if (Date.now() - replacedAt > 60_000) {
         replacedAt = Date.now();
         try {

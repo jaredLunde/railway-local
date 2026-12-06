@@ -2819,6 +2819,99 @@ test("long-think-2 (6): every refusal of an edit carries its whole sentence in `
   for (const text of [message([{ op: "write", path: "src/a.ts", content: "x" }]), message([{ op: "replace", path: "src/a.ts", old: "zzz", new: "x", hash }])]) assert.doesNotMatch(text, /railway_|rlocal /);
 });
 
+test("the lock survives the daemon: replaced while sealed stays sealed; started after a crash while sealed stays sealed, with what changed while sealed; unsealed and replaced before the services are back, they are started again; a seal that was interrupted is undone and said; closing stays closing; a copy of a sealed disk is not sealed by it", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let starts = 0;
+  let finishStart: (() => void) | undefined;
+  const options = {
+    root,
+    stateDir: state,
+    quietMs: 20,
+    build: async () => ({ ok: true }),
+    stopServices: async () => ({ ok: true }),
+    restartServices: () => new Promise<{ ok: boolean }>(resolve => ((starts += 1), (finishStart = () => resolve({ ok: true })))),
+    sandbox: { id: "the-base" },
+  };
+  const lockOf = () => (existsSync(join(state, "lock.json")) ? (JSON.parse(readFileSync(join(state, "lock.json"), "utf8")) as { lock: string; down: boolean; sinceSeal: string[] }) : undefined);
+  const first = new WorkspaceCore(options).start();
+  await first.barrier();
+  assert.equal(lockOf(), undefined, "an open workspace keeps no lock file");
+  assert.equal((await first.seal()).ok, true);
+  // A file written while sealed (a sync from the client does this): noted, on disk too.
+  writeFileSync(join(root, "src", "while-sealed.ts"), "export const late = 1;\n");
+  await first.workspace.flush();
+  assert.deepEqual([lockOf()?.lock, lockOf()?.down, lockOf()?.sinceSeal], ["sealed", true, ["src/while-sealed.ts"]]);
+
+  // (1) Replaced: the successor starts from the same disk while the old one is still there, then the old one goes.
+  const second = new WorkspaceCore(options).start();
+  first.close();
+  second.sealedWaitMs = 30;
+  assert.deepEqual([second.lock, (second.state() as { down?: boolean }).down, starts], ["sealed", true, 0]);
+  const refused = await second.handle("/edit", { operations: [{ op: "write", path: "src/nope.ts", content: "x" }] });
+  assert.deepEqual([refused.status, existsSync(join(root, "src", "nope.ts"))], [423, false]);
+  assert.deepEqual((await second.seal()).ok, true, "sealing a sealed workspace is still 'sealed'");
+
+  // (2) Crashed (nothing closed, nothing said): the next daemon is sealed too, and unseal says what changed while sealed.
+  const third = new WorkspaceCore(options).start();
+  second.close();
+  assert.equal(third.lock, "sealed");
+  const lifted = await third.unseal();
+  assert.deepEqual([lifted.ok, lifted.changedWhileSealed, third.lock], [true, ["src/while-sealed.ts"], "open"]);
+  for (let tries = 0; tries < 100 && starts === 0; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([starts, lockOf()?.lock, lockOf()?.down], [1, "open", true], "open, and the services not back yet: on disk");
+
+  // (3) Replaced before the services were back: the successor knows they are down and starts them; the barrier waits.
+  const fourth = new WorkspaceCore(options).start();
+  third.close();
+  for (let tries = 0; tries < 100 && starts === 1; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([fourth.lock, starts, (fourth.state() as { down?: boolean }).down], ["open", 2, true]);
+  finishStart?.();
+  await fourth.barrier();
+  assert.deepEqual([(fourth.state() as { down?: boolean }).down, lockOf()], [undefined, undefined], "back up: nothing left for a successor to know");
+
+  // (4) A seal in progress when its daemon goes (its containers half stopped): not sealed, open, services started again, said.
+  let hang = true;
+  const sealing = new WorkspaceCore({ ...options, stopServices: () => new Promise<{ ok: boolean }>(resolve => { const timer = setInterval(() => { if (!hang) { clearInterval(timer); resolve({ ok: true }); } }, 5); }) }).start();
+  fourth.close();
+  await sealing.barrier();
+  const pending = sealing.seal();
+  for (let tries = 0; tries < 200 && lockOf()?.lock !== "sealing"; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(lockOf()?.lock, "sealing");
+  const after = new WorkspaceCore(options).start();
+  for (let tries = 0; tries < 100 && starts === 2; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([after.lock, starts], ["open", 3]);
+  assert.match(String((after.state() as { interrupted?: string }).interrupted), /a seal was in progress when the daemon before this one went: it was not completed/);
+  hang = false;
+  await pending;
+  sealing.close();
+  finishStart?.();
+  await after.barrier();
+
+  // (5) Closing (the sandbox is being destroyed) stays closing.
+  after.closing();
+  const last = new WorkspaceCore(options).start();
+  after.close();
+  assert.equal(last.lock, "closing");
+  last.close();
+
+  // (6) A copy of a sealed disk is another sandbox: the lock file does not seal it (the manifest makes it `preparing`).
+  const base = await sealable();
+  const sealed = base.make();
+  await sealed.barrier();
+  assert.equal((await sealed.seal()).ok, true);
+  sealed.close();
+  assert.equal(JSON.parse(readFileSync(join(base.state, "lock.json"), "utf8")).lock, "sealed");
+  const copy = base.make({ sandbox: { id: "ffffffff-0000-0000-0000-000000000000" } });
+  assert.deepEqual([copy.lock, existsSync(join(base.state, "lock.json"))], ["preparing", true]);
+  assert.equal(((await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string }).lock, "open");
+  assert.equal(existsSync(join(base.state, "lock.json")), false, "the copy, once open, has no lock file of the base's");
+  copy.close();
+});
+
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const { root, state } = scratch();

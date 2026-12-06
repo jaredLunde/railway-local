@@ -350,6 +350,7 @@ export class WorkspaceCore {
       this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
     }
     // A copied disk is settled before this daemon does or answers anything (it is not listening yet).
+    this.takeLock();
     // A settle that fails leaves the copy `failed`, with the reason: what it carried may act, and nothing is claimed
     // of it (docs/decisions.md "long-think-2", 7).
     if (this.options.sandbox && this.lock !== "failed") {
@@ -379,6 +380,11 @@ export class WorkspaceCore {
     // What is on disk was applied by whoever brought the stack up, unless a change was made while nobody watched.
     if (this.applied === 0) this.settle(this.workspace.generation, { ok: true });
     else if (this.workspace.generation > this.applied) this.onGeneration(this.workspace.generation);
+    // Down and open (an unseal's start, or an interrupted seal, that the daemon before this one did not finish): started again.
+    if (this.down && this.lock === "open") {
+      this.wanted = Math.max(this.wanted, this.workspace.generation);
+      this.pump();
+    }
     return this;
   }
 
@@ -403,7 +409,10 @@ export class WorkspaceCore {
     this.relabel();
     this.options.publish?.(this.applied, generation > this.applied ? generation : undefined, Object.fromEntries(this.readyAt));
     for (const path of changed) this.pendingPaths.add(path);
-    if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") for (const path of changed) this.sinceSeal.add(path);
+    if (this.lock === "sealing" || this.lock === "sealed" || this.lock === "closing") {
+      for (const path of changed) this.sinceSeal.add(path);
+      if (changed.length) this.keepLock();
+    }
     // The work in progress is snapshotted on every generation, off the path of whoever caused it; the latest wins.
     // One waits at most behind the one being taken: it is then of the tree as it is when its turn comes.
     if (!this.snapshotDue) {
@@ -414,8 +423,15 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
-  /** The workload was stopped and removed by a seal and has not been started again since. */
-  private down = false;
+  /** The workload was stopped and removed by a seal and has not been started again since. Kept on disk with the lock. */
+  private downNow = false;
+  private get down(): boolean {
+    return this.downNow;
+  }
+  private set down(next: boolean) {
+    this.downNow = next;
+    this.keepLock();
+  }
   /** While down: the services the start in hand has brought up already. */
   private readonly upAgain = new Set<string>();
   /** How the last start after a seal ended. */
@@ -477,8 +493,65 @@ export class WorkspaceCore {
     for (const waiter of this.waiters.splice(0)) waiter();
   }
 
-  /** The lock (design 4.3). Reads are served in every state but `preparing` and `failed`. */
-  lock: LockState = "open";
+  /**
+   * The lock (design 4.3). Reads are served in every state but `preparing` and `failed`.
+   *
+   * It is on disk as well as here, by construction (every assignment writes it): a daemon that takes this one's
+   * place (rlocal's own code changed) or starts after this one crashed comes up in the state this one was in,
+   * before it listens. `preparing` and `failed` are in the manifest; `sealing`, `sealed`, `closing` and "the
+   * workload is down" are in `lock.json`, with the paths changed while sealed, under the sandbox's id (a copy of a
+   * sealed disk is another sandbox: it is not sealed by the file, it is `preparing` by the manifest).
+   */
+  private lockNow: LockState = "open";
+  get lock(): LockState {
+    return this.lockNow;
+  }
+  set lock(next: LockState) {
+    this.lockNow = next;
+    this.keepLock();
+  }
+  private started = false;
+  /** Set when this daemon found a seal that another daemon began and did not finish: what it did about it, for /state. */
+  private interrupted: string | undefined;
+
+  private lockFile(): string {
+    return join(this.options.stateDir, "lock.json");
+  }
+
+  /** Writes the lock, "down" and what changed while sealed; removes the file when there is nothing a successor must know. */
+  private keepLock(): void {
+    if (!this.started) return;
+    try {
+      const held = this.lockNow === "sealing" || this.lockNow === "sealed" || this.lockNow === "closing";
+      if (!held && !this.downNow) return void rmSync(this.lockFile(), { force: true });
+      mkdirSync(this.options.stateDir, { recursive: true });
+      const temp = `${this.lockFile()}.tmp-${process.pid}`;
+      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
+      renameSync(temp, this.lockFile());
+    } catch {}
+  }
+
+  /** At start, before anything is served: the state the daemon before this one was in. */
+  private takeLock(): void {
+    let kept: { sandbox?: string; lock?: LockState; down?: boolean; sinceSeal?: string[] } | undefined;
+    try {
+      kept = JSON.parse(readFileSync(this.lockFile(), "utf8")) as typeof kept;
+    } catch {}
+    this.started = true;
+    if (!kept) return;
+    // Another sandbox's (this disk is a copy), or a state the manifest decides (`preparing`, `failed`): not taken.
+    if ((kept.sandbox ?? "") !== (this.options.sandbox?.id ?? "") || this.lockNow !== "open") return void (this.lockNow === "open" ? rmSync(this.lockFile(), { force: true }) : undefined);
+    for (const path of kept.sinceSeal ?? []) this.sinceSeal.add(path);
+    this.downNow = kept.down === true;
+    if (kept.lock === "sealed" || kept.lock === "closing") this.lockNow = kept.lock;
+    else if (kept.lock === "sealing") {
+      // A seal was begun and its daemon went before it ended: nobody was told "sealed", so it is not. Containers
+      // may be stopped: the workspace is open and the services are started again, as after an unseal.
+      this.downNow = true;
+      this.interrupted = "a seal was in progress when the daemon before this one went: it was not completed, the workspace is open and its services are being started again";
+    }
+    this.keepLock();
+  }
   /** While `preparing` or `failed`: the ready step in hand, and why it could not be completed. */
   step: { n: number; what: string; reason?: string } | undefined;
   /** Paths whose content changed while sealed or closing: nothing stops a process in the machine writing a file. */
@@ -547,7 +620,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -559,8 +632,8 @@ export class WorkspaceCore {
   async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; steps?: StepTime[] }> {
     if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
-    this.lock = "sealing";
     this.sinceSeal.clear();
+    this.lock = "sealing";
     const steps: StepTime[] = [];
     const did = stepTimer("seal", steps);
     const reopen = (reason: string, container?: string) => {
@@ -628,8 +701,8 @@ export class WorkspaceCore {
 
   /** Set by destroy, never left: edits and runs are refused, reads are served. */
   closing(): { lock: LockState } {
-    this.lock = "closing";
     this.sinceSeal.clear();
+    this.lock = "closing";
     for (const waiter of this.waiters.splice(0)) waiter();
     return { lock: this.lock };
   }
