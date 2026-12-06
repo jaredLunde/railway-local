@@ -1680,8 +1680,27 @@ export const nearestWanted = (env: NodeJS.ProcessEnv = process.env): boolean => 
 
 /** Written LAST at a save, after the disk is synced: what the save vouches for (decision `save-vouched`). `<file>.at` beside it is the moment the disk was still: nothing vouched may be newer. */
 export const WHOLE_FILE = `${WORK_DIR}/.rlocal/template-whole`;
-/** Where an agent's home keeps its host state (the profile, the agent CLI's configuration). */
+/** Where an agent's home keeps its host state. */
 const HOME_DIR = "/root";
+
+/**
+ * A home's host state that is vouched as files (not newer than the moment the disk was still; never hashed): the
+ * login profile and its siblings, and the handover note. A path that is not there counts no files.
+ */
+export const HOME_FILES = [`${HOME_DIR}/.profile`, `${HOME_DIR}/.bash_profile`, `${HOME_DIR}/.bash_login`, `${WORK_DIR}/.rlocal/handover.md`];
+
+/**
+ * The live-writer class (measured on a live home during a turn that was calling save): the host server's state
+ * (`.t3`: its SQLite databases in WAL mode, logs, attachments), the agent CLI's sessions and registration
+ * (`.claude`, `.claude.json`, rewritten during a turn) and its caches (`.cache`: a log appended at every tool call,
+ * the save call included). An agent that asks for a save is itself a turn that writes them, so they can never be
+ * still: they are out of the stillness and newer-than tests entirely, synced like everything else, and named in the
+ * manifest as CHECKED AT START: each by its own integrity (the databases by SQLite's check with the write-ahead log
+ * present, the registration by parsing, a log's cut last line tolerated), by the daemon's settle, which says what
+ * it kept and what it set aside. Nothing else under the home directory is vouched or checked: the image's own
+ * files there are written by nothing of ours.
+ */
+export const HOME_LIVE = [`${HOME_DIR}/.t3`, `${HOME_DIR}/.claude`, `${HOME_DIR}/.claude.json`, `${HOME_DIR}/.cache`];
 
 /** What a save vouches for. Everything else a start uses is rebuilt, emptied or reinstalled (`notVouched`). */
 export interface Vouched {
@@ -1693,13 +1712,13 @@ export interface Vouched {
 
 /**
  * The vouched trees of a save, by kind. Pure: the rule, unit-tested. Always rlocal's own tree (with what is installed
- * beside it) and the home directory's host state; Docker's images by id (in the manifest, not a tree). A named save
+ * beside it) and the home's profile files and handover note; Docker's images by id (in the manifest, not a tree). A named save
  * and a teardown capture also vouch for the workspace, which is the work, and for the data they carry. An automatic
  * template vouches for neither: its workspace is seeded again and its stores are emptied at the start.
  */
 export function vouchedFor(slug: string, kind: "automatic" | "named" | "capture" | "fork", stores: string[] = []): Vouched {
   const own = kind !== "automatic";
-  return { trees: [TOOL_DIR, HOME_DIR, ...(own ? [remoteProjectDir(slug)] : [])], stores: own ? stores : [] };
+  return { trees: [TOOL_DIR, ...HOME_FILES, ...(own ? [remoteProjectDir(slug)] : [])], stores: own ? stores : [] };
 }
 
 /** Where Docker keeps the volumes of stores that are on the disk itself (a cache, the bucket store). */
@@ -1719,16 +1738,12 @@ export function savedStores(input: { automatic: boolean; sealed: boolean; mounts
 export const notVouched = (kind: "automatic" | "named" | "capture"): string =>
   kind === "automatic" ? "the workspace is seeded again from this repository, the data stores are emptied and forked anew, the containers are made again" : "the containers are made again; rlocal's own state is settled by the ready procedure";
 
-/**
- * Shell functions both the save and the check use. `wf <tree> [find tests]`: the files of a vouched tree, less what
- * is nobody's work: rlocal's own state, caches, a shell's history, and the Docker client's own state under the home
- * directory (seen live, run 24: every `docker buildx` or compose call rewrites `.docker/buildx/activity` and
- * `current`, so a base at rest was never still and its automatic save was rightly not kept).
- */
+/** Shell functions both the save and the check use. `wf <tree or file> [find tests]`: the files vouched there, less rlocal's own state, which is nobody's work. */
 const WHOLE_LIB = [
   `M=${WHOLE_FILE}`,
-  `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' ! -path '${HOME_DIR}/.cache/*' ! -path '${HOME_DIR}/.npm/*' ! -path '${HOME_DIR}/.docker/*' ! -name .bash_history "$@" 2>/dev/null; }`,
-  `wnew() { { wf "$1" -newer "$M.at"; wf "$1" -cnewer "$M.at"; } | head -1; }`,
+  `wf() { t=$1; shift; find "$t" -xdev -type f ! -path '*/.railway/local/*' "$@" 2>/dev/null; }`,
+  // One pass, stopped at the first file found: newer than the reference by content or by inode.
+  `wnew() { wf "$1" \\( -newer "$2" -o -cnewer "$2" \\) -print -quit; }`,
   `wimg() { docker images -q --no-trunc 2>/dev/null | sort -u; }`,
 ].join("\n");
 
@@ -1752,13 +1767,15 @@ export function wholeWriteShell(sandboxId: string, kind: "automatic" | "named" |
   return [
     WHOLE_LIB,
     `mkdir -p "$(dirname "$M")"; W0=$(date +%s)`,
-    `while :; do touch "$M.mark"; sleep 1; moved=$(for t in ${all}; do { wf "$t" -newer "$M.mark"; wf "$t" -cnewer "$M.mark"; } | head -1; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
+    `while :; do touch "$M.mark"; sleep 1; moved=$(for t in ${all}; do wnew "$t" "$M.mark"; done | head -1); [ -z "$moved" ] && break; [ $(( $(date +%s) - W0 )) -ge ${waitS} ] && { rm -f "$M.mark"; echo "whole=moving $moved"; exit 47; }; done`,
     `mv "$M.mark" "$M.at"; echo "waited_s=$(( $(date +%s) - W0 ))"; T0=$(date +%s%N)`,
     `sync`,
     `{ echo "save ${sandboxId} ${kind}"`,
     `  for t in ${quoted(vouched.trees)}; do echo "tree $(wf "$t" | wc -l | tr -d ' ') $t"; done`,
     `  if docker info >/dev/null 2>&1; then echo "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)"; fi`,
     ...(vouched.stores.length ? [`  for s in ${quoted(vouched.stores)}; do echo "store $s"; done`] : []),
+    ...HOME_LIVE.map(path => `  echo "checked-at-start ${path}"`),
+    // Hashes only of the 200 files written last, as a second witness; everything is vouched by "not newer".
     `  for t in ${quoted(vouched.trees)}; do wf "$t" -size -2048k -printf '%T@ %p\\n'; done | sort -rn | head -200 | cut -d' ' -f2- | while IFS= read -r p; do echo "hash $(sha256sum < "$p" | cut -d' ' -f1) $p"; done`,
     `} > "$M.tmp"`,
     `echo "end $(sha256sum < "$M.tmp" | cut -d' ' -f1)" >> "$M.tmp" && mv "$M.tmp" "$M" || exit 1`,
@@ -1778,8 +1795,8 @@ const WHOLE_TEST = [
   `whole() {`,
   `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
   `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
-  `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
-  `  grep '^store ' "$M" | while read -r _ s; do new=$({ find "$s" -newer "$M.at" 2>/dev/null; find "$s" -cnewer "$M.at" 2>/dev/null; } | head -1); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
+  `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t" "$M.at"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
+  `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
   `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
   `}`,
   `whole_images() { line=$(grep '^images ' "$M" 2>/dev/null); [ -z "$line" ] || [ "$line" = "images $(wimg | wc -l | tr -d ' ') $(wimg | sha256sum | cut -d' ' -f1)" ] || { echo "Docker's images are not the ones that were saved"; return 1; }; }`,

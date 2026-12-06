@@ -856,9 +856,10 @@ test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; i
   const { wholeWriteShell, vouchedFor, notVouched, WHOLE_FILE, DOCKER_VOLUMES } = await import("../src/sandbox.ts");
   assert.equal(WHOLE_FILE, "/work/.rlocal/template-whole");
   // rlocal's tree and the home's host state always; the workspace and the data only where the save IS that work.
-  assert.deepEqual(vouchedFor("app", "automatic", ["/data/db"]), { trees: ["/opt/rlocal", "/root"], stores: [] });
-  assert.deepEqual(vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]), { trees: ["/opt/rlocal", "/root", "/work/app"], stores: ["/data/db", "/var/lib/docker/volumes"] });
-  assert.deepEqual(vouchedFor("app", "capture").trees, ["/opt/rlocal", "/root", "/work/app"]);
+  const home = ["/root/.profile", "/root/.bash_profile", "/root/.bash_login", "/work/.rlocal/handover.md"];
+  assert.deepEqual(vouchedFor("app", "automatic", ["/data/db"]), { trees: ["/opt/rlocal", ...home], stores: [] });
+  assert.deepEqual(vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]), { trees: ["/opt/rlocal", ...home, "/work/app"], stores: ["/data/db", "/var/lib/docker/volumes"] });
+  assert.deepEqual(vouchedFor("app", "capture").trees, ["/opt/rlocal", ...home, "/work/app"]);
   assert.match(notVouched("automatic"), /workspace is seeded again.*stores are emptied/);
   const write = wholeWriteShell("11111111-2222", "named", vouchedFor("app", "named", ["/data/db"])).split("\n");
   const at = (pattern: RegExp) => write.findIndex(line => pattern.test(line));
@@ -868,24 +869,24 @@ test("save-vouched 2, 3: the manifest names the trees it vouches for, by kind; i
   assert.ok(at(/^echo "end /) < write.lastIndexOf("sync"), "and synced itself");
   assert.match(write[at(/^echo "end /)]!, /mv "\$M\.tmp" "\$M"/, "under its name only once closed");
   const body = write.join("\n");
-  assert.match(body, /for t in \/opt\/rlocal \/root \/work\/app; do echo "tree /, "each vouched tree is named with its count");
+  assert.match(body, /for t in \/opt\/rlocal \/root\/\.profile .* \/work\/app; do echo "tree /, "each vouched tree is named with its count");
   assert.match(body, /echo "images \$\(wimg \| wc -l/, "Docker's images by id");
   assert.match(body, /for s in \/data\/db; do echo "store \$s"/);
   assert.match(body, /! -path '\*\/\.railway\/local\/\*'/, "rlocal's own state is nobody's work");
-  assert.match(body, /! -path '\/root\/\.docker\/\*'/, "nor is the Docker client's own state, rewritten by every docker call");
 });
 
 test("save-vouched 1, 2: stillness is a newer-than test against a mark (one large file being written is seen), and the after-check is by time, on the source", async () => {
   const { wholeWriteShell, wholeAfterShell, vouchedFor } = await import("../src/sandbox.ts");
   const write = wholeWriteShell("id", "automatic", vouchedFor("app", "automatic"));
   // The wait: touch a mark, a second, nothing newer by content (-newer) or by inode (-cnewer) in any vouched tree.
-  assert.match(write, /touch "\$M\.mark"; sleep 1; moved=\$\(for t in \/opt\/rlocal \/root; do \{ wf "\$t" -newer "\$M\.mark"; wf "\$t" -cnewer "\$M\.mark"; \}/);
+  assert.match(write, /touch "\$M\.mark"; sleep 1; moved=\$\(for t in \/opt\/rlocal \/root\/\.profile [^;]*; do wnew "\$t" "\$M\.mark"; done/);
   assert.doesNotMatch(write, /pgrep|wc -l\); \[ "\$now" = "\$was" \]/, "not a count that stands still, not a process name");
   assert.match(write, /-ge 120 \] && \{ rm -f "\$M\.mark"; echo "whole=moving \$moved"; exit 47; \}/);
   assert.match(write, /mv "\$M\.mark" "\$M\.at"/, "the last mark is the moment the disk was still");
   assert.ok(write.indexOf('mv "$M.mark" "$M.at"') < write.indexOf("\nsync\n"), "taken before the sync: everything after it is after the save");
   const after = wholeAfterShell("app", vouchedFor("app", "automatic"));
-  assert.match(after, /wnew\(\) \{ \{ wf "\$1" -newer "\$M\.at"; wf "\$1" -cnewer "\$M\.at"; \} \| head -1; \}/);
+  assert.match(after, /wnew\(\) \{ wf "\$1" \\\( -newer "\$2" -o -cnewer "\$2" \\\) -print -quit; \}/, "one pass, by content or by inode, stopped at the first");
+  assert.match(after, /new=\$\(wnew "\$t" "\$M\.at"\)/);
   assert.match(after, /\[ "\$now" = "\$n" \] \|\| \{ echo "\$t held \$n files at the save and holds \$now"; exit 1; \}/, "and the count equal");
   assert.match(after, /was written after the disk was synced for the save/);
   assert.match(after, /whole=ok/);
@@ -902,7 +903,7 @@ test("save-vouched 4: a save with data is taken only under a seal; the after-che
   const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]));
   assert.match(after, /docker ps --filter status=running --filter label=com\.docker\.compose\.project=app .*grep -v -- '-railway-router-'/);
   assert.match(after, /was running while a disk with data was taken"; exit 48/);
-  assert.match(after, /find "\$s" -newer "\$M\.at".*find "\$s" -cnewer "\$M\.at"/);
+  assert.match(after, /find "\$s" \\\( -newer "\$M\.at" -o -cnewer "\$M\.at" \\\) -print -quit/);
   assert.ok(after.indexOf("docker ps") < after.indexOf("why=$(whole)"));
 });
 
@@ -957,7 +958,23 @@ test("the same-slice template fallback is on by default; RLOCAL_NEAREST_TEMPLATE
 test("a fork owes what a save owes: the base's manifest under the seal vouches for the workspace and the data, and the fork's first exec checks its own disk and says what the check cost", async () => {
   const { vouchedFor, wholeWriteShell, wholeCheckShell, savedStores, DOCKER_VOLUMES } = await import("../src/sandbox.ts");
   const vouched = vouchedFor("app", "fork", savedStores({ automatic: false, sealed: true, mounts: ["/data/db"] }).stores);
-  assert.deepEqual(vouched, { trees: ["/opt/rlocal", "/root", "/work/app"], stores: ["/data/db", DOCKER_VOLUMES] });
+  assert.deepEqual(vouched, { trees: ["/opt/rlocal", "/root/.profile", "/root/.bash_profile", "/root/.bash_login", "/work/.rlocal/handover.md", "/work/app"], stores: ["/data/db", DOCKER_VOLUMES] });
   assert.match(wholeWriteShell("base-id", "fork", vouched), /echo "save base-id fork"/);
   assert.match(wholeCheckShell(), /disk-checked \$\(\( \(\$\(date \+%s%N\) - C0\) \/ 1000000 \)\)/);
+});
+
+test("a home's host state: the profile files and the handover note are vouched by 'not newer'; the host's live state is out of every stillness test and named as checked at start", async () => {
+  const { wholeWriteShell, wholeCheckShell, wholeAfterShell, vouchedFor, HOME_LIVE, HOME_FILES } = await import("../src/sandbox.ts");
+  assert.deepEqual(HOME_FILES, ["/root/.profile", "/root/.bash_profile", "/root/.bash_login", "/work/.rlocal/handover.md"]);
+  assert.deepEqual(HOME_LIVE, ["/root/.t3", "/root/.claude", "/root/.claude.json", "/root/.cache"]);
+  const vouched = vouchedFor("app", "named");
+  // The home directory itself is no tree: only what something of ours writes there.
+  assert.ok(!vouched.trees.includes("/root"));
+  const write = wholeWriteShell("home-id", "named", vouched);
+  const tested = [write, wholeAfterShell("app", vouched), wholeCheckShell()].join("\n").split("\n").filter(line => /wnew|wf "/.test(line) && !/^(wf|wnew)\(\)/.test(line)).join("\n");
+  for (const path of HOME_LIVE) {
+    assert.ok(write.includes(`echo "checked-at-start ${path}"`), `${path} is named in the manifest`);
+    assert.ok(!new RegExp(`(^| )${path.replace(/[.\/]/g, "\\$&")}( |;|$)`, "m").test(tested), `${path} is in no test of stillness`);
+  }
+  assert.match(write, /for t in \/opt\/rlocal \/root\/\.profile \/root\/\.bash_profile \/root\/\.bash_login \/work\/\.rlocal\/handover\.md \/work\/app; do wnew "\$t" "\$M\.mark"/);
 });
