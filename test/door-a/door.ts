@@ -85,17 +85,22 @@ try {
 
   // 2. The host's server.
   await ensureSshKey(state);
-  // A fork's disk carries its source's T3 identity (gate 5: with the same environment-id the app takes the fork for
-  // the environment it already has). --new-identity removes it before the server starts, when none is running.
-  if (flag("--new-identity")) {
-    const reset = await sshScript(state, `if ps -eo args | grep -q '[t]3 serve --host'; then echo "__identity kept: a server is running"; else OLD=$(cat /root/.t3/userdata/environment-id 2>/dev/null); rm -f /root/.t3/userdata/environment-id; echo "__identity removed ${"$"}{OLD:-none}"; fi\n`, { sandboxId, timeoutMs: 60_000 });
-    done("identity", /^__identity (.*)$/m.exec(reset.stdout)?.[1] ?? reset.stdout.slice(-200));
-  }
   say("starting the host's server (installing it first when this disk does not have it: 185 MB)");
-  const host = await startHost(state, { sandboxId });
+  const register = option("--register", "wide") as "wide" | "claude" | "none";
+  const host = await startHost(state, { sandboxId, register });
   writeFileSync(join(evidenceDir(state), `door-${key}.host.txt`), host.raw);
   done("host", host.ok ? `install ${host.install || "?"}; server ${host.server}; as ${host.who}; ${host.memory}; login ${host.loginStatus}; daemon told the host's server is ${host.registered}; keeper ${host.keeper}; ${host.refusals} refused SSH connection(s)` : `NOT started: ${host.raw.slice(-600)}`);
+  if (host.carried) say(`carried state: ${host.carried}${host.settled ? ` | ${host.settled}` : ""}`);
   if (!host.ok) throw new Error("T3's server did not start in the sandbox");
+  // --open-again: the product's railway_open once more, now that the host's server is up (it registers a running
+  // server with the daemon itself, mcp/open.ts registerHost); what it says and what the daemon then counts.
+  if (flag("--open-again")) {
+    const again = words(await server.callTool("railway_open", { ...(sandboxId === state.sandbox!.id ? {} : { sandbox: sandboxId }), note: option("--note", "The person asked to open this sandbox in T3 Code and carry on there.") }));
+    writeFileSync(join(evidenceDir(state), `door-${key}.railway_open.again.txt`), again);
+    const asked = await execInSandbox(state, `cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); for (const r of ["/host", "/alive"]) { const a = await requestServer(process.cwd() + "/.railway/local", r, {}, "door-a-" + Date.now()); console.log("__" + r.slice(1) + " " + JSON.stringify(r === "/host" ? a?.reply?.host ?? null : a?.reply)); }' 2>&1 | tail -n 2`, 60_000, sandboxId);
+    writeFileSync(join(evidenceDir(state), `door-${key}.after-open-again.txt`), asked.output);
+    done("opened again", `${again.split("\n").filter(line => /host|server|register/i.test(line)).join(" | ").slice(0, 400) || again.split("\n")[0]!.slice(0, 200)} || daemon: ${asked.output.replace(/\s+/g, " ").slice(0, 400)}`);
+  }
   const version = state.host!.version;
   const project = await sshScript(state, `cd /work/${state.slug} && "${hostBin(version)}" project add --base-dir /root/.t3 --title ${quote(state.slug!)} /work/${state.slug} 2>&1 | tail -n 2\n`, { sandboxId, timeoutMs: 60_000 });
   done("project", project.stdout.trim().split("\n").at(-1)?.slice(0, 200) ?? "");
@@ -134,7 +139,7 @@ try {
 
   state.doors[key] = { pid: process.pid, localPort, remotePort, sandboxId, linkFile, log };
   saveState(state);
-  writeFileSync(join(evidenceDir(state), `door-${key}.json`), `${JSON.stringify({ sandbox: sandboxName, sandboxId, pid: process.pid, localPort, remotePort, openedInMs: Date.now() - began, stages, host: { who: host.who, install: host.install, server: host.server, environmentId: host.environmentId, memory: host.memory, registered: host.registered, keeper: host.keeper, loginGiven: host.loginGiven, sshRefusals: host.refusals } }, null, 2)}\n`);
+  writeFileSync(join(evidenceDir(state), `door-${key}.json`), `${JSON.stringify({ sandbox: sandboxName, sandboxId, pid: process.pid, localPort, remotePort, openedInMs: Date.now() - began, stages, host: { who: host.who, install: host.install, server: host.server, environmentId: host.environmentId, memory: host.memory, registered: host.registered, keeper: host.keeper, carried: host.carried, settled: host.settled, loginGiven: host.loginGiven, sshRefusals: host.refusals } }, null, 2)}\n`);
   say(`open: ${sandboxName} (${((Date.now() - began) / 1000).toFixed(1)} s from the ask). In T3 Code: one question, "Add the backend at http://127.0.0.1:${localPort}?", one click on Confirm.`);
 } catch (error) {
   say(`FAILED: ${error instanceof Error ? error.message : String(error)}`);

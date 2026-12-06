@@ -48,6 +48,11 @@ const alivePoll = `cd /work/${state.slug} && node --experimental-strip-types --d
 if (stage === "fork") {
   serverEnv(state.copy!.project, join(dir, "idle-fork.mcp-trace.jsonl"));
   const server = await import("../../mcp/server.ts");
+  // The fork is taken while a turn is in flight in its source, so its disk carries a run T3 believes is running.
+  const mid = await threadStart(state, model, 'Run "sleep 90" in your shell, then reply with the single word: done');
+  await sleep(20_000);
+  const midShown = await threadShow(state, mid.threadId);
+  check("a turn is in flight in the source when the fork is taken", Boolean(mid.threadId) && midShown?.thread?.status === "running", `thread ${mid.threadId}: ${midShown?.thread?.status}`);
   const began = Date.now();
   const forked = words(await server.callTool("railway_fork", { label: forkLabel, count: 1, size: "small" }));
   say(forked.split("\n")[0]!.slice(0, 300));
@@ -65,7 +70,9 @@ if (stage === "fork") {
   const seed = await execInSandbox(state, "cat /work/.rlocal/seed.json | head -c 600", 60_000, fork!.id);
   const live = (await liveSandboxes(state.environmentId!)).find(sandbox => sandbox.id === fork!.id) as any;
   check("the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)", new RegExp(`"idleTimeoutMinutes":\\s*${idleMinutes}\\b`).test(seed.output), seed.output.replace(/\s+/g, " ").slice(0, 300));
-  facts.fork = { id: fork!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, idleMinutes, readySeconds: Math.round((Date.now() - began) / 1000) };
+  const midAfter = await threadSettle(state, mid.threadId, 5);
+  console.log(`INFO  the source's own turn went on and ended :: ${midAfter.shown?.thread?.status}`);
+  facts.fork = { midTurn: { threadId: mid.threadId, requestedAt: new Date(began - 20_000).toISOString(), sourceEnded: midAfter.shown?.thread?.status }, id: fork!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, idleMinutes, readySeconds: Math.round((Date.now() - began) / 1000) };
   finish();
 }
 
@@ -73,6 +80,67 @@ const fork = facts.fork as { id: string; name: string; label: string };
 if (!fork?.id) {
   console.log("no fork on record: run the fork stage first");
   process.exit(2);
+}
+
+if (stage === "settled") {
+  // The fork was taken while a turn was in flight in its source; its door has been opened (the host script settles the carried state).
+  const facts5 = JSON.parse(readFileSync(join(dir, `door-${fork.label}.json`), "utf8"));
+  console.log(`INFO  the host script said :: carried: ${facts5.host.carried} | settled: ${facts5.host.settled}`);
+  check("the opener saw the carried state: an identity minted for another sandbox, and a run in flight", /^yes/.test(facts5.host.carried ?? "") && /runs in flight in the carried state: [1-9]/.test(facts5.host.carried ?? ""), facts5.host.carried ?? "");
+  await sleep(45_000);
+  const read = await sshScript(state, `echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select status,requested_at,completed_at from orchestration_v2_projection_runs order by requested_at").all()))' | tail -n 1)"; echo "__notices $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select type,updated_at,substr(turn_item_id,-40) id from orchestration_v2_projection_turn_items where turn_item_id like ? or turn_item_id like ?").all("%server-recovery%","%restart-continuation%")))' | tail -n 1)"; echo "__claude $(ps -eo etimes,args | grep -c '[c]laude --output-format')"; echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__mark $(cat /root/.t3/door-a/minted-for)"; echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"; tail -n 3 /root/.t3/door-a/keeper.log\n`, { sandboxId: fork.id, timeoutMs: 60_000 });
+  const said = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(read.stdout)?.[1]?.trim() ?? "";
+  writeFileSync(join(dir, "fork-open.settled.txt"), read.stdout);
+  const runs = JSON.parse(said("runs") || "[]") as Array<{ status: string; requested_at: string; completed_at: string | null }>;
+  const forkedAt = facts.fork.midTurn?.requestedAt ?? "";
+  check("a minute after T3's server started on the fork: the carried in-flight run is cancelled, and NO run was started after it", runs.length > 0 && runs.every(run => run.completed_at !== null) && runs.some(run => run.status === "cancelled") && !runs.some(run => run.requested_at > (runs.find(entry => entry.status === "cancelled")?.requested_at ?? "")), said("runs"));
+  check("T3 wrote its own 'Server restarted' notice and no restart-continuation", /server-recovery/.test(said("notices")) && !/restart-continuation/.test(said("notices")), said("notices"));
+  check("no agent process was started on the fork (no model call)", said("claude") === "0", `claude processes: ${said("claude")}; keeper: ${read.stdout.split("\n").filter(line => /idle|holding/.test(line)).at(-1) ?? ""}`);
+  check("the fork has an identity of its own, marked as minted for it, and T3's setting is back as it was", said("env") !== "" && said("env") !== facts5.host.carried.match(/identity (\S+)/)?.[1] && said("mark") === fork.name && !/continueThreadsAfterServerUpdate/.test(said("settings")), `environment-id ${said("env")}; mark "${said("mark")}"; settings ${said("settings")}`);
+  const gate2 = readFileSync(join(dir, "gate-2.thread"), "utf8").trim();
+  const shown = await threadShow(state, gate2, fork.id);
+  check("the carried threads are still listed and readable on the fork", shown?.thread?.status === "completed" && repliesOf(shown).length > 0, `gate 2's thread: status ${shown?.thread?.status}, ${repliesOf(shown).length} assistant message(s)`);
+  if (facts.fork.midTurn?.threadId) {
+    const cut = await threadShow(state, facts.fork.midTurn.threadId, fork.id);
+    console.log(`INFO  the thread that was mid-turn, on the fork :: status ${cut?.thread?.status}; activeRunId ${cut?.thread?.activeRunId}; messages ${cut?.messages?.length}`);
+    facts.settledThread = { status: cut?.thread?.status, activeRunId: cut?.thread?.activeRunId ?? null, forkedAt };
+  }
+  finish();
+}
+
+if (stage === "pair" || stage === "resumed-app") {
+  const { confirmBackend, deliverLink, environmentsText, openDesktop } = await import("./desktop.ts");
+  const { appLink, createPairing, pairUrl } = await import("./lib.ts");
+  const opened = await openDesktop(state);
+  const page = opened.page;
+  if (stage === "pair") {
+    const door = state.doors[fork.label]!;
+    const hostname = (await execInSandbox(state, "hostname", 30_000, fork.id)).output.trim().split("\n").at(-1)!;
+    deliverLink(state, readFileSync(door.linkFile, "utf8").trim());
+    const asked = await confirmBackend(page, `http://127.0.0.1:${door.localPort}`, state.slug!);
+    await sleep(6000);
+    const environments = await environmentsText(page);
+    check("the fork, opened with an identity of its own, is added to the app as another environment with one click", /Add the backend at/.test(asked.question) && environments.includes(hostname), `${asked.question}; ${hostname} listed: ${environments.includes(hostname)}`);
+    facts.pair = { hostname, localPort: door.localPort, environmentId: JSON.parse(readFileSync(join(dir, `door-${fork.label}.json`), "utf8")).host.environmentId };
+  } else {
+    const hostname = (await execInSandbox(state, "hostname", 30_000, facts.resume.id)).output.trim().split("\n").at(-1)!;
+    const began = Date.now();
+    let text = "";
+    const back = await (await import("./cdp.ts")).waitFor("the app to list the resumed sandbox's environment as connected", 420_000, async () => {
+      text = await environmentsText(page);
+      return !/Reconnecting/.test(text.slice(text.indexOf(facts.pair.hostname) === -1 ? text.indexOf(hostname) : text.indexOf(facts.pair.hostname)).slice(0, 80));
+    }, 5000).then(() => true, () => false);
+    console.log(`INFO  Settings > Connections :: ${text.slice(0, 700)}`);
+    console.log(`INFO  hostnames :: before the idle-out ${facts.pair.hostname}; resumed ${hostname}`);
+    check("with no new link and no click, the app reconnects to the RESUMED sandbox as the environment it had saved (same environment-id on the captured disk, the door on the same local port)", back && facts.resume.environmentId === facts.pair.environmentId, `environment-id before ${facts.pair.environmentId}, on the resumed disk ${facts.resume.environmentId}; ${Math.round((Date.now() - began) / 1000)} s`);
+    await page.evaluate(`location.hash = ${JSON.stringify(`#/${facts.resume.environmentId}/${facts.think.threadId}`)}`);
+    await sleep(6000);
+    const window = (await page.text()).replace(/\s+/g, " ");
+    await page.screenshot(join(dir, "idle-resumed-app.png")).catch(() => {});
+    check("the app shows the thread from before the idle-out, served from the resumed disk", window.includes("THINK.md"), window.slice(0, 300));
+  }
+  page.close();
+  finish();
 }
 
 if (stage === "think") {

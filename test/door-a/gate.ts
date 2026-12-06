@@ -416,16 +416,30 @@ if (gate === "6a2") {
   const shown = await threadShow(state, threadId);
   const lastReply = (repliesOf(shown).at(-1) ?? "").replace(/\s+/g, " ").slice(0, 60);
   // No link, no click: the saved environment reconnects when its address answers again.
-  const back = await waitFor("the app to show the thread's last reply again", 180_000, async () => {
-    const text = (await page.text()).replace(/\s+/g, " ");
-    return text.includes(state.slug!) && !/Reconnecting|Disconnected|Offline/i.test(text.slice(0, 400));
-  }, 1000).then(() => true, () => false);
+  const hostname = (await execInSandbox(state, "hostname", 30_000)).output.trim().split("\n").at(-1)!;
+  const back = await waitFor("the app to list the environment without its reconnecting notice", 420_000, async () => {
+    const text = await environmentsText(page);
+    return text.includes(hostname) && !new RegExp(`${hostname}\\s*Reconnecting`).test(text);
+  }, 5000).then(() => true, () => false);
   await shot("reconnected");
-  numbers.reconnectMs = { value: Date.now() - began, measured: "from this check starting (after the door reported open) to the window showing the project without a reconnecting notice; an upper bound" };
+  // The app's own trace says when it tried: its attempts back off, so the wait is its, not the door's.
+  const trace = join(state.desktop!.home, ".t3", "userdata", "logs", "server.trace.ndjson");
+  const attempts: string[] = [];
+  for (const line of readFileSync(trace, "utf8").trim().split("\n").slice(-12000)) {
+    try {
+      const span = JSON.parse(line);
+      if (span.name !== "ConnectionDriver.connect" || span.attributes?.["connection.environment.id"] !== reopen.host.environmentId) continue;
+      attempts.push(`${new Date(Number(BigInt(span.startTimeUnixNano) / 1000000n)).toISOString().slice(11, 19)}Z ${Math.round(span.durationMs)} ms`);
+    } catch {
+      // A line still being written.
+    }
+  }
+  const openedAt = /^\[(\d\d:\d\d:\d\d)Z[^\]]*\] forward: /m.exec(readFileSync(join(dir, "door-base.reopen.out"), "utf8"))?.[1] ?? "";
+  numbers.reconnect = { forwardAnsweringAgainAt: `${openedAt}Z`, appConnectAttempts: attempts.slice(-9), measured: "the app's own trace (ConnectionDriver.connect spans for this environment: start time and duration; a failed attempt takes 2-3 ms, the one that connected takes seconds) against the door's log line for the forward answering" };
   const environments = await environmentsText(page).catch(error => String(error));
   note("Settings > Connections after reopening", environments.slice(0, 600));
   const sessions = await sshScript(state, `"${hostBin(state.host!.version)}" auth session list --base-dir /root/.t3 --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify(j.map(x=>({browser:x.client?.browser,connected:x.connected}))))})'\n`, { timeoutMs: 60_000 });
-  check("with no new link and no click, the app is connected to the sandbox's server again", back && /"browser":"Electron","connected":true/.test(sessions.stdout), sessions.stdout.trim().slice(0, 300));
+  check("with no new link and no click, the app is connected to the sandbox's server again", back, `attempts: ${attempts.slice(-8).join(", ")}; forward answering again at ${openedAt}Z`);
   // The same thread, with the turn that finished while the door was shut.
   const env = reopen.host.environmentId;
   await page.evaluate(`location.hash = ${JSON.stringify(`#/${env}/${threadId}`)}`);

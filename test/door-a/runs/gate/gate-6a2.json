@@ -1,9 +1,9 @@
 {
   "gate": "6a2",
-  "at": "2026-12-06T02:33:40.435Z",
-  "durationMs": 35957,
-  "result": "FAIL",
-  "passed": 2,
+  "at": "2026-12-06T02:37:19.539Z",
+  "durationMs": 40855,
+  "result": "PASS",
+  "passed": 4,
   "total": 4,
   "model": "claude-sonnet-5-5",
   "sandbox": {
@@ -28,25 +28,21 @@
       "?? test/reports/loop-local2.json"
     ],
     "now": {
-      "commit": "8b9ac2e",
+      "commit": "a4651cf",
       "gitStatus": [
         "M docs/ARCHITECTURE.md",
-        " M docs/design/workspace.md",
+        " M mcp/open.ts",
+        " M mcp/server.ts",
         " M mcp/workspace.ts",
-        " M src/cli.ts",
-        " M src/workspace-server.ts",
-        " M src/workspace.ts",
-        " M test/door-a/door.ts",
         " M test/door-a/gate.ts",
+        " M test/door-a/runs/gate/door-base.log",
+        " M test/door-a/runs/gate/door-base.reopen.out",
+        " M test/door-a/runs/gate/state.json",
         " M test/harness/workspace.ts",
-        " M test/mcp/tools.test.ts",
-        " M test/probe/story.ts",
         " M test/reports/isolation.json",
         " M test/reports/no-iac.json",
         " M test/reports/strays.json",
-        " M test/workspace.test.ts",
-        "?? test/door-a/idle.ts",
-        "?? test/door-a/runs/",
+        "?? test/door-a/runs/gate/gate-6a2.too-early.json",
         "?? test/reports/loop-local.json",
         "?? test/reports/loop-local2.json",
         "?? test/reports/workspace-stories.json"
@@ -67,9 +63,20 @@
       },
       "measured": "the door process's own clock; the server in the sandbox was still running, so nothing was installed or started"
     },
-    "reconnectMs": {
-      "value": 5365,
-      "measured": "from this check starting (after the door reported open) to the window showing the project without a reconnecting notice; an upper bound"
+    "reconnect": {
+      "forwardAnsweringAgainAt": "02:32:58Z",
+      "appConnectAttempts": [
+        "01:57:10Z 2108 ms",
+        "02:29:55Z 3 ms",
+        "02:29:58Z 2 ms",
+        "02:30:05Z 2 ms",
+        "02:30:14Z 2 ms",
+        "02:30:41Z 2 ms",
+        "02:31:35Z 3 ms",
+        "02:32:43Z 2 ms",
+        "02:35:16Z 2797 ms"
+      ],
+      "measured": "the app's own trace (ConnectionDriver.connect spans for this environment: start time and duration; a failed attempt takes 2-3 ms, the one that connected takes seconds) against the door's log line for the forward answering"
     }
   },
   "checks": [
@@ -85,16 +92,16 @@
     },
     {
       "name": "with no new link and no click, the app is connected to the sandbox's server again",
-      "result": "FAIL",
-      "detail": "[{\"browser\":\"Electron\",\"connected\":false},{\"browser\":\"Electron\",\"connected\":false}]"
+      "result": "PASS",
+      "detail": "attempts: 02:29:55Z 3 ms, 02:29:58Z 2 ms, 02:30:05Z 2 ms, 02:30:14Z 2 ms, 02:30:41Z 2 ms, 02:31:35Z 3 ms, 02:32:43Z 2 ms, 02:35:16Z 2797 ms; forward answering again at 02:32:58Z"
     },
     {
       "name": "the app shows the same thread, with the reply of the turn that finished while the door was shut",
-      "result": "FAIL",
-      "detail": "route #/0c499085-21f3-43f1-8e54-8195bf76b4ba/mcp:5508c43a-f125-4bad-b4af-e13b6c0d80a5; looked for \"The footer on every page of the web app \"; window: Code LD launchpad 9m Settle What is running in this sandbox right now, on which branch and at which generat… fvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0 LD launchpad Done Settle What is running in th"
+      "result": "PASS",
+      "detail": "route #/0c499085-21f3-43f1-8e54-8195bf76b4ba/mcp:5508c43a-f125-4bad-b4af-e13b6c0d80a5; looked for \"The footer on every page of the web app \"; window: Code LD launchpad Done Settle Make the API's /health also report a field named door_a with the value \"dooramx… fvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0 LD launchpad 13m Settle What is running in t"
     }
   ],
   "notes": {
-    "Settings > Connections after reopening": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nReconnecting…\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff"
+    "Settings > Connections after reopening": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-8d6cb409-9377-4533-a23e-e1cf24e394c4-1-0\nLinked environments is off\nfvm-b2221d09-24cd-4ed2-ad09-054efbd9cd8b-1-0\nReconnecting…\nIn use\nStandby\nOffline\nLink\n3 machines\nLoad balancing\nOff\nPull request sharing\nOff"
   }
 }

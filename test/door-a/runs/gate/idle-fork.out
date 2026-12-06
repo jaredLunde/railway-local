@@ -1,0 +1,2 @@
+PASS  a turn is in flight in the source when the fork is taken  ::  thread mcp:458c46c9-8c4a-406f-a2bc-396a93789d5c: running
+[02:40:10Z] Forking sandbox 73bf59b1-7dd8-4e5d-a5df-e44a3540390a once in the background (idle-1), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db, cache), with the sli
