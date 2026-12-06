@@ -1,0 +1,34 @@
+{
+  "target": "loop-local2",
+  "startedAt": "2026-12-05T22:29:30.960Z",
+  "finishedAt": "2026-12-05T22:29:33.927Z",
+  "environment": {
+    "os": "darwin 25.6.0 arm64",
+    "node": "v22.22.1",
+    "docker": "29.8.2",
+    "dockerOs": "OrbStack / overlayfs",
+    "compose": "5.5.0"
+  },
+  "passed": 3,
+  "failed": 0,
+  "checks": [
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "up exits non-zero",
+      "ok": true,
+      "detail": "exit 1"
+    },
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "it gives up after three restarts instead of waiting for a timeout",
+      "ok": true,
+      "detail": "2.3s"
+    },
+    {
+      "suite": "scenario: a service keeps crashing",
+      "name": "it shows the service's last words",
+      "ok": true,
+      "detail": "fatal: cannot open config"
+    }
+  ]
+}

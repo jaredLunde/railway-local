@@ -1,7 +1,7 @@
 {
   "target": "raildev",
-  "startedAt": "2026-12-05T13:31:15.705Z",
-  "finishedAt": "2026-12-05T13:34:23.618Z",
+  "startedAt": "2026-12-06T03:16:24.282Z",
+  "finishedAt": "2026-12-06T03:32:48.618Z",
   "environment": {
     "os": "darwin 25.6.0 arm64",
     "node": "v22.22.1",
@@ -28,31 +28,31 @@
       "suite": "raildev: rlocal sandbox up --target raildev (api)",
       "name": "ownership was written to a ledger pointing at the local backboard",
       "ok": true,
-      "detail": "rlocal-launchpad-railde-74ac63be at http://localhost:8082/graphql/internal"
+      "detail": "rlocal-launchpad-railde-add1218d at http://localhost:8082/graphql/internal"
     },
     {
       "suite": "raildev: rlocal sandbox up --target raildev (api)",
       "name": "rlocal sandbox up exits 0",
       "ok": true,
-      "detail": "146.7s; output in test/reports/raildev.log"
+      "detail": "902.5s; output in test/reports/raildev.log"
     },
     {
       "suite": "raildev: rlocal sandbox up --target raildev (api)",
       "name": "the sandbox has a published domain per public service",
       "ok": true,
-      "detail": "web-97ab2a567c386c02.up.railway-develop.app@8101, api-97ab2a567c386c02.up.railway-develop.app@8102, hello-97ab2a567c386c02.up.railway-develop.app@8103, canvas-97ab2a567c386c02.up.railway-develop.app@8104"
+      "detail": "web-6cd28d3edb3f0b5c.up.railway-develop.app@8101, api-6cd28d3edb3f0b5c.up.railway-develop.app@8102, hello-6cd28d3edb3f0b5c.up.railway-develop.app@8103, canvas-6cd28d3edb3f0b5c.up.railway-develop.app@8104"
     },
     {
       "suite": "raildev: rlocal sandbox up --target raildev (api)",
       "name": "rlocal sandbox status reports it RUNNING",
       "ok": true,
-      "detail": "f5ff8a03-1f1a-47be-9831-8849e1bad7f9"
+      "detail": "7fb15cf3-7bf8-43d8-8658-8cf9e765cc7f"
     },
     {
       "suite": "raildev: the machine rlocal ran on",
       "name": "a Linux VM with Node and a Docker engine; rlocal installed Compose",
       "ok": true,
-      "detail": "Linux x86_64, 4 vCPU, 6355 MB, node v26.13.0, docker 29.1.2, compose 5.8.1"
+      "detail": "Linux x86_64, 4 vCPU, 6099 MB, node v26.13.0, docker 29.1.2, compose 5.8.1"
     },
     {
       "suite": "raildev: the machine rlocal ran on",
@@ -64,7 +64,7 @@
       "suite": "raildev: the project, from inside the sandbox",
       "name": "rlocal sandbox exec check passes",
       "ok": true,
-      "detail": "13 of 13 references connect (8.0s)"
+      "detail": "13 of 13 references connect (29.2s)"
     },
     {
       "suite": "raildev: the project, from inside the sandbox",
@@ -82,25 +82,25 @@
       "suite": "raildev: the project, from inside the sandbox",
       "name": "the api's public domain variable is the raildev domain",
       "ok": true,
-      "detail": "api-97ab2a567c386c02.up.railway-develop.app"
+      "detail": "api-6cd28d3edb3f0b5c.up.railway-develop.app"
     },
     {
       "suite": "raildev: from this machine, through raildev's edge",
       "name": "GET https://<api domain>/health with a certificate this machine trusts",
       "ok": true,
-      "detail": "HTTP 200 from 127.0.0.1, TLS verify 0 (api-97ab2a567c386c02.up.railway-develop.app)"
+      "detail": "HTTP 200 from 127.0.0.1, TLS verify 0 (api-6cd28d3edb3f0b5c.up.railway-develop.app)"
     },
     {
       "suite": "raildev: cleanup",
       "name": "rlocal sandbox destroy exits 0",
       "ok": true,
-      "detail": "✓ sandbox f5ff8a03-1f1a-47be-9831-8849e1bad7f9 destroyed, raildev project rlocal-launchpad-railde-74ac63be deleted"
+      "detail": "✓ sandbox 7fb15cf3-7bf8-43d8-8658-8cf9e765cc7f destroyed, raildev project rlocal-launchpad-railde-add1218d deleted"
     },
     {
       "suite": "raildev: cleanup",
       "name": "the ledger records the sandbox and project as cleaned up",
       "ok": true,
-      "detail": "cleaned: /Users/jaredlunde/.raildev/validation/74ac63be-5867-4fdf-9abc-3543d0c815c5.json"
+      "detail": "cleaned: /Users/jaredlunde/.raildev/validation/add1218d-2f87-47ba-88d5-3da41ccc0739.json"
     },
     {
       "suite": "raildev: cleanup",

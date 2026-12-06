@@ -1,0 +1,96 @@
+{
+  "suite": "workspace-stories",
+  "startedAt": "2026-12-06T01:49:10.856Z",
+  "durationMs": 575482,
+  "result": "FAIL",
+  "passed": 13,
+  "total": 13,
+  "crashed": "Error: git log,-1,--format=%s,refs/remotes/rlocal-e3285eb9/launchpad-a07d-a: git: 'log,-1,--format=%s,refs/remotes/rlocal-e3285eb9/launchpad-a07d-a' is not a git command. See 'git --help'. at git (file:///Users/jaredlunde/Code/railway-local/test/loops/lib.ts:159:31) at file:///Users/jaredlunde/Code/railway-local/test/harness/workspace.ts:507:18 at Array.map (<anonymous>) at sweep (file:///Users/jaredlunde/Code/railway-local/test/harness/workspace.ts:505:29) at process.processTicksAndRejections (node:internal/process/task_queues:103:5) at async file:///Users/jaredlunde/Code/railway-local/test/h",
+  "model": "claude-haiku-4-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "workspace": "sandbox",
+  "size": "small",
+  "idleTimeoutMinutes": 1,
+  "timings": {
+    "upS": 286.4,
+    "onceAgainS": 3.7,
+    "resumeRunningS": 55.4,
+    "sweepForkS": 95.9,
+    "sweepRunsS": 13,
+    "sweepKeepS": 11.3
+  },
+  "numbers": {},
+  "checks": [
+    {
+      "name": "setup: RLOCAL_RAILDEV_ROOT names the monorepo checkout (read-only use)",
+      "result": "PASS",
+      "detail": "~/Code/monorepo"
+    },
+    {
+      "name": "setup: a raildev token is minted and the CLI aims at raildev",
+      "result": "PASS",
+      "detail": "in 12.6s, held in memory only"
+    },
+    {
+      "name": "setup: the real app's production fixture is recorded, with db on a forkable volume",
+      "result": "PASS",
+      "detail": "launchpad-app-prod-e5f075c1, db-volume 1f1f84fc (RBS)"
+    },
+    {
+      "name": "setup: production holds exactly the recorded rows before anything (the fixture's own check)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "setup: the working tree is a copy of launchpad/ in a temp directory, its own git repository, clean",
+      "result": "PASS",
+      "detail": "1 commit(s) on main; .mcp.json holds no token: true"
+    },
+    {
+      "name": "bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started",
+      "result": "PASS",
+      "detail": "exit 0 in 286.4 s; Ready in 4m19s | The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."
+    },
+    {
+      "name": "once: a command marked once, its stream cut while it ran: the request is sent again on a new stream, the caller gets the command's own result, and it ran exactly once; asked again, it is reported and not started",
+      "result": "PASS",
+      "detail": "2 socket(s) cut; reply exit 0, output \"finished-a\"; started 1 time(s); streams 1 -> 2; second ask: recorded true, exit 0; 19072 ms in all for a 12 s command"
+    },
+    {
+      "name": "once, through the CLI: `rlocal sandbox run --once <name>` killed while its command ran; the same command line again starts nothing and says so; asked by name, it gives the command's output and exit code; the command ran exactly once",
+      "result": "PASS",
+      "detail": "first command line reached the sandbox in 5742 ms and was killed: true; again: exit 124 in 3.7 s (✓ once-b-mxb6uy1r was already started in launchpad-a07d; it was not started again ! once-b-mxb6uy1r is still running; ask again with the same name for its resul); by name: exit 0 in 15.6 s, output \"finished-b\"; started 1 time(s)"
+    },
+    {
+      "name": "resume: by name, the sandbox still running, from another checkout with no record of it: that checkout now points at the same sandbox, no sandbox was created, and the workspace's commit, branch and uncommitted work are untouched",
+      "result": "PASS",
+      "detail": "exit 0 in 55.4 s; the other checkout's record: 0c3bc571 (the sandbox: 0c3bc571); this run's live sandboxes before/after: 1/1; workspace before \"6494edb11e6604fcaa51c56ecfe0ca4f65e7befe launchpad-a07d 0\" after \"6494edb11e6604fcaa51c56ecfe0ca4f65e7befe launchpad-a07d 0\"; ✓ resuming launchpad-a07d 0c3bc571-b417-4cf4-beb3-51f79ea84f85: it is still running. The same workspace, data and services."
+    },
+    {
+      "name": "sweep: four forks of one base, asked for together, all end ready",
+      "result": "PASS",
+      "detail": "exit 0 in 95.9 s; ✓ fork a ready 1m28s after the request https://web-86e928b68aa23bdc.up.railway-develop.app | ✓ fork b ready 1m29s after the request https://web-d0fe47ae40556e75.up.railway-develop.app | ✓ fork d ready"
+    },
+    {
+      "name": "sweep: a different command in each fork, all at once through `rlocal sandbox run --box`, each result gathered with its own exit code",
+      "result": "PASS",
+      "detail": "13 s for the four side by side; a: exit 0 in 8.9 s (result a 64f4903 containers=6); b: exit 0 in 8.3 s (result b 8acc9ed containers=6); c: exit 0 in 10.3 s (result c 86cf39b containers=6); d: exit 3 in 13 s (result d 5a74e60 containers=6)"
+    },
+    {
+      "name": "cleanup: every sandbox the thread created is destroyed, by id",
+      "result": "PASS",
+      "detail": "2 destroyed in 14s: 0c3bc571, 7c351078"
+    },
+    {
+      "name": "cleanup: the fixture is untouched: production's counts and checksums are what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    }
+  ],
+  "observations": {
+    "room before the bring-up": "2 other live sandbox(es) (launchpad-7ae5, launchpad-69e6); waited 0 s",
+    "resume (running): what it said": "✓ resuming launchpad-a07d 0c3bc571-b417-4cf4-beb3-51f79ea84f85: it is still running. The same workspace, data and services.",
+    "room before the four forks": "2 other live sandbox(es) (launchpad-7ae5, launchpad-69e6); waited 1 s"
+  },
+  "screenshots": []
+}

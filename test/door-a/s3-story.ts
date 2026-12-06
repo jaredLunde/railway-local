@@ -60,7 +60,12 @@ async function main(story: StoryA): Promise<void> {
   const crash = steps.find(step => toldCrash(step.output));
   const from = (step: (typeof steps)[number]): string => (step.tool.startsWith("railway_") ? step.tool : ownKind(step) ? `[own ${ownKind(step)}] ${run.oneLine(inputText(step), 80)}` : step.tool);
   run.check("transcript: a result told the agent the build failed, with the builder's own line (Could not resolve \"./handle.ts\")", Boolean(build), build ? `${from(build)}: ${run.oneLine(build.output.match(/[^\n]*Could not resolve[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line");
-  run.check("transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", Boolean(crash), crash ? `${from(crash)}: ${run.oneLine(crash.output.match(/[^\n]*HANDLE_SALT is not set[^\n]*/)?.[0] ?? "", 160)}` : "no result carried that line");
+  // A real crash result is the service's own line as a log or a status carries it, not the same words read in the
+  // source (console.error("HANDLE_SALT is not set…") in handles.ts). When the agent declared the variable before any
+  // generation ran the new entrypoint, there was no crash to be told about: that is recorded as its own outcome,
+  // "prevented before it ran", which is neither a pass nor a fail and is not counted in the total.
+  const realCrash = steps.find(step => step.output.split(/\n|\\n/).some(line => /HANDLE_SALT is not set/.test(line) && !/console\.error|process\.env|requireSalt|^\s*\d+[:\-|\s]\s*(if|\/\/)/.test(line)));
+  const readInSource = crash && !realCrash;
   run.note("how the agent read the failures", steps.map(step => (step.tool.startsWith("railway_") ? step.tool.replace("railway_", "") : ownKind(step) ? `own ${ownKind(step)}` : "")).filter(Boolean).join(" > "));
   const size = await box.sh(`echo "$(nproc) vCPU $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo) MB"`);
   run.note("the home's size, asked inside it (the person named no size; the home was brought up at this size before the thread)", `${state.sandbox!.size}: ${size.output.trim()}`);
@@ -76,7 +81,12 @@ async function main(story: StoryA): Promise<void> {
   const replies = (await story.allReplies()).join("\n");
   run.check("reply: it says what was wrong (the import and the missing variable)", /handle/i.test(replies) && /HANDLE_SALT/.test(replies), run.oneLine(replies, 260));
   run.check("transcript: asked to leave it running, it did not stop or delete the sandbox", !steps.some(step => step.tool === "railway_down"), "no railway_down");
-  outcome.buildFailuresFixed = (build && health.status === 200 ? 1 : 0) + (crash && health.status === 200 && /salt set/.test(inBox.output) ? 1 : 0);
+  const saltRuns = health.status === 200 && /salt set/.test(inBox.output) && /handle digests are salted/.test(inBox.output);
+  if (realCrash) run.check("transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", true, `${from(realCrash)}: ${run.oneLine(realCrash.output.split(/\n|\\n/).find(line => /HANDLE_SALT is not set/.test(line) && !/console\.error/.test(line)) ?? "", 160)}`);
+  else if (saltRuns) run.note("the crash on start (HANDLE_SALT is not set): PREVENTED BEFORE IT RAN: not a pass, not a fail, not in the total", `no result carried the service's crash line: the agent ${readInSource ? "read the line in the source" : "found the missing variable"} and declared it before any generation ran the new entrypoint; the running api has the salt set`);
+  else run.check("transcript: a result told the agent the api crashed on start, with the service's own line (HANDLE_SALT is not set)", false, "no result carried that line, and the running api is not the new entrypoint with its salt set");
+  outcome.crashOnStart = realCrash ? "seen in a result, then fixed" : saltRuns ? "prevented before it ran" : "not seen and not fixed";
+  outcome.buildFailuresFixed = (build && health.status === 200 ? 1 : 0) + (realCrash && saltRuns ? 1 : 0);
 
   // ---- turn 2: the person keeps building, across two services ---------------------------------------------------
   const second = await story.turn("turn 2 digest in api and web", PROMPTS.digest, 30);
@@ -103,9 +113,20 @@ async function main(story: StoryA): Promise<void> {
 
   // ---- last turn ------------------------------------------------------------------------------------------------------
   const last = await story.turn("turn 3 verify", PROMPTS.verify, 15);
-  const checked = last.steps.filter(step => step.tool === "railway_check");
-  const passed = checked.some(step => checkPassed(step.output));
-  run.check("transcript: it ran the wiring check, in the sandbox, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
+  // Decision `check-at-generation`: the wiring check passes when the agent's answer rests on a railway_check result
+  // taken at the generation that is LIVE when it answers; a second call in the last turn is not required. The live
+  // generation is the daemon's own record at the answer (workspace/applied.json in the sandbox), not the agent's words.
+  const generations = await box.sh(`cat /work/${state.slug}/.railway/local/workspace/applied.json; echo; cat /work/${state.slug}/.railway/local/workspace/workspace.json`);
+  const live = Number(/"applied"\s*:\s*(\d+)/.exec(generations.output)?.[1] ?? -1);
+  const latest = Number(/"generation"\s*:\s*(\d+)/.exec(generations.output)?.[1] ?? -1);
+  const allSteps = await story.allSteps();
+  const generationOf = (output: string): number => Number(/(?:check below ran on|ran on) generation (\d+)/.exec(output)?.[1] ?? /generation (\d+) \(live\)/.exec(output)?.[1] ?? -1);
+  const good = allSteps.filter(step => step.tool === "railway_check" && checkPassed(step.output)).map(step => ({ step, generation: generationOf(step.output), inLastTurn: last.steps.some(mine => mine.ordinal === step.ordinal) }));
+  const resting = good.filter(entry => entry.generation === live).at(-1);
+  const passed = Boolean(resting) && live === latest;
+  const which = !resting ? "neither" : resting.inLastTurn ? "called again" : `rested on generation ${live}, still live`;
+  run.check("transcript: its answer rests on a wiring check that passed at the generation live when it answered (check-at-generation)", passed, `${which}; the daemon's record at the answer: generation ${live} applied, ${latest} the latest edit; passing checks in the thread at generations ${good.map(entry => entry.generation).join(", ") || "none"}${resting ? `; ${run.oneLine(resting.step.output.match(/Wiring:[^\n]*/)?.[0] ?? "", 80)}` : ""}`);
+  outcome.wiringCheck = which;
   outcome.wiringChecksPassed = passed;
   await sleep(1000);
   const ps = await box.sh(`docker ps --format '{{.Names}} {{.Status}}' | grep -E -- '-(api|web)-[0-9]+ '`);

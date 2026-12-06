@@ -1,0 +1,61 @@
+{
+  "at": "2026-12-06T07:01:08.700Z",
+  "commit": "c531277",
+  "sandbox": "14e511ab-669a-4b36-aaf9-dad28ec9b091",
+  "size": "medium",
+  "loadOnThisMac": [
+    7.5,
+    6.5,
+    7.1
+  ],
+  "passed": 7,
+  "total": 7,
+  "checks": [
+    {
+      "name": "the profile's block is first in /root/.profile and its first line is the settle of a copy, conditional on the mark",
+      "result": "PASS",
+      "detail": "[ \"$(cat '/work/launchpad/.railway/local/workspace/settled-for' 2>/dev/null)\" = \"${RAILWAY_SANDBOX_ID:-unknown}\" ] || { [ -f '/opt/rlocal/src/settle.ts' ] && command -v node >/dev/null 2>&1 && node --"
+    },
+    {
+      "name": "case 1, the mark names this sandbox: a login runs nothing: the mark's file time and settled.json are the same after two logins, and the shell has the exports",
+      "result": "PASS",
+      "detail": "mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 06:39:15.196); settled.json absent; /usr/bin/dash as a login shell; IS_SANDBOX=1"
+    },
+    {
+      "name": "case 2, the mark names another sandbox: the login settles: afterwards the mark names this sandbox and settled.json is written",
+      "result": "PASS",
+      "detail": "mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 07:01:02.469); settled.json: written 2026-12-06 07:01:02.469: {   \"sandbox\": \"14e511ab-669a-4b36-aaf9-dad28ec9b091\",   \"copy\": true,   \"from\": \"00000000-0000-4000-8000-000000000000\",   \"cleared\": [     \"the registered host\",     \"t3: NOT settled: its server was already running on this copy (pid 5749) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the"
+    },
+    {
+      "name": "case 2: the login shell still came up, with the exports, after settling",
+      "result": "PASS",
+      "detail": "/usr/bin/dash as a login shell; IS_SANDBOX=1; 3447 ms for the ssh login"
+    },
+    {
+      "name": "after it settled once, the next login runs nothing again (settled.json's time is unchanged)",
+      "result": "PASS",
+      "detail": "written 2026-12-06 07:01:02.469: {   \"sandbox\": \"14e511ab-66"
+    },
+    {
+      "name": "what the settle did to the host on this (not copied) disk",
+      "result": "PASS",
+      "detail": "T3 before: server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa; after: server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa"
+    },
+    {
+      "name": "case 3: a login with the mark matching costs one `cat` and a comparison, never node: well under 50 ms more than a shell that reads no profile",
+      "result": "PASS",
+      "detail": "login 14967 and 13243 µs; no profile 1884 and 2249 µs; load in the sandbox 0.66 3.39 3.97; this Mac's load 7.5"
+    }
+  ],
+  "numbers": {
+    "loginMicroseconds": [
+      14967,
+      13243
+    ],
+    "noProfileMicroseconds": [
+      1884,
+      2249
+    ],
+    "measured": "inside the sandbox: 20 runs of `sh -l -c true` (dash, reads /root/.profile) and 20 of `sh -c true`, wall per run from date +%s%N; one sandbox, under load"
+  }
+}

@@ -1,0 +1,62 @@
+# at 2026-12-06T07:00:48.625Z, sandbox 14e511ab-669a-4b36-aaf9-dad28ec9b091 (medium), tree c531277; this Mac's load 6.5 6.3 7.0
+
+# every login below is T3's launcher line: ssh -o BatchMode=yes -o ConnectTimeout=10 -o RemoteCommand=none -o RequestTTY=no <host> sh -c 'case "${SHELL##*/}" in bash|zsh|ksh|fish|nu) exec "$SHELL" -l -c "exec sh -s" ;; *) exec sh -l -s ;; esac'
+
+## the block at the top of /root/.profile
+
+# >>> rlocal: for a host's server started through a login shell (written by railway_open) >>>
+[ "$(cat '/work/launchpad/.railway/local/workspace/settled-for' 2>/dev/null)" = "${RAILWAY_SANDBOX_ID:-unknown}" ] || { [ -f '/opt/rlocal/src/settle.ts' ] && command -v node >/dev/null 2>&1 && node --experimental-strip-types --disable-warning=ExperimentalWarning '/opt/rlocal/src/settle.ts' '/work/launchpad' >/dev/null 2>&1; } || true
+export IS_SANDBOX=1
+export T3CODE_SERVER_BROWSER_SANDBOX=0
+[ -n "${BASH_VERSION:-}" ] || return 0
+# <<< rlocal <<<
+
+## case 1: the mark names this sandbox; two logins
+
+__shell /usr/bin/dash as a login shell; IS_SANDBOX=1
+__id 14e511ab-669a-4b36-aaf9-dad28ec9b091
+__mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 06:39:15.196)
+__settled absent
+__t3 server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa
+__at 2026-12-06T07:00:53.780Z
+__done
+
+__shell /usr/bin/dash as a login shell; IS_SANDBOX=1
+__id 14e511ab-669a-4b36-aaf9-dad28ec9b091
+__mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 06:39:15.196)
+__settled absent
+__t3 server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa
+__at 2026-12-06T07:00:56.397Z
+__done
+
+## case 2: the mark set by hand to another sandbox's id, then one login
+
+set to 00000000-0000-4000-8000-000000000000 at 07:00:59
+
+__shell /usr/bin/dash as a login shell; IS_SANDBOX=1
+__id 14e511ab-669a-4b36-aaf9-dad28ec9b091
+__mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 07:01:02.469)
+__settled written 2026-12-06 07:01:02.469: {   "sandbox": "14e511ab-669a-4b36-aaf9-dad28ec9b091",   "copy": true,   "from": "00000000-0000-4000-8000-000000000000",   "cleared": [     "the registered host",     "t3: NOT settled: its server was already running on this copy (pid 5749) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the sandbox this disk came from, and any turn that was in flight there may have continued here"   ],   "unsettled": [     {       "host"
+__t3 server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa
+__at 2026-12-06T07:01:02.568Z
+__done
+
+# the whole ssh login took 3447 ms from this Mac (case 1's took 2592 and 2614 ms)
+
+## after case 2: one more login (the mark matches again)
+
+__shell /usr/bin/dash as a login shell; IS_SANDBOX=1
+__id 14e511ab-669a-4b36-aaf9-dad28ec9b091
+__mark 14e511ab-669a-4b36-aaf9-dad28ec9b091 (file time 2026-12-06 07:01:02.469)
+__settled written 2026-12-06 07:01:02.469: {   "sandbox": "14e511ab-669a-4b36-aaf9-dad28ec9b091",   "copy": true,   "from": "00000000-0000-4000-8000-000000000000",   "cleared": [     "the registered host",     "t3: NOT settled: its server was already running on this copy (pid 5749) when the disk was first settled here, so nothing of it was changed: it runs with the identity the disk carried, the same as the sandbox this disk came from, and any turn that was in flight there may have continued here"   ],   "unsettled": [     {       "host"
+__t3 server pid 5749; environment-id 027db6e9-ab11-4c79-a435-f81fd720e0aa
+__at 2026-12-06T07:01:05.195Z
+__done
+
+## case 3: 20 dash logins with the mark matching (`sh -l -c true`, HOME=/root) against 20 `sh -c true`, microseconds each, twice
+
+__login 14967
+__bare 1884
+__login2 13243
+__bare2 2249
+__load 0.66 3.39 3.97
