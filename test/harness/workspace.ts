@@ -589,6 +589,28 @@ async function again(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
 }
 
+/**
+ * With the automatic template on: the base's background save has its own log in the checkout, which goes with the
+ * temp directory. It is kept with the run's evidence, once the save has ended (or after two minutes without the log
+ * growing), and how it ended is said: a failed save's own words were lost in run 30-D's second try.
+ */
+async function saveLogKept(staged: Stage): Promise<void> {
+  const log = join(staged.copy.project, ".railway", "local", "auto-template.log");
+  const ended = /automatic template \S+ saved from sandbox|no automatic template was (saved|kept)|^Error|error:/im;
+  let [size, still] = [-1, 0];
+  while (still < 120) {
+    const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+    if (ended.test(text)) break;
+    still = text.length === size ? still + 3 : 0;
+    size = text.length;
+    await sleep(3000);
+  }
+  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  writeFileSync(join(LOGS, "auto-template.log"), run.redact(text));
+  const saved = /automatic template (\S+) saved from sandbox/.exec(text)?.[1];
+  run.note("auto: how the base's background save ended, by its own log (kept as auto-template.log)", saved ? `saved as ${saved}` : `NOT saved; its last lines: ${run.oneLine(text.split("\n").filter(Boolean).slice(-4).join(" | ")).slice(-700) || "the log is empty or absent"}`);
+}
+
 /** The script run inside a sandbox for a pass's store, git and process facts (test/harness/store-facts.mjs). */
 const STORE_FACTS = readFileSync(new URL("./store-facts.mjs", import.meta.url), "utf8");
 
@@ -1444,6 +1466,7 @@ try {
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
+      if (WITH.has("auto")) await saveLogKept(staged);
       if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
       // Only when the template leg passed: the fallback's test rests on a start from a template being right.
