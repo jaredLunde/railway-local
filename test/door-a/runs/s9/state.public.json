@@ -1,0 +1,57 @@
+{
+  "label": "s9",
+  "dir": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-FsNzg7",
+  "startedAt": "2026-12-06T11:51:50.176Z",
+  "commit": "6d7dd6e",
+  "gitStatus": [
+    "?? test/door-a/runs/s1/down.json",
+    "?? test/door-a/runs/s6/down.json",
+    "?? test/door-a/runs/s9/"
+  ],
+  "projectId": "6059c10a-b5a2-40e3-bccd-ad08c635e5ef",
+  "environmentId": "5474c447-7fe5-4fc5-88bb-a29202541b32",
+  "slug": "launchpad",
+  "created": [
+    "9257ce75-8244-4c8f-b061-775d535a8d50",
+    "17bd316e-edce-4f87-a989-b07b403d6381",
+    "38abfb44-c82f-4857-b2bb-76d8149191d3",
+    "f95d6cec-691c-479b-a81b-580926c58390",
+    "1515291a-6c3b-4702-b461-6789bb23d72c"
+  ],
+  "doors": {
+    "base": {
+      "pid": 16499,
+      "localPort": 52898,
+      "remotePort": 3773,
+      "sandboxId": "9257ce75-8244-4c8f-b061-775d535a8d50",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-FsNzg7/door-base.link",
+      "log": "test/door-a/runs/s9/door-base.log"
+    }
+  },
+  "host": {
+    "version": "0.1.13",
+    "remotePort": 3773
+  },
+  "held": {},
+  "copy": {
+    "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-5ptBSx",
+    "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-5ptBSx/base",
+    "project": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-5ptBSx/launchpad",
+    "trace": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-5ptBSx/mcp-trace.jsonl"
+  },
+  "sandbox": {
+    "id": "9257ce75-8244-4c8f-b061-775d535a8d50",
+    "name": "launchpad-3f69",
+    "size": "medium"
+  },
+  "ssh": {
+    "key": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-FsNzg7/id_door_a",
+    "knownHosts": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-FsNzg7/known_hosts",
+    "keyId": "6e858469-1c1c-4cc0-9500-8df0b339e93b"
+  },
+  "desktop": {
+    "pid": 47651,
+    "debugPort": 53238,
+    "home": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s9-FsNzg7/desktop-home"
+  }
+}

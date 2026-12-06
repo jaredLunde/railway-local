@@ -81,6 +81,11 @@
       "file": "docs/video/s2-door-a.mp4",
       "report": "test/reports/s2-door-a.json",
       "run": "s2-door-a-20261206T113020Z"
+    },
+    {
+      "file": "docs/video/s9-door-a.mp4",
+      "report": "test/reports/s9-door-a.json",
+      "run": "s9-door-a-20261206T115634Z"
     }
   ]
 }

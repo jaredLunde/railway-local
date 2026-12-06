@@ -1,0 +1,5 @@
+17bd316e cpus 1 | {"ts":1796557960934,"at":"start","ms":21.2,"cpuMs":22.7} | {"ts":1796558002682,"at":"end","ms":76.4,"cpuMs":88} | {"ts":1796558318974,"at":"start","ms":22,"cpuMs":22} | {"ts":1796558347992,"at":"end","ms":66,"cpuMs":57.6}
+f95d6cec cpus 1 | {"ts":1796557960934,"at":"start","ms":21.2,"cpuMs":22.7} | {"ts":1796558002682,"at":"end","ms":76.4,"cpuMs":88} | {"ts":1796558319933,"at":"start","ms":22,"cpuMs":22} | {"ts":1796558345167,"at":"end","ms":50.1,"cpuMs":30}
+1515291a cpus 1 | {"ts":1796557960934,"at":"start","ms":21.2,"cpuMs":22.7} | {"ts":1796558002682,"at":"end","ms":76.4,"cpuMs":88} | {"ts":1796558319848,"at":"start","ms":30,"cpuMs":27.5} | {"ts":1796558347077,"at":"end","ms":44.9,"cpuMs":30.4}
+9257ce75 cpus 2 | {"ts":1796557960934,"at":"start","ms":21.2,"cpuMs":22.7} | {"ts":1796558002682,"at":"end","ms":76.4,"cpuMs":88}
+38abfb44 connection closed before the command produced output (code Policy:  | Sandbox is not running. |  | )
