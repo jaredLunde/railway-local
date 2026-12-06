@@ -241,7 +241,22 @@ edited there with the workspace tools", which contradicts the home line for an a
 - **The carried thread after the resume** (`resumed-thread.out`): T3's server on the resumed disk shows the thread
   with its reply, and a new turn in it completes with the thread's context ("I created THINK.md … I just checked,
   and the file is still there").
-- **The app** (`resumed-app2.out`): *still to come: waiting for the thread lock; the resumed sandbox is held meanwhile with the product's own `/keep`.*
+- **The app** (`resumed-app2.out` 4/5, `app.resumed.*.png|txt`, `app.resumed.remove-and-add.txt`), door reopened
+  on the port the fork had before (59220), load 5 to 7:
+  - Before any link, the old entry stays in Settings > Connections under the old host name and reads **"Connection
+    failed"**. Its Details say: "This address now runs a different T3 Code install (new, not old). Remove this
+    connection and add it again." The app does not take the resumed sandbox for the one it had saved. PASS.
+  - **FAILED, a real finding:** given the resumed sandbox's link, the app asks "Add the backend at
+    http://127.0.0.1:59220?", and Confirm adds **nothing** while the old entry holds that address. One click is not
+    enough on the same port.
+  - By hand: the old entry's More actions > "Remove from this device…" > Confirm removes it. Then the same link adds
+    the new environment with one click (connected 20 s after the click), and the carried thread opens under the
+    new environment with its reply from before the idle-out and the turn made after the resume.
+  - The daemon registered the host's server on the resumed sandbox by itself (`{"pid":9107,"providers":["claude",
+    "codex"]}`); the door called neither `/host` nor `railway_open` after the server was up.
+  - What follows from it: a copy must never be opened on a port another identity had. The tools owner built that
+    rule from this run (965dd0b, `chooseDoorPort` in mcp/open.ts, unit). It is **not yet wired into the stand-in
+    door or shown live**: the case "new port, old entry dead beside it, new link adds with one click" is unknown.
 
 ### 3.6 What T3's own launcher would do there (`runs/s1/t3-launcher-line.txt`)
 
@@ -263,7 +278,39 @@ it needs the person's own key registered). Nothing of the route above that goes 
 
 ## 4. Story S1 through door A
 
-*(written when the run ends)*
+**Measured**, one run, load 4.6 to 5.5 throughout: `test/reports/s1-door-a.json`, run
+`s1-door-a-20261206T052423Z`, **38/38 checks in 1070 s**. Film: `docs/video/s1-door-a.mp4` (3147 frames over 1020 s,
+the isolated desktop app's window for the whole thread), listed in `docs/video/films.json`. Run output and the
+thread as T3 stored it: `test/door-a/runs/s1/s1.out`, `s1.thread`.
+
+- **Where it ran.** The same eight turns as `test/probe/s1.ts`, in ONE thread, Sonnet 5.5, T3's server 0.1.13 as
+  root in the large sandbox `launchpad-88b3` (4 vCPU, 6.6 GB seen), in `/work/launchpad`, on a tree pinned at
+  74f4f3d (a clean worktree; git status at bring-up: only this run's evidence directory). The sandbox was already
+  up with the site running on forks of production's database and cache (bring-up READY in 328 s, door open 80 s:
+  section 2 and 3 for those), and already paired with a fresh app profile (gate 1 again, 7/7, one click).
+- **How the turns were sent.** All eight were typed into the desktop app's composer and submitted there. The film
+  is of that window.
+- **Turn times** (wall, from submit to the thread reading settled, polled every 2.5 s through the platform's exec;
+  load about 5): build **222 s**, pin 25 s, footer 71 s, label 97 s, endpoint 231 s, likes 110 s, health 74 s,
+  verify 37 s; the thread 867 s.
+- **What the agent used.** Its own file tools and shell at home: 7 write steps, 4 read steps, 21 shell steps; 20
+  railway calls (`railway_status`, `railway_run`, `railway_check`, `railway_plan`, `railway_logs`); **0**
+  `railway_edit`/`railway_write`. It read the inside skill, and `railway_status` told it its home. It started no
+  other sandbox. Changes 3 and 5 were made with shell steps only (the check accepts a write or a shell step and
+  no workspace edit call).
+- **The outcome**, each checked from outside the moment its turn ended: migration 003 on the fork; @quiet_fern's pin
+  is post 5714, her most-liked (49 likes, the harness's own count); her profile on the sandbox's public address
+  shows it first, marked; footer, label, `GET /api/users/:handle/pinned` (200 and 404), likes in the label,
+  `schema_version` 3 in `/health`; the wiring check run again from inside, 17 of 17; production's counts and
+  checksums as recorded; the work uncommitted on the sandbox's branch; **local touches 0**.
+- **What the film shows that a report does not.** The agent could not look at its own work in a browser. In turn
+  3 it called T3's own `preview_open`; T3's preview browser cannot start in the sandbox's image ("system libraries
+  are missing"; T3 offers `sudo … t3 browser setup`), and the agent did not install them unasked. From turn 3 on
+  its evidence is the HTML the pages return. And from inside it could not open the sandbox's public address (turn
+  1: "I could only reach the site from inside the sandbox, so I haven't opened that public link myself"), so the
+  link it gives the person is one it has not seen answer. Both are in section 5's list.
+- **Not shown by this run:** a second run (one sample); any turn with a fork; the door going away mid-story (that
+  is gate 6a and 3.2); the model login expiring mid-story (the token was 115 minutes old at the start).
 
 ## 5. What a person does by hand, and what the product lacks
 
@@ -279,7 +326,7 @@ it needs the person's own key registered). Nothing of the route above that goes 
 | laptop gone mid-turn | nothing; the turn goes on | nothing |
 | back again, sandbox still up | start the door again; the app reconnects by itself (no link, no click), after T3's own backoff (up to minutes) | one command |
 | back again, sandbox idled out | resume by name (the product's `railway_up resume=`), open it, **one click**: it is a new environment | two commands, one click |
-| the dead entry | removed by hand in the app's Connections settings (section 3.5) | the same |
+| the dead entry | removed by hand in the app's Connections settings: More actions > "Remove from this device…" > Confirm. On the same port this must come BEFORE the new link will add (3.5) | the same |
 
 The person's own SSH key is never used on this route; the stand-in makes a key for the run and registers it on the
 raildev account. On T3's own route (its "Add environment" form) the person's key would be: not run, not claimed.
@@ -303,6 +350,13 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
    19, 46, 100, 168, 321 s after the loss, section 2); nothing of ours shortens it.
 6. **Public addresses from inside** do not connect on raildev (curl exit 7); the in-VM names (`http://api.localhost`)
    do. The status now says so.
+7. **The product holds no forward and opens no door** (`railway_open` says so itself under "Not built"). Every
+   forward, pairing and link in this document is the stand-in's.
+8. **Which local port a copy gets.** A resumed sandbox or a fork opened on a port an earlier identity had cannot be
+   added in the app until the dead entry is removed by hand (3.5). The rule exists in mcp/open.ts (965dd0b, unit);
+   nothing in the product chooses a port, and the stand-in does not use the rule yet.
+9. **The agent at home has no browser.** T3's preview browser does not start in the sandbox image (missing system
+   libraries), so the agent checks pages as HTML (section 4).
 
 ### Defects and open items found by these runs, and where they went
 
@@ -321,7 +375,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 
 ### What the other eight stories need through door A
 
-None of these was run through door A. What each needs beyond what S1 needed, from what the gating runs showed:
+None of these was run through door A. S1 was (section 4). What each needs beyond what S1 needed, from what the gating runs showed:
 
 | story | what door A needs for it | shown already | missing |
 |---|---|---|---|
