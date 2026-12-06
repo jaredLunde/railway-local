@@ -725,7 +725,7 @@ last sampling window (read in the sandbox at most every 45 s). The report has th
 
 | Item | Seen (run 2 unless said) | Time, load, sandbox CPU pressure / steal |
 |---|---|---|
-| A waiting status on a start that went quiet (8.13 of the hand-backs, `843dc70`) | Run 1: the first `railway_status` returned "gone quiet" at 377 s, STARTING, right after the start's own "built in 5m2s" and "Start" lines. Cause: the silence was taken from the client's "nothing from … for 301 s" line, whose counter had not restarted at those lines. Fixed in `8823bb0` (silence is what the log proves: since the first line of the trailing run). Run 2: one `railway_status` waited to READY, no quiet return. | 280.5 s to READY; load 12.4; 58 % / n/a |
+| A waiting status on a start that went quiet (`843dc70`) | Run 1: the first `railway_status` returned "gone quiet" at 377 s, STARTING, right after the start's own "built in 5m2s" and "Start" lines. Cause: the silence was taken from the client's "nothing from … for 301 s" line, whose counter had not restarted at those lines. Fixed in `8823bb0` (silence is what the log proves: since the first line of the trailing run). Run 2: one `railway_status` waited to READY, no quiet return. | 280.5 s to READY; load 12.4; 58 % / n/a |
 | Logs by name, from a checkout with no record | The api's log of a sandbox that checkout did not start. | 6.7 s; 11.9; 58 % |
 | The hash on an edit is the caller's | Read, then an edit carrying the read's hash, applied; the shifted edit applied at the file's own indentation; the result shows the region as it stands. | read 0.7 s, edit 1.3 s; 11.9; 58 % |
 | Old files on this machine | The edit's result and the next `railway_status` name the file that is now old here. | status 5.6 s; 11.7; 58 % |
