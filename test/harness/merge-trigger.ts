@@ -586,6 +586,14 @@ export async function mergeTrigger(options: { repo: string; before: string; afte
     if (state.domain && path) await app.waitForHttp(`https://${state.domain}${path}`, `${name} health`, 120_000).catch(() => undefined);
   }
   report.health.after = await health(end, file);
+  // Where production answers, in the stand-in's own lines: for each service whose health was asked, the address that was
+  // really asked and the status it really gave (`api https://<domain>/health 200`). A deploy's output is the only place
+  // a person at the push learns production's address; nothing here is invented.
+  for (const [name, state] of Object.entries(end)) {
+    const path = file.resources.find(resource => resource.name === name)?.deploy?.healthcheckPath;
+    const status = path ? report.health.after[`${name} ${path}`] : undefined;
+    if (state.domain && path && status !== undefined) log(`  ${name} https://${state.domain}${path} ${status}`);
+  }
   const dataAfter = await readData(facts);
   const data = compareData(dataBefore, dataAfter);
   report.data = { before: dataBefore.migration, after: dataAfter.migration, ...data };
