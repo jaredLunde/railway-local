@@ -1342,7 +1342,23 @@ test("keep-one in the workspace model: home moves to the kept fork, the preview 
   assert.match(words, /try-3 could be verified as exported \(changed after the last export: apps\/api\/x\.ts\): those were destroyed without discard, so the platform captured their disks first/);
   assert.match(words, /The base \(pinned-posts\) was not destroyed\..*railway_down sandbox="pinned-posts" destroy=true removes it now\./);
   assert.match(words, /To keep the data, railway_save data=true\./);
-  assert.match(describeKeep({ fork: "try-2", branch: "b" }, { name: "base", idleMinutes: 120 }, [], true), /Your agent's home is still base\..*not offered yet\./s);
+  // The two callers. Outside (door B): home moves to the kept fork, as above, and nothing is said of where an agent runs.
+  const kept = { fork: "try-2", branch: "b", preview: "https://api-222.x" };
+  const baseOf = { name: "launchpad-41c9", preview: "https://api-111.x", idleMinutes: 120 };
+  const outside = describeKeep(kept, baseOf, [], false);
+  assert.match(outside, /^Kept try-2\. Home is now try-2: its code and its data\. Every call that names no fork acts there from now on \(fork="base" reaches the base\)\./);
+  assert.doesNotMatch(outside, /still running in|do not call it the home/);
+  // Inside (door A: the agent's host runs in the base): "home" names ONE sandbox, the one the agent runs in, and a keep
+  // does not move it. The kept fork is where the work continues and the sandbox to come back to, never home.
+  const inside = describeKeep(kept, baseOf, [], true);
+  assert.match(inside, /^Kept try-2\. try-2 is where the work continues: its code and its data, and this checkout's sandbox to come back to\. You are still running in launchpad-41c9: that did not move, and your own file tools and shell still act there\./);
+  assert.doesNotMatch(inside, /Home is now|home is now|[Hh]ome moves|is now the home/, "the kept fork is never called home to a caller inside");
+  assert.equal(inside.match(/You are still running in launchpad-41c9/g)?.length, 1, "said once");
+  assert.match(inside, /To carry on in try-2 from here, name it on each call \(fork="try-2": each file operation is a relayed call\).*not offered yet\. When you tell the person, say the work continues in try-2; do not call it the home sandbox, which is launchpad-41c9, where you run\.$/s);
+  // Everything else is the same for both: the preview, the base that stays, the data.
+  for (const line of ["The preview is now https://api-222.x. The address you had open, https://api-111.x, is the base and still shows the base.", "Branch b is in your repository."]) assert.ok(outside.includes(line) && inside.includes(line), line);
+  // The server gives the structured form the same way: home is the base to a caller inside, the kept fork is where the work continues.
+  assert.match(readFileSync(new URL("../mcp/server.ts", import.meta.url), "utf8"), /fromInside \? \{ continuesIn: keep, home: "base" \} : \{ home: keep \}/);
   // Against forks made the old way nothing is claimed that is not so: no branches, and the base cannot go alone.
   const old = describeKeep({ fork: "try-2", preview: "https://api-222.x" }, { name: "4aa004c5", preview: "https://api-111.x", idleMinutes: 120 }, [{ label: "try-1" }], false);
   assert.match(old, /Their code was not exported as branches: these forks were made the old way/);

@@ -685,21 +685,28 @@ export function resumeSaid(log: string): string {
 /**
  * The result of railway_down keep=<fork> in the workspace model (6.6): home moves, the address changes, the base stays
  * and how to remove it. What is not known is not said: a fork with no branch (the old fork machinery keeps no
- * repository in a sandbox) gets no line about branches, and says so. Pure.
+ * repository in a sandbox) gets no line about branches, and says so.
+ *
+ * Asked from INSIDE a home (door A: the agent's host runs in the base), "home" names one sandbox only, the one the
+ * agent runs in, and a keep does not move it: the kept fork is where the work continues and the sandbox to come back
+ * to, never "home", and one sentence says the agent is still running in the base. (Seen: the agent inside told the
+ * person the kept fork "is now the home sandbox" while it went on living in the base.) Pure.
  */
 export function describeKeep(kept: { fork: string; branch?: string; preview?: string; ran?: string }, base: { name: string; preview?: string; idleMinutes: number; remove?: string }, others: Array<{ label: string; branch?: string; exported?: boolean; changedSinceExport?: string[] }>, inside: boolean): string {
   const branches = others.filter(other => other.branch);
   const unsafe = others.filter(other => other.branch && (!other.exported || other.changedSinceExport?.length));
   const missing = branches.filter(other => other.exported === false);
   return [
-    `Kept ${kept.fork}${kept.ran ? ` (it ran ${kept.ran})` : ""}. Home is now ${kept.fork}: its code and its data. Every call that names no fork acts there from now on (fork="base" reaches the base).`,
+    inside
+      ? `Kept ${kept.fork}${kept.ran ? ` (it ran ${kept.ran})` : ""}. ${kept.fork} is where the work continues: its code and its data, and this checkout's sandbox to come back to. You are still running in ${base.name}: that did not move, and your own file tools and shell still act there.`
+      : `Kept ${kept.fork}${kept.ran ? ` (it ran ${kept.ran})` : ""}. Home is now ${kept.fork}: its code and its data. Every call that names no fork acts there from now on (fork="base" reaches the base).`,
     kept.preview ? `The preview is now ${kept.preview}.${base.preview ? ` The address you had open, ${base.preview}, is the base and still shows the base.` : ""}` : "",
     others.length ? `${others.length} other fork${others.length === 1 ? "" : "s"} deleted (${others.map(other => other.label).join(", ")}).${branches.length !== others.length ? " Their code was not exported as branches: these forks were made the old way and hold no repository of their own." : missing.length === 0 ? ` Their work is in your repository as branches: ${branches.map(other => other.branch).join(", ")}.` : `${missing.length < branches.length ? ` In your repository as branches: ${branches.filter(other => other.exported !== false).map(other => other.branch).join(", ")}.` : ""} NOT in your repository: the work of ${missing.map(other => other.label).join(", ")} could not be exported before the delete.`}` : "",
     unsafe.length ? `Not everything in ${unsafe.map(other => other.label).join(", ")} could be verified as exported${unsafe.some(other => other.changedSinceExport?.length) ? ` (changed after the last export: ${unsafe.flatMap(other => other.changedSinceExport ?? []).slice(0, 6).join(", ")})` : ""}: those were destroyed without discard, so the platform captured their disks first.` : "",
     kept.branch ? `Branch ${kept.branch} is in your repository.` : "",
     `The base (${base.name}) was not destroyed. Untouched, it idles out by itself within ${Math.round(base.idleMinutes * 2.5)} minutes. ${base.remove ? `${base.remove} removes it now.` : `It cannot be removed on its own yet: railway_down destroy=true would delete ${kept.fork} with it.`}`,
     `${kept.fork}'s data lasts as long as it runs: an idle-out discards the volumes. To keep the data, railway_save ${kept.branch ? "data=true" : `fork="${kept.fork}"`}.`,
-    inside ? `Your agent's home is still ${base.name}. It can carry on in ${kept.fork} through the tools from here (each file operation is a relayed call), or you can continue from your machine. Opening ${kept.fork} as its own environment is not offered yet.` : "",
+    inside ? `To carry on in ${kept.fork} from here, name it on each call (fork="${kept.fork}": each file operation is a relayed call), or the person can continue from their machine, where calls that name no fork now act in ${kept.fork}. Opening ${kept.fork} as its own environment is not offered yet. When you tell the person, say the work continues in ${kept.fork}; do not call it the home sandbox, which is ${base.name}, where you run.` : "",
   ].filter(Boolean).join("\n");
 }
 
