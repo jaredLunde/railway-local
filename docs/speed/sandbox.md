@@ -814,9 +814,17 @@ writes. So nothing the platform does makes a save whole; this side does (decisio
   stores, up to 200 file hashes, a closing hash of the body).
 - **After the take**: the same test against the mark, and Docker's images against the manifest. A save whose disk
   moved is deleted; an automatic one is taken again (4 rounds), a named one is refused and says so.
-- **At the start**: the first exec in a copy checks the manifest (`disk:checked`). An automatic template that
-  fails it is deleted, its sandbox destroyed, and the bring-up goes on from nothing; a named save that fails it
-  is refused.
+- **Its name** (8c7712a, unit tested only): every save is taken as `unchecked.<sandbox id8>.<time>` and is
+  renamed to the name asked for only after the after-check has passed (`sandboxCheckpointRename`). An unchecked
+  save is never listed and never started from; one left by a save that died is deleted at the next save of its
+  sandbox, or after an hour.
+- **At the start**: the first exec in a copy checks the manifest (`disk:checked`). A copy has booted by then
+  (Docker has rewritten its volume directory, a volume is mounted over a store), so nothing there is judged by
+  what is newer than the save (be1ea3a, after a start from a named save was refused on exactly that): the stores
+  are not read; a file the copy wrote since is its own; the manifest must be closed, and every hashed file the
+  copy has not written since must be what was saved. An automatic template that fails is deleted, its sandbox
+  destroyed, and the bring-up goes on from nothing; a named save that fails is refused, its sandbox destroyed,
+  the save kept. Runs 23 to 26 ran the earlier, stricter start check.
 - **What is vouched**: `/opt/rlocal`, the profile files, the handover file, the workspace for a named save, a
   capture and a fork, the image ids; the data stores only under the seal (a save with data and no seal is
   refused). The home's live writers (`/root/.t3`, `/root/.claude`, `/root/.claude.json`, `/root/.cache`) are in
@@ -844,6 +852,33 @@ when this was written. Unit tested only: the home rule, the capture's crash-imag
 ending with its answer when it fails and refusing before the seal (23087ae, f194ed8).
 
 Evidence, not committed: `scratchpad/evidence/run-23/` to `run-26/` of the session that ran them.
+
+### Three fork passes on one base, with the fork pair in (run 27, 17/17)
+
+Tree 828c17c, small forks of one small base (api twice, db, cache, storage, router: run 12's fixture), 3 to 5
+other sandboxes live. Seconds from `sandbox fork`'s start to four of four ready; steal is the base's over the pass.
+
+| pass | how | four ready | steal | seal | forks RUNNING by | `/ready` 200 by | `rlocal up` inside each fork | CPU a fork used in its up |
+|---|---|---|---|---|---|---|---|---|
+| 1 `sweep` | chain | 468.7 s | 3.3% | 26.8 s (18.0 stopping containers) | 76.9 | 210.2 | 195.7 to 264.8 s | 278 to 323 s |
+| 2 `together` | all of the sealed base | 335.1 s | 3.6% | 6.5 s | 31.3 | 62.8 | 218.1 to 266.7 s | 220 to 266 s |
+| 3 `again` | chain | 89.9 s | 4% | 5.7 s | 41.8 | 60.5 | 23.2 to 31.5 s | 27 to 35 s |
+
+The three compare under the steal rule, and say nothing about chain against together: the same chain took 468.7 s
+and 89.9 s. In passes 1 and 2 each fork spent four to five minutes of CPU inside its `rlocal up` (the data wave
+45 to 227 s, the services wave 33 to 141 s; in pass 3: 11 to 14 s and 11 to 16 s) on one saturated vCPU (CPU
+pressure avg10 85 to 95). What used it is not established; it is not the fork's creation, which was done by 77 s
+in every pass. None of the three beats the old model's 69.8 s, which was taken with no steal recorded.
+
+The fork pair (the base's manifest under the seal, its after-check, each fork's disk check), by mark: the first
+exec 10.0 / 10.4 / 10.2 s (stillness wait 1 s, sync and manifest 5.5 to 6.7 s); the after-check 8.1 / 6.0 / 5.2 s;
+each fork's disk check 2.3 to 3.1 s. On the last fork's path that is about 18 s of pass 3's 89.9 s. The base was
+sealed 63.6 / 33.3 / 30.0 s (run 10: 38.1 s, without the pair).
+
+A fork's first exec waited for Docker with `docker info` four times a second (31 to 45 s in pass 1); it now asks
+the engine's version once a second (af49463, not run live).
+
+Evidence, not committed: `scratchpad/evidence/run-27/` of the session that ran it.
 
 ### Rules added on this side since run 10 (unit tested; live where said)
 
