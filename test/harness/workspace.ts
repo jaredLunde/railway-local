@@ -602,6 +602,14 @@ async function again(staged: Stage, target: SandboxTarget, where: string[]): Pro
   await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["a", "b", "c", "d", "e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
 }
 
+/**
+ * Door B beside the terminal (`--with doorb`, after `again`): the same four forks of the same base, asked of the MCP
+ * server attached to it. Its split is set beside the cold pass's: the cold number is the terminal's.
+ */
+async function doorb(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "doorb", order: "together", labels: ["u", "v", "w", "x"], before: ["i", "j", "k", "l", "q", "r", "s", "t"], env: {}, how: "asked through door B (railway_fork, the job borrowing the server's stream)", door: "tool" });
+}
+
 /** The same once more (`--with again2`): a second sample of the default order on a base copied before. */
 async function again2(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
   await pass(staged, target, where, { name: "again2", order: "together", labels: ["q", "r", "s", "t"], before: ["i", "j", "k", "l"], env: {}, how: "every copy asked of the sealed base at once (the default, a third time)" });
@@ -777,7 +785,73 @@ function lineage(order: "together" | "chain", made: Array<{ id: string; label: s
 
 const QUIET_FILE = "/tmp/raildev-quiet";
 
-async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; seal?: "stop" | "freeze"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
+/**
+ * The same four forks asked through door B (`--with doorb`): this process is the MCP server (mcp/server.ts, loaded
+ * here as its own harnesses load it), attached to the base and holding its stream; `railway_fork` starts the fork
+ * job, which borrows that stream (decision borrowed-stream) instead of opening one. Timed from the tool call to the
+ * job's end, and returned in the shape of a command so the pass's checks and its split are the cold pass's own.
+ * The marks of this process are taken out of the job's timing file: the split is the job's.
+ */
+async function forkByTool(staged: Stage, target: SandboxTarget, name: string, labels: string[], timing: string): Promise<{ status: number; output: string; seconds: number; swap: SwapDelta }> {
+  const project = staged.copy.project;
+  Object.assign(process.env, { RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILWAY_PROJECT: staged.facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: staged.facts.environmentId, RAILWAY_MCP_CWD: project, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "20", RAILWAY_MCP_SKILL: "0", RAILWAY_MCP_WORKSPACE: "1", RLOCAL_WORKSPACE: "1", RLOCAL_INSTANCE: "", NO_COLOR: "1" });
+  const server = await import("../../mcp/server.ts");
+  const remote = await import("../../mcp/remote.ts");
+  const said = (result: unknown): string => (result as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
+  // A status attaches the server to the base as the client of its relay, and with that it lends the stream.
+  const status = said(await server.callTool("railway_status", { cwd: project, wait_seconds: 0 }).catch(error => ({ content: [{ text: String(error) }] })));
+  const relay = server.relayOf(target.sandboxId);
+  const attached = relay ? await Promise.race([relay.attached, sleep(60_000).then(() => false)]) : false;
+  let before: number | undefined;
+  for (let waited = 0; waited < 10_000 && (before = await server.lentCarried(target.sandboxId)) === undefined; waited += 250) await sleep(250);
+  // The held stream answers now, before the clock starts: what is timed is a fork asked of a server already attached.
+  const held = await connectionTo(target).request<{ lock?: string }>("/state", {}, { timeoutMs: 20_000 }).then(answer => `${answer.status} in ${answer.ms} ms, lock ${answer.reply.lock}`, error => `failed: ${String(error).slice(0, 120)}`);
+  run.check(`${name}: this process is the MCP server attached to the base, its stream held and lent before the fork is asked`, attached === true && before !== undefined && /^200 /.test(held), `relay ${relay ? `attached ${attached}` : "never started"}; lending ${before === undefined ? "not listening" : `listening, ${before} carried so far`}; /state on the held stream: ${held}; status said: ${run.oneLine(status, 160)}`);
+  const swapBefore = hostSwap();
+  writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`);
+  const began = Date.now();
+  let asked = "";
+  let state: "running" | "succeeded" | "failed" | "never started" = "never started";
+  let log = "";
+  try {
+    // The job is spawned with this process's environment: the timing file is named for it only while it is started.
+    process.env.RLOCAL_TIMING_FILE = timing;
+    asked = said(await server.callTool("railway_fork", { cwd: project, labels, size: SIZE }).catch(error => ({ content: [{ text: `railway_fork threw: ${String(error)}` }] })));
+    delete process.env.RLOCAL_TIMING_FILE;
+    const site = remote.siteFor({ cwd: project } as never);
+    for (const deadline = began + 30 * 60_000; Date.now() < deadline; await sleep(250)) {
+      const job = remote.readForkJob(site);
+      if (!job) break;
+      state = job.state;
+      log = job.log;
+      if (job.state !== "running") break;
+    }
+  } finally {
+    delete process.env.RLOCAL_TIMING_FILE;
+    rmSync(QUIET_FILE, { force: true });
+  }
+  const seconds = Math.round((Date.now() - began) / 100) / 10;
+  const swap = swapDelta(swapBefore, hostSwap());
+  writeFileSync(join(LOGS, `8-${name}-fork.log`), run.redact(`railway_fork said:\n${asked}\n\nthe job's log:\n${log}`));
+  // The job's marks only: this process (the server) marks its own streams while the job is started.
+  const lines = existsSync(timing) ? readFileSync(timing, "utf8").split("\n").filter(Boolean) : [];
+  writeFileSync(timing, lines.filter(line => !line.includes(`"pid":${process.pid},`)).map(line => `${line}\n`).join(""));
+  const marks = marksOf(timing);
+  const jobBegan = Number(marks.find(entry => entry.phase === "cli:start")?.ts);
+  const after = await server.lentCarried(target.sandboxId);
+  const borrowed = marks.filter(entry => entry.phase === "stream:borrowed" && entry.box === target.sandboxId).length;
+  const notLent = marks.filter(entry => entry.phase === "stream:not-lent");
+  const sealRelay = marks.find(entry => entry.phase === "stream:relay" && entry.route === "/seal");
+  run.timings[`${name}ToolToJobS`] = Number.isFinite(jobBegan) ? Math.round((jobBegan - began) / 100) / 10 : -1;
+  run.check(
+    `${name}: the fork job borrowed the server's stream to the base: its requests were carried by the lender, it opened no relay of its own there`,
+    borrowed === 1 && notLent.length === 0 && !sealRelay && before !== undefined && after !== undefined && after - before >= 3,
+    `stream:borrowed ${borrowed}; stream:not-lent ${notLent.length}${notLent[0] ? ` (${String(notLent[0].why).slice(0, 120)})` : ""}; a relay's start marks on the job's /seal: ${sealRelay ? "PRESENT" : "none"}; requests the lender carried over the pass: ${before} -> ${after}; from the tool call to the job's process starting: ${run.timings[`${name}ToolToJobS`]} s (the server's own work before it spawns the job; not in the split, which starts at the job)`,
+  );
+  return { status: state === "succeeded" ? 0 : 1, output: `${asked}\n${log}`, seconds, swap };
+}
+
+async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; seal?: "stop" | "freeze"; labels: string[]; before: string[]; env: Record<string, string>; how: string; door?: "tool" }): Promise<void> {
   const project = staged.copy.project;
   const { name, labels } = options;
   // The forks of the pass before are destroyed first: never more than the base and four forks of this run alive.
@@ -809,8 +883,7 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   const watching = stealWatch(target, name);
   // The quiet rule: while this file is there the other agents on this machine hold off their browsers and test runs.
   // Made just before the timed command and removed right after it, whatever it did.
-  writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`);
-  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env }).finally(() => rmSync(QUIET_FILE, { force: true }));
+  const forked = options.door === "tool" ? await forkByTool(staged, target, name, labels, timing) : await (writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`), cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env })).finally(() => rmSync(QUIET_FILE, { force: true }));
   run.timings[`${name}ForkS`] = forked.seconds;
   const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
@@ -1575,6 +1648,7 @@ try {
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
       if (WITH.has("again2")) await again2(staged, target, where);
+      if (WITH.has("doorb")) await doorb(staged, target, where);
       if (WITH.has("auto")) await saveLogKept(staged);
       if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);

@@ -77,27 +77,27 @@
  [
   "mcp/remote.ts",
   "\"Sync working tree\"",
-  1186
+  1202
  ],
  [
   "mcp/remote.ts",
   "export async function containersIn",
-  429
+  445
  ],
  [
   "mcp/remote.ts",
   "export async function feedOf",
-  648
+  664
  ],
  [
   "mcp/remote.ts",
   "export const staleCodeNote",
-  524
+  540
  ],
  [
   "mcp/remote.ts",
   "export function runCli",
-  1445
+  1461
  ],
  [
   "mcp/remote.ts",
@@ -112,7 +112,7 @@
  [
   "mcp/remote.ts",
   "export function sliceOfArgs",
-  1316
+  1332
  ],
  [
   "mcp/remote.ts",
@@ -142,77 +142,77 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  629
+  630
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  535
+  536
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1126
+  1127
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1850
+  1851
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  71
+  72
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  389
+  390
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  127
+  128
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  85
+  86
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1137
+  1138
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  3078
+  3107
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  3096
+  3125
  ],
  [
   "mcp/server.ts",
   "from \"../src/check.ts\"",
-  27
+  28
  ],
  [
   "mcp/server.ts",
   "function trace(",
-  2899
+  2928
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  411
+  412
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1662
+  1663
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",

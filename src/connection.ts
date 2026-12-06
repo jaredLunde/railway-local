@@ -566,8 +566,8 @@ export function connectionTo(target: SandboxTarget): Connection {
 // sent on up the held connection UNDER THE SAME ID. The command BORROWS it: `RLOCAL_VIA` names the socket and
 // `RLOCAL_VIA_SANDBOX` the one sandbox it reaches. Nothing is left running that was not running already.
 //
-//   - A socket that cannot be reached (no lender, a lender that died) is not a failure: the command opens its own
-//     stream as before, and stays on it. Requests in flight are sent again there under the same ids, and the daemon
+//   - A socket that cannot be reached, or that ends (no lender, a lender that died or could not get a request
+//     answered) is not a failure: the command opens its own stream as before, and stays on it. Requests in flight are sent again there under the same ids, and the daemon
 //     answers a request it has already run from the reply it kept, so nothing is done twice.
 //   - A borrower that dies takes nothing with it: what it asked is still carried out and answered to nobody. What it
 //     HELD in the sandbox (a seal) is held by the token and the clock it was asked with, never by this stream, which
@@ -628,6 +628,13 @@ export function streamTo(target: SandboxTarget, own: (onText: (text: string) => 
       try {
         const stream = await borrowedStream(via.path)(onText);
         mark("stream:borrowed", { box: target.sandboxId });
+        // A lent stream that ends (the lender stopped, died, or could not get a request answered) is not asked for
+        // again: the next stream is this process's own.
+        void stream.ended.then(() => {
+          if (!lent) return;
+          lent = false;
+          mark("stream:not-lent", { box: target.sandboxId, why: stream.why?.() ?? "the lent stream ended" });
+        });
         return stream;
       } catch (error) {
         lent = false;
@@ -650,8 +657,8 @@ export interface Lending {
  * Lends a held connection on a unix socket (mode 600: this user's processes only). Each line a borrower writes is one
  * request, sent up the connection under the borrower's id and answered with one line. A line seen again under an id
  * still in flight or lately answered (a borrower that reconnected) gets that one answer: the request is not sent
- * twice from here. A request the connection could not get answered is said so as status 502 with the reason, never
- * left unanswered.
+ * twice from here. A request the connection could not get answered ends that borrower's socket: it goes on over a
+ * stream of its own, so borrowing is never worse than not borrowing.
  */
 export function lendConnection(connection: Pick<Connection, "request">, path: string): Promise<Lending> {
   const answers = new Map<string, Promise<string>>();
@@ -662,7 +669,7 @@ export function lendConnection(connection: Pick<Connection, "request">, path: st
       carried += 1;
       known = connection.request(route, body, { id, timeoutMs: LENT_TIMEOUT_MS }).then(
         reply => `${JSON.stringify({ id, status: reply.status, reply: reply.reply, lent: true })}\n`,
-        error => `${JSON.stringify({ id, status: 502, reply: { error: `the process lending its stream could not get ${route} answered: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}` }, lent: true })}\n`,
+        () => "",
       );
       answers.set(id, known);
       if (answers.size > 1024) answers.delete(answers.keys().next().value as string);
@@ -690,7 +697,9 @@ export function lendConnection(connection: Pick<Connection, "request">, path: st
           continue;
         }
         if (typeof asked.id !== "string" || typeof asked.route !== "string") continue;
-        void answer(asked.id, asked.route, asked.body).then(said => void (socket.destroyed || socket.write(said)));
+        // No answer to give (the held connection was closed, or could not keep a stream): the borrower's socket is
+        // ended, never answered with a failure of this side's, so it asks again over a stream of its own.
+        void answer(asked.id, asked.route, asked.body).then(said => void (socket.destroyed || (said ? socket.write(said) : socket.destroy())));
       }
     });
   });

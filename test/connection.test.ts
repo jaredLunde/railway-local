@@ -547,14 +547,23 @@ test("lent stream: a borrower that reconnects and asks again under the same id g
   holder.close();
 });
 
-test("lent stream: a request the lender's connection cannot get answered is said so, as 502 with the reason", async () => {
+test("lent stream: a request the lender's connection cannot get answered is not the command's failure: its socket is ended and it asks over its own stream", async () => {
   const { lendConnection, streamTo } = await import("../src/connection.ts");
   const path = await lentPath();
-  const lending = await lendConnection({ request: async () => Promise.reject(new Error("The stream to the sandbox ended, and a new one could not be kept open.")) } as never, path);
-  const command = new Connection(streamTo(lentTarget, never, { path, sandboxId: "base-1" }));
-  const reply = await command.request<{ error: string }>("/seal", {}, { id: "x" });
-  assert.equal(reply.status, 502);
-  assert.match(reply.reply.error, /the process lending its stream could not get \/seal answered: The stream to the sandbox ended/);
+  let asked = 0;
+  const lending = await lendConnection({ request: async () => ((asked += 1), Promise.reject(new Error("The connection is closed."))) } as never, path);
+  const own = daemon();
+  const command = new Connection(streamTo(lentTarget, own.open, { path, sandboxId: "base-1" }));
+  const reply = await command.request<{ echo: string }>("/seal", { text: "mine" }, { id: "x" });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.reply.echo, "mine");
+  assert.equal(asked, 1);
+  assert.equal(own.ran.get("x"), 1);
+  // Once its own, always its own: the lender is not asked again.
+  own.streams[0]!.end();
+  await command.request("/state", {}, { id: "y" });
+  assert.equal(asked, 1);
+  assert.equal(own.streams.length, 2);
   command.close();
   lending.close();
 });
