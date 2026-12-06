@@ -1213,7 +1213,11 @@ The run's evidence is `test/reports/seal-freeze.json` (commit `bf95653`): one ba
   2.9 s after that. Docker called every container `unhealthy` at once after even a 4 s freeze and kept saying so
   until its next check: `rlocal check` right after the barrier said "3 of 12 checks failed" in two of the three
   rounds though the services answered. Since `f0e27a4` `rlocal check` and the apply's follower run a container's
-  own check before they believe Docker's `unhealthy` (not measured after).
+  own check before they believe Docker's `unhealthy`. Measured at `f0e27a4`, three rounds sealed 4 s: the freeze step
+  6.8, 2.3, 4.1 s (seal answered in 7.2, 2.8, 4.4 s), unseal answered in 4.5, 1.5, 1.7 s, the barrier passed 6.8,
+  4.7, 2.5 s after that; Docker still said `unhealthy` for api, db and cache at the barrier in all three, and
+  `rlocal check` said 12 of 12 in all three. (The unseal and seal figures are answer times of the daemon's routes,
+  taken inside the sandbox; "barrier passed" is `/wait` answering.)
 - The whole-workload fallback (a store whose durable command fails: everything is stopped cleanly instead), against
   real Docker once: seal 14.0 s, unseal 36.4 s, check 12 of 12; `/state.sealFellBack` says why.
 - The freeze step is four Docker calls (`b376976`): one pause of the apps, the stores' durable commands in parallel,
@@ -1234,7 +1238,10 @@ synchronous child (`trace.cjs`):
 | after `9cc26de` + `2473cb6`, before `07928d4` | 105 ms | not taken | 2,060 ms (loop's worst 2,150 ms) |
 
 The 2,060 ms was `src/load.ts:215` (8 calls, 6,464 ms in all) and `src/evaluate.ts:88` (8 calls, 1,747 ms), both made
-asynchronous since. The run after `07928d4` on a fresh daemon (target: no stall over 500 ms) is NOT run yet. Still
+asynchronous since. The run on a fresh daemon at `f0e27a4` (same sandbox f9da2192, load 4.0 to 4.4, N=20, 500 ms
+between edits, one api build in hand): edit median 68 ms, p95 and max 545 ms, read median 6 ms; the loop's worst lag
+500 ms (the lag timer now looks every 250 ms); builds started 2, superseded 1. The target was no stall over 500 ms:
+one edit took 545 ms. Still
 synchronous per apply and not this agent's: `src/isolation.ts:188` (`nft list table`), `src/bootstrap.ts:36`.
 
 ### A daemon replaced while sealed (measured once)
