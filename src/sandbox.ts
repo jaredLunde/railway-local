@@ -1682,6 +1682,13 @@ export function workspaceOnStart(start: { workspace: boolean; named: boolean; ca
   return start.named || start.capture ? "inherit" : "seed";
 }
 
+/**
+ * Whether a start must first be shown a checkout it can be seeded from: on the workspace path, when this checkout
+ * points at no sandbox (one is about to be made) and no sandbox is being resumed by name (a resume brings its own
+ * workspace, or is refused in its own words). Asked before the first thing `sandbox up` creates. Pure.
+ */
+export const seedCheckedFirst = (start: { workspace: boolean; sandboxId?: string | undefined; resume?: string | undefined }): boolean => start.workspace && !start.sandboxId && !(start.resume ?? "").trim();
+
 /** The disk of a named save held no workspace to inherit (what `inheritSeedScript` says): the one case its start is seeded. Pure. */
 export const seedIfNone = (refused: string | undefined): boolean => /this copy holds no seeded workspace/.test(refused ?? "");
 
@@ -2415,6 +2422,10 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     flags = { ...flags, ...(known.project ? { project: known.project } : {}), environment: known.environment };
   }
 
+  // Refused before anything is created, on the platform or here: a checkout a sandbox cannot be seeded from. Asked
+  // before the project below is made (it used to be asked after, and a refused start left a project and its ledger).
+  if (seedCheckedFirst({ workspace: workspacePath(), sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);
+
   if (backend.target === "raildev" && !saved) {
     if (flags.project && flags.environment) {
       // An environment that already exists (it is where the volumes to fork live). Nothing but the sandbox is rlocal's there.
@@ -2484,8 +2495,6 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   let appliedThere: AppliedThere | undefined;
   /** Workspace path: the seed of a sandbox created here. */
   let seedMaking: Promise<Seed> | undefined;
-  // Refused before anything is created: a checkout a sandbox cannot be seeded from.
-  if (workspacePath() && !saved?.id && !resumed) seedable(cwd);
   if (!saved?.id) {
     const home = saved ?? flags;
     // One published domain per public service, each on its own router port.

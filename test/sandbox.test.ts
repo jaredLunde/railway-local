@@ -2263,3 +2263,33 @@ test("rlocal up --watch is refused on the default path before anything is starte
     rmSync(empty, { recursive: true, force: true });
   }
 });
+
+test("a start from a checkout that cannot be seeded is refused before anything is created on the platform: the seed check comes before the project is made", async () => {
+  const { seedCheckedFirst } = await import("../src/sandbox.ts");
+  // A new sandbox on the workspace path: checked. One that exists, a resume by name, or the old path: not.
+  assert.equal(seedCheckedFirst({ workspace: true }), true);
+  assert.equal(seedCheckedFirst({ workspace: true, sandboxId: "", resume: "  " }), true);
+  assert.equal(seedCheckedFirst({ workspace: true, sandboxId: "b194b85b-32c0" }), false);
+  assert.equal(seedCheckedFirst({ workspace: true, resume: "launchpad-41c9" }), false);
+  assert.equal(seedCheckedFirst({ workspace: false }), false);
+  // In sandboxUp: the one call of the check, and it is above the first thing the start creates (the raildev project and
+  // its record), the resume's questions to the platform, and the sandbox itself. Nothing asks it a second time, later.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const up = source.slice(source.indexOf("async function sandboxUpHeld("));
+  const check = up.indexOf("if (seedCheckedFirst({ workspace: workspacePath(), sandboxId: saved?.id, resume: flags.resume ?? process.env.RLOCAL_RESUME })) seedable(cwd);");
+  assert.ok(check > 0, "the check is in sandboxUpHeld");
+  for (const later of ["await createProject(", "writeSaved(loaded, saved);", "const resumeName =", "await createSandbox(", "makeSeed(cwd"]) {
+    const at = up.indexOf(later);
+    assert.ok(at > 0, `sandboxUpHeld no longer contains ${later}: re-point this test`);
+    assert.ok(check < at, `the seed check must come before ${later}`);
+  }
+  assert.equal(source.match(/\bseedable\(cwd\)/g)?.length, 1, "asked once");
+  // What it refuses with, for a directory that is no repository: the words say what to do, and it throws before any of the above.
+  const { seedable } = await import("../src/seed.ts");
+  const plain = temp("rlocal-unseedable");
+  try {
+    assert.throws(() => seedable(plain), /is not a git repository[\s\S]*git init/);
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+});
