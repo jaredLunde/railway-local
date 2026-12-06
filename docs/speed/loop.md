@@ -1646,3 +1646,7 @@ stop against freeze figures in the table above are one sample each.
   `results`) and no probe runs. A real run follows an edit, a commit, an apply or a seal (the record then drops the
   check's answer and keeps what was verified), a command in the same request, a check that failed, or
   `again: true`.
+- Two defects found by reading (unit): the guard's attached hosts are taken from the plan last applied in every
+  asking the daemon makes (its start and retry, ready's step 2), not from the plan it started with; an apply
+  installs the guard for the plan it applies, as before. And the write of the daemon's id into its manifest at its
+  first start, when it fails, is said in `/state.manifestUnnamed` and tried again at every settle.

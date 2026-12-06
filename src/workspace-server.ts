@@ -581,11 +581,7 @@ export class WorkspaceCore {
       if (marked && marked !== this.options.sandbox.id) {
         this.lock = "preparing";
         this.step = { n: 0, what: `this disk is a copy of ${marked.slice(0, 8)} (by its settle mark; its manifest named no sandbox): waiting for the ready procedure` };
-      } else {
-        try {
-          this.writeManifest({ ...manifest, sandboxId: this.options.sandbox.id });
-        } catch {}
-      }
+      } else this.nameManifest();
     }
     // A copied disk is settled before this daemon does or answers anything (it is not listening yet).
     this.takeLock();
@@ -820,7 +816,26 @@ export class WorkspaceCore {
   }
 
   /** Records how a build of `generation` ended. Also called by the apply route of the old path (`POST /apply`). */
+  /**
+   * Why this daemon's own id is not in the manifest, when the write at its first start failed. "Every copy comes up
+   * preparing" rests on that write: while it is missing a copy of this disk names no source, so it is said in /state
+   * (`manifestUnnamed`) and tried again at every settle until it holds.
+   */
+  private unnamed: string | undefined;
+  private nameManifest(): void {
+    if (!this.options.sandbox) return;
+    try {
+      const manifest = this.manifest();
+      if (manifest.sandboxId) return void (this.unnamed = undefined);
+      this.writeManifest({ ...manifest, sandboxId: this.options.sandbox.id });
+      this.unnamed = undefined;
+    } catch (error) {
+      this.unnamed = `this sandbox's id could not be written into its manifest (${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200)}): a copy of this disk would name no source; tried again at the next apply`;
+    }
+  }
+
   settle(generation: number, outcome: BuildOutcome): void {
+    if (this.unnamed) this.nameManifest();
     // Whatever was applied, the stack a recorded check saw may not be the one that runs now: the next check is a real run.
     this.forgetCheck();
     if (outcome.ok) {
@@ -1026,7 +1041,7 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**

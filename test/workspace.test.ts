@@ -1448,6 +1448,43 @@ test("a check asked at a generation and tree already recorded as verified answer
   }
 });
 
+test("the daemon's id written into its manifest at its first start: a write that fails is said in /state and tried again at the next settle; and the guard is asked for the plan last applied", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const root = scratchDir("rlocal-root-");
+  const state = scratchDir("rlocal-state-");
+  // The write's own temporary file cannot be made: a directory stands where it would be.
+  const blocked = join(state, `manifest.json.tmp-${process.pid}`);
+  mkdirSync(blocked, { recursive: true });
+  const core = new WorkspaceCore({ root, stateDir: state, quietMs: 20, autoBuild: false, sandbox: { id: "sbx-first" }, build: async () => ({ ok: true }) }).start();
+  try {
+    const said = (core.state() as { manifestUnnamed?: string }).manifestUnnamed;
+    assert.match(String(said), /this sandbox's id could not be written into its manifest \(.*\): a copy of this disk would name no source; tried again at the next apply/);
+    assert.equal(existsSync(join(state, "manifest.json")) ? JSON.parse(readFileSync(join(state, "manifest.json"), "utf8")).sandboxId ?? "" : "", "");
+    // Still failing at a settle: still said.
+    core.settle(await core.beginExternal(), { ok: true });
+    assert.ok((core.state() as { manifestUnnamed?: string }).manifestUnnamed);
+    // It can be written now: the next settle writes it, and /state says nothing more of it.
+    rmSync(blocked, { recursive: true, force: true });
+    core.settle(await core.beginExternal(), { ok: false });
+    assert.equal(JSON.parse(readFileSync(join(state, "manifest.json"), "utf8")).sandboxId, "sbx-first");
+    assert.equal("manifestUnnamed" in core.state(), false);
+  } finally {
+    core.close();
+  }
+  // A write that holds says nothing.
+  const fine = new WorkspaceCore({ root: scratchDir("rlocal-root-"), stateDir: scratchDir("rlocal-state-"), quietMs: 20, autoBuild: false, sandbox: { id: "sbx-fine" }, build: async () => ({ ok: true }) }).start();
+  assert.equal("manifestUnnamed" in fine.state(), false);
+  fine.close();
+  // The guard's attached hosts are the plan's last applied, in every asking the daemon makes (its start and retry,
+  // ready's step 2), and an apply installs it for the plan it applies: never the plan the daemon started with.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.equal(cli.includes("first.plan.attached"), false);
+  assert.equal(cli.split("ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(").length - 1, 2);
+  const apply = cli.slice(cli.indexOf("async function apply("));
+  assert.ok(apply.includes("const guard = await ensureGuard(resolveAttached(Object.fromEntries(plan.attached.map(entry => [entry.name, entry.host])))).then(daemonGuard?.took, daemonGuard?.failed);"));
+  assert.ok(cli.indexOf("let current = first;") < cli.indexOf("const guardNow = serverMode() ? guardAtStart("));
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);

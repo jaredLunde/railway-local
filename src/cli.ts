@@ -872,7 +872,9 @@ async function serve(flags: Flags): Promise<void> {
   // The guard, installed and read back now, at this daemon's start: before the core starts, and so before anything
   // is started or carried (decision guard-at-start). The supervisor's gate only reads the answer; /state says it. A guard
   // that could not be installed is asked again by the record itself, and the first that holds releases what was held.
-  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host])))), { onVerified: () => void restarts?.retry() }) : undefined;
+  // For the plan LAST APPLIED, not the one this daemon started with: an attached host added since is let through by an
+  // asking made now (the retry, ready's step 2), as it is by the apply that added it, which installs the guard itself.
+  const guardNow = serverMode() ? guardAtStart(async () => await ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(entry => [entry.name, entry.host])))), { onVerified: () => void restarts?.retry() }) : undefined;
   daemonGuard = guardNow;
   if (guardNow) process.once("exit", () => guardNow.close());
   const core = new WorkspaceCore({
@@ -984,7 +986,7 @@ async function serve(flags: Flags): Promise<void> {
     // Ready, step 2: the guard, installed and read back from the kernel (src/isolation.ts).
     installGuard: async () => {
       try {
-        const asking = async () => await ensureGuard(resolveAttached(Object.fromEntries(first.plan.attached.map(entry => [entry.name, entry.host]))));
+        const asking = async () => await ensureGuard(resolveAttached(Object.fromEntries(current.plan.attached.map(entry => [entry.name, entry.host]))));
         const guard = guardNow ? await guardNow.again(asking) : await asking();
         return guard.state === "open" ? { ok: false, detail: guard.detail } : { ok: true, detail: guard.detail };
       } catch (error) {
