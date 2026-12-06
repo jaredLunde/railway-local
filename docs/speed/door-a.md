@@ -486,19 +486,18 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | `auth session list` says `connected: false` for a connected app | T3's; untraced |
 | first open 99 s cold (80 s on the large sandbox) against the design's 43 s | measured; 17 to 34 s of it is installing and starting T3's server |
 
-### What the other eight stories need through door A
+### The other stories through door A: where each stands
 
-None of these was run through door A. S1 was (section 4). What each needs beyond what S1 needed, from what the gating runs showed:
-
-| story | what door A needs for it | shown already | missing |
-|---|---|---|---|
-| S2 migration, three fixes on three forks | forks from inside, relayed; reading and running in forks by name | one fork from inside, status and run by name (gate 3, 3.4) | three forks at once from inside (memory on this raildev; not tried) |
-| S3 build and boot through failures | the agent's own edits rebuild at home; build logs from inside | edit to applied in 36.7 s (gate 2) | a failing build's log read from inside (not tried) |
-| S4 ship | a clone of the ship fixture as the sandbox's code; `git push` or the product's ship from inside | nothing | the whole ship path from inside: which credentials the sandbox has for the repository and the deploy is not known |
-| S5 reproduce a production bug | home on production's data; the agent's shell reaching the api by its in-VM name | `http://api.localhost` from the agent's shell (3.4) | nothing known |
-| S6 review a teammate's sandbox | reading ANOTHER sandbox by name from inside (relayed) | status of a fork by name | a sandbox that is not a fork of home, by name, from inside (not tried) |
-| S7 resume another day | idle-out, resume by name, the carried thread | 3.5: 68 s, a new environment, the thread continues | a named save (`sandbox save`) from inside; the old entry in the app is dead weight |
-| S8 no Railway file, local | not a door A story: its workspace is this machine | | |
-| S9 try it n ways | n forks from inside at once, each run by name, keep one | one fork | fan-out from inside; "keep one" moving HOME to a fork while the agent is in the base is undefined for door A |
+| story | state | what it showed or still needs |
+|---|---|---|
+| S1 a feature | green, 38/38 (section 4) | |
+| S2 migration, three fixes on three forks | not run; waits for the coordinator's word | three forks at once from inside, relayed (one fork from inside is shown: gate 3, 3.4); memory on this raildev |
+| S3 build and boot | green, 28/28 (4a) | a failing build's log and a crash on start were read from inside |
+| S4 ship | not run; one user of the ship copy at a time | the whole ship path from inside: which credentials the home has for the repository and the deploy is not known |
+| S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
+| S6 review | green, 26/26 (4a) | a sandbox that is not a fork of home was reached by name from inside |
+| S7 resume | run 1 failed at the save (4a); rerun on the fixes | by hand on day 2: `railway_up template=` and the door |
+| S8 no Railway file | no run (decision `s8-inside-door`) | a home whose checkout has no Railway file is a product question |
+| S9 try it n ways | not run; waits for the coordinator's word | fan-out from inside; "keep one" moving HOME to a fork while the agent is in the base is undefined for door A |
 
 Common to all: the door must be running for any call that leaves home; the model login must outlive the story.
