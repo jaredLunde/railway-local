@@ -2,7 +2,8 @@
 # Runs one door-B story thread (test/probe/s2.ts … s9.ts) under the raildev coordination rules
 # (docs/DIRECTIVES.md, "Running on raildev"), filmed, and releases what it took the moment the run ends.
 #
-#   test/probe/story.sh <s2|s3|…|s9> <forks|single> <log file> [arguments for the story…]
+#   test/probe/story.sh <s2|s3|…|s9> <forks|single|local> <log file> [arguments for the story…]
+# `local` (S8) runs on this machine's Docker and makes no sandbox: it takes the thread lock and no slot.
 #
 # A real T3 thread holds /tmp/t3-harness.lock with `thread` as the first line of its owner file; its
 # sandboxes hold one functional slot: /tmp/raildev-slot-1 or -2 for a story that forks, -3 as well for a
@@ -13,11 +14,12 @@
 cd "$(dirname "$0")/../.." || exit 1
 story="$1"; kind="$2"; log="$3"; shift 3
 LOCK=/tmp/t3-harness.lock
-if [ "$kind" = "forks" ]; then slots="/tmp/raildev-slot-1 /tmp/raildev-slot-2"; else slots="/tmp/raildev-slot-3 /tmp/raildev-slot-1 /tmp/raildev-slot-2"; fi
+if [ "$kind" = "local" ]; then slots=""; elif [ "$kind" = "forks" ]; then slots="/tmp/raildev-slot-1 /tmp/raildev-slot-2"; else slots="/tmp/raildev-slot-3 /tmp/raildev-slot-1 /tmp/raildev-slot-2"; fi
 lock=""; slot=""; waited=0
 while [ -z "$slot" ]; do
   if [ ! -e /tmp/raildev-hold ] && mkdir "$LOCK" 2>/dev/null; then
     printf 'thread\nstory agent (test/probe): door-B story %s, one real T3 thread, about 20 min\npid %s, since %s\n' "$story" "$$" "$(date -u +%H:%M:%SZ)" > "$LOCK/owner"
+    if [ "$kind" = "local" ]; then slot="none"; fi
     for candidate in $slots; do
       if mkdir "$candidate" 2>/dev/null; then slot="$candidate"; break; fi
     done
@@ -29,10 +31,10 @@ while [ -z "$slot" ]; do
     if [ $((waited % 300)) -eq 0 ]; then echo "story.sh: still waiting for the thread lock and a slot after ${waited}s" >&2; fi
   fi
 done
-release() { rm -f "$slot/owner"; rmdir "$slot" 2>/dev/null; rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null; }
+release() { if [ "$slot" != "none" ]; then rm -f "$slot/owner"; rmdir "$slot" 2>/dev/null; fi; rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null; }
 trap release EXIT
 trap 'exit 130' INT TERM
-printf 'story agent (test/probe): door-B story %s (%s): the sandboxes of one real T3 thread, small\npid %s, since %s\n' "$story" "$kind" "$$" "$(date -u +%H:%M:%SZ)" > "$slot/owner"
+[ "$slot" = "none" ] || printf 'story agent (test/probe): door-B story %s (%s): the sandboxes of one real T3 thread, small\npid %s, since %s\n' "$story" "$kind" "$$" "$(date -u +%H:%M:%SZ)" > "$slot/owner"
 echo "story.sh: holding $lock and $slot after ${waited}s" >&2
 film="$PWD/test/probe/film"
 T3_RECORD=1 T3_RECORD_FPS=2 T3_RECORD_MAX_MB=250 T3_RECORD_DIR="$film" RLOCAL_RAILDEV_ROOT="${RLOCAL_RAILDEV_ROOT:-$HOME/Code/monorepo}" \

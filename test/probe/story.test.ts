@@ -236,3 +236,12 @@ test("S4: what a ship result says, and whether anything moved between the passin
   assert.equal(editedAfterCheck([call("railway_ship", 3)]), true);
   for (const prompt of Object.values(PROMPTS)) assert.doesNotMatch(prompt, /railway_/);
 });
+
+test("S8: where the config came from, and the count in /health", async () => {
+  const { configSource, usersIn, PROMPTS } = await import("./s8.ts");
+  assert.equal(configSource(["x\nPlanned from the linked environment production of launchpad-app-prod-1a2b: no IaC file here (rlocal link for this directory, .railway/local/link.json)."]), "linked environment");
+  assert.equal(configSource(["Planned from .railway/railway.ts"]), "not said");
+  assert.equal(usersIn('{"ok":true,"db":"ok","users":5000}'), 5000);
+  assert.equal(usersIn('{"ok":true}'), undefined);
+  assert.doesNotMatch(PROMPTS.up, /railway_|sandbox|link/i);
+});

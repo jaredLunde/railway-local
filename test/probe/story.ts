@@ -308,6 +308,10 @@ export interface StoryOptions {
   before?: (staged: Stage, run: Run) => Promise<void>;
   /** Sandboxes the story's own staging made, for the cleanup. */
   sandboxes?: () => string[];
+  /** The railway-dev server's WHOLE environment, replacing the usual one (S8: no target, project or environment: the link is all it has). */
+  serverEnvExact?: Record<string, string | undefined>;
+  /** The workspace is this machine's directory (S8): files change here by design, and the local-touch count is the native writes only. */
+  local?: boolean;
   /** A fixture other than the real app's production (S4: the ship copy). */
   facts?: Partial<Fixture>;
 }
@@ -340,7 +344,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
   const project = copy.project;
   mkdirSync(join(project, ".claude"), { recursive: true });
   // The product's own server in workspace mode; the permissions are the S1 harness's own (Edit and Write allowed, nothing blocked).
-  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
+  writeFileSync(join(project, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: process.execPath, args: [...NODE_ARGS, join(REPO, "mcp", "server.ts")], env: options.serverEnvExact ? { RAILWAY_MCP_TRACE: copy.trace, ...options.serverEnvExact } : { RAILWAY_MCP_WORKSPACE: "1", RAILWAY_MCP_TRACE: copy.trace, RLOCAL_SANDBOX_TARGET: "raildev", RLOCAL_RAILDEV_ROOT: process.env.RLOCAL_RAILDEV_ROOT, RLOCAL_RAILWAY_PROJECT: facts.projectId, RLOCAL_RAILWAY_ENVIRONMENT: facts.environmentId, RAILWAY_MCP_SANDBOX_IDLE_MINUTES: "90", ...(options.serverEnv ?? {}) } } } }, null, 2)}\n`);
   writeFileSync(join(project, ".claude", "settings.local.json"), `${JSON.stringify({ enableAllProjectMcpServers: true, permissions: { allow: [`mcp__${SERVER_NAME}`, "Bash(curl:*)", "Edit", "Write"], deny: ["Artifact", "WebFetch", "WebSearch", ...KEEP_OFF_THE_CLI] } }, null, 2)}\n`);
   run.note("door", "B: the thread sits on this machine in a copy of the project (a git repository); the product's railway-dev server (mcp/server.ts, RAILWAY_MCP_WORKSPACE=1) is its only way to the sandbox; the host's own Edit and Write are enabled and allowed");
   const treeBefore = treeOf(project);
@@ -443,7 +447,11 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
     standardChecks(extraLocal = []) {
       const touched = [...treeDiff(treeBefore, treeOf(project)), ...(git(project, "rev-parse", "HEAD").trim() !== headBefore ? ["a commit was made in the local checkout"] : []), ...extraLocal];
       story.counts.localTouches = touched.length + story.counts.nativeWrites;
-      run.check("W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call", story.counts.localTouches === 0, touched.length || story.counts.nativeWrites ? `${touched.join("; ") || "tree unchanged"}; ${story.counts.nativeWrites} native write call(s) in the transcript` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
+      if (options.local) {
+        // The workspace IS this directory: the tools change files here by design. What counts is a write that went round them.
+        story.counts.localTouches = story.counts.nativeWrites;
+        run.check("local target: no native write call: every change to the project went through the workspace tools, as the person asked (the files they changed are this directory's own)", story.counts.nativeWrites === 0, `${story.counts.nativeWrites} native write(s); changed here through the tools: ${touched.join(", ") || "nothing"}`);
+      } else run.check("W16: local-touch count is zero: no file of the project on this machine was created, modified or deleted during the thread (tree before and after), and the transcript has no native write call", story.counts.localTouches === 0, touched.length || story.counts.nativeWrites ? `${touched.join("; ") || "tree unchanged"}; ${story.counts.nativeWrites} native write call(s) in the transcript` : `${treeBefore.size} project files identical before and after; 0 native write calls`);
       const barrier = story.calls.filter(call => BARRIER_TOOL.test(call.tool));
       const unread = barrier.filter(call => !call.isError && typeof call.generation !== "number");
       run.check("stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit in that sandbox", story.counts.staleReads === 0, story.beats.flatMap(beat => (beat.staleReads as string[]).map(text => `${beat.turn}: ${text}`)).join("; ") || `${barrier.length - unread.length} barrier-passing results, each at the generation current in its sandbox when it was asked${unread.length ? `; ${unread.length} result(s) named no generation and are not counted either way (${[...new Set(unread.map(call => call.tool.replace("railway_", "")))].join(", ")})` : ""}`);
@@ -467,7 +475,7 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
         measuredFrom: "wall: from sending a prompt to the turn settling (polled every 0.9 s). tool time: the server's own clock around each call (its trace). edit to verified: from an accepted edit's reply to the first status, check or run result in the same sandbox that ran on that generation or a later one. Times are under load: other agents' runs share this Mac and raildev.",
       };
       mkdirSync(join(REPO, "test", "probe", "runs"), { recursive: true });
-      return run.finish({ loop: options.loop, door: "B", workspace: "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
+      return run.finish({ loop: options.loop, door: "B", workspace: options.local ? "local" : "sandbox", server: "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1", commit, threads: session.threads, turns: session.turns, ...story.counts, outcome, ...extra, beats: story.beats, ...(film ? { film } : {}) }, crashed);
     },
   };
   return story;
