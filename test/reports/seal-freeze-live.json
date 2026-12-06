@@ -1,0 +1,128 @@
+{
+  "kind": "rlocal.report.seal-freeze-live",
+  "decision": "seal-freeze-2",
+  "date": "2026-12-06",
+  "where": "raildev, slot 2, 10:49Z to 11:50Z; small sandboxes (1 vCPU, 2,259 MB by /work/.rlocal/size.json)",
+  "how": "Driven by hand with scripts in the session scratchpad (not a harness in the repository): rlocal's own commands from this machine (sandbox up, save, fork, up --from-template, a resume by RLOCAL_RESUME) and scripts run inside the sandboxes through exec. The daemon inside was started again with RLOCAL_SEAL=freeze. Every figure below was measured in these runs unless it says 'read'.",
+  "tree": {
+    "base1": { "sandbox": "09bf0369", "srcEquals": "01aa989", "how": "sha256 over the sha256 of each of the 39 files of /opt/rlocal/src in the sandbox equals the same over `git archive 01aa989 src` (0307972…); `git diff HEAD -- src` was empty when the bring-up began" },
+    "base2": { "sandbox": "2c578c91", "srcEquals": "396f892", "how": "the same comparison (3540606…); 396f892, 699a780, f97dbc0, 7cb4234 and 21a3296 have the same src" },
+    "client": "this machine's working tree at the time of each command: HEAD 01aa989 to 0e4b428, src clean against HEAD each time it was looked at (before the first bring-up, before the five forks, before the resume)"
+  },
+  "pace": {
+    "note": "paceMs is my own mark (a 10,000,000-step integer loop in node inside the sandbox), not the product's up:pace; the sampler's pace is the product-shaped mark of scratchpad inside-press.mjs. Swap is this machine's (test/harness/host-swap.ts) over the step.",
+    "hostSwapUsedMb": { "runsOneToThree": "5,001 to 5,033", "afterTheResume": 6682 }
+  },
+  "runs": {
+    "1_named_save_under_the_freeze_and_a_start_from_it": {
+      "verdict": "pass",
+      "base": "09bf0369",
+      "save": {
+        "command": "rlocal sandbox save loop2-freeze-r30",
+        "seconds": 32.5,
+        "sealAnswerMs": 3849,
+        "freezeStepMs": 997,
+        "sealedMs": 25117,
+        "durable": ["cache: redis: SAVE", "railway-storage: versitygw (files only): sync", "db: postgres: CHECKPOINT"],
+        "clientChecks": "save:precheck ok; save:whole ok (trees 6, stores 2, waited 1 s, 3,745 ms); save:after ok; renamed from unchecked.09bf0369.* to its name. The client's after-check accepted the save with the five workload containers paused: it needs no change for the freeze (it judges by files not newer than its mark, not by container state: read, src/sandbox.ts wholeWriteShell).",
+        "unsealAnswerMs": 1042,
+        "baseAfter": "the same containers, never restarted (their uptimes ran on), 12 of 12 checks; rows and checksums as before",
+        "hostSwap": { "seconds": 43.2, "swapins": 12, "swapouts": 0, "load": [6.08, 6.58] }
+      },
+      "start": {
+        "command": "rlocal sandbox up --from-template loop2-freeze-r30 (a second copy of the project directory)",
+        "sandbox": "f332d647",
+        "seconds": 66.3,
+        "readyIn": "29.1s",
+        "diskCheck": "passed in 2,441 ms: this copy's disk is the one that was saved",
+        "lock": "preparing before /ready was asked; open after (made ready by the client's /ready in 2,707 ms)",
+        "postgres": "database system was interrupted; last known up at 2026-12-06 10:57:56 UTC; not properly shut down; automatic recovery in progress; redo done (elapsed 0.00 s); ready to accept connections",
+        "paceMs": 156,
+        "hostSwap": { "seconds": 77.3, "swapins": 8, "swapouts": 0, "load": [5.75, 6.19] }
+      },
+      "data": {
+        "what": "a marker row, Redis key and bucket object written just before the save; the whole database as `pg_dump --data-only --inserts` hashed",
+        "baseBefore": { "proofRows": 1, "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "paceMs": 56 },
+        "baseAfter": { "proofRows": 1, "proofSum": "c3cec097445c0d4b9e93413768e29d82", "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "paceMs": 54 },
+        "started": { "proofRows": 1, "proofSum": "c3cec097445c0d4b9e93413768e29d82", "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "check": "12 of 12" },
+        "equal": true
+      }
+    },
+    "2_a_crash_while_frozen": {
+      "a_the_daemon_killed": {
+        "verdict": "pass",
+        "base": "09bf0369",
+        "seal": { "answerMs": 2722, "freezeStepMs": 2295 },
+        "killed": "kill -9 of the daemon's pid while sealed and frozen",
+        "seen": "the five containers stayed Paused throughout (looked at 5, 10, 15, 20 s). A successor daemon was there within 10 s, started by the session process above it (rlocal-session), with the same environment. Its /state: lock sealed, frozen (the list of durable commands empty: it is not kept in lock.json), applied 1, generation 1. lock.json: sealed, kind freeze, frozen true.",
+        "unseal": { "answerMs": 1632, "thawMs": 431, "healthMs": 1190, "ok": true },
+        "after": "lock open; 12 of 12 checks; rows and checksums equal to before (dump 322b0d7b52efd0e9, 955,004 inserts; Redis 68345f6dda428287; bucket 2565caccf49dba4f); Postgres was never restarted"
+      },
+      "b_the_machine_going_away": {
+        "verdict": "partly shown; see each leg",
+        "in_guest_kill_of_every_process": {
+          "what": "kill -9 -1 while sealed and frozen (a simulation; not a restart)",
+          "seen": "dockerd, containerd, the container processes and both rlocal processes died. pid 1 (rlwy-init) started nothing again in 10 minutes. The platform still listed the sandbox RUNNING, exec answered, the public address answered 502, and the five container cgroups were left empty and marked frozen. A reboot by sysrq is not available in the guest (/proc/sys/kernel/sysrq is absent).",
+          "forThePlatform": "a guest whose processes all die stays listed RUNNING with exec answering and 502 outside, and pid 1 restarts nothing"
+        },
+        "the_hard_way_no_prepare": {
+          "what": "SIGTERM to pid 1 while sealed and frozen (done twice: sandboxes 09bf0369 and af1d732b)",
+          "seen": "the platform lists the sandbox FAILED. No capture of it was listed in the three minutes it stayed FAILED, nor in the 80 s after it was destroyed without `discard`: the platform keeps no capture of a sandbox that ends this way, so there is nothing to resume.",
+          "nearest": "a copy of a frozen disk taken with no prepare is what runs 1 and 3 are: Postgres starts by recovery and the data is equal"
+        },
+        "teardown_with_its_capture": {
+          "what": "base 2c578c91 sealed and frozen, then destroyed without `discard`: the platform ran the pre-teardown step and captured the disk (teardown.2c578c91…, listed 41 s after the destroy was asked)",
+          "prepare": { "snapshot": "ok, 121 ms", "containers": "FAILED after 10,073 ms: spawnSync docker ETIMEDOUT (the five workload containers were paused; cause not established: on this Mac's Docker 29.8.2 a forced removal of a paused container took 0.2 s, and `docker ps` in a frozen sandbox took 81 ms)", "sync": "ok, 196 ms", "whole": "ok, 5,931 ms: the manifest was written", "took": "10.2 s of the platform's 30 s" },
+          "resume": {
+            "command": "RLOCAL_RESUME=launchpad-86ec rlocal sandbox up (a fresh copy of the project directory; client at 0e4b428)",
+            "sandbox": "af1d732b",
+            "seconds": 169.1,
+            "said": "resuming from its capture; its data is gone: a fresh fork of the environment as it is now; the sandbox's own teardown step did not finish (failed)",
+            "captureCheck": "passed as vouched under 396f892's check: the manifest is its own teardown step's (closed, of this sandbox, of the kind a teardown writes); no file in 6 vouched trees is newer than the step's mark; the 200 hashed files are what was saved. So this copy's boot wrote into no vouched tree before the check. (The client then synced rlocal's whole tree, 790 KB, in 19.9 s.)",
+            "lock": "preparing before /ready was asked; open after (made ready by the client's /ready, restore, data fresh, in 2,498 ms)",
+            "docker": "came up with no frozen cgroup (0 found under /sys/fs/cgroup); every workload container was made again",
+            "storesOnTheDisk": "Redis: 'DB loaded from disk', 3 keys, sum c9029e884c2c11a2: equal to the base's. Bucket: 3 files, sum 016e1a83c0cb721d: equal to the base's.",
+            "postgres": "NOT shown for this leg: a resume from a teardown capture does not carry the mounted volume, and I ran the resume without --volume db=fork, so db was a new empty database (6 tables, 2 rows). Postgres starting by recovery from a paused state is shown in runs 1 and 3.",
+            "check": "12 of 12",
+            "hostSwap": { "seconds": 180.4, "swapins": 68, "swapouts": 0, "swapUsedMbAfter": 6682, "load": [6.62, 4.86] }
+          }
+        }
+      }
+    },
+    "3_five_forks_of_a_frozen_base": {
+      "verdict": "pass",
+      "base": "2c578c91",
+      "command": "rlocal sandbox fork --labels f1,f2,f3,f4,f5 --size small (the default order at 396f892 and later: five copies of the one sealed base)",
+      "seconds": 96,
+      "forksRunningAfter": "42.1 to 42.2 s",
+      "forksReadyAfter": ["1m28s", "1m29s", "1m32s", "1m35s", "1m35s"],
+      "seal": { "answerMs": 4209, "freezeStepMs": 1325, "clientWholeMs": 3094, "clientAfterCheck": "ok" },
+      "unsealAnswerMs": 1074,
+      "baseAfter": "lock open, 12 of 12 checks, public /health 200 in 0.98 s, the same Postgres process as before the forks (no restart)",
+      "data": {
+        "base": { "proofRows": 3, "proofSum": "16377d04abae7e175ea552820f5f0017", "dump": "b5c37d951e171972", "inserts": 955006, "redisKeys": 3, "redisSum": "c9029e884c2c11a2", "bucketFiles": 3, "bucketSum": "016e1a83c0cb721d" },
+        "eachFork": "f1 to f5: the stores answer (select 1; PONG); proof rows 3 and sum 16377d04…; dump b5c37d951e171972 with 955,006 inserts; Redis 3 keys c9029e884c2c11a2; bucket 3 files 016e1a83c0cb721d; carried from 2c578c91; lock open; 12 of 12 checks. (In f1, f2 and f4 my first dump timed out at my script's 60 s with six dumps running at once; taken again one at a time, equal.)",
+        "postgresInEachFork": "database system was interrupted; last known up at 2026-12-06 11:29:24 UTC (recovery), at 11:30:35 to 11:30:37",
+        "equal": true
+      },
+      "pace": { "samplerLeastMs": [20.2, 20.4, 20.8, 20.3, 20.3], "samplerMedianMs": [42.9, 26.4, 28.7, 34.4, 37.3], "stealMedian": [4, 5, 3, 4, 5], "upStartMarks": "not read" },
+      "hostSwap": { "seconds": 109.2, "swapins": 16, "swapouts": 0, "load": [4.33, 5.01] },
+      "sealKindsOnTheSameBase": {
+        "stop": [
+          { "sealAnswerMs": 23875, "stopStepMs": 23276, "servicesBackAfterUnsealMs": 21640, "paceMsBefore": 183, "hostSwap": { "seconds": 115.8, "swapins": 12, "swapouts": 0, "load": [3.93, 4.08] } },
+          { "sealAnswerMs": 5542, "stopStepMs": 5339, "servicesBackAfterUnsealMs": 15930, "paceMsBefore": 57, "hostSwap": { "seconds": 70.2, "swapins": 3, "swapouts": 0, "load": [4.14, 3.79] } }
+        ],
+        "freeze": [
+          { "sealAnswerMs": 1414, "freezeStepMs": 1262, "unsealAnswerMs": 603, "servicesBackAfterUnsealMs": 1506, "paceMsBefore": 65, "hostSwap": { "seconds": 51.3, "swapins": 4, "swapouts": 0, "load": [4.02, 4.42] } }
+        ],
+        "note": "the first stop seal was taken about a minute after the base came up, at pace 183 ms; by the pace rule it is not like for like with the others (57 and 65 ms). The second stop seal and the freeze are."
+      }
+    }
+  },
+  "found": [
+    "The teardown prepare's container step failed on a frozen workload (10 s, docker timed out), and the prepare still wrote its manifest; the resume's check then read the capture as vouched while the record said the step had failed. Cause of the timeout not established.",
+    "A successor daemon's /state.frozen.durable is empty: the list is not kept in lock.json.",
+    "The platform keeps no capture of a sandbox whose init was ended; a guest whose processes are all killed is still listed RUNNING."
+  ],
+  "cleanup": "sandboxes 09bf0369, f332d647, 2c578c91, its five forks and af1d732b destroyed by id; the template loop2-freeze-r30 and the capture teardown.2c578c91 are mine and are deleted at the end of the slot's use (see docs/speed/loop.md)"
+}

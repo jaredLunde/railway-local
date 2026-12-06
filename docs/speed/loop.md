@@ -1563,3 +1563,42 @@ daemon had built one generation itself did not show it.
   `/work/.rlocal/size.json` when it can be read.
 - `/hold` asked again by its holder is granted whatever has queued behind it (run 29 of the client owner's: it was
   answered held:false after ten edits under the hold; the hold stood anyway).
+
+### The freeze's three live runs (decision `seal-freeze-2`; 2026-12-06 10:49 to 11:50 UTC, slot 2)
+
+The evidence is `test/reports/seal-freeze-live.json`. Small sandboxes, the daemon inside started again with
+`RLOCAL_SEAL=freeze`; the first base's synced `src` equals `01aa989` and the second's `396f892`, file for file
+(hashed in the sandbox). Driven by hand with scratch scripts, not by a harness in the repository. All measured.
+
+| | stop seal | freezing seal |
+|---|---|---|
+| seal answered (same base, pace 57 and 65 ms) | 5.5 s | 1.4 s |
+| services back after unseal | 15.9 s | 1.5 s |
+| the same, one minute after the base came up (pace 183 ms: not like for like) | 23.9 s, 21.6 s | |
+
+1. **A named save under the freeze, and a start from it: pass.** `rlocal sandbox save` took 32.5 s (seal 3.8 s, of
+   which the freeze step 1.0 s; sealed 25.1 s). The client's checks passed as they are, with the five workload
+   containers paused: the after-check needs no change for the freeze. A start from the save took 66 s; its disk
+   check passed; the lock was preparing and ended open; Postgres said "database system was interrupted; last known
+   up at 10:57:56 ... automatic recovery in progress"; the marker row, the whole database's dump (955,004 inserts),
+   the Redis key and the bucket object had the same checksums as the base's; 12 of 12 checks.
+2. **A crash while frozen.** (a) The daemon killed: the containers stayed paused; the session process started a
+   successor within 10 s; it answered sealed and frozen; its unseal thawed in 1.6 s; data equal. Pass. (b) The
+   machine going away: inside a guest the machine's processes cannot be restarted. `kill -9 -1` left a sandbox
+   with no Docker that the platform still listed RUNNING (exec answered, 502 outside, pid 1 started nothing in ten
+   minutes). SIGTERM to pid 1 made it FAILED, and the platform kept no capture of it, so that way there is nothing
+   to resume. What the platform can do is a teardown with its capture: the frozen base destroyed that way was
+   resumed in 169 s; the capture's check read it as vouched (no file newer than the prepare's mark in six trees);
+   Docker came up with no frozen cgroup; the lock was preparing and ended open; Redis and the bucket (the stores
+   on the disk) had the base's checksums. Postgres is not shown on this leg: a resume does not carry the mounted
+   volume, and I ran it without `--volume db=fork`.
+3. **Five forks of the frozen base: pass.** All five ready 88 to 95 s after the request (seal 4.2 s, freeze step
+   1.3 s, unseal 1.1 s). In each: the stores answer, Postgres started by recovery, the marker rows, the dump
+   (955,006 inserts), the Redis keys and the bucket objects have the base's checksums, 12 of 12 checks. The base
+   afterwards: open, 12 of 12, 200 at its public address, its Postgres never restarted. The samplers' least pace
+   was 20.2 to 20.8 ms in the five forks; this machine swapped in 16 pages and out none over the step.
+
+Found on the way, not fixed here: the teardown prepare's container step failed on the frozen workload ("docker
+ETIMEDOUT" after its 10 s) and the prepare wrote its manifest all the same (cause of the timeout not established:
+a forced removal of a paused container takes 0.2 s on this Mac's Docker); a successor daemon's
+`/state.frozen.durable` is empty.
