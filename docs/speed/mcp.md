@@ -553,3 +553,36 @@ thread is the evidence; nothing was changed in the skill (4 bytes of room).
 | S8 local, no Railway file | Works on the daemon's socket (section 7). The same six tools are the "second film". | Not applicable: one machine. |
 | S9 twelve ways | As S2. Calls to different forks are independent requests on separate connections; not timed. | As S2; twelve relayed calls share one stream up. |
 | Hand-over (G10) | B then A: `railway_open` prepares and leaves the note. A then B: any thread reaches the sandbox by name and reads the other's edits; a stale edit is refused. | Unproven: the host actually attached while a door-B thread edits. |
+
+### 8.9 From the probe's Haiku thread (2026-12-06): whitespace in `old`, and the page a person opens
+
+Read in `test/probe/runs/haiku-local-r1-1.trace.jsonl`: all seven refused edits were `railway_run` calls carrying
+one replacement in `apps/api/src/index.ts` whose `old` was the file's text indented two spaces deeper on every line
+(six) or on some lines (one). None was stale, a fragment, or a line-ending difference.
+
+- **A whitespace-only mismatch is applied when it is certain** (`whitespaceMatch`, `settleEdit` in
+  `mcp/workspace.ts`): every line of `old` equals the file's once leading and trailing whitespace is ignored, in
+  exactly one place, and the indentation differs by one constant amount (or only at line ends). The edit is sent
+  again with the file's own text as `old`, `new` shifted by the same amount, and the hash of the file as just read,
+  so it is still compare-and-replace and all or none; the result says which operation, which lines and what was
+  shifted. Two places, a fragment of a line, tabs against spaces, uneven shifts, or a `new` that cannot be shifted:
+  refused as before, with the nearest text. **unit**: six of the seven real inputs land on the real file and put
+  the new lines at the file's indentation; the seventh is refused; a file that changes between the refusal's read
+  and the retry is refused as stale. Cost on this path: refusal, read, edit (three requests instead of the
+  model's three turns). **Asked of the daemon owner:** do this inside `/edit` (it has the file), reporting
+  `corrected: [{ index, from, to, how }]`; then it is one request.
+- **Not built:** a line range with a content hash as an alternative to exact text. The trace does not ask for it
+  (no refusal was about anything but indentation); it would be a second way to say the same edit.
+- **`railway_check` requests pages** (`mcp/pages.ts`): after the wiring check, each public service's root and every
+  path given in the new `pages` argument (`"/u/ada"`, or `"web:/u/ada"`), requested from this machine at the
+  preview addresses, no redirect followed. A 5xx or no answer leads the result ("A PAGE A PERSON WOULD OPEN FAILS
+  …") and makes it an error even when every probe passed; a 404 is listed, not failed. With only roots requested
+  the result says how to name a page. Sandbox target only (the local check already requests routes through the
+  router). **unit**, with the thread's own case (profile page 500, API 200). Not derived from changed files: that
+  would be a guess about routing.
+- **What the router saw** is rendered when a reply carries it and not otherwise: `seen: { generation, errors:
+  [{ service?, method?, path, status, count }] }` on `/wait` and `/run` replies becomes "REQUESTS FAILED on
+  generation n, by the sandbox's own router's count: GET web /u/ada answered 500 (3 times)". **Asked of the daemon
+  owner** (it is not sent today): the router's 5xx by route since the live generation was applied.
+- The skill's step 5 now reads "Verify the page a person would open, not only the API behind it: give
+  `railway_check` its path in `pages`" (15,483 of 15,500 bytes).
