@@ -44,7 +44,9 @@
     "version": "0.1.13",
     "remotePort": 3773
   },
-  "held": {},
+  "held": {
+    "lock": "/tmp/t3-harness.lock"
+  },
   "copy": {
     "temp": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6",
     "base": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-s1-I1KEw6/base",

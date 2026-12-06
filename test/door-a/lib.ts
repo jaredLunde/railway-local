@@ -149,6 +149,8 @@ export function redact(text: string): string {
     .replace(/"account":\s*\{"user":\s*\{[^}]*\}(,\s*"workspaces":\s*\[[^\]]*\]?)?\}?/g, '"account":"<account>"')
     .replace(/"(name|username|email)":\s*"[^"]*"(?=[^{}]*"(email|username)":)/g, '"$1":"<account>"')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[a-z]{2,}/g, "<account>")
+    // The Mac's own name, as the app shows this device ("<someone>'s MacBook Pro").
+    .replace(/[^\s"|,;:]+[’']s (MacBook|Mac|iMac)( (Pro|Air|mini|Studio))?/g, "<this Mac>")
     .split(homedir()).join("~");
 }
 export const evidenceDir = (state: DoorState): string => join(RUNS, state.label);

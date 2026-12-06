@@ -49,3 +49,9 @@
 [05:13:13Z +2166.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
 [05:14:13Z +2226.7s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
 [05:15:13Z +2286.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:16:13Z +2346.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:17:13Z +2406.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:18:13Z +2466.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:19:13Z +2526.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:20:13Z +2586.8s] holding: forward pid 25622 (restarted 0×), 0 tool call(s) from inside answered
+[05:21:05Z +2638.4s] closing: SIGTERM. The forward and the relay go; the sandbox, its server and any turn in flight are not touched.

@@ -1,0 +1,56 @@
+Go back|
+Go forward|
+Projects|
+New thread|
+Run "sleep 40" in your shell. When it has finished, create the file TH
+Snooze thread|
+Settle thread|Settle
+Make one small fork of this sandbox called in-1 and wait until it is r
+Snooze thread|
+Settle thread|Settle
+|Settled
+0
+Settings|
+Pull requests|
+Issues|
+Usage|
+Updates unavailable: Automatic updates are disabled by the T3CODE_DISA
+Resize Sidebar|
+Toggle main sidebar|Toggle Sidebar
+|General
+|Appearance
+|Chat
+|Diffs & pull requests
+|Keybindings
+|Voice
+|SnapShots
+|Providers
+|Threads
+|Browser
+|Devices
+|Scheduled tasks
+|Projects
+|Source control & issues
+|Worktrees
+|Environments
+|Sharing & access
+|Maintenance
+|Labs
+|About
+|Archive
+|Sign in to T3 Connect
+Close|
+|Map
+|List
+Add environment|Add environment
+How to use the map|
+This device|This device
+<this Mac>, Linked environments is off, This device: In use|J
+fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0, Connection failed: This 
+Zoom out|
+Zoom in|
+Fit the map to view|
+|Load balancing
+Off
+|Pull request sharing
+Off

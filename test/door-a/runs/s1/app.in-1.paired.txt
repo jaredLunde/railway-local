@@ -4,7 +4,7 @@ Environments
 This device
 This device
 This device
-Jared’s MacBook Pro
+<this Mac>
 Linked environments is off
 fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0
 Linked environments is off

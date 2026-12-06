@@ -261,7 +261,7 @@
     "hostname": "fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0",
     "localPort": 59220,
     "environmentId": "b29c7855-e4d5-467a-96a8-b825084f7f88",
-    "environments": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\nJared’s MacBook Pro\nLinked environments is off\nfvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff"
+    "environments": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\<this Mac>\nLinked environments is off\nfvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff"
   },
   "pair2": {
     "at": "2026-12-06T04:21:47.984Z",
@@ -383,6 +383,106 @@
         "name": "a new turn in that thread, after the resume, completes and the agent still has the thread's context",
         "result": "PASS",
         "detail": "Sent.\n => I ran `sleep 40` as a background command, because the harness blocked it in the foreground, and waited for it to finish. After that I created `/work/launchpad/THINK.md` with the line `thinkmxbbkvi1`. I just checked, and the file is still there with exactly that line. Git shows it as untracked and I "
+      }
+    ]
+  },
+  "resumedApp": {
+    "oldSays": "",
+    "newEnvironment": "836e1861-64bc-4562-9cab-01c57669d366",
+    "hostname": "fvm-8bdfa4fd-f53c-497e-957a-afa49d11ea98-1-0",
+    "controls": [
+      "Go back|",
+      "Go forward|",
+      "Projects|",
+      "New thread|",
+      "Run \"sleep 40\" in your shell. When it has finished, create the file TH",
+      "Snooze thread|",
+      "Settle thread|Settle",
+      "Make one small fork of this sandbox called in-1 and wait until it is r",
+      "Snooze thread|",
+      "Settle thread|Settle",
+      "|Settled\n0",
+      "Settings|",
+      "Pull requests|",
+      "Issues|",
+      "Usage|",
+      "Updates unavailable: Automatic updates are disabled by the T3CODE_DISA",
+      "Resize Sidebar|",
+      "Toggle main sidebar|Toggle Sidebar",
+      "|General",
+      "|Appearance",
+      "|Chat",
+      "|Diffs & pull requests",
+      "|Keybindings",
+      "|Voice",
+      "|SnapShots",
+      "|Providers",
+      "|Threads",
+      "|Browser",
+      "|Devices",
+      "|Scheduled tasks",
+      "|Projects",
+      "|Source control & issues",
+      "|Worktrees",
+      "|Environments",
+      "|Sharing & access",
+      "|Maintenance",
+      "|Labs",
+      "|About",
+      "|Archive",
+      "|Sign in to T3 Connect",
+      "Close|",
+      "|Map",
+      "|List",
+      "Add environment|Add environment",
+      "How to use the map|",
+      "This device|This device",
+      "<this Mac>, Linked environments is off, This device: In use|J",
+      "fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0, Connection failed: This ",
+      "Zoom out|",
+      "Zoom in|",
+      "Fit the map to view|",
+      "|Load balancing\nOff",
+      "|Pull request sharing\nOff"
+    ]
+  },
+  "resumed-app2": {
+    "at": "2026-12-06T05:17:27.314Z",
+    "tree": {
+      "commit": "74f4f3d",
+      "gitStatus": [
+        "A  test/door-a/alive.ts",
+        "M  test/door-a/door.ts",
+        "MM test/door-a/idle.ts",
+        " M test/door-a/launcher.ts",
+        "?? test/door-a/runs/s1/"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the daemon registered the host's server on the resumed sandbox by itself (the door called neither /host nor railway_open after the server was up)",
+        "result": "PASS",
+        "detail": "{\"pid\":9107,\"providers\":[\"claude\",\"codex\"]}"
+      },
+      {
+        "name": "the resumed sandbox has a NEW host identity",
+        "result": "PASS",
+        "detail": "before the idle-out b29c7855-e4d5-467a-96a8-b825084f7f88; resumed 836e1861-64bc-4562-9cab-01c57669d366"
+      },
+      {
+        "name": "the app does NOT take the resumed sandbox for the environment it had saved: the old entry is not connected",
+        "result": "PASS",
+        "detail": "what the old entry shows: Add environment | This app | Environments | This device | This device | This device | <this Mac> | Linked environments is off | fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0 | Connection failed | In use | Standby | Offline | Link | 2 machines | Load balancing | Off | Pull request sharing | O"
+      },
+      {
+        "name": "given the resumed sandbox's link, one click adds it as a NEW environment",
+        "result": "FAIL",
+        "detail": "Add the backend at http://127.0.0.1:59220?; buttons [\"Cancel\",\"Confirm\"]; hostname fvm-8bdfa4fd-f53c-497e-957a-afa49d11ea98-1-0 listed: false"
+      },
+      {
+        "name": "under the new environment the app shows the thread from before the idle-out, served from the resumed disk",
+        "result": "PASS",
+        "detail": "Code LD launchpad Done Settle Run \"sleep 40\" in your shell. When it has finished, create the file THINK.md at… fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29-1-0 LD launchpad 1h Settle Make one small fork of this sandbox called in-1 and wait until it is ready. The… fvm-f959e9bd-db7a-4ad1-88a7-7e4e4cd24f29"
       }
     ]
   }
