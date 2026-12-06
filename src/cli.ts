@@ -6,7 +6,7 @@ import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
-import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
+import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
@@ -615,6 +615,9 @@ const isDaemon = (pid: number): boolean => {
   }
 };
 
+/** Whether `pid` is an rlocal `up --serve` process by its command line: a daemon or a sandbox's counted session. */
+const looksServe = (pid: number): boolean => /\bup\b.*--serve\b/.test(spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).stdout ?? "");
+
 /** Makes sure this project has an apply server from this code and with these arguments. Returns at once. */
 function ensureServer(flags: Flags, loaded: Loaded): void {
   if (process.env.RLOCAL_NO_SERVER) return;
@@ -678,21 +681,19 @@ async function alive(flags: Flags): Promise<void> {
   const stateDir = serverStateDir(root) ?? join(root, ".railway", "local");
   mkdirSync(stateDir, { recursive: true });
   const file = join(stateDir, ALIVE_FILE);
-  // One session per project: an older one (a client that attached before, or older code) is told to go.
-  try {
-    const older = Number(readFileSync(file, "utf8")) || 0;
-    // (Only if it is one: on a copied disk the file is the source's, and its pid may be any process of this machine.)
-    if (older && older !== process.pid && pidAlive(older) && isDaemon(older)) process.kill(older, "SIGTERM");
-  } catch {}
-  writeFileSync(file, `${process.pid}\n`);
-  rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
-  const mine = () => {
+  // One session per project: an older one (a client that attached before, or older code) is told to go. Only one of
+  // THIS sandbox: on a copied disk the file is the source's, and its pid may be any process of this machine; a file
+  // that names no sandbox (older code) is believed only if that pid is an rlocal `up --serve` process here.
+  const here = process.env.RAILWAY_SANDBOX_ID ?? "";
+  const older = readAlive(stateDir);
+  if (older && older.pid !== process.pid && !aliveCarried(older, here) && pidAlive(older.pid) && looksServe(older.pid)) {
     try {
-      return Number(readFileSync(file, "utf8")) === process.pid;
-    } catch {
-      return false;
-    }
-  };
+      process.kill(older.pid, "SIGTERM");
+    } catch {}
+  }
+  writeFileSync(file, aliveFileText(process.pid, here));
+  rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
+  const mine = () => readAlive(stateDir)?.pid === process.pid;
   const done = (why: string, code = 0): never => {
     if (mine()) {
       rmSync(file, { force: true });

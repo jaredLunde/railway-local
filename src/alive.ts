@@ -38,13 +38,34 @@ export function pidRuns(pid: number): boolean {
   return !state.startsWith("Z");
 }
 
-/** Whether the counted session's process is there and runs. Read from the state directory: the relay asks it per reply. */
-export function aliveRunning(stateDir: string): boolean {
+/**
+ * What the session's pid file says: the pid, and the sandbox the session runs in (the file's second line; a file
+ * written by code before this has only the pid). A pid does not identify a process on a copy of a disk: the sandbox
+ * does.
+ */
+export function readAlive(stateDir: string): { pid: number; sandbox?: string } | undefined {
   try {
-    return pidRuns(Number(readFileSync(join(stateDir, ALIVE_FILE), "utf8")));
+    const [pid, sandbox] = readFileSync(join(stateDir, ALIVE_FILE), "utf8").split("\n");
+    const number = Number(pid);
+    return Number.isInteger(number) && number > 0 ? { pid: number, ...(sandbox !== undefined && sandbox.trim() ? { sandbox: sandbox.trim() } : {}) } : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** The file's content for a session of `sandbox`. */
+export const aliveFileText = (pid: number, sandbox: string): string => `${pid}\n${sandbox}\n`;
+
+/** True when the file names a sandbox and it is not `here`: the file came with a copy of the disk, and its pid is another machine's. */
+export const aliveCarried = (found: { sandbox?: string } | undefined, here: string): boolean => Boolean(found?.sandbox && here && found.sandbox !== here);
+
+/**
+ * Whether the counted session's process is there and runs. Read from the state directory: the relay asks it per
+ * reply. A file that names another sandbox says nothing about this one, whatever process has its pid here.
+ */
+export function aliveRunning(stateDir: string, here: string = process.env.RAILWAY_SANDBOX_ID ?? ""): boolean {
+  const found = readAlive(stateDir);
+  return Boolean(found) && !aliveCarried(found, here) && pidRuns(found!.pid);
 }
 
 /** What the daemon answers on `/alive`. */

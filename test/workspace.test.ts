@@ -3210,3 +3210,38 @@ test("a daemon's record is believed only if something answers on its socket as t
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the session's pid file names its sandbox: carried on a copied disk it says nothing here even when a live process has its pid, and the copy settle removes it; this sandbox's own is believed and kept; a file from older code (a pid alone) reads as before", async () => {
+  const { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, readAlive } = await import("../src/alive.ts");
+  const { settleCopy } = await import("../src/hosts.ts");
+  const project = mkdtempSync(join(tmpdir(), "rl-alive-"));
+  const local = join(project, ".railway", "local");
+  const state = join(local, "workspace");
+  mkdirSync(state, { recursive: true });
+  try {
+    // The base's file, on the copy: its pid is alive here (this test's own process).
+    writeFileSync(join(local, ALIVE_FILE), aliveFileText(process.pid, "the-base"));
+    assert.deepEqual(readAlive(local), { pid: process.pid, sandbox: "the-base" });
+    assert.equal(aliveCarried(readAlive(local), "the-copy"), true);
+    assert.equal(aliveRunning(local, "the-copy"), false, "another sandbox's session is not this one's, whatever has its pid");
+    assert.equal(aliveRunning(local, "the-base"), true);
+    // The copy settle removes it, though a process with that pid runs here.
+    writeFileSync(join(state, "manifest.json"), JSON.stringify({ sandboxId: "the-base" }));
+    const settled = settleCopy(state, "the-copy", { hosts: [] });
+    assert.deepEqual([settled.copy, existsSync(join(local, ALIVE_FILE))], [true, false]);
+    assert.ok(settled.cleared.includes("the source's session pid file"));
+    // This sandbox's own session's file, met by a settle of a copy (the session wrote it before the daemon ran): kept.
+    rmSync(join(state, "settled-for"), { force: true });
+    writeFileSync(join(local, ALIVE_FILE), aliveFileText(999_999, "the-copy"));
+    settleCopy(state, "the-copy", { hosts: [] });
+    assert.equal(existsSync(join(local, ALIVE_FILE)), true);
+    assert.equal(aliveRunning(local, "the-copy"), false, "its process is gone");
+    // Older code: a pid alone. Read as before: running if that process runs.
+    writeFileSync(join(local, ALIVE_FILE), `${process.pid}\n`);
+    assert.deepEqual([readAlive(local), aliveCarried(readAlive(local), "the-copy"), aliveRunning(local, "the-copy")], [{ pid: process.pid }, false, true]);
+    writeFileSync(join(local, ALIVE_FILE), "not a pid\n");
+    assert.deepEqual([readAlive(local), aliveRunning(local, "the-copy")], [undefined, false]);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

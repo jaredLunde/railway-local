@@ -351,9 +351,17 @@ export function seedRecord(stateDir: string, file = join(stateDir, "..", "..", "
 
 const pidOf = (file: string): number => {
   try {
-    return Number(readFileSync(file, "utf8").trim()) || 0;
+    return Number(readFileSync(file, "utf8").split("\n")[0]) || 0;
   } catch {
     return 0;
+  }
+};
+/** The sandbox a session's pid file names on its second line ("" when it names none: older code). */
+const sessionSandbox = (file: string): string => {
+  try {
+    return (readFileSync(file, "utf8").split("\n")[1] ?? "").trim();
+  } catch {
+    return "";
   }
 };
 /** Whether `pid` is alive here and is an rlocal daemon or session by its command line. */
@@ -383,8 +391,9 @@ const ownProcess = (pid: number): boolean => {
  *  - `runs/<name>`: every run is the source's and is marked so (`carried`, holding the source's id); one with no
  *    result loses its `pid`, so that no process of this machine can make it read as running. Output stays readable.
  *  - `../alive.pid`, the counted session's pid: by the time a daemon runs here it is this sandbox's own session's
- *    (the session writes it before it starts the daemon); met earlier (from a login shell), it is the source's and
- *    is removed unless that pid is an rlocal process of this machine.
+ *    (the session writes it before it starts the daemon); met earlier (from a login shell), it is the source's:
+ *    removed when it names another sandbox (the file's second line), or, written by older code that named none,
+ *    unless that pid is an rlocal process of this machine.
  *  - each known host's carried identity and leave to continue turns (`settleHosts`). Every copy gets a new host
  *    identity: a fork, a start from a template, and a resume alike (docs/decisions.md "copy-identity"; the record's
  *    `continues` is a fact for people and is read nowhere here). A host whose server already runs on the copy is
@@ -431,7 +440,10 @@ export function settleCopy(stateDir: string, sandboxId: string, options: { home?
   }
   if (marked_) cleared.push(`${marked_} run${marked_ === 1 ? "" : "s"} of the source marked as its own${flying ? ` (${flying} in flight there: how ${flying === 1 ? "it" : "they"} ended is not known here)` : ""}`);
   const session = join(dirname(stateDir), "alive.pid");
-  if (existsSync(session) && !ownProcess(pidOf(session))) {
+  // A file that names its sandbox is this sandbox's or it is not; one from older code names none, and is kept only
+  // if its pid is an rlocal process of this machine.
+  const sessionOf = sessionSandbox(session);
+  if (existsSync(session) && (sessionOf ? sessionOf !== sandboxId : !ownProcess(pidOf(session)))) {
     rmSync(session, { force: true });
     rmSync(join(dirname(stateDir), "alive.ended.json"), { force: true });
     cleared.push("the source's session pid file");
