@@ -18,7 +18,7 @@ import { check, parseGroups, checkRows } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, PROBE_FIRST_MS, listAgain, nextProbeDelay, predeploysHeld, probeTest, render, untrusted, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerAddresses, containerLogs, containersAsync, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, ownCheckPasses, restartCountAsync, sealKindOf, thawWorkload, workloadChangedSince } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, guardAtStart, guardGate, resolveAttached } from "./isolation.ts";
@@ -944,6 +944,9 @@ async function serve(flags: Flags): Promise<void> {
     healthBack: () => healthBack(slug, ROUTER_KEY),
     homeFit: () => homeFitWarning(machineFacts()?.memoryMb, undefined, sizeRecord(first.evaluated.root)),
     notStarted: () => restarts?.notStarted() ?? [],
+    // A check is answered from its record only if no workload container died, started or restarted since: the
+    // supervisor's own events, and Docker's start and finish times for what happened while no daemon watched.
+    workloadChanged: async sinceMs => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs)),
     ...(guardNow ? { guard: () => guardNow.said() } : {}),
     // Ready, step 7, when its caller did not say what the data is: the start's own record, the kind of save the
     // disk came from, and each database's store as the disk holds it now (decision ready-says-data).

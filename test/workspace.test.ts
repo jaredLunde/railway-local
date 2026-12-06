@@ -1485,6 +1485,120 @@ test("the daemon's id written into its manifest at its first start: a write that
   assert.ok(cli.indexOf("let current = first;") < cli.indexOf("const guardNow = serverMode() ? guardAtStart("));
 });
 
+test("verified is the last check's answer (review round 19, c1): a failed check withdraws an earlier pass; the record does not answer after a command ended or a container died, started or restarted; on a copy it is the source's and neither verifies nor answers", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { RestartSupervisor, workloadChangedSince } = await import("../src/docker.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let probes = 0;
+  let failed = 0;
+  let changed: string | undefined;
+  const make = (id = "sbx-source") =>
+    new WorkspaceCore({ root, stateDir: state, quietMs: 20, sandbox: { id }, build: async () => ({ ok: true }), workloadChanged: async () => changed, check: async () => ((probes += 1), failed ? { passed: 0, failed: 1, failures: ["Health: api answers -> http://api:3000/health: connection refused"] } : { passed: 1, failed: 0, results: [] }) }).start();
+  type Said = { verified?: { generation: number; head: string }; lastCheckFailed?: { at: string; generation: number; head: string; tree: string; failures?: string[] }; verifiedInSource?: { sandbox: string; at: string; generation: number; head: string; tree: string } };
+  type Reply = { check: { failed: number; fromRecord?: true } };
+  let daemon = make();
+  const ask = async (body: Record<string, unknown> = {}) => (await daemon.handle("/run", { check: true, ...body })).reply as Reply;
+  const said = async () => [daemon.state() as Said, (await daemon.handle("/git", {})).reply as Said];
+  const head = git(root, "rev-parse", "HEAD").trim();
+  const tree = git(root, "rev-parse", "HEAD^{tree}").trim();
+  try {
+    // (1) Pass, then fail, then ship: nothing was edited, the head and tree are the same, and the pass is withdrawn.
+    assert.equal((await ask()).check.failed, 0);
+    for (const answer of await said()) assert.deepEqual([answer.verified?.head, "lastCheckFailed" in answer], [head, false]);
+    failed = 1;
+    assert.equal((await ask({ again: true })).check.failed, 1);
+    for (const answer of await said()) {
+      assert.equal("verified" in answer, false, "what a ship reads: no verified record");
+      assert.deepEqual([answer.lastCheckFailed?.head, answer.lastCheckFailed?.tree, answer.lastCheckFailed?.failures?.length, typeof answer.lastCheckFailed?.at], [head, tree, 1, "string"]);
+    }
+    assert.equal(daemon.verified(), undefined);
+    // A failure is never answered from; the next pass is the record again.
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 3]);
+    failed = 0;
+    assert.deepEqual([(await ask()).check.failed, probes], [0, 4]);
+    for (const answer of await said()) assert.deepEqual([answer.verified?.head, "lastCheckFailed" in answer], [head, false]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 4]);
+
+    // (2) Pass, a container dies (or starts, or is restarted), check: a real run, which says what is so now.
+    changed = "launchpad-api-1 ended at 12:00:00";
+    failed = 1;
+    const afterDeath = await ask();
+    assert.deepEqual([afterDeath.check.fromRecord, afterDeath.check.failed, probes], [undefined, 1, 5]);
+    changed = undefined;
+    failed = 0;
+    await ask();
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 6]);
+    // A source that cannot say (Docker not answering) is a real run too.
+    daemon.close();
+    daemon = new WorkspaceCore({
+      root,
+      stateDir: state,
+      quietMs: 20,
+      sandbox: { id: "sbx-source" },
+      build: async () => ({ ok: true }),
+      workloadChanged: async () => {
+        throw new Error("docker");
+      },
+      check: async () => ((probes += 1), { passed: 1, failed: 0 }),
+    }).start();
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 7]);
+    daemon.close();
+    daemon = make();
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 7]);
+    // A command that ended since (an earlier request, any door): it can change rows, and neither generation nor tree shows it.
+    await daemon.handle("/run", { command: "true", name: "migrate" });
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 8]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [true, 8]);
+    // One still running is the same (it ends by itself in a few seconds).
+    await daemon.handle("/run", { command: "sleep 4", name: "long", timeoutSec: 1 });
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 9]);
+    assert.deepEqual([(await ask()).check.fromRecord, probes], [undefined, 10]);
+
+    // (3) Pass, copy, ship: the same disk under another sandbox's daemon. The record is its source's.
+    daemon.close();
+    const record = JSON.parse(readFileSync(join(state, "verified.json"), "utf8")) as { sandbox: string; generation: number; at: string };
+    assert.equal(record.sandbox, "sbx-source");
+    daemon = make("sbx-copy");
+    for (const answer of await said()) {
+      assert.deepEqual(["verified" in answer, "lastCheckFailed" in answer], [false, false]);
+      assert.deepEqual(answer.verifiedInSource, { sandbox: "sbx-source", at: record.at, generation: record.generation, head, tree });
+    }
+    assert.equal(daemon.verified(), undefined);
+  } finally {
+    daemon.close();
+  }
+
+  // What the daemon's source of "a container changed" is: the supervisor's events, and Docker's own times.
+  type Event = { action: string; id: string; exitCode?: number; service: string };
+  const queue: Event[] = [];
+  const supervisor = new RestartSupervisor("launchpad", () => true, { run: async () => ({ status: 1, stdout: "", stderr: "" }), events: { wait: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, Math.min(ms, 15))), drain: () => queue.splice(0) as never, close: () => undefined } });
+  try {
+    const before = Date.now();
+    assert.equal(supervisor.changedSince(0), undefined);
+    for (const [action, word] of [["die", "died"], ["start", "started"], ["destroy", "was removed"]] as const) {
+      queue.push({ action, id: "abcdef0123456789", service: "api" });
+      for (let tries = 0; !supervisor.changedSince(before)?.includes(word) && tries < 200; tries += 1) await sleep(10);
+      assert.equal(supervisor.changedSince(before), `a container (abcdef012345) ${word}`);
+    }
+    assert.equal(supervisor.changedSince(Date.now() + 60_000), undefined);
+  } finally {
+    supervisor.close();
+  }
+  const at = Date.parse("2026-12-06T12:00:00Z");
+  const dockerSays = (lines: string[]) => async (args: string[]) => (args[0] === "ps" ? { status: 0, stdout: "a\nb\n", stderr: "" } : { status: 0, stdout: lines.join("\n"), stderr: "" });
+  const never = "0001-01-01T00:00:00Z";
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-api-1|running|2026-12-06T11:00:00.5Z|${never}`, "/launchpad-predeploy-1|exited|2026-12-06T11:00:00Z|2026-12-06T11:00:05Z"])), undefined);
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-api-1|running|2026-12-06T12:00:07.123Z|${never}`])), "launchpad-api-1 started at 12:00:07");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(["/launchpad-api-1|exited|2026-12-06T11:00:00Z|2026-12-06T12:03:00Z"])), "launchpad-api-1 ended at 12:03:00");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(["/launchpad-api-1|restarting|2026-12-06T11:00:00Z|2026-12-06T11:30:00Z"])), "launchpad-api-1 is restarting");
+  assert.equal(await workloadChangedSince("launchpad", at, async () => ({ status: 1, stdout: "", stderr: "no" })), "Docker did not answer");
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("workloadChanged: async sinceMs => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs)),"));
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);
@@ -1905,11 +2019,6 @@ test("a check that passes records what it proved (the generation, the commit and
     await daemon.handle("/run", { check: true });
     const dirty = (daemon.state() as { verified: { generation: number; clean: boolean; uncommitted: string[] } }).verified;
     assert.deepEqual([dirty.generation, dirty.clean, dirty.uncommitted], [verified.generation + 1, false, ["src/f1.ts"]]);
-    // A check that fails proves nothing: the record stays what it was.
-    failed = 1;
-    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 2;\n");
-    await daemon.handle("/run", { check: true });
-    assert.equal((daemon.state() as { verified: { generation: number } }).verified.generation, dirty.generation);
     daemon.close();
     daemon = make();
     assert.equal(((await daemon.handle("/git", {})).reply as { verified: { generation: number } }).verified.generation, dirty.generation);

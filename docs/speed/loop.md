@@ -1650,3 +1650,11 @@ stop against freeze figures in the table above are one sample each.
   asking the daemon makes (its start and retry, ready's step 2), not from the plan it started with; an apply
   installs the guard for the plan it applies, as before. And the write of the daemon's id into its manifest at its
   first start, when it fails, is said in `/state.manifestUnnamed` and tried again at every settle.
+- Verified is the last check's answer (decision `verified-is-the-last-check`, review round 19 c1; unit). A real
+  check that fails, or passes while the build had failed or the tree moved, replaces the record with a failure:
+  `/state` and `/git` then carry `lastCheckFailed { at, generation, head, tree, failures }` and no `verified`. The
+  record names its sandbox; under another sandbox's daemon (any copy of the disk) it is said as
+  `verifiedInSource { sandbox, at, generation, head, tree }`, `verified` is absent and it answers no check. The
+  record answers a repeated check only if, since it was written, no `/run` command started, ended or is running,
+  and no workload container died, started or restarted (the supervisor's events, then Docker's start and finish
+  times: two `docker` calls an answer, not timed).

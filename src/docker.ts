@@ -541,6 +541,29 @@ export async function containerAddresses(ids: string[], run: DockerRun = docker)
   return found;
 }
 
+/**
+ * Whether a container of the project started or ended at or after `sinceMs`, by Docker's own record of each (its
+ * start and finish times): what a daemon that was not there to see the events goes by. Also any container that is
+ * restarting or dead now. Returns what, or undefined. Docker not answering is a change: nothing is known.
+ */
+export async function workloadChangedSince(project: string, sinceMs: number, run: DockerRun = docker): Promise<string | undefined> {
+  const listed = await run(["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`]);
+  if (listed.status !== 0) return "Docker did not answer";
+  const ids = listed.stdout.split("\n").map(line => line.trim()).filter(Boolean);
+  if (ids.length === 0) return undefined;
+  const read = await run(["inspect", "--format", "{{.Name}}|{{.State.Status}}|{{.State.StartedAt}}|{{.State.FinishedAt}}", ...ids]);
+  if (read.status !== 0) return "Docker did not answer";
+  for (const line of read.stdout.split("\n").filter(Boolean)) {
+    const [name = "", status = "", started = "", finished = ""] = line.trim().split("|");
+    const label = name.replace(/^\//, "");
+    if (status === "restarting" || status === "dead") return `${label} is ${status}`;
+    if (Date.parse(started) >= sinceMs) return `${label} started at ${started.slice(11, 19)}`;
+    // A container that never ended has Docker's zero time here.
+    if (Date.parse(finished) >= sinceMs) return `${label} ended at ${finished.slice(11, 19)}`;
+  }
+  return undefined;
+}
+
 /** One `docker` command, awaited: what the restart code asks Docker with (a test gives its own). */
 export type DockerRun = (args: string[]) => Promise<{ status: number; stdout: string; stderr: string }>;
 
@@ -639,6 +662,11 @@ export class RestartSupervisor {
       if (index >= 0) this.held.splice(index, 1);
     }
   }
+  private lastChange: { at: number; what: string } | undefined;
+  /** The last death, start or removal of a container of the project this supervisor saw, if it was at or after `sinceMs`. */
+  changedSince(sinceMs: number): string | undefined {
+    return this.lastChange && this.lastChange.at >= sinceMs ? this.lastChange.what : undefined;
+  }
   private hold(container: string, why: string, id = this.owed.get(container) ?? this.heldIds.get(container) ?? ""): void {
     if (id) this.heldIds.set(container, id);
     const at = Date.now();
@@ -693,6 +721,8 @@ export class RestartSupervisor {
       await this.events.wait(5000);
       if (this.closed) break;
       for (const event of this.events.drain()) {
+        // What a recorded check could not have seen: a container of the workload dying, starting, or going.
+        if (event.action === "die" || event.action === "start" || event.action === "destroy") this.lastChange = { at: Date.now(), what: `a container (${event.id.slice(0, 12)}) ${event.action === "die" ? "died" : event.action === "start" ? "started" : "was removed"}` };
         if (event.action === "kill" || event.action === "stop") this.asked.set(event.id, event.at || Date.now());
         else if (event.action === "start") {
           this.startedAt.set(event.id, Date.now());
