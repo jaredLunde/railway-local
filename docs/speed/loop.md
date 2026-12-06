@@ -1712,10 +1712,86 @@ that could not be written leaves the seal standing and says so in `take`. `POST 
 runs the client's own after-check for that take and answers `{ ok, said, why?, ms }`, `said` being the shell's
 `whole=…` line; the take's file is removed either way. A client that sends no `take` is answered as before.
 
-The one-second look for a still disk is 0.2 s under a freeze, and one second otherwise. Why that is sound, read
+The one-second look for a still disk is 0.2 s for every sealing take, under a freeze and under a stop alike
+(the client's `wholeWriteShell(…, stillS)` with `TAKE_STILL_S`; the daemon's text patch of the shell is gone);
+a take with no seal keeps one second. Why that is sound, read
 from the client's shells: the mark is touched before the wait and becomes the manifest's `.at`; the after-check
 refuses the take if anything vouched is newer than that mark. So every write after the mark is caught by the
 after-check however long the wait was, and the wait only decides whether a writer is noticed before the capture
 or after it. It must outlast the clock's tick (10 ms at most). Under a freeze the stores have no writer; what the
 second waited for there is somebody writing the workspace, the home or rlocal's own tree beside the daemon. Not
 measured: what the shorter look and the daemon-run shell save live.
+
+### The third slot: the owed live list under the default freeze, and five fixes it found (2026-12-06 16:32 to 17:30 UTC, slot 1)
+
+Measured on raildev by hand with scratch scripts, one small base (8fc3a4b0, 1 CPU / 2,259 MB) and its forks,
+client and daemon from a clean worktree at `6fc7bfb` (`/opt/rlocal/src` in the sandbox hashed equal to
+`git archive 6fc7bfb src`, 39 files); no `RLOCAL_SEAL` in any daemon's environment. The figures are in
+`test/reports/seal-freeze-live.json`, key `thirdSlot`. This Mac's swap over the slot: 0 pages out.
+
+| Leg | Result | What was measured |
+|---|---|---|
+| Guard at start, retry, release | pass | table removed and daemon started again: verified at the first look (2.3 s). A failing `nft`: attempts 10 s apart (:19, :29, :39, :49, :59), a killed container held, `/state.notStarted` says why; the failing `nft` removed, the daemon not restarted: attempt 6 verified 9 s later, the container Up 1 s after |
+| An apply adding an attached host | pass, one finding | the table held `attached: web` (v6 and v4) after the apply, after a freeze seal and unseal, and after a stop seal and unseal whose ready step 2 asked the guard from the daemon; gone after an apply without it. `/state.guard` was stale (below) |
+| A container killed while frozen | pass | stayed Exited(137) under the seal, `notStarted` "the workspace is not open"; unseal 14.2 s (unfreeze 613 ms, start services 13.6 s), the other four untouched, check 12 of 12 |
+| The fallback | pass | Redis `SAVE` made to fail: `fellBack` said, stop and remove 9.1 s, unseal 18.3 s, key and row read back |
+| Save and fork at once | pass | one freeze, one thaw; `/state.sealHolders` showed the fork's then both for 40 s; the fork's unseal `stillSealed: true` |
+| Teardown prepare in a fork (by hand) | pass | 8.7 s: containers 3,259 ms, whole 4,961 ms, the capture's own file written |
+| W7, a loop writing row n then file n | pass | fork: 296 rows, none missing, file 296. Base: 0 failed inserts, one 37.4 s gap, on to 661. The fork's Postgres recovered with 11,184 bytes of redo: what committed between the `CHECKPOINT` and the pause is replayed, so "nothing to replay" holds only with no writer |
+| Run B: check after a whole-fixture fork on small | 3 of 3 | 23 of 23 at 0, 30 and 68 s after the fork's own `up` ended; the check took 13 to 38 s at load 8 to 14 |
+| Run B: the cron job | answered | the scheduler is a workload container and is paused; a mark missed under the seal fires at the thaw (job started 2.5 s after the unseal was asked, before it answered), never while sealed |
+| The base's real teardown and resume | pass, one defect | resume exit 0 in 106 s, check 12 of 12, workspace as left; the platform listed "prepare failed" (below) |
+
+**Found, and fixed here (unit; each needs its live proof, owed):**
+
+1. **`/state.guard` reads the kernel's table** (decision `guard-state-reads-the-table`). A client's `rlocal up`
+   in the sandbox applies in its own process and installs the guard itself, so the daemon's record of its own
+   last install went stale: after the attaching apply `/state` still said "rejected", after the detaching one
+   still "except to web". The table was right each time. Now `/state.guard` is the table as read when asked
+   (`state`, `detail`, `at` = the time of the read, `read: true`; one read serves a second's askings), with the
+   daemon's last own install beside it as `installed`; `verified` stays the daemon's own, which its supervisor's
+   gate reads. A read that fails says `readFailed` and leaves the last install as the sentence.
+2. **Ready after a thaw is the daemon's own probe** (decision `ready-after-thaw-is-own-probe`). Measured: Docker
+   calls a paused container `unhealthy` with a failing streak of 0 and keeps the word until its own next probe
+   after the thaw (frozen 120 s: `/wait` answered at 5.7 s with all five `unhealthy`, check 12 of 12 at
+   once, Docker's word healthy at 13.9 s; no probe had failed). `healthBack` runs each container's own health
+   command, and that is what ready means. While Docker's word is behind, `/state.health` says
+   `own probe passed at <time>, Docker's word pending` with the containers; and the check record's change rule
+   (`workloadChangedSince`) does not count such a container (unhealthy, failing streak 0, probed since the thaw)
+   as changed. One with a failing streak, or not probed since the thaw, still is. The exception ends when
+   Docker's word has followed, at any other start or build, and after two minutes.
+3. **Not ready until the caller's `up` ends** (decision `not-ready-until-the-callers-up-ends`). Measured in a
+   fork: from the ready procedure's end (`start: false`, lock open) `/wait` answered 200 "applied 663" for 54 s
+   while 1 container of 12 was up; the copied disk's `applied` equals its generation and `down` was never set.
+   Now `ready()` ending with the start skipped sets `down` and waits: `/wait` and `/run` are refused 503 with
+   the reason (not held), the daemon starts nothing, edits are open. It ends when the caller's `up` tells
+   (`POST /started { ok, reason? }`, sent by `src/cli.ts` at the end of any `up` that is not the daemon's own;
+   not ok: `/state.bringUpFailed` and the 503 say why), when every service of the plan is found running with its
+   own probe passed (an `up` that never tells), or after one linger, when the daemon starts them itself.
+4. **The prepare knows its sandbox** (my defect, `912979b`). The platform runs `/etc/sandbox/pre-teardown`
+   with no `RAILWAY_SANDBOX_ID`; the prepare named its manifest from that variable, so at a real teardown it
+   looked for `template-whole.capture.unknown`, recorded a sound manifest as "not written" (the platform listed
+   "prepare failed"), and its removals aimed at a name nothing has. The fork leg above did not show it: run by
+   hand from an exec, the variable is there. Now the daemon writes the id into the file it installs. The tests
+   run the prepare with no such variable and show the removals hitting the real names.
+5. **The still look is the client's parameter**: `wholeWriteShell(…, stillS)` with `TAKE_STILL_S` for every
+   sealing take, freeze and stop alike; the text patch is gone.
+
+**Which wins at a resume, the record or the manifest: the record.** The prepare writes a manifest only after
+its container step and its sync ended well, and removes one that a later failure left; so a record that says
+a step failed means "do not vouch", whatever file is on the disk, and a record whose four steps ended well
+with a closed manifest of this sandbox means "vouch" and nothing is said of a failed step. With fix 4 the two
+cannot disagree for a prepare that ran to its end; for one that was cut, the record (written before each step,
+"begun and not finished") is the older and safer word. The resume's sentence is the client's
+(`src/sandbox.ts`): at this slot it printed both "the teardown step did not finish (failed)" and the vouching
+line, from the platform's word and the manifest; that is the client owner's to make one.
+
+**Read, not fixed here (the client's file):** a resume with no slice named takes its slice from
+`/work/.rlocal-template.json`, the record a SAVE writes on the disk, not from what last ran. The base had been
+saved as the api slice, was then re-applied as the whole fixture, and its resume came up as the api slice.
+`upArgs` in the checkout's record is written at each `sandbox up`; nothing on the sandbox's disk is rewritten
+at an apply.
+
+**Not measured:** a holder that dies (the lapse) live; a guard retry with an attached host; the once-a-minute
+retry pace; a stop seal under the W7 loop; a seal over no cron mark; a platform teardown of a fork; `/seal{take}`
+and `/take-check`; the last-check legs; the four fixes above live.

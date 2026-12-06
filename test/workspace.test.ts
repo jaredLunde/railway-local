@@ -1448,6 +1448,70 @@ test("a check asked at a generation and tree already recorded as verified answer
   }
 });
 
+test("/state's guard sentence is the kernel's table as read when asked, not what the daemon last installed (decision guard-state-reads-the-table; found live: a client's own apply added and removed an attached host and /state went on saying the old sentence)", async () => {
+  const { guardAtStart, readGuard } = await import("../src/isolation.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  // The read: nothing installed, one `nft list`; off a private network nothing is asked at all.
+  const ran: string[][] = [];
+  const PRIVATE = "nameserver fd12::10\nsearch railway.internal\n";
+  const table = (attached: string[]) => `table inet rlocal_guard {\n ip6 daddr fd12::/16 counter reject\n ip daddr 10.128.0.0/9 counter reject\n${attached.map(name => ` ip6 daddr fd12::1 counter accept comment "attached: ${name}"\n`).join("")}}`;
+  let held: string[] | undefined = [];
+  const run = async (program: string, args: string[]) => (ran.push([program, ...args]), held ? { status: 0, stdout: table(held), stderr: "" } : { status: 1, stdout: "", stderr: "Error: No such file or directory" });
+  const first = await readGuard(PRIVATE, run);
+  // (The ranges in this made-up table are whatever the real rules name; what is read is judged by guardRead, tested elsewhere.)
+  assert.deepEqual(ran, [["nft", "list", "table", "inet", "rlocal_guard"]]);
+  assert.ok(first.state === "on" || first.state === "open");
+  assert.deepEqual([(await readGuard("nameserver 8.8.8.8\n", run)).state, ran.length], ["none", 1]);
+
+  // In /state: the daemon's own install said "rejected"; another process then let web through, and later took it away.
+  const own = guardAtStart(async () => ({ state: "on" as const, attached: [], detail: "new connections to the private network are rejected" }), { now: () => 1_800_000_000_000 });
+  await own.gate();
+  let reads = 0;
+  let now: { state: string; detail: string } | undefined = { state: "on", detail: "new connections to the private network are rejected, except to web" };
+  let fails = false;
+  const core = new WorkspaceCore({
+    root: scratchDir("rlocal-root-"),
+    stateDir: scratchDir("rlocal-state-"),
+    quietMs: 20,
+    build: async () => ({ ok: true }),
+    guard: () => own.said(),
+    guardTable: async () => {
+      reads += 1;
+      if (fails) throw new Error("nft went away\nsecond line");
+      return now;
+    },
+  });
+  type Said = { verified: boolean; state?: string; detail: string; at: string; attempts?: number; read?: true; installed?: { state?: string; detail: string; at: string }; readFailed?: string };
+  const asked = async () => ((await core.handle("/state", {})).reply as { guard: Said }).guard;
+  const before = Date.now();
+  const one = await asked();
+  assert.deepEqual([one.verified, one.state, one.detail, one.read, one.attempts], [true, "on", "new connections to the private network are rejected, except to web", true, 1]);
+  assert.deepEqual(one.installed, { state: "on", detail: "new connections to the private network are rejected", at: "2027-01-15T08:00:00.000Z" });
+  assert.ok(Date.parse(one.at) >= before && Date.parse(one.at) <= Date.now(), "at is the time of the read");
+  // One read serves the askings of a second; after it, the table is read again and says what it holds then.
+  await asked();
+  assert.equal(reads, 1);
+  now = { state: "on", detail: "new connections to the private network are rejected" };
+  await sleep(1050);
+  const two = await asked();
+  assert.deepEqual([reads, two.detail, two.read], [2, "new connections to the private network are rejected", true]);
+  // A table with no guard is said as that, while `verified` stays the daemon's own (what its gate reads).
+  now = { state: "open", detail: "on the environment's private network with no guard" };
+  await sleep(1050);
+  const open = await asked();
+  assert.deepEqual([open.verified, open.state, open.detail], [true, "open", "on the environment's private network with no guard"]);
+  // A read that fails says so and leaves the last own install as the sentence.
+  fails = true;
+  await sleep(1050);
+  const failed = await asked();
+  assert.deepEqual([failed.state, failed.detail, failed.at, failed.readFailed, failed.read], ["on", "new connections to the private network are rejected", "2027-01-15T08:00:00.000Z", "nft went away", undefined]);
+  // The synchronous state (no read) is the own record, as before; and the daemon gives its core the reader.
+  assert.deepEqual(core.state().guard, { verified: true, state: "on", detail: "new connections to the private network are rejected", at: "2027-01-15T08:00:00.000Z", attempts: 1 });
+  assert.ok(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8").includes("guard: () => guardNow.said(), guardTable: () => readGuard()"));
+  own.close();
+  core.close();
+});
+
 test("the daemon's id written into its manifest at its first start: a write that fails is said in /state and tried again at the next settle; and the guard is asked for the plan last applied", async () => {
   const { WorkspaceCore } = await import("../src/workspace-server.ts");
   const root = scratchDir("rlocal-root-");
@@ -1612,7 +1676,7 @@ test("verified is the last check's answer (review round 19, c1): a failed check 
   // Healthy, or with no health check at all, and a one-off that ended with 0: nothing to say.
   assert.equal(await workloadChangedSince("launchpad", at, dockerSays([`/launchpad-db-1|running|${old}|${never}|healthy|0`, `/launchpad-worker-1|running|${old}|${never}||0`, `/launchpad-predeploy-1|exited|${old}|2026-12-06T11:00:05Z||0`])), undefined);
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
-  assert.ok(cli.includes("workloadChanged: async (sinceMs, recorded) => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs, undefined, recorded)),"));
+  assert.ok(cli.includes("workloadChanged: async (sinceMs, recorded, probed) => restarts?.changedSince(sinceMs) ?? (await workloadChangedSince(slug, sinceMs, undefined, recorded, probed)),"));
   assert.ok(cli.includes("workload: async () => await workloadIds(slug),"));
 });
 
@@ -1874,9 +1938,9 @@ test("a hold renewed by its own holder is accepted under a seal (decision holds-
 
 test("a sealing take's manifest is written by the daemon as part of /seal, and its after-check is a daemon request (decision take-steps-in-the-daemon): the client's own shells, the take's own file, timings by part; a client that sends no take is answered as before", async () => {
   const { WorkspaceCore, takeOf } = await import("../src/workspace-server.ts");
-  const { TAKE_STILL_FROZEN_S, runTakeShell, shorterStill, takeChecked, takeWritten } = await import("../src/teardown.ts");
+  const { runTakeShell, takeChecked, takeWritten } = await import("../src/teardown.ts");
   const { freezeWorkload } = await import("../src/docker.ts");
-  const { manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell } = await import("../src/sandbox.ts");
+  const { TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell } = await import("../src/sandbox.ts");
 
   // What a take is: its kind (the manifest's first line), a token (the end of its file's name), and optionally its stores.
   assert.deepEqual(takeOf({ kind: "fork", token: "abc123" }), { take: { kind: "fork", token: "abc123" } });
@@ -1885,18 +1949,20 @@ test("a sealing take's manifest is written by the daemon as part of /seal, and i
   for (const token of ["", "../x", "a b", "abc.at", "x".repeat(81)]) assert.match(String(takeOf({ kind: "fork", token }).error), /letters and digits/);
   for (const stores of [["relative"], ["/a'; rm -rf /"], ["/a$(x)"], "/data"]) assert.match(String(takeOf({ kind: "fork", token: "abc", stores }).error), /absolute paths/);
 
-  // The shell is the client's own, told the take's own file; under a freeze its one-second look is shorter, and
-  // nothing else of it changes. A shell whose wait is not found exactly once is left as it is.
+  // The shell is the client's own, told the take's own file and the length of its look for a still disk: the
+  // client's parameter (TAKE_STILL_S, 0.2 s, for every sealing take, a freeze and a stop alike), not a patch of its
+  // text. Nothing else of the shell differs from the one-second one.
   const file = manifestFile("fork", "abc123");
-  const whole = wholeWriteShell("sbx-1", "fork", vouchedFor("app", "fork", ["/data/db"]), 120, file);
-  assert.ok(whole.includes("save sbx-1 fork") && whole.includes(`M=${file}`) && whole.split("sleep 1; moved=").length === 2);
-  const shorter = shorterStill(whole, TAKE_STILL_FROZEN_S);
-  assert.deepEqual([shorter.changed, shorter.shell, TAKE_STILL_FROZEN_S], [true, whole.replace("sleep 1; moved=", "sleep 0.2; moved="), 0.2]);
+  const whole = wholeWriteShell("sbx-1", "fork", vouchedFor("app", "fork", ["/data/db"]), 120, file, TAKE_STILL_S);
+  const slow = wholeWriteShell("sbx-1", "fork", vouchedFor("app", "fork", ["/data/db"]), 120, file);
+  assert.ok(whole.includes("save sbx-1 fork") && whole.includes(`M=${file}`) && whole.split("sleep 0.2; moved=").length === 2);
+  assert.deepEqual([TAKE_STILL_S, whole], [0.2, slow.replace("sleep 1; moved=", "sleep 0.2; moved=")]);
   // The mark is touched before the wait and becomes the manifest's `.at`, which the after-check judges by: that
   // order is what makes the shorter wait sound, and it is the client's shell's own.
-  assert.ok(shorter.shell.indexOf('touch "$M.mark"') < shorter.shell.indexOf("sleep 0.2") && shorter.shell.indexOf("sleep 0.2") < shorter.shell.indexOf('mv "$M.mark" "$M.at"'));
+  assert.ok(whole.indexOf('touch "$M.mark"') < whole.indexOf("sleep 0.2") && whole.indexOf("sleep 0.2") < whole.indexOf('mv "$M.mark" "$M.at"'));
   assert.ok(wholeAfterShell("app", vouchedFor("app", "fork", ["/data/db"]), file).includes('wnew "$t" "$M.at"'));
-  assert.deepEqual([shorterStill("echo nothing to wait for", 0.2).changed, shorterStill(`${whole}\nsleep 1; moved=`, 0.2).changed, shorterStill(whole, 1).changed, shorterStill(whole, 0).changed], [false, false, false, false]);
+  // The text patch is gone from the daemon's side.
+  assert.ok(!readFileSync(new URL("../src/teardown.ts", import.meta.url), "utf8").includes("shorterStill"));
 
   // The shell run by the daemon, awaited: what it wrote and what each part took.
   const dir = scratchDir("rlocal-take-");
@@ -1998,11 +2064,11 @@ test("a sealing take's manifest is written by the daemon as part of /seal, and i
   } finally {
     bare.close();
   }
-  // And the daemon gives its core the client's own shells, the take's own file, and the shorter look only under a freeze.
+  // And the daemon gives its core the client's own shells, the take's own file, and the shorter look for every sealing take.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
-  const hooks = cli.slice(cli.indexOf("writeTake: async (take, context) => {"), cli.indexOf("checkTake: async take =>") + 400);
-  assert.ok(hooks.includes('manifestFile(take.kind === "fork" ? "fork" : "save", take.token)') && hooks.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file)'));
-  assert.ok(hooks.includes("context.frozen ? shorterStill(whole, TAKE_STILL_FROZEN_S) : { shell: whole, changed: false }"));
+  const hooks = cli.slice(cli.indexOf("writeTake: async take => {"), cli.indexOf("checkTake: async take =>") + 400);
+  assert.ok(hooks.includes('manifestFile(take.kind === "fork" ? "fork" : "save", take.token)') && hooks.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID ?? "", take.kind, vouchedFor(slug, take.kind, take.stores ?? takeStores()), 120, file, TAKE_STILL_S)'));
+  assert.ok(hooks.includes("takeWritten(await runTakeShell(whole, 300_000), file, TAKE_STILL_S)") && !hooks.includes("context.frozen"));
   assert.ok(hooks.includes("takeChecked(await runTakeShell(wholeAfterShell(slug, vouchedFor(slug, take.kind, take.stores ?? takeStores()), manifestFile("));
 });
 
@@ -2544,7 +2610,7 @@ test("the teardown prepare never refuses and never hangs: a step that fails or p
 });
 
 test("the teardown prepare's last step writes the capture's own manifest (one manifest per take); its own earlier one and the old path's are removed first, another take's is left, and a step that is cut or has no time left leaves none (the resume reads a crash image)", async t => {
-  const { teardownPrepare, installTeardownPrepare, teardownWholeFile, savedManifestFile, captureManifestFile, captureToken, readTeardown } = await import("../src/teardown.ts");
+  const { teardownPrepare, installTeardownPrepare, teardownWholeFile, savedManifestFile, captureManifestFile, captureToken, preTeardownScript, readTeardown } = await import("../src/teardown.ts");
   const { WHOLE_FILE, manifestFile, vouchedFor, wholeWriteShell } = await import("../src/sandbox.ts");
   // The old path is the one file there was; the capture's own is named as the client names a save's and a fork's
   // (the same prefix, the kind, a token of letters and digits): here the sandbox's id, which a resume knows.
@@ -2616,6 +2682,34 @@ test("the teardown prepare's last step writes the capture's own manifest (one ma
   assert.match(unsound.steps[3]!.detail, /^not written: the containers step did not end well \(spawnSync docker ETIMEDOUT \(5 of 5 were paused\)\), so nothing is vouched for; the capture holds no manifest: its resume reads it as a crash image/);
   assert.equal(existsSync(manifest), false);
   assert.equal(readTeardown(root)?.steps[3]?.ok, false);
+  // As the platform runs it: NO RAILWAY_SANDBOX_ID in the environment (found live: the prepare then looked for
+  // `template-whole.capture.unknown`, recorded a sound manifest as not written, the platform listed "prepare failed",
+  // and its removals aimed at a name nothing has). The id rides in the file the daemon installs.
+  delete process.env.RAILWAY_SANDBOX_ID;
+  assert.equal(installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; echo waited_s=1; echo whole_ms=3\n`, "sbx-1"), true);
+  assert.ok(readFileSync(file, "utf8").trimEnd().endsWith(` '${root}' 'sbx-1'`), "the id is the file's last word");
+  stale();
+  const told = teardownPrepare(root, limits, { sandboxId: "sbx-1" });
+  assert.deepEqual([told.sandboxId, told.steps.map(step => `${step.step}:${step.ok}`).join(" "), readFileSync(manifest, "utf8")], ["sbx-1", "snapshot:true containers:true sync:true whole:true", "save sbx-1 capture\n"]);
+  assert.equal(existsSync(`${oldPath}.capture.unknown`), false);
+  // The removals hit the real names: this take's earlier manifest first of all (a shell that writes nothing leaves none) ...
+  installTeardownPrepare(root, file, "echo waited_s=1\n", "sbx-1");
+  stale();
+  writeFileSync(`${manifest}.at`, "");
+  const nothing = teardownPrepare(root, limits, { sandboxId: "sbx-1" });
+  assert.deepEqual([nothing.steps[3]!.ok, existsSync(manifest), existsSync(`${manifest}.at`), existsSync(oldPath), existsSync(savesOwn)], [false, false, false, false, true]);
+  // ... and one left by a shell that wrote it and then did not end well.
+  installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; exit 3\n`, "sbx-1");
+  const failedShell = teardownPrepare(root, limits, { sandboxId: "sbx-1" });
+  assert.deepEqual([failedShell.steps[3]!.ok, existsSync(manifest)], [false, false]);
+  // The file itself, run by sh with nothing of the sandbox in its environment: the record names the sandbox and the manifest is this take's.
+  installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; echo waited_s=1; echo whole_ms=3\n`, "sbx-1");
+  const platform = spawnSync("sh", ["-c", file], { encoding: "utf8", cwd: "/", env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", RLOCAL_TEARDOWN_LIMITS_MS: "5000,5000,5000", ...(process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {}) } });
+  assert.match(platform.stdout, /ok whole \(\d+ ms\): the capture's manifest is written/);
+  assert.deepEqual([platform.status, readTeardown(root)?.sandboxId, readFileSync(manifest, "utf8")], [0, "sbx-1", "save sbx-1 capture\n"]);
+  // Without an id anywhere (not a sandbox) the name is the old "unknown", as before.
+  assert.ok(!preTeardownScript(root, "").includes("'sbx-1'"));
+  process.env.RAILWAY_SANDBOX_ID = "sbx-1";
   // The removal itself: paused containers are killed first, in one call, then everything but the router is force-removed; nothing waits on a paused one.
   const { removeWorkloadContainers } = await import("../src/docker.ts");
   const calls: string[][] = [];
@@ -3397,6 +3491,105 @@ test("W6 (/ready { start: false }): the procedure ends open without starting a s
   }
 });
 
+test("not ready until the caller's up ends (decision not-ready-until-the-callers-up-ends; found live: a fork's /wait answered 200 'applied' for 54 s while its services were not up): after /ready { start: false } /wait and /run are refused with the reason, the up's word ends it, a failed up is said, services found up end it, one linger makes the daemon start them; start: true is as before", async () => {
+  const original = await sealable();
+  const first = original.make();
+  await first.seal();
+  first.close();
+  const order: string[] = [];
+  let up = false;
+  let asked = 0;
+  const hooks = (id: string, more: Record<string, unknown> = {}) => ({
+    sandbox: { id: `${id}-9999-8888-7777-666666666666` },
+    idleTimeoutMinutes: () => 10,
+    removeContainers: async () => ({ ok: true }),
+    installGuard: async () => ({ ok: true }),
+    startServices: async () => (order.push("start"), { ok: true }),
+    restartServices: async () => (order.push("restart"), { ok: true }),
+    build: async () => (order.push("build"), { ok: true }),
+    ...more,
+  });
+  type State = { lock: string; down?: boolean; awaitingUp?: { since: string }; bringUpFailed?: string; notReady?: string };
+  type Refused = { error: string; awaitingUp?: true; bringUpFailed?: string };
+  // The window: open for edits, down, and said; /wait and /run are refused at once with the reason, and nothing is started.
+  const copy = original.make(hooks("aaaaaaaa"));
+  try {
+    assert.equal(((await copy.handle("/ready", { kind: "fork", start: false })).reply as State).lock, "open");
+    const state = copy.state() as State;
+    assert.deepEqual([state.lock, state.down, typeof state.awaitingUp?.since], ["open", true, "string"]);
+    assert.match(String(state.notReady), /^not ready: this sandbox's services are being started by its caller's own rlocal up, begun \d+ s ago; nothing is checked or run before that ends$/);
+    const began = Date.now();
+    const waited = await copy.handle("/wait", {});
+    const ran = await copy.handle("/run", { command: "true", check: true });
+    assert.ok(Date.now() - began < 1000, "refused, not held");
+    assert.deepEqual([waited.status, (waited.reply as Refused).awaitingUp, ran.status], [503, true, 503]);
+    assert.match((waited.reply as Refused).error, /being started by its caller's own rlocal up/);
+    assert.match((ran.reply as Refused).error, /nothing is checked or run before that ends/);
+    assert.equal((await copy.handle("/edit", { operations: [{ op: "write", path: "notes.txt", content: "x" }] })).status, 200, "edits are open");
+    await sleep(80);
+    assert.deepEqual(order, [], "the daemon starts nothing beside the caller's up, an edit or not");
+    // A failed up says so: /state and /wait say the bring-up failed and why, not "waiting".
+    assert.deepEqual((await copy.handle("/started", { ok: false, reason: "api did not become healthy in 120 s\nsecond line" })).reply as object & { failed?: string }, { where: (await copy.handle("/state", {})).reply && (copy as unknown as { where(): unknown }).where(), awaited: true, ready: false, failed: "api did not become healthy in 120 s" });
+    const failed = copy.state() as State;
+    assert.deepEqual([failed.bringUpFailed, failed.awaitingUp, failed.down], ["api did not become healthy in 120 s", undefined, true]);
+    const refused = await copy.handle("/wait", {});
+    assert.deepEqual([refused.status, (refused.reply as Refused).bringUpFailed], [503, "api did not become healthy in 120 s"]);
+    assert.match((refused.reply as Refused).error, /^not ready: the bring-up of this sandbox's services failed \(api did not become healthy in 120 s\)/);
+    // The up, run again, ends well and tells: ready, and /wait and /run answer.
+    assert.deepEqual(((await copy.handle("/started", { ok: true })).reply as { awaited: boolean; ready?: boolean }).ready, true);
+    const now = copy.state() as State;
+    assert.deepEqual([now.down, now.awaitingUp, now.bringUpFailed, now.notReady], [undefined, undefined, undefined, undefined]);
+    assert.equal((await copy.handle("/wait", {})).status, 200);
+    assert.equal((await copy.handle("/run", { command: "true" })).status, 200);
+    // Told again when nothing is awaited (any later up of a client): nothing changes.
+    assert.equal(((await copy.handle("/started", { ok: false, reason: "x" })).reply as { awaited: boolean }).awaited, false);
+    assert.equal((copy.state() as State).bringUpFailed, undefined);
+  } finally {
+    copy.close();
+  }
+  // An up that never tells: the services found running with their own probes passed end the wait; the daemon starts none.
+  order.length = 0;
+  const found = original.make(hooks("bbbbbbbb", { callersUpMs: () => 5000, servicesUp: async () => ((asked += 1), up) }));
+  try {
+    await found.handle("/ready", { kind: "fork", start: false });
+    for (let tries = 0; tries < 40 && asked < 2; tries += 1) await sleep(50);
+    assert.ok(asked >= 2 && (found.state() as State).down === true);
+    up = true;
+    for (let tries = 0; tries < 40 && (found.state() as State).down; tries += 1) await sleep(50);
+    assert.deepEqual([(found.state() as State).down, (found.state() as State).awaitingUp, order], [undefined, undefined, []]);
+    assert.equal((await found.handle("/wait", {})).status, 200);
+  } finally {
+    found.close();
+  }
+  // No word and nothing found for one linger: the daemon starts the services itself, as after a stop seal.
+  const lone = original.make(hooks("cccccccc", { callersUpMs: () => 1000, servicesUp: async () => false }));
+  try {
+    await lone.handle("/ready", { kind: "fork", start: false });
+    assert.equal((await lone.handle("/wait", {})).status, 503);
+    for (let tries = 0; tries < 60 && order.length === 0; tries += 1) await sleep(50);
+    assert.equal((await lone.handle("/wait", {})).status, 200);
+    assert.deepEqual([order, (lone.state() as State).down, (lone.state() as State).awaitingUp], [["restart"], undefined, undefined]);
+  } finally {
+    lone.close();
+  }
+  // start: true (or absent): the services are started by the procedure and nothing is awaited, as before.
+  order.length = 0;
+  const started = original.make(hooks("dddddddd"));
+  try {
+    const reply = (await started.handle("/ready", { kind: "fork" })).reply as State & { started: { ok: boolean } };
+    assert.deepEqual([reply.lock, reply.started, reply.awaitingUp, reply.down, order], ["open", { ok: true }, undefined, undefined, ["start"]]);
+    assert.equal((await started.handle("/wait", {})).status, 200);
+  } finally {
+    started.close();
+  }
+  // The caller's up tells the daemon how it ended, well or not; the daemon's own applies do not.
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("const callers = !served && !flags.serve;"));
+  assert.ok(cli.includes('if (callers) await tellStarted(flags.cwd ?? process.cwd(), false, error instanceof Error ? error.message : String(error));'));
+  assert.ok(cli.includes('if (callers) await tellStarted(loaded ? loaded.evaluated.root : (flags.cwd ?? process.cwd()), Boolean(loaded),'));
+  assert.ok(cli.includes('requestServer(stateDir, "/started", { ok,') && cli.includes("servicesUp: async () => {"));
+});
+
 test("W17 (door A's host, the rule on process tables): an idle host with its helpers, the provider's MCP server and watchdog shows no work; a command the agent started counts for at most two hours of its life; a provider's idle tick does not count and sustained CPU does", async () => {
   const { hostWorkOf, processTable, HOST_COMMAND_MAX_SEC, HOST_WORKING_WINDOW_MS } = await import("../src/workspace-server.ts");
   type Row = { pid: number; parent: number; ageSec: number; cpuSec: number; command: string; zombie?: boolean };
@@ -4162,7 +4355,9 @@ test("the lock survives the daemon: replaced while sealed stays sealed; started 
   const copy = base.make({ sandbox: { id: "ffffffff-0000-0000-0000-000000000000" } });
   assert.deepEqual([copy.lock, existsSync(join(base.state, "lock.json"))], ["preparing", true]);
   assert.equal(((await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string }).lock, "open");
-  assert.equal(existsSync(join(base.state, "lock.json")), false, "the copy, once open, has no lock file of the base's");
+  // Once open the file is the copy's own: not sealed, and "down" until its caller's up has ended (not-ready-until-the-callers-up-ends).
+  const own = JSON.parse(readFileSync(join(base.state, "lock.json"), "utf8")) as { sandbox: string; lock: string; down?: boolean };
+  assert.deepEqual([own.sandbox, own.lock, own.down], ["ffffffff-0000-0000-0000-000000000000", "open", true], "the copy, once open, has no lock file of the base's");
   copy.close();
 });
 
@@ -4310,6 +4505,90 @@ test("the freezing seal's unseal holds the barrier until Docker's health is back
   } finally {
     core.close();
   }
+});
+
+test("ready after a thaw is the daemon's own probe (decision ready-after-thaw-is-own-probe; measured live: Docker calls a paused container unhealthy, failing streak 0, until its own next probe): /state says Docker's word is behind while it is, and a container probed since the thaw is not a change for the check's record", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { healthBehind, workloadChangedSince } = await import("../src/docker.ts");
+  const never = "0001-01-01T00:00:00Z";
+  const at = Date.parse("2026-12-06T12:00:00Z");
+  const dockerSays = (lines: string[]) => async (args: string[]) => (args[0] === "ps" ? { status: 0, stdout: "a\nb\n", stderr: "" } : { status: 0, stdout: lines.join("\n"), stderr: "" });
+  const row = (health: string, streak: string) => [`/launchpad-api-1|running|2026-12-06T11:00:00Z|${never}|${health}|0|${streak}`, `/launchpad-db-1|running|2026-12-06T11:00:00Z|${never}|healthy|0|0`];
+  // Unhealthy by Docker's word, no probe failed, and its own probe passed since the thaw: healthy here.
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(row("unhealthy", "0")), undefined, ["launchpad-api-1"]), undefined);
+  // Not probed since the thaw; a failing streak; another word than unhealthy: each is a change, as before.
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(row("unhealthy", "0"))), "launchpad-api-1 is unhealthy now");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(row("unhealthy", "0")), undefined, ["launchpad-db-1"]), "launchpad-api-1 is unhealthy now");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(row("unhealthy", "2")), undefined, ["launchpad-api-1"]), "launchpad-api-1 is unhealthy now");
+  assert.equal(await workloadChangedSince("launchpad", at, dockerSays(row("starting", "0")), undefined, ["launchpad-api-1"]), "launchpad-api-1 is starting now");
+  // The streak is asked of Docker with the rest.
+  let asked: string[] = [];
+  await workloadChangedSince("launchpad", at, async args => (args[0] === "inspect" ? ((asked = args), { status: 0, stdout: row("healthy", "0").join("\n"), stderr: "" }) : { status: 0, stdout: "a\n", stderr: "" }));
+  assert.ok(asked[2]!.endsWith("|{{if .State.Health}}{{.State.Health.FailingStreak}}{{end}}"));
+
+  // Which of the names Docker does not call healthy now; Docker not answering leaves them all behind.
+  const words = async (args: string[]) => ({ status: 0, stdout: "/a-1|running|unhealthy\n/b-1|running|healthy\n/c-1|running|\n/d-1|exited|unhealthy\n/e-1|running|starting\n", stderr: String(args.length) });
+  assert.deepEqual(await healthBehind(["a-1", "b-1", "c-1", "d-1", "e-1"], words), ["a-1", "e-1"]);
+  assert.deepEqual(await healthBehind(["a-1"], async () => ({ status: 1, stdout: "", stderr: "no" })), ["a-1"]);
+  assert.deepEqual(await healthBehind([], async () => { throw new Error("not asked"); }), []);
+
+  // In the daemon: the thaw's own probes passed for api-1 and db-1; Docker's word follows later.
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  let behind = ["launchpad-db-1", "launchpad-api-1"];
+  const probedSeen: Array<string[] | undefined> = [];
+  const core = new WorkspaceCore({
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "the-base" },
+    build: async () => ({ ok: true }),
+    sealKind: () => "freeze" as const,
+    stopServices: async () => ({ ok: true }),
+    freezeServices: async () => ({ ok: true, frozen: ["launchpad-api-1", "launchpad-db-1"], durable: [] }),
+    thawServices: async () => ({ ok: true, missing: [] }),
+    healthBack: async () => ({ ok: true, checked: ["launchpad-api-1", "launchpad-db-1"] }),
+    restartServices: async () => ({ ok: true }),
+    healthBehind: async names => behind.filter(name => names.includes(name)),
+    workload: async () => ["id-api", "id-db"],
+    workloadChanged: async (_since, _recorded, probed) => (probedSeen.push(probed), undefined),
+    check: async () => ({ passed: 1, failed: 0, results: [] }),
+  }).start();
+  type Health = { ownProbePassedAt: string; dockerPending: string[]; says: string };
+  const health = async () => ((await core.handle("/state", {})).reply as { health?: Health }).health;
+  try {
+    await core.barrier();
+    assert.equal(await health(), undefined, "nothing is said when nothing was thawed");
+    assert.equal((await core.seal()).ok, true);
+    assert.equal((await core.unseal({ wait: true })).ok, true);
+    const said = await health();
+    assert.deepEqual(said?.dockerPending, ["launchpad-api-1", "launchpad-db-1"]);
+    assert.match(String(said?.says), /^own probe passed at \d\d:\d\d:\d\d, Docker's word pending$/);
+    assert.equal(said?.says.slice(20, 28), said?.ownProbePassedAt.slice(11, 19));
+    // A check passes, and is asked again: the change rule is given the containers probed since the thaw.
+    type Checked = { check?: { passed: number; fromRecord?: true } };
+    assert.deepEqual(((await core.handle("/run", { check: true })).reply as Checked).check, { passed: 1, failed: 0, results: [] });
+    assert.equal(((await core.handle("/run", { check: true })).reply as Checked).check?.fromRecord, true);
+    assert.deepEqual(probedSeen.at(-1), ["launchpad-api-1", "launchpad-db-1"]);
+    // Docker's word follows for one, then for both: /state says less, then nothing, and the exception is over.
+    behind = ["launchpad-db-1"];
+    await sleep(1050);
+    assert.deepEqual((await health())?.dockerPending, ["launchpad-db-1"]);
+    behind = [];
+    await sleep(1050);
+    assert.equal(await health(), undefined);
+    behind = ["launchpad-api-1"];
+    await sleep(1050);
+    assert.equal(await health(), undefined, "unhealthy later is not the thaw's lag");
+    await core.handle("/run", { check: true });
+    assert.equal(probedSeen.at(-1), undefined);
+  } finally {
+    core.close();
+  }
+  const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(cli.includes("workloadChangedSince(slug, sinceMs, undefined, recorded, probed)") && cli.includes("healthBehind: names => healthBehind(names)"));
 });
 
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {
@@ -5121,7 +5400,9 @@ test("a daemon on a copied disk comes up and answers whatever the disk carries (
       assert.deepEqual(base.did.filter(what => what !== "build"), ["remove", "guard"], "carried containers removed, the guard installed, nothing started");
       assert.deepEqual(upOnLock(copy.state() as never), { action: "go" });
       assert.equal((await copy.handle("/list", { glob: "__rlocal_ready_probe__" })).status, 200);
-      assert.equal(existsSync(join(base.state, "lock.json")), false, "the source's lock is not this sandbox's");
+      // The source's lock is not this sandbox's: the file is its own now, open, and "down" until the up it left the services to has ended.
+      const own = JSON.parse(readFileSync(join(base.state, "lock.json"), "utf8")) as { sandbox: string; lock: string; down?: boolean };
+      assert.deepEqual([own.sandbox, own.lock, own.down], [copyId, "open", true], "the source's lock is not this sandbox's");
       assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, copyId);
     } finally {
       copy.close();
