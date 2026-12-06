@@ -694,11 +694,18 @@ export const startDataShell = (slug: string, sandboxId: string, data: "same" | "
 async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>): Promise<void> {
   const began = performance.now();
   let last = "the daemon did not answer";
-  // The lock as this side found it, before it asked for anything: read, so that "the copy came up preparing" is a fact of the record.
-  const found = await connectionTo(target).request<{ lock?: string }>("/state", {}, { timeoutMs: 8000 }).then(answer => answer.reply.lock ?? `no lock word (${answer.status})`, () => "no answer");
-  mark("copy:lock-before", { box: id, lock: found, ms: Math.round(performance.now() - began) });
+  // The lock as this side found it, before it asked for anything: read from the daemon's first answer (the session
+  // may not be up yet: the relay answers 503 with no lock word until it is), so that "the copy came up preparing"
+  // is a fact of the record.
+  let found: string | undefined;
   for (let attempt = 0; performance.now() - began < 120_000; attempt += 1) {
     try {
+      if (found === undefined) {
+        const state = await connectionTo(target).request<{ lock?: string }>("/state", {}, { timeoutMs: 8000 });
+        if (state.status !== 200) throw new Error(`the daemon answered ${state.status} to /state`);
+        found = state.reply?.lock ?? "no lock word";
+        mark("copy:lock-before", { box: id, lock: found, ms: Math.round(performance.now() - began), attempt });
+      }
       const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataSaid(ready) === "fresh" ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
       if (answer.status === 200 && answer.reply.lock === "open") return void mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
