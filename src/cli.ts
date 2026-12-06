@@ -26,7 +26,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { loadForSandbox, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, useTarget } from "./sandbox.ts";
+import { loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -334,6 +334,11 @@ async function sandbox(argv: string[]): Promise<void> {
     case "sh":
       process.exitCode = await sandboxShell(loaded, inner.join(" "), own);
       return;
+    case "run":
+      // A command in the sandbox's workspace through its daemon, on the held connection (the workspace path): with
+      // --once <name> it is started at most once under that name, however often it is asked for (src/sandbox.ts).
+      process.exitCode = await sandboxRunCommand(loaded, own, parseRunArgs(inner));
+      return;
     case "status":
       sandboxStatus(loaded);
       for (const follower of watching.allFollowing(loaded.state.dir).filter(status => status.options.sandbox?.target === target)) for (const text of watching.followingLines(follower)) out(c.dim(text));
@@ -346,7 +351,7 @@ async function sandbox(argv: string[]): Promise<void> {
       mark("follower:stopped");
       return sandboxDestroy(loaded, own);
     default:
-      throw new Error(`Unknown sandbox command "${sub}". Use up, fork, save, templates, exec, sh, status or destroy.`);
+      throw new Error(`Unknown sandbox command "${sub}". Use up, fork, save, templates, exec, sh, run, status or destroy.`);
   }
 }
 

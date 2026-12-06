@@ -429,3 +429,67 @@ test("attachById: a caller that holds the sandbox's id attaches with one read of
   assert.equal((await attachById("env-1", "bbbb", undefined, record({ projectDir: "/work/app" }))).name, "bbbb");
   await assert.rejects(attachById("env-1", "bbbb", "old-way", record({})), /Sandbox old-way does not say where its workspace is/);
 });
+
+test("once: a command asked for with `once` is started exactly once, across a stream that drops before its reply and across a second ask", async () => {
+  const { runIn } = await import("../src/sandbox.ts");
+  const { Connection } = await import("../src/connection.ts");
+  // The far end as the daemon is: a reply is kept under its request id; a run is kept under its name.
+  const replies = new Map<string, string>();
+  const runs = new Map<string, { started: number; exitCode: number; output: string }>();
+  const seen: string[] = [];
+  let opened = 0;
+  const open = async (onText: (text: string) => void) => {
+    opened += 1;
+    const mine = opened;
+    let end!: () => void;
+    const ended = new Promise<void>(resolve => (end = resolve));
+    return {
+      write: (line: string) => {
+        const request = JSON.parse(line) as { id: string; route: string; body: { command?: string; once?: string } };
+        seen.push(`${mine}:${request.id}`);
+        if (!replies.has(request.id)) {
+          const name = request.body.once!;
+          const had = runs.get(name);
+          if (!had) runs.set(name, { started: 1, exitCode: 0, output: `ran ${request.body.command}` });
+          const run = runs.get(name)!;
+          replies.set(request.id, `${JSON.stringify({ id: request.id, status: 200, reply: { name, exitCode: run.exitCode, output: run.output, ...(had ? { recorded: true } : {}) } })}\n`);
+        }
+        // The first stream dies with the command started and its reply not delivered.
+        if (mine === 1) return void setImmediate(end);
+        setImmediate(() => onText(replies.get(request.id)!));
+      },
+      ended,
+      close: end,
+    };
+  };
+  const connection = new Connection(open);
+  const target = { sandboxId: "s", environmentId: "e", projectDir: "/work/app" };
+  const first = await runIn(target, { command: "npm run migrate", once: "migrate-1" }, connection);
+  assert.deepEqual(first, { name: "migrate-1", exitCode: 0, output: "ran npm run migrate" });
+  assert.equal(opened, 2, "the request was sent again on a second stream");
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0]!.split(":")[1], seen[1]!.split(":")[1], "sent again under the SAME id, so the daemon answers from what it kept");
+  assert.equal(runs.get("migrate-1")!.started, 1);
+  // Asked again (another call, another id): the same run is reported, and nothing is started.
+  const again = await runIn(target, { command: "npm run migrate", once: "migrate-1" }, connection);
+  assert.equal(again.recorded, true);
+  assert.equal(runs.size, 1);
+  connection.close();
+});
+
+test("sandbox run: the arguments the CLI hands over become the daemon's run request", async () => {
+  const { parseRunArgs } = await import("../src/sandbox.ts");
+  assert.deepEqual(parseRunArgs(["--once", "migrate-1", "--", "npm", "run", "migrate"]), { once: "migrate-1", command: "npm run migrate" });
+  // One word after -- is a shell line, passed as it is; several words each stay one word.
+  assert.deepEqual(parseRunArgs(["--", "cd apps/api && npm test"]), { command: "cd apps/api && npm test" });
+  assert.deepEqual(parseRunArgs(["--", "sh", "-c", "echo 'it is' $HOME"]), { command: `sh -c 'echo '\\''it is'\\'' $HOME'` });
+  assert.deepEqual(parseRunArgs(["--service", "api", "--timeout", "600", "--rerun", "--name", "bench", "node", "bench.js"]), { service: "api", timeoutSec: 600, rerun: true, name: "bench", command: "node bench.js" });
+  // What follows -- is never read as an option of ours.
+  assert.deepEqual(parseRunArgs(["--once", "a", "--", "grep", "--once", "x"]), { once: "a", command: "grep --once x" });
+  // A name alone asks how that run stands.
+  assert.deepEqual(parseRunArgs(["--once", "migrate-1"]), { once: "migrate-1" });
+  assert.throws(() => parseRunArgs([]), /takes a command/);
+  assert.throws(() => parseRunArgs(["--once", "--", "x"]), /--once takes a value/);
+  assert.throws(() => parseRunArgs(["--timeout", "0", "--", "x"]), /1 to 3600/);
+  assert.throws(() => parseRunArgs(["--onse", "a", "--", "x"]), /Unknown option "--onse"/);
+});

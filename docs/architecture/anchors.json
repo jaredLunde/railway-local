@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1246
+  1251
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1112
+  1117
  ],
  [
   "src/cli.ts",
@@ -247,12 +247,12 @@
  [
   "src/cli.ts",
   "async function serve(flags",
-  700
+  705
  ],
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1148
+  1153
  ],
  [
   "src/cli.ts",
@@ -457,7 +457,7 @@
  [
   "src/sandbox.ts",
   "const listed = listSandboxes(loaded.evaluated.root, saved)",
-  2464
+  2555
  ],
  [
   "src/sandbox.ts",
@@ -552,7 +552,7 @@
  [
   "src/sandbox.ts",
   "forks: (saved.forks ?? []).filter(candidate => candidate.id !== fork.id)",
-  2420
+  2511
  ],
  [
   "src/sandbox.ts",
@@ -577,7 +577,7 @@
  [
   "src/sandbox.ts",
   "mark(\"destroy:acknowledged\", { count: ids.length })",
-  2452
+  2543
  ],
  [
   "src/sandbox.ts",

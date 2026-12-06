@@ -578,12 +578,13 @@ Read from it: every hop costs about 315 ms whatever its size (the held `/read` i
 inbound direction clearly the slower. So a 25 KB reply going down the stream's stdin accounts for about 0.26 s,
 not 1 to 2.6 s. A request relayed up from inside is at least three hops on this carrier when its handler reads
 from the sandbox (the ask up, the handler's own request and reply, the reply down): about 0.95 s of floor plus
-about 0.45 s for two 25 KB lines, against one hop at the door. Which direction holds the 315 ms, and whether it
-is a fixed delay or a batching timer in the SDK or the platform's exec path, is not measured (the sandbox was
-destroyed under the second probe). `write()` on the SDK's stdin resolves at 0 ms: it does not wait for the bytes
+about 0.45 s for two 25 KB lines, against one hop at the door. The 315 ms is geography, traced by the Backboard owner
+(`docs/speed/backboard.md`, fact 1: 159 ms client to gateway and back, about 157 ms gateway to VM; raildev's
+gateway VM is in Amsterdam behind a Tailscale relay), not a timer. `write()` on the SDK's stdin resolves at 0 ms: it does not wait for the bytes
 to leave. What would cut it, none built: (a) the handler answering from what this side already holds, or the
 tool reading the sandbox's own daemon directly when the bytes are in the sandbox (no hop at all for a read of the
-workspace); (b) finding the 315 ms in the exec path, which every request on the held stream pays.
+workspace); (b) nothing on this side for the floor: it is the distance to raildev's gateway. A read of home asked from inside
+already makes no hop (the tools owner's); a read of a fork asked from inside still needs them.
 
 ### Resume by name (design 5.3): from a capture, live in run 8
 

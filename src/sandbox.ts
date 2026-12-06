@@ -2319,6 +2319,97 @@ export async function attachById(environmentId: string, sandboxId: string, name:
   return { target: { sandboxId, environmentId, projectDir: record.projectDir }, name, ...(record.branch ? { branch: record.branch } : {}), ...(record.target ? { seededFrom: record.target } : {}) };
 }
 
+/** What the daemon says of a command it ran in a workspace (`/run`; src/workspace-server.ts). */
+export interface RunReply {
+  name?: string;
+  exitCode?: number;
+  output: string;
+  /** Still running when the call's limit passed: ask again by name. */
+  running?: boolean;
+  /** No result and no process: whether it ran to its end is not known. */
+  unknown?: boolean;
+  /** A `once` command that had already been started: this is that run's standing, nothing was started. */
+  recorded?: boolean;
+  ranOn?: number;
+  error?: string;
+  buildFailed?: unknown;
+}
+
+/**
+ * Runs a command in a sandbox's workspace through its daemon, on the held connection. With `once`, the command is
+ * started at most once under that name however often it is asked for: by a later call, by another process, or by
+ * this connection sending the request again after its stream dropped (the request keeps its id, and the daemon
+ * keeps the run by its name on the sandbox's disk). A second ask reports the first run and says `recorded`.
+ */
+export async function runIn(target: SandboxTarget, request: { command?: string; once?: string; name?: string; service?: string; timeoutSec?: number; rerun?: boolean }, via: Pick<ReturnType<typeof connectionTo>, "request"> = connectionTo(target)): Promise<RunReply> {
+  const limit = request.timeoutSec ?? 120;
+  const body = { ...(request.command ? { command: request.command } : {}), ...(request.once ? { once: request.once } : {}), ...(request.name ? { name: request.name } : {}), ...(request.rerun ? { rerun: true } : {}), in: request.service ? { service: request.service } : { workspace: true }, timeoutSec: limit };
+  const answer = await via.request<RunReply>("/run", body, { timeoutMs: (limit + 60) * 1000 });
+  if (answer.status !== 200) throw new Error(`the sandbox's daemon answered /run with ${answer.status}${(answer.reply as { error?: string } | undefined)?.error ? `: ${(answer.reply as { error?: string }).error}` : ""}`);
+  return answer.reply;
+}
+
+/**
+ * The arguments of `rlocal sandbox run [--once <name>] [--name <name>] [--service <key>] [--timeout <sec>] [--rerun] [--] <command>`,
+ * as the CLI's sandbox verb leaves them (its own flags, `--box` among them, already taken out). The command is what
+ * follows `--`, or what is left. One word is a shell line as given; several are quoted so that each stays one word.
+ */
+export function parseRunArgs(args: string[]): NonNullable<Parameters<typeof runIn>[1]> {
+  const request: { command?: string; once?: string; name?: string; service?: string; timeoutSec?: number; rerun?: boolean } = {};
+  const words: string[] = [];
+  const value = (flag: string, at: number): string => {
+    const given = args[at];
+    if (given === undefined || given === "--") throw new Error(`${flag} takes a value`);
+    return given;
+  };
+  let index = 0;
+  for (; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--") {
+      index += 1;
+      break;
+    }
+    if (arg === "--once") request.once = value(arg, (index += 1));
+    else if (arg === "--name") request.name = value(arg, (index += 1));
+    else if (arg === "--service") request.service = value(arg, (index += 1));
+    else if (arg === "--timeout") {
+      const seconds = Number(value(arg, (index += 1)));
+      if (!(seconds >= 1 && seconds <= 3600)) throw new Error("--timeout takes seconds, 1 to 3600");
+      request.timeoutSec = seconds;
+    } else if (arg === "--rerun") request.rerun = true;
+    else if (arg.startsWith("--")) throw new Error(`Unknown option "${arg}" for sandbox run. Put the command after --.`);
+    else words.push(arg);
+  }
+  words.push(...args.slice(index));
+  const quote = (word: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
+  if (words.length) request.command = words.length === 1 ? words[0]! : words.map(quote).join(" ");
+  if (!request.command && !request.once && !request.name) throw new Error("sandbox run takes a command: rlocal sandbox run [--box <fork>] [--once <name>] -- <command>");
+  return request;
+}
+
+/**
+ * `runIn` for a command line (`rlocal sandbox run [--box <fork>] [--once <name>] -- <command>`): the command's
+ * output is printed as it was, and the exit code is the command's (124 while it is still running at the limit, 125
+ * when the daemon could not run it or cannot say how it ended). The held connections are closed.
+ */
+export async function sandboxRunCommand(loaded: Pick<Loaded, "state" | "plan">, flags: Partial<SandboxFlags>, request: Parameters<typeof runIn>[1]): Promise<number> {
+  try {
+    const saved = readRecord(loaded.state.dir);
+    if (!saved?.id || !saved.environment) throw new Error("No sandbox for this project. Create one with: rlocal sandbox up");
+    const box = pickBox(saved, flags.box);
+    const reply = await runIn(targetOf(box, loaded.plan.slug), request);
+    if (reply.output) process.stdout.write(reply.output.endsWith("\n") ? reply.output : `${reply.output}\n`);
+    const called = c.bold(reply.name ?? request.once ?? request.name ?? "the command");
+    if (reply.recorded) out(`${sym.ok} ${c.dim(`${called} was already started in ${box.name ?? box.id.slice(0, 8)}; it was not started again${reply.exitCode !== undefined ? ` (it exited ${reply.exitCode})` : ""}`)}`);
+    if (reply.running) out(`${sym.warn} ${c.dim(`${called} is still running; ask again with the same name for its result`)}`);
+    if (reply.error || reply.buildFailed) out(`${sym.warn} ${c.dim(reply.error ?? "the build of this generation failed; nothing was run")}`);
+    if (reply.unknown) out(`${sym.warn} ${c.dim(`${called} has no result and no process: whether it ran to its end is not known`)}`);
+    return reply.exitCode ?? (reply.running ? 124 : 125);
+  } finally {
+    disconnectAll();
+  }
+}
+
 /**
  * Exports a sandbox's work into this checkout's repository, once, and says what moved. A library call: it leaves
  * the process's held connections as they are (a tool server calls it while its own requests are in flight on them,
