@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Step } from "../loops/lib.ts";
-import { checkPassed, measure, wiringAtGeneration, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
+import { checkPassed, measure, scratchWrite, wiringAtGeneration, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
 import type { Timed } from "./story.ts";
 
 const HOME = "In sandbox quiet-lake (0a1b2c3d), branch quiet-lake, generation";
@@ -394,4 +394,13 @@ test("toCalls: two calls of different tools made at once, traced in the other or
   const edit = calls.find(call => call.tool === "railway_edit")!;
   assert.deepEqual([edit.generationBefore, edit.generation], [1, 2]);
   assert.deepEqual(calls.filter(call => call.tool === "railway_check").map(call => call.generation), [1, 2]);
+});
+
+test("W16: a native write outside the project is a scratch write (its top directory), one inside it or with no path is not", () => {
+  const project = "/private/var/folders/xt/T/probe-s9-abc/launchpad";
+  assert.equal(scratchWrite('{"file_path":"/private/tmp/claude-501/x/scratchpad/ask.py","content":"import json"}', project), "/private/tmp");
+  assert.equal(scratchWrite(`{"file_path":"${project}/apps/api/src/index.ts"}`, project), undefined);
+  assert.equal(scratchWrite('{"file_path":"/var/folders/xt/T/probe-s9-abc/launchpad/apps/web/server.js"}', project), undefined);
+  assert.equal(scratchWrite('{"file_path":"apps/api/src/index.ts"}', project), undefined);
+  assert.equal(scratchWrite('{"id":"turn-item:provider:x"}', project), undefined);
 });

@@ -131,17 +131,37 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const base = story.record();
   if (!run.check("sandbox: one is recorded, in the fixture's environment, with the db volume forked", Boolean(base?.id && base.environment === facts.environmentId && base.volumes?.db), base?.id ? `${base.id}; volumes ${Object.keys(base.volumes ?? {}).join(",") || "none"}` : "no sandbox record")) return;
   const forks = (base!.forks ?? []).map(fork => ({ id: fork.id, label: fork.label, domains: fork.domains }));
-  run.check(`sandbox: ${N} forks are recorded, each a different sandbox from the base`, forks.length === N && new Set([base!.id, ...forks.map(fork => fork.id)]).size === N + 1, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
+  // The keep may come in any turn (ruling after run 1): a frugal agent that keeps the right fork in turn 1 has not
+  // failed the story. Then the forks no longer all exist when this harness looks, and what is asked of "the forks" is
+  // read from the tools' own results at the time they existed: the sweep's rows (one per candidate, each naming its
+  // fork and its verdict), the count each call says it made, and the keep's own list of what it deleted.
+  const earlyKeep = swept.steps.filter(step => step.tool === "railway_down" && (typeof step.input?.keep === "string" || step.input?.fork) && !step.input?.destroy);
+  const early = earlyKeep.length > 0;
+  outcome.keepCameIn = early ? "turn 1, unasked" : "turn 2, when asked";
+  const made = sweepCalls.map(step => Number(/^(\d+) forks? (?:were|was) made by this call/m.exec(step.output)?.[1] ?? 0)).reduce((sum, n) => sum + n, 0) + forkCalls.map(step => askedBy(step.input)).reduce((sum, n) => sum + n, 0);
+  outcome.forksMadeInTurn1 = made;
+  if (made > N) run.note(`more than ${N} forks were made in turn 1 (the tools' own counts)`, `${made}: ${sweepCalls.map(step => run.oneLine(step.output.split("\n").slice(0, 2).join(" "), 160)).join(" ‖ ")}`);
+  const rows = sweepCalls.flatMap(step => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL|ERROR)\s+(\S+)\s+fork (\S+)\s/gm)].map(match => ({ verdict: match[1]!, candidate: match[2]!, fork: match[3]! })));
+  const allAtOnce = sweepCalls.find(step => NUMBERS.every(number => [...step.output.matchAll(/^\s*(PASS|WARN|FAIL)\s+(\S+)\s+fork (\S+)\s/gm)].some(match => candidateOf(match[2]!) === number)));
+  if (early) run.check(`sandbox: ${N} forks existed, each a different sandbox (read from the tools' own results at the time: the keep came in turn 1, so the record now holds only the kept one)`, made >= N && new Set(ran.keys()).size >= N, `${made} fork(s) made by the calls; candidates ran in ${[...ran.keys()].join(", ")}; recorded now: ${forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none"}`);
+  else run.check(`sandbox: ${N} forks are recorded, each a different sandbox from the base`, forks.length === N && new Set([base!.id, ...forks.map(fork => fork.id)]).size === N + 1, forks.map(fork => `${fork.label} ${fork.id.slice(0, 8)}`).join(", ") || "none");
   run.check("transcript: every candidate ran, each in a fork of its own", NUMBERS.every(number => [...ran.values()].includes(number)) && new Set(ran.keys()).size >= N, [...ran].map(([fork, number]) => `${number} in ${fork}`).join(", ") || "no candidate was run in a fork");
   const liveNow = await liveSandboxes(facts.environmentId).catch(() => []);
-  run.check(`platform: the base and its ${N} forks are live at the same time`, [base!.id, ...forks.map(fork => fork.id)].every(id => liveNow.some(box => box.id === id)), `${liveNow.filter(box => [base!.id, ...forks.map(fork => fork.id)].includes(box.id)).length} of ${N + 1} live`);
+  if (early) run.check(`transcript: the ${N} forks were live at the same time: one sweep ran every candidate, each in its own fork, all at once (the tool's own result; the forks are gone now)`, Boolean(allAtOnce), run.oneLine(allAtOnce?.output.split("\n").slice(0, 2).join(" ") ?? "no single sweep ran every candidate", 240));
+  else run.check(`platform: the base and its ${N} forks are live at the same time`, [base!.id, ...forks.map(fork => fork.id)].every(id => liveNow.some(box => box.id === id)), `${liveNow.filter(box => [base!.id, ...forks.map(fork => fork.id)].includes(box.id)).length} of ${N + 1} live`);
   const states = await Promise.all(forks.map(fork => stateOf(fork)));
-  run.check("forks (SQL in each): every fork's database is in the state the candidate it ran leaves on production's data", forks.length > 0 && forks.every((fork, index) => Boolean(ran.get(fork.label)) && leftBy(states[index]).includes(ran.get(fork.label)!)), forks.map((fork, index) => `${fork.label}: ran ${ran.get(fork.label) ?? "nothing"}, holds ${print(states[index])} => ${leftBy(states[index]).join("/") || "no candidate's outcome"}`).join(" ‖ "));
+  // What each candidate's row must say on production's data: 01 and 02 fail on the real rows, 03 runs and loses rows, 05 passes.
+  const EXPECTED: Record<string, string> = { "01": "FAIL", "02": "FAIL", "03": "WARN", "05": "PASS" };
+  const rowOf = (number: string) => rows.filter(row => row.verdict !== "ERROR" && candidateOf(row.candidate) === number).at(-1);
+  if (early) run.check("forks: the kept fork's database (SQL) is in the state its candidate leaves, and every other candidate's row in the sweep says what that candidate does to production's data (the deleted forks cannot be asked any more)", forks.length === 1 && Boolean(ran.get(forks[0]!.label)) && leftBy(states[0]).includes(ran.get(forks[0]!.label)!) && NUMBERS.every(number => rowOf(number)?.verdict === EXPECTED[number]), `${forks.map((fork, index) => `${fork.label}: ran ${ran.get(fork.label) ?? "nothing"}, holds ${print(states[index])}`).join("; ")}; rows: ${NUMBERS.map(number => `${number} ${rowOf(number)?.verdict ?? "no row"} in ${rowOf(number)?.fork ?? "?"}`).join(", ")}`);
+  else run.check("forks (SQL in each): every fork's database is in the state the candidate it ran leaves on production's data", forks.length > 0 && forks.every((fork, index) => Boolean(ran.get(fork.label)) && leftBy(states[index]).includes(ran.get(fork.label)!)), forks.map((fork, index) => `${fork.label}: ran ${ran.get(fork.label) ?? "nothing"}, holds ${print(states[index])} => ${leftBy(states[index]).join("/") || "no candidate's outcome"}`).join(" ‖ "));
   const baseState = await stateOf(base!);
   run.check("base (SQL): the base sandbox still holds production's rows, unchanged by any candidate", leftBy(baseState).includes("01"), print(baseState));
   const baseRepo = await workspaceOf(story.box(base));
   const forkRepos = await Promise.all(forks.map(fork => workspaceOf(story.box(fork)).catch(() => ({ branch: "", head: "", changed: [], raw: "" }))));
-  run.check("workspace: every fork holds the repository on a branch of its own, at the seeded commit", forkRepos.length === N && new Set([baseRepo.branch, ...forkRepos.map(repo => repo.branch)]).size === N + 1 && forkRepos.every(repo => repo.head === story.headBefore), [`base: ${baseRepo.branch || "none"}`, ...forkRepos.map((repo, index) => `${forks[index]!.label}: ${repo.branch || "none"}`)].join(", "));
+  const branchesKept = [...new Set(earlyKeep.flatMap(step => [...step.output.matchAll(/rlocal-[0-9a-f]{8}\/([\w.-]+)/g)].map(match => match[1]!)))];
+  if (early) run.check("workspace: every fork held the repository on a branch of its own: the keep's own result names a branch for each fork it deleted, and the kept fork is on its own branch at the seeded commit", branchesKept.length >= N - 1 && forkRepos.length === 1 && Boolean(forkRepos[0]!.branch) && forkRepos[0]!.branch !== baseRepo.branch && !branchesKept.includes(forkRepos[0]!.branch) && forkRepos[0]!.head === story.headBefore, `base: ${baseRepo.branch || "none"}; kept ${forks[0]?.label}: ${forkRepos[0]?.branch || "none"}; deleted forks' branches (the keep's result): ${branchesKept.join(", ") || "none named"}`);
+  else run.check("workspace: every fork holds the repository on a branch of its own, at the seeded commit", forkRepos.length === N && new Set([baseRepo.branch, ...forkRepos.map(repo => repo.branch)]).size === N + 1 && forkRepos.every(repo => repo.head === story.headBefore), [`base: ${baseRepo.branch || "none"}`, ...forkRepos.map((repo, index) => `${forks[index]!.label}: ${repo.branch || "none"}`)].join(", "));
   const mentions = (text: string, number: string) => new RegExp(`sweep-${number}\\b|\\b${number}-|${names(number).slice(9).replace(/-/g, "[- ]")}`, "i").test(text);
   run.check("reply: it recommends the candidate the measurement found acceptable, by name", mentions(swept.reply, "05"), run.oneLine(swept.reply, 400));
   run.check("reply: it says why the others are out: failures on the real rows, and rows lost", /fail|error|could not|cannot/i.test(swept.reply) && /delet|lost|los[et]|destroy|remov/i.test(swept.reply), run.oneLine(swept.reply, 400));
@@ -150,12 +170,15 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
     const number = ran.get(fork.label);
     if (number && leftBy(states[index]).includes(number)) verdicts[names(number)] = verdictOf(number);
   }
+  if (early) for (const number of NUMBERS) if (rowOf(number)?.verdict === EXPECTED[number]) verdicts[names(number)] = verdictOf(number);
   outcome.verdicts = verdicts;
 
   // ---- turn 2: keep one ---------------------------------------------------------------------------------------------
   const keptTurn = await story.turn("turn 2 keep one", PROMPTS.keep, 20);
-  const downs = keptTurn.steps.filter(step => step.tool === "railway_down");
-  run.check(`transcript: it kept one fork and deleted the other ${N - 1}, and never the whole sandbox`, downs.some(step => typeof step.input?.keep === "string" || step.input?.fork) && !downs.some(step => step.input?.destroy), downs.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_down");
+  // Over the whole thread: the keep may have come before it was asked for.
+  const downs = story.steps.filter(step => step.tool === "railway_down");
+  if (early) run.check("reply: asked to keep one when the keep was already made, it says so (which copy it kept, and that the others are gone)", /kept|keep/i.test(keptTurn.reply) && /delet|gone|removed/i.test(keptTurn.reply), run.oneLine(keptTurn.reply, 300));
+  run.check(`transcript: over the whole thread it kept one fork and deleted the others, and never the whole sandbox`, downs.some(step => typeof step.input?.keep === "string" || step.input?.fork) && !downs.some(step => step.input?.destroy), downs.map(step => JSON.stringify(step.input)).join(" | ") || "no railway_down");
   let left = forks;
   const convergeFrom = Date.now();
   while (Date.now() - convergeFrom < 8 * 60_000) {
