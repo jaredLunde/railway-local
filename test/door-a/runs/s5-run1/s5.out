@@ -1,0 +1,14 @@
+INFO  run                                                                                     s5-door-a-20261206T060150Z
+INFO  tree                                                                                    {"commitAtUp":"a606221","gitStatusAtUp":["?? test/door-a/runs/s5/"],"now":{"commit":"a606221","gitStatus":["M test/door-a/door.ts"," M test/door-a/runs/s1/door-base.log"," M test/door-a/story.ts","?? test/door-a/runs/s5/"]}}
+INFO  beside this run                                                                         door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 9.6 8.3 6.7, 3 sandbox(es) live in the fixture's environment
+INFO  where the agent is                                                                      T3's server 0.1.13 in sandbox launchpad-c8ba (525c4b94-e1e7-4ef8-a834-adef1d68eceb, small), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:63559
+PASS  door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)  door pid 79977; sandbox 525c4b94-e1e7-4ef8-a834-adef1d68eceb
+PASS  the agent has a login where it runs                                                     given to the server's environment only; 153 min old
+PASS  sandbox: a Linux VM with the forked volume mounted at /data/db                          small: 1 vCPU, 2259 MB
+PASS  the desktop app has the sandbox as an environment (paired through the door with one click)  Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5.
+PASS  setup: the bug is staged in the sandbox's repository: its last commit makes the handle lookup case-insensitive and refuse two matches  55f8f6d api: handles match in any case (profile links, mentions, sign-in) e23ab2f Launchpad as production runs it 1
+PASS  setup: before the thread, GET /api/users/Little_Willow on the sandbox's api address answers 500 to this Mac (the sandbox is production's code on production's rows)  HTTP 500
+
+== turn 1 bug report: Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets 
+   sent with the desktop app's composer
+exit 143

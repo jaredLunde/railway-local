@@ -1,0 +1,99 @@
+{
+  "gate": "1",
+  "at": "2026-12-06T06:01:43.239Z",
+  "durationMs": 66712,
+  "result": "PASS",
+  "passed": 7,
+  "total": 7,
+  "model": "claude-sonnet-5-5",
+  "sandbox": {
+    "id": "525c4b94-e1e7-4ef8-a834-adef1d68eceb",
+    "name": "launchpad-c8ba",
+    "size": "small"
+  },
+  "run": {
+    "commit": "a606221",
+    "gitStatusAtUp": [
+      "?? test/door-a/runs/s5/"
+    ],
+    "now": {
+      "commit": "a606221",
+      "gitStatus": [
+        "M test/door-a/door.ts",
+        " M test/door-a/runs/s1/door-base.log",
+        " M test/door-a/story.ts",
+        "?? test/door-a/runs/s5/"
+      ]
+    }
+  },
+  "numbers": {
+    "openMs": {
+      "total": 141843,
+      "stages": {
+        "prepared": 39869,
+        "attached": 0,
+        "agent settings": 2846,
+        "host": 59580,
+        "opened again": 22553,
+        "project": 8969,
+        "forward": 2560,
+        "pairing": 5463
+      },
+      "measured": "the door process's own clock, from its start to the link being written; each stage from the end of the one before"
+    },
+    "desktopLaunchMs": {
+      "value": 3143,
+      "measured": "from spawning the app with the link as its argument to its first screen having text"
+    },
+    "clickToConnectedMs": {
+      "value": 31215,
+      "measured": "from the click on Confirm to the project's title being in the window's text, polled every 0.4 s"
+    }
+  },
+  "checks": [
+    {
+      "name": "the door process is up and holds the forward",
+      "result": "PASS",
+      "detail": "pid 79977, 127.0.0.1:63559 -> 3773 in sandbox launchpad-c8ba"
+    },
+    {
+      "name": "the installed T3 Code desktop app starts as an isolated second instance with a DevTools port",
+      "result": "PASS",
+      "detail": "pid 89813, 3143 ms to its first screen; app: 0.1.13"
+    },
+    {
+      "name": "given the t3code://pair link, the app asks one question naming the forwarded server",
+      "result": "PASS",
+      "detail": "\"Add the backend at http://127.0.0.1:63559?\" with buttons [\"Cancel\",\"Confirm\"]; 1 ms after the app's first screen"
+    },
+    {
+      "name": "after ONE click (Confirm) the sandbox's server is an environment of the app: its project is in the sidebar",
+      "result": "PASS",
+      "detail": "connected 31215 ms after the click (includes the first-run screen when there was one)"
+    },
+    {
+      "name": "the app lists the sandbox as an environment, by the name its server gives itself",
+      "result": "PASS",
+      "detail": "hostname in the sandbox: fvm-6b7d77e9-b60a-4db5-af39-77ef7abab809-1-0"
+    },
+    {
+      "name": "the server in the sandbox lists the desktop app as a client that paired and connected",
+      "result": "PASS",
+      "detail": "[{\"label\":\"rlocal door: launchpad-c8ba\",\"browser\":\"Electron\",\"deviceType\":\"desktop\",\"connected\":false,\"lastConnectedAt\":\"2026-12-06T06:01:01.895Z\",\"method\":\"dpop-access-token\"}]"
+    },
+    {
+      "name": "nothing of the owner's was written: the keychain list and ~/.t3/userdata are as they were",
+      "result": "PASS",
+      "detail": "\"~/Library/Keychains/login.keychain-db\" \"/Library/Keychains/System.keychain\""
+    }
+  ],
+  "notes": {
+    "fresh profile": "the isolated profile was on T3's first-run screen; one click on 'Start without an agent' (a person's own app is past this)",
+    "Settings > Connections > Environments, as text": "Add environment\nThis app\nEnvironments\nThis device\nThis device\nThis device\n<this Mac>\nLinked environments is off\nfvm-6b7d77e9-b60a-4db5-af39-77ef7abab809-1-0\nLinked environments is off\nIn use\nStandby\nOffline\nLink\n2 machines\nLoad balancing\nOff\nPull request sharing\nOff",
+    "byHand": [
+      "Once per Railway account: nothing for this route (no SSH key of the person's is used by the pairing link; the door process holds the forward with its own).",
+      "One click: Confirm on 'Add the backend at http://127.0.0.1:<port>?'.",
+      "First use: sign the agent in where it runs (here the harness passed a login to the server's environment instead)."
+    ]
+  }
+}

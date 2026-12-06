@@ -95,9 +95,9 @@ export async function openStoryA(id: string): Promise<StoryA | undefined> {
   const repoHead = async (): Promise<string> => (await box.sh(`cd /work/${state.slug} && git rev-parse HEAD`)).output.trim().split("\n").at(-1)!;
   const repoChanged = async (): Promise<string[]> => (await box.sh(`cd /work/${state.slug} && git status --porcelain --untracked-files=all`)).output.split("\n").filter(line => /^.{2} \S/.test(line)).map(line => line.slice(3));
   const headBefore = await repoHead();
-  /** CPU pressure and steal inside the sandbox (a small one spends much of its one vCPU on health checks): /proc/pressure/cpu's "some" line and the cpu line of /proc/stat. */
+  /** Inside the home: the three pressures (/proc/pressure, the "some" line), memory available, steal and load. Run 1 of S5 lost a small home to CPU and memory pressure. */
   const cpuInside = async (): Promise<string> => {
-    const read = await box.sh(`grep some /proc/pressure/cpu 2>/dev/null | cut -d' ' -f2-4 | tr '\n' ' '; awk '/^cpu / {printf "steal %.1f%% of all jiffies since boot; ", 100*$9/($2+$3+$4+$5+$6+$7+$8+$9)}' /proc/stat; cut -d' ' -f1-3 /proc/loadavg`, 30_000).catch(() => ({ output: "" }));
+    const read = await box.sh(`for k in cpu memory io; do printf "%s %s; " "$k" "$(grep some /proc/pressure/$k 2>/dev/null | cut -d' ' -f2-4)"; done; awk '/MemAvailable/ {a=$2} /MemTotal/ {t=$2} END {printf "memory available %d of %d MB; ", a/1024, t/1024}' /proc/meminfo; awk '/^cpu / {printf "steal %.1f%% of all jiffies since boot; load ", 100*$9/($2+$3+$4+$5+$6+$7+$8+$9)}' /proc/stat; cut -d' ' -f1-3 /proc/loadavg`, 30_000).catch(() => ({ output: "" }));
     return read.output.trim().split("\n").at(-1) ?? "";
   };
   const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);

@@ -1,6 +1,14 @@
 {
   "films": [
-    { "file": "docs/video/s1-door-a.mp4", "report": "test/reports/s1-door-a.json", "run": "s1-door-a-20261206T052423Z" },
-    { "file": "docs/video/s6-door-b.mp4", "report": "test/reports/s6-door-b.json", "run": "s6-door-b-20261206T061020Z" }
+    {
+      "file": "docs/video/s1-door-a.mp4",
+      "report": "test/reports/s1-door-a.json",
+      "run": "s1-door-a-20261206T052423Z"
+    },
+    {
+      "file": "docs/video/s5-door-a.mp4",
+      "report": "test/reports/s5-door-a.json",
+      "run": "s5-door-a-20261206T062702Z"
+    }
   ]
 }

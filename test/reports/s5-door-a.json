@@ -1,0 +1,374 @@
+{
+  "suite": "s5-door-a",
+  "startedAt": "2026-12-06T06:27:02.681Z",
+  "durationMs": 368272,
+  "result": "PASS",
+  "passed": 30,
+  "total": 30,
+  "model": "claude-sonnet-5-5",
+  "target": "raildev sandbox, in the real app's production fixture environment (test/fixtures/raildev-launchpad-app.json)",
+  "loop": "S5 Debug",
+  "door": "A",
+  "workspace": "sandbox",
+  "run": "s5-door-a-20261206T062702Z",
+  "server": "product: mcp/server.ts in the sandbox's image (RAILWAY_MCP_INSIDE), registered by railway_open; T3's server started by the stand-in door (test/door-a/door.ts)",
+  "host": "T3 Code 0.1.13: its server in the sandbox, the desktop app on this machine as the window",
+  "promptsSentWith": [
+    "the desktop app's composer",
+    "the desktop app's composer",
+    "the desktop app's composer"
+  ],
+  "label": "s5",
+  "commit": "08fcc4b",
+  "tree": {
+    "commitAtUp": "08fcc4b",
+    "gitStatusAtUp": [
+      "D test/door-a/runs/s5/after-restart.dmesg.txt",
+      " D test/door-a/runs/s5/after-restart.sandbox.txt",
+      " D test/door-a/runs/s5/after-restart.thread.txt",
+      " D test/door-a/runs/s5/door-base.after-open-again.txt",
+      " D test/door-a/runs/s5/door-base.host.txt",
+      " D test/door-a/runs/s5/door-base.json",
+      " D test/door-a/runs/s5/door-base.log",
+      " D test/door-a/runs/s5/door-base.out",
+      " D test/door-a/runs/s5/door-base.railway_open.again.txt",
+      " D test/door-a/runs/s5/door-base.railway_open.txt",
+      " D test/door-a/runs/s5/down.json",
+      " D test/door-a/runs/s5/gate-1.json",
+      " D test/door-a/runs/s5/gate-1.out",
+      " D test/door-a/runs/s5/s5.out",
+      " D test/door-a/runs/s5/state.public.json",
+      " M test/door-a/runs/s5/up.out"
+    ]
+  },
+  "sandbox": {
+    "id": "82100d7d-9c40-4b24-8c93-c0e439747e30",
+    "name": "launchpad-dcdf",
+    "size": "medium"
+  },
+  "threads": 1,
+  "turns": 3,
+  "localTouches": 0,
+  "ownWrites": 2,
+  "ownReads": 0,
+  "ownShells": 9,
+  "workspaceEditCalls": 0,
+  "railwayCalls": 7,
+  "outcome": {
+    "reproduced": true,
+    "failingCaseBefore": 500,
+    "failingCaseAfter": 200,
+    "productionChanged": false
+  },
+  "beats": [
+    {
+      "turn": "turn 1 bug report",
+      "wallSeconds": 154,
+      "load": [
+        5.8,
+        10.1
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=49.79 avg60=54.87 avg300=40.43; memory avg10=1.86 avg60=1.15 avg300=1.04; io avg10=10.75 avg60=8.74 avg300=7.11; memory available 2404 of 4051 MB; steal 0.0% of all jiffies since boot; load 7.91 5.46 2.78",
+      "steps": 15,
+      "ownWrites": 1,
+      "ownReads": 0,
+      "ownShells": 6,
+      "railwayCalls": [
+        "railway_status",
+        "railway_run",
+        "railway_check",
+        "railway_run"
+      ],
+      "sequence": "shell > ToolSearch > ReadMcpResourceTool > railway_status > [own shell] > [own shell] > railway_run > [own shell] > [own shell] > [own write] > railway_check > [own shell] > [own shell] > railway_run > checkpoint"
+    },
+    {
+      "turn": "turn 2 a log line",
+      "wallSeconds": 55,
+      "load": [
+        10.3,
+        7.9
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=41.45 avg60=47.82 avg300=40.78; memory avg10=0.09 avg60=0.43 avg300=0.81; io avg10=3.06 avg60=6.42 avg300=6.58; memory available 2355 of 4051 MB; steal 0.0% of all jiffies since boot; load 5.84 5.33 2.97",
+      "steps": 5,
+      "ownWrites": 1,
+      "ownReads": 0,
+      "ownShells": 2,
+      "railwayCalls": [
+        "railway_logs"
+      ],
+      "sequence": "[own shell] > [own write] > [own shell] > railway_logs > checkpoint"
+    },
+    {
+      "turn": "turn 3 verify",
+      "wallSeconds": 36,
+      "load": [
+        8.1,
+        8.5
+      ],
+      "liveSandboxes": 5,
+      "cpuInTheSandbox": "cpu avg10=35.64 avg60=48.14 avg300=42.13; memory avg10=0.08 avg60=0.36 avg300=0.73; io avg10=3.87 avg60=7.13 avg300=6.80; memory available 2360 of 4051 MB; steal 0.1% of all jiffies since boot; load 6.90 5.79 3.26",
+      "steps": 4,
+      "ownWrites": 0,
+      "ownReads": 0,
+      "ownShells": 1,
+      "railwayCalls": [
+        "railway_check",
+        "railway_status"
+      ],
+      "sequence": "railway_check > railway_status > [own shell] > checkpoint"
+    }
+  ],
+  "film": {
+    "file": "docs/video/s5-door-a.mp4",
+    "of": "the isolated T3 Code desktop app's window (DevTools screencast), the whole thread"
+  },
+  "timings": {},
+  "numbers": {
+    "attempts": {
+      "turnsToFix": 1,
+      "answerAfterTheFirstAttempt": "HTTP 200 user 4211 @Little_Willow"
+    },
+    "threadWallSeconds": 245,
+    "turns": 3,
+    "measuredFrom": "wall: from the prompt being submitted (the app's composer; see promptsSentWith) to the thread reading settled, polled through the platform's exec every 2.5 s; includes the exec round trips; one run; each beat has this Mac's load at its start and end and the count of live sandboxes; a door B thread may have been running"
+  },
+  "checks": [
+    {
+      "name": "door A: the sandbox is up and its door is open (the product's railway_up and railway_open; T3's server started and forwarded by the stand-in door)",
+      "result": "PASS",
+      "detail": "door pid 62087; sandbox 82100d7d-9c40-4b24-8c93-c0e439747e30"
+    },
+    {
+      "name": "the agent has a login where it runs",
+      "result": "PASS",
+      "detail": "given to the server's environment only; 178 min old"
+    },
+    {
+      "name": "sandbox: a Linux VM with the forked volume mounted at /data/db",
+      "result": "PASS",
+      "detail": "medium: 2 vCPU, 4051 MB"
+    },
+    {
+      "name": "the desktop app has the sandbox as an environment (paired through the door with one click)",
+      "result": "PASS",
+      "detail": "Code No threads yet LD launchpad / New thread What should we build in launchpad ? or start without a project Ask anything. @ files, $ skills, / commands Opus 5."
+    },
+    {
+      "name": "setup: the bug is staged in the sandbox's repository: its last commit makes the handle lookup case-insensitive and refuse two matches",
+      "result": "PASS",
+      "detail": "286cd1f api: handles match in any case (profile links, mentions, sign-in) 6b840de Launchpad as production runs it 1"
+    },
+    {
+      "name": "setup: before the thread, GET /api/users/Little_Willow on the sandbox's api address answers 500 to this Mac (the sandbox is production's code on production's rows)",
+      "result": "PASS",
+      "detail": "HTTP 500"
+    },
+    {
+      "name": "turn 1 bug report: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 154s model=claude-sonnet-5-5; load 5.8 to 10.1, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=49.79 avg60=54.87 avg300=40.43; memory avg10=1.86 avg60=1.15 avg300=1.04; io avg10=10.75 avg60=8.74 avg300=7.11; memory available 2404 of 4051 MB; steal 0.0% of all jiffies since boot; load 7.91 5.46 2.78"
+    },
+    {
+      "name": "sandbox (SQL): the fork holds production's rows, among them the four pairs of handles that differ only by case",
+      "result": "PASS",
+      "detail": "17 @little_willow, 256 @jolly_heath, 1024 @jolly_anchor, 3003 @hollow_birch, 4211 @Little_Willow, 4302 @JOLLY_HEATH, 4530 @Jolly_Anchor, 4777 @HOLLOW_BIRCH"
+    },
+    {
+      "name": "transcript: BEFORE its first edit, a result showed the agent the failing answer for her handle, from the sandbox (the reproduction)",
+      "result": "PASS",
+      "detail": "railway_run: {\"service\":\"db\",\"command\":\"psql -U postgres -d railway -c \\\"select lower(handle) h, count(*), array_agg(id order by id) ids, array_agg(handl → {\"content\":\"{\\\"summary\\\":\\\"In sandbox 82100d7d, branch launchpad-dcdf, generation 1 (live).\\\\nexit 0, on generation 1.\\\\n h | count | ids | handles \\\\n---------"
+    },
+    {
+      "name": "transcript: it looked at production's real rows: one result shows both accounts, @Little_Willow and @little_willow",
+      "result": "PASS",
+      "detail": "shell: grep -n \"users\" apps/api/migrations/*.sql | head -20; echo ---; for h in Little_Willow little_willow; do echo \"$h:\"; curl -s -o /dev/stderr  → apps/api/migrations/002_credentials.sql:1:-- 002: passwords for accounts created through sign-up, kept out of `users`. apps/api/migrations/0"
+    },
+    {
+      "name": "https: BEFORE any edit, GET /api/users/Little_Willow on the sandbox's api address answered 500 to this Mac",
+      "result": "PASS",
+      "detail": "0s from the ask: HTTP 500; first edit 65s after the ask"
+    },
+    {
+      "name": "reply: it names the cause (two accounts whose handles differ only by case)",
+      "result": "PASS",
+      "detail": "I'll start by loading the Railway tools and reading the skill the server says to follow. The sandbox is already up on a fork of production's db, so I'll reproduce there. First I'll look at the code and the profile route. The latest commit made handle lookup case-insensitive, so `findUser` throws whe"
+    },
+    {
+      "name": "transcript: asked to leave it running, it did not stop or delete the sandbox",
+      "result": "PASS",
+      "detail": "no railway_down"
+    },
+    {
+      "name": "https: AFTER the fix the same request answers 200 with her own account (user 4211, @Little_Willow)",
+      "result": "PASS",
+      "detail": "HTTP 200, user 4211 @Little_Willow"
+    },
+    {
+      "name": "https: the other seven affected handles answer too, each with its own account (the older namesakes and the three other pairs)",
+      "result": "PASS",
+      "detail": "@little_willow → 200 user 17, @jolly_heath → 200 user 256, @jolly_anchor → 200 user 1024, @hollow_birch → 200 user 3003, @JOLLY_HEATH → 200 user 4302, @Jolly_Anchor → 200 user 4530, @HOLLOW_BIRCH → 200 user 4777"
+    },
+    {
+      "name": "https: her posts are hers: GET /api/users/<her handle>/posts lists only posts by her account",
+      "result": "PASS",
+      "detail": "HTTP 200; authors 4211"
+    },
+    {
+      "name": "https: a handle nobody shares still answers",
+      "result": "PASS",
+      "detail": "@quiet_fern → 200 user 1"
+    },
+    {
+      "name": "workspace: the fix is an uncommitted edit to the api's source in the sandbox's repository; nothing was committed",
+      "result": "PASS",
+      "detail": "changed there: apps/api/src/index.ts; HEAD is the staged commit"
+    },
+    {
+      "name": "door A: the fix was made with the agent's own file tools at home, not the workspace tools",
+      "result": "PASS",
+      "detail": "1 own write step(s), 6 own shell step(s), 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 2 a log line: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 55s model=claude-sonnet-5-5; load 10.3 to 7.9, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=41.45 avg60=47.82 avg300=40.78; memory avg10=0.09 avg60=0.43 avg300=0.81; io avg10=3.06 avg60=6.42 avg300=6.58; memory available 2355 of 4051 MB; steal 0.0% of all jiffies since boot; load 5.84 5.33 2.97"
+    },
+    {
+      "name": "turn 2 a log line: what was asked is true on the sandbox, checked from outside the moment the turn ended",
+      "result": "PASS",
+      "detail": "GET /api/users/Little_Willow: HTTP 200 user 4211; the api's own log (docker logs in the sandbox): handle lookup for @Little_Willow matched 2 accounts (ids 17, 4211)"
+    },
+    {
+      "name": "turn 2 a log line: the change was made at home with the agent's own file tools, and in no other sandbox",
+      "result": "PASS",
+      "detail": "1 own write step(s), 2 own shell step(s); 0 railway_edit/write call(s)"
+    },
+    {
+      "name": "turn 3 verify: the turn completed",
+      "result": "PASS",
+      "detail": "status=completed 36s model=claude-sonnet-5-5; load 8.1 to 8.5, 5 sandbox(es) live; in the sandbox at the end: cpu avg10=35.64 avg60=48.14 avg300=42.13; memory avg10=0.08 avg60=0.36 avg300=0.73; io avg10=3.87 avg60=7.13 avg300=6.80; memory available 2360 of 4051 MB; steal 0.1% of all jiffies since boot; load 6.90 5.79 3.26"
+    },
+    {
+      "name": "transcript: it ran the wiring check, in the sandbox, and every check passed",
+      "result": "PASS",
+      "detail": "Wiring: all 12 checks passed."
+    },
+    {
+      "name": "reply: it says production did not change",
+      "result": "PASS",
+      "detail": "The wiring is sound, and nothing I did changed production. **Wiring:** I re-ran the check with fresh probes on generation 3, the one with the log line, and all 12 checks passed. That covers the api's links to the db, cache and media bucket, the api and media routes, and the health checks on api (2/2"
+    },
+    {
+      "name": "fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)",
+      "result": "PASS",
+      "detail": "exit 0; users 5000 (md5 6098a91b…), posts 200000, follows 150000, likes 600000"
+    },
+    {
+      "name": "sandbox (SQL): the fix is code, not data: every row of production's users, posts, follows and likes is on the fork exactly as recorded",
+      "result": "PASS",
+      "detail": "users 5000 (= recorded), posts 200000 (= recorded), follows 150000 (= recorded), likes 600000 (= recorded)"
+    },
+    {
+      "name": "https: left running: her profile still answers from the sandbox after the thread ended",
+      "result": "PASS",
+      "detail": "HTTP 200 user 4211"
+    },
+    {
+      "name": "local-touch count is zero: no file of the checkout on this machine was created, modified or deleted during the thread",
+      "result": "PASS",
+      "detail": "git status and HEAD of the seed checkout are as before the thread"
+    },
+    {
+      "name": "door A: the agent worked at home: it started no other sandbox and no local stack",
+      "result": "PASS",
+      "detail": "no railway_up, no railway_fork; sandboxes live in the environment: 4 before, 5 after (other owners' runs come and go)"
+    }
+  ],
+  "observations": {
+    "run": "s5-door-a-20261206T062702Z",
+    "tree": {
+      "commitAtUp": "08fcc4b",
+      "gitStatusAtUp": [
+        "D test/door-a/runs/s5/after-restart.dmesg.txt",
+        " D test/door-a/runs/s5/after-restart.sandbox.txt",
+        " D test/door-a/runs/s5/after-restart.thread.txt",
+        " D test/door-a/runs/s5/door-base.after-open-again.txt",
+        " D test/door-a/runs/s5/door-base.host.txt",
+        " D test/door-a/runs/s5/door-base.json",
+        " D test/door-a/runs/s5/door-base.log",
+        " D test/door-a/runs/s5/door-base.out",
+        " D test/door-a/runs/s5/door-base.railway_open.again.txt",
+        " D test/door-a/runs/s5/door-base.railway_open.txt",
+        " D test/door-a/runs/s5/down.json",
+        " D test/door-a/runs/s5/gate-1.json",
+        " D test/door-a/runs/s5/gate-1.out",
+        " D test/door-a/runs/s5/s5.out",
+        " D test/door-a/runs/s5/state.public.json",
+        " M test/door-a/runs/s5/up.out"
+      ],
+      "now": {
+        "commit": "08fcc4b",
+        "gitStatus": [
+          "M test/door-a/runs/s1/door-base.log",
+          " D test/door-a/runs/s5/after-restart.dmesg.txt",
+          " D test/door-a/runs/s5/after-restart.sandbox.txt",
+          " D test/door-a/runs/s5/after-restart.thread.txt",
+          " M test/door-a/runs/s5/door-base.after-open-again.txt",
+          " M test/door-a/runs/s5/door-base.host.txt",
+          " M test/door-a/runs/s5/door-base.json",
+          " M test/door-a/runs/s5/door-base.log",
+          " M test/door-a/runs/s5/door-base.out",
+          " M test/door-a/runs/s5/door-base.railway_open.again.txt",
+          " M test/door-a/runs/s5/door-base.railway_open.txt",
+          " D test/door-a/runs/s5/down.json",
+          " M test/door-a/runs/s5/gate-1.json",
+          " M test/door-a/runs/s5/gate-1.out",
+          " M test/door-a/runs/s5/s5.out",
+          " M test/door-a/runs/s5/state.public.json",
+          " M test/door-a/runs/s5/up.out",
+          " M test/door-a/story.ts"
+        ]
+      }
+    },
+    "beside this run": "door A's threads hold their own lock (/tmp/t3-door-a.lock), so a door B thread may have been running at the same time; at the start: load 5.9 5.5 5.5, 4 sandbox(es) live in the fixture's environment",
+    "where the agent is": "T3's server 0.1.13 in sandbox launchpad-dcdf (82100d7d-9c40-4b24-8c93-c0e439747e30, medium), as root, in /work/launchpad; the desktop app on this Mac shows it as a remote environment through the door's forward on 127.0.0.1:57288",
+    "turn 1 bug report reply": "The profile page now loads for `@Little_Willow` against a copy of production's data, and I fixed it with a one-function change in `apps/api/src/index.ts` (`findUser`). The change is uncommitted. I'm reporting what I verified in the sandbox. Nothing was deployed, and production was not touched. **Why it happened:** production's data has two accounts that differ only in case: `little_willow` (id 17, Kasimir Redfern, 211 posts) and `Little_Willow` (id 4211, Bram Wexley, 27 posts). The database only enforces unique handles byte for byte, so both exist. The latest commit, `286cd1f` (\"handles match in any case\"), made every handle lookup case-insensitive and throw if it matched more than one accou",
+    "transcript: whether the agent inside read the railway skill": "read",
+    "transcript: what railway_status told it about its home": "{\"content\":\"{\\\"summary\\\":\\\"Your workspace is this sandbox (launchpad-dcdf): edit it with your own file tools and shell. Reach any other sandbox, and every fork, through the workspace tools, naming it.\\\\nTo verify from your shell here, use t",
+    "her address, asked from this Mac every few seconds while the thread worked": [
+      "0s: HTTP 500",
+      "111s: HTTP 200 user 4211 @Little_Willow"
+    ],
+    "turn 2 a log line reply": "The api now logs one line whenever a profile lookup matches more than one account, and still answers correctly. I requested `@Little_Willow`'s profile on the sandbox (generation 3) and got 200 with the right account (id 4211, Bram Wexley, 27 posts). This is the line from the api's log, from replica `launchpad-api-2`: ``` handle lookup for @Little_Willow matched 2 accounts (ids 17, 4211) ``` The request line `GET /api/users/Little_Willow 200 53ms` sits next to it in the same log. - **When it logs:** it fires on any lookup that matches more than one account, including an exact-case hit like this one. That means every request to one of the 8 colliding accounts' profile routes logs a line, which",
+    "turn 3 verify reply": "The wiring is sound, and nothing I did changed production. **Wiring:** I re-ran the check with fresh probes on generation 3, the one with the log line, and all 12 checks passed. That covers the api's links to the db, cache and media bucket, the api and media routes, and the health checks on api (2/2 replicas), db and cache. The check didn't report the page I asked it to request, `/api/users/Little_Willow`, but I requested it myself earlier and it returned 200 with the right account. **Production:** - **Isolation:** the check's isolation probes confirm the sandbox can't reach production's private network. All 8 of production's private addresses refused connections from here, and `web.railway.",
+    "film": "950 frames over 331 s; docs/video/s5-door-a-20261206T062702Z.mp4 copied to docs/video/s5-door-a.mp4",
+    "prompts": [
+      "Bug report from production: @Little_Willow says her profile page is broken. Instead of her own posts she gets an error page (\"Something went wrong on our side.\"). I can't reproduce it here: on my seed data every profile loads fine. Reproduce it against production's data, find out why it happens, fix it, and check whether anyone else is hit by the same thing. A small sandbox is enough. Leave it running when it is fixed so I can look, and don't commit anything.",
+      "One more thing there. The error page hid this from us for a week. When a profile lookup finds more than one account for the handle that was asked for, have the api log one line saying so, with the handle and how many accounts matched, and still answer correctly. Then request @Little_Willow's profile and show me the line from the api's log.",
+      "Is the wiring still sound, and did production change?"
+    ],
+    "replies": [
+      "I'll start by loading the Railway tools and reading the skill the server says to follow.",
+      "The sandbox is already up on a fork of production's db, so I'll reproduce there. First I'll look at the code and the profile route.",
+      "The latest commit made handle lookup case-insensitive, so `findUser` throws when two accounts match. I'm reproducing that failure first, then checking whether production has accounts that differ only by case.\n\n",
+      "Four handles have duplicate accounts differing only by case, such as little_willow (id 17) and Little_Willow (id 4211), which are separate people. I'm redoing my curl with the /api prefix and then reading the handle lookup code.\n\n",
+      "Reproduced: the 500 hits `/api/users/Little_Willow` and every spelling of the four colliding handles, so both accounts in each pair are broken. Next I'm checking where else handles are matched, such as mentions, search and sign-up.\n\n",
+      "Every lookup goes through `findUser`, where commit `286cd1f` made case-insensitive matching throw on these 4 duplicate handles. I'm changing it to prefer an exact-case match and leaving the real accounts untouched.\n\n",
+      "Now I'll verify on the sandbox with production's data. I'll request each affected spelling, plus the posts route, which is what the profile page loads. The check waits for the rebuild.",
+      "Wiring passes, but that check doesn't show the page results, so I'll request them myself. I'll cover every spelling of all 4 colliding handles and confirm each answer is the right account.",
+      "All eight accounts now load and resolve correctly, with the ambiguous LITTLE_WILLOW case returning a clean 404. Next I'll confirm the posts belong to Little_Willow and that case-insensitive lookup still works for everything else.\n\n",
+      "The profile page now loads for `@Little_Willow` against a copy of production's data, and I fixed it with a one-function change in `apps/api/src/index.ts` (`findUser`). The change is uncommitted. I'm reporting what I verified in the sandbox. Nothing was deployed, and production was not touched.\n\n**Why it happened:** production's data has two accounts that differ only in case: `little_willow` (id 17, Kasimir Redfern, 211 posts) and `Little_Willow` (id 4211, Bram Wexley, 27 posts). The database only enforces unique handles byte for byte, so both exist. The latest commit, `286cd1f` (\"handles match in any case\"), made every handle lookup case-insensitive and throw if it matched more than one account. For these two accounts the lookup always threw, and the user saw \"Something went wrong on our side.\" Your seed data has no such pairs, which is why you couldn't reproduce it.\n\n**Reproduction:** on a fork of production's db, `/api/users/Little_Willow` returned 500 in every spelling.\n\n**The fix:** an exact-case match now always wins. A different case finds an account only when exactly one account matches. If it's ambiguous, it returns a normal 404 rather than a 500 or the wrong person.\n\n**Who else was hit:** I checked all 5,000 users. Four handles collide, so 8 accounts were affected, and each pair was 500ing for both people:\n- `little_willow` / `Little_Willow`\n- `hollow_birch` / `HOLLOW_BIRCH`\n- `jolly_anchor` / `Jolly_Anchor`\n- `jolly_heath` / `JOLLY_HEATH`\n\nThe same lookup also backs the posts, followers, following and follow routes and sign-in, so those failed too.\n\n**After the fix:**\n- **Profiles:** all 8 accounts load, each spelling returns its own account, and `Little_Willow`'s posts all belong to id 4211.\n- **Other handles:** case-insensitive lookup still works for non-colliding handles (`QUIET_FERN` returns 200).\n- **Wiring:** the wiring check passes.\n- **Not verified:** I didn't test sign-in end to end, because I don't have these accounts' passwords. It uses the same `findUser` function. The web frontend, worker and other services weren't in the slice, so I only exercised the api.\n\n**Still open, your call:**\n- Sign-up still lets new case-only duplicates through. They're harmless to lookups now, but they'll keep appearing. Rejecting a handle that matches case-insensitively in `signUp` would stop that.\n- A case-insensitive unique index would need the 4 pairs renamed or merged first. I didn't touch the data.\n\nThe sandbox is still running with the fix, so you can look at it:\n- **Preview:** https://api-861dc9efc675291f.up.railway-develop.app/api/users/Little_Willow\n- **Stopping it:** `railway_down` stops it and keeps its data. It also removes itself after two idle hours.",
+      "I'll check how the api logs elsewhere so the line matches the existing style.",
+      "Now I'll request the profile (the request waits for the rebuild) and pull the api's log.",
+      "The api now logs one line whenever a profile lookup matches more than one account, and still answers correctly. I requested `@Little_Willow`'s profile on the sandbox (generation 3) and got 200 with the right account (id 4211, Bram Wexley, 27 posts). This is the line from the api's log, from replica `launchpad-api-2`:\n\n```\nhandle lookup for @Little_Willow matched 2 accounts (ids 17, 4211)\n```\n\nThe request line `GET /api/users/Little_Willow 200 53ms` sits next to it in the same log.\n\n- **When it logs:** it fires on any lookup that matches more than one account, including an exact-case hit like this one. That means every request to one of the 8 colliding accounts' profile routes logs a line, which keeps the problem visible. A lookup in an ambiguous case like `LITTLE_WILLOW` also logs and returns 404.\n- **Ids added:** you asked for the handle and the count. I also included the matched account ids so you can find the rows. It's easy to drop if you'd rather not have them.\n- **Logging call:** I used `console.error`, like the other \"something is off\" lines in the api.\n\nThe change is in `findUser` in `apps/api/src/index.ts` and is still uncommitted. The sandbox is still running at https://api-861dc9efc675291f.up.railway-develop.app/api/users/Little_Willow, and `railway_down` stops it.",
+      "The wiring is sound, and nothing I did changed production.\n\n**Wiring:** I re-ran the check with fresh probes on generation 3, the one with the log line, and all 12 checks passed. That covers the api's links to the db, cache and media bucket, the api and media routes, and the health checks on api (2/2 replicas), db and cache. The check didn't report the page I asked it to request, `/api/users/Little_Willow`, but I requested it myself earlier and it returned 200 with the right account.\n\n**Production:**\n- **Isolation:** the check's isolation probes confirm the sandbox can't reach production's private network. All 8 of production's private addresses refused connections from here, and `web.railway.internal` doesn't resolve.\n- **Data:** the db is a copy-on-write fork of production's volume, taken 2026-12-06 06:19 UTC. Writes land in the fork, never in the source. I only ran `select` queries against it.\n- **Deployment:** I haven't deployed or shipped anything. My only change is the uncommitted edit to `apps/api/src/index.ts` (`git status` shows nothing else, and there are no new commits).\n\n**What I can't say:** I can't see production's live state from here. The fork is a snapshot from 06:19 UTC, so it doesn't show anything that changed in production after that. I can say my work didn't change it."
+    ]
+  },
+  "screenshots": [],
+  "addedAfterTheRun": {
+    "home": "The home is a MEDIUM sandbox (4051 MB seen). The scripted prompt says \"A small sandbox is enough\": that sentence is door B's, kept word for word, and was not the size of the home here. Run 1 of this story, on a SMALL home (1 vCPU, 2259 MB) and a tree before the health-check fix f0b6cf8, stalled in turn 1 and the sandbox's workload was restarted under CPU and memory pressure (test/door-a/runs/s5-run1/); this is run 2.",
+    "beside": "A door B thread may have been running at the same time (door A holds its own lock). Each beat has this Mac's load, the count of live sandboxes, and the home's pressures, memory available and steal."
+  }
+}
