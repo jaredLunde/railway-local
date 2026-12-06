@@ -262,12 +262,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1499
+  1511
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1332
+  1344
  ],
  [
   "src/cli.ts",
@@ -282,7 +282,7 @@
  [
   "src/cli.ts",
   "const guard = await ensureGuard(",
-  1379
+  1391
  ],
  [
   "src/cli.ts",
@@ -667,7 +667,7 @@
  [
   "src/watch.ts",
   "= fsWatch(root",
-  758
+  772
  ],
  [
   "src/watch.ts",
@@ -692,7 +692,7 @@
  [
   "src/watch.ts",
   "if (record!.forks?.length) stop(",
-  602
+  616
  ],
  [
   "test/bench/speed.ts",

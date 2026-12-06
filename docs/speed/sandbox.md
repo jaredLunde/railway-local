@@ -800,6 +800,51 @@ Steal is given as staging / `rlocal up` (`remote:cpu`). What the runs establish:
 Evidence, not committed: `scratchpad/evidence/run-19/` to `run-22/` of the session that ran them (logs, timing
 files, run 22's report). Run 20's report was lost with its worktree.
 
+### A save is taken only of a disk whose writes are on it (runs 23 to 26)
+
+The defect: an automatic template was saved with no sync, and a copy started from it held 3637 EMPTY files under
+`/opt/rlocal/node_modules`. The platform's capture, as read in the monorepo (not run): one checkpoint, the machine
+not paused, the guest's root frozen and thawed at once, the dirty blocks claimed afterwards while the guest
+writes. So nothing the platform does makes a save whole; this side does (decisions `save-vouched`,
+`copy-always-preparing`, `ready-says-data`).
+
+- **Before the take**: a mark is touched, the named trees are waited on until nothing in them is newer than the
+  mark (one `find -newer/-cnewer -print -quit` pass), the disk is synced, and a manifest is written LAST
+  (`/work/.rlocal/template-whole`: `save <id> <kind>`, the trees with their file counts, Docker's image ids, the
+  stores, up to 200 file hashes, a closing hash of the body).
+- **After the take**: the same test against the mark, and Docker's images against the manifest. A save whose disk
+  moved is deleted; an automatic one is taken again (4 rounds), a named one is refused and says so.
+- **At the start**: the first exec in a copy checks the manifest (`disk:checked`). An automatic template that
+  fails it is deleted, its sandbox destroyed, and the bring-up goes on from nothing; a named save that fails it
+  is refused.
+- **What is vouched**: `/opt/rlocal`, the profile files, the handover file, the workspace for a named save, a
+  capture and a fork, the image ids; the data stores only under the seal (a save with data and no seal is
+  refused). The home's live writers (`/root/.t3`, `/root/.claude`, `/root/.claude.json`, `/root/.cache`) are in
+  no stillness test: they are named `checked-at-start`, and the daemon's settle (step 0) checks them (e6dcd73).
+- **A fork** gets the same pair inside the seal: the base's manifest before the copies, the after-check before
+  the unseal, the check in each fork's first exec; a fork not vouched is destroyed (`fork:not-vouched`).
+- **Every copy comes up `preparing`** and is opened by this side's `/ready`, which says what the data is (`same`,
+  `copy`, `fresh`).
+
+| run | tree | what | result |
+|---|---|---|---|
+| 23 | 97e137e | named save beside a writer of 3000 files, start by name | 1 FAIL, the harness's (it read rows while db was stopped); the save waited 48 s for the writer, sync and manifest 2475 ms, save 96.8 s; start by name 76.8 s, Ready in 41.0 s; daemon open and /list 200 at 4327 ms; `copy:ready` restore 1869 ms |
+| 24 | 62ec82b | the reviewed rule: a template with no manifest; named save | the manifest-less template was deleted and the bring-up went cold (910.4 s); named save PASS in 162.7 s (seal 132.3 s, of it the daemon's wait for requests and the build 107.0 s and stopping containers 18.2 s; this side's exec before 10.8 s; checkpoint 8.3 s; after-check 7.1 s); start by name 127.2 s |
+| 25 | ae15f8e | api; resume from the repository; fork pair; automatic save | resume PASS (301.4 s); fork with the pair 152.3 s; automatic save FAIL: the harness's edits started a build, the image ids moved, the template was deleted and not taken again |
+| 26 | 9b62a0e | api; automatic save with writers and a build | PASS 14/14 in 629 s. Base 303.2 s. First copy deleted (images moved), second kept; listed 139 s after the ask. Start from it 85.8 s, Ready in 47.9 s (steal 17.8% / 20.3%); the written tree whole in the copy (1501 files, 0 empty, listing hash equal on both sides); `disk:checked` 1752 ms; `copy:ready` restore 5552 ms |
+
+What a save costs the workload: under the stop seal (a named save with data) every service is down for the seal,
+42.9 s in run 23 and 158.8 s in run 24; the automatic save stops nothing.
+
+Not established by these runs: that the copy's lock was `preparing` before `/ready` (inferred in run 26; read
+from 9c12af0 on, mark `copy:lock-before`); that the pre-deploy ran again in run 26 (the line matched was the
+plan's; from 9c12af0 the leg reads Docker's record). Run 26's pass rests on the retry, which is chance: the
+daemon's `/hold` (9cb5b40; this side's half aa1d445) holds builds and applies for the take, and had not run live
+when this was written. Unit tested only: the home rule, the capture's crash-image path, `rlocal sandbox save`
+ending with its answer when it fails and refusing before the seal (23087ae, f194ed8).
+
+Evidence, not committed: `scratchpad/evidence/run-23/` to `run-26/` of the session that ran them.
+
 ### Rules added on this side since run 10 (unit tested; live where said)
 
 - **A start from an automatic template empties the data stores its disk carries** (`templateDataShell`; unit
