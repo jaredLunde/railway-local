@@ -14,12 +14,12 @@ import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
 import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, containerLogs, dockerAvailable, execOk, followLogs, restartCount } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, dockerAvailable, execOk, followLogs, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
 import { linkCommand, unlinkCommand } from "./link.ts";
-import { load } from "./load.ts";
+import { SNAPSHOT_FILE, load } from "./load.ts";
 import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
@@ -702,7 +702,9 @@ async function serve(flags: Flags): Promise<void> {
         if (status === SUPERSEDED_EXIT) return { ok: false, superseded: true };
         const failedLine = said.split("\n").find(text => /✗|Build failed: /.test(text)) ?? "";
         const service = /Build failed: (\S+)/.exec(said)?.[1] ?? /✗\s+(\S+)/.exec(failedLine)?.[1];
-        return status === 0 ? { ok: true } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n") };
+        // What each step and service took, in the apply's own words (names and durations; never a value).
+        const printed = said.split("\n").filter(text => /^\s+[✓✗!~]\s|^(Build|Start|Ready in|Pre-deploy)/.test(text)).map(text => text.replace(/\s+/g, " ").trim()).slice(0, 60);
+        return status === 0 ? { ok: true, printed } : { ok: false, ...(service ? { service } : {}), lines: watching.failureOf(said).split("\n"), printed };
       });
       queue = done.then(() => undefined);
       return done;
@@ -747,6 +749,11 @@ async function serve(flags: Flags): Promise<void> {
       const ran = spawnSync("docker", ["rm", "--force", ...left.map(row => row.id)], { encoding: "utf8" });
       return ran.status === 0 ? { ok: true } : { ok: false, detail: (ran.stderr ?? "").trim().split("\n").pop() ?? "docker rm failed" };
     },
+    // Ready, step 8: a project planned with an environment has that environment's facts (its variables) at hand. As
+    // built, a client hands them over with the `rlocal up` that precedes this daemon (src/sandbox.ts) and they are kept
+    // in the project's state (docs/ARCHITECTURE.md R7), so a copy of the disk holds them; without them the procedure
+    // waits here, `preparing`, and is asked again.
+    haveVariables: () => !first.state.state.environment || existsSync(join(stateDir, SNAPSHOT_FILE)),
     // Ready, step 2: the guard, installed and read back from the kernel (src/isolation.ts).
     installGuard: async () => {
       try {
@@ -1327,6 +1334,8 @@ async function follow(
   const probes = new Map<string, { passed: boolean; asking: boolean; nextAt: number; delay: number; asked: number }>();
   const crashes = new Map<string, number>();
   const lastExit = new Map<string, number>();
+  // The workspace path: a container of this wave that exits on start is started again here, by its own policy.
+  const retrying = new WaveRetries();
   /** Services whose first crash of a first bring-up has been reported while they retry. */
   const said = new Set<string>();
   const lastStart = new Map<string, number>();
@@ -1371,10 +1380,12 @@ async function follow(
       if (event.action === "die" && !oneShot && expected.includes(event.service) && !before.has(event.id) && (event.exitCode ?? 0) !== 0) {
         crashes.set(event.service, (crashes.get(event.service) ?? 0) + 1);
         lastExit.set(event.service, event.exitCode ?? 1);
+        retrying.died(event.id, event.exitCode ?? 1, crashes.get(event.service)!, crashLimit, now);
       }
       // When a container (last) started, by this machine's clock: what "has stayed up since" is counted from.
       if (event.action === "start" || event.action === "die") lastStart.set(event.id, now);
     }
+    for (const id of retrying.run(now)) lastStart.set(id, now);
     const rows = compose.ps();
     // Docker's word for a container's health, or ours when we asked its healthcheck ourselves and it passed.
     const healthy = (row: Container) => row.health === "healthy" || probes.get(row.id)?.passed === true;
@@ -1405,7 +1416,7 @@ async function follow(
           line(sym.ok, label(key)[0]!, c.dim("ran to completion, exited 0"), c.dim(duration(performance.now() - startedAt)));
           continue;
         }
-        const dead = mine.find(row => row.state === "exited" || row.state === "dead");
+        const dead = mine.find(row => (row.state === "exited" || row.state === "dead") && !retrying.has(row.id));
         if (dead && upResult) return fail(key, dead, `exited ${dead.exitCode}`);
         const unhealthy = mine.find(row => row.health === "unhealthy");
         if (unhealthy) return fail(key, unhealthy, "healthcheck failed");
@@ -1491,6 +1502,7 @@ async function follow(
     const late = track.overdue(expected, done, rows, Boolean(upResult));
     if (late) return fail(late.key, rows.find(row => row.service === late.key), late.reason);
     // Until Docker says something changed, `compose up` exits or a probe of ours is due; a look every second regardless.
+    soonest = Math.min(soonest, retrying.next());
     await Promise.race([events.wait(Math.max(20, Math.min(1000, soonest))), new Promise<void>(resolve => (kick = resolve))]);
     kick = undefined;
   }

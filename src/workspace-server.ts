@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mark } from "./timing.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshot, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
 
@@ -30,6 +31,25 @@ export interface BuildOutcome {
   /** On failure: which service, and the end of what was printed. */
   service?: string;
   lines?: string[];
+  /** What the apply printed about each step and service, with its own durations: for whoever asks where the time went. */
+  printed?: string[];
+}
+
+/** One step of a seal, an unseal or the ready procedure, and how long it took. */
+export interface StepTime {
+  step: string;
+  ms: number;
+}
+
+/** Returns a function that closes the step named and records its wall time (also as a timing mark, `workspace:<what>`). */
+function stepTimer(what: string, steps: StepTime[]): (step: string) => void {
+  let at = performance.now();
+  return step => {
+    const now = performance.now();
+    steps.push({ step, ms: Math.round(now - at) });
+    mark(`workspace:${what}`, { step, ms: Math.round(now - at) });
+    at = now;
+  };
 }
 
 export interface RunRequest {
@@ -334,25 +354,31 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult }> {
+  async seal(options: { waitMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; steps?: StepTime[] }> {
     if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.lock = "sealing";
     this.sinceSeal.clear();
+    const steps: StepTime[] = [];
+    const did = stepTimer("seal", steps);
     const reopen = (reason: string, container?: string) => {
       this.lock = "open";
       for (const waiter of this.waiters.splice(0)) waiter();
-      return { ok: false, reason, ...(container ? { container } : {}) };
+      return { ok: false, reason, ...(container ? { container } : {}), steps };
     };
     if (!(await this.until(() => this.inFlight === 0 && !this.building, options.waitMs ?? 10 * 60_000))) return reopen(this.building ? "a build did not finish in time" : "a request did not finish in time");
+    did("requests in flight and the build in hand");
     await this.workspace.flush();
+    did("flush");
     if (!(await this.until(() => this.gitLocks().length === 0, 10_000))) return reopen(`a git process holds ${this.gitLocks()[0]?.replace(`${this.options.root}/`, "")}`);
     const taken = this.takeSnapshot();
+    did("snapshot");
     // A copy taken now would hold the work as files only, and its export would miss it: no seal over a failed snapshot.
     if (taken.error) return reopen(`the work in progress could not be committed (${taken.error})`);
     // What the snapshot holds is not "changed while sealed": only what is written from here on.
     this.sinceSeal.clear();
     const stopped = this.options.stopServices ? await this.options.stopServices().catch(error => ({ ok: false, container: String(error) })) : { ok: true };
+    did("stop and remove the workload containers");
     if (!stopped.ok) {
       const { container, detail } = stopped as { container?: string; detail?: string };
       return reopen(`${container ?? "a container"} would not stop${detail ? ` (${detail})` : ""}`, container);
@@ -360,21 +386,26 @@ export class WorkspaceCore {
     const head = this.git(["rev-parse", "-q", "--verify", "HEAD"]);
     const manifest: Manifest = { ...this.manifest(), ...(this.options.sandbox ? { sandboxId: this.options.sandbox.id } : {}), branch: taken.branch, ...(head.ok ? { head: head.out } : {}), generation: this.workspace.generation, sealedAt: new Date().toISOString() };
     this.writeManifest(manifest);
+    did("manifest");
     spawnSync("sync", [], { stdio: "ignore" });
+    did("sync");
     this.lock = "sealed";
-    return { ok: true, manifest, snapshot: taken };
+    return { ok: true, manifest, snapshot: taken, steps };
   }
 
   /** Lifts a seal: the services are started again, and what changed while sealed is listed. */
-  async unseal(): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome }> {
+  async unseal(): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome; steps?: StepTime[] }> {
     if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
+    const steps: StepTime[] = [];
+    const did = stepTimer("unseal", steps);
     const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    did("start services");
     const changed = [...this.sinceSeal].sort();
     this.sinceSeal.clear();
     this.lock = "open";
     for (const waiter of this.waiters.splice(0)) waiter();
     if (this.options.autoBuild !== false) this.pump();
-    return { ok: true, started, ...(changed.length ? { changedWhileSealed: changed } : {}) };
+    return { ok: true, started, ...(changed.length ? { changedWhileSealed: changed } : {}), steps };
   }
 
   /** Set by destroy, never left: edits and runs are refused, reads are served. */
@@ -408,7 +439,14 @@ export class WorkspaceCore {
       } catch {}
       return this.state();
     };
-    const at = (n: number, what: string) => (this.step = { n, what });
+    const steps: StepTime[] = [];
+    const did = stepTimer("ready", steps);
+    // Naming a step closes the one before it.
+    const at = (n: number, what: string) => {
+      if (this.step && this.step.n < n) did(`${this.step.n}. ${this.step.what}`);
+      this.step = { n, what };
+    };
+    this.step = undefined;
     at(1, "remove workload containers without starting them");
     const removed = this.options.removeContainers ? await this.options.removeContainers().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
     if (!removed.ok) return fail(1, this.step!.what, (removed as { detail?: string }).detail ?? "a container could not be removed");
@@ -451,12 +489,13 @@ export class WorkspaceCore {
     if (this.options.haveVariables && !this.options.haveVariables()) return this.state();
     at(9, "start services");
     const started = await (this.options.startServices ?? (() => this.options.build({ signal: new AbortController().signal })))().catch((error): BuildOutcome => ({ ok: false, lines: [String(error)] }));
+    did("9. start services");
     const { preparing: _done, ...settled } = this.manifest();
     this.writeManifest(settled);
     this.step = undefined;
     this.lock = "open";
     for (const waiter of this.waiters.splice(0)) waiter();
-    return { ...this.state(), started };
+    return { ...this.state(), started, steps };
   }
 
   private snapshotDue = false;

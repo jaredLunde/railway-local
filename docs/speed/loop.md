@@ -656,8 +656,11 @@ real containers (restarted twice then left at `on-failure:2`; never; always, exi
 undone; nothing started while not allowed; one that died with no daemon running started by `reconcile`). **Not
 run:** that Docker leaves a `restart: no` container stopped after a daemon restart or a boot from a checkpoint
 (restarting Docker on this machine would stop every agent's containers; a boot needs a fork); the guard preceding
-the first container start in a booted fork's event log. An apply's own readiness wait (`follow`) still counts crashes
-itself; on this path a service that exits on start is restarted by the supervisor only after the apply has ended.
+the first container start in a booted fork's event log. An apply's own readiness wait (`follow`) counts crashes
+itself and, since 2026-12-06, also starts a container of its wave again by that container's labelled policy
+(`WaveRetries`, `src/docker.ts`) while the wave may still be tried (a first bring-up allows one exit on start; a
+re-apply none): before that, on this path, a service that exited once on a first bring-up was called failed
+("exited N") where the old path let Docker restart it. **unit:** "W12 (an apply's own wait, local Docker)…".
 
 ### Named runs, `once`, build cancellation, generation headers on public routes (2026-12-05)
 
@@ -865,3 +868,60 @@ held); what a person's browser shows from its own cache.
 **unit** (`test/workspace.test.ts`): "W22 (the router's own log)…" (the generated Caddyfile is accepted by a real
 Caddy and names each site's log), "seen: /wait and /run say what the router saw…", "W22 (counted from the
 router's log)…". **live:** see the run record at the end of this file.
+
+### Ready, step 8 (variables), as wired (2026-12-06)
+
+`haveVariables` in `serve` (`src/cli.ts`): true when the project is planned without an environment, or when the
+environment's facts are in the project's state (`.railway/local/environment.json`). **read**, and seen in sandbox
+7eb61548: the client hands the snapshot to a tmpfs (`/run/rlocal/<slug>/environment.snapshot.json`) and the
+`rlocal up` it runs there with `--from-environment <that file>` writes the facts into the project's state, on the
+disk (docs/ARCHITECTURE.md R7), before the daemon is started. So a copy of the disk has them and step 8 does not
+wait; were R7 changed so that the disk no longer holds them, the procedure stops at step 8, `preparing`, until an
+`up` from a client has put them there and `/ready` is asked again. **unit** (the core's half, as before): the
+ready procedure's test with `haveVariables` false then true. The one line in `src/cli.ts` has no test of its own.
+
+### Public requests are held too, for clients that are not browsers (docs/decisions.md "public-hold", 2026-12-06)
+
+**Before** (**live**, sandbox 7eb61548, 01:09Z, one rebuild of the two-replica api, `/health` on the public address
+asked about three times a second from outside): 30 s of the two old replicas answering 200 under
+`X-Rlocal-Generation: 17`, `X-Rlocal-Pending: 18`; then 11 s in which the only answers were 502 (both old replicas
+were gone before either new one answered); then 3.5 s of the two new replicas answering under the OLD header; then
+`X-Rlocal-Generation: 18`. Old and new replicas were never seen answering side by side.
+
+**Now:** a public site sends every request whose `User-Agent` does not begin `Mozilla/` (and is not rlocal's own
+feed's probe, `rlocal-feed`) through the daemon's hold first, exactly as the held local site does: held while a
+generation that rebuilds that service is pending, at most 60 s, then passed and labelled with the generation
+waited for; or the hold's 503 words (build failed, bound passed, or `X-Rlocal-Wait: 0`). A browser is never held
+and never depends on the daemon: the running version, with the two headers, as before. The rule is `PUBLIC_UNHELD`
+in `src/compose.ts`.
+
+- **Why the User-Agent alone and not also "no `Sec-Fetch-Mode`":** **live**, the router's log of that sandbox shows
+  node's own `fetch` sends `Sec-Fetch-Mode: cors` with `User-Agent: node`; a script an agent writes with `fetch`
+  must be held like its `curl`.
+- **Who else asks a public address** (**live**, the same log, 269 lines): rlocal's own feed (`rlocal-feed`, from the
+  Docker gateway, 204 lines), this agent's sampler and one curl. No request of the platform's own was in it, so
+  there is no platform probe to exempt; the feed's is exempted by exactly what it sends.
+- **The bound against the edge:** **live**, a server on the sandbox's unused public port that answers after N
+  seconds with no byte before: through raildev's edge 20, 45, 70, 100, 130, 190, 250 and 310 s all came back 200
+  after N + 0.9 s. So the edge does not cut a silent request inside 310 s, and 60 s is far under it.
+- **The header lag** (new code under the old header for 3.5 s): a held client never sees it, because it is let go
+  only once the generation is applied and the label is read after that. For a browser it remains, and why: the
+  router labels from the daemon's two files; a new replica answers from the moment it is up, and the daemon calls
+  the generation applied only when every replica is ready and the apply has ended. What the two headers say
+  together stays true: with `X-Rlocal-Pending: n` present the answer is from the labelled generation or from `n`;
+  without it, from the labelled one. The header is never ahead of the code.
+- **Not covered:** a workload container that calls a sibling by its PUBLIC address is held like any other
+  non-browser client (by the internal name it never is).
+- **Later, not built: replicas one at a time.** Today an apply hands the service to `docker compose up --scale`,
+  which replaced both replicas together (the 11 s of 502 above, which a browser still sees). One at a time would
+  take: the services wave started per replica (`up --no-recreate --scale key=n+1` to add one new container, wait
+  for it ready, remove one old, repeat), which needs the old and the new definition to coexist under one Compose
+  service name (Compose recreates by config hash, so in practice a second service key or plain `docker run` per
+  replica), the router to keep spreading over whatever answers (it already resolves the name every second), and
+  the apply's readiness wait to count per container. It also makes "old and new side by side" real for a browser
+  during the roll, which is not the case today.
+
+**unit:** "public-hold (real Caddy)…" (a real Caddy with the generated file, a stand-in hold and service: a browser
+and the feed never ask the hold; curl, node's fetch and a client with no User-Agent are held and labelled with the
+generation waited for; `X-Rlocal-Wait: 0` reaches the hold and its refusal is what the caller gets; a generation
+header sent from outside is not passed on). **live:** below.

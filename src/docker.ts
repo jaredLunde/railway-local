@@ -286,6 +286,46 @@ export function restartDecision(policy: string, exit: { code: number; asked: boo
   return { restart: true, afterMs, why: `it exited ${exit.code} and its policy is on-failure` };
 }
 
+/**
+ * An apply's own wait, on the workspace path: Docker restarts nothing by itself there, and the daemon's supervisor
+ * stands back while an apply is in hand, so a container of the wave being waited for that exits on start is started
+ * again by the wait itself, by the container's own labelled policy, while the wave may still be tried. A container
+ * with no label (the old path: Docker applies the policy) is never touched.
+ */
+export class WaveRetries {
+  private readonly due = new Map<string, number>();
+
+  /** A new container of the wave exited non-zero: `crashed` such exits of its service so far, of `limit` allowed. True when it will be started again. */
+  died(id: string, code: number, crashed: number, limit: number, now = Date.now()): boolean {
+    if (crashed >= limit) return false;
+    const labelled = spawnSync("docker", ["inspect", "--format", `{{index .Config.Labels "${RESTART_LABEL}"}}`, id], { encoding: "utf8" });
+    const decision = restartDecision(labelled.status === 0 ? labelled.stdout.trim() : "", { code, asked: false }, crashed - 1);
+    if (decision.restart) this.due.set(id, now + decision.afterMs);
+    return decision.restart;
+  }
+
+  /** True while a container's restart is still to come: it is not "dead". */
+  has(id: string): boolean {
+    return this.due.has(id);
+  }
+
+  /** Starts each container whose time has come; returns those started. */
+  run(now = Date.now()): string[] {
+    const started: string[] = [];
+    for (const [id, at] of this.due) {
+      if (now < at) continue;
+      this.due.delete(id);
+      if (spawnSync("docker", ["start", id], { stdio: "ignore" }).status === 0) started.push(id);
+    }
+    return started;
+  }
+
+  /** Milliseconds until the next restart is due; Infinity when none is. */
+  next(now = Date.now()): number {
+    return Math.min(Infinity, ...[...this.due.values()].map(at => at - now));
+  }
+}
+
 /** Applies each container's labelled restart policy for one Compose project. `allowed()` false (sealed, preparing): nothing is started. */
 export class RestartSupervisor {
   private readonly events: ContainerEvents;

@@ -310,6 +310,13 @@ export const routerLogName = (scope: "local" | "public", key: string): string =>
 /** The logger of the router's last site (no route for this host): the daemon asks for a path there to mark a point in the log. */
 export const ROUTER_MARK = { logger: "rlocal_mark", path: "/_rlocal/mark/" };
 
+/**
+ * Which requests to a public address are NOT held while their service's generation is pending: a browser's (every
+ * browser's User-Agent begins `Mozilla/`; a person's preview must not hang on a build), and rlocal's own feed's probe
+ * of the route (src/state-feed.ts sends exactly this User-Agent).
+ */
+export const PUBLIC_UNHELD = { browser: "^Mozilla/", feed: "rlocal-feed" };
+
 const routerLog = (name: string): string[] => [`\tlog ${name} {`, "\t\toutput stderr", "\t\tformat json", "\t}"];
 
 export interface RouterLogEntry {
@@ -387,18 +394,34 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     // it is reached at `http://<service>.localhost:<router port>`, which is held.
     const framedOrPlain = (framedOrigins: string[] | undefined) => (framedOrigins ? caddyFramedProxy(proxy, framedOrigins) : ["\treverse_proxy {", ...proxy, "\t}"]);
     if (hold && route.external) {
-      // The public site is never held and never asks the daemon (a person's preview must not depend on it): it says
-      // which generation is live, and which is on its way, from two small files the daemon keeps beside this one.
+      // The public site says which generation is live, and which is on its way, from two small files the daemon keeps
+      // beside this one. A person's browser is never held and never depends on the daemon: it sees the running
+      // version. Every other client (an agent's curl, a test, a script: anything whose User-Agent is not a browser's)
+      // asks the daemon first, as the machine's own shell does, so the first request after an edit is answered by the
+      // edit's generation or by words, never by the version before and never by the router's 502 while the replicas
+      // are replaced (docs/decisions.md "public-hold"). rlocal's own feed probes this site and is never held.
+      const gen = `/etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}`;
       lines.push(
         `http://${route.host}:${route.listen} {`,
         ...routerLog(routerLogName("public", route.upstream)),
         "\t@rlocalPending file {",
-        `\t\troot /etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}`,
+        `\t\troot ${gen}`,
         "\t\ttry_files pending",
         "\t}",
-        `\theader X-Rlocal-Generation {file./etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}/applied}`,
-        `\theader @rlocalPending X-Rlocal-Pending {file./etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}/pending}`,
-        ...framedOrPlain(framed),
+        "\t@rlocalHeld {",
+        `\t\tnot header_regexp User-Agent ${PUBLIC_UNHELD.browser}`,
+        `\t\tnot header User-Agent ${PUBLIC_UNHELD.feed}`,
+        "\t}",
+        "\troute {",
+        "\t\trequest_header -X-Rlocal-Generation",
+        `\t\tforward_auth @rlocalHeld host.docker.internal:${hold} {`,
+        `\t\t\turi /hold?service=${encodeURIComponent(route.upstream)}&public=1`,
+        "\t\t}",
+        // Read after the hold has passed: a held request is labelled with the generation it waited for.
+        `\t\theader X-Rlocal-Generation {file.${gen}/applied}`,
+        `\t\theader @rlocalPending X-Rlocal-Pending {file.${gen}/pending}`,
+        ...framedOrPlain(framed).map(text => `\t${text}`),
+        "\t}",
         "}",
         "",
       );

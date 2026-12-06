@@ -1,7 +1,7 @@
 // The workspace core's first pieces (docs/design/workspace.md): the watcher and generation, the flush barrier, and
 // edit as compare-and-replace. Test names carry the invariant they prove (W2, W8).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -450,7 +450,7 @@ test("W22: a request from inside the machine never gets the previous build's ans
   }
 });
 
-test("W22: the router asks the daemon before a local route's service, in a route block in the one order that works; public routes and the old path are untouched", async () => {
+test("W22: the router asks the daemon before a local route's service, in a route block in the one order that works; a public route asks only for clients that are not browsers; the old path is untouched", async () => {
   const { caddyfile } = await import("../src/compose.ts");
   const { evaluate } = await import("../src/evaluate.ts");
   const { planLocal } = await import("../src/plan.ts");
@@ -472,7 +472,9 @@ test("W22: the router asks the daemon before a local route's service, in a route
   const external = caddyfile({ ...plan, router: { ...plan.router, routes: plan.router.routes.map(route => ({ ...route, external: true })) } }, undefined, 41234);
   for (const route of plan.router.routes) {
     const site = external.slice(external.indexOf(`http://${route.host}:${route.listen} {`));
-    assert.ok(!site.slice(0, site.indexOf("\n}\n")).includes("forward_auth"), `${route.host}: the public site is not held`);
+    const body = site.slice(0, site.indexOf("\n}\n"));
+    // Held for every client but a browser and rlocal's own feed (docs/decisions.md "public-hold"; behaviour: the "public-hold (real Caddy)" test).
+    assert.ok(body.includes(`forward_auth @rlocalHeld host.docker.internal:41234 {`) && body.includes("not header_regexp User-Agent ^Mozilla/") && body.includes("not header User-Agent rlocal-feed"), `${route.host}: the public site holds only clients that are not browsers`);
     // It says the generation from two files beside the Caddyfile, never by asking the daemon.
     assert.ok(site.slice(0, site.indexOf("\n}\n")).includes("header X-Rlocal-Generation {file./etc/caddy/gen/applied}") && site.slice(0, site.indexOf("\n}\n")).includes("header @rlocalPending X-Rlocal-Pending {file./etc/caddy/gen/pending}"), `${route.host}: generation headers on the public site`);
     // ...and the same service has a held site on the router's loopback port, for the machine's own shell.
@@ -1589,5 +1591,128 @@ test("W22 (counted from the router's log): a request from the machine's own shel
     assert.deepEqual([refused.status, refused.headers["X-Rlocal-Hold"]], [503, "refused"]);
   } finally {
     daemon.close();
+  }
+});
+
+test("W12 (an apply's own wait, local Docker): a container of the wave that exits on start is started again by its labelled policy while the wave may still be tried; never one with no label, one that exited 0, or one at the wave's limit", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { WaveRetries, RESTART_LABEL } = await import("../src/docker.ts");
+  const project = `rlocal-w12w-${process.pid}`;
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const make = (name: string, policy: string | undefined, command: string) => docker("create", "--name", `${project}-${name}`, "--restart", "no", "--label", `com.docker.compose.project=${project}`, ...(policy ? ["--label", `${RESTART_LABEL}=${policy}`] : []), "--entrypoint", "sh", "caddy:2-alpine", "-c", command).slice(0, 12);
+  const status = (name: string) => docker("inspect", "--format", "{{.State.Status}}", `${project}-${name}`);
+  try {
+    const once = make("once", "on-failure", "test -f /tmp/second || { touch /tmp/second; exit 4; }; sleep 300");
+    const bare = make("bare", undefined, "exit 4");
+    const never = make("never", "no", "exit 4");
+    for (const name of ["once", "bare", "never"]) docker("start", `${project}-${name}`);
+    await sleep(1500);
+    assert.equal(status("once"), "exited", "Docker itself restarts nothing (policy no)");
+    const retries = new WaveRetries();
+    const now = Date.now();
+    assert.equal(retries.died(bare, 4, 1, 2, now), false, "no label: the old path, Docker's own business");
+    assert.equal(retries.died(never, 4, 1, 2, now), false, "its policy is never");
+    assert.equal(retries.died(once, 0, 1, 2, now), false, "it exited 0");
+    assert.equal(retries.died(once, 4, 2, 2, now), false, "the wave's limit is reached: the wait says it keeps crashing");
+    assert.equal(retries.died(once, 4, 1, 1, now), false, "a re-apply allows no crash at all");
+    assert.equal(retries.next(now), Infinity);
+    assert.equal(retries.died(once, 4, 1, 2, now), true);
+    assert.ok(retries.has(once) && !retries.has(bare), "while its restart is to come a container is not dead");
+    assert.equal(retries.next(now), 100);
+    assert.deepEqual(retries.run(now + 50), [], "not before its time");
+    assert.deepEqual(retries.run(now + 100), [once]);
+    assert.equal(retries.has(once), false);
+    await sleep(1500);
+    assert.equal(status("once"), "running", "started again, and this time it stays up");
+    assert.equal(status("bare"), "exited");
+    assert.equal(status("never"), "exited");
+  } finally {
+    for (const name of ["once", "bare", "never"]) spawnSync("docker", ["rm", "--force", `${project}-${name}`], { stdio: "ignore" });
+  }
+});
+
+test("public-hold (real Caddy): a public address asks the daemon's hold for every client that is not a browser, and for no browser and not rlocal's own feed; a held request is labelled with the generation it waited for; a refusal is the hold's words; X-Rlocal-Wait reaches the hold", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { caddyfile, GENERATION_DIR, PUBLIC_UNHELD } = await import("../src/compose.ts");
+  const { evaluate } = await import("../src/evaluate.ts");
+  const { planLocal } = await import("../src/plan.ts");
+  const { createServer, request: ask } = await import("node:http");
+  const listen = (handler: Parameters<typeof createServer>[1]) => new Promise<{ port: number; close: () => void }>(resolve => {
+    const server = createServer(handler);
+    server.listen(0, "0.0.0.0", () => resolve({ port: (server.address() as { port: number }).port, close: () => server.close() }));
+  });
+  // The service (answers with its own "version"), and the daemon's hold (answers as told, after the wait it is told).
+  const upstream = await listen((_request, response) => response.end("the service answered\n"));
+  const asked: Array<{ url: string; wait?: string; agent?: string }> = [];
+  let hold = { status: 200, waitMs: 0, generationAfter: "7" };
+  const dir = join(scratch().root, "..", "caddy-hold");
+  const holder = await listen((request, response) => {
+    asked.push({ url: request.url ?? "", ...(request.headers["x-rlocal-wait"] ? { wait: String(request.headers["x-rlocal-wait"]) } : {}), agent: String(request.headers["user-agent"] ?? "") });
+    setTimeout(() => {
+      // As the daemon does it: the generation is published for the router before the held request is let go.
+      writeFileSync(join(dir, "gen", "applied"), hold.generationAfter);
+      if (hold.status === 200) return void response.writeHead(200, { "X-Rlocal-Generation": hold.generationAfter }).end();
+      response.writeHead(503, { "Retry-After": "2", "X-Rlocal-Hold": "refused", "Content-Type": "text/plain; charset=utf-8" }).end("rlocal: generation 8 failed to build: boom; this is not your service answering\n");
+    }, hold.waitMs);
+  });
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  const route = { ...plan.router.routes[0]!, external: true, port: upstream.port };
+  const text = caddyfile({ ...plan, router: { ...plan.router, routes: [route] } }, "token", holder.port);
+  assert.ok(text.includes(`not header_regexp User-Agent ${PUBLIC_UNHELD.browser}`) && text.includes(`not header User-Agent ${PUBLIC_UNHELD.feed}`));
+  mkdirSync(join(dir, "gen"), { recursive: true });
+  mkdirSync(join(dir, "site"), { recursive: true });
+  assert.equal(GENERATION_DIR, "router/gen");
+  writeFileSync(join(dir, "gen", "applied"), "6");
+  writeFileSync(join(dir, "gen", "pending"), "7");
+  writeFileSync(join(dir, "Caddyfile"), text);
+  const name = `rlocal-hold-${process.pid}`;
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    docker("run", "-d", "--name", name, "--add-host", "host.docker.internal:host-gateway", "--add-host", `${route.upstream}:host-gateway`, "-p", `127.0.0.1::${route.listen}`, "-v", `${dir}:/etc/caddy`, "caddy:2-alpine", "caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile");
+    const port = Number(docker("port", name, `${route.listen}/tcp`).split("\n")[0]!.split(":").pop());
+    const get = (headers: Record<string, string>) => new Promise<{ status: number; generation?: string; pending?: string; hold?: string; body: string; ms: number }>((resolve, reject) => {
+      const began = Date.now();
+      const sent = ask({ host: "127.0.0.1", port, path: "/x", headers: { host: `${route.host}:${route.listen}`, ...headers } }, response => {
+        let body = "";
+        response.on("data", chunk => (body += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, generation: response.headers["x-rlocal-generation"] as string | undefined, pending: response.headers["x-rlocal-pending"] as string | undefined, hold: response.headers["x-rlocal-hold"] as string | undefined, body, ms: Date.now() - began }));
+      });
+      sent.on("error", reject);
+      sent.end();
+    });
+    // Until the router answers at all.
+    for (let tries = 0; tries < 50; tries += 1) {
+      if (await get({ "user-agent": "Mozilla/5.0 (warm-up)" }).then(answer => answer.status === 200, () => false)) break;
+      await sleep(200);
+    }
+    asked.length = 0;
+    // A browser: never asks the daemon; the running version, labelled as what is applied and what is pending.
+    const browser = await get({ "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", "sec-fetch-mode": "navigate" });
+    assert.deepEqual([browser.status, browser.generation, browser.pending, browser.body], [200, "6", "7", "the service answered\n"]);
+    const feed = await get({ "user-agent": "rlocal-feed" });
+    assert.deepEqual([feed.status, feed.generation], [200, "6"]);
+    assert.deepEqual(asked, [], "neither asked the hold");
+    // curl, node's fetch (which sends Sec-Fetch-Mode), and a client that names nothing: held, then labelled with the generation waited for.
+    hold = { status: 200, waitMs: 700, generationAfter: "7" };
+    const curl = await get({ "user-agent": "curl/8.7.1" });
+    assert.deepEqual([curl.status, curl.generation, curl.body], [200, "7", "the service answered\n"]);
+    assert.ok(curl.ms >= 650, `held for the hold's time (${curl.ms} ms)`);
+    hold.waitMs = 0;
+    const node = await get({ "user-agent": "node", "sec-fetch-mode": "cors" });
+    const bare = await get({});
+    assert.deepEqual([node.status, bare.status, asked.length], [200, 200, 3]);
+    assert.ok(asked.every(one => one.url === `/hold?service=${route.upstream}&public=1`), JSON.stringify(asked));
+    // The caller that will not wait says so to the hold itself; the hold's refusal is what the caller gets.
+    hold = { status: 503, waitMs: 0, generationAfter: "7" };
+    const refused = await get({ "user-agent": "curl/8.7.1", "x-rlocal-wait": "0" });
+    assert.deepEqual([refused.status, refused.hold, refused.body], [503, "refused", "rlocal: generation 8 failed to build: boom; this is not your service answering\n"]);
+    assert.equal(asked.at(-1)?.wait, "0");
+    // A spoofed generation header from outside is not passed on as the daemon's.
+    hold = { status: 200, waitMs: 0, generationAfter: "7" };
+    const spoofed = await get({ "user-agent": "Mozilla/5.0", "x-rlocal-generation": "99" });
+    assert.equal(spoofed.generation, "7");
+  } finally {
+    spawnSync("docker", ["rm", "--force", name], { stdio: "ignore" });
+    upstream.close();
+    holder.close();
   }
 });
