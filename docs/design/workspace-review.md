@@ -2476,3 +2476,215 @@ run had no such caller in it (its two clients were a `curl` and a browser's `Use
 The counts are unchanged.
 
 **2026-12-05 verdict on v8 (`docs/design/workspace.md` at commit `5aac998`), with the addendum: does not pass; 0 open blocker, 3 open major, 8 open minor.**
+
+## Review of v9 (round 9)
+
+Reviewed: `docs/design/workspace.md` at commit `08515b3` (v9), the diff `5aac998..08515b3`,
+`docs/decisions.md` public-hold-3 (`7aac3d4`), and the code: committed at HEAD (`26f032a`) and the
+daemon owner's uncommitted working tree (`src/alive.ts`, new; `src/cli.ts`,
+`src/workspace-server.ts`, `src/compose.ts`, `test/workspace.test.ts`, `docs/speed/loop.md`
+"Lifetime", all modified and not committed). Everything here was read. Nothing was run: no
+raildev, no sandbox, no test, no type check.
+
+**Verdict: does not pass. 0 blocker, 3 major, 8 minor.** All three majors of round 8 are closed.
+The three new ones come from what v9 itself changed (the per-service release) and from what the
+build of step 6 shows about 4.6. Two need a decision of the coordinator's; one is text.
+
+### 1. Every change of behaviour in the diff
+
+| Change | Intended | Coherent and complete |
+|---|---|---|
+| Browser test is the `User-Agent` alone; no `User-Agent` is held | yes (public-hold-2) | yes; agrees with `src/compose.ts` 318, 411 to 414 |
+| Hold released per service; label per service; both sites | yes (public-hold-3, 1) | **no: major 1.** Four places still state the old rule or a definition the new rule breaks |
+| Router fails open on both sites, `X-Rlocal-Daemon: gone`, no label | yes (public-hold-3, 4) | yes as a rule; who counts such a pass is not said (q6) |
+| Sibling by public address is held; third parties held; failed build refuses non-browsers | yes (public-hold-3, 2 and 3) | yes; the costs are stated and attributed to the decision |
+| `/state` counts | yes (public-hold-3, 5) | names only; `stale` has no definition that survives the per-service release (major 1c) |
+| The 4.6 fallback deleted; daemon detached, `rlocal alive` the one session | yes | yes; the hole it leaves is major 2 |
+| `rlocal alive` restarts a silent daemon (proposal) | flagged as proposal | built already, differently (q1) |
+| Work-in-hand comparison table | flagged | one row is wrong about what ends (major 3) |
+| Section 15 items 6, 7, 8 and 9 deleted | **not announced, and I take it for an accident** | the list now runs 5c, then 10 (q2) |
+| S1's row in section 8, W22, section 15 items 4a, 5a to 5c, 6.5's sentence, build step 6 | yes | yes |
+
+### 2. The round-8 findings
+
+- **Major 1 (callers the hold catches unnamed): closed.** (a) Item 1 of 4.2, the "still not held"
+  list and W22 now say a sibling by its public address is held and by its internal name is not;
+  the hanging page is stated with its bound. (b) "A build that stays failed" says who is refused
+  and for how long. (c) Webhooks and third parties are named with what they get. Each cost is
+  marked as accepted by public-hold-3. Neither case was run, and the text says so.
+- **Major 2 (4.2 against the decision and the code): closed.** The ten changes: 1 done (header and
+  4.2 cite all three). 2 done (the `Sec-Fetch-Mode` clause gone, the reason given, no
+  `User-Agent` held). 3 done (269 lines, 204 the feed's, none the platform's; the rule kept).
+  4 done (20 to 310 s on raildev; production unmeasured; 60 s by decision). 5 done (both runs
+  cited). 6 done (second figure; the cause of the lag and what holds). 7 done ("A build longer
+  than the bound", and S1's row). 8 done (W22). 9 done (section 15, 5a and 5b). 10 done (it was
+  major 1).
+- **Major 3 (the fallback): closed by deletion.** (a) and (b) went with it. (c) is now a decision
+  (public-hold-3, 4) and is in the text as not built.
+- p1 closed ("never depends on the daemon"; "When the hold cannot be reached"). p2 closed (counted
+  from the transcript, with the reason). p3 closed. p4 closed (S1's row carries the 502 window).
+  p5 closed ("to be built"). p6 closed. **p7 half closed**: 4.6 and 15 item 4a say the session
+  list was not recorded; W17's row is unchanged and still does not ask for it (q7). p8 is the
+  build's; it is corrected in the working tree's `src/compose.ts` 393 to 395, not committed.
+
+### 3. Claims
+
+v9 adds no `[code-N]` mark and says so. It leans on `[reviewer]` and `[reported]`.
+
+- `[reviewer]`, seven statements attributed to me (the hold ignores `public=1`; a hold request
+  flushes and starts the build; the old daemon is told to go before the new one listens; no error
+  handler in the generated file; stale counted for the local site only; the merge sentence in no
+  file; `heartbeat()` called by nothing): 7 confirmed against HEAD, 0 wrong.
+- `[reported]`, checked against the record: the public hold's numbers agree with
+  `docs/speed/loop.md` 884 to 939. The gating run's numbers (147 s, 139 s, 40 s, sandbox
+  `7eb61548`) agree with `docs/speed/loop.md` "Lifetime", **which is in the working tree and not
+  committed**; the design cites the run with no file. Cite it once it is committed.
+- Two unmarked statements about the build are wrong against the working tree: "The builder's rule
+  as reported does not include this" (it does: q1), and "A seal, a `preparing` fork and a restore
+  are work and end" (major 3).
+
+### 4. Built against decided
+
+At HEAD, committed: nothing of public-hold-3 and nothing of step 6. `src/` differs from `bac05a6`
+only in `src/sandbox.ts` (`attachById`). 4.2's "Built" and "Decided and being built" lists are
+right about HEAD, and 4.6's "As built" paragraph is still true of HEAD.
+
+In the working tree, not committed:
+
+| | Text | Code |
+|---|---|---|
+| Per-service release and label | decided, being built | not there. `hold()` still waits for the generation |
+| Fail open, `X-Rlocal-Daemon: gone` | decided, being built | not there. No `handle_errors`, no such header anywhere in `src/` |
+| `/state` counts | `local`, `publicHeld`, `publicUnheld`, `stale`, `unheldWhilePending`, `holds.public` | `router: { local, public, stale }` as before |
+| Daemon detached, `rlocal alive` the counted session | 4.6 | built: `alive()` in `src/cli.ts`, `src/alive.ts`. The session's command is still `rlocal up --serve --durable`, which becomes `rlocal alive` and spawns the daemon detached |
+| Work in hand | 4.6's table | `workInHand()`: a request being answered, a build running or waiting, a live run, `lock !== "open"`. Every route counts but `/alive` and `/up/reply`; the router's hold does not go through it and is not work |
+| Restart of a silent daemon | "proposed; the builder's rule does not include this"; silence is not "no work" | built: started again at most every 30 s; **after one linger of silence the session exits** (`aliveDecision`) |
+| Lock states | "a seal, a `preparing` fork and a restore end"; `failed` proposed for one linger | every state but `open` is work for as long as it lasts, `failed` included |
+| Linger | half the sandbox's own idle timeout | read from `seed.json`; after a resume that is the first sandbox's timeout (the builder's record, item 3) |
+| Session started again by a returning client | "a client that attaches starts the session again at once" | nothing in `mcp/` or `src/sandbox.ts` reads `alive.session.running`; the builder's record asks the client owner for it |
+| Door A's three rows, `hold`, the idled-out message | 4.6, step 6 | not there |
+
+### Findings
+
+**Major 1. The per-service release is not carried through what depends on it.** The new
+paragraph says the hold on a service ends when that service's replicas are ready and the label
+is per service, on both sites. Four other places were left as they were:
+
+- (a) 4.2 item 1 still says a request "is held until that generation is applied" and that every
+  response carries "`X-Rlocal-Generation: <applied>`". Both are the old rule.
+- (b) The label of a service the generation does not rebuild is not defined. "The newest
+  generation whose replicas of it are all ready" reads, for a service generation `n` did not
+  touch, as the last generation that did rebuild it. Then an agent that edits (generation `n`)
+  and asks an untouched service gets a label below `n`, with no `X-Rlocal-Pending` once `n` is
+  applied, and by item 1's own teaching concludes it was answered by old code. If instead the
+  label of an untouched service advances with the applied generation, the text has to say so.
+- (c) **The stale-read count's definition is now false.** "Requests that reached a service from
+  inside the VM while `applied` was behind `generation` (zero by construction through the
+  router)". Under the per-service release every correctly released request to the first of two
+  rebuilt services is answered while `applied` is behind. Counted as written, a correct run is
+  not green. The count needs the per-service definition: answered by replicas older than the
+  newest generation that rebuilds that service. `/state`'s `stale` is that number and has no
+  other definition in the text.
+- (d) There are now two "live" generations. `railway_status` and every tool result name the
+  applied generation; a `curl` a second earlier may carry `n` while status still says `n-1`
+  applied, `n` pending. One sentence saying which is which, and that a service's label may be
+  ahead of the applied generation and never behind what answered.
+
+Evidence: v9 lines 453 to 470 and 600 to 616 against the paragraph "During a build, and after one
+fails". Major because the count gates every story run and the builder is building from this text
+now.
+
+**Major 2. After `rlocal alive` exits, the user who comes back is working in a sandbox that will
+be taken, and the design has no rule for it.** With the fallback gone the daemon answers until
+the reap, so a call that arrives after the idle exit succeeds. It holds nothing: work in hand
+matters only to a running session, and a request on a held stream is not a session (4.6's own
+measurement). 4.6 says only "a client that attaches starts the session again at once". A door-B
+host left open over lunch is attached already; its next call is not an attach. The window is up
+to two idle timeouts (2.3 measured). The builder's record states the hole and the remedy
+(`docs/speed/loop.md`, "Lifetime", "For the client owner", item 2: when `alive.session.running`
+is false, start the session with that same call) and no client does it. What the user gets
+without it: a sandbox destroyed mid-work, data gone, the idled-out message. Required: the rule in
+4.6 (every call from outside that finds the session ended starts it before going on; through
+door A the door's process does on reconnect, and what a door-A turn with no client does is
+already the "no session and no client" paragraph), a leg in W17, and the hosted row of 16.2
+already says it for production.
+
+**Major 3. A lock state that does not end holds a sandbox for ever, and it is three states, not
+one.** The author flags `failed` and proposes one linger, undecided. The flag's own sentence, "a
+seal, a `preparing` fork and a restore are work and end", is wrong by the design's own 5.2:
+ready step 8 "waits in `preparing` for a client; not a failure" (line 851). So a fork that no
+client ever visits is in `preparing` for ever, is work in hand for ever, and never idles out,
+against 4.6's "an untouched fork ... all idle out" and S9's eleven forks. `sealed` is the same
+for a base whose client died between seal and unseal. As built all three hold
+(`lock !== "open"`, `src/workspace-server.ts`, `workInHand`). This must be decided for the design
+to pass: it is the difference between forks that clean themselves up and forks that are billed
+until someone finds them.
+
+**Minors.**
+
+- q1. **The restart proposal is built, and differently.** The text says the builder's rule does
+  not include restarting a silent daemon, and proposes that silence never counts as "no work".
+  The working tree restarts it at most every 30 s and ends the session after one linger of
+  silence. The two differ in exactly the case that matters (a daemon that cannot start). Needs a
+  decision; my recommendation is the built one, because the proposal holds a broken sandbox for
+  ever.
+- q2. Section 15 items 6 to 9 are gone (fork of a fork and fork timings; watcher order and
+  `RAILWAY_SANDBOX_ID` in an exec; `restart: no` after a checkpoint; LFS, seal and export
+  times). Nothing says they were answered. Restore them, or say what closed each. One is now
+  load-bearing: the working tree's `serve` chooses `rlocal alive` on `RAILWAY_SANDBOX_ID` being
+  set.
+- q3. **The bound is stated as a fact beside a measurement that breaks it.** "No later than two
+  idle timeouts", "at most 2.5 times", "on Free: at most 12.5 minutes", and W17 (f) "gone within
+  2.5 times". One run took 2.3 from the last exec; the other (`[measured-B]`) took 117 s on 60.
+  As worded, W17 (f) fails on a repeat of the first run (0.5 + 2.3). This may stand as an unknown
+  with a rule, but then the words must be "about two; measured 1.95 and 2.3 on a one-minute
+  timeout; whether the excess is fixed is unknown", W17 (f) records the time and asserts a bound
+  with the measured margin, and the Free figure is "about". Note also that 2.3 was measured from
+  the last exec, not from the session's end, so it is not yet a measurement of the design's
+  bound.
+- q4. "Asking is not work" is settled by the code and needs no decision: only `/alive`,
+  `/up/reply` and the router's hold are excluded; a polling `railway_status` counts, as the
+  table says. The text should take that, and add the one thing it does not say: **a request held
+  by the router is not work**, or a third party's monitor would hold a sandbox alive now that
+  public requests reach the daemon.
+- q5. The export row needs no decision either: the daemon's part of an export is requests
+  (`/seal`, `/snapshot`, `/git`) and a lock state, all counted. The client's download between
+  them is not seen by the daemon and is covered only while it is shorter than a linger (30 s on
+  a one-minute timeout). Say so.
+- q6. Fail open: "a request passed this way while a build was pending is counted", in the
+  daemon's `/state`. The daemon was not there. Say from what it counts on return (the router's
+  log), or that it cannot.
+- q7. W17 should record the guest's session list at each observation (p7), and the idle timeout
+  the linger was derived from: after a resume the build reads the first sandbox's (item 3 of the
+  builder's record), so "half the sandbox's own idle timeout" is not true of a resumed sandbox.
+- q8. The door-A rows and `hold` may stand as they are: flagged, tied to build step 10 and step
+  6, with the interim consequence stated. Nothing to decide. The sentence "So the user's laptop
+  sleeping does not destroy a working agent's sandbox", which follows the table unqualified,
+  should carry the qualification the table gives it.
+
+### What must change for v10 to pass
+
+Of the author's flags: the costs "accepted by decision" stand as they are. The door-A rows,
+`hold`, the export row and "asking is not work" stand with the sentences in q4, q5 and q8. The
+2.3 stands as an unknown once reworded (q3). Three things need the coordinator:
+
+1. **A lock state that does not end by itself (major 3).** Options: (a) `failed`, `preparing`
+   waiting at step 8, and `sealed` each count as work for one linger after they are entered and
+   then no longer, so the sandbox idles out and is captured; (b) they are never work; (c) only
+   `failed` is bounded, and `preparing` and `sealed` hold, in which case "an untouched fork idles
+   out" and S9's cleanup are withdrawn. I would take (a); `sealing`, `closing` and `preparing`
+   before step 8 stay work, since they end.
+2. **A daemon that does not answer `rlocal alive` (q1).** Options: (a) as built: restart every
+   30 s, exit after one linger of silence; (b) as proposed: restart, and never treat silence as
+   no work.
+3. **Who starts the session again after an idle exit (major 2).** Options: (a) every call from
+   outside checks `alive.session.running` and starts it first, as the builder asks; (b) only an
+   attach does, and the window is stated as a cost with its message; (c) the client heartbeats
+   instead. (a) is the only one under which a returning user is safe.
+
+And one for the author with the builder, no decision needed unless they disagree: the label of a
+service a generation does not rebuild (major 1b).
+
+Then text: major 1 (a) to (d); the rule and W17 leg of major 2; q2 to q8.
+
+**2026-12-05 verdict on v9 (`docs/design/workspace.md` at commit `08515b3`): does not pass; 0 open blocker, 3 open major, 8 open minor.**
