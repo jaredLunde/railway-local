@@ -2118,3 +2118,20 @@ test("sweep facts: a fork run's time is split into ours, the platform's and the 
   assert.deepEqual(chain.steps.find(step => step.step.startsWith("in the chain"))!, { step: "in the chain only: the first fork is copied and runs before this one is asked for", owner: "platform", start: 17, end: 25 });
   assert.equal(forkSplit([{ phase: "cli:start", ts: t(0) }], () => undefined), undefined, "no fork ended: no split");
 });
+
+test("ready failed: a step the daemon marks damaged says the disk cannot be used and what to do instead; any other reads as before", async () => {
+  const { readyFailedSaid } = await import("../src/sandbox.ts");
+  const plain = readyFailedSaid({ n: 1, what: "remove workload containers without starting them", reason: "Error response from daemon: no such container" });
+  assert.equal(plain, "the ready procedure failed at step 1 (remove workload containers without starting them): Error response from daemon: no such container");
+  const reason = 'this disk\'s filesystem is damaged (the kernel says "structure needs cleaning" of the engine\'s own directory): Error response from daemon: cannot remove container "558a6a729ced": unable to remove filesystem: unlinkat /var/lib/docker/containers/558a/.tmp-config.v2.json3550370826: structure needs cleaning';
+  const damaged = readyFailedSaid({ n: 1, what: "remove workload containers without starting them", reason, damaged: true });
+  // The daemon's reason whole, then the remedy: another disk, not another try.
+  assert.ok(damaged.startsWith(`the ready procedure failed at step 1 (remove workload containers without starting them): ${reason}\n`));
+  assert.match(damaged, /another try on it will not help\. Destroy this sandbox and start without the capture, from the branch it exported/);
+  assert.match(damaged, /not Docker's own directory/);
+  assert.equal(readyFailedSaid(undefined), "the ready procedure failed at step undefined (undefined): no reason given");
+  const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('if (answer.reply.step?.damaged) mark("copy:disk-damaged", { box: id, step: answer.reply.step.n });'));
+  // The resume's vouching sentence names Docker's own directory among what no manifest covers.
+  assert.ok(source.includes("Docker's own directory (its containers' state and the engine's own files), which no manifest covers; and the data stores, which recover by themselves"));
+});

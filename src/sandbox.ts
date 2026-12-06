@@ -766,14 +766,17 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
         found = state.reply?.lock ?? "no lock word";
         mark("copy:lock-before", { box: id, lock: found, ms: Math.round(performance.now() - began), attempt });
       }
-      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string; data?: unknown }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataIsFresh(dataSaid(ready)) ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
+      const answer = await connectionTo(target).request<{ lock?: string; step?: ReadyStepFailed; headMoved?: string; data?: unknown }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataIsFresh(dataSaid(ready)) ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
       if (answer.status === 200 && answer.reply.lock === "open") {
         // What the DAEMON took the data to be (it may have read the disk, and may answer `unknown`), beside what this side said.
         const data = readyDataOf(answer.reply, dataSaid(ready));
         mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), data: data.is, dataBy: data.by, dataSaid: dataSaid(ready), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}), ...(Array.isArray((answer.reply as { steps?: unknown }).steps) ? { steps: stepsSaid((answer.reply as { steps: Array<{ step: string; ms: number }> }).steps) } : {}) });
         return void say((data.is === "unknown" ? (text: string) => `${sym.warn}${c.dim(text.slice(1))}` : c.dim)(madeReadySaid({ kind: ready.kind, data: data.is, by: data.by, ...(data.why ? { why: data.why } : {}) }, found, Math.round(performance.now() - began))));
       }
-      if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
+      if (answer.status === 200 && answer.reply.lock === "failed") {
+        if (answer.reply.step?.damaged) mark("copy:disk-damaged", { box: id, step: answer.reply.step.n });
+        throw Object.assign(new Error(readyFailedSaid(answer.reply.step)), { final: true });
+      }
       last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
     } catch (error) {
       if ((error as { final?: boolean }).final) throw error;
@@ -782,6 +785,25 @@ async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<B
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   throw new Error(`the copy was not made ready: ${last}`);
+}
+
+/** The step of the daemon's ready procedure that failed, as `/ready` and `/state` say it. `damaged`: the kernel will not trust the disk's filesystem. */
+export interface ReadyStepFailed {
+  n: number;
+  what: string;
+  reason?: string;
+  damaged?: boolean;
+}
+
+/**
+ * What is said when the ready procedure failed. A step the daemon marks `damaged` (run 33-B2: Docker could not remove
+ * a container on a disk resumed from a teardown capture, "structure needs cleaning") is not one to try again: the
+ * remedy is another disk. The daemon's reason is given whole either way. Pure.
+ */
+export function readyFailedSaid(step: ReadyStepFailed | undefined): string {
+  const said = `the ready procedure failed at step ${step?.n} (${step?.what}): ${step?.reason ?? "no reason given"}`;
+  if (!step?.damaged) return said;
+  return `${said}\n  This disk cannot be used, and another try on it will not help. Destroy this sandbox and start without the capture, from the branch it exported: what a manifest vouches for is rlocal's own tree, the home's files and the workspace, not Docker's own directory, which is where the damage is.`;
 }
 
 export const daemonCommand = (slug: string): string => sessionCommand(remoteProjectDir(slug), TOOL_DIR);
@@ -2143,7 +2165,7 @@ export function captureDiskSaid(line: string): { whole: boolean; tree?: string; 
   if (whole)
     return {
       whole: true,
-      say: `the capture's manifest is its own teardown step's: closed, of this sandbox, of the kind a teardown writes; no file in ${whole[1] ?? "its"} vouched trees (rlocal's own tree, the home's profile files and handover note, the workspace) is newer than the moment that step found the disk still, and the ${whole[2] ?? "last-written"} files it hashed are what it saved. Not checked: that nothing was written between that moment and the capture in a way that left no newer file, and the data stores, which recover by themselves`,
+      say: `the capture's manifest is its own teardown step's: closed, of this sandbox, of the kind a teardown writes; no file in ${whole[1] ?? "its"} vouched trees (rlocal's own tree, the home's profile files and handover note, the workspace) is newer than the moment that step found the disk still, and the ${whole[2] ?? "last-written"} files it hashed are what it saved. Not checked: that nothing was written between that moment and the capture in a way that left no newer file; Docker's own directory (its containers' state and the engine's own files), which no manifest covers; and the data stores, which recover by themselves`,
     };
   const tree = /^disk crash-tree (\S+) (.*)$/.exec(line);
   if (tree) {
