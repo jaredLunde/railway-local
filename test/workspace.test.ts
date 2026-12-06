@@ -1470,3 +1470,123 @@ test("W3 (daemon's half): a snapshot is taken where rlocal's own state directory
     daemon.close();
   }
 });
+
+// ---- what the router saw: errors since the live generation, and stale reads (design 4.2, "counted") ----
+
+test("W22 (the router's own log): on the workspace path every route to a service and the router's last site write an access line the daemon can read; real Caddy accepts the file; the old path logs nothing", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
+  const { caddyfile, parseRouterLog, routerLogName, ROUTER_MARK } = await import("../src/compose.ts");
+  const { evaluate } = await import("../src/evaluate.ts");
+  const { planLocal } = await import("../src/plan.ts");
+  const evaluated = evaluate(join(import.meta.dirname, "..", "demo", ".railway", "railway.ts"), { environment: "local" });
+  const plan = planLocal(evaluated.project, { root: evaluated.root, environment: "local", routerPort: 8080, hostPort: (_key: string, internal: number) => internal, secret: (key: string) => `secret-for-${key}`, overrides: {}, resolveRepo: (repo: string) => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 2 });
+  assert.ok(!caddyfile(plan).includes("\tlog "), "no access log on the old path");
+  const publicPlan = { ...plan, router: { ...plan.router, routes: plan.router.routes.map(route => ({ ...route, external: true })) } };
+  const { root } = scratch();
+  for (const [name, text] of [["local", caddyfile(plan, "token", 41234)], ["public", caddyfile(publicPlan, "token", 41234)]] as const) {
+    for (const route of plan.router.routes) assert.ok(text.includes(`\tlog ${routerLogName("local", route.upstream)} {`), `${name}: ${route.upstream}'s held site is logged`);
+    if (name === "public") for (const route of plan.router.routes) assert.ok(text.includes(`\tlog ${routerLogName("public", route.upstream)} {`), `${route.upstream}'s public site is logged`);
+    assert.ok(text.includes(`\tlog ${ROUTER_MARK.logger} {`));
+    // The router itself is asked: a file it would refuse stops every sandbox's router.
+    const dir = join(root, "..", `caddy-${name}`);
+    mkdirSync(join(dir, "gen"), { recursive: true });
+    mkdirSync(join(dir, "site"), { recursive: true });
+    writeFileSync(join(dir, "Caddyfile"), text);
+    let said = "";
+    try {
+      said = execFileSync("docker", ["run", "--rm", "-v", `${dir}:/etc/caddy:ro`, "caddy:2-alpine", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      assert.fail(`Caddy refused the ${name} file: ${String((error as { stderr?: string }).stderr ?? error).split("\n").filter(line => /error|Error/.test(line)).slice(0, 3).join(" | ")}`);
+    }
+    assert.match(said, /Valid configuration/);
+  }
+  // Lines as Caddy 2.11 really wrote them (a throwaway router, 2026-12-06): a 500 with a query, a mark, and noise.
+  const boom = parseRouterLog('{"level":"error","ts":1796516946.278916,"logger":"http.log.access.rlocal_local_api","msg":"handled request","request":{"remote_ip":"192.168.215.1","proto":"HTTP/1.1","method":"GET","host":"api.localhost:8080","uri":"/boom?token=abc","headers":{"Accept":["*/*"]}},"duration":0.001055812,"size":6,"status":500,"resp_headers":{"Content-Type":["text/plain"],"X-Rlocal-Generation":["7"]}}');
+  assert.deepEqual(boom, { logger: "rlocal_local_api", arrived: 1796516946278, answered: 1796516946279, method: "GET", path: "/boom", status: 500, generation: 7 });
+  const mark = parseRouterLog('{"level":"info","ts":1796516946.3456404,"logger":"http.log.access.rlocal_mark","msg":"handled request","request":{"method":"GET","host":"127.0.0.1","uri":"/_rlocal/mark/7"},"duration":0.00009,"status":404,"resp_headers":{}}');
+  assert.deepEqual([mark?.logger, mark?.path], [ROUTER_MARK.logger, `${ROUTER_MARK.path}7`]);
+  const refused = parseRouterLog('{"ts":1.5,"logger":"http.log.access.rlocal_local_api","request":{"method":"GET","uri":"/"},"duration":0.5,"status":503,"resp_headers":{"X-Rlocal-Hold":["refused"],"X-Rlocal-Generation":["3"]}}');
+  assert.deepEqual([refused?.refused, refused?.status, refused?.arrived], [true, 503, 1000]);
+  for (const noise of ["", "not json", '{"level":"info","logger":"http.log.access.other","ts":1}', '{"level":"info","msg":"serving initial configuration"}']) assert.equal(parseRouterLog(noise), undefined);
+});
+
+test("seen: /wait and /run say what the router saw answered 5xx since the live generation went live, by service, method, path and status; an error of the version before is not this version's; the hold's own refusal is not the service's", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  // The router's log reaches the daemon a moment after the request was answered: the mark is what makes "seen" complete.
+  const late: Array<() => void> = [];
+  const daemon: InstanceType<typeof WorkspaceCore> = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), rebuilds: paths => (paths.some(path => path.startsWith("src/")) ? ["api"] : []), mark: token => void setTimeout(() => (late.splice(0).forEach(deliver => deliver()), daemon.observe({ mark: token })), 30) }).start();
+  const request = (status: number, path: string, more: Partial<{ service: string; local: boolean; method: string; generation: number; refused: boolean; at: number }> = {}) => ({ service: "api", local: false, method: "GET", path, status, arrived: more.at ?? Date.now(), answered: more.at ?? Date.now(), ...more });
+  type Seen = { seen?: { generation: number; errors: Array<{ service: string; method: string; path: string; status: number; count: number }> } };
+  try {
+    const clean = (await daemon.handle("/wait", {})).reply as Seen & { applied: number };
+    assert.deepEqual(clean.seen, { generation: clean.applied, errors: [] });
+    // A person's browser, an agent's curl through the public address, the machine's own shell: all are what was seen.
+    daemon.observe(request(500, "/posts"));
+    daemon.observe(request(500, "/posts"));
+    daemon.observe(request(502, "/posts", { method: "POST", local: true, generation: clean.applied }));
+    daemon.observe(request(200, "/health"));
+    daemon.observe(request(404, "/nope"));
+    daemon.observe(request(503, "/posts", { refused: true, local: true }));
+    // One whose log line has not arrived when the reply is being made: the mark waits for it.
+    late.push(() => daemon.observe(request(500, "/late", { service: "web" })));
+    const ran = (await daemon.handle("/run", { command: "true" })).reply as Seen;
+    assert.deepEqual(ran.seen, { generation: clean.applied, errors: [{ service: "api", method: "GET", path: "/posts", status: 500, count: 2 }, { service: "api", method: "POST", path: "/posts", status: 502, count: 1 }, { service: "web", method: "GET", path: "/late", status: 500, count: 1 }] });
+    assert.deepEqual((daemon.state() as { router: object }).router, { local: 1, public: 5, stale: 0, errors: 4 });
+    // A new generation goes live: what the version before answered is not held against it; a line of the old version that arrives late is not either.
+    const before = Date.now() - 1;
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 'fixed';\n");
+    const fixed = (await daemon.handle("/wait", {})).reply as Seen & { applied: number };
+    assert.deepEqual([fixed.applied, fixed.seen], [clean.applied + 1, { generation: clean.applied + 1, errors: [] }]);
+    daemon.observe(request(500, "/posts", { at: before - 5000 }));
+    daemon.observe(request(500, "/still-broken"));
+    assert.deepEqual(((await daemon.handle("/wait", {})).reply as Seen).seen?.errors, [{ service: "api", method: "GET", path: "/still-broken", status: 500, count: 1 }]);
+  } finally {
+    daemon.close();
+  }
+  // With no router log being read (the old path, a test): no `seen` at all, rather than an empty one that reads as "no errors".
+  const plain = await core();
+  try {
+    assert.equal(((await plain.core.handle("/wait", {})).reply as Seen).seen, undefined);
+  } finally {
+    plain.core.close();
+  }
+});
+
+test("W22 (counted from the router's log): a request from the machine's own shell that reached a service with a generation older than one raised for that service before it arrived is a stale read; a held request, a public one, another service's and one that arrived first are not", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  const daemon: InstanceType<typeof WorkspaceCore> = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => (await sleep(150), { ok: true }), rebuilds: paths => (paths.some(path => path.startsWith("src/")) ? ["api"] : []), mark: token => daemon.observe({ mark: token }) }).start();
+  const local = (generation: number, arrived: number, more: Partial<{ service: string; local: boolean }> = {}) => daemon.observe({ service: "api", local: true, method: "GET", path: "/health", status: 200, arrived, answered: arrived + 5, generation, ...more });
+  try {
+    const first = daemon.applied;
+    const earlier = Date.now();
+    await sleep(20);
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 2;\n");
+    const raised = await daemon.workspace.flush();
+    assert.equal(raised, first + 1);
+    await sleep(20);
+    const after = Date.now();
+    // Arrived before the change was made: the old version is the right answer.
+    local(first, earlier);
+    // Arrived after it, held, answered by the new version: what the hold does.
+    local(raised, after);
+    // Public (a person's preview is never held), and another service the change does not rebuild.
+    local(first, after, { local: false });
+    local(first, after, { service: "web" });
+    assert.equal(daemon.router.stale, 0);
+    // The one the hold exists to prevent: arrived after the change, answered by the version before.
+    local(first, after);
+    const said = (daemon.state() as { router: { stale: number; staleSamples: string[]; local: number; public: number } }).router;
+    assert.deepEqual([said.stale, said.local, said.public], [1, 4, 1]);
+    assert.match(said.staleSamples[0]!, new RegExp(`GET api/health answered by generation ${first}; generation ${raised} was raised before it arrived`));
+    // And the daemon's own hold agrees with itself: a request it holds passes with the new generation.
+    const passed = await daemon.hold("api");
+    assert.deepEqual([passed.status, passed.headers["X-Rlocal-Generation"], daemon.holds.stale], [200, String(raised), 0]);
+    // A refusal says it is the hold's, so the router's log can tell it from the service answering 503.
+    writeFileSync(join(root, "src", "f1.ts"), "export const v1 = 3;\n");
+    const refused = await daemon.hold("api", { wait: false });
+    assert.deepEqual([refused.status, refused.headers["X-Rlocal-Hold"]], [503, "refused"]);
+  } finally {
+    daemon.close();
+  }
+});

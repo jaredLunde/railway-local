@@ -182,7 +182,11 @@ never do. "Runs" says where its processes execute.
     relay a held stream runs; while it runs it holds `/attach` open on the daemon, which is what "a client is
     attached" means, and a request the daemon sends UP to that client (`POST /up`, design 6.3) leaves on the relay's
     output as `{ up, route, body }` and is answered on its input as `{ up, status, reply }` (the other end is
-    `Connection.serve`, `src/connection.ts`). With `RLOCAL_WORKSPACE=1` the daemon builds
+    `Connection.serve`, `src/connection.ts`). In a sandbox the daemon installs the platform's teardown prepare
+    (`/etc/sandbox/pre-teardown`, `src/teardown.ts`: snapshot, force-remove the workload containers, sync, each
+    under its own limit). It follows the router's access log (`followLogs`, `src/docker.ts`; `routerLogName`,
+    `src/compose.ts`) to say on `/wait` and `/run` which 5xx answers the router gave since the live generation
+    (`seen`) and to count stale reads from the router's side. With `RLOCAL_WORKSPACE=1` the daemon builds
     each generation itself and `up` starts no follower. On that path the router holds a request to a local route on the daemon's answer
     (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
     `GET /hold` only).

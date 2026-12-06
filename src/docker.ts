@@ -388,3 +388,40 @@ export function removeWorkloadContainers(root: string, timeoutMs: number): { ok:
   const removed = spawnSync("docker", ["rm", "--force", "--volumes=false", ...rows.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" });
   return removed.status === 0 ? { ok: true, removed: rows.map(([, name]) => name!) } : { ok: false, removed: [], detail: removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed" };
 }
+
+/**
+ * Follows a container's output from now on, line by line, for as long as it is wanted: when the container is replaced
+ * or not there yet, it is asked for again a second later (lines written in between are not seen). Returns what stops it.
+ */
+export function followLogs(container: string, onLine: (line: string) => void): () => void {
+  let stopped = false;
+  let child: ReturnType<typeof spawn> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const open = () => {
+    if (stopped) return;
+    let buffer = "";
+    const take = (chunk: Buffer | string) => {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) if (line) onLine(line);
+    };
+    try {
+      child = spawn("docker", ["logs", "--follow", "--since", "0s", container], { stdio: ["ignore", "pipe", "pipe"] });
+      child.stdout!.on("data", take);
+      child.stderr!.on("data", take);
+      child.on("error", () => {});
+      child.on("close", () => {
+        if (!stopped) timer = setTimeout(open, 1000);
+      });
+    } catch {
+      timer = setTimeout(open, 1000);
+    }
+  };
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    child?.kill("SIGTERM");
+  };
+}

@@ -78,6 +78,11 @@ export interface CoreOptions {
   installGuard?: () => Promise<{ ok: boolean; detail?: string }>;
   /** The commit this workspace was seeded from (the person's HEAD when the sandbox was made), when something recorded one. */
   base?: () => string | undefined;
+  /**
+   * Asks the router for a path that leaves a line with `token` in its access log (`observe` then gets `{ mark: token }`):
+   * how the daemon knows it has read every request answered before now. Absent: the router's log is not being read.
+   */
+  mark?: (token: string) => void;
   /** The record of the last teardown prepare run on this disk, if one was (src/teardown.ts). */
   teardown?: () => unknown;
   /** Ready, step 8: true once the environment's variables have been handed over by a client. */
@@ -187,6 +192,8 @@ export class WorkspaceCore {
 
   private onGeneration(generation: number, changed: string[] = []): void {
     this.wanted = Math.max(this.wanted, generation);
+    this.raised.push({ generation, at: Date.now(), ...(this.options.rebuilds ? { services: this.options.rebuilds(changed) } : {}) });
+    if (this.raised.length > 500) this.raised.shift();
     // A build of an older generation is asked to stop where it safely can.
     if (this.building && generation > this.buildingGeneration) this.abort?.abort();
     this.options.publish?.(this.applied, generation > this.applied ? generation : undefined);
@@ -228,6 +235,11 @@ export class WorkspaceCore {
   /** Records how a build of `generation` ended. Also called by the apply route of the old path (`POST /apply`). */
   settle(generation: number, outcome: BuildOutcome): void {
     if (outcome.ok) {
+      // What the router saw of the version before is not this version's: errors are counted since it went live.
+      if (generation > this.applied) {
+        this.seenErrors.clear();
+        this.appliedAt = Date.now();
+      }
       this.applied = Math.max(this.applied, generation);
       // What was pending is applied, unless the tree moved on while it was being built.
       if (this.workspace.generation <= generation) this.pendingPaths.clear();
@@ -313,7 +325,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, public: this.router.public, stale: this.router.stale, ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -501,7 +513,7 @@ export class WorkspaceCore {
     const generation = await this.workspace.flush();
     const touched = generation > this.applied && (this.options.rebuilds ? this.options.rebuilds([...this.pendingPaths]).includes(service) : true);
     const pass = () => ({ status: 200 as const, headers: { "X-Rlocal-Generation": String(this.applied), ...(this.workspace.generation > this.applied ? { "X-Rlocal-Pending": String(this.workspace.generation) } : {}) }, body: "" });
-    const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Generation": String(this.applied), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
+    const refuse = (body: string) => ({ status: 503 as const, headers: { "Retry-After": "2", "X-Rlocal-Hold": "refused", "X-Rlocal-Generation": String(this.applied), "X-Rlocal-Pending": String(Math.max(generation, this.workspace.generation)), "Content-Type": "text/plain; charset=utf-8" }, body: `${body}\n` });
     if (!touched) {
       this.holds.passed += 1;
       return pass();
@@ -520,6 +532,76 @@ export class WorkspaceCore {
     if (passed.buildFailed) return failed() ?? refuse(`rlocal: generation ${passed.buildFailed.generation} failed to build; this is not your service answering`);
     if (passed.timedOut) return refuse(`rlocal: generation ${generation} is still building (${this.building ? "building" : "queued"}) after ${Math.round((options.boundMs ?? HOLD_BOUND_MS) / 1000)} s; this is not your service answering`);
     return pass();
+  }
+
+  // ---- what the router saw (its access log): errors since the live generation went live, and stale reads ----
+
+  private readonly seenErrors = new Map<string, { service: string; method: string; path: string; status: number; count: number }>();
+  private appliedAt = 0;
+  private readonly raised: Array<{ generation: number; at: number; services?: string[] }> = [];
+  private readonly marks = new Map<string, () => void>();
+  private markCounter = 0;
+  /** Requests to services the router logged, and those among the machine's own that were answered by a version older than a generation raised before they arrived. */
+  readonly router = { local: 0, public: 0, stale: 0, staleSamples: [] as string[] };
+
+  /**
+   * One line of the router's access log: a request to `service`, through the held site (`local`: the machine's own
+   * shell) or the public one, or a mark. Counted twice over: a 5xx the service (or the router, for a service that is
+   * down) answered since the live generation went live is an error a tool result names; and a local request that
+   * reached the service with a generation older than one raised, for that service, before the request arrived is a
+   * stale read, which the hold makes zero and this count proves from the router's side.
+   */
+  observe(entry: { mark: string } | { service: string; local: boolean; arrived: number; answered: number; method: string; path: string; status: number; generation?: number; refused?: boolean }): void {
+    if ("mark" in entry) {
+      const waiting = this.marks.get(entry.mark);
+      this.marks.delete(entry.mark);
+      return void waiting?.();
+    }
+    // The hold's own refusal is not the service answering, and says so itself.
+    if (entry.refused) return;
+    this.router[entry.local ? "local" : "public"] += 1;
+    if (entry.status >= 500 && entry.answered >= this.appliedAt) {
+      const key = `${entry.service} ${entry.method} ${entry.path} ${entry.status}`;
+      const row = this.seenErrors.get(key) ?? { service: entry.service, method: entry.method, path: entry.path, status: entry.status, count: 0 };
+      row.count += 1;
+      this.seenErrors.set(key, row);
+      // Bounded: the routes with the most errors are the ones worth saying.
+      if (this.seenErrors.size > 200) this.seenErrors.delete([...this.seenErrors.entries()].sort((a, b) => a[1].count - b[1].count)[0]![0]);
+    }
+    if (entry.local && entry.generation !== undefined) {
+      let needed = 0;
+      for (const raise of this.raised) if (raise.at <= entry.arrived && (!raise.services || raise.services.includes(entry.service))) needed = Math.max(needed, raise.generation);
+      if (entry.generation < needed) {
+        this.router.stale += 1;
+        if (this.router.staleSamples.length < 10) this.router.staleSamples.push(`${entry.method} ${entry.service}${entry.path} answered by generation ${entry.generation}; generation ${needed} was raised before it arrived`);
+      }
+    }
+  }
+
+  /** Resolves once every request the router answered before now has been observed (a mark through the router's log), or after a second. */
+  private async drained(): Promise<void> {
+    if (!this.options.mark) return;
+    const token = `${process.pid}-${(this.markCounter += 1)}`;
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(() => {
+        this.marks.delete(token);
+        resolve();
+      }, 1000);
+      this.marks.set(token, () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      try {
+        this.options.mark!(token);
+      } catch {}
+    });
+  }
+
+  /** What the router saw answered with a 5xx since the live generation went live: by service, method, path and status, the most frequent first. Absent when the router's log is not read. */
+  private async seen(): Promise<{ generation: number; errors: Array<{ service: string; method: string; path: string; status: number; count: number }> } | undefined> {
+    if (!this.options.mark) return undefined;
+    await this.drained();
+    return { generation: this.applied, errors: [...this.seenErrors.values()].sort((a, b) => b.count - a.count).slice(0, 20) };
   }
 
   where(): Where {
@@ -739,7 +821,8 @@ export class WorkspaceCore {
     }
     if (route === "/wait") {
       const passed = await this.barrier(Number(body.needs) || 0, (Number(body.timeoutSec) || 900) * 1000);
-      return { status: 200, reply: { where: this.where(), ...passed } };
+      const seen = await this.seen();
+      return { status: 200, reply: { where: this.where(), ...passed, ...(seen ? { seen } : {}) } };
     }
     return { status: 404, reply: { error: `no route ${route}` } };
   }
@@ -967,7 +1050,8 @@ export class WorkspaceCore {
       // A check that passed, on a tree nobody changed while it ran: that commit and tree are what was verified.
       if (check.failed === 0 && !at.buildFailed && !at.timedOut && (await this.workspace.flush()) === at.generation) this.recordVerified(at.generation);
     }
-    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}) };
+    const seen = await this.seen();
+    return { where: this.where(), ...(result ? result : { output: "" }), ranOn, ...(after > passed.generation ? { changedTo: after } : {}), ...(edit ? { edit } : {}), ...(check ? { check } : {}), ...(seen ? { seen } : {}) };
   }
   private runCounter = 0;
 }

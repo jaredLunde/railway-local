@@ -759,3 +759,109 @@ A `/run { check: true }` whose check passes, on a tree that did not move while i
 `{ generation, head, tree, clean, uncommitted: [path], at }` in `.railway/local/workspace/verified.json`; `/state`
 and `/git` return it as `verified`. So what ship pushes as "the verified commit" can be the sandbox's own fact, not
 a file in a checkout. Test: "a check that passes records what it proved…". Not done: `refused.near` on `/edit`.
+
+### Seal: the first real one failed, and why (2026-12-06 00:10–00:25 UTC, sandbox 7eb61548, a functional slot)
+
+Reported by the client owner (two runs: "launchpad-api-2 would not stop"), reproduced here (**live**): `/seal` right
+after an edit answered after 63.9 s, `ok: false`, "launchpad-api-1 would not stop", and afterwards EVERY container
+was still up, db and cache too. So nothing had been stopped. Cause, **measured** in that sandbox: the daemon ran
+`docker compose rm --stop --force <keys>` with the service keys of the plan it loaded at its own start. In a sandbox
+the daemon is started as `rlocal up --serve --durable` with no slice arguments, so that plan is the whole project
+(web, worker, …); the Compose file holds the slice that was brought up (`--only api`). Compose refuses the whole
+command for one unknown name: the same command as a dry run with the file's own keys exits 0 and lists every
+container as stopped and removed; with `web` added it prints `no such service: web`. The container named in the
+answer was only the first row of `docker ps`. Replicas and the restart supervisor had no part in it.
+
+Fix (`33f297b`): a seal asks Docker which services the project has (`Compose.removeAllBut`, `src/docker.ts`), hands
+those to Compose (reverse start order, each with its own signal and grace), and stops by Docker anything Compose
+will not take; a failure carries Compose's own last line. **unit:** "seal (local Docker)…" (real Compose, a
+two-replica service, a container the file does not describe; it shows the old command refusing and stopping
+nothing). **live**, same sandbox after the fix: `/seal` ok in 8 s with no build in hand (api-1 and api-2 stopped
+with exit 0 and removed; only rlocal's router left), `/unseal` ok, everything healthy again in about 40 s. Seen in
+that run and not the daemon's: `cache` (redis) did not exit on SIGTERM within its grace period and was killed (exit
+137), so "databases were shut down cleanly" is not true of the cache as its service is configured.
+
+The same staleness is why nothing else in `serve` should trust the plan loaded at the daemon's start for what
+exists; what was checked (**read**): the ready procedure's container removal already asks Docker; builds load the
+plan anew each time; `runner` and `rebuilds` only look names up in it.
+
+### A snapshot that fails is never silent (regression found by the client owner, fixed in `33f297b`)
+
+An uncommitted change of this agent's (a pathspec excluding `.railway/local` from the snapshot's `git add`) made
+git exit 1 wherever that path is already ignored, which is every seeded sandbox, and `snapshot()` swallowed the
+failure: no ref, no error, an export that said "complete" with nothing in it. Now: rlocal's own state is removed
+from the snapshot's own index after the add (`git rm -r -f --cached --ignore-unmatch`), which works whether or not
+the path is ignored; every git step that fails is returned as `error` ("git add failed: …", git's first lines);
+`/snapshot` answers `ok: false` with it; `/state` carries `snapshotFailed: { generation, error }` while the last
+snapshot failed; a seal is refused over a failed snapshot (a copy would hold the work as files only). **unit:** "W3
+(daemon's half): a snapshot is taken where rlocal's own state directory is already ignored … never silent".
+**For the client owner:** `exportOnce` should treat `/snapshot`'s `ok: false` as "not complete".
+The snapshot's secret rule is now the seed's (`secretUntracked`, `src/seed.ts`): one list.
+
+### A daemon from older code is replaced, not left to leave by itself (found live, fixed in `33f297b`)
+
+**live:** `rlocal sandbox up` again on a running sandbox after rlocal's own source had changed ended "the project's
+services are up, but rlocal's daemon did not answer", and the sandbox had no daemon at all: the new durable daemon
+found the old one still alive (it notices a changed source only on its 15 s look) and left; the old one then left.
+Now a daemon that finds another of different code, mode or arguments tells it to go (SIGTERM by pid), waits for it
+(10 s, then SIGKILL), and only then takes the socket's path (a daemon that leaves removes that path, so the order
+matters; and a daemon that never listened no longer removes it). The same re-up, **live** after the fix (sandbox 7eb61548): `up` exit 0 in 21 s, the daemon's pid 42102 replaced by 56033.
+
+### The teardown prepare (design 4.4): `src/teardown.ts`, and who installs it
+
+**What `/etc/sandbox/pre-teardown` is:** a three-line `sh` file that runs `node … /opt/rlocal/src/teardown.ts
+/work/<slug>`. That does three steps, each with its own limit, each tried whatever became of the one before:
+(1) the work in progress is committed to `refs/rlocal/wip/<branch>` with an index of its own (`teardown.index`, so
+a snapshot the daemon is taking, or a daemon hung holding its index, is not in its way), 10 s; (2) every container
+of the project but rlocal's router is force-removed without waiting (`removeWorkloadContainers`, by the label
+`dev.railway.local.root`), 10 s; (3) `sync`, 5 s. The process ends itself at 28 s whatever happens. It never asks
+the daemon and never takes the lock. What it did is in `/work/.rlocal/teardown.json` (`{ kind, startedAt,
+finishedAt?, sandboxId, generation, branch, commit?, leftOut?, steps: [{ step, ok, ms, detail }] }`): written
+before the first step, after each step, and (with the sync's outcome assumed, then corrected) fsynced before the
+sync; a record with no `finishedAt` is of a prepare that was cut short. The daemon returns it in `/state` as
+`teardown`, so a disk booted from a capture can say how its capture was made.
+
+**Who installs it: the daemon, when it starts in a sandbox** (`installTeardownPrepare`, called in `serve` when
+`RLOCAL_WORKSPACE=1` and `RAILWAY_SANDBOX_ID` is set; idempotent). Decided here, for the client owner to object
+to: the daemon is what has work to lose, it is started at create by the product path, and a copy of the disk (a
+fork, a capture) carries the file and has it rewritten when its own daemon starts. **Nothing is needed from the
+client side.** A sandbox with no daemon has no pre-teardown file and its capture says `teardownPrepare: absent`.
+
+**unit** (`test/workspace.test.ts`): "the teardown prepare, as the platform runs it…" (the installed file run by
+`sh` against real local containers: one that ignores SIGTERM, one exited, the router, another project's) and "the
+teardown prepare never refuses and never hangs…" (git, Docker and sync each hung: cut at their limits, recorded,
+the next step still runs; no half-made ref). **live:** see the run record at the end of this file.
+
+### What the router saw: `seen` on `/wait` and `/run`, and the stale-read count from the router's own log
+
+**For the tools owner.** With `RLOCAL_WORKSPACE=1`, every `/wait` and `/run` reply carries
+`seen: { generation, errors: [{ service, method, path, status, count }] }`: the 5xx answers the router logged
+since `generation` (the live one) went live, the most frequent first, at most 20 rows; `errors: []` means the
+router logged none. `seen` is absent when the daemon does not read the router's log (the old path). A 503 that is
+the hold's own refusal is not counted (it carries `X-Rlocal-Hold: refused`, new); a 502 for a service that is down
+is counted, under that service.
+
+**How.** rlocal's router (Caddy) writes one JSON access-log line per request for every service site, held
+(`127.0.0.1:<port>`, the machine's own shell) and public, each under a logger name that says which
+(`routerLogName`, `src/compose.ts`); the daemon follows the router container's log (`followLogs`,
+`src/docker.ts`, re-attached when Docker ends it; the container's log is capped at 2 files of 5 MB) and hands each
+line to `WorkspaceCore.observe`. Before a reply says `seen`, the daemon asks the router for a mark path on its
+catch-all site and waits (at most 1 s) for that line to come through the same log, so everything the router
+answered before the reply was written has been counted.
+
+**Stale reads, counted from the router's side** (`/state` `router: { local, public, stale, staleSamples?,
+errors }`): a request through a held site is logged with the generation the daemon's hold answered it with
+(`X-Rlocal-Generation`, copied by `forward_auth`) and its arrival time; it is stale when a generation raised for
+that service before the request arrived is newer than the one that answered it. The hold is what makes this 0;
+this count is taken from the log, not from the hold's own bookkeeping.
+
+**What this cannot count** (**read**, from how it is built): a request that arrives inside the watcher's quiet
+window (100 ms) after a write and before its generation is raised is, to the log, not stale (the flush barrier
+covers the machine's own tools, not a request already on its way); lines Docker did not deliver while the log
+follower was re-attaching; anything that reaches a container without the router (a service calling another over
+the Compose network, `docker exec`); a public request is counted but never judged stale (the public site is not
+held); what a person's browser shows from its own cache.
+
+**unit** (`test/workspace.test.ts`): "W22 (the router's own log)…" (the generated Caddyfile is accepted by a real
+Caddy and names each site's log), "seen: /wait and /run say what the router saw…", "W22 (counted from the
+router's log)…". **live:** see the run record at the end of this file.

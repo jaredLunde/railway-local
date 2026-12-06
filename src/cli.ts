@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -12,9 +12,9 @@ import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./b
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, containerName, predeployHolds, render, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
-import { ContainerEvents, RestartSupervisor, containerLogs, dockerAvailable, execOk, restartCount } from "./docker.ts";
+import { ContainerEvents, RestartSupervisor, containerLogs, dockerAvailable, execOk, followLogs, restartCount } from "./docker.ts";
 import type { Container } from "./docker.ts";
 import { reportDeployed } from "./images.ts";
 import { ensureGuard, resolveAttached } from "./isolation.ts";
@@ -722,6 +722,17 @@ async function serve(flags: Flags): Promise<void> {
         return undefined;
       }
     },
+    // A point in the router's access log: a request to its last site (no route for this host), which logs it.
+    ...(serverMode()
+      ? {
+          mark: (token: string) => {
+            const asked = httpRequest({ host: "127.0.0.1", port: first.plan.router.port, path: `${ROUTER_MARK.path}${token}`, headers: { host: "rlocal-mark.invalid" }, timeout: 1000 }, response => void response.resume());
+            asked.on("error", () => {});
+            asked.on("timeout", () => asked.destroy());
+            asked.end();
+          },
+        }
+      : {}),
     // What the last teardown prepare on this disk did (a disk booted from a capture says how its capture was made).
     teardown: () => readTeardown(first.evaluated.root),
     // Seal: every container of the project but rlocal's own router, stopped with its normal signal and removed.
@@ -811,6 +822,19 @@ async function serve(flags: Flags): Promise<void> {
     const supervisor = new RestartSupervisor(slug, () => core.lock === "open" && busy === 0);
     supervisor.reconcile();
     process.once("exit", () => supervisor.close());
+  }
+  // The router's access log, read as it is written: which service answered what (src/compose.ts `parseRouterLog`).
+  if (serverMode()) {
+    const routes = new Map<string, { service: string; local: boolean }>();
+    for (const route of first.plan.router.routes) for (const scope of ["local", "public"] as const) routes.set(routerLogName(scope, route.upstream), { service: route.upstream, local: scope === "local" });
+    const stop = followLogs(containerName(first.plan, ROUTER_KEY), line => {
+      const entry = parseRouterLog(line);
+      if (!entry) return;
+      if (entry.logger === ROUTER_MARK.logger) return void (entry.path.startsWith(ROUTER_MARK.path) && core.observe({ mark: entry.path.slice(ROUTER_MARK.path.length) }));
+      const route = routes.get(entry.logger);
+      if (route) core.observe({ ...route, arrived: entry.arrived, answered: entry.answered, method: entry.method, path: entry.path, status: entry.status, ...(entry.generation !== undefined ? { generation: entry.generation } : {}), ...(entry.refused ? { refused: true } : {}) });
+    });
+    process.once("exit", stop);
   }
   // The router's question, and nothing else, on a port the router's container can reach: "may a request to this
   // service pass now". It answers with the generation that is live, after holding while one is pending. No route that

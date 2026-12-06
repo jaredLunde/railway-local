@@ -67,6 +67,7 @@ export interface ComposeService {
   profiles?: string[];
   labels?: Record<string, string>;
   stop_grace_period?: string;
+  logging?: { driver?: string; options: Record<string, string> };
 }
 
 export interface ComposeFile {
@@ -236,7 +237,8 @@ export function render(plan: LocalPlan, stateDir: string, options: ContainerNetw
     ],
     volumes: [`${stateDir}/router:/etc/caddy:ro`],
     // Only on the workspace path: the router asks the daemon, which runs on the machine itself.
-    ...(holdPort(stateDir) ? { extra_hosts: ["host.docker.internal:host-gateway"] } : {}),
+    // There the router also writes one line per request for the daemon to read (see `routerLog`): kept small.
+    ...(holdPort(stateDir) ? { extra_hosts: ["host.docker.internal:host-gateway"], logging: { driver: "json-file", options: { "max-size": "5m", "max-file": "2" } } } : {}),
     restart: "on-failure",
     labels: { "dev.railway.local.root": plan.root, "dev.railway.local.kind": "router" },
     stop_grace_period: "1s",
@@ -297,9 +299,64 @@ export const GENERATION_DIR = "router/gen";
 /** The name a service with a public address answers to on the router's loopback port, for the machine's own shell (held on the workspace path). */
 export const localHoldHost = (key: string): string => `${key}.localhost`;
 
+// On the workspace path the router writes one JSON line per request to a service, to its own output, under a logger
+// named for the route's kind and service. The daemon follows that output (src/cli.ts `serve`): it is how a result can
+// say "the service answered 500 on GET /x since this generation went live" and how stale reads are counted from the
+// router's side, not only the daemon's. Caddy blanks Authorization and Cookie headers in these lines by itself.
+
+/** The access logger of a route to `key`: `local` is the held site (the machine's own shell), `public` the site a public address forwards to. */
+export const routerLogName = (scope: "local" | "public", key: string): string => `rlocal_${scope}_${key.replace(/[^A-Za-z0-9]/g, "_")}`;
+
+/** The logger of the router's last site (no route for this host): the daemon asks for a path there to mark a point in the log. */
+export const ROUTER_MARK = { logger: "rlocal_mark", path: "/_rlocal/mark/" };
+
+const routerLog = (name: string): string[] => [`\tlog ${name} {`, "\t\toutput stderr", "\t\tformat json", "\t}"];
+
+export interface RouterLogEntry {
+  /** The logger's own name (`routerLogName`, or the mark's). */
+  logger: string;
+  /** When the request arrived and when it was answered, ms since the epoch. */
+  arrived: number;
+  answered: number;
+  method: string;
+  /** The path, without its query. */
+  path: string;
+  status: number;
+  /** `X-Rlocal-Generation` of the response, when the daemon's hold passed it. */
+  generation?: number;
+  /** True when the answer is the hold's own refusal, not the service's. */
+  refused?: boolean;
+}
+
+/** One line of the router's output, if it is an access line of one of rlocal's loggers. Pure. */
+export function parseRouterLog(line: string): RouterLogEntry | undefined {
+  const from = line.indexOf('{"');
+  if (from < 0 || !line.includes('"http.log.access.rlocal_')) return undefined;
+  try {
+    const row = JSON.parse(line.slice(from)) as { logger?: string; ts?: number; duration?: number; status?: number; request?: { method?: string; uri?: string }; resp_headers?: Record<string, string[]> };
+    const logger = String(row.logger ?? "").replace(/^http\.log\.access\./, "");
+    if (!logger.startsWith("rlocal_") || typeof row.ts !== "number") return undefined;
+    const header = (name: string): string | undefined => Object.entries(row.resp_headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1]?.[0];
+    const generation = Number(header("x-rlocal-generation"));
+    return {
+      logger,
+      arrived: Math.round((row.ts - (row.duration ?? 0)) * 1000),
+      answered: Math.round(row.ts * 1000),
+      method: String(row.request?.method ?? ""),
+      path: String(row.request?.uri ?? "").split("?")[0] ?? "",
+      status: Number(row.status) || 0,
+      ...(Number.isInteger(generation) && header("x-rlocal-generation") !== undefined ? { generation } : {}),
+      ...(header("x-rlocal-hold") === "refused" ? { refused: true } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function heldSite(address: string, upstream: string, proxy: string[], hold: number): string[] {
   return [
     `${address} {`,
+    ...routerLog(routerLogName("local", upstream)),
     "\troute {",
     "\t\trequest_header -X-Rlocal-Generation",
     `\t\tforward_auth host.docker.internal:${hold} {`,
@@ -334,6 +391,7 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
       // which generation is live, and which is on its way, from two small files the daemon keeps beside this one.
       lines.push(
         `http://${route.host}:${route.listen} {`,
+        ...routerLog(routerLogName("public", route.upstream)),
         "\t@rlocalPending file {",
         `\t\troot /etc/caddy/${GENERATION_DIR.replace(/^router\//, "")}`,
         "\t\ttry_files pending",
@@ -396,7 +454,7 @@ export function caddyfile(plan: LocalPlan, token?: string, hold?: number): strin
     "}",
     "",
   );
-  lines.push(`:${plan.router.port} {`, `\trespond "No local route for {host}. Routes are listed at ${plan.router.canvasUrl}" 404`, "}", "");
+  lines.push(`:${plan.router.port} {`, ...(hold ? routerLog(ROUTER_MARK.logger) : []), `\trespond "No local route for {host}. Routes are listed at ${plan.router.canvasUrl}" 404`, "}", "");
   return lines.join("\n");
 }
 
