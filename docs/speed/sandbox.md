@@ -644,6 +644,7 @@ usual (the base's cold bring-up took 509 s). Asked together at 13.1 s, the four 
 answered at 48.6 to 50.5 s: 35 to 37 s, where run 11's chain had one copy of the base after 6.1 s and three copies
 of that fork 5 s after they were asked. The base was sealed 51.0 s. So the design's rule (5.1: one copy of the
 base, the others from it) is also the fast one; `RLOCAL_FORKS_TOGETHER=1` stays a switch for measuring.
+(Since review round 18 the default is the other way, for correctness: see "Three rules of review round 18".)
 
 The session started while the copy's Docker came up: from the exec reaching a fork to `/ready`'s 200, 10.5 to
 11.4 s (13.9 s in run 12); the daemon started before Docker answered four times without a retry. `/ready` itself
@@ -914,6 +915,35 @@ healthy and the run's times stand.
   sealed 61.8 s in all. **The start from it**: 69.4 s, Ready in 33.3 s (steal 31.6% / 21.5%; run 24, with web as
   well: 127.2 s); lock read as `preparing`; `copy:ready` 2253 ms; daemon open and /list 200 at 4803 ms; the same
   commit, branch, `git status`, bytes and rows.
+
+### Three rules of review round 18 (unit tested, and the shells run in a Debian container; none run live yet)
+
+- **A manifest vouches for one take** (decision `capture-one-take`). The source's after-check removes the manifest
+  and its mark from the live disk once it has its answer, passed or not. A resume from a teardown capture passes
+  only when the manifest is closed and its first line is `save <sandbox> capture` for the sandbox the platform says
+  the capture is of (the line the teardown step already writes; a save's or fork's manifest left on the disk,
+  another sandbox's, or a capture the platform names no sandbox for, is a crash image). With a good manifest, each
+  vouched tree is then asked for any file newer than the manifest's mark: one found is a crash image for that tree
+  (`disk crash-tree <tree> <file>`): rlocal's own tree is sent and installed again, the workspace goes through
+  `git fsck` and is rebuilt from the export if it fails, a home file is only said. The pass line says what was
+  checked (the manifest is this capture's, nothing newer in the trees, the hashed files) and what was not (a write
+  that left no newer file, the data stores). Not known until a live leg: whether a copy's own boot writes into a
+  vouched tree before the check, which would cost a reinstall on every resume.
+- **Forks are copies of the base, together** (decision `fork-copies-together`). The default is now every fork a
+  copy of the one sealed base, with one after-check on the base after the last answer. This is the order run 13
+  measured as the slower one (four copies of the base answered after 35 to 37 s and the base sealed 51.0 s, where
+  the chain had its one copy of the base after 6.1 s); run 27's pass in this order ran on a slow host and carries
+  no comparison. The default was changed for correctness, not speed; the headline sweep measures both again. The chain is behind `RLOCAL_FORKS_CHAIN=1`
+  (`RLOCAL_FORKS_TOGETHER` is no longer read); there the first fork is asked for its vouched trees against the
+  mark it inherited, after the last sibling is answered and before its own bring-up (`fork:first-after`), and a
+  sibling is handed over only on that answer. The first fork's stores are not asked: it has booted. The harness's
+  passes are now `sweep` (default), `chain` (the switch) and `again` (default), each with a check of the lineage
+  by the checkout's record.
+- **A named save never leaves neither** (decision `named-save-never-neither`). The earlier save under the name is
+  renamed to `replaced.<time>.<name>`, the new one is renamed to the name, and only then is the earlier one
+  deleted. If the new one cannot be renamed the earlier one is renamed back; if that fails too it stays under the
+  aside name, which can be started from, and the error says so. Costs one more platform call than before when
+  there was an earlier save (a rename measured 953 and 962 ms in run 29).
 
 ### Rules added on this side since run 10 (unit tested; live where said)
 

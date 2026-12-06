@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -902,9 +902,10 @@ test("save-vouched 4: a save with data is taken only under a seal; the after-che
   assert.deepEqual(savedStores({ automatic: false, sealed: false, mounts: [] }), { stores: [] });
   const after = wholeAfterShell("app", vouchedFor("app", "named", ["/data/db", DOCKER_VOLUMES]));
   assert.match(after, /docker ps --filter status=running --filter label=com\.docker\.compose\.project=app .*grep -v -- '-railway-router-'/);
-  assert.match(after, /was running while a disk with data was taken"; exit 48/);
+  assert.match(after, /why="the container \$ran was running while a disk with data was taken"/);
   assert.match(after, /find "\$s" \\\( -newer "\$M\.at" -o -cnewer "\$M\.at" \\\) -print -quit/);
   assert.ok(after.indexOf("docker ps") < after.indexOf("why=$(whole)"));
+  assert.match(after, /\[ -n "\$why" \] \|\| \{ why=\$\(whole\)/, "a container that ran is the answer; the trees are not asked after it");
 });
 
 test("save-vouched 5, 6: a start checks first; an automatic template or a named save that fails refuses; a capture without a good manifest is a crash image, said, with the workspace kept only if git finds it whole", async () => {
@@ -920,9 +921,11 @@ test("save-vouched 5, 6: a start checks first; an automatic template or a named 
   assert.equal(diskNotWhole("stale disk /opt/rlocal held 3700 files at the save and holds 3699"), "/opt/rlocal held 3700 files at the save and holds 3699");
   assert.equal(diskNotWhole("stale template"), undefined);
   assert.equal(diskNotWhole(undefined), undefined);
-  const capture = captureCheckShell("app");
-  assert.match(capture, /if why=\$\(whole_copy\); then .*disk whole/);
-  assert.match(capture, /disk crash-image \$why.*rm -rf \/opt\/rlocal\/\.rlocal-sync \/opt\/rlocal\/node_modules; git -C \/work\/app fsck --connectivity-only .*stale workspace.*exit 46/);
+  const capture = captureCheckShell("app", "box-1");
+  assert.match(capture, /if why=\$\(whole_closed\) && \{ \[ "\$\(head -n 1 "\$M"\)" = 'save box-1 capture' \] \|\| .* && why=\$\(whole_copy\); then/);
+  assert.match(capture, /disk whole trees=/);
+  assert.match(capture, /disk crash-image \$why.*; rm -rf \/opt\/rlocal\/\.rlocal-sync \/opt\/rlocal\/node_modules; fsck=1; fi/);
+  assert.match(capture, /\[ "\$fsck" = 0 \] \|\| git -C \/work\/app fsck --connectivity-only .*stale workspace.*exit 46/);
   assert.doesNotMatch(capture, /stale disk/, "a capture is never refused for its manifest");
   // The teardown step's own: the same manifest, of kind capture, within the step's 30 s.
   const prepare = teardownWholeShell("app", "abc", ["/data/db"]);
@@ -1090,7 +1093,7 @@ test("a save has its name only once it has been checked: it is taken under an un
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
   // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
-  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
+  const order = ["const pending = uncheckedName(box.id);", "saveTemplate(saved.environment, box.id, pending", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "await nameChecked({ rename: (from, to) => renameTemplate(saved.environment!, from, to)"].map(text => take.indexOf(text));
   assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
   assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
@@ -1154,10 +1157,10 @@ test("a copy that fails its after-check is never named: it is deleted under its 
   // In the one place a save is taken: a copy not kept is deleted by its unchecked name and every way out of that branch comes before the rename.
   const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
   const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
-  const [branch, deleted, checked, renamed] = ["if (!settled.keep) {", "deleteTemplate(saved.environment!, taken.name)", "// Checked: now it takes its name", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
+  const [branch, deleted, checked, renamed] = ["if (!settled.keep) {", "deleteTemplate(saved.environment!, taken.name)", "// Checked: now it takes its name", "await nameChecked("].map(text => take.indexOf(text));
   assert.ok(branch > 0 && branch < deleted && deleted < checked && checked < renamed, String([branch, deleted, checked, renamed]));
   const notKept = take.slice(branch, checked);
-  assert.doesNotMatch(notKept, /renameTemplate|deleteTemplate\(saved\.environment!, name\)/, "neither the rename nor the delete of the earlier save under the name is reached");
+  assert.doesNotMatch(notKept, /renameTemplate|nameChecked|deleteTemplate\(saved\.environment!, name\)/, "neither the rename nor the delete of the earlier save under the name is reached");
   assert.match(notKept, /return "again";[\s\S]*throw new Error\(`Nothing was saved[\s\S]*return true;\n      \}\n\s*$/);
   // The leftover of a save that died between the platform's answer and its check: the next save of the same sandbox deletes it, whatever its age.
   const sandbox = "30420c19-9e0a-4963-8fc4-8f6534ae7124";
@@ -1169,4 +1172,235 @@ test("a copy that fails its after-check is never named: it is deleted under its 
   assert.match(diskCheckedSaid(2217), /^  disk check passed in 2217 ms: this copy's disk is the one that was saved/);
   assert.equal(madeReadySaid({ kind: "restore", data: "fresh" }, "preparing", 6009), "  made ready by this side's /ready (restore, data fresh) in 6009 ms; the daemon's lock before it was asked: preparing");
   assert.match(madeReadySaid({ kind: "fork", data: "copy" }, undefined, 10), /lock before it was asked: not read$/);
+});
+
+test("named-save-never-neither: the earlier save is renamed aside first, the new one takes the name, and only then is the earlier one deleted; a failed rename puts the earlier one back, and the error says which save stands where", async () => {
+  const { nameChecked, replacedName } = await import("../src/sandbox.ts");
+  const { templateName } = await import("../src/raildev.ts");
+  const facts = (name: string) => ({ name, createdAt: "2026-12-06T00:00:00Z", volumeMountPaths: [] });
+  // A platform of names: rename refuses a name that is not there ("not found") or one that is taken, as Backboard does.
+  const platform = (names: string[], fail: { rename?: (from: string, to: string) => string | undefined; remove?: boolean } = {}) => {
+    const held = new Set(names);
+    const calls: string[] = [];
+    return {
+      held,
+      calls,
+      ops: {
+        rename: async (from: string, to: string) => {
+          calls.push(`rename ${from} -> ${to}`);
+          const refused = fail.rename?.(from, to);
+          if (refused) throw new Error(refused);
+          if (!held.has(from)) throw new Error("raildev GraphQL: Sandbox checkpoint not found");
+          if (held.has(to)) throw new Error(`raildev GraphQL: A checkpoint named "${to}" already exists`);
+          held.delete(from);
+          held.add(to);
+          return facts(to);
+        },
+        remove: async (name: string) => {
+          calls.push(`delete ${name}`);
+          if (fail.remove) throw new Error("raildev GraphQL: timeout");
+          return held.delete(name);
+        },
+      },
+    };
+  };
+  const aside = "replaced.x.mine";
+  // No earlier save: one rename, nothing deleted.
+  const fresh = platform(["unchecked.1"]);
+  assert.deepEqual(await nameChecked(fresh.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: false });
+  assert.deepEqual(fresh.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine"]);
+  assert.deepEqual([...fresh.held], ["mine"]);
+  // An earlier save: aside, then the name, then the delete; never a moment with neither.
+  const over = platform(["mine", "unchecked.1"]);
+  assert.deepEqual(await nameChecked(over.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: true });
+  assert.deepEqual(over.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "delete replaced.x.mine"]);
+  assert.deepEqual([...over.held], ["mine"]);
+  // The new one cannot be renamed: the earlier one is put back under the name, nothing is deleted.
+  const failed = platform(["mine", "unchecked.1"], { rename: from => (from === "unchecked.1" ? "raildev GraphQL: timeout" : undefined) });
+  await assert.rejects(nameChecked(failed.ops, "unchecked.1", "mine", aside), /could not be given the name mine \(raildev GraphQL: timeout\)\. The earlier save was put back: mine is the earlier save, as before\. .*held as unchecked\.1/);
+  assert.deepEqual(failed.calls, ["rename mine -> replaced.x.mine", "rename unchecked.1 -> mine", "rename replaced.x.mine -> mine"]);
+  assert.deepEqual([...failed.held].sort(), ["mine", "unchecked.1"], "the person still has the earlier save under its name; the new one is a leftover");
+  // Nor can the earlier one be put back: it stands under the aside name, startable, and the error names it.
+  const twice = platform(["mine", "unchecked.1"], { rename: (from, to) => (to === "mine" ? "raildev GraphQL: timeout" : undefined) });
+  await assert.rejects(nameChecked(twice.ops, "unchecked.1", "mine", aside), /could not be put back under it either \(raildev GraphQL: timeout\): the earlier save is kept as replaced\.x\.mine and can be started from under that name/);
+  assert.deepEqual([...twice.held].sort(), ["replaced.x.mine", "unchecked.1"]);
+  assert.ok(!twice.calls.some(call => call.startsWith("delete")), "nothing is deleted on any failed path");
+  // The earlier one cannot be moved aside (not "not found"): nothing is touched.
+  const stuck = platform(["mine", "unchecked.1"], { rename: from => (from === "mine" ? "raildev GraphQL: timeout" : undefined) });
+  await assert.rejects(nameChecked(stuck.ops, "unchecked.1", "mine", aside), /could not be moved aside for it \(raildev GraphQL: timeout\), so nothing was replaced: mine is still the earlier save/);
+  assert.deepEqual(stuck.calls, ["rename mine -> replaced.x.mine"]);
+  assert.deepEqual([...stuck.held].sort(), ["mine", "unchecked.1"]);
+  // Named, and the earlier one could not be deleted: it is said, under its aside name.
+  const kept = platform(["mine", "unchecked.1"], { remove: true });
+  assert.deepEqual(await nameChecked(kept.ops, "unchecked.1", "mine", aside), { facts: facts("mine"), replaced: true, asideLeft: aside });
+  // The aside name is a template's name, of any asked name, and is neither unchecked nor automatic.
+  for (const name of ["mine", "a".repeat(63), `${"a".repeat(48)}.-_`]) {
+    const made = replacedName(name, 1_800_000_000_000);
+    assert.equal(templateName(made), made);
+    assert.ok(made.length <= 63 && made.startsWith("replaced.") && made !== name);
+  }
+  // In the one place a save is named, nothing deletes the save under the asked name directly.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
+  assert.doesNotMatch(take, /deleteTemplate\(saved\.environment!, name\)/);
+});
+
+test("fork-copies-together: the default order is every fork a copy of the one sealed base; the chain is only behind its switch, and there the first fork is checked after its copies and the siblings are handed over on that", async () => {
+  const { forkOrder, wholeTreesShell } = await import("../src/sandbox.ts");
+  assert.equal(forkOrder({}), "together");
+  assert.equal(forkOrder({ RLOCAL_FORKS_TOGETHER: "1" }), "together");
+  assert.equal(forkOrder({ RLOCAL_FORKS_TOGETHER: "0" }), "together", "the earlier switch is no longer read: nothing turns the chain on by being absent");
+  assert.equal(forkOrder({ RLOCAL_FORKS_CHAIN: "1" }), "chain");
+  assert.equal(forkOrder({ RLOCAL_FORKS_CHAIN: "0" }), "together");
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const fork = source.slice(source.indexOf("export async function sandboxFork"));
+  assert.match(fork, /const chain = ws && forkOrder\(\) === "chain";/);
+  assert.doesNotMatch(source, /process\.env\.RLOCAL_FORKS_TOGETHER/);
+  // Together: every copy is of the base, and each waits for the base's one after-check.
+  assert.match(fork, /const from = chain && !isFirst \? await firstRunning : source\.id;/);
+  assert.match(fork, /const moved = ws && from === source\.id \? await baseVouched : undefined;/);
+  assert.match(fork, /if \(chain\) copies = 1;/, "only in the chain is the base's check owed after one copy; together, after the last of n");
+  // The chain: the first fork's own after-check runs after the last sibling is answered and before its bring-up; a sibling waits on it.
+  const [taken, checked, vouchedAt, siblingWaits, broughtUp] = ["await siblingsTaken;", "wholeTreesShell()", "firstVouch(firstMoved);", "const firstMoved = await firstVouched;", "const up = await bringUp(loaded, box, args, sink, saved, {"].map(text => fork.indexOf(text));
+  assert.ok(taken > 0 && taken < checked && checked < vouchedAt && vouchedAt < siblingWaits && siblingWaits < broughtUp, String([taken, checked, vouchedAt, siblingWaits, broughtUp]));
+  assert.match(fork, /if \(firstMoved\) throw Object\.assign\(new Error\(`the first fork [^`]*was written to while its disk was copied[^`]*`\), \{ notVouched: true \}\);/);
+  assert.match(fork, /firstRuns\(undefined\);\n[^\n]*\n\s*firstVouch\(`the first fork/, "a first fork that fails never leaves its siblings waiting, nor vouched");
+  // The first fork is asked for its trees alone, against the mark it inherited: it has booted, so its stores are not asked; its manifest stays for its own start.
+  const trees = wholeTreesShell();
+  assert.match(trees, /why=\$\(whole_closed\) && why=\$\(whole_trees\) && echo "whole=ok" \|\| \{ echo "whole=\$why"; exit 48; \}$/);
+  assert.doesNotMatch(trees.split("\n").at(-1)!, /whole_stores|rm -f/);
+});
+
+test("capture-one-take: an after-check removes the manifest from the live source, passed or not; a capture's check passes only for a closed manifest whose first line is this sandbox's teardown's, and a vouched tree with a file newer than the mark is a crash image for that tree", async () => {
+  const { wholeAfterShell, wholeTreesShell, captureCheckShell, captureDiskSaid, vouchedFor, WHOLE_FILE } = await import("../src/sandbox.ts");
+  const { createHash } = await import("node:crypto");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-one-take-"));
+  const [manifest, tool, work, store] = [join(root, "template-whole"), join(root, "tool"), join(root, "work"), join(root, "store")];
+  for (const dir of [tool, work, store, join(work, ".railway", "local")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(tool, ".rlocal-sync"), "synced\n");
+  mkdirSync(join(tool, "node_modules"));
+  writeFileSync(join(tool, "cli.ts"), "rlocal\n");
+  writeFileSync(join(work, "app.txt"), "the work\n");
+  writeFileSync(join(work, ".gitignore"), ".railway/local\n");
+  const git = (...args: string[]) => spawnSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
+  git("init", "-q");
+  git("add", "-A");
+  assert.equal(git("commit", "-q", "-m", "work").status, 0);
+  // The shells, on this machine: the sandbox's paths stood in for, GNU `head -n -1` stood in for.
+  const here = (shell: string) => `head() { if [ "$2" = "-1" ]; then sed '$d' "$3"; else command head "$@"; fi; }\n${shell.replaceAll(WHOLE_FILE, manifest).replaceAll("/opt/rlocal", tool).replaceAll("/work/app", work)}`;
+  const run = (shell: string) => spawnSync("sh", ["-c", here(shell)], { encoding: "utf8" });
+  const signals = (ran: { stdout: string }) => ran.stdout.split("\n").filter(line => line.startsWith("\x1e")).map(line => line.slice(1));
+  const sha = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
+  const count = (dir: string) => Number(spawnSync("sh", ["-c", `find "${dir}" -xdev -type f ! -path '*/.railway/local/*' | wc -l`], { encoding: "utf8" }).stdout.trim());
+  const trees = vouchedFor("app", "capture").trees.map(tree => tree.replace("/opt/rlocal", tool).replace("/work/app", work));
+  // A manifest as a save writes it, of now: everything on the disk is older than its mark.
+  const write = (first: string, stores: string[] = []) => {
+    spawnSync("sleep", ["1.1"]);
+    writeFileSync(`${manifest}.at`, "");
+    const body = [first, ...trees.map(tree => `tree ${existsSync(tree) ? count(tree) : 0} ${tree}`), ...stores.map(path => `store ${path}`), `hash ${sha(readFileSync(join(tool, "cli.ts")))} ${join(tool, "cli.ts")}`].map(line => `${line}\n`).join("");
+    writeFileSync(manifest, `${body}end ${sha(body)}\n`);
+    spawnSync("sleep", ["1.1"]);
+  };
+
+  // (i) The after-check on the source: it passes, and the manifest and its mark are gone from the live disk.
+  const after = wholeAfterShell("app", { trees: [], stores: [] });
+  assert.ok(after.trimEnd().split("\n").at(-2) === 'rm -f "$M" "$M.at"', "removed after the answer is known, before it is said");
+  write("save box-1 named");
+  const passed = run(after);
+  assert.equal(passed.stdout.trim(), "whole=ok", passed.stderr);
+  assert.ok(!existsSync(manifest) && !existsSync(`${manifest}.at`), "a manifest vouches for the one take it was written for");
+  // It fails: said, exit 48, and the manifest is gone all the same (it vouches for nothing).
+  write("save box-1 named");
+  writeFileSync(join(tool, "cli.ts"), "rewritten while the disk was taken\n");
+  const movedAfter = run(after);
+  assert.equal(movedAfter.status, 48);
+  assert.match(movedAfter.stdout, /^whole=.*cli\.ts was written after the disk was synced for the save/);
+  assert.ok(!existsSync(manifest) && !existsSync(`${manifest}.at`));
+  // The chain's check on the first fork, a booted copy: a store written by its boot is not asked, a tree is; the manifest stays.
+  write("save box-1 fork", [store]);
+  writeFileSync(join(store, "metadata.db"), "rewritten at boot");
+  assert.equal(run(wholeTreesShell()).stdout.trim(), "whole=ok");
+  assert.ok(existsSync(manifest) && existsSync(`${manifest}.at`), "the copy's own start checks it next");
+  writeFileSync(join(work, "app.txt"), "written in the first fork while its copies were taken\n");
+  const firstMoved = run(wholeTreesShell());
+  assert.equal(firstMoved.status, 48);
+  assert.match(firstMoved.stdout, /^whole=.*app\.txt was written after the disk was synced for the save/);
+  git("checkout", "-q", "--", "app.txt");
+
+  // (ii) A capture's check. No manifest at all: a crash image, every remedy.
+  const check = captureCheckShell("app", "box-1");
+  const marker = join(tool, ".rlocal-sync");
+  const reset = () => {
+    writeFileSync(marker, "synced\n");
+    mkdirSync(join(tool, "node_modules"), { recursive: true });
+  };
+  for (const file of [manifest, `${manifest}.at`]) rmSync(file, { force: true });
+  let ran = run(check);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(signals(ran), ["disk crash-image it holds no manifest of a save"]);
+  assert.ok(!existsSync(marker) && !existsSync(join(tool, "node_modules")), "rlocal's tree is sent again, what was installed beside it is installed again");
+  // An earlier save's or fork's manifest left on the disk, closed and matching: not this capture's.
+  for (const first of ["save box-1 fork", "save box-1 named", "save box-1 automatic", "save box-2 capture"]) {
+    reset();
+    write(first);
+    ran = run(check);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(signals(ran).length, 1);
+    assert.match(signals(ran)[0]!, new RegExp(`^disk crash-image its manifest is not this capture's: its first line is '${first}', and a capture of this sandbox by its teardown step says 'save box-1 capture'$`));
+    assert.ok(!existsSync(marker));
+  }
+  // The platform does not say which sandbox the capture is of: no manifest can be shown to be its own.
+  reset();
+  write("save box-1 capture");
+  assert.match(signals(run(captureCheckShell("app", "")))[0]!, /^disk crash-image the platform does not say which sandbox this capture is of/);
+  // This capture's own, and nothing newer than its mark: whole, and nothing is removed.
+  reset();
+  write("save box-1 capture");
+  // (rlocal's own state under the workspace is nobody's work: the copy's daemon writes it at boot, and it is not judged.)
+  writeFileSync(join(work, ".railway", "local", "state.json"), "{}\n");
+  ran = run(check);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(signals(ran), [`disk whole trees=${trees.length} hashes=1`]);
+  assert.ok(existsSync(marker) && existsSync(join(tool, "node_modules")));
+  // (iii) A file in rlocal's tree newer than the mark: a crash image for that tree alone.
+  writeFileSync(join(tool, "late.ts"), "written after the prepare's mark\n");
+  ran = run(check);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(signals(ran), [`disk crash-tree ${tool} ${join(tool, "late.ts")}`]);
+  assert.ok(!existsSync(marker) && !existsSync(join(tool, "node_modules")));
+  rmSync(join(tool, "late.ts"));
+  // A file in the workspace newer than the mark: git decides. Whole: kept.
+  reset();
+  write("save box-1 capture");
+  writeFileSync(join(work, "late.txt"), "written after the prepare's mark\n");
+  ran = run(check);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(signals(ran), [`disk crash-tree ${work} ${join(work, "late.txt")}`]);
+  assert.ok(existsSync(marker), "rlocal's tree is not touched for the workspace's sake");
+  // Not whole (an object is gone): refused as a stale workspace, for the caller to rebuild from the export.
+  const object = spawnSync("sh", ["-c", `find "${join(work, ".git", "objects")}" -type f | grep -v /pack/ | head -n 20`], { encoding: "utf8" }).stdout.trim().split("\n");
+  for (const file of object) rmSync(file, { force: true });
+  ran = run(check);
+  assert.equal(ran.status, 46);
+  assert.deepEqual(signals(ran), [`disk crash-tree ${work} ${join(work, "late.txt")}`, "stale workspace"]);
+
+  // (iv) What is said: the pass line names what was checked and what was not; a tree's line names its remedy.
+  const whole = captureDiskSaid("disk whole trees=6 hashes=200")!;
+  assert.equal(whole.whole, true);
+  assert.match(whole.say, /its own teardown step's: closed, of this sandbox.*no file in 6 vouched trees.*the 200 files it hashed are what it saved\. Not checked: .*the data stores/);
+  const toolTree = captureDiskSaid("disk crash-tree /opt/rlocal /opt/rlocal/src/late.ts")!;
+  assert.deepEqual([toolTree.whole, toolTree.tree, toolTree.why], [false, "/opt/rlocal", "/opt/rlocal/src/late.ts"]);
+  assert.match(toolTree.say, /crash image for \/opt\/rlocal \(\/opt\/rlocal\/src\/late\.ts was written after the teardown step found the disk still\): rlocal's own tree is sent again/);
+  assert.match(captureDiskSaid("disk crash-tree /work/app /work/app/a b.txt")!.say, /the workspace is kept only if git finds it whole/);
+  assert.match(captureDiskSaid("disk crash-tree /root/.profile /root/.profile")!.say, /it is used as the disk holds it/);
+  assert.match(captureDiskSaid("disk crash-tree /work/app not-vouched-by-the-manifest")!.say, /the capture's manifest does not vouch for it/);
+  assert.match(captureDiskSaid("disk crash-image it holds no manifest of a save")!.say, /crash image, not a save \(it holds no manifest of a save\)/);
+  assert.equal(captureDiskSaid("disk-checked 12"), undefined);
+  // The teardown step writes the first line the check asks for, with the sandbox's own id.
+  const { teardownWholeShell } = await import("../src/sandbox.ts");
+  assert.match(teardownWholeShell("app", "box-1"), /echo "save box-1 capture"/);
+  // And the start hands the check the sandbox the platform says the capture is of.
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.match(source, /first: fromCapture \? captureCheckShell\(loaded\.plan\.slug, fromCapture\.from\) :/);
+  rmSync(root, { recursive: true, force: true });
 });

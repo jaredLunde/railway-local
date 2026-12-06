@@ -9,7 +9,7 @@
 //                file is not sent
 //   export       the sandbox's commits and work in progress arrive in the checkout's repository as refs, with no
 //                remote, the checkout's own tree untouched
-//   forks        the base is sealed for one copy; two forks (the second a copy of the first) each come up on a branch
+//   forks        the base is sealed once; two forks (each a copy of the sealed base) each come up on a branch
 //                of their own behind the guard, with the base's uncommitted work; an edit in one is in no other;
 //                keep one: the other's work is verified in the checkout and it is destroyed with no capture; home moves
 //   lifetime     with an idle timeout of one minute the sandbox outlives three of them while the daemon's session
@@ -336,7 +336,7 @@ async function forks(staged: Stage, target: SandboxTarget, where: string[]): Pro
   run.check("forks: two forks asked for together both end ready", forked.status === 0 && Boolean(one?.id && two?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /fork|ready|sealed/i.test(line)).slice(-6).join(" | "), 400)}`);
   if (!one?.id || !two?.id) return;
   const facts = await Promise.all([one, two].map(fork => readSandbox(fork.id, target.environmentId)));
-  run.check("forks: the base is sealed for ONE copy however many are asked for: the first fork is a copy of the base, the second a copy of the first; the base is open again", sealed?.ok === true && unsealed?.ok === true && facts[0]?.sourceSandboxId === target.sandboxId && facts[1]?.sourceSandboxId === one.id && ((await base.request<{ lock?: string }>("/state", {})).reply.lock === "open"), `seal ${sealed?.ms} ms; the base was sealed for ${unsealed?.sealedMs} ms in all; lineage: one <- ${String(facts[0]?.sourceSandboxId).slice(0, 8)} (base ${target.sandboxId.slice(0, 8)}), two <- ${String(facts[1]?.sourceSandboxId).slice(0, 8)} (one ${one.id.slice(0, 8)})`);
+  run.check("forks: the base is sealed once however many are asked for, and every fork is a copy of the base (fork-copies-together); the base is open again", sealed?.ok === true && unsealed?.ok === true && facts[0]?.sourceSandboxId === target.sandboxId && facts[1]?.sourceSandboxId === target.sandboxId && ((await base.request<{ lock?: string }>("/state", {})).reply.lock === "open"), `seal ${sealed?.ms} ms; the base was sealed for ${unsealed?.sealedMs} ms in all; lineage: one <- ${String(facts[0]?.sourceSandboxId).slice(0, 8)} (base ${target.sandboxId.slice(0, 8)}), two <- ${String(facts[1]?.sourceSandboxId).slice(0, 8)}`);
   const boots = marks.filter(entry => entry.phase === "boot:state");
   run.check("forks: a fork boots with no workload container running (rlocal's router, which a seal leaves up, is the only thing that may), and nothing was stopped by the first exec", boots.length === 2 && boots.every(entry => entry.running === 0 && entry.stopped === 0), `first exec in each fork saw: ${boots.map(entry => `guard=${entry.guard} workload running=${entry.running} stopped=${entry.stopped} router=${entry.router}`).join("; ")}`);
   const inForks = await Promise.all([one, two].map(async fork => {
@@ -564,7 +564,7 @@ function forkTable(timing: string): { text: string; sealedThroughout: boolean } 
     `rlocal up ended ${span("fork:up-end")}`,
     `base while copied: ${base.map(entry => `${entry.when}: lock ${entry.lock}, daemon ${entry.daemon}, load ${entry.load}`).join("; ") || "not read"}; unseal ok ${unsealed?.ok} (pending ${unsealed?.pending}) with the base sealed ${unsealed ? Math.round(Number(unsealed.sealedMs) / 100) / 10 : "?"} s (includes the second reading)`,
     // What vouching for the copies cost (save-vouched for forks): the exec before the copies and the one after, on the base; the check inside each fork's first exec.
-    `vouched: before the copies ${all("fork:whole").map(entry => `${entry.execMs} ms (still after ${entry.waitedS} s; syncs and manifest ${entry.ms} ms; ok ${entry.ok})`).join(", ") || "no mark"}; after them ${all("fork:after").map(entry => `${entry.execMs} ms (unmoved ${entry.ok}${entry.why ? `: ${entry.why}` : ""})`).join(", ") || "no mark"}; each fork's own check ${all("disk:checked").map(entry => `${entry.ms} ms`).join(", ") || "no mark"}; forks destroyed as not vouched: ${all("fork:not-vouched").length}`,
+    `vouched: before the copies ${all("fork:whole").map(entry => `${entry.execMs} ms (still after ${entry.waitedS} s; syncs and manifest ${entry.ms} ms; ok ${entry.ok})`).join(", ") || "no mark"}; after them, on the base, ${all("fork:after").map(entry => `${entry.execMs} ms (unmoved ${entry.ok}${entry.why ? `: ${entry.why}` : ""})`).join(", ") || "no mark"}; in the chain, on the first fork, ${all("fork:first-after").map(entry => `${entry.execMs} ms (unmoved ${entry.ok}${entry.why ? `: ${entry.why}` : ""})`).join(", ") || "not asked"}; each fork's own check ${all("disk:checked").map(entry => `${entry.ms} ms`).join(", ") || "no mark"}; forks destroyed as not vouched: ${all("fork:not-vouched").length}`,
     `daemon:unreachable ${all("daemon:unreachable").length}, whole tool tree resent ${all("sync:resent").length}, files of rlocal sent to a fork ${all("remote:staged").map(entry => entry.toolSent).join(",")}`,
     `this machine's load ${loadavg().map(value => value.toFixed(1)).join(" ")}`,
   ].join(" | ");
@@ -572,19 +572,29 @@ function forkTable(timing: string): { text: string; sealedThroughout: boolean } 
 }
 
 /**
- * The same base forked four ways again, this time with every copy asked of the sealed base at once
- * (RLOCAL_FORKS_TOGETHER=1), to set beside the chain (one copy of the base, the rest from it) on one base.
+ * The same base forked four ways again, this time as the chain (RLOCAL_FORKS_CHAIN=1: one copy of the sealed base,
+ * the rest copies of that fork), to set beside the default (every copy asked of the sealed base at once) on one base.
  */
-async function together(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
-  await pass(staged, target, where, { name: "together", labels: ["e", "f", "g", "h"], before: ["b"], env: { RLOCAL_FORKS_TOGETHER: "1" }, how: "every copy asked of the sealed base at once" });
+async function chain(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "chain", order: "chain", labels: ["e", "f", "g", "h"], before: ["b"], env: { RLOCAL_FORKS_CHAIN: "1" }, how: "one copy of the sealed base, the rest from that fork (the chain, behind its switch)" });
 }
 
-/** A third pass on the same base, the chain again, so a shift in load between the first two shows as a spread. */
+/** A third pass on the same base, the default order again, so a shift in load between the first two shows as a spread. */
 async function again(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
-  await pass(staged, target, where, { name: "again", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "one copy of the sealed base, the rest from that fork (the chain, a second time)" });
+  await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
 }
 
-async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
+/**
+ * Whether the forks of a pass were copied in the order it asked for, by the checkout's record (a fork copied from
+ * another fork carries `via`): together, none does; in the chain, every fork but the first names the first.
+ */
+function lineage(order: "together" | "chain", made: Array<{ id: string; label: string; via?: string } | undefined>): { ok: boolean; text: string } {
+  const first = made[0]?.id;
+  const ok = made.every((fork, index) => fork !== undefined && (order === "together" || index === 0 ? fork.via === undefined : fork.via === first));
+  return { ok, text: made.map(fork => (fork ? `${fork.label} <- ${fork.via ? `fork ${made.find(other => other?.id === fork.via)?.label ?? fork.via.slice(0, 8)}` : "base"}` : "not made")).join(", ") };
+}
+
+async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
   const project = staged.copy.project;
   const { name, labels } = options;
   // The forks of the pass before are destroyed first: never more than the base and four forks of this run alive.
@@ -624,6 +634,8 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   passDone(name, forked.seconds, stolen, forked.status === 0, pacesOfPass(name, labels), forked.swap);
   run.check(`${name}: four forks of the same base, ${options.how}, all end ready, the base sealed by one daemon while they were taken`, forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
   if (!made.every(fork => fork?.id)) return;
+  const copiedAs = lineage(options.order, made);
+  run.check(`${name}: the forks were copied in the order asked for (${options.order})`, copiedAs.ok, copiedAs.text);
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
   run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
 }
@@ -775,8 +787,10 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const table = forkTable(timing);
   await evidence(target, "sweep", made);
   passDone("sweep", forked.seconds, stolen, forked.status === 0, pacesOfPass("sweep", labels), forked.swap);
-  run.check("sweep: the base was sealed, by one daemon, while its copy was taken", table.sealedThroughout, table.text);
+  run.check("sweep: the base was sealed, by one daemon, while its copies were taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
+  const copiedAs = lineage("together", made);
+  run.check("sweep: every fork is a copy of the sealed base, the default order (fork-copies-together)", copiedAs.ok, copiedAs.text);
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
   // the fork's one start is the bring-up's `rlocal up`, which carries the fork's).
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
@@ -1265,7 +1279,7 @@ try {
       if (WITH.has("once")) await once(staged, target, where);
       if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
       if (WITH.has("sweep")) await sweep(staged, target, where);
-      if (WITH.has("together")) await together(staged, target, where);
+      if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
       // Only when the template leg passed: the fallback's test rests on a start from a template being right.

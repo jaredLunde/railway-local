@@ -1331,10 +1331,12 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         mark("disk:checked", { box: box.id, ms: Number(line.slice("disk-checked ".length)) });
         say(c.dim(diskCheckedSaid(Number(line.slice("disk-checked ".length)))));
       } else if (line.startsWith("disk ")) {
-        // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image (save-vouched, 6).
-        const crash = line.startsWith("disk crash-image ") ? line.slice("disk crash-image ".length) : undefined;
-        mark("capture:disk", { box: box.id, whole: !crash, ...(crash ? { why: crash } : {}) });
-        say(crash ? `${sym.warn} ${c.dim(`this capture is a crash image, not a save (${crash}): rlocal's own tree is sent again and what was installed beside it is installed again, the workspace is kept only if git finds it whole, the data stores recover by themselves or start fresh`)}` : `${sym.ok} ${c.dim("the capture's disk is the one its teardown step vouched for")}`);
+        // A resume from a capture: whether its manifest vouches for the disk, or it is read as a crash image, whole or by tree (capture-one-take).
+        const disk = captureDiskSaid(line);
+        if (disk) {
+          mark("capture:disk", { box: box.id, whole: disk.whole, ...(disk.tree ? { tree: disk.tree } : {}), ...(disk.why ? { why: disk.why } : {}) });
+          say(`${disk.whole ? sym.ok : sym.warn} ${c.dim(disk.say)}`);
+        }
       } else if (line.startsWith("data ")) {
         const cleared = /^data cleared=(\d+)$/.exec(line);
         if (cleared) {
@@ -1842,21 +1844,25 @@ export function wholePrecheckShell(trees: string[], waitS = 10): string {
  */
 const WHOLE_TEST = [
   WHOLE_LIB,
-  `whole() {`,
+  `whole_closed() {`,
   `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
   `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
+  `}`,
+  `whole_trees() {`,
   `  grep '^tree ' "$M" | while read -r _ n t; do now=$(wf "$t" | wc -l | tr -d ' '); [ "$now" = "$n" ] || { echo "$t held $n files at the save and holds $now"; exit 1; }; new=$(wnew "$t" "$M.at"); [ -z "$new" ] || { echo "$new was written after the disk was synced for the save"; exit 1; }; done || return 1`,
-  `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
   `  grep '^hash ' "$M" | while read -r _ h p; do [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved"; exit 1; }; done || return 1`,
   `}`,
+  `whole_stores() {`,
+  `  grep '^store ' "$M" | while read -r _ s; do new=$(find "$s" \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print -quit 2>/dev/null); [ -z "$new" ] || { echo "the data store at $s was written after the disk was synced for the save ($new)"; exit 1; }; done || return 1`,
+  `}`,
+  `whole() { whole_closed && whole_trees && whole_stores; }`,
   // The same question asked on a COPY, which has booted: the platform, Docker and rlocal's own daemon have already
   // written to it, so nothing here is judged by what is newer than the save. A file the copy itself wrote since (newer
   // than the save's mark, or gone from a directory that is) is the copy's own and is not judged; every hashed file the
   // copy has not touched must be what was saved. The stores are not read at all: the save vouched for them, under its
   // seal, on the source.
   `whole_copy() {`,
-  `  [ -s "$M" ] && [ -e "$M.at" ] || { echo "it holds no manifest of a save"; return 1; }`,
-  `  [ "$(tail -n 1 "$M")" = "end $(head -n -1 "$M" | sha256sum | cut -d' ' -f1)" ] || { echo "the save's manifest is itself cut short"; return 1; }`,
+  `  whole_closed || return 1`,
   `  grep '^hash ' "$M" | while read -r _ h p; do`,
   `    if [ -e "$p" ]; then own=$(find "$p" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); else own=$(find "$(dirname "$p")" -maxdepth 0 \\( -newer "$M.at" -o -cnewer "$M.at" \\) -print 2>/dev/null); [ -e "$(dirname "$p")" ] || own=gone; fi`,
   `    [ -n "$own" ] || [ "$(sha256sum < "$p" 2>/dev/null | cut -d' ' -f1)" = "$h" ] || { echo "$p is not what was saved, and nothing wrote it since the save"; exit 1; }`,
@@ -1868,12 +1874,24 @@ const WHOLE_TEST = [
 /**
  * Shell run in the SOURCE once the platform has acknowledged the capture: nothing vouched moved between the sync and
  * the acknowledgement, and no container of a store ran (`whole=ok`); or what did (`whole=<why>`, exit 48).
+ *
+ * Then the manifest and its mark are REMOVED from the source, whatever the answer (decision `capture-one-take`): a
+ * manifest vouches for the one take it was written for, which now holds its own copy of it. Left behind it would be
+ * carried by a later teardown capture whose prepare never began, and read there as that capture's.
  */
 export function wholeAfterShell(slug: string, vouched: Vouched): string {
   // The router is rlocal's own and holds requests through a seal; every other container of the project is workload.
-  const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || { echo "whole=the container $ran was running while a disk with data was taken"; exit 48; }\n` : "";
-  return `${WHOLE_TEST}\n${ran}why=$(whole) && why=$(whole_images) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
+  const ran = vouched.stores.length ? `ran=$(docker ps --filter status=running --filter label=com.docker.compose.project=${slug} --format '{{.Names}}' 2>/dev/null | grep -v -- '-railway-router-' | head -1); [ -z "$ran" ] || why="the container $ran was running while a disk with data was taken"\n` : "";
+  return `${WHOLE_TEST}\nwhy=\n${ran}[ -n "$why" ] || { why=$(whole) && why=$(whole_images) && why=; }\nrm -f "$M" "$M.at"\n[ -z "$why" ] && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 }
+
+/**
+ * Shell run in a COPY in which nothing of ours has been started yet, when it is itself copied (the first fork of a
+ * chain, once its siblings have been answered): its vouched trees against the manifest and mark it inherited from the
+ * base. `whole=ok`, or `whole=<why>` and exit 48. Its stores are not asked: it has booted, and its Docker has written
+ * its own directory. The manifest stays: this copy's own start checks it next.
+ */
+export const wholeTreesShell = (): string => `${WHOLE_TEST}\nwhy=$(whole_closed) && why=$(whole_trees) && echo "whole=ok" || { echo "whole=$why"; exit 48; }`;
 
 /**
  * The first thing a sandbox started from a save does, before anything is sent to it: the disk is the one that was
@@ -1885,14 +1903,61 @@ export const wholeCheckShell = (lenient = false): string => `${WHOLE_TEST}\n${le
 export const wholeImagesShell = (): string => `why=$(whole_images) || { ${signal("stale disk $why")}; exit 45; }`;
 
 /**
- * The first thing a resume from a teardown capture does. The capture is the platform's: this side only detects. A
- * good manifest (the teardown step wrote it last): `disk whole`. None, or one the disk does not match: `disk
- * crash-image <why>`; rlocal's sync record and what was installed beside rlocal are removed (both are put back by the
- * bring-up), and a workspace that `git fsck` does not pass refuses with `stale workspace` (exit 46): the caller
- * rebuilds it from the exported branch and snapshot ref, or says there is none.
+ * The first thing a resume from a teardown capture does. The capture is the platform's: this side only detects, and
+ * no source was asked after it (decision `capture-one-take`).
+ *
+ *   1. The manifest must be THIS capture's: closed, and its first line `save <sandbox> capture` naming the sandbox the
+ *      platform says the capture is of (the teardown step writes that line, `teardownWholeShell`). None, one cut
+ *      short, a save's or a fork's left on the disk, another sandbox's, or a sandbox the platform does not name:
+ *      `disk crash-image <why>`.
+ *   2. The 200 hashed files the copy has not written since must be what was saved (`whole_copy`), or the same.
+ *   3. Each vouched tree: a file newer than the manifest's mark (by content or by inode) was written after the
+ *      prepare made the disk still, and may be a name without its contents: `disk crash-tree <tree> <file>`, for
+ *      that tree. A tree the manifest does not name counts as one. If the copy's own boot wrote there it costs the
+ *      remedy below, never a wrong answer.
+ *
+ * Nothing found: `disk whole trees=<n> hashes=<n>`. The remedies, by tree: rlocal's own tree loses its sync record
+ * and what was installed beside it (both are put back by the bring-up); the workspace is put through `git fsck` and,
+ * failing it, refused with `stale workspace` (exit 46): the caller rebuilds it from the exported branch and snapshot
+ * ref, or says there is none; a home file is only said. A crash image has every remedy.
  */
-export const captureCheckShell = (slug: string): string =>
-  `${WHOLE_TEST}\nif why=$(whole_copy); then ${signal("disk whole")}; else ${signal("disk crash-image $why")}; rm -rf ${TOOL_DIR}/${MARKER} ${TOOL_DIR}/node_modules; git -C ${remoteProjectDir(slug)} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }; fi`;
+export function captureCheckShell(slug: string, capturedFrom: string): string {
+  const workspace = remoteProjectDir(slug);
+  const reinstall = `rm -rf ${TOOL_DIR}/${MARKER} ${TOOL_DIR}/node_modules`;
+  const first = `save ${capturedFrom} capture`;
+  const tree = (path: string, remedy: string): string =>
+    `new=$(if grep '^tree ' "$M" | cut -d' ' -f3- | grep -qxF -- ${quote(path)}; then wnew ${quote(path)} "$M.at"; else echo "not-vouched-by-the-manifest"; fi); [ -z "$new" ] || { crash=$((crash + 1)); ${signal(`disk crash-tree ${path} $new`)}; ${remedy}; }`;
+  return [
+    WHOLE_TEST,
+    `fsck=0; crash=0`,
+    capturedFrom
+      ? `if why=$(whole_closed) && { [ "$(head -n 1 "$M")" = ${quote(first)} ] || { why="its manifest is not this capture's: its first line is '$(head -n 1 "$M" | cut -c1-120)', and a capture of this sandbox by its teardown step says '${first}'"; false; }; } && why=$(whole_copy); then`
+      : `if why="the platform does not say which sandbox this capture is of, so no manifest can be this capture's"; false; then`,
+    ...vouchedFor(slug, "capture").trees.map(path => tree(path, path === TOOL_DIR ? reinstall : path === workspace ? "fsck=1" : ":")),
+    `  [ "$crash" != 0 ] || ${signal(`disk whole trees=$(grep -c '^tree ' "$M") hashes=$(grep -c '^hash ' "$M")`)}`,
+    `else ${signal("disk crash-image $why")}; ${reinstall}; fsck=1; fi`,
+    `[ "$fsck" = 0 ] || git -C ${workspace} fsck --connectivity-only >/dev/null 2>&1 || { ${signal("stale workspace")}; exit 46; }`,
+  ].join("\n");
+}
+
+/** What a resume says of its capture's disk, from the check's lines (`disk …`). Pure. Says what was checked and what was not. */
+export function captureDiskSaid(line: string): { whole: boolean; tree?: string; why?: string; say: string } | undefined {
+  const whole = /^disk whole(?: trees=(\d+) hashes=(\d+))?$/.exec(line);
+  if (whole)
+    return {
+      whole: true,
+      say: `the capture's manifest is its own teardown step's: closed, of this sandbox, of the kind a teardown writes; no file in ${whole[1] ?? "its"} vouched trees (rlocal's own tree, the home's profile files and handover note, the workspace) is newer than the moment that step found the disk still, and the ${whole[2] ?? "last-written"} files it hashed are what it saved. Not checked: that nothing was written between that moment and the capture in a way that left no newer file, and the data stores, which recover by themselves`,
+    };
+  const tree = /^disk crash-tree (\S+) (.*)$/.exec(line);
+  if (tree) {
+    const [, path, file] = tree as unknown as [string, string, string];
+    const remedy = path === TOOL_DIR ? "rlocal's own tree is sent again and what was installed beside it is installed again" : HOME_FILES.includes(path) ? "it is used as the disk holds it" : "the workspace is kept only if git finds it whole";
+    return { whole: false, tree: path, why: file, say: `this capture is a crash image for ${path} (${file === "not-vouched-by-the-manifest" ? "the capture's manifest does not vouch for it" : `${file} was written after the teardown step found the disk still`}): ${remedy}` };
+  }
+  const crash = /^disk crash-image (.*)$/.exec(line);
+  if (crash) return { whole: false, why: crash[1]!, say: `this capture is a crash image, not a save (${crash[1]}): rlocal's own tree is sent again and what was installed beside it is installed again, the workspace is kept only if git finds it whole, the data stores recover by themselves or start fresh` };
+  return undefined;
+}
 
 /** Shell for the platform's pre-teardown step to run LAST (src/teardown.ts): the same manifest a save writes, so a resume can tell a capture that was prepared from a crash image. The step has 30 s: the wait for stillness is 10 s at most. */
 export const teardownWholeShell = (slug: string, sandboxId: string, stores: string[] = []): string => wholeWriteShell(sandboxId, "capture", vouchedFor(slug, "capture", stores), 10);
@@ -1911,6 +1976,61 @@ export function afterTake(input: { moved: string | undefined; automatic: boolean
   if (!input.moved) return { keep: true };
   return { keep: false, then: !input.automatic ? "refuse" : input.round < input.rounds ? "again" : "give-up" };
 }
+
+/** The name an earlier save is held under while the new one takes its place: `replaced.<when, base 36>.<name>`, 63 at most. Pure. */
+export const replacedName = (name: string, now = Date.now()): string => `replaced.${now.toString(36)}.${name}`.slice(0, 63).replace(/[^A-Za-z0-9]+$/, "");
+
+/** What `nameChecked` asks of the platform. */
+export interface NamingOps {
+  /** Renames a save; rejects when the platform refuses (its word for "no such save" holds "not found"). */
+  rename(from: string, to: string): Promise<TemplateFacts>;
+  remove(name: string): Promise<boolean>;
+}
+
+const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
+
+/**
+ * Gives a save that passed its check the name that was asked for (decision `named-save-never-neither`). The earlier
+ * save under that name is renamed aside FIRST, the new one is renamed to the name, and only then is the earlier one
+ * deleted; a new one that cannot be renamed puts the earlier one back. So at every point a save a person can start
+ * from stands under the name or under the aside name, and the error says which. The platform's calls are passed in:
+ * the order is unit-tested.
+ */
+export async function nameChecked(ops: NamingOps, taken: string, name: string, aside: string = replacedName(name)): Promise<{ facts: TemplateFacts; replaced: boolean; asideLeft?: string }> {
+  const held = `it is held as ${taken}, which cannot be started from and is deleted at the next save`;
+  let replaced = true;
+  try {
+    await ops.rename(name, aside);
+  } catch (error) {
+    // Nothing under the name: nothing to keep. Anything else: the earlier save was not moved and still stands.
+    if (!/not found/i.test(String(error))) throw new Error(`The save was taken and checked, but the earlier save named ${name} could not be moved aside for it (${firstLine(error)}), so nothing was replaced: ${name} is still the earlier save. The new one was not given the name; ${held}. Save again.`);
+    replaced = false;
+  }
+  let facts: TemplateFacts;
+  try {
+    facts = await ops.rename(taken, name);
+  } catch (error) {
+    const why = firstLine(error);
+    if (!replaced) throw new Error(`The save was taken and checked, but could not be given the name ${name} (${why}); ${held}. Save again.`);
+    const back = await ops.rename(aside, name).then(() => undefined, failed => firstLine(failed));
+    throw new Error(
+      back === undefined
+        ? `The save was taken and checked, but could not be given the name ${name} (${why}). The earlier save was put back: ${name} is the earlier save, as before. The new one was not given the name; ${held}. Save again.`
+        : `The save was taken and checked, but could not be given the name ${name} (${why}), and the earlier save could not be put back under it either (${back}): the earlier save is kept as ${aside} and can be started from under that name. The new one was not given the name; ${held}. Save again.`,
+    );
+  }
+  if (!replaced) return { facts, replaced };
+  // Only now does the earlier one go. One that cannot be deleted is kept under its aside name, and said.
+  const gone = await ops.remove(aside).then(() => true, () => false);
+  return { facts, replaced, ...(gone ? {} : { asideLeft: aside }) };
+}
+
+/**
+ * The order n forks are copied in (decision `fork-copies-together`). Pure. `together`, the default: every fork is a
+ * copy of the one sealed base. `chain`, only with `RLOCAL_FORKS_CHAIN=1`: the first fork is the base's one copy and
+ * the others are copies of it. (`RLOCAL_FORKS_TOGETHER`, the earlier switch the other way, is no longer read.)
+ */
+export const forkOrder = (env: NodeJS.ProcessEnv = process.env): "together" | "chain" => (env.RLOCAL_FORKS_CHAIN === "1" ? "chain" : "together");
 
 /** What a start from a save under its unchecked name says. Pure. */
 export const uncheckedSaid = (name: string): string =>
@@ -2242,7 +2362,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
         }
         // An automatic template's disk is taken for its images, never for its data: the stores it carries are emptied before anything starts.
         // The disk is checked first (save-vouched): an automatic template strictly; a named save that has a manifest; a capture is the platform's and is read as it is.
-        before = { first: fromCapture ? captureCheckShell(loaded.plan.slug) : wholeCheckShell(template === named), scripts: [...templateChecks(restored, !fromCapture), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
+        before = { first: fromCapture ? captureCheckShell(loaded.plan.slug, fromCapture.from) : wholeCheckShell(template === named), scripts: [...templateChecks(restored, !fromCapture), ...(template !== named && !fromCapture && !templatesData ? [templateDataShell(loaded.plan.slug)] : [])] };
       }
     } else {
       if (wantedForks.length) await resolveVolumes(loaded, "", flags.volumes ?? {});
@@ -2582,13 +2702,13 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
   out(`${sym.ok} asking for ${labels.length === 1 ? "1 fork" : `${labels.length} forks at once`} of ${c.bold(source.id)}${resources ? c.dim(`, each ${resources.cpu} vCPU / ${resources.memoryGB} GB`) : ""}`);
   if (saved.ledger) markPending(saved.ledger, true);
 
-  // Workspace path (design 5.1): the base is sealed for ONE copy, however many are asked for. The first fork is taken
-  // from the sealed base; the others are taken from that fork once it runs and before anything is started in it.
+  // Workspace path (design 5.1, decision `fork-copies-together`): n forks are n copies of the ONE sealed base, asked
+  // for together under one seal, with one after-check on the base once the last of them is answered.
   const ws = workspacePath();
-  // Design 5.1 has the base down for ONE copy's time: the first fork is the only copy of the base and the others are
-  // copies of it. RLOCAL_FORKS_TOGETHER=1 asks the platform for every fork of the sealed base at once instead (the
-  // base stays sealed until the last of them is answered); it exists to measure what the rule costs.
-  const chain = ws && process.env.RLOCAL_FORKS_TOGETHER !== "1";
+  // The chain (the first fork is the only copy of the base, the others are copies of that fork, taken once it runs
+  // and before anything is started in it) is kept behind RLOCAL_FORKS_CHAIN=1 so both orders can be measured. There
+  // the first fork owes its copies what the base owes its own: `firstVouched`, below.
+  const chain = ws && forkOrder() === "chain";
   const slug = loaded.plan.slug;
   let firstRuns!: (id: string | undefined) => void;
   const firstRunning = new Promise<string | undefined>(resolve => (firstRuns = resolve));
@@ -2600,6 +2720,9 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     siblingsLeft -= 1;
     if (siblingsLeft === 0) siblingsDone();
   };
+  // The chain's second after-check: what moved in the first fork while its copies were taken, or undefined for nothing.
+  let firstVouch!: (moved: string | undefined) => void;
+  const firstVouched = new Promise<string | undefined>(resolve => (firstVouch = resolve));
   const baseName = source.name ?? `${slug}-${source.id.slice(0, 4)}`;
   const one = async (label: string, copyTaken: () => void): Promise<number> => {
     const isFirst = label === labels[0];
@@ -2670,6 +2793,19 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         // Running, and nothing started in it: now the others are copied from it, and only then is it brought up.
         firstRuns(created.id);
         await siblingsTaken;
+        if (labels.length > 1) {
+          // What the base owes its copy, this fork owes its own: its vouched trees did not move, against the mark it
+          // inherited, between its boot and the last sibling's answer. The siblings are handed over only on this.
+          const afterAt = performance.now();
+          const after = await execIn(cwd, { ...record, project: saved.project, environment }, wholeTreesShell(), { timeoutMs: 120_000 }).catch(error => ({ status: 1, output: String(error) }));
+          const firstMoved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
+          mark("fork:first-after", { box: created.id, ok: !firstMoved, execMs: Math.round(performance.now() - afterAt), ...(firstMoved ? { why: firstMoved } : {}) });
+          firstVouch(firstMoved);
+        }
+      } else if (chain) {
+        // A copy of the first fork is handed over only if that fork did not move while it was copied.
+        const firstMoved = await firstVouched;
+        if (firstMoved) throw Object.assign(new Error(`the first fork (${labels[0]}), which this one is a copy of, was written to while its disk was copied (${firstMoved}); this fork was destroyed, not handed over`), { notVouched: true });
       }
       record.domains = domainsOf(loaded, facts);
       record.region = facts.region;
@@ -2690,7 +2826,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         // Its data is a copy of the source's data: the same snapshot, from this checkout's record of what the source was handed.
         handedFrom: source.id,
         // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
-        // First of all the fork's own disk is checked against the manifest the base wrote under its seal (a copy of the first fork too).
+        // First of all the fork's own disk is checked against the manifest the base wrote under its seal (in the chain, a copy of the first fork too).
         before: { ...(ws ? { first: wholeCheckShell() } : {}), scripts: [DOCKER_WAIT, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
@@ -2723,7 +2859,11 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         await destroySandbox(gone, environment, { discard: true }).catch(() => {});
         updateSaved(loaded, now => ({ ...now, forks: (now.forks ?? []).filter(fork => fork.id !== gone) }));
       }
-      if (chain && isFirst) firstRuns(undefined);
+      if (chain && isFirst) {
+        firstRuns(undefined);
+        // Its copies, if any were taken, rest on a check that never ran (a second resolve is ignored).
+        firstVouch(`the first fork (${labels[0]}) failed before it could be checked: ${message.slice(0, 160)}`);
+      }
       sibling();
       if (!recorded) release(label);
       sink(`error ${message}\n`);
@@ -2792,7 +2932,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     copies -= 1;
     if (copies !== 0) return;
     if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
-    // The one copy of the base is taken: its services come back. The others are copies of the first fork.
+    // The last copy of the base is answered (in the chain: the one copy): after its check, its services come back.
     released = baseNow("copied")
       .then(async () => {
         // Before the seal is lifted: nothing vouched moved while the copies were taken, and no workload container ran.
@@ -2813,7 +2953,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
       () => void mark("copy:unsealed", { box: source.id, ok: false }),
     );
   };
-  // On the workspace path only the first fork is a copy of the base.
+  // In the chain only the first fork is a copy of the base.
   if (chain) copies = 1;
 
   let results: number[];
@@ -3121,13 +3261,12 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
         out(`${sym.warn} ${c.dim(`no automatic template was kept: files in the sandbox changed while the platform took the disk (${moved})`)}`);
         return true;
       }
-      // Checked: now it takes its name, in place of an earlier save under it.
+      // Checked: now it takes its name. An earlier save under it is moved aside first and deleted last (nameChecked).
       const naming = performance.now();
-      await deleteTemplate(saved.environment!, name).catch(() => false);
-      facts = await renameTemplate(saved.environment!, taken.name, name).catch(error => {
-        throw new Error(`The save was taken and checked, but could not be given the name ${name} (${(error instanceof Error ? error.message : String(error)).split("\n")[0]}); it is held as ${taken.name}, which cannot be started from and is deleted at the next save. Save again.`);
-      });
-      mark("save:named", { box: box.id, from: taken.name, as: facts.name, ms: Math.round(performance.now() - naming) });
+      const named = await nameChecked({ rename: (from, to) => renameTemplate(saved.environment!, from, to), remove: gone => deleteTemplate(saved.environment!, gone) }, taken.name, name);
+      facts = named.facts;
+      if (named.asideLeft) out(`${sym.warn} ${c.dim(`the earlier save named ${name} was replaced, but could not be deleted: it is kept as ${named.asideLeft}; delete it with \`rlocal sandbox templates --delete ${named.asideLeft}\``)}`);
+      mark("save:named", { box: box.id, from: taken.name, as: facts.name, replaced: named.replaced, ...(named.asideLeft ? { asideLeft: named.asideLeft } : {}), ms: Math.round(performance.now() - naming) });
     } catch (error) {
       if (automatic && NO_DATALESS_SAVE.test(String(error))) {
         // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.
