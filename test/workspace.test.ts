@@ -134,7 +134,7 @@ test("W8: a stale edit is refused, never merged; several operations are all or n
   const first = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "first\n", hash: base }]);
   assert.deepEqual(first, { ok: true, hashes: { "src/f0.ts": hashOf("first\n") }, after: [{ path: "src/f0.ts", from: 1, to: 1, text: "first" }] });
   const second = applyEdit(root, [{ op: "write", path: "src/f0.ts", content: "second\n", hash: base }]);
-  assert.deepEqual(second, { ok: false, refused: { index: 0, path: "src/f0.ts", reason: "stale", currentHash: hashOf("first\n") } });
+  assert.deepEqual(second, { ok: false, refused: { index: 0, path: "src/f0.ts", reason: "stale" } });
   assert.equal(file("src/f0.ts"), "first\n");
 
   // A native write between the read and the edit: refused.
@@ -2383,13 +2383,13 @@ test("edit-hash-required: every operation on a file that exists must carry the h
   const hash = hashOf(readFileSync(path));
   // The reviewer's case: new contains old. Without a hash it is refused; nothing is written.
   const blind = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b" }]);
-  assert.deepEqual([blind.ok, blind.refused?.reason, blind.refused?.hashRequired, blind.refused?.currentHash], [false, "stale", true, hash]);
+  assert.deepEqual([blind.ok, blind.refused?.reason, blind.refused?.hashRequired, "currentHash" in blind.refused!], [false, "stale", true, false]);
   assert.equal(readFileSync(path, "utf8"), "import a\nexport const x = 1;\n");
   // With the hash: applied once; the same request again is stale (the file is no longer what was read), not applied twice.
   const once = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
   assert.equal(once.ok, true);
   const twice = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import a\nimport b", hash }]);
-  assert.deepEqual([twice.ok, twice.refused?.reason, twice.refused?.hashRequired], [false, "stale", undefined]);
+  assert.deepEqual([twice.ok, twice.refused], [false, { index: 0, path: "src/imports.ts", reason: "stale" }], "and it is not told the hash: only a read gives one");
   assert.equal(readFileSync(path, "utf8"), "import a\nimport b\nexport const x = 1;\n");
   // The reply's hash is the next edit's: a chain needs no read in between.
   const chained = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import b", new: "import c", hash: once.hashes!["src/imports.ts"]! }]);
@@ -2399,7 +2399,7 @@ test("edit-hash-required: every operation on a file that exists must carry the h
   // Rename, delete and write over a file that exists: the same rule.
   for (const operation of [{ op: "rename" as const, path: "src/imports.ts", to: "src/moved.ts" }, { op: "delete" as const, path: "src/imports.ts" }, { op: "write" as const, path: "src/imports.ts", content: "gone\n" }]) {
     const refused = applyEdit(root, [operation]);
-    assert.deepEqual([refused.ok, refused.refused?.reason, refused.refused?.hashRequired, refused.refused?.currentHash], [false, "stale", true, now], operation.op);
+    assert.deepEqual([refused.ok, refused.refused?.reason, refused.refused?.hashRequired, "currentHash" in refused.refused!], [false, "stale", true, false], operation.op);
   }
   // Several operations on one file in one request: each carries the hash from before the request.
   const several = applyEdit(root, [{ op: "replace", path: "src/imports.ts", old: "import a", new: "import A", hash: now }, { op: "replace", path: "src/imports.ts", old: "import c", new: "import C", hash: now }, { op: "rename", path: "src/imports.ts", to: "src/moved.ts", hash: now }]);

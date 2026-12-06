@@ -83,7 +83,7 @@ export interface EditResult {
   /**
    * Why nothing was changed. Every operation on a file that exists (write over it, replace, rename, delete) must
    * carry the hash of the file as the caller last read it: one that carries none is refused as `stale` with
-   * `hashRequired: true` and the file's `currentHash` (read it, then send the edit with that hash). Several
+   * `hashRequired: true`, and one that carries another as `stale`; neither is told the file's hash (a read gives it). Several
    * operations on one file in one request all carry the hash the file had BEFORE the request. For a replace whose old text is not in the file (`no-match`): `near`, the stretch of the
    * file nearest to it, exactly as the file has it, so the next try can copy it with no read in between; absent when
    * nothing in the file resembles it. For one whose old text is there more than once (`many-matches`): `matches`,
@@ -235,7 +235,9 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       if (operation.hash === hashOf(have)) return undefined;
       // No hash at all: the caller has not said what it saw. Refused like a stale one, and named, so that the same
       // request sent twice (a retry after a lost answer) cannot apply twice (docs/decisions.md "edit-hash-required").
-      return refuse(index, path, "stale", { currentHash: hashOf(have), ...(operation.hash === undefined ? { hashRequired: true } : {}) });
+      // The refusal does not give the file's hash: only a read does, so "read it first" cannot be skipped by
+      // sending the refused request again with the hash it was told (docs/decisions.md "copy-settle-2", 6).
+      return refuse(index, path, "stale", operation.hash === undefined ? { hashRequired: true } : {});
     };
     if (operation.op === "write") {
       if (typeof operation.content !== "string") return refuse(index, path, "invalid");
@@ -274,7 +276,7 @@ export function applyEdit(root: string, operations: EditOperation[]): EditResult
       if (stale) return stale;
       // A rename that only changes the case is the same file on a case-insensitive disk: not "exists".
       const sameFile = to.toLowerCase() === path.toLowerCase();
-      if (!sameFile && current(to) !== null) return refuse(index, to, "exists", { currentHash: hashOf(current(to)!) });
+      if (!sameFile && current(to) !== null) return refuse(index, to, "exists");
       const mode = statSync(join(root, path), { throwIfNoEntry: false })?.mode ?? modes.get(path);
       if (mode !== undefined) modes.set(to, mode);
       next.set(path, null);
