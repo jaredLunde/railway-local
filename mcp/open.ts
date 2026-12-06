@@ -243,7 +243,7 @@ export interface Carried {
 export interface HomeState {
   /** A host's turn is in flight in its own state and its server is not running there: one sentence each. */
   orphanedTurns?: string[];
-  /** Present only while a host is registered and the machine has under 4 GB. */
+  /** Present only while a host is registered and the machine reports under 3,500 MB (a small sandbox; a medium reports 4,051 MB and is fine). */
   homeFit?: string;
   /** The daemon's lock when it is not open, in the client's form: it answers and does not serve. */
   lock?: string;

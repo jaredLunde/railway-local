@@ -46,6 +46,77 @@ export interface ShipInput {
   pause?: (ms: number) => Promise<void>;
   /** How long the merge's push may print nothing before the call returns without it. Default PUSH_SILENCE_MS. */
   pushSilenceMs?: number;
+  /** Production's public addresses as the caller could know them without asking the platform (the Railway file, the environment's record on disk). */
+  addresses?: Address[];
+}
+
+/** A public address of production, and how it is known. `root`: the service's directory in the repository, when the file says. */
+export interface Address {
+  service: string;
+  url: string;
+  from: string;
+  root?: string;
+  /** Set by ship: the merge changed files under the service's directory. */
+  changed?: boolean;
+}
+
+/** The addresses a remote's own lines name (a deploy that prints where it deployed). Pure. */
+export function addressesIn(said: string[], remote: string): Address[] {
+  const found = new Map<string, Address>();
+  for (const line of said) {
+    for (const match of line.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) {
+      const url = match[0].replace(/[.,;:]+$/, "");
+      // A repository's or a pull request's address is not where production answers.
+      if (/\.git(\/|$)|github\.com|gitlab\.com|\/pull\/|\/compare\//.test(url)) continue;
+      const service = /(?:^|[\s(])([A-Za-z0-9_-]+)\s*[:=(]?\s*$/.exec(line.slice(0, match.index))?.[1] ?? "";
+      if (!found.has(url)) found.set(url, { service, url, from: `${remote}'s own lines` });
+    }
+  }
+  return [...found.values()];
+}
+
+/** Production's addresses in one or two lines, the services the merge changed first; one line saying none is known when none is. Pure. */
+export function describeAddresses(addresses: Address[]): string {
+  if (!addresses.length) return "No public address of production is known to this tool (none in the remote's lines, the Railway file, or an environment record on this machine): to look at production yourself, ask the person for its address.";
+  const unique = addresses.filter((each, index) => addresses.findIndex(other => other.url === each.url) === index);
+  const anyChanged = unique.some(each => each.changed);
+  const first = anyChanged ? unique.filter(each => each.changed) : unique;
+  const rest = anyChanged ? unique.filter(each => !each.changed) : [];
+  const row = (each: Address) => `${each.service ? `${each.service} ` : ""}${each.url} (from ${each.from})`;
+  return [
+    `To look at production yourself, request ${anyChanged ? "the services this merge changed" : "its public addresses"} (an HTTP request from here; what answers is production, so only read): ${first.slice(0, 8).map(row).join("; ")}.`,
+    ...(rest.length ? [`Other public addresses of production: ${rest.slice(0, 8).map(row).join("; ")}.`] : []),
+  ].join("\n");
+}
+
+/** Production, in the few words a person is told last: running it, in flight, or unknown, and how that is known. Pure. */
+export function productionSaid(after: AfterMerge): string {
+  const names = (rows: Deployment[]) => rows.map(row => row.environment).join(", ");
+  if (after.pushing) return `IN FLIGHT: the push that carries the merge is still running on ${after.remote}; call railway_ship again to read how it ended`;
+  if (after.deployments?.length) {
+    const failed = after.deployments.filter(row => FAILED.has(row.state));
+    const flying = after.deployments.filter(row => IN_FLIGHT.has(row.state));
+    if (failed.length) return `NOT RUNNING IT: the deployment FAILED (${names(failed)}), as GitHub's deployment record says`;
+    if (flying.length) return `IN FLIGHT, not running it yet (${names(flying)}), as GitHub's deployment record says; call railway_ship again to read how it ended`;
+    if (after.deployments.every(row => row.state === "success")) return `RUNNING IT (${names(after.deployments)}), as GitHub's deployment record says`;
+    return `UNKNOWN: GitHub's deployment record says ${after.deployments.map(row => `${row.environment} ${row.state}`).join(", ")}`;
+  }
+  if (after.hooks?.length && after.via !== "already" && after.said.length) return `by ${after.remote}'s own output during the push, whose last line was "${boundedSaid([after.said.at(-1)!]).shown[0]}". That is the remote's account, not something this tool looked at: say it as that, or look yourself and say what you saw`;
+  if (after.hooks?.length && after.via === "already" && after.said.length) return `by ${after.remote}'s own output of the push that carried the merge, whose last line was "${boundedSaid([after.said.at(-1)!]).shown[0]}". That is the remote's account, not something this tool looked at`;
+  return "UNKNOWN to this tool (see above for why). Do not say nothing was deployed: say it is unknown, or look yourself and say what you saw";
+}
+
+/** What a person must be told after a ship, in the order to say it. The last lines of a merge's result. Pure. */
+export function closingLines(given: { after: AfterMerge; merged: "merged" | "squashed"; verified: Verified; addresses: Address[] }): string {
+  const { after } = given;
+  const where = `${after.into} on ${after.remote}`;
+  return [
+    "Tell the person these three things, in this order:",
+    `  1. ${after.via === "already" ? "It is merged" : "Merged"}: ${where} is at ${after.tip.slice(0, 8)}.`,
+    `  2. ${after.into} holds exactly what was verified: ${given.merged === "squashed" ? `the same files as the verified commit ${given.verified.commit.slice(0, 8)} (squashed into another commit)` : `its tree is the tree railway_check passed on (${given.verified.tree.slice(0, 8)})`}.`,
+    `  3. Production: ${productionSaid(after)}.`,
+    describeAddresses(given.addresses),
+  ].join("\n");
 }
 
 export const MERGED = "merged tree equals the verified tree";
@@ -556,11 +627,19 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     // What the merge set off, said after the record whichever way the work reached the target.
     const key = pushingKey(repo, remote, into);
     const earlier = stillPushing.get(key);
-    const setOff = async (tip: string, via: AfterMerge["via"], said: string[]): Promise<string> => {
+    const setOff = async (tip: string, via: AfterMerge["via"], said: string[], merged?: "merged" | "squashed"): Promise<string> => {
       const after = await readAfterMerge(input, remote, into, tip, via, via === "already" && earlier ? earlier.said : said);
       if (via === "already" && earlier) {
         if (earlier.exit === undefined) after.pushing = true;
         else stillPushing.delete(key);
+      }
+      // Production's addresses: what the remote printed, then what the caller knew; the services whose files the merge changed are marked.
+      const paths = lines(git(repo, ["diff", "--name-only", verified.base, tip]).stdout);
+      const addresses = [...addressesIn(after.said, remote), ...(input.addresses ?? [])].map(each => ({ ...each, ...(each.root !== undefined && paths.some(path => each.root === "" || each.root === "." || path === each.root || path.startsWith(`${each.root!.replace(/^\.?\/+|\/+$/g, "")}/`)) ? { changed: true } : {}) }));
+      result.structured.addresses = addresses;
+      if (merged) {
+        result.structured.after = { ...after, said: boundedSaid(after.said).shown };
+        return [describeAfterMerge(after), closingLines({ after, merged, verified, addresses })].join("\n");
       }
       result.structured.after = { ...after, said: boundedSaid(after.said).shown };
       return describeAfterMerge(after);
@@ -570,7 +649,7 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
       if (already === MERGED) result.merged = "merged";
       else if (already === SQUASHED) result.merged = "squashed";
       else return refuse([`Already in ${into} on ${remote}, and ${already}.`, await setOff(targetHead, "already", [])]);
-      return say([`Already in ${into} on ${remote}: ${already}. Nothing more was merged.`, await setOff(targetHead, "already", [])]);
+      return say([`Already in ${into} on ${remote}: ${already}. Nothing more was merged.`, await setOff(targetHead, "already", [], result.merged)]);
     }
     // A push an earlier call left running and that has not landed: nothing is pushed beside it.
     if (earlier && earlier.exit === undefined) {
@@ -636,7 +715,7 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     result.structured.record = record;
     if (tip && (record === MERGED || record === SQUASHED)) {
       result.merged = record === MERGED ? "merged" : "squashed";
-      return say([await setOff(tip, via, said)], { prediction, askedMerge: true, confirmed: true, merged: result.merged });
+      return say([await setOff(tip, via, said, result.merged)], { prediction, askedMerge: true, confirmed: true, merged: result.merged });
     }
     if (!tip || record === NOT_MERGED) return say([`The hosting site accepted the merge, and ${into} on ${remote} does not hold it yet. Call railway_ship again for the record and for what the merge set off.`, ...(said.length ? [`The hosting site said: ${boundedSaid(said).shown.join(" | ")}`] : [])]);
     return refuse([`MERGED BY THE HOSTING SITE, and ${record}: ${into} moved between the prediction and the site's merge. What is on ${into} now was not verified. Import ${into} into the sandbox and railway_check it.`, await setOff(tip, via, said)]);

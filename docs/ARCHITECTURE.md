@@ -468,7 +468,8 @@ never do. "Runs" says where its processes execute.
     refuses `sandbox=` in words (`forkNamedRefusal`), since it forks the home and nothing else.
     `railway_check` by name runs in that sandbox's daemon (`/run` with `check`) and says the same
     verdict line as at home (`checkVerdict`); its pages are built from the domains the platform
-    lists. `railway_status` with nothing
+    lists, and only for services in the sandbox's slice, read from its own state document
+    (`pagesInSlice`): one left out by design is listed as not in this sandbox, never as a failure. `railway_status` with nothing
     running here lists them, each asked what it is doing (`/state` on its daemon); a daemon that
     answers and does not serve is said to answer, with its lock's own word (`lockedWords` in
     `mcp/workspace.ts`), never to be "not answering".
@@ -502,7 +503,11 @@ never do. "Runs" says where its processes execute.
     remote's own lines from the push, bounded; for a remote on this machine, whether a receive
     hook ran inside the push; for a GitHub remote, the deployments GitHub lists for the merged
     commit, read with the person's gh and waited for within a bound; otherwise UNKNOWN, never
-    "nothing was deployed". It starts no deployment and asks the platform nothing (I11).
+    "nothing was deployed". It starts no deployment and asks the platform nothing (I11). The
+    merge's push is bounded by the remote's silence (120 s) and never stopped (`pushWatched`).
+    The result ends with the three things to tell the person (`closingLines`) and production's
+    public addresses as far as they are known without an API client (`productionAddresses`: the
+    Railway file's domains, the environment's record on disk; `addressesIn`: the remote's lines).
   - **`railway_open`** (`mcp/open.ts`): one exec that prepares the sandbox for the host (the
     `.profile` guard, this server installed and registered for the agent inside, the hand-over
     note); adding the environment in the host is the person's step. The server is judged by being

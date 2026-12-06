@@ -230,7 +230,7 @@ scene("W23: merge=true on an unmoved base, confirmed: the target becomes the ver
   assert.equal(w.remoteHead("main"), w.verified.commit);
   assert.equal(result.merged, "merged");
   assert.equal(result.structured.record, MERGED);
-  assert.deepEqual(result.text.split("\n").map(line => line.split(":")[0]), ["Pushed " + w.verified.commit.slice(0, 12) + " to feature on origin", "Merged", "What the merge set off"]);
+  assert.deepEqual(result.text.split("\n").map(line => line.split(":")[0]).slice(0, 4), ["Pushed " + w.verified.commit.slice(0, 12) + " to feature on origin", "Merged", "What the merge set off", "Tell the person these three things, in this order"]);
   assert.equal(afterMerge(w.user, "origin", "main", w.verified), MERGED);
   // Shipped again: nothing is asked and nothing more is merged.
   const again = await ship({ ...base(w), merge: true, confirm: async () => assert.fail("asked again") });
@@ -672,4 +672,51 @@ scene("ship: a push held silent by the remote before the branch moves is said to
   const third = await ship({ ...base(w), merge: true, confirm: yes, pushSilenceMs: 500 });
   assert.match(third.text, /Already in main on origin: merged tree equals the verified tree/);
   assert.equal(w.remoteHead("main"), w.verified.commit);
+});
+
+// ---- 8. the way to look, and what to tell the person (door B, S4 run 2) --------------------------------------------------
+
+import { addressesIn, closingLines, describeAddresses } from "../../mcp/ship.ts";
+
+scene("ship: a merge's result ends with the three things to tell the person, in order (merged at which commit; the branch holds what was verified; production and how that is known), then production's addresses with the services the merge changed first", async w => {
+  deployHook(w, `  echo "deploying api"\n  echo "api: https://api-production.example.app/health 200"\n  echo "SHIPPED $new: api in 83.9s; health 200"`);
+  const addresses = [
+    { service: "web", url: "https://web-production.example.app", from: "the Railway file", root: "apps/web" },
+    { service: "site", url: "https://launchpad.example.com", from: "the environment's record on this machine", root: "." },
+  ];
+  const result = await ship({ ...base(w), merge: true, confirm: yes, addresses });
+  const tip = w.remoteHead("main");
+  const closing = result.text.slice(result.text.indexOf("Tell the person"));
+  assert.deepEqual(closing.split("\n").slice(0, 4), [
+    "Tell the person these three things, in this order:",
+    `  1. Merged: main on origin is at ${tip.slice(0, 8)}.`,
+    `  2. main holds exactly what was verified: its tree is the tree railway_check passed on (${w.verified.tree.slice(0, 8)}).`,
+    `  3. Production: by origin's own output during the push, whose last line was "SHIPPED ${tip}: api in 83.9s; health 200". That is the remote's account, not something this tool looked at: say it as that, or look yourself and say what you saw.`,
+  ]);
+  // The world's change is in a.txt at the root: the service whose directory is the root is marked changed and comes first; the address the remote printed is there with where it came from.
+  assert.match(closing, /\nTo look at production yourself, request the services this merge changed \(an HTTP request from here; what answers is production, so only read\): site https:\/\/launchpad\.example\.com \(from the environment's record on this machine\)\.\nOther public addresses of production: api https:\/\/api-production\.example\.app\/health \(from origin's own lines\); web https:\/\/web-production\.example\.app \(from the Railway file\)\.$/);
+  assert.ok(result.text.endsWith(closing), "nothing follows the closing lines");
+  // Asked again: the same three, said as already merged.
+  const again = await ship({ ...base(w), merge: true, confirm: yes, addresses });
+  assert.match(again.text, /  1\. It is merged: main on origin is at [0-9a-f]{8}\.\n  2\. main holds exactly what was verified/);
+});
+
+scene("ship: with no address knowable the result says so in one line, and production is UNKNOWN rather than not deployed", async w => {
+  const result = await ship({ ...base(w), merge: true, confirm: yes });
+  assert.match(result.text, /  3\. Production: UNKNOWN to this tool \(see above for why\)\. Do not say nothing was deployed: say it is unknown, or look yourself and say what you saw\.\nNo public address of production is known to this tool \(none in the remote's lines, the Railway file, or an environment record on this machine\): to look at production yourself, ask the person for its address\.$/);
+});
+
+test("ship: production in the closing lines is running it, in flight, failed or unknown by GitHub's record; a squash says the same files; addresses in the remote's lines leave out the repository's own", () => {
+  const verified = { commit: "c".repeat(40), tree: "d".repeat(40), base: "e".repeat(40) };
+  const common = { remote: "origin", into: "main", tip: "b".repeat(40), via: "site" as const, said: [], waitedMs: 0 };
+  const line = (deployments: Array<{ environment: string; state: string }>) => closingLines({ after: { ...common, deployments }, merged: "squashed", verified, addresses: [] }).split("\n")[3];
+  assert.equal(line([{ environment: "production", state: "success" }]), "  3. Production: RUNNING IT (production), as GitHub's deployment record says.");
+  assert.match(line([{ environment: "production", state: "in_progress" }]), /^  3\. Production: IN FLIGHT, not running it yet \(production\), as GitHub's deployment record says; call railway_ship again/);
+  assert.match(line([{ environment: "production", state: "failure" }]), /^  3\. Production: NOT RUNNING IT: the deployment FAILED \(production\)/);
+  assert.match(closingLines({ after: { ...common, deployments: [] }, merged: "squashed", verified, addresses: [] }), /  2\. main holds exactly what was verified: the same files as the verified commit cccccccc \(squashed into another commit\)\.\n  3\. Production: UNKNOWN/);
+  assert.deepEqual(
+    addressesIn(["To github.com:acme/app.git", "Create a pull request: https://github.com/acme/app/pull/new/x", "web https://web.example.app.", "see https://web.example.app and (api: https://api.example.app/health)"], "origin").map(each => [each.service, each.url]),
+    [["web", "https://web.example.app"], ["api", "https://api.example.app/health"]],
+  );
+  assert.match(describeAddresses([{ service: "web", url: "https://web.example.app", from: "the Railway file" }]), /^To look at production yourself, request its public addresses .*: web https:\/\/web\.example\.app \(from the Railway file\)\.$/);
 });

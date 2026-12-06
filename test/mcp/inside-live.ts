@@ -123,6 +123,8 @@ try {
   // A step that fails: what the sandbox is, kept before anything is destroyed (the record, its daemon's /state as the by-name status prints it, docker ps -a).
   const quietReturns: Record<string, number> = {};
   numbers.quietReturns = quietReturns;
+  const lateListings: Record<string, { firstMs: number; said: string }> = {};
+  numbers.lateListings = lateListings;
   const evidence: Record<string, unknown> = {};
   numbers.evidence = evidence;
   const keep = async (name: string): Promise<void> => {
@@ -139,6 +141,12 @@ try {
     for (let again = 0; tool === "railway_status" && said.includes("RETURNED BECAUSE THE START HAS GONE QUIET") && again < 10; again += 1) {
       quietReturns[name] = (quietReturns[name] ?? 0) + 1;
       console.log(`      quiet return ${quietReturns[name]} of "${name.slice(0, 60)}": ${run.oneLine(said.slice(said.indexOf("RETURNED BECAUSE")), 400)}`);
+      said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
+    }
+    // A listing given its bounded time may come back with the platform's list only (it says so, and that asking again reads the rest): an agent asks again, and so does this, once. Counted.
+    if (tool === "railway_status" && /was not read, because asking them took more than|were not listed: asking took more than/.test(said) && !expect.test(said)) {
+      lateListings[name] = { firstMs: Date.now() - began, said: run.oneLine(said.slice(-420), 420) };
+      console.log(`      late listing of "${name.slice(0, 60)}": asked again`);
       said = words((await server.callTool(tool, input)) as { content: Array<{ text: string }> });
     }
     track();
@@ -167,7 +175,7 @@ try {
   run.check("any sandbox: the second checkout has no record of any sandbox", recordOf(other.project) === undefined, other.project);
   const listing = await call("any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing", "railway_status", { ...there, wait_seconds: 0 }, new RegExp(`sandbox(es)? (is|are) running in this environment:[\\s\\S]*${name} \\(${base.id.slice(0, 8)}\\)[^\\n]*branch ${name}, generation \\d+`));
   run.note("the listing", listing.slice(listing.indexOf("running in this environment") - 12));
-  await call("any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses", "railway_status", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home[\\s\\S]*In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}, generation \\d+[\\s\\S]*Changes: branch ${name} at [0-9a-f]{8}`));
+  await call("any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses", "railway_status", { ...there, sandbox: name }, new RegExp(`(^|\\n)Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home[\\s\\S]*In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}, generation \\d+[\\s\\S]*Changes: branch ${name} at [0-9a-f]{8}`));
   await call("any sandbox: from the first checkout the same call says it is home", "railway_status", { sandbox: base.id.slice(0, 8) }, /is your home workspace/);
   hold(await call("any sandbox: railway_read by name from the second checkout", "railway_read", { ...there, sandbox: name, paths: ["apps/api/src/index.ts"] }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}[\\s\\S]*--- apps/api/src/index\\.ts`)));
   await call("any sandbox: railway_edit by id prefix from the second checkout", "railway_edit", { ...there, sandbox: base.id.slice(0, 8), path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // ${nonce}`, hash: held }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
@@ -187,8 +195,8 @@ try {
   await call("sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start", "railway_logs", { ...there, sandbox: name, service: "api", lines: 20 }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch [^\\n]*the lines below are from the containers running generation \\d+[^\\n]*\\n--- \\S+ \\(running\\) ---`));
   if (FULL) {
   await call("sandbox= on env: from the checkout with no record, the api's variables, secrets masked", "railway_env", { ...there, sandbox: name, service: "api" }, new RegExp(`^api in sandbox ${name} \\(${base.id.slice(0, 8)}\\): \\d+ variables \\(secret values masked`));
-  await call("sandbox= on show: from the checkout with no record, the sandbox described", "railway_show", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home`));
-  await call("sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made", "railway_fork", { ...there, sandbox: name, count: 1 }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is running, but it was not started from this directory[\\s\\S]*resume="${name}"[\\s\\S]*Nothing was changed\\.$`));
+  await call("sandbox= on show: from the checkout with no record, the sandbox described", "railway_show", { ...there, sandbox: name }, new RegExp(`(^|\\n)Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home`));
+  await call("sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made", "railway_fork", { ...there, sandbox: name, count: 1 }, new RegExp(`(^|\\n)Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is running, but it was not started from this directory[\\s\\S]*resume="${name}"[\\s\\S]*Nothing was changed\\.$`));
   await call("sandbox= on save and down: the same refusal", "railway_down", { ...there, sandbox: name, destroy: true }, /was not started from this directory[\s\S]*Nothing was changed\.$/);
   await call("sandbox= on logs: from the checkout that started it, its own name is its home", "railway_logs", { sandbox: name, service: "api", lines: 5 }, /--- \S+ \(running\) ---/);
   run.check("sandbox= on fork/down refused: the sandbox is still there and no fork was recorded", (recordOf(home.project)?.forks ?? []).length === 0 && recordOf(other.project) === undefined, "no fork in the first checkout's record; still no record in the second");
@@ -253,7 +261,7 @@ try {
   await call("resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now", "railway_status", { ...there }, new RegExp(`^Your workspace is sandbox ${name}[\\s\\S]*This sandbox was RESUMED, it was still running \\(case 1 of 3\\): this checkout now points at the same sandbox`));
   run.check("resume: that checkout's record is the same sandbox (nothing new was made)", recordOf(other.project)?.id === base.id, `${recordOf(other.project)?.id ?? "(no record)"} against ${base.id}`);
   await call("resume: the workspace is as it was (the other thread's edits are still there)", "railway_search", { ...there, pattern: `${nonce}-shift logs` }, /1 match for/);
-  await call("resume: railway_open after the resume, naming nothing, prepares that sandbox", "railway_open", { ...there }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is prepared to be opened`));
+  await call("resume: railway_open after the resume, naming nothing, prepares that sandbox", "railway_open", { ...there }, new RegExp(`(^|\\n)Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is prepared to be opened`));
   if (FULL) {
   // What the agent CLI in the sandbox itself says of the registration (the flags of `claude mcp add-json` are checked against the CLI that is there).
   const cli = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never), "base")!, `echo "__version $(claude --version 2>&1 | head -n 1)"; echo "__help"; claude mcp add-json --help 2>&1 | head -n 30; echo "__get"; claude mcp get railway-dev 2>&1 | head -n 30; echo "__config"; node -e 'const c=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers?.["railway-dev"];console.log(JSON.stringify(c?{command:c.command,args:c.args,env:Object.keys(c.env||{}).sort(),cwdEnv:c.env?.RAILWAY_MCP_CWD,inside:c.env?.RAILWAY_MCP_INSIDE}:null))' 2>&1; echo __cli_done`, 120_000);

@@ -1419,7 +1419,7 @@ test("what the daemon says of a sandbox as an agent's home leads railway_open an
   assert.match(daemon, /orphanedTurns: orphaned/);
   assert.match(daemon, /homeFit: fit/);
   const turn = "t3's state shows a turn in flight (thread 4f1c, since 2026-12-06T06:08:00.000Z) and its server is not running on this machine: nothing is carrying it out.";
-  const fit = "this sandbox has 2,259 MB and an agent lives in it; a home needs 4 GB or more (the next size up)";
+  const fit = "this small sandbox has 2,259 MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs a medium sandbox (2 vCPU / 4 GB) or larger";
   const state = { where: { applied: 3 }, orphanedTurns: [turn, "", 7], homeFit: fit };
   assert.deepEqual(homeStateOf(state), { orphanedTurns: [turn], homeFit: fit });
   assert.deepEqual(homeStateOf({ where: {} }), {});
@@ -1615,4 +1615,43 @@ test("door A S6: a page belongs to a check by name only if its service is in the
   assert.match(unjudged.text, /^A page did not answer \(unfurl 502\), and that is NOT counted as a failure here: which services this sandbox runs could not be read\./);
   // A service that IS in the slice and answers 5xx still fails the check, as before.
   assert.equal(describePages([{ service: "web", url: "https://web-abc.example.dev/", status: 502, ms: 5 }]).failed, true);
+});
+
+test("production's public addresses are read without asking the platform: the domains the Railway file declares, then the environment's record on this machine; neither is no address, said in one line", async () => {
+  const server = await import("../../mcp/server.ts");
+  const { describeAddresses } = await import("../../mcp/ship.ts");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const stateDir = mkdtempSync(join(tmpdir(), "rlocal-addresses-"));
+  try {
+    const evaluated = { project: { resources: [{ name: "web", type: "service", source: { rootDirectory: "apps/web" }, networking: { serviceDomains: { "web-production.example.app": { port: 8080 } }, customDomains: { "launchpad.example.com": null } } }, { name: "api", type: "service", source: { rootDirectory: "apps/api" } }, { name: "db", type: "database" }] } };
+    const site = { evaluated, stateDir } as unknown as Parameters<typeof server.productionAddresses>[0];
+    assert.deepEqual(server.productionAddresses(site), [
+      { service: "web", url: "https://web-production.example.app", from: "the Railway file", root: "apps/web" },
+      { service: "web", url: "https://launchpad.example.com", from: "the Railway file", root: "apps/web" },
+    ]);
+    // The record a start from an environment keeps: only names and domains are taken; a variable in it never appears.
+    writeFileSync(join(stateDir, "environment.json"), JSON.stringify({ services: [{ name: "api", variables: { SECRET: "hunter2secret" }, serviceDomains: [{ domain: "api-production.example.app" }], customDomains: [] }, { name: "web", serviceDomains: [{ domain: "web-production.example.app" }] }] }));
+    const both = server.productionAddresses(site);
+    assert.deepEqual(both.at(-1), { service: "api", url: "https://api-production.example.app", from: "the environment's record on this machine", root: "apps/api" });
+    assert.equal(both.length, 3, "an address both name is listed once");
+    assert.doesNotMatch(JSON.stringify(both) + describeAddresses(both), /hunter2secret/);
+    assert.match(describeAddresses(both), /api https:\/\/api-production\.example\.app \(from the environment's record on this machine\)/);
+    assert.deepEqual(server.productionAddresses({ evaluated: { project: { resources: [] } }, stateDir: join(stateDir, "none") } as unknown as Parameters<typeof server.productionAddresses>[0]), []);
+    assert.match(describeAddresses([]), /^No public address of production is known to this tool .*ask the person for its address\.$/);
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("live run 3: a listing whose bounded time runs out still gives the platform's list, each sandbox said to be not asked, and never says a daemon did not answer", async () => {
+  const server = await import("../../mcp/server.ts");
+  const live = [{ id: "ac82e2b5-0000-0000-0000-000000000000", name: "launchpad-f42b", status: "RUNNING", sourceSandboxId: null }, { id: "bbbbbbbb-0000-0000-0000-000000000000", name: "launchpad-f42b-in-1", status: "RUNNING", sourceSandboxId: "ac82e2b5-0000-0000-0000-000000000000" }];
+  const said = server.lateListing(live as never, { "ac82e2b5-0000-0000-0000-000000000000": "base" }, 8000, false);
+  assert.match(said, /launchpad-f42b \(ac82e2b5\) \[started from this checkout\]: its workspace daemon was not asked/);
+  assert.match(said, /launchpad-f42b-in-1 \(bbbbbbbb\): fork of launchpad-f42b[^\n]*; its workspace daemon was not asked/);
+  assert.match(said, /\nThis is the platform's list only: what each sandbox is doing \(branch, generation\) was not read, because asking them took more than 8 s\. railway_status again/);
+  assert.doesNotMatch(said, /did not answer|not answering/);
+  assert.match(server.lateListing(undefined, {}, 8000, false), /^The environment's sandboxes were not listed: asking took more than 8 s/);
 });

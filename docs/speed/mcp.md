@@ -738,7 +738,7 @@ last sampling window (read in the sandbox at most every 45 s). The report has th
 | Resume, case 1 (S7) | `railway_up resume=<name>` from the checkout with no record: status says RESUMED, still running, the same sandbox; the other thread's edits are there. | status 33.8 s; 8; 70 % / 10.4 % |
 | Resume when gone (S7, cases 2 and 3) | **FAILED both runs**, 4 checks: the client refused in 1 s with "Nothing named <name> can be resumed … the platform holds no capture or save of one, and this repository holds no branch it exported". The repository did hold its branch: by read of `chooseResume` (src/sandbox.ts) and the refs in the run's checkout, the sweep's two forks had each exported their own copy of the base's branch, so three refs end in `/<name>` and the refs case, which wants exactly one, answers "nothing". Why no capture was listed was not looked into. Not this layer's code. | refusal 8.5 s; 8.6 |
 
-Not exercised live by this layer (the legs are behind `MCP_LIVE_FULL=1`, which was not run): everything by name except
+As of run 2 (run 3, below, ran them): not exercised live by this layer (the legs are behind `MCP_LIVE_FULL=1`, which was not run): everything by name except
 logs (status, read, edit, run, check with the "Wiring:" line, pages and `fresh` by name, the fork refusal), a second
 `railway_open` and open by name, and all the tools from inside (the relay, forks from inside, keep-one, the inside
 words). Not exercised at all: the unreachable-sandbox words, the daemon's `orphanedTurns` and `homeFit`, the door's
@@ -749,6 +749,32 @@ port record, a copy opened for a host. The feed is rewritten every 10 s at rest 
 present. In a sandbox: not measured; the result prints the time on every open ("N tools, X s for the asking"), so the
 next live open records it. A tree that does not start costs that, a removal, one `npm install` and a second asking;
 the bounds are 20 s of silence and 60 s for each asking. Not exercised live: the reinstall, the stale registration.
+
+**Run 3, the full run (`MCP_LIVE_FULL=1`, at `f347164`, automatic template off; report `test/reports/tools-from-inside.json`):
+86 of 88 in 1,753 s; five sandboxes made, all destroyed by id and gone from the platform's list.** One sample each;
+load on this machine 4.6 to 20.3, the sandbox's CPU pressure (avg10) 20 to 86 %, steal 6 to 19 % where it was read.
+
+| Leg | Seen | Time; load; pressure / steal |
+|---|---|---|
+| Start, small, api on a forked db | READY | 442.1 s; 5.2; 77 % / not read |
+| By name from a checkout with no record | status 0.9 s, read 0.8 s, edit 1.0 s; run 90.0 s (it waits for the edit's build); check 50.9 s; logs 15.5 s; env 6.0 s; fork, save and down refused in 56 ms | 5.5 to 7.6; 66 to 86 % / 6 to 19 % |
+| The listing with no local record | **FAILED**: at 8.3 s the result said "The environment's sandboxes were not listed: asking took more than 8 s". True, and useless: the bound sat at the time the listing took in run 9 (7.9 s). Since fixed: the platform's own list is given when the bound passes, each sandbox said to be not asked | 8.3 s; 5.5; 77 % |
+| `railway_show` by name | **FAILED on the harness's own line**: the result led with the daemon's `loop.blocks` sentence ("held by 1 slow call of its own … docker ps 1.1 s"), as `90c1b35` makes it, and the harness anchored the next line at the start. The harness is fixed | 1.4 s; 6.9; 66 % / 6 % |
+| Sweep, two candidates, each an edit | forks made, edited, built, run; each row one generation past the base | 314.4 s; 6.2; 30 % / 9 % |
+| `railway_open`, first | "this server starts there and answered initialize and tools/list (19 tools, 1.4 s for the asking) (its dependency was installed)"; registered; note written | 19.9 s in all; 9.3; 56 % / 7 % |
+| `railway_open` again, by name, after a resume | everything in place | 6.5 s, 6.3 s, 6.3 s; 9.5 to 20.1 |
+| Resume, still running | RESUMED, the same sandbox | status 33.7 s; 20.3; 61 % / 8 % |
+| From inside: home | answered by the local daemon | reads 42, 6, 7 ms |
+| From inside: a fork, through the relay | read 8.3 s the first time, then 1.9, 1.9, 1.8 s; search 0.8 s; edit 0.8 s; run 44.8 s (waits for the build); keep-one 13.0 s. The same calls on the client: read 6.6 s then about 0.75 s; search 0.4 s; edit 0.5 s. So the relay adds about 1.1 s to a read and 0.35 s to a search or an edit | 12 calls answered by the relay |
+| Down, destroy | deleted with its fork; the branch and the snapshot ref named, and both are in the checkout | 14.3 s; 8.6 |
+| Resume when gone, after a sweep's forks (`a43b2b3` is in this tree) | **PASSED** (failed in runs 1 and 2): RESUMED from the exported branch, case 3 of 3; a new sandbox; the uncommitted edit back | status 161.2 s; 4.6; 20 % |
+| `railway_open` on the resumed sandbox | prepared | 23.2 s |
+
+Seen live for the first time: the open probe (`bc5cae6`) in a sandbox, one sample, 1.4 s with a fresh install; the
+`loop.blocks` sentence (`90c1b35`), twice; everything by name, the second open, open by name, and the tools from inside.
+Still not seen live: `orphanedTurns`, `homeFit`, the lock words, a quiet start (none returned in this run), the
+unreachable-sandbox words, the probe's reinstall and stale registration, the fork-by-name refusal in its own words
+(from a checkout that did not start the sandbox the older refusal answers first), the door's port record.
 
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the

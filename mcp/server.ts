@@ -53,7 +53,8 @@ import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, de
 import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
-import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
+import { describeAddresses, describeProduction, productionOf, ship, userGh } from "./ship.ts";
+import type { Address } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import type { Carried, HomeState } from "./open.ts";
 import { FORK_CARRIES, HANDOVER_PATH, describeHome, describeOpen, homeStateOf, ensureSession, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
@@ -370,7 +371,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_ship",
     title: "Ship the verified commit",
     description:
-      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known: the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN. Repeat that to the person; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
+      'Ships what was verified, when the person says "ship it": pushes the commit the last passing railway_check recorded to a branch on the person\'s remote, with their own git (their branch, index and uncommitted changes are not touched). pr=true opens a pull request. merge=true merges it, and only if the tree the merge would produce is exactly the tree that was verified: if the target branch moved so that it would not be, nothing merges and the result says which paths differ and what to do. A merge is confirmed by the person on their machine. After a merge the result says what the merge set off, as far as it can be known (the remote\'s own lines from the push, a deployment\'s outcome or that it is still in flight, or that it is UNKNOWN), production\'s public addresses when they can be known, and ends with the three things to tell the person, in order: merged at which commit; the branch holds exactly what was verified; production running it, in flight or unknown, and how that is known. Say all three; a merge that says nothing of a deployment is not "nothing was deployed". Never push or merge the sandbox\'s work any other way.',
     inputSchema: { type: "object", properties: { branch: { type: "string", description: "The branch to push to. Default: the sandbox's own branch name." }, pr: { type: "boolean", description: "Open a pull request." }, merge: { type: "boolean", description: "Merge it into its target, if and only if the merged tree would be the verified tree." }, into: { type: "string", description: "The branch to merge into. Default: the branch the sandbox was started from." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -1224,7 +1225,9 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   const upLog = !input.view && !fork ? remote.readJob(site)?.file.log : undefined;
   const resumedHow = upLog ? resumeSaid(headOf(upLog)) : "";
   const verifiedNow = changed && canvas.sandbox?.id && !input.view && !fork && !selfOf() ? newestVerified(changed, canvas.sandbox.id, readVerified(site.root, canvas.sandbox.id)) : undefined;
-  const production = verifiedNow ? describeProduction(productionOf(site.root, verifiedNow), verifiedNow) : "";
+  // The production line says what a branch holds, not what runs: the addresses beside it are how the agent can look.
+  const productionLineNow = verifiedNow ? describeProduction(productionOf(site.root, verifiedNow), verifiedNow) : "";
+  const production = productionLineNow ? [productionLineNow, describeAddresses(productionAddresses(site))].join("\n") : "";
   // A failure this start was already told of, still what the feed shows at the end of the wait: said, not returned for.
   const persists = !early && !input.view && jobId && canvas.job?.state === "running" && reportedNames.get(jobId)?.names && reportedFailing.has(jobId) ? `The failure reported earlier in this start (${reportedFailing.get(jobId)}) is still what the sandbox's feed shows, and the start is still retrying: this wait did not return for it again.` : "";
   // The start has gone quiet: said first among what follows the state, with the last lines, what is not up, and what to do.
@@ -2022,6 +2025,14 @@ export async function lookUntil<T>(first: T, look: () => Promise<T>, waiting: (s
 /** The start has ended and did not fail, yet a service is still inside its health check's start period. */
 const stillStarting = (canvas: Pick<Canvas, "phase" | "job">): boolean => canvas.phase === "starting" && canvas.job?.state !== "running";
 
+/** The listing when its bounded time ran out: the platform's own list if that much was read, each sandbox said to be not asked; else that nothing was listed. Pure. */
+export function lateListing(live: Parameters<typeof describeRows>[0] extends Array<infer R> ? Array<Omit<R, "doing">> | undefined : never, labels: Record<string, string>, limitMs: number, inside: boolean): string {
+  const seconds = Math.round(limitMs / 1000);
+  if (!live) return `The environment's sandboxes were not listed: asking took more than ${seconds} s, so nothing is said here about them (that is not a statement that there are none).`;
+  const rows = live.map(sandbox => ({ ...sandbox, ...(labels[(sandbox as { id: string }).id] ? { label: labels[(sandbox as { id: string }).id]! } : {}), doing: {} })) as Parameters<typeof describeRows>[0];
+  return `${describeRows(rows, { inside })}\nThis is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than ${seconds} s. railway_status again, or railway_status sandbox="<name>", asks.`;
+}
+
 async function environmentListing(options: Options): Promise<string> {
   if (!workspaceMode() || remote.sandboxBackend() !== "raildev") return "";
   let site: remote.Site;
@@ -2034,15 +2045,21 @@ async function environmentListing(options: Options): Promise<string> {
   if (!environment) return "";
   try {
     // An aside to the answer, never the answer: it is given a bounded time (S5: it made a first status take 33 s).
+    let live: Awaited<ReturnType<typeof liveIn>> | undefined;
+    let labels: Record<string, string> = {};
     const listed = (async () => {
       await remote.connect();
-      const live = await liveIn(environment);
+      live = await liveIn(environment);
       const saved = remote.record(site);
-      const labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
+      labels = Object.fromEntries([...(saved?.id ? [[saved.id, "base"]] : []), ...(saved?.forks ?? []).map(fork => [fork.id, fork.label])]) as Record<string, string>;
       return describeRows(await survey(live, environment, `/work/${site.slug}`, { labels, timeoutMs: LISTING_EACH_MS }), { inside: calls.getStore()?.caller !== undefined });
     })();
     listed.catch(() => {});
-    return await within(listed, LISTING_LIMIT_MS, `The environment's sandboxes were not listed: asking took more than ${Math.round(LISTING_LIMIT_MS / 1000)} s, so nothing is said here about them (that is not a statement that there are none).`);
+    const late = "\u0000late";
+    const got = await within(listed, LISTING_LIMIT_MS, late);
+    if (got !== late) return got;
+    // The platform's list came back and the sandboxes' own answers did not all: the list is given, with what was not asked said.
+    return lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined);
   } catch (error) {
     return `The environment's sandboxes could not be listed: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240)}`;
   }
@@ -2269,6 +2286,36 @@ export function notShippable(record: VerifiedRecord | undefined, now: { head: st
   return "";
 }
 
+/**
+ * Production's public addresses, as far as they can be known WITHOUT asking the platform (I11): the domains the Railway
+ * file declares on its services, then the domains in the environment's record on this machine
+ * (`.railway/local/environment.json`, kept by a start from an environment; only names and domains are taken from it).
+ * Empty when neither says. Never throws.
+ */
+export function productionAddresses(site: Pick<remote.Site, "evaluated" | "stateDir">): Address[] {
+  const found: Address[] = [];
+  const add = (service: string, domain: string, from: string, root?: string | null) => {
+    if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(domain)) return;
+    if (!found.some(each => each.url === `https://${domain}`)) found.push({ service, url: `https://${domain}`, from, ...(root ? { root } : {}) });
+  };
+  const roots = new Map<string, string>();
+  try {
+    for (const resource of site.evaluated.project.resources ?? []) {
+      if (resource.source?.rootDirectory) roots.set(resource.name, resource.source.rootDirectory);
+      for (const domain of [...Object.keys(resource.networking?.serviceDomains ?? {}), ...Object.keys(resource.networking?.customDomains ?? {})]) add(resource.name, domain, "the Railway file", resource.source?.rootDirectory);
+    }
+  } catch {
+    // The file says nothing this can read: the record below may.
+  }
+  try {
+    const record = JSON.parse(readFileSync(join(site.stateDir, "environment.json"), "utf8")) as { services?: Array<{ name?: string; serviceDomains?: Array<{ domain?: string }>; customDomains?: Array<{ domain?: string }> }> };
+    for (const service of record.services ?? []) for (const entry of [...(service.customDomains ?? []), ...(service.serviceDomains ?? [])]) if (entry?.domain) add(String(service.name ?? ""), entry.domain, "the environment's record on this machine", roots.get(String(service.name ?? "")));
+  } catch {
+    // No record: nothing was started from an environment here.
+  }
+  return found;
+}
+
 async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : DEFAULTS.cwd;
   const reached = !handed && named(input) ? await reach(input) : undefined;
@@ -2303,6 +2350,7 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
     // sandbox the door's process would ask; nothing can ask yet, so nothing merges and the pull request's address is given.
     ...(relayed ? {} : { confirm: async () => true }),
     gh: userGh,
+    addresses: productionAddresses(site),
   });
   const exportNote = owed && shipped.isError ? `\n(The export that brings the sandbox's commits into this repository did not complete: ${maskUrlPasswords(owed)})` : "";
   // What a remote printed is its own text: an address with a password in it is masked like any other this server returns.
