@@ -19,16 +19,17 @@
 //
 // A functional run: it takes one of the two raildev slots (docs/DIRECTIVES.md, "Running on raildev") and releases it.
 // Creates one small sandbox and destroys it. Never writes to the fixture project.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connection.ts";
 import { exportOnce, targetRefs } from "../../src/export.ts";
 import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
+import { hashOf } from "../../src/workspace.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
-import { deleteTemplate, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
-import { attachByName, farOf, remoteProjectDir, runIn } from "../../src/sandbox.ts";
+import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
+import { attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
@@ -178,7 +179,7 @@ async function connection(staged: Stage, target: SandboxTarget): Promise<void> {
   const again = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "once\n" }] }, { id });
   const reconnectMs = Math.round(performance.now() - dropAt);
   run.timings.reconnectToReplyMs = reconnectMs;
-  const fresh = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "twice\n" }] });
+  const fresh = await held.request<EditReply>("/edit", { operations: [{ op: "write", path: `${FILE}.once`, content: "twice\n", hash: hashOf("once\n") }] });
   const pidAfter = await pidOf();
   run.check(
     "connection: after the socket is cut, a new stream reaches the same daemon and a resent request id gets the kept reply, not a second run",
@@ -459,6 +460,39 @@ async function running(staged: Stage, target: SandboxTarget, name: string, where
   rmSync(join(other, ".."), { recursive: true, force: true });
 }
 
+type Routed = { label: string; own: string; outside: string; namesOwn: boolean; namesBase: boolean };
+/**
+ * Which name a fork serves its api under: asked from this machine over HTTPS at the fork's own public name (the
+ * real thing), and read from the fork's own daemon, whose state must name the fork's address and nowhere its base's.
+ */
+async function addresses(target: SandboxTarget, baseDomain: string | undefined, forks: { id: string; label: string; api?: string }[]): Promise<{ baseHost: string; routed: Routed[] }> {
+  const baseHost = (baseDomain ?? "").split("@")[0]!;
+  const routed = await Promise.all(forks.map(async fork => {
+    const own = (fork.api ?? "").split("@")[0]!;
+    const outside = spawnSync("curl", ["-s", "-o", "/dev/null", "-m", "20", "-w", "%{http_code}", `https://${own}/health`], { encoding: "utf8" }).stdout.trim();
+    // What the fork's own daemon serves: its state names the fork's address and nowhere its base's.
+    const state = JSON.stringify((await connectionTo({ ...target, sandboxId: fork.id }).request("/state", {}).catch(() => ({ reply: {} }))).reply);
+    return { label: fork.label, own, outside, namesOwn: state.includes(own), namesBase: Boolean(baseHost) && state.includes(baseHost) };
+  }));
+  return { baseHost, routed };
+}
+const served = (baseHost: string, routed: Routed[]) => Boolean(baseHost) && routed.every(each => each.own && each.own !== baseHost && each.outside === "200" && each.namesOwn && !each.namesBase);
+const saidOf = (baseHost: string, routed: Routed[]) => `base ${baseHost}; ${routed.map(each => `${each.label}: https://${each.own}/health from here -> ${each.outside}; its daemon's state names its own address: ${each.namesOwn}, its base's: ${each.namesBase}`).join("; ")}`;
+
+/** One fork, to ask which public address it serves under (the sweep's check, without four sandboxes). */
+async function address(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const timing = join(LOGS, "address-timing.jsonl");
+  rmSync(timing, { force: true });
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", "x", "--size", SIZE, "--idle-minutes", "20"], "6-address-fork", 30 * 60_000, { RLOCAL_TIMING_FILE: timing });
+  const saved = recordOf(project)!;
+  const fork = saved.forks?.find(each => each.label === "x");
+  if (forked.status !== 0 || !fork?.id) return run.check("address: one fork of the base ends ready", false, `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output).slice(-300)}`);
+  const { baseHost, routed } = await addresses(target, saved.domains?.api, [{ id: fork.id, label: "x", api: fork.domains?.api }]);
+  const ready = marksOf(timing).filter(entry => entry.phase === "stream:reply" && entry.route === "/ready" && entry.status === 200);
+  run.check("address: a fork serves its api under its own public address, and not under its base's", served(baseHost, routed), `fork in ${forked.seconds} s; ${saidOf(baseHost, routed)}; /ready answered in ${ready.map(entry => `${entry.ms} ms`).join(", ")}`);
+}
+
 /** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
 async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
   const project = staged.copy.project;
@@ -475,6 +509,15 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
   if (!made.every(fork => fork?.id)) return;
+  // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
+  // the fork's one start is the bring-up's `rlocal up`, which carries the fork's).
+  const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
+  const readyMarks = marksOf(timing).filter(entry => entry.phase === "stream:reply" && entry.route === "/ready" && entry.status === 200);
+  run.check(
+    "sweep: each fork serves its api under its own public address, and not under its base's",
+    served(baseHost, routed),
+    `${saidOf(baseHost, routed)}; /ready answered in ${readyMarks.map(entry => `${entry.ms} ms`).join(", ")}; whole tool tree resent to a fork: ${marksOf(timing).filter(entry => entry.phase === "sync:resent").length} time(s)`,
+  );
   // A different candidate in each: an edit committed there, then a command of its own length; one of them fails.
   const command = (label: string, index: number) =>
     `echo "candidate ${label}" > candidate.harness.txt && git add candidate.harness.txt && git -c user.name=agent -c user.email=agent@sandbox commit -q -m "candidate ${label}" && sleep ${2 + index * 2} && echo "result ${label} $(git rev-parse --short HEAD) containers=$(docker ps -q | wc -l | tr -d ' ')"${label === "d" ? " && exit 3" : ""}`;
@@ -513,6 +556,156 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   );
 }
 
+/** Sandboxes this run made that are not in the staged checkout's record, and templates it saved by name: removed at the end. */
+const extraSandboxes: string[] = [];
+const savedTemplates: string[] = [];
+const marksOf = (file: string): Array<Record<string, unknown> & { phase: string }> => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown> & { phase: string }) : []);
+/** A second checkout of the same repository with no record of any sandbox. */
+function otherCheckout(source: string): string {
+  const other = join(mkdtempSync(join(tmpdir(), "rlocal-other-")), "launchpad");
+  cpSync(source, other, { recursive: true, verbatimSymlinks: true, filter: from => !relative(source, from).startsWith(join(".railway", "local")) || relative(source, from) === join(".railway", "local.env") });
+  return other;
+}
+
+/**
+ * A fresh checkout started from an automatic template that was saved from ANOTHER sandbox, one that had snapshots
+ * (the failure found live: the template's repository held a ref the copy had no object for, and the seed's fetch
+ * was refused). The base's own bring-up saves the template; a second checkout then starts from it.
+ */
+async function template(staged: Stage, target: SandboxTarget, where: string[], baseName: string, upArgs: string[]): Promise<void> {
+  const project = staged.copy.project;
+  // Snapshots in the base while its automatic template is being saved (it is saved on the hold, not under a seal).
+  for (let round = 0; round < 6; round += 1) {
+    await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/template-leg.harness.txt", content: `round ${round}\n`, ...(round ? { hash: hashOf(`round ${round - 1}\n`) } : {}) }] });
+    await connectionTo(target).request("/snapshot", {}, { timeoutMs: 60_000 });
+  }
+  const name = autoTemplateName(loadForSandbox({ cwd: project }), ["--only", "api"], ["db"]);
+  const began = Date.now();
+  let from: string | undefined;
+  for (let waited = 0; waited < 6 * 60_000 && !from; waited += 5000) {
+    await connectionTo(target).request("/snapshot", {}, { timeoutMs: 60_000 }).catch(() => {});
+    // The platform records no source for a saved template: it is this base's when it was made after this run began
+    // (the bring-up's own log names the sandbox it was saved from; quoted in the check).
+    const listed = (await listCaptures(target.environmentId).catch(() => [])).find(entry => entry.key === name);
+    from = listed && Date.parse(listed.createdAt) >= run.startedAt.getTime() ? (listed.sourceSandboxId ?? target.sandboxId) : undefined;
+    if (!from) await sleep(5000);
+  }
+  if (!run.check("template: the base's bring-up saved an automatic template of its disk, in the background", from === target.sandboxId, `${name}: ${from ? `saved from ${from.slice(0, 8)}` : "not listed"} after ${Math.round((Date.now() - began) / 1000)} s (the base is ${target.sandboxId.slice(0, 8)}, ${baseName}); log: ${existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")).slice(-200) : "none"}`)) return;
+  const other = otherCheckout(project);
+  const timing = join(LOGS, "template-timing.jsonl");
+  rmSync(timing, { force: true });
+  const up = await cli(other, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "20", ...upArgs.filter(arg => arg !== "--no-auto-template")], "8-template-up", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
+  const saved = recordOf(other);
+  if (saved?.id) extraSandboxes.push(saved.id);
+  run.timings.templateUpS = up.seconds;
+  const marks = marksOf(timing);
+  const over = marks.find(entry => entry.phase === "seed:over");
+  const said = up.output.split("\n").find(line => /started from the automatic template/.test(line)) ?? "";
+  run.note("template: what the bring-up said", said.trim());
+  if (!run.check(
+    "template: a fresh checkout's bring-up starts from an automatic template saved from a different sandbox that had snapshots, and ends ready",
+    up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(name) && said.includes(target.sandboxId.slice(0, 8)) && /Ready in/.test(up.output),
+    `exit ${up.status} in ${up.seconds} s (the base's bring-up from nothing: ${run.timings.upS} s); ${up.output.split("\n").find(line => /Ready in/.test(line))?.trim() ?? "no Ready line"}; seed over a repository of ${over?.refs ?? "?"} refs; replaced by a new repository: ${marks.some(entry => entry.phase === "seed:anew")}; ${run.oneLine(up.output.split("\n").filter(line => /fatal|bad object|could not|failed/i.test(line)).join(" | ")).slice(0, 200)}`,
+  ) || !saved?.id) return;
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const seen = await execOnce(there, [`echo "branch=$(git symbolic-ref --short HEAD)"`, `echo "parent=$(git rev-parse HEAD^)"`, `echo "refs=$(git for-each-ref --format='%(refname)' | tr '\n' ' ')"`, `echo "old=$(git for-each-ref --format='%(refname)' | grep -c -- '${baseName}$')"`, `git fsck --connectivity-only >/dev/null 2>&1; echo "fsck=$?"`, `echo "leg=$([ -e apps/api/template-leg.harness.txt ] && echo present || echo absent)"`].join("\n"), { cwd: there.projectDir });
+  const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  const head = git(other, "rev-parse", "HEAD").trim();
+  run.check(
+    "template: the new sandbox's repository is its own: this checkout's commit, its own branch, none of the earlier sandbox's refs or files, and git finds it whole",
+    fact.branch === saved.name && fact.branch !== baseName && fact.parent === head && fact.old === "0" && fact.fsck === "0" && fact.leg === "absent" && Number(over?.refs ?? 0) > 0,
+    `branch ${fact.branch} (the base was ${baseName}); HEAD^ ${fact.parent?.slice(0, 8)} (checkout ${head.slice(0, 8)}); refs: ${fact.refs}; refs of the base's name: ${fact.old}; fsck exit ${fact.fsck}; the base's uncommitted file: ${fact.leg}; the template's repository had ${over?.refs ?? "?"} refs`,
+  );
+  disconnect(there);
+  const gone = await cli(other, ["sandbox", "destroy", ...where], "8-template-destroy", 10 * 60_000);
+  run.note("template: its sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s`);
+  rmSync(join(other, ".."), { recursive: true, force: true });
+}
+
+/** A named save under the daemon's seal, the sandbox destroyed, and the save resumed by name in a new sandbox. */
+async function save(staged: Stage, target: SandboxTarget, where: string[], name: string, upArgs: string[]): Promise<SandboxTarget | undefined> {
+  const project = staged.copy.project;
+  const content = `uncommitted at the save ${Date.now().toString(36)}`;
+  await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/saved-uncommitted.harness.txt", content: `${content}\n` }] });
+  const saveName = `harness-${Date.now().toString(36)}`;
+  const timing = join(LOGS, "save-timing.jsonl");
+  rmSync(timing, { force: true });
+  disconnect(target);
+  const done = await cli(project, ["sandbox", "save", saveName, ...where], "9-save", 20 * 60_000, { RLOCAL_TIMING_FILE: timing });
+  savedTemplates.push(saveName);
+  run.timings.saveS = done.seconds;
+  const sealed = marksOf(timing).find(entry => entry.phase === "save:sealed") as { sealMs?: number; sealedMs?: number; unsealed?: boolean } | undefined;
+  const request = marksOf(timing).filter(entry => entry.phase === "save:request" || entry.phase === "save:answered").map(entry => Number(entry.ts));
+  const state = await connectionTo(target).request<{ lock?: string }>("/state", {});
+  if (!run.check(
+    "save: a named save on the workspace path is taken under the daemon's seal, and the workspace is open again after it",
+    done.status === 0 && sealed?.unsealed === true && state.reply.lock === "open",
+    `exit ${done.status} in ${done.seconds} s (a save on the hold, before: 13.6 s, docs/speed/sandbox.md section 3); the seal itself ${sealed?.sealMs} ms; sealed for ${sealed?.sealedMs} ms in all; the platform's checkpoint ${request.length >= 2 ? request.at(-1)! - request[0]! : "?"} ms; lock after: ${state.reply.lock}; ${run.oneLine(done.output).slice(-220)}`,
+  )) return undefined;
+  disconnect(target);
+  const gone = await cli(project, ["sandbox", "destroy", ...where], "9-destroy", 10 * 60_000);
+  let status = "";
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    status = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "gone";
+    if (/DESTROYED|gone/.test(status)) break;
+    await sleep(4000);
+  }
+  run.note("save: the saved sandbox destroyed", `exit ${gone.status} in ${gone.seconds} s; ${status}; ${run.oneLine(gone.output).slice(0, 200)}`);
+  const up = await cli(project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", "2", ...upArgs], "9-resume-save", 20 * 60_000, { RLOCAL_RESUME: name });
+  run.timings.resumeSaveS = up.seconds;
+  const saved = recordOf(project);
+  const said = up.output.split("\n").find(line => /resuming/.test(line)) ?? "";
+  run.note("save: what the resume said", said.trim());
+  if (!run.check("save: resumed by name in a new sandbox from the save", up.status === 0 && Boolean(saved?.id) && saved!.id !== target.sandboxId && said.includes(saveName), `exit ${up.status} in ${up.seconds} s; new sandbox ${saved?.id?.slice(0, 8)} (was ${target.sandboxId.slice(0, 8)}); ${run.oneLine(said).slice(0, 220)}`) || !saved?.id) return undefined;
+  const there: SandboxTarget = { ...target, sandboxId: saved.id };
+  const seen = await execOnce(there, [`git fsck --full >/dev/null 2>&1; echo "fsck=$?"`, `echo "file=$(cat apps/api/saved-uncommitted.harness.txt 2>/dev/null)"`, `echo "status=$(git status --porcelain | grep -c saved-uncommitted)"`, `echo "branch=$(git symbolic-ref --short HEAD)"`, `echo "record=$(node -e 'const r=require("/work/.rlocal/seed.json");console.log(r.sandbox+" "+r.idleTimeoutMinutes)')"`].join("\n"), { cwd: there.projectDir });
+  const fact = Object.fromEntries([...seen.output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
+  const lock = (await connectionTo(there).request<{ lock?: string }>("/state", {})).reply.lock;
+  run.check(
+    "save: the resumed workspace is whole (git fsck --full), on the same branch, with the work that was uncommitted at the save still uncommitted; the sandbox's own record names the new sandbox and ITS idle timeout",
+    fact.fsck === "0" && fact.file === content && fact.status === "1" && fact.branch === name && fact.record === `${saved.id} 2` && lock === "open",
+    `fsck --full exit ${fact.fsck}; the file: ${JSON.stringify(fact.file)}; listed by git status: ${fact.status}; branch ${fact.branch}; seed.json: ${fact.record} (the new sandbox is ${saved.id.slice(0, 8)}, created with 2 idle minutes; the first had ${IDLE_MINUTES}); lock ${lock}`,
+  );
+  return there;
+}
+
+/** Design 4.6, W17 (h): the counted session has ended; one ordinary call from outside starts it again, and the sandbox lives. */
+async function returning(target: SandboxTarget, idleMinutes: number): Promise<void> {
+  disconnect(target);
+  const runningSessions = async () => (await sessionsOf(target).catch(() => [])).filter(session => session.running).length;
+  const began = Date.now();
+  let count = await runningSessions();
+  for (let waited = 0; waited < 8 * 60_000 && count > 0; waited += 10_000) {
+    await sleep(10_000);
+    count = await runningSessions();
+  }
+  const endedAt = Date.now();
+  const alive = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status;
+  if (!run.check("returning: with nothing attached and no work, the sandbox's counted session ends by itself (one linger after the last work); the sandbox is still running, for now", count === 0 && alive === "RUNNING", `no session running ${Math.round((endedAt - began) / 1000)} s after this side let go (the linger is ${idleMinutes * 30} s); sandbox ${alive}`)) return;
+  // The user comes back: one ordinary call. It is a command that runs for longer than two idle timeouts, so there is work in hand.
+  const connection = connectionTo(target);
+  const call = Date.now();
+  const reply = await runIn(target, { once: `returning-${call.toString(36)}`, command: `sleep ${idleMinutes * 120 + 60}; echo back`, timeoutSec: 2 });
+  const callMs = Date.now() - call;
+  await sleep(8000);
+  const again = await runningSessions();
+  const starts = connection.sessionStarts;
+  disconnect(target);
+  run.check(
+    "returning: one call from outside finds the session ended and starts it again, on the answer to that call (W17 h)",
+    reply.running === true && starts === 1 && again >= 1,
+    `the call (/run, a long command): answered in ${callMs} ms with running ${reply.running}; session starts asked by the connection: ${starts}; sessions running 8 s later: ${again}; the call was made ${Math.round((call - endedAt) / 1000)} s after the session was seen ended`,
+  );
+  const until = endedAt + 2 * idleMinutes * 60_000 + 15_000;
+  await sleep(Math.max(0, until - Date.now()));
+  const later = (await readSandbox(target.sandboxId, target.environmentId).catch(() => undefined))?.status ?? "gone";
+  run.check(
+    "returning: two idle timeouts after its session had ended, the sandbox is still running (without the call the platform reaps it about one idle timeout after the session ends)",
+    later === "RUNNING" && (await runningSessions()) >= 1,
+    `status ${later} ${Math.round((Date.now() - endedAt) / 1000)} s after the session ended (idle timeout ${idleMinutes * 60} s); sessions running: ${await runningSessions()}`,
+  );
+}
+
 let staged: Stage | undefined;
 let crashed: string | undefined;
 try {
@@ -523,7 +716,9 @@ try {
     const where = ["--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId];
     makeDirty(copy.project);
     if (WITH.has("sweep")) await room(staged, 3, "before the bring-up");
-    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), "--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"], "1-up");
+    const upArgs = ["--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"];
+    // The template leg needs the base's bring-up to save its automatic template.
+    const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up");
     const saved = recordOf(copy.project);
     run.timings.upS = up.seconds;
     run.check("bring-up: `rlocal sandbox up` on the workspace path (RLOCAL_WORKSPACE=1) ends ready, having waited for the daemon this side started", up.status === 0 && Boolean(saved?.id) && /Ready in/.test(up.output), `exit ${up.status} in ${up.seconds} s; ${run.oneLine(up.output.split("\n").filter(line => /Ready in|daemon|could not/i.test(line)).join(" | "), 240)}`);
@@ -538,6 +733,13 @@ try {
       if (WITH.has("once")) await once(staged, target, where);
       if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
       if (WITH.has("sweep")) await sweep(staged, target, where);
+      if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
+      if (WITH.has("save")) {
+        const resumed = await save(staged, target, where, saved.name ?? "", upArgs);
+        if (resumed && WITH.has("returning")) await returning(resumed, 2);
+        if (resumed) disconnect(resumed);
+      }
+      if (WITH.has("address")) await address(staged, target, where);
       if (!SKIP.has("forks")) await forks(staged, target, where);
       if (!SKIP.has("lifetime") && (await lifetime(staged, target)) && !SKIP.has("resume")) await resumed(staged, target, saved.name ?? "", where);
       disconnect(target);
@@ -547,8 +749,9 @@ try {
   crashed = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.error(crashed);
 }
-const mine = staged ? [recordOf(staged.copy.project)].flatMap(saved => (saved ? [saved.id, ...(saved.forks ?? []).map(fork => fork.id)] : [])) : [];
-await cleanup(run, staged, undefined).catch(error => void console.error(error));
+const mine = [...(staged ? [recordOf(staged.copy.project)].flatMap(saved => (saved ? [saved.id, ...(saved.forks ?? []).map(fork => fork.id)] : [])) : []), ...extraSandboxes];
+await cleanup(run, staged, undefined, extraSandboxes).catch(error => void console.error(error));
+if (staged && !run.keep) for (const name of savedTemplates) await deleteTemplate(staged.facts.environmentId, name).catch(() => {});
 // The harness's own destroys are sent without `discard`, so the platform captures each disk first: those captures are this run's to remove.
 if (staged && !run.keep) {
   await sleep(15_000);

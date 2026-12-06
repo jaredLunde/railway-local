@@ -583,6 +583,82 @@ again 3.7 s, "was already started", exit 124 while it runs; by name with no comm
 line in the count file. Resume's first case, same run: a second checkout with no record, `RLOCAL_RESUME=<name>`,
 the sandbox running: 55.4 s, the record points at the same sandbox, none was created, the workspace untouched.
 
+### The sweep again with `/ready { start: false }` and the sync by digest (run 11)
+
+Tree: 8b9ac2e with the daemon's af69dd6. Four forks ready in 98.8 s (run 10: 95.9 s; the old model: 69.8 s, section
+3). Not faster: what `/ready` no longer starts, the fork's own `rlocal up` starts.
+
+| step (seconds after the request) | run 10 | run 11 |
+|---|---|---|
+| `/seal` replied | 8.7 | 13.3 |
+| fork a RUNNING | 19.9 | 24.0 |
+| forks b, c, d RUNNING | 29.9 to 30.8 | 34.0 to 34.9 |
+| rlocal's tree staged in a fork | whole tree resent | 10.8 to 12.3 s, 11 files (the tree moved by one commit after the base was brought up) |
+| daemon session started, per fork | 2.2 s | 2.1 to 2.2 s |
+| `/ready` answered 200, per fork | 34.6 to 35.9 s | 3.3 to 4.6 s (`start: false`) |
+| `/unseal` replied; base sealed in all | 22.9 s; 38.1 s | 51.2 s; 70.7 s |
+| each fork's `rlocal up` ended | 88.0 to 94.5 | 87.3 to 98.0 |
+
+From `/ready`'s reply to the end of `rlocal up` is 36 to 46 s in each fork: the one start of the services (the cold
+base's start step was 47.2 s on the same size). It was not broken down further. Four commands side by side through
+`sandbox run --box`: 14.6 s wall, each with its own exit code. Keep-one: 15.9 s, the other three destroyed with
+discard after each one's commit was found in the checkout on its own branch, no capture taken, home the kept fork.
+The run's check of each fork's public address asked the wrong port (a recorded domain is `host@port`; the router
+listens for the service on that port) and failed for that reason; its report is not committed.
+
+Also seen in this run: one start of the daemon per fork and no second one from the two "session ended" replies that
+arrived 2 s after it (the gate below).
+
+### One fork, from inside (run 12): where a fork's 80 s goes
+
+One fork of a small base, 79.6 s, tree 3199a23. Client marks, seconds after the request: `/seal` replied 13.5
+(rlocal's tree brought to the base beside it: 3 files, 72 KB, 2.9 s); fork answered 20.0, RUNNING 24.3; exec
+reached the machine 27.4; its Docker answered 33.1; staged 35.7 (0 files of rlocal sent; the 64 KB environment
+snapshot is, it lives in memory in the base); session started 37.7; `/ready { start: false }` 200 at 41.3; the
+fork's `rlocal up` ended 78.8.
+
+The fork's `rlocal up` by its own marks (36.7 s):
+
+| part | seconds | what it waited on |
+|---|---|---|
+| load, guard, images checked, nothing to build, router | 1.0 | |
+| wave "data": db, cache, media | 14.1 | `compose up` returned after 9.6 s; the last probe 4.5 s later |
+| wave "services": api, 2 replicas | 19.2 | `compose up` returned after 10.4 s; both replicas healthy 8.8 s later |
+| state, daemon answers, feed, prune | 2.4 | |
+
+Nothing is pulled or built and the pre-deploy is held, not run again. The time is Docker creating and starting
+containers on one vCPU just after boot, and health, in two waves one after the other; a cold start does the same
+container work, which is why a fork's start is no cheaper than a cold one's. Not sending rlocal's files to a fork
+saved nothing measurable: the staging step was 11.4 s here with none sent and 10.8 to 12.3 s in run 11 with eleven.
+
+Also in run 12: a named save under the seal took 81 s (13.6 s on the hold, section 3): the seal 47.6 s, sealed
+75.4 s in all, the platform's checkpoint 6.2 s (before the daemon's unseal answered at once, 9950aa0). Resume by
+the sandbox's name passed over that save and rebuilt from the exported refs (case 3, its first live run: exit 0 in
+395.3 s), because raildev lists a save with no source sandbox; fixed on this side in afa19eb. A fork's own api
+name answered 200 over HTTPS from outside.
+
+### Rules added on this side since run 10 (unit tested; live where said)
+
+- **Design 4.6, a call that finds the session ended starts it** (`src/connection.ts`): a reply line that carries
+  `session: false`, or a `/state` whose `alive.session.running` is false, starts `rlocal up --serve --durable` in
+  the sandbox while the reply goes on to the caller (W15's one round trip holds). Live once, by hand, on run 11's
+  base: no running session, one `/run`, a running session 6 s later.
+- **One start per sandbox in a process** (`startSession`): the bring-up's start and the one above share a gate; a
+  start in flight is joined and none follows within 45 s unless the caller saw the daemon unreachable itself. Two
+  processes are not kept apart here; that rests on the daemon replacing a dead record (6704855).
+- **The wait for a copy's daemon is bounded** (`untilOpen`): 600 s by the clock; silent for 20 s, the session is
+  started again (three times at most); the failure says what the record names, the process and whether it runs, the
+  socket and whether it exists.
+- **Seed over a template's disk** (`src/seed.ts`): refs that the disk carries are removed before the fetch (a ref
+  to a missing object makes git refuse any fetch), and a repository that still cannot take the seed is made anew
+  (`seed anew`). The cause of the missing object on the one broken template was inferred, not observed.
+- **A named save is taken under `/seal`** on this path (`underSeal`); automatic templates stay on the hold.
+- **rlocal's tree is synced by digest** (`stageSync`): a sandbox that already holds this tree gets nothing, one
+  that holds the last tree sent gets the difference, anything else the whole tree with a line saying so.
+- **The linger follows the sandbox it is in**: `seed.json`'s idle timeout is rewritten at resume and at fork.
+- `attachById`, `runIn` / `rlocal sandbox run [--once] -- <command>`, `sandboxExport` as a library call that leaves
+  the held connections open.
+
 ### Where a first attach's time goes, and the stream as a carrier by size (measured during run 9)
 
 One process, against the unsealed base 87d18f47 while its forks were being readied, from this machine
@@ -647,8 +723,8 @@ file written after its last export; its daemon left, the platform's idle timer d
 new sandbox (ede8b98d) of the same name RUNNING 12.6 s after the request, on a fresh fork of the environment's
 volume; the output names the capture, its time, and that the data is a fresh fork. Read in the new sandbox: the
 same branch, the sandbox's own commit, the never-exported file with its content, 2 uncommitted paths, lock open,
-the manifest under the new sandbox's id. Case 1 (still running) ran in run 10 (above). Case 3 (only exported refs) has not been run on raildev; its
-restore of the snapshot is unit tested.
+the manifest under the new sandbox's id. Case 1 (still running) ran in run 10 (above). Case 3 (only exported refs) ran once, unasked, in run 12 (exit 0 in 395.3 s, everything rebuilt); what it restored was not
+checked there; its restore of the snapshot is unit tested.
 
 ### Not built, or not as the design has it (this area)
 
@@ -658,6 +734,7 @@ restore of the snapshot is unit tested.
   home is not built, nor a second machine's own export target.
 - Import after create (a thin bundle into `refs/remotes/host/*`) is not built.
 - The attached client's loop is not started by anything; `rlocal forget` does not exist (`forgetRefs` does).
+- Two checkouts with different rlocal trees that take turns on one sandbox each resend the whole tree.
 - The `/root/.profile` guard is not installed at create (the teardown prepare file is installed by the daemon
   since 33f297b; not checked by this area).
 - The checkout's sync and handed-snapshot records are still written (rlocal's own tree is still synced by them).
