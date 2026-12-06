@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainOf, git, httpsGet, sleep } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { changed, furtherChange, openStory, workspaceOf } from "./story.ts";
+import { changed, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 const WHO = "quiet_fern";
@@ -172,7 +172,7 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   prompts.push(PROMPTS.verify);
   const last = await story.turn("turn 3 verify", PROMPTS.verify, 15);
   const checked = last.steps.filter(step => step.tool === "railway_check");
-  const passed = checked.some(step => /Wiring: all \d+ checks passed/.test(step.output));
+  const passed = checked.some(step => checkPassed(step.output));
   run.check("transcript: it ran the wiring check, in the sandbox, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   outcome.wiringChecksPassed = passed;
   await sleep(1000);

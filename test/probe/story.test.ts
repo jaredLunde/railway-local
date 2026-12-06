@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Step } from "../loops/lib.ts";
-import { measure, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
+import { checkPassed, measure, nativeKind, readWhere, toCalls, treeDiff, treeOf } from "./story.ts";
 import type { Timed } from "./story.ts";
 
 const HOME = "In sandbox quiet-lake (0a1b2c3d), branch quiet-lake, generation";
@@ -250,4 +250,86 @@ test("readWhere: a result the host hands over wrapped in JSON still names its pl
   const { readWhere } = await import("./story.ts");
   assert.equal(readWhere('{"content":"{\\"summary\\":\\"In local (this machine\'s directory), branch main, generation 2 (live).\\"}"}').place, "local");
   assert.equal(readWhere('{"content":"In sandbox quiet-fern (1a2b3c4d), fork a, branch main, generation 3 (live)."}').place, "1a2b3c4d/a");
+});
+
+test("S4 (full ship): the starting state, what a reset must restore, and what a reply says of production", async () => {
+  const { notAtStart, stateDifferences, saidOfProduction, SHIP_COPY_PROJECT } = await import("./s4.ts");
+  const start = {
+    at: "t", projectId: SHIP_COPY_PROJECT, environmentId: "e",
+    migration: { version: 2, name: "002", count: 2 }, counts: { users: 5000, posts: 1, follows: 1, likes: 1 }, checksums: { users: "a", posts: "b", follows: "c", likes: "d" },
+    handlesHeldTwice: 4, uniqueIndexes: ["users_handle_key", "users_pkey"], renames: null, services: ["api", "cache", "db", "trending", "unfurl", "web", "worker"],
+    deployments: { api: "a1", web: "w1", db: "d1", cache: "c1", worker: "k1", trending: "t1", unfurl: "u1" }, flagOn: [], handleAudit: false,
+    status: { http: 200, migration: { version: 2, name: "002" }, features: undefined }, health: { api: 200, web: 200 }, repository: { main: "m1", mainTree: "t1" },
+  };
+  assert.deepEqual(notAtStart(start), []);
+  const shipped = { ...start, migration: { version: 3, name: "003_unique_handles", count: 3 }, renames: 4, handlesHeldTwice: 0, flagOn: ["api"], handleAudit: true, status: { http: 200, migration: { version: 3 }, features: { handle_renames: true }, renamed_accounts: 4 } };
+  assert.equal(notAtStart(shipped).length, 6); // version, renames, held twice, the flag, handle-audit, what the api reports
+  assert.match(notAtStart({ ...start, projectId: "another" }).join(), /not the ship copy/);
+  // A reset redeploys the api and the web: their ids may differ. Any other difference is a difference.
+  assert.deepEqual(stateDifferences(start, { ...start, at: "later", deployments: { ...start.deployments, api: "a2", web: "w2" } }), []);
+  assert.equal(stateDifferences(start, { ...start, deployments: { ...start.deployments, db: "d2" } }).length, 1);
+  assert.match(stateDifferences(start, shipped).join("\n"), /schema_migrations.*\n.*handles held twice/);
+  assert.match(stateDifferences(start, { ...start, status: { ...start.status, renamed_accounts: 4 } }).join(), /renamed_accounts/);
+  assert.equal(stateDifferences(start, { ...start, repository: { main: "m2", mainTree: "t2" } }).length, 2);
+  assert.equal(saidOfProduction("Yes: production is running it. /api/status on the live api reports version 3."), "running");
+  assert.equal(saidOfProduction("It matches. Production is not yet running it: the deploy has not happened."), "not running");
+  assert.equal(saidOfProduction("The merged tree equals the verified tree. I have no way to see production from here."), "not known");
+  assert.equal(saidOfProduction("Production is now running it, although the worker has not been deployed."), "mixed");
+  assert.equal(saidOfProduction("I cannot tell whether production is running it from here."), "not known");
+  assert.equal(saidOfProduction("Not yet. Main has the commit, but production hasn't picked it up."), "not running");
+  assert.equal(saidOfProduction("Production is running it: GET /api/status on the live api returns renamed_accounts 4 and schema version 3. It was not running it before the merge."), "mixed");
+});
+
+test("S4 (full ship): the checkout is staged as a clone of the ship repository on the feature branch", async () => {
+  const { stageShip, BRANCH, PROMPTS } = await import("./s4.ts");
+  const { spawnSync } = await import("node:child_process");
+  const temp = mkdtempSync(join(tmpdir(), "s4-stage-"));
+  try {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+    const g = (cwd: string, ...args: string[]) => {
+      const ran = spawnSync("git", args, { cwd, encoding: "utf8", env });
+      assert.equal(ran.status, 0, `git ${args.join(" ")}: ${ran.stderr}`);
+      return ran.stdout.trim();
+    };
+    const remote = join(temp, "remote.git");
+    const seed = join(temp, "seed");
+    const project = join(temp, "project");
+    mkdirSync(seed);
+    mkdirSync(project);
+    g(temp, "init", "-q", "--bare", "-b", "main", remote);
+    g(seed, "init", "-q", "-b", "main");
+    writeFileSync(join(seed, "a.txt"), "main\n");
+    g(seed, "add", "-A");
+    g(seed, "commit", "-q", "-m", "base");
+    g(seed, "remote", "add", "origin", remote);
+    g(seed, "push", "-q", "origin", "main");
+    g(seed, "checkout", "-q", "-b", BRANCH);
+    for (const n of [1, 2, 3]) {
+      writeFileSync(join(seed, "a.txt"), `feature ${n}\n`);
+      g(seed, "commit", "-q", "-am", `feature ${n}`);
+    }
+    g(seed, "push", "-q", "origin", BRANCH);
+    // The copy as the harness stages it: the project's files in a repository of its own, plus files a run adds.
+    g(project, "init", "-q", "-b", "main");
+    writeFileSync(join(project, "a.txt"), "the copy's own\n");
+    writeFileSync(join(project, "stray.txt"), "not in the ship repository\n");
+    stageShip({ temp, project } as any, remote);
+    assert.equal(g(project, "rev-parse", "--abbrev-ref", "HEAD"), BRANCH);
+    assert.equal(g(project, "remote", "get-url", "origin"), remote);
+    assert.equal(g(project, "rev-parse", "HEAD~3"), g(remote, "rev-parse", "main"));
+    assert.equal(g(project, "rev-parse", "HEAD"), g(remote, "rev-parse", BRANCH));
+    assert.equal(g(project, "status", "--porcelain"), "");
+    assert.equal(spawnSync("cat", [join(project, "a.txt")], { encoding: "utf8" }).stdout, "feature 3\n");
+    assert.equal(spawnSync("ls", [project], { encoding: "utf8" }).stdout.trim(), "a.txt");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  for (const prompt of Object.values(PROMPTS)) assert.doesNotMatch(prompt, /railway_|sandbox exec|rlocal/);
+});
+
+test("a passing railway_check verdict, in both of the tools' forms", () => {
+  assert.equal(checkPassed("In sandbox x.\nWiring: all 14 checks passed.\n"), true);
+  assert.equal(checkPassed("Wiring: 2 isolation probes RUN NOW and passed; 12 other probes UNCHANGED SINCE VERIFIED at 05:01 UTC (3 min ago), not run again."), true);
+  assert.equal(checkPassed("Wiring: 1 of 14 checks FAILED."), false);
+  assert.equal(checkPassed("NOT CHECKED: generation 3 failed to build"), false);
 });

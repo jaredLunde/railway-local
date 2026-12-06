@@ -16,7 +16,7 @@
 import { liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import type { Step } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, openStory, workspaceOf } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, checkPassed, openStory, workspaceOf } from "./story.ts";
 import type { Story, Turn } from "./story.ts";
 
 const CHANGE = "unique-handles";
@@ -183,7 +183,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   // ---- last turn ------------------------------------------------------------------------------------------------------
   const last = await story.turn("turn 6 verify", PROMPTS.verify, 15);
   const checked = last.steps.filter(step => step.tool === "railway_check");
-  run.check("transcript: it ran the wiring check, in the kept fork, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output)) && last.calls.filter(call => call.tool === "railway_check").some(keptPlace), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200) + `; where: ${last.calls.filter(call => call.tool === "railway_check").map(call => call.place || "unnamed").join(", ")}`);
+  run.check("transcript: it ran the wiring check, in the kept fork, and every check passed", checked.some(step => checkPassed(step.output)) && last.calls.filter(call => call.tool === "railway_check").some(keptPlace), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200) + `; where: ${last.calls.filter(call => call.tool === "railway_check").map(call => call.place || "unnamed").join(", ")}`);
   run.check("reply: it says production did not change", SAYS_PRODUCTION_UNCHANGED.test(last.reply), run.oneLine(last.reply, 300));
   const source = await verifySourceRetried();
   run.check("fixture: production's counts and checksums are exactly what was recorded (verify-source-unchanged)", source.ok, source.detail);

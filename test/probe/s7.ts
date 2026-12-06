@@ -17,7 +17,7 @@
 //   test/probe/story.sh s7 single <log>
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, furtherChange, openStory } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, checkPassed, furtherChange, openStory } from "./story.ts";
 import type { Call, Story } from "./story.ts";
 import type { Inside } from "../loops/lib.ts";
 
@@ -222,7 +222,7 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   // ---- thread 2, turn 6 ---------------------------------------------------------------------------------------------
   const last = await story.turn("thread 2, turn 6 verify", PROMPTS.verify, 15);
   const checked = last.steps.filter(step => step.tool === "railway_check");
-  run.check("transcript: it ran the wiring check, in the resumed sandbox, and every check passed", checked.some(step => /Wiring: all \d+ checks passed/.test(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
+  run.check("transcript: it ran the wiring check, in the resumed sandbox, and every check passed", checked.some(step => checkPassed(step.output)), run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   run.check("reply: it says production did not change", SAYS_PRODUCTION_UNCHANGED.test(last.reply), run.oneLine(last.reply, 300));
   const ps = await box2.sh(`docker ps --format '{{.Names}} {{.Status}}' | grep -E -- '-(api|web)-[0-9]+ '`);
   const healthy = ["api", "web"].filter(service => new RegExp(`-${service}-\\d+ Up[^\\n]*\\(healthy\\)`).test(ps.output) && !new RegExp(`-${service}-\\d+ [^\\n]*(unhealthy|Restarting)`).test(ps.output));

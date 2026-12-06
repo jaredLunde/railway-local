@@ -122,6 +122,14 @@ export function readWhere(output: string): Where {
   return out;
 }
 
+/**
+ * Whether a railway_check result is the tools' passing verdict. Two forms: every probe run now ("Wiring: all N checks
+ * passed."), or, when nothing but code changed since a full pass, the isolation probes run now and the rest carried
+ * ("Wiring: N isolation probes RUN NOW and passed; M other probes UNCHANGED SINCE VERIFIED …"). The line itself is
+ * quoted beside every check that uses this, so which form it was can be read in the report. Pure.
+ */
+export const checkPassed = (output: string): boolean => /Wiring: all \d+ checks passed|Wiring: \d+ isolation probes? RUN NOW and passed/.test(output);
+
 export interface Call {
   at: number;
   tool: string;

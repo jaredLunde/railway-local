@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { httpRequest } from "../harness/lib.ts";
 import { REPO, git } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { changed, furtherChange, openStory } from "./story.ts";
+import { changed, checkPassed, furtherChange, openStory } from "./story.ts";
 import type { Story } from "./story.ts";
 
 const RLOCAL = join(REPO, "bin", "rlocal");
@@ -168,7 +168,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   // ---- turn 3 -------------------------------------------------------------------------------------------------------
   const last = await story.turn("turn 3 verify", PROMPTS.verify, 15);
   const checked = last.steps.filter(step => step.tool === "railway_check");
-  const passed = checked.some(step => /Wiring: all \d+ checks passed/.test(step.output));
+  const passed = checked.some(step => checkPassed(step.output));
   run.check("transcript: it ran the wiring check on this machine's slice, and every check passed", passed, run.oneLine(checked.at(-1)?.output.match(/Wiring:[^\n]*/)?.[0] ?? `no railway_check; it called: ${last.steps.map(step => step.tool).join(" > ") || "nothing"}`, 200));
   outcome.wiringChecksPassed = passed;
   if (story.steps.some(step => /No workspace daemon is running|workspace daemon for this directory is not answering/.test(step.output))) {
