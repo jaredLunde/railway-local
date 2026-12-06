@@ -20,7 +20,7 @@ import type { Loaded } from "./load.ts";
 import { planLocal } from "./plan.ts";
 import { AS_IS_HEADER, AS_IS_VALUE, dashboardOrigins } from "./preview-headers.ts";
 import type { LocalPlan, Slice } from "./plan.ts";
-import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, listCaptures, listTemplates, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
+import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, isUnchecked, leftoverUnchecked, listCaptures, listTemplates, listUnchecked, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, renameTemplate, sandboxRoom, saveTemplate, templateName, uncheckedName } from "./raildev.ts";
 import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
 import { StateDir, readOverrides } from "./state.ts";
 import { mark, remoteTimingEnv, shellMark, timingFile } from "./timing.ts";
@@ -1884,6 +1884,10 @@ export const teardownWholeShell = (slug: string, sandboxId: string, stores: stri
 export const notWholeSaid = (template: string, why: string, sandboxId: string, destroyed: boolean): string =>
   `Template ${template} cannot be started from: its disk is not what was saved (${why}). Nothing was started; ${destroyed ? `sandbox ${sandboxId} was destroyed, so the next \`rlocal sandbox up\` starts from nothing or from another save` : `sandbox ${sandboxId} could not be destroyed: run \`rlocal sandbox destroy\``}. The template itself is kept; save it again from a running sandbox to replace it.`;
 
+/** What a start from a save under its unchecked name says. Pure. */
+export const uncheckedSaid = (name: string): string =>
+  `${name} was taken but never checked: the save that took it ended before it had seen that the sandbox did not change while its disk was taken, so the copy could hold names without their contents. It cannot be started from, and is deleted at the next save. Save again from a running sandbox.`;
+
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
@@ -2036,6 +2040,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   const fromRefs = resumed?.how === "refs" ? resumed : undefined;
 
   const named = flags.template ? templateName(flags.template) : undefined;
+  if (named && isUnchecked(named)) throw new Error(uncheckedSaid(named));
   if (named && saved?.id && saved.template !== named) {
     throw new Error(`This project already runs in sandbox ${saved.id}${saved.template ? `, started from template ${saved.template}` : ""}. A template starts a new sandbox: destroy this one first (rlocal sandbox destroy), or start from the template in another checkout.`);
   }
@@ -2894,6 +2899,7 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   if (backend.target !== "raildev") throw new Error("Saving a sandbox as a template needs the sandbox API; the railway CLI cannot do it yet. Use --target raildev.");
   if (!rawName) throw new Error("Give the template a name: rlocal sandbox save <name>");
   const name = templateName(rawName);
+  if (isUnchecked(name)) throw new Error(`A template cannot be named ${name}: names that begin with "unchecked." are those of saves that were taken and not yet checked.`);
   /** The job `sandbox up` leaves behind after a verified bring-up (`saveAutomaticLater`): the disk without the data, old ones replaced. */
   const automatic = process.env.RLOCAL_AUTO_TEMPLATE_JOB === "1";
   if (!automatic && name.startsWith(AUTO_PREFIX)) throw new Error(`Names that begin with "${AUTO_PREFIX}" are for the templates rlocal saves by itself; pick another.`);
@@ -3012,17 +3018,20 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
       out(`${sym.warn} ${c.dim(`no automatic template was saved: the sandbox was still being written to after two minutes (${moving})`)}`);
       return true;
     }
+    // Leftovers first: an unchecked save of this sandbox (an earlier save of it died), or one older than an hour.
+    for (const left of leftoverUnchecked(await listUnchecked(saved.environment!).catch(() => []), box.id)) mark("save:leftover", { box: box.id, name: left, deleted: await deleteTemplate(saved.environment!, left).catch(() => false) });
     for (let attempt = 1; !facts; attempt += 1) {
     try {
       mark("save:request", { box: box.id, attempt, automatic, round });
-      facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
-      mark("save:answered", { box: box.id, volumes: facts.volumeMountPaths.length });
+      // Taken under an unchecked name: it has the name that was asked for only once the check below has passed.
+      const taken = await saveTemplate(saved.environment, box.id, uncheckedName(box.id), automatic && mounts ? { includeVolumes: false } : {});
+      mark("save:answered", { box: box.id, volumes: taken.volumeMountPaths.length, as: taken.name });
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
       const after = await execIn(cwd, box, wholeAfterShell(loaded.plan.slug, vouched), { timeoutMs: 120_000 });
       const moved = after.status === 0 ? undefined : (/^whole=(.*)$/m.exec(after.output)?.[1]?.trim() ?? `the check did not run (exit ${after.status})`);
       mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
       if (moved) {
-        await deleteTemplate(saved.environment!, name).catch(() => false);
+        await deleteTemplate(saved.environment!, taken.name).catch(() => false);
         if (automatic && round < AUTO_ROUNDS) {
           out(c.dim(`  the sandbox changed while the platform took its disk (${moved}); that copy is deleted and the save is taken again (${round} of ${AUTO_ROUNDS - 1})`));
           return "again";
@@ -3032,6 +3041,12 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
         out(`${sym.warn} ${c.dim(`no automatic template was kept: files in the sandbox changed while the platform took the disk (${moved})`)}`);
         return true;
       }
+      // Checked: now it takes its name, in place of an earlier save under it.
+      await deleteTemplate(saved.environment!, name).catch(() => false);
+      facts = await renameTemplate(saved.environment!, taken.name, name).catch(error => {
+        throw new Error(`The save was taken and checked, but could not be given the name ${name} (${(error instanceof Error ? error.message : String(error)).split("\n")[0]}); it is held as ${taken.name}, which cannot be started from and is deleted at the next save. Save again.`);
+      });
+      mark("save:named", { box: box.id, from: taken.name, as: facts.name });
     } catch (error) {
       if (automatic && NO_DATALESS_SAVE.test(String(error))) {
         // The hard rule first: a template that carried the data would start the next sandbox on a stale copy of it. Better none.

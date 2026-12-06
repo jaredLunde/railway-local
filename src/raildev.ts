@@ -465,10 +465,45 @@ export async function saveTemplate(environmentId: string, sandboxId: string, nam
   return saved;
 }
 
+/**
+ * The name a save is taken under until this side has checked it (decision save-vouched): the platform's capture is
+ * taken first and checked after, so a save is under its own name only once the check has passed. Whoever dies in
+ * between leaves a save nobody can start by the name that was asked for.
+ */
+export const UNCHECKED = "unchecked.";
+export const isUnchecked = (key: string): boolean => key.startsWith(UNCHECKED);
+/** `unchecked.<sandbox id8>.<when, base 36>`: names the sandbox it is of, never the name asked for (which may be 63 long). */
+export const uncheckedName = (sandboxId: string, now = Date.now()): string => `${UNCHECKED}${sandboxId.slice(0, 8)}.${now.toString(36)}`;
+/**
+ * Which unchecked saves are left over and may be deleted. Pure: the rule, unit-tested. One of the sandbox now being
+ * saved (its earlier save died: a sandbox is saved by one at a time, under its seal or its hold), and any older than an
+ * hour (the platform's own bound on a save is minutes). Never a young one of another sandbox: that is someone's save in flight.
+ */
+export function leftoverUnchecked(listed: Array<{ key: string; createdAt: string }>, sandboxId: string | undefined, now = Date.now()): string[] {
+  return listed.filter(row => isUnchecked(row.key) && ((sandboxId !== undefined && row.key.startsWith(`${UNCHECKED}${sandboxId.slice(0, 8)}.`)) || now - Date.parse(row.createdAt) > 3_600_000)).map(row => row.key);
+}
+
+/** Gives a save its name. Refused by the platform when the name is taken. */
+export async function renameTemplate(environmentId: string, from: string, to: string): Promise<TemplateFacts> {
+  const { sandboxCheckpointRename } = await gql<{ sandboxCheckpointRename: { key: string; createdAt: string; volumeMountPaths: string[] } }>(
+    `mutation($e: String!, $id: ID!, $n: String!) { sandboxCheckpointRename(environmentId: $e, id: $id, name: $n) { ${TEMPLATE_FIELDS} } }`,
+    { e: environmentId, id: from, n: templateName(to) },
+    120_000,
+  );
+  return templateOf(sandboxCheckpointRename);
+}
+
+/** The unchecked saves of an environment (never listed as templates or captures). */
+export async function listUnchecked(environmentId: string): Promise<Array<{ key: string; createdAt: string }>> {
+  const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: Array<{ key: string; createdAt: string }> }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { key createdAt } }`, { e: environmentId });
+  return sandboxCheckpoints.filter(row => isUnchecked(row.key));
+}
+
 export async function listTemplates(environmentId: string): Promise<TemplateFacts[]> {
   const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: Array<{ key: string; createdAt: string; volumeMountPaths: string[] }> }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { ${TEMPLATE_FIELDS} } }`, { e: environmentId });
   // Built templates (a recipe's content hash) are not something a person saved.
-  return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key)).map(templateOf);
+  // Nor is a save that was taken and never checked something to start from.
+  return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key) && !isUnchecked(row.key)).map(templateOf);
 }
 
 /** A disk the platform holds that a sandbox can be booted from again: a teardown capture or a save, with the sandbox it came from. */
@@ -487,7 +522,7 @@ export interface CaptureFacts {
 /** Every capture and save of an environment, newest first. One query; no sandbox is booted or reached. */
 export async function listCaptures(environmentId: string): Promise<CaptureFacts[]> {
   const { sandboxCheckpoints } = await gql<{ sandboxCheckpoints: CaptureFacts[] }>(`query($e: String!) { sandboxCheckpoints(environmentId: $e) { key createdAt expiresAt sourceSandboxId sourceSandboxName teardownPrepare volumeMountPaths } }`, { e: environmentId });
-  return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return sandboxCheckpoints.filter(row => !/^[0-9a-f]{64}$/.test(row.key) && !isUnchecked(row.key)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** Deletes a template and the volume forks it holds. Sandboxes already started from it keep their own forks. Already gone counts as done. */

@@ -1068,3 +1068,31 @@ test("a copy has booted before anything of ours runs in it: its check judges not
   assert.match(said, /The template itself is kept/);
   assert.match(notWholeSaid("mine", "x", "box-9", false), /could not be destroyed: run `rlocal sandbox destroy`/);
 });
+
+test("a save has its name only once it has been checked: it is taken under an unchecked name, renamed after the after-check, never listed or started under the unchecked one, and leftovers are deleted by rule", async () => {
+  const { uncheckedName, isUnchecked, leftoverUnchecked, templateName } = await import("../src/raildev.ts");
+  const { uncheckedSaid } = await import("../src/sandbox.ts");
+  const now = Date.parse("2026-12-06T10:00:00Z");
+  const name = uncheckedName("9bff7c83-aaaa-bbbb-cccc-000000000000", now);
+  assert.match(name, /^unchecked\.9bff7c83\.[0-9a-z]+$/);
+  assert.equal(templateName(name), name, "the platform's rule for a name takes it");
+  assert.ok(isUnchecked(name) && !isUnchecked("pinned-posts") && !isUnchecked("auto-app-1234abcd-5678ef01") && !isUnchecked("teardown.9bff7c83"));
+  const listed = [
+    { key: name, createdAt: "2026-12-06T09:59:00Z" },
+    { key: "unchecked.ef0b088b.abc", createdAt: "2026-12-06T09:58:00Z" },
+    { key: "unchecked.11111111.old", createdAt: "2026-12-06T08:30:00Z" },
+    { key: "pinned-posts", createdAt: "2026-12-01T00:00:00Z" },
+  ];
+  // This sandbox's own earlier one, and one older than an hour; never a young one of another sandbox (a save in flight), never a named save.
+  assert.deepEqual(leftoverUnchecked(listed, "9bff7c83-aaaa-bbbb-cccc-000000000000", now), [name, "unchecked.11111111.old"]);
+  assert.deepEqual(leftoverUnchecked(listed, undefined, now), ["unchecked.11111111.old"]);
+  assert.match(uncheckedSaid(name), /was taken but never checked/);
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  const take = source.slice(source.indexOf("const takeHeld = async"), source.indexOf("if (sealedSave) {"));
+  // Order, in the one place a save is taken: under the unchecked name, the after-check, and only then the name.
+  const order = ["saveTemplate(saved.environment, box.id, uncheckedName(box.id)", "wholeAfterShell(loaded.plan.slug, vouched)", "deleteTemplate(saved.environment!, taken.name)", "renameTemplate(saved.environment!, taken.name, name)"].map(text => take.indexOf(text));
+  assert.ok(order.every(at => at > 0) && order.every((at, index) => index === 0 || at > order[index - 1]!), String(order));
+  assert.doesNotMatch(take, /saveTemplate\(saved\.environment, box\.id, name/, "nothing is ever taken under the name itself");
+  const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
+  assert.equal(raildev.match(/!isUnchecked\(row\.key\)/g)?.length, 2, "neither the templates nor the captures list one");
+});

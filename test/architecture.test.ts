@@ -181,8 +181,8 @@ test("known exception: the raw raildev GraphQL client is used by the pinned prod
 
 // ---- invariants that can be read from the source -----------------------------------------
 
-test("production is never written: every GraphQL mutation rlocal sends is in src/raildev.ts and is one of the pinned six", () => {
-  const MUTATIONS = ["projectCreate", "projectDelete", "sandboxCheckpointCreate", "sandboxCheckpointDelete", "sandboxCreate", "sandboxDestroy"];
+test("production is never written: every GraphQL mutation rlocal sends is in src/raildev.ts and is one of the pinned seven", () => {
+  const MUTATIONS = ["projectCreate", "projectDelete", "sandboxCheckpointCreate", "sandboxCheckpointDelete", "sandboxCheckpointRename", "sandboxCreate", "sandboxDestroy"];
   const found = new Set<string>();
   for (const file of [...SRC, ...MCP]) {
     // A GraphQL document: the keyword, optional variables, then the first field.
