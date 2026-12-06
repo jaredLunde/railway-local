@@ -2122,7 +2122,11 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   const started = Date.now();
   // A fork: one of this checkout's forks, or a sandbox the platform says was made from another.
   const isFork = reached ? Boolean((reached.facts as { sourceSandboxId?: string | null }).sourceSandboxId) : Boolean(remote.record(site)?.forks?.some(each => each.id === box.id));
-  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: reached?.projectDir ?? `/work/${site.slug}`, ...(isFork ? { fork: true } : {}) };
+  // Home, not a fork: a start from a template is a copy too; so is a resume that took the disk the platform held (the client's own line in the up job's log says which case it took).
+  const home = !reached && !fork ? remote.record(site) : undefined;
+  const upLog = home?.id === box.id ? remote.readJob(site)?.file.log : undefined;
+  const copyKind = isFork ? ("fork" as const) : home?.id !== box.id ? undefined : upLog && /case 2 of 3/.test(resumeSaid(headOf(upLog))) ? ("resume" as const) : home?.template ? ("template" as const) : undefined;
+  const target = { sandboxId: box.id, environmentId: environment, ...(box.name ? { name: box.name } : {}), projectDir: reached?.projectDir ?? `/work/${site.slug}`, ...(isFork ? { fork: true } : {}), ...(copyKind ? { copy: copyKind } : {}) };
   progress("reading where the work stands, for the hand-over note", 0, 3);
   await remote.connect();
   const channel = reached?.channel ?? channelFor(input);

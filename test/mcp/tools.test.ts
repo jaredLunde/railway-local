@@ -772,10 +772,21 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   assert.match(unknown, /NO state of a host the daemon knows \(t3\) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed\.$/);
   assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon settled this copy, it started on the carried state, and this tool cannot tell which\.$/);
   assert.match(describeOpen(fork, prepared("__serving none\n__hoststate \n"), { ms: 1 }), /\n {2}note {2}This is a fork[^\n]*NOT claimed\.\n/);
+  assert.match(known, /so that the host takes this fork for an environment of its own \(a new identity\) and a carried turn does not go on here by itself; it is stopped, and its thread shows it as cancelled, with a 'Server restarted' notice\./);
+  // The other copies. A start from a template: a new identity, the same settle, no "asking turn".
+  const template = describeCopy({ ...base, copy: "template" }, prepared("__serving none\n__hoststate t3 \n"));
+  assert.match(template, /^ {2}note {2}This sandbox was started from a template: its disk is a copy of the saved sandbox's, a host's own state included \(its threads, the saved sandbox's identity, and any turn that was in flight when it was saved\)\. This tool removed nothing of it[^\n]*takes this sandbox for an environment of its own \(a new identity\)[^\n]*cancelled, with a 'Server restarted' notice/);
+  assert.doesNotMatch(template, /asking turn/);
+  // A resume of a sandbox that no longer exists CONTINUES it: the identity is kept, carried turns are still settled.
+  const resumed = describeCopy({ ...base, copy: "resume" }, prepared("__serving none\n__hoststate \n"));
+  assert.match(resumed, /^ {2}note {2}This sandbox CONTINUES one that no longer exists \(resumed from the disk the platform held\)[^\n]*the host's identity is KEPT, so the host application takes this sandbox for the same environment it had\. The sandbox's daemon still settles the turns that were carried[^\n]*a carried turn does not go on here by itself/);
+  assert.match(resumed, /that no turn carried from the sandbox it continues runs here unasked is NOT claimed\.$/);
+  assert.doesNotMatch(resumed, /a new identity/);
+  assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const copyKind = isFork \? \("fork" as const\) : home\?\.id !== box\.id \? undefined : upLog && \/case 2 of 3\/\.test\(resumeSaid\(headOf\(upLog\)\)\) \? \("resume" as const\) : home\?\.template \? \("template" as const\) : undefined;/);
   // railway_fork asked from inside: the fork carries the asking turn, and what becomes of it when the fork is opened.
   const { FORK_CARRIES } = await import("../../mcp/open.ts");
   assert.match(FORK_CARRIES, /its threads, this conversation among them, and THIS TURN, which the copy holds as in flight\. A fork is NOT open in the host until it is opened \(railway_open fork=<label>\)/);
-  assert.match(FORK_CARRIES, /When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as interrupted and nothing runs until someone asks \(claimed for T3 0\.1\.x; for another host, or one started on the fork before its daemon, NOT claimed\)/);
+  assert.match(FORK_CARRIES, /When it is opened, the turn it carried does not go on there by itself: the fork's daemon settles what was carried before the host starts, so that thread shows this turn as cancelled, with a 'Server restarted' notice, and nothing runs until someone asks \(claimed for T3 0\.1\.x; for another host, or one started on the fork before its daemon, NOT claimed\)/);
   const source = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
   assert.match(source, /calls\.getStore\(\)\?\.caller !== undefined\s*\?\s*`\$\{FORK_CARRIES\} /, "said when the fork was asked for from inside (a relayed call), and only then");
 });
