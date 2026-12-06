@@ -2402,3 +2402,77 @@ inside the VM, a supervisor or a rule for a crash, and a mark and a run for the 
 open; or it is said to return for review if the gating run fails. The minors are a sentence each.
 
 **2026-12-05 verdict on v8 (`docs/design/workspace.md` at commit `5aac998`): does not pass; 0 open blocker, 3 open major, 8 open minor.**
+
+### Addendum to round 8: the amended decision and the live record
+
+Two things landed while this round was being written, both after v8 (`5aac998`, 17:20) and
+neither in it: `docs/speed/loop.md` gained the live run of the public hold (commit `3ceaa1b`,
+17:25, lines 929 to 939), and `docs/decisions.md` gained public-hold-2 (commit `41cd145`, 17:26).
+Read now, both. This addendum judges v8's 4.2 against public-hold-2 and the code at `bac05a6`.
+
+**One sentence of finding 2 above is withdrawn.** I wrote that the record says "live: below" and
+ends there, and that no run of a held request through a sandbox's edge is recorded. When I read
+the file it had 927 lines; `3ceaa1b` added the run a few minutes later. It is there: one rebuild
+of the two-replica api, 288 s, two clients at once. The `curl` client got four 503s with the
+hold's words, each after 60 to 70 s, then one request held 30.2 s and answered by a new replica
+under the new generation; no answer from the old version and no 502. The browser client was
+never held: 131 answers from the old replicas with `X-Rlocal-Pending`, three 502 over about 20 s,
+then the new replicas under the old header for about 15 s. So the mechanism is proven live, once,
+by its builder, as the coordinator says. I did not run it.
+
+**The code at `bac05a6` and public-hold-2 agree with each other in every clause**: the test is
+the `User-Agent` alone (`src/compose.ts` 318, 411 to 414); the feed is exempt by its
+`User-Agent` (413; `src/state-feed.ts` 1680); nothing of the platform's is exempted; the bound is
+the daemon's 60 s (`src/workspace-server.ts` 133).
+
+**v8's 4.2 disagrees with both.** What the design text must change to agree, exactly:
+
+1. The header's first bullet and 4.2's opening cite `public-hold`; cite `public-hold-2` with it.
+2. 4.2, "A browser is never held": delete "if it sends `Sec-Fetch-Mode` or"; delete "As built the
+   router tests the `User-Agent` only ... the `Sec-Fetch-Mode` test is still to be added". The
+   rule is: a client whose `User-Agent` begins `Mozilla/` is a browser. Give the reason from the
+   record: node's `fetch` sends `Sec-Fetch-Mode: cors` with `User-Agent: node`. A client with no
+   `User-Agent` is held (the unit test has that case).
+3. 4.2, "The platform's own probe of the address is exempt": the `[unknown]` and its rule become
+   the measurement and its size: 269 lines of one sandbox's router log, 204 of them the feed's,
+   none of the platform's; there is nothing to exempt today; the rule stays for the day one
+   appears.
+4. 4.2, "The bound has to be shorter than the edge's own timeout": "has not been measured" and
+   "until then ... it is not known" become: raildev's edge returned a silent request after 20 to
+   310 s every time, so 60 s is far under it there; production's edge is not measured and this
+   project does not touch it. The bound is 60 s, by decision.
+5. 4.2, the poller's numbers marked `[reported]` "measured live once": there are now two runs
+   (30 s old, 11 s of 502, 3.5 s under the old header; and the after-run's about 20 s and about
+   15 s for a browser). Cite both and the lines.
+6. 4.2, "Known and not built": "11 s, measured once" takes the second figure; "why is
+   `[unknown]`" for the header lag becomes the record's cause (the router labels from the
+   daemon's two files; a replica answers from the moment it is up; the generation is applied
+   when every replica is ready and the apply has ended) and its property (the header is never
+   ahead of the code; with `X-Rlocal-Pending: n` present the answer is from the labelled
+   generation or from `n`).
+7. 4.2, add what the live run showed a held client gets from a build longer than the bound: the
+   503 with the words every 60 to 70 s, and the caller asks again. A 288 s build was four of
+   them. That is the experience of the agent's 60-try loop on a slow build and belongs in the
+   text and in S1's row.
+8. W22: delete "or with `Sec-Fetch-Mode`"; add the client with no `User-Agent` (held) and node's
+   `fetch` (held); replace "with the build made longer than the edge's timeout, what the caller
+   gets is recorded (the edge's timeout is unmeasured, 4.2)" with the leg the live run made:
+   a build longer than the bound answers the words, never the old version and never a 502.
+9. Section 15: item 5a becomes "measured on raildev (no cut within 310 s); production's
+   unmeasured"; item 5b becomes "none seen in one sandbox's log".
+10. 4.2 item 1 and the "Still not held" list: the exception the record states ("a workload
+    container that calls a sibling by its PUBLIC address is held like any other non-browser
+    client"). This one is finding 1, not wording.
+
+**Classification.** Items 1 to 9 are finding 2. It stays major for v8 as a document, for one
+reason: item 2. The text under review tells the builder to add a test that the decision has
+withdrawn and that would stop holding the client the hold exists for. A reader who follows the
+design breaks the mechanism. It is also the cheapest major in this file to close: every
+correction is a sentence, the facts are all in the record, and nothing has to be decided or run.
+Public-hold-2 does not touch findings 1 or 3: it settles how a browser is told from everything
+else, not what the hold does to callers that are neither the agent nor a browser, and the live
+run had no such caller in it (its two clients were a `curl` and a browser's `User-Agent`).
+
+The counts are unchanged.
+
+**2026-12-05 verdict on v8 (`docs/design/workspace.md` at commit `5aac998`), with the addendum: does not pass; 0 open blocker, 3 open major, 8 open minor.**
