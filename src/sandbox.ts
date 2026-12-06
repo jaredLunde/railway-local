@@ -2846,7 +2846,7 @@ export async function underSeal<T>(channel: { request<R>(route: string, body: Re
  * started from it later (`rlocal sandbox up --from-template <name>`), each on
  * its own fork of that data, with nothing to build. The sandbox keeps running.
  */
-export function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, rawName: string | undefined): Promise<number> {
+export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, rawName: string | undefined): Promise<number> {
   // A command ends when it has its answer, failure included: a held connection left open keeps the process alive
   // (seen live: a save that threw was still running 1,039 s later, and the tool above took its silence for a save in progress).
   return closingAfter(() => sandboxSaveHeld(loaded, flags, rawName));

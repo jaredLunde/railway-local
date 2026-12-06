@@ -1000,7 +1000,7 @@ test("a sandbox command closes its held connections when its work throws, so the
   assert.equal(closed, 2, "and after an answer");
   // The save itself goes through it (up, fork and destroy close in their own finally).
   const source = (await import("node:fs")).readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
-  assert.match(source, /export function sandboxSave\([^)]*\): Promise<number> \{[^}]*return closingAfter\(\(\) => sandboxSaveHeld\(/s);
+  assert.match(source, /export async function sandboxSave\([^)]*\): Promise<number> \{[^}]*return closingAfter\(\(\) => sandboxSaveHeld\(/s);
   for (const name of ["sandboxUp", "sandboxFork", "sandboxDestroy"]) assert.match(source.slice(source.indexOf(`export async function ${name}(`), source.indexOf(`export async function ${name}(`) + 600), /finally \{\s*disconnectAll\(\);/, name);
 });
 

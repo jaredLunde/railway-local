@@ -97,7 +97,7 @@
  [
   "mcp/remote.ts",
   "export function runCli",
-  1211
+  1232
  ],
  [
   "mcp/remote.ts",
@@ -157,7 +157,7 @@
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1699
+  1753
  ],
  [
   "mcp/server.ts",
@@ -187,12 +187,12 @@
  [
   "mcp/server.ts",
   "export function createServer",
-  2669
+  2723
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2687
+  2741
  ],
  [
   "mcp/server.ts",
@@ -202,7 +202,7 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2503
+  2557
  ],
  [
   "mcp/server.ts",
@@ -212,7 +212,7 @@
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1588
+  1595
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -512,7 +512,7 @@
  [
   "src/sandbox.ts",
   "export async function sandboxSave",
-  2836
+  2849
  ],
  [
   "src/sandbox.ts",
