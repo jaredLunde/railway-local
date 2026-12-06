@@ -282,15 +282,45 @@ const SQLITE_CHECK = [
   "console.log(JSON.stringify(out));",
 ].join("\n");
 
-/** SQLite's own integrity check of each database, in a process of its own so that it is bounded in time. `undefined` for a file: not checked (no sqlite here, or the time ran out). */
-export function sqliteIntegrity(files: string[], limitMs = HOME_CHECK_MS): Record<string, string | undefined> {
+/** The check by the `sqlite3` program, for a Node with no `node:sqlite`: the same pragma, the same recovery. Undefined when there is no such program or no answer in time. */
+export function sqliteCli(file: string, limitMs = HOME_CHECK_MS): string | undefined {
+  const ran = spawnSync("sqlite3", [file, "PRAGMA integrity_check;"], { encoding: "utf8", timeout: limitMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
+  if (ran.error || ran.signal) return undefined;
+  const said = `${ran.stdout ?? ""}`.trim();
+  if (ran.status === 0 && said === "ok") return "ok";
+  return (said || `${ran.stderr ?? ""}`.trim() || `sqlite3 exited ${ran.status}`).split("\n").slice(0, 3).join("; ").slice(0, 200);
+}
+
+/**
+ * SQLite's own integrity check of each database, in a process of its own so that it is bounded in time: by this
+ * Node's `node:sqlite` (behind a flag from 22.5, without one from 22.13: both are tried), and for a file that got
+ * no answer that way, by the `sqlite3` program if the machine has one. `undefined` for a file: not checked (neither
+ * is here, or the time ran out). `how` is for tests: which ways may be tried.
+ */
+export function sqliteIntegrity(files: string[], limitMs = HOME_CHECK_MS, how: Array<"node" | "cli"> = ["node", "cli"]): Record<string, string | undefined> {
   if (files.length === 0) return {};
-  const ran = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", SQLITE_CHECK, ...files], { encoding: "utf8", timeout: limitMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] });
-  try {
-    return JSON.parse((ran.stdout ?? "").trim().split("\n").pop() ?? "") as Record<string, string>;
-  } catch {
-    return {};
+  const deadline = Date.now() + limitMs;
+  let answers: Record<string, string | undefined> = {};
+  for (const flags of how.includes("node") ? [["--experimental-sqlite"], []] : []) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    const ran = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...flags, "-e", SQLITE_CHECK, ...files], { encoding: "utf8", timeout: left, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      answers = JSON.parse((ran.stdout ?? "").trim().split("\n").pop() ?? "") as Record<string, string>;
+      break;
+    } catch {
+      // Out of time: the next way would only take more. Otherwise this Node did not take the flag, or has no sqlite.
+      if (ran.signal) return {};
+    }
   }
+  if (how.includes("cli")) {
+    for (const file of files) {
+      const left = deadline - Date.now();
+      if (answers[file] !== undefined || left <= 0) continue;
+      answers[file] = sqliteCli(file, left);
+    }
+  }
+  return answers;
 }
 
 /** Moves a file aside under a dated name, with whatever stands beside it under `suffixes`. Returns the new name of the file. */
@@ -381,7 +411,7 @@ export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?:
       const answer = checked[file];
       if (answer === "ok") continue;
       if (answer === undefined) {
-        said.push(`${name} could not be checked (no answer in ${Math.round((options.limitMs ?? HOME_CHECK_MS) / 1000)} s, or no sqlite in this Node): left as it is`);
+        said.push(`${name} could not be checked (no answer in ${Math.round((options.limitMs ?? HOME_CHECK_MS) / 1000)} s, or this machine has neither node:sqlite nor sqlite3): left as it is`);
         continue;
       }
       try {

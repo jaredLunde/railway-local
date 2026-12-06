@@ -3909,7 +3909,18 @@ test("the settle checks a home's live-written state on a copy: a damaged SQLite 
   assert.deepEqual(left, ["the home's databases were not checked: a host's server already runs here", ".claude.json did not parse and no backup of it does: set aside as .claude.json.damaged-20261206T083000Z; the agent CLI starts as new"]);
   assert.ok(existsSync(bare.state));
   // A check that gets no answer in its time leaves the file and says so.
-  assert.match(checkHome(bare.home, { now, limitMs: 1 })[0]!, /^\.t3\/userdata\/statev2\.sqlite could not be checked \(no answer in 0 s, or no sqlite in this Node\): left as it is$/);
+  assert.match(checkHome(bare.home, { now, limitMs: 1 })[0]!, /^\.t3\/userdata\/statev2\.sqlite could not be checked \(no answer in 0 s, or this machine has neither node:sqlite nor sqlite3\): left as it is$/);
+  // By the sqlite3 program alone (a Node with no node:sqlite), where this machine has one: the same two answers.
+  const { spawnSync } = await import("node:child_process");
+  if (spawnSync("sqlite3", ["-version"]).status === 0) {
+    const byCli = makeHome();
+    assert.deepEqual(Object.values(sqliteIntegrity([byCli.state], 20_000, ["cli"])), ["ok"]);
+    rmSync(`${byCli.state}-wal`, { force: true });
+    writeFileSync(byCli.state, Buffer.alloc(4096, 0x5a));
+    assert.notEqual(sqliteIntegrity([byCli.state], 20_000, ["cli"])[byCli.state], "ok");
+    assert.notEqual(sqliteIntegrity([byCli.state], 20_000, ["cli"])[byCli.state], undefined);
+  }
+  assert.deepEqual(sqliteIntegrity([whole.state], 20_000, []), {}, "no way to check: no answer, never a guess");
 
   // In the settle: on a copy the checks run before the hosts are settled, and their lines are among what it cleared
   // (so /ready's first step and /state.carried say them); on the sandbox's own disk nothing is checked.
