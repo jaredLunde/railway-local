@@ -1875,9 +1875,10 @@ What does not hold, or is left for the build to discover, is in the findings.
   14 to 17; GraphQL is sent from `src/raildev.ts`; the note is attached to run and check, not to
   every call (7.3 says run, check and status; status does not carry it in workspace mode by my
   reading of `namedStatus`, which I did not read to the end).
-- **m6. Dates.** The decision is dated 2026-12-06; this machine's clock says 2026-12-05, and v6's
-  header cites only the decision of 2026-12-05. The header should cite both once the design
-  carries the second.
+- **m6. The header cites one decision of two.** v6's header cites only the decision of
+  2026-12-05; the one dated 2026-12-06 (the date in UTC; this machine's local date was still
+  2026-12-05 when I read it) is the one that changes what is built. The header should cite both
+  once the design carries the second.
 - **r1 of the v5 review** (the merge pins the pull request's head, not the base) is still open
   and unchanged.
 
