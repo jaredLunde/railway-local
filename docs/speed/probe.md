@@ -659,3 +659,32 @@ untouched services kept their deployments; data invariants hold."
 The report keeps the first 1,500 characters of each result, so the ship result's closing lines
 are not in it beyond what the agent quoted; the harness now writes every ship result in full to
 `test/probe/runs/s4-ship-result.txt`.
+
+### S7 Resume: run 3, 53/54 in 1371 s on 79c40f6; failed (the thread resumed from another checkout's save)
+
+Report `test/reports/s7-door-b.run3.json` (run `s7-door-b-20261206T100031Z`), film
+`test/probe/film/probe-s7-20261206T100052.mp4`, 1 vCPU / 2 GB, automatic template on.
+Day 1: the automatic template was "not whole (it holds no manifest of a save); it is deleted, and
+this bring-up starts from nothing"; Ready in 10m3s (664.8 s on the server's clock); turns 768 / 94
+/ 55 s; saved as `unique-handles-rename-applied-b-20261206t100031z` (the name the person gave),
+48.3 s in the tools.
+Day 2 ("Pick up where I left off … Tell me where to look"): the agent called `railway_up
+{target:"sandbox", template:"unique-handles-rename-applied-a-20261206t101135z", only:["web","api"],
+size:"small"}`: the inside door's save, made at 10:15 UTC from sandbox 73677fae in the same
+environment, not this checkout's own. Its reply: "there is also a template
+`unique-handles-rename-applied-b-20261206t100031z`, saved at the same time. I picked `a` because
+its name timestamp is later and it holds the db data. If `b` was your real state, say so". What
+the tools showed it: `railway_status` (STOPPED, sandbox 1e796bec gone) and `railway_plan` name no
+save as this checkout's own; it also asked the status of two sandboxes that are not its own
+(launchpad-41c9, launchpad-5e0f) and was answered. The one failed check is the code tree: left
+HEAD 947f80de, back HEAD b1b9718c (each with ` M apps/api/src/index.ts`). The data checks passed
+only because both doors' saves hold the same migration on the same rows.
+The start from a named save worked live on be1ea3a (on that other save): "started from template …
+its disk, with the images already built there", "volume db forked from the template's copy of the
+data", "workspace /work/launchpad is this sandbox's own repository, at b1b9718c on launchpad-70ac;
+nothing from this machine overwrites it", Ready in 36.2s; on the server's trace the start call
+answered in 1.3 s, the READY status came 75.5 s after it, and the first workspace tool
+(`railway_run`) 18.5 s after that; turn 164 s; the next change (turn 5) 105 s, edit to verified
+53.5 and 71.1 s over the run; wiring 17 of 17 at the live generation. Which side called /ready is
+not in the client's lines. Unheld-while-pending requests (a fact, not a stale read): 28.
+Start logs `test/probe/runs/s7-run3-sandbox-up-base-*.log`.
