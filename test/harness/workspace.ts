@@ -599,7 +599,12 @@ async function chain(staged: Stage, target: SandboxTarget, where: string[]): Pro
 
 /** A third pass on the same base, the default order again, so a shift in load between the first two shows as a spread. */
 async function again(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
-  await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
+  await pass(staged, target, where, { name: "again", order: "together", labels: ["i", "j", "k", "l"], before: ["a", "b", "c", "d", "e", "f", "g", "h"], env: {}, how: "every copy asked of the sealed base at once (the default, a second time)" });
+}
+
+/** The same once more (`--with again2`): a second sample of the default order on a base copied before. */
+async function again2(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  await pass(staged, target, where, { name: "again2", order: "together", labels: ["q", "r", "s", "t"], before: ["i", "j", "k", "l"], env: {}, how: "every copy asked of the sealed base at once (the default, a third time)" });
 }
 
 /**
@@ -770,6 +775,8 @@ function lineage(order: "together" | "chain", made: Array<{ id: string; label: s
   return { ok, text: made.map(fork => (fork ? `${fork.label} <- ${fork.via ? `fork ${made.find(other => other?.id === fork.via)?.label ?? fork.via.slice(0, 8)}` : "base"}` : "not made")).join(", ") };
 }
 
+const QUIET_FILE = "/tmp/raildev-quiet";
+
 async function pass(staged: Stage, target: SandboxTarget, where: string[], options: { name: string; order: "together" | "chain"; seal?: "stop" | "freeze"; labels: string[]; before: string[]; env: Record<string, string>; how: string }): Promise<void> {
   const project = staged.copy.project;
   const { name, labels } = options;
@@ -800,7 +807,10 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   rmSync(timing, { force: true });
   const sealing = await beforeSeal(name, target);
   const watching = stealWatch(target, name);
-  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
+  // The quiet rule: while this file is there the other agents on this machine hold off their browsers and test runs.
+  // Made just before the timed command and removed right after it, whatever it did.
+  writeFileSync(QUIET_FILE, `${process.pid} ${name} ${new Date().toISOString()}\n`);
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env }).finally(() => rmSync(QUIET_FILE, { force: true }));
   run.timings[`${name}ForkS`] = forked.seconds;
   const stolen = (await watching.stop()).overall;
   const saved = recordOf(project)!;
@@ -1492,6 +1502,7 @@ try {
       if (WITH.has("sweep")) await sweep(staged, target, where);
       if (WITH.has("chain")) await chain(staged, target, where);
       if (WITH.has("again")) await again(staged, target, where);
+      if (WITH.has("again2")) await again2(staged, target, where);
       if (WITH.has("auto")) await saveLogKept(staged);
       if (WITH.has("stop")) await stopped(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
