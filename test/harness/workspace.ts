@@ -41,6 +41,8 @@ const SKIP = new Set(option("--skip", "").split(",").filter(Boolean));
 /** Legs that run only when asked for: once, running (resume, the sandbox still running), sweep (four forks, a command in each, keep one). */
 const WITH = new Set(option("--with", "").split(",").filter(Boolean));
 const IDLE_MINUTES = 1;
+/** The slice the base is brought up with (`--only`). HARNESS_ONLY=api,web: the fallback's test with a second built service. */
+const ONLY = process.env.HARNESS_ONLY ?? "api";
 
 // ---- the slot -----------------------------------------------------------------------------------------------
 
@@ -753,7 +755,7 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     await connectionTo(target).request("/edit", { operations: [{ op: "write", path: "apps/api/template-leg.harness.txt", content: `round ${round}\n`, ...(round ? { hash: hashOf(`round ${round - 1}\n`) } : {}) }] });
     await connectionTo(target).request("/snapshot", {}, { timeoutMs: 60_000 });
   }
-  const name = autoTemplateName(loadForSandbox({ cwd: project }), ["--only", "api"], ["db"]);
+  const name = autoTemplateName(loadForSandbox({ cwd: project }), ["--only", ONLY], ["db"]);
   const began = Date.now();
   let from: string | undefined;
   for (let waited = 0; waited < 6 * 60_000 && !from; waited += 5000) {
@@ -826,8 +828,8 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
   const manifest = join(other, "apps", "api", "package.json");
   const marker = `nearest-${Date.now().toString(36)}`;
   writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/\}\s*$/, `, "x-harness": "${marker}" }\n`));
-  const wanted = autoTemplateName(loadForSandbox({ cwd: other }), ["--only", "api"], ["db"]);
-  const base = autoTemplateName(loadForSandbox({ cwd: staged.copy.project }), ["--only", "api"], ["db"]);
+  const wanted = autoTemplateName(loadForSandbox({ cwd: other }), ["--only", ONLY], ["db"]);
+  const base = autoTemplateName(loadForSandbox({ cwd: staged.copy.project }), ["--only", ONLY], ["db"]);
   const timing = join(LOGS, "nearest-timing.jsonl");
   rmSync(timing, { force: true });
   await keepAlive(target, 900);
@@ -837,7 +839,10 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
   run.timings.nearestUpS = up.seconds;
   const marks = marksOf(timing);
   const said = up.output.split("\n").find(line => /started from the automatic template/.test(line)) ?? "";
-  const built = up.output.split("\n").filter(line => /^\s*\S+\s+api\s+railpack/.test(line.replace(/\u001b\[[0-9;]*m/g, ""))).map(line => line.trim());
+  const buildLines = (service: string) => up.output.split("\n").filter(line => new RegExp(`^\\s*\\S+\\s+${service}\\s+railpack`).test(line.replace(/\u001b\[[0-9;]*m/g, ""))).map(line => line.trim());
+  const built = buildLines("api");
+  /** A second built service of the slice, whose inputs are the template's: it must be kept, not built. */
+  const kept = ONLY.split(",").includes("web") ? buildLines("web") : undefined;
   run.note("nearest: the CPU the host took from the new sandbox (steal), by step of its bring-up", marks.filter(entry => entry.phase === "remote:cpu").map(entry => `${entry.step} ${entry.stealPct}%`).join(", ") || "not read");
   if (!run.check(
     "nearest: with no template of exactly its build inputs, a checkout starts from the latest template of its slice and ends ready",
@@ -850,8 +855,8 @@ async function nearest(staged: Stage, target: SandboxTarget, where: string[], up
   const cleared = marks.find(entry => entry.phase === "template:data-cleared");
   run.check(
     "nearest: the service whose build inputs differ was built again there from this checkout's files (the image that runs holds the changed manifest), and the template's data stores were emptied",
-    fact.running === "1" && built.some(line => /built in/.test(line)) && Number(cleared?.volumes ?? 0) > 0 && !marks.some(entry => entry.phase === "template:data-kept"),
-    `the changed manifest in the running api container: ${fact.running === "1" ? "present" : `absent (${fact.running})`}; the bring-up's build line: ${built.join(" | ") || "none"}; ${fact.image}; data stores emptied at the start: ${cleared?.volumes ?? "no mark"}`,
+    fact.running === "1" && built.some(line => /built in/.test(line)) && (kept === undefined || (kept.length > 0 && kept.every(line => /not rebuilt/.test(line)))) && Number(cleared?.volumes ?? 0) > 0 && !marks.some(entry => entry.phase === "template:data-kept"),
+    `${kept ? `the service whose inputs are the template's (web): ${kept.join(" | ") || "no build line"}; ` : ""}the changed manifest in the running api container: ${fact.running === "1" ? "present" : `absent (${fact.running})`}; the bring-up's build line: ${built.join(" | ") || "none"}; ${fact.image}; data stores emptied at the start: ${cleared?.volumes ?? "no mark"}`,
   );
   disconnect(there);
   const gone = await cli(other, ["sandbox", "destroy", ...where], "9-nearest-destroy", 10 * 60_000);
@@ -953,7 +958,7 @@ try {
     const where = ["--target", "raildev", "--railway-project", facts.projectId, "--railway-environment", facts.environmentId];
     makeDirty(copy.project);
     if (WITH.has("sweep")) await room(staged, 3, "before the bring-up");
-    const upArgs = ["--no-auto-template", "--volume", "db=fork", "--only", "api", "--no-watch"];
+    const upArgs = ["--no-auto-template", "--volume", "db=fork", "--only", ONLY, "--no-watch"];
     // The template leg needs the base's bring-up to save its automatic template.
     const up = await cli(copy.project, ["sandbox", "up", ...where, "--size", SIZE, "--idle-minutes", String(IDLE_MINUTES), ...upArgs.filter(arg => !(WITH.has("template") && arg === "--no-auto-template"))], "1-up");
     const saved = recordOf(copy.project);
