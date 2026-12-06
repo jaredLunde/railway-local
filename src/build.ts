@@ -556,7 +556,20 @@ export const SMALL_MACHINE_MB = 4096;
  * The warning said BEFORE a build that may not fit: the machine has under 4 GB and two or more services are already
  * running. Never a refusal. Undefined when there is nothing to say. Pure.
  */
-export function buildFitWarning(memoryMb: number | undefined, running: number, where = process.env.RAILWAY_SANDBOX_ID ? "sandbox" : "machine"): string | undefined {
-  if (!memoryMb || memoryMb >= SMALL_MACHINE_MB || running < 2) return undefined;
+export function buildFitWarning(memoryMb: number | undefined, running: number, where = process.env.RAILWAY_SANDBOX_ID ? "sandbox" : "machine", host = false): string | undefined {
+  if (!memoryMb || memoryMb >= SMALL_MACHINE_MB) return undefined;
+  // With an agent's host in the machine the floor is higher: its server and the agent are there before any service is.
+  if (host) return `this ${where} has ${memoryMb.toLocaleString("en-US")} MB and carries an agent's host and ${running} service${running === 1 ? "" : "s"}; a home of 2,259 MB with a host, an agent and five services ran out of memory with no build at all (everything in it was killed); a build here may do the same; 4 GB or more avoids it`;
+  if (running < 2) return undefined;
   return `this ${where} has ${memoryMb.toLocaleString("en-US")} MB and ${running} services running; a build here has run the machine out of memory before; a larger size, or stopping services first, avoids it`;
+}
+
+/**
+ * What a machine that is an agent's home (a host's server is registered) says of its size, build or no build: under
+ * 4 GB is under the floor. From one run (door A, 1 vCPU / 2,259 MB: the host's server, an agent, api x2, db, cache,
+ * storage, router): memory pressure avg300 84 %, load 52, then every process killed. Never a refusal. Pure.
+ */
+export function homeFitWarning(memoryMb: number | undefined, where = process.env.RAILWAY_SANDBOX_ID ? "sandbox" : "machine"): string | undefined {
+  if (!memoryMb || memoryMb >= SMALL_MACHINE_MB) return undefined;
+  return `this ${where} has ${memoryMb.toLocaleString("en-US")} MB and an agent lives in it; a home of 2,259 MB carrying a host's server, an agent and a project's services ran out of memory and had every process in it killed; a home needs 4 GB or more (the next size up)`;
 }

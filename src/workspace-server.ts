@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
-import { lastSettle, settleCopy, settledHosts, turnsInFlight } from "./hosts.ts";
+import { lastSettle, settleCopy, settledHosts, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
@@ -277,6 +277,8 @@ export interface CoreOptions {
    * build is in hand, so that whoever waits on it can print "memory 90 MB available of 2,200 MB" in place of nothing.
    */
   machine?: () => (Record<string, unknown> & { line: string; warning?: string }) | undefined;
+  /** What the machine's size says of being an agent's home (src/build.ts `homeFitWarning`); asked only while a host is registered. */
+  homeFit?: () => string | undefined;
   /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
   carried?: { home?: string; hosts?: Host[] };
   /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
@@ -727,7 +729,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1472,6 +1474,25 @@ export class WorkspaceCore {
     return last || hosts.length || "failed" in failed ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts, ...(last?.unsettled ? { unsettled: last.unsettled, claimed: false as const } : {}), ...(last?.restored ? { restored: last.restored } : {}), ...failed } : undefined;
   }
 
+  private homeLooked: { at: number; said: { orphanedTurns?: string[]; homeFit?: string } } | undefined;
+
+  /**
+   * For /state, in a sandbox: turns a host's state shows in flight with no server of that host running (nothing
+   * carries them out: the opener and the tools tell the person), and, while a host is registered, what the machine's
+   * size says of being an agent's home. Looked at every 15 s at most (a query of the host's state each time).
+   */
+  private homeState(now = Date.now()): { orphanedTurns?: string[]; homeFit?: string } {
+    if (!this.options.sandbox) return {};
+    if (this.homeLooked && now - this.homeLooked.at < 15_000) return this.homeLooked.said;
+    let orphaned: string[] = [];
+    try {
+      orphaned = turnsWithoutServer(processTable(), { ...(this.options.carried ?? {}), now });
+    } catch {}
+    const fit = this.host() ? this.options.homeFit?.() : undefined;
+    this.homeLooked = { at: now, said: { ...(orphaned.length ? { orphanedTurns: orphaned } : {}), ...(fit ? { homeFit: fit } : {}) } };
+    return this.homeLooked.said;
+  }
+
   /** The one settle step (src/hosts.ts `settleCopy`) for this workspace; what a host tender needs to forget goes with it. */
   private settleNow(sandboxId: string): Settled {
     if (!sandboxId) return { copy: false, cleared: [] };
@@ -1500,6 +1521,7 @@ export class WorkspaceCore {
     mkdirSync(this.options.stateDir, { recursive: true });
     writeFileSync(file, `${JSON.stringify({ pid, providers: providers.map(String).filter(Boolean).slice(0, 20) })}\n`);
     this.hostSeen.clear();
+    this.homeLooked = undefined;
     const host = this.host();
     return host ? { host } : {};
   }
@@ -1878,7 +1900,9 @@ export class WorkspaceCore {
   private runCounter = 0;
 }
 
-const LAG_EVERY_MS = 50;
+// Four looks a second: a block of a quarter of a second or more is always seen. (At 50 ms the timer itself was the
+// daemon's largest cost at rest on a one-CPU sandbox: profiled, about a third of its 4.5 %.)
+const LAG_EVERY_MS = 250;
 const LAG_WINDOW_MS = 5 * 60_000;
 const NO_CLIENT = () => ({ status: 503, reply: { noClient: true, error: "no client attached" } });
 

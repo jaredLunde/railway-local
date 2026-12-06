@@ -505,6 +505,29 @@ export function hostTender(stateDir: string, sandboxId: string, options: { regis
 const turnSeen = new Map<string, number>();
 
 /**
+ * Turns a host's own state shows in flight while its server does NOT run on this machine: nothing is carrying them
+ * out. Seen live: a home whose processes were all killed and its init started again; Docker and the router came back,
+ * the host's server did not, and the turn's row stayed "running" for nobody. `turnsInFlight` counts only a host whose
+ * server runs, so such a turn was neither work nor said. The same bound applies (a row older than the host's longest
+ * turn is not reported). One read-only query per host per call.
+ */
+export function turnsWithoutServer(table: Array<{ pid: number; command: string }>, options: { home?: string; hosts?: Host[]; now?: number } = {}): string[] {
+  const now = options.now ?? Date.now();
+  const home = options.home ?? homedir();
+  const said: string[] = [];
+  for (const host of options.hosts ?? HOSTS) {
+    if (host.server(table, home)) continue;
+    for (const base of host.bases(home)) {
+      const turns = (host.turns(base) ?? []).filter(turn => turn.since === undefined || now - turn.since < host.turnMaxMs);
+      if (turns.length === 0) continue;
+      const first = turns[0]!;
+      said.push(`${host.name}'s state shows ${turns.length === 1 ? "a turn" : `${turns.length} turns`} in flight (thread ${first.id}${first.since ? `, since ${new Date(first.since).toISOString()}` : ""}) and its server is not running on this machine: nothing is carrying ${turns.length === 1 ? "it" : "them"} out. This is what is left when the machine's processes were restarted, or the server ended, in the middle of a turn; the turn does not go on until the host's server is started again`);
+    }
+  }
+  return said;
+}
+
+/**
  * Work in hand that only a host's own state shows (docs/decisions.md "long-think"): a turn in flight in a known
  * host whose server is found RUNNING here, for at most the host's bound (two hours for T3) from the turn's request (or, where its state does not
  * say, from when it was first seen here). An agent that thinks for an hour with no CPU and no request is in a turn;

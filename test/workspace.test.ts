@@ -3366,3 +3366,53 @@ test("after a thaw the health hold runs each container's own check at once and d
   const gone = await healthBack("p", "router", 60_000, 1, { rows: async () => [row("api", "", "exited")].map(r => ({ ...(r as object), exitCode: 1 }) as never), check: async () => true });
   assert.deepEqual([gone.ok, gone.lines], [false, ["p-api-1 is exited after the thaw"]]);
 });
+
+test("a turn a host's state shows in flight while its server does not run here is said in /state (nothing carries it out), and not when the server runs, the turn completed or it is older than the host's bound; a home under 4 GB says so while a host is registered", async () => {
+  const { T3, turnsWithoutServer } = await import("../src/hosts.ts");
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { home, userdata } = carriedT3();
+  const database = new DatabaseSync(join(userdata, "statev2.sqlite"));
+  database.exec("CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, requested_at TEXT, completed_at TEXT)");
+  const insert = database.prepare("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)");
+  const now = Date.parse("2026-12-06T06:20:00.000Z");
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")] };
+  const server = [{ pid: 700, command: `/x/t3 serve --host 127.0.0.1 --port 1 --base-dir ${join(home, ".t3")}` }];
+  const restarted = [{ pid: 1, command: "/sbin/rlwy-init" }, { pid: 116, command: "dockerd" }];
+  insert.run("r1", "thread-1", "2026-12-06T05:10:00.000Z", "2026-12-06T05:12:00.000Z");
+  assert.deepEqual(turnsWithoutServer(restarted, { home, hosts: [t3], now }), [], "every turn completed");
+  insert.run("r2", "thread-2", "2026-12-06T06:10:00.000Z", null);
+  const said = turnsWithoutServer(restarted, { home, hosts: [t3], now });
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /^t3's state shows a turn in flight \(thread thread-2, since 2026-12-06T06:10:00\.000Z\) and its server is not running on this machine: nothing is carrying it out\./);
+  assert.deepEqual(turnsWithoutServer(server, { home, hosts: [t3], now }), [], "the server runs: the turn is work in hand, said by turnsInFlight");
+  assert.deepEqual(turnsWithoutServer(restarted, { home, hosts: [t3], now: Date.parse("2026-12-06T06:10:00.000Z") + T3.turnMaxMs }), [], "older than the bound");
+  // (This machine's own process table is what the daemon reads, and it may hold a T3 server of someone's: the test's host has none.)
+  // The daemon, coming up after such a restart: /state carries it; with no sandbox (a person's own machine) nothing is looked at.
+  insert.run("r3", "thread-3", new Date(Date.now() - 10 * 60_000).toISOString(), null);
+  const root = scratchDir("rlocal-root-");
+  const core = new WorkspaceCore({ root, stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "home" }, carried: { home, hosts: [{ ...t3, server: () => undefined }] }, homeFit: () => "this sandbox has 2,259 MB and an agent lives in it" }).start();
+  try {
+    const state = core.state() as { orphanedTurns?: string[]; homeFit?: string };
+    assert.equal(state.orphanedTurns?.length, 1);
+    assert.match(state.orphanedTurns![0]!, /in flight \(thread thread-/);
+    assert.equal(state.homeFit, undefined, "no host is registered: nothing is said of the size");
+    core.setHost(process.pid);
+    assert.equal((core.state() as { homeFit?: string }).homeFit, "this sandbox has 2,259 MB and an agent lives in it");
+  } finally {
+    core.close();
+  }
+  const local = new WorkspaceCore({ root, stateDir: scratchDir("rlocal-state-"), quietMs: 20, build: async () => ({ ok: true }), carried: { home, hosts: [t3] } }).start();
+  try {
+    assert.equal("orphanedTurns" in (local.state() as object), false);
+  } finally {
+    local.close();
+  }
+  const { homeFitWarning, buildFitWarning } = await import("../src/build.ts");
+  assert.equal(homeFitWarning(4096), undefined);
+  assert.match(homeFitWarning(2259, "sandbox")!, /^this sandbox has 2,259 MB and an agent lives in it; .* a home needs 4 GB or more/);
+  // Before a build in a home: said whatever the number of services running.
+  assert.match(buildFitWarning(2259, 0, "sandbox", true)!, /carries an agent's host and 0 services/);
+  assert.equal(buildFitWarning(8192, 5, "sandbox", true), undefined);
+  assert.equal(buildFitWarning(2259, 1, "sandbox"), undefined);
+});

@@ -12,7 +12,7 @@ import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, request
 import { WorkspaceCore, answerHttp, lockOnDisk, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
-import { SMALL_MACHINE_MB, buildFitWarning, buildService, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
+import { SMALL_MACHINE_MB, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
@@ -861,6 +861,7 @@ async function serve(flags: Flags): Promise<void> {
     freezeServices: () => freezeWorkload(slug, ROUTER_KEY, key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database")),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
     healthBack: () => healthBack(slug, ROUTER_KEY),
+    homeFit: () => homeFitWarning(machineFacts()?.memoryMb),
     // While a build is in hand: the machine's memory as it is now, and the warning said before the build if one was.
     machine: () => {
       const facts = machineFacts();
@@ -1340,7 +1341,8 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
       const machine = machineFacts();
       if (machine && machine.memoryMb < SMALL_MACHINE_MB) {
         const running = new Set((await containersAsync(plan.slug)).filter(row => row.state === "running" && row.service !== ROUTER_KEY).map(row => row.service)).size;
-        fitWarning = buildFitWarning(machine.memoryMb, running);
+        // An agent's host registered in this machine (the daemon's record of it): the floor is higher.
+        fitWarning = buildFitWarning(machine.memoryMb, running, undefined, existsSync(join(state.dir, "workspace", "host.json")));
         if (fitWarning) out(`  ${sym.warn}  ${c.bold("memory")}  ${fitWarning}`);
       }
     }
