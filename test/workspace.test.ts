@@ -2498,8 +2498,9 @@ test("the teardown prepare's last step writes the capture's own manifest (one ma
   // The daemon gives the shell of this sandbox, its project and its stores.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   assert.ok(cli.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)'));
-  // Until a resume reads the capture's own name, the same two files are left at the old path too.
-  assert.ok(cli.includes("cp -p '${own}' '${old}' && cp -p '${own}.at' '${old}.at' && sync"));
+  // A resume reads the capture's own name: the prepare's shell leaves nothing at the old path.
+  const installed = cli.slice(cli.indexOf("const own = captureManifestFile(first.evaluated.root"), cli.indexOf("const own = captureManifestFile(first.evaluated.root") + 500);
+  assert.ok(installed.includes("10, own)}\\n`);") && !installed.includes("cp -p"));
 });
 
 test("seal (local Docker): every workload container of the project is stopped and removed, whatever plan the daemon was started with: the services are asked of Docker, and one the Compose file does not hold is removed too; the router stays", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {

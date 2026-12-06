@@ -1699,3 +1699,5 @@ the old path's; a save's or a fork's own file is left. Until a resume reads the 
 (`captureCheckShell`, the client's), the prepare's shell also leaves the same two files at the old path: one line to
 drop then. `savedAs` reads the take's own file (`template-whole.<save|fork|capture>.<token>`, the one written last
 if several) and the old path only when there is none, so the client's copy to the old path in a copy can go.
+
+The prepare's copy to the old path is dropped: a resume reads the capture's own file by name (client `d60c96d`).

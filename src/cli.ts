@@ -1080,11 +1080,10 @@ async function serve(flags: Flags): Promise<void> {
   if (serverMode() && process.env.RAILWAY_SANDBOX_ID) {
     const mounts = [...new Set(first.plan.services.flatMap(service => service.volumes.flatMap(volume => (volume.hostPath ? [volume.hostPath] : []))))];
     // The capture's manifest is this take's own file (decision one-manifest-per-take), written by the client's own
-    // shell for a manifest. Until a resume reads that name, the same two files are also left at the old path, as the
-    // client's check leaves them in a copy: one line to drop when it does.
+    // shell for a manifest. A resume reads it by that name (src/sandbox.ts `captureCheckShell`); nothing is left at
+    // the old path.
     const own = captureManifestFile(first.evaluated.root, process.env.RAILWAY_SANDBOX_ID);
-    const old = savedManifestFile(first.evaluated.root);
-    installTeardownPrepare(first.evaluated.root, undefined, `${wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)}\ncp -p '${own}' '${old}' && cp -p '${own}.at' '${old}.at' && sync\n`);
+    installTeardownPrepare(first.evaluated.root, undefined, `${wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)}\n`);
   }
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.
