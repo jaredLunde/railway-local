@@ -655,6 +655,50 @@ whose source changes replaces itself, the replacement coming up open, so the cop
 was no longer sealed (`/unseal` answered "the workspace is open, not sealed"; each fork still booted with no
 workload container running).
 
+Run 13's "asked together is slower" is confounded: the base whose four copies took 35 s was at that moment
+restarting its daemon (the tool sync above). The old model asked four copies of one base at once and had them
+answered 4.5 to 5.7 s after its hold (section 3), and Backboard shares one checkpoint among concurrent forks of one
+source (`packages/backboard/src/controllers/sandboxes/checkpoint.ts`, read, not measured). Open until a quiet
+sealed base is forked both ways (decision `sweep-chain-2`).
+
+### The old model's 69.8 s and this one, like for like (four forks, small; last fork's path, seconds)
+
+| step | old model (section 3) | workspace path (runs 11 to 13) | difference |
+|---|---|---|---|
+| prepare the base | hold 2.8: restart policies held, containers left running | seal 13.1 to 13.3: requests drained, snapshot, containers stopped and removed, sync | +10.4 |
+| copies, to four RUNNING | 10.6 after the hold, all four of the base at once | 21.3 after the seal, one of the base then three of it | +10.7 |
+| exec reaches the copy, Docker answers, staged | 8.1 | about 13 (3 to reach, 6 to 10 for Docker with four booting) | +5 |
+| daemon session | none | 2.2, beside the Docker wait since e698ea5 | 0 |
+| `/ready`: the copy settles what it carried | none | 1.5 to 1.9 | +1.7 |
+| `rlocal up` in the fork | 41 to 45 | 30 to 35 | about -10 |
+| release the base | 2.9 beside the boot | unseal 1.2 beside the boot since 9950aa0 | 0 |
+
+Work the old model did not do: the seal and the settle (+12). The chain is a choice (+10.7). The Docker wait is
+not new work.
+
+### Proposal for Backboard, not built: start dockerd at boot in a sandbox made from a checkpoint
+
+Read in the monorepo: the docker extension is socket-activated, "Lazy: an idle dockerd costs tens of MB and most VMs
+never use it" (`packages/orchestrator/domain/build/extension/docker.go:101-102`), and its command says "dockerd
+starts on the first client" (`docker.go:41-44`). So in a copy nothing starts dockerd until rlocal's first exec asks,
+about 3 s after the VM is RUNNING, and the copy then waits 3.0 to 3.5 s (one fork, section 3), 5.7 s (run 12) or 9
+to 10 s (four booting at once, run 13) for it. Change: when a sandbox is created from a checkpoint (fork, template,
+capture) whose source had the docker extension in use, mark the extension eager so vm-init launches dockerd at boot.
+Expected: dockerd's start overlaps the 3 s it takes an exec to reach the machine, so up to about 3 s per copy; not
+measured. What could go wrong: a copy that never uses Docker pays the memory the comment names; dockerd starting
+before the copied disk's async fork has caught up could be slower, not faster; and containers with a restart policy
+on a copied disk would start at boot before rlocal's guard (the old path held policies for this; the workspace path
+copies a sealed disk with none, so only the old path is exposed). On this side b1059c6 asks for dockerd the moment
+the exec lands, which takes what can be had without Backboard.
+
+### Template bring-up from another sandbox's automatic template (run 14)
+
+A fresh checkout's `sandbox up` started from `auto-launchpad-b9b9c48436c97882`, saved from the run's base while it
+had snapshots: exit 0 in 216.6 s against 426.5 s for that base from nothing. The seed went over a repository of 3
+refs on the template's disk and was not replaced by a new one; the new sandbox has its own branch, the checkout's
+commit as HEAD^, only its own three refs, and `git fsck` exit 0. (The run then lost its base to the idle timeout
+while that bring-up ran; the harness now keeps the base in work.)
+
 ### Rules added on this side since run 10 (unit tested; live where said)
 
 - **Design 4.6, a call that finds the session ended starts it** (`src/connection.ts`): a reply line that carries

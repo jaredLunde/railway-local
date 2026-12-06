@@ -21,7 +21,7 @@
 // Creates one small sandbox and destroys it. Never writes to the fixture project.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { connectionTo, disconnect, execOnce, sessionsOf } from "../../src/connection.ts";
 import { exportOnce, targetRefs } from "../../src/export.ts";
@@ -491,12 +491,81 @@ async function address(staged: Stage, target: SandboxTarget, where: string[]): P
   run.check("address: a fork serves its api under its own public address, and not under its base's", served(baseHost, routed), `fork in ${forked.seconds} s; ${saidOf(baseHost, routed)}; /ready answered in ${ready.map(entry => `${entry.ms} ms`).join(", ")}`);
 }
 
+/** Work in hand in a sandbox for `seconds` (a command marked once), so its counted session and the sandbox outlive a leg that does not touch it. */
+const keepAlive = (target: SandboxTarget, seconds: number): Promise<unknown> => runIn(target, { once: `harness-keep-${Date.now().toString(36)}`, command: `sleep ${seconds}`, timeoutSec: 2 }).catch(() => undefined);
+
+/** From a fork command's marks: when each step happened (seconds after the command began), and what the base was while its copies were taken. */
+function forkTable(timing: string): { text: string; sealedThroughout: boolean } {
+  const marks = marksOf(timing);
+  const zero = Number(marks.find(entry => entry.phase === "cli:start")?.ts ?? marks[0]?.ts ?? 0);
+  const at = (entry: Record<string, unknown> | undefined) => (entry ? ((Number(entry.ts) - zero) / 1000).toFixed(1) : "?");
+  const all = (phase: string) => marks.filter(entry => entry.phase === phase);
+  const span = (phase: string) => {
+    const list = all(phase).map(entry => (Number(entry.ts) - zero) / 1000);
+    return list.length ? `${Math.min(...list).toFixed(1)} to ${Math.max(...list).toFixed(1)}` : "?";
+  };
+  const base = all("copy:base");
+  const sealedThroughout = base.length === 2 && base.every(entry => entry.lock === "sealed") && Number(base[0]!.daemon) > 0 && base[0]!.daemon === base[1]!.daemon;
+  const unsealed = all("copy:unsealed")[0];
+  const text = [
+    `/seal replied ${at(all("copy:sealed")[0])}`,
+    `forks asked ${span("fork:request")}, answered ${span("fork:answered")}, RUNNING ${span("fork:running")}`,
+    `exec reached ${span("fork:reachable")}, session asked ${span("session:early")}, Docker answered ${span("boot:state")}, /ready 200 at ${span("copy:ready")} (${all("copy:ready").map(entry => `${entry.ms} ms`).join(", ")})`,
+    `rlocal up ended ${span("fork:up-end")}`,
+    `base while copied: ${base.map(entry => `${entry.when}: lock ${entry.lock}, daemon ${entry.daemon}, load ${entry.load}`).join("; ") || "not read"}; unseal ok ${unsealed?.ok} (pending ${unsealed?.pending}) with the base sealed ${unsealed ? Math.round(Number(unsealed.sealedMs) / 100) / 10 : "?"} s (includes the second reading)`,
+    `daemon:unreachable ${all("daemon:unreachable").length}, whole tool tree resent ${all("sync:resent").length}, files of rlocal sent to a fork ${all("remote:staged").map(entry => entry.toolSent).join(",")}`,
+    `this machine's load ${loadavg().map(value => value.toFixed(1)).join(" ")}`,
+  ].join(" | ");
+  return { text, sealedThroughout };
+}
+
+/**
+ * The same base forked four ways again, this time with every copy asked of the sealed base at once
+ * (RLOCAL_FORKS_TOGETHER=1), to set beside the chain (one copy of the base, the rest from it) on one base.
+ */
+async function together(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
+  const project = staged.copy.project;
+  const kept = recordOf(project)?.forks?.find(fork => fork.label === "b");
+  if (kept) {
+    const gone = await cli(project, ["sandbox", "destroy", ...where, "--box", "b"], "8-together-destroy-b", 10 * 60_000);
+    let status = "?";
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      status = (await readSandbox(kept.id, target.environmentId).catch(() => undefined))?.status ?? "gone";
+      if (/DESTROYED|gone/.test(status)) break;
+      await sleep(4000);
+    }
+    run.note("together: the kept fork of the first sweep destroyed", `exit ${gone.status} in ${gone.seconds} s; ${status}`);
+  }
+  // The base: open again, its services up, nothing building, for a quiet half minute.
+  let state: { lock?: string; down?: boolean; builds?: { building?: number } } = {};
+  for (let waited = 0; waited < 5 * 60_000; waited += 5000) {
+    state = (await connectionTo(target).request<typeof state>("/state", {}).catch(() => ({ reply: {} as typeof state }))).reply;
+    if (state.lock === "open" && !state.down && !state.builds?.building) break;
+    await sleep(5000);
+  }
+  await sleep(30_000);
+  await room(staged, 2, "before the four forks asked together");
+  const labels = ["e", "f", "g", "h"];
+  const timing = join(LOGS, "together-timing.jsonl");
+  rmSync(timing, { force: true });
+  const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "8-together-fork", 30 * 60_000, { RLOCAL_TIMING_FILE: timing, RLOCAL_FORKS_TOGETHER: "1" });
+  run.timings.togetherForkS = forked.seconds;
+  const saved = recordOf(project)!;
+  const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
+  const table = forkTable(timing);
+  run.check("together: four forks of the same base, every copy asked of the sealed base at once, all end ready, the base sealed by one daemon while they were taken", forked.status === 0 && made.every(fork => fork?.id) && table.sealedThroughout, `exit ${forked.status} in ${forked.seconds} s; base before: lock ${state.lock}, down ${state.down}; ${table.text}`);
+  if (!made.every(fork => fork?.id)) return;
+  const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
+  run.check("together: each fork serves its api under its own public address", served(baseHost, routed), saidOf(baseHost, routed));
+}
+
 /** The stories' fork shape (S2, S9): four forks of one base, a different command in each, results gathered, one kept. */
 async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Promise<void> {
   const project = staged.copy.project;
   const labels = ["a", "b", "c", "d"];
   const timing = join(LOGS, "sweep-timing.jsonl");
   rmSync(timing, { force: true });
+  await keepAlive(target, 1500);
   // Four more small sandboxes beside the base: at most two that are not this run's may be live.
   await room(staged, 2, "before the four forks");
   process.env.RLOCAL_TIMING_FILE = timing;
@@ -506,6 +575,8 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   const saved = recordOf(project)!;
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
+  const table = forkTable(timing);
+  run.check("sweep: the base was sealed, by one daemon, while its copy was taken", table.sealedThroughout, table.text);
   if (!made.every(fork => fork?.id)) return;
   // Each fork answers under its OWN public address and not under its base's (the copied disk remembers the base's;
   // the fork's one start is the bring-up's `rlocal up`, which carries the fork's).
@@ -589,6 +660,8 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     if (!from) await sleep(5000);
   }
   if (!run.check("template: the base's bring-up saved an automatic template of its disk, in the background", from === target.sandboxId, `${name}: ${from ? `saved from ${from.slice(0, 8)}` : "not listed"} after ${Math.round((Date.now() - began) / 1000)} s (the base is ${target.sandboxId.slice(0, 8)}, ${baseName}); log: ${existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")).slice(-200) : "none"}`)) return;
+  // The base is not touched while the other checkout comes up (minutes); it has a 1 minute idle timeout.
+  await keepAlive(target, 900);
   const other = otherCheckout(project);
   const timing = join(LOGS, "template-timing.jsonl");
   rmSync(timing, { force: true });
@@ -731,6 +804,7 @@ try {
       if (WITH.has("once")) await once(staged, target, where);
       if (WITH.has("running")) await running(staged, target, saved.name ?? "", where);
       if (WITH.has("sweep")) await sweep(staged, target, where);
+      if (WITH.has("together")) await together(staged, target, where);
       if (WITH.has("template")) await template(staged, target, where, saved.name ?? "", upArgs);
       if (WITH.has("save")) {
         const resumed = await save(staged, target, where, saved.name ?? "", upArgs);
