@@ -2139,3 +2139,266 @@ being the counted session, and brings 4.6, section 15 item 4 and the row in 16.2
 with the measurement and with each other. The minors are one sentence each.
 
 **2026-12-05 verdict on v7 (`docs/design/workspace.md` at commit `47cba17`): does not pass; 0 open blocker, 1 open major, 9 open minor.**
+
+## Review of v8 (round 8)
+
+Written 2026-12-05 by the reviewer, against `docs/design/workspace.md` at commit `5aac998` (no
+later commit touches the file; the working tree's copy is identical), the diff
+`47cba17..5aac998` (504 lines, read whole), `docs/decisions.md` entry public-hold, and the build
+as committed: `src/compose.ts` (commit `bac05a6`, clean in the working tree),
+`src/workspace-server.ts`, `src/cli.ts`, `src/state-feed.ts`, `mcp/ship.ts`, `mcp/server.ts`, and
+`docs/speed/loop.md` and `docs/speed/probe.md`. **Read** means I opened the file at the lines
+named. Nothing was run. Nothing was run on raildev.
+
+**v8 does not pass.** The standing line is the last line of this file. The round-7 major and all
+nine minors are closed. What stops v8 is the mechanism it changes on purpose: the public hold is
+written as "the agent's `curl` is now right" and it is in fact "every caller that is not a
+browser is now held or refused", which reaches callers the design does not mention and breaks one
+of its own sentences; the text of 4.2 disagrees with the builder's committed record of the same
+change in four places, one of which would undo the hold if followed; and the fallback of 4.6,
+which step 6 may build on the result of one run with no further review, has a hole through
+door A.
+
+### 1. Every change of behaviour in the diff
+
+| Change | Intended | Coherent and complete |
+|---|---|---|
+| 4.2: a request to the public address from a client that is not a browser is held | Yes (decision public-hold) | No: findings 1 and 2 |
+| 4.2: the stale-read count for public requests is "only those sent as a browser, counted from the router's log" | Follows from the hold | No: minor p2 |
+| 4.2: the router's hold is no longer `[unverified]` (built with `forward_auth`, run on local Docker) | Yes | Yes. Read: `src/compose.ts` 369, 417; `docs/speed/loop.md` 505 to 519 |
+| 4.2: a 502 window that a browser sees is recorded, not designed | Recorded on purpose | Minor p4 |
+| 4.6: the reaper measurement replaces "has not been run"; the heartbeat rule of v5 is dropped | Yes | Yes. `docs/speed/backboard.md` 237 to 253, read in round 7 |
+| 4.6: "As built" (the interim state), the gating run, the eight-point fallback | Yes (round-7 major) | The interim state and the run: yes. The fallback: finding 3 |
+| 6.5: the same-in-every-home paragraph is conditioned (n6), the pinned push described as the code does (n3) | Yes | Yes. `mcp/ship.ts` 138, 341 to 347, read again |
+| 6.5 item 4: through door B the host's approval is the question, and the merge's result says so in a quoted sentence | Yes (n7) | The sentence is not in the build: minor p5 |
+| Section 8 (S1's "The agent verifies" row), 9.3, W22, build step 6, section 15 items 4, 4a, 5, 5a, 5b | Follow from the above | W22 and 15 inherit finding 2 |
+| Section 16: n1, n2, n5, n8, n9, one sentence or row each | Yes | Yes |
+
+Lock states, generations, the bound and the 503's words are the daemon's `hold` unchanged
+(`src/workspace-server.ts` 551 to 579): the public site asks the same question and gets the same
+answer, so on those the public hold is coherent with the in-VM hold by construction. Nothing else
+in sections 1 to 15 changed. I looked for text that still assumes public requests are not held
+(a search of the design for "not held", "never held", "public address", "from outside", "the
+preview") and found one: 4.2 item 1 still says, without the exception, "Requests from workload
+containers to a sibling are never held" (finding 1).
+
+### 2. The round-7 findings
+
+| Finding | State | Evidence |
+|---|---|---|
+| Major 1: what keeps a sandbox alive | **Closed** as a contradiction between design, build and 16.2. | 4.6 takes the measurement; "As built, and until build step 6" says the daemon is the session, never leaves while services are up, and names every sentence that is untrue of the build until then; the run is stated with both legs and gates step 6 (13, and 15 item 4a); 16.2's row names `rlocal-alive` alone; 9.3 says "step 6; until then". The `[code-8]` claims behind it are confirmed (`src/cli.ts` 892 to 908). The fallback it added is finding 3. |
+| n1 heartbeat row | Closed. | "Designed, not built", in 16.2 and 16.3. |
+| n2 where the experiment is | Closed. | 16.1, "Where it runs today". Still true: the monorepo checkout has the two untracked files and the modified registrations today. |
+| n3 the direct push | Closed. | 6.5 describes the lease and the merge commit as `mcp/ship.ts` has them. |
+| n4 "no mechanism changed" | Closed. | The header says 6.5 item 4 gained two steps in v7. |
+| n5 `rlocal forget` | Closed. | Both rows say designed, not built. |
+| n6 "fixed in every home" | Closed. | 16's opening and 6.5 carry the condition of 16.4 (c). |
+| n7 door B and the question | Closed, with p5. | Item 4 says what the question is and that a host set to approve without showing is the user's setting. |
+| n8 unknowns without a rule; who decides | Closed. | 16.7 lists the five and names the coordinator, with what the entry must say. Home after a keep no longer rests on the base's daemon. |
+| n9 the bridge and the question | Closed. | 16.1 takes the reading; the editor's part stays `[unknown]`. |
+
+### 3. `[code-8]` and the other new claims
+
+| # | Claim | Where read | Result |
+|---|---|---|---|
+| 1 | As built the router tests the `User-Agent` only (`PUBLIC_UNHELD`) | `src/compose.ts` 318, 411 to 414 | confirmed |
+| 2 | rlocal's feed probes under its own `User-Agent` and is not held | `src/state-feed.ts` 1680 (`rlocal-feed`); `src/compose.ts` 413 | confirmed |
+| 3 | The daemon leaves only when its containers are gone, its state directory is gone, or newer code replaced it | `src/cli.ts` 892 to 908 | confirmed |
+| 4 | It does not exit while services are up | the same lines | confirmed |
+| 5 | The hold is built with `forward_auth` and was run on local Docker (`[reported]`) | `src/compose.ts` 369, 417; `docs/speed/loop.md` 505 to 519 | confirmed as recorded there |
+| 6 | The filmed thread: `curl` in 4 of 5 change turns, twice a 60-try loop (`[reported]`) | `docs/speed/probe.md` 227 to 228 | confirmed as recorded there |
+| 7 | 30 s old, 11 s of 502, 3.5 s under the old header; replicas replaced together (`[reported]`) | `docs/speed/loop.md` 133, 885 to 889 | confirmed as recorded there |
+| 8 | "A call that did not come by relay is taken as confirmed" (`[reviewer]`) | `mcp/server.ts` 2018 to 2020 | confirmed |
+| 9 | The result of a merge through door B "says" the quoted sentence | a search of `mcp/` and `src/` | **not found**: p5 |
+
+`[code-8]`: 4 claims, **4 confirmed, 0 wrong, 0 not found.** Of the five other new statements of
+fact, four are as recorded and one (9) describes text the build does not have.
+
+**Do design and build agree on the browser test?** No, and the design says so. The design: a
+browser is a client that sends `Sec-Fetch-Mode` or whose `User-Agent` begins `Mozilla/`; "the
+`Sec-Fetch-Mode` test is still to be added". The build: `User-Agent` only. The build is right and
+the design is wrong: finding 2 (a).
+
+### Findings
+
+**Blocker.** None.
+
+**Major.**
+
+- **1. The public hold catches callers the design does not name, and one of them hangs the
+  person's page.** The rule, as designed and as built, is not "the agent's `curl` is held". It is
+  "every request to the public address that does not look like a browser is held, or refused"
+  (`src/compose.ts` 411 to 418: everything but `^Mozilla/` and `rlocal-feed`). Who that is,
+  besides the agent:
+
+  (a) **A workload container that calls a sibling by its public address.** The builder's own
+  record says it: "Not covered: a workload container that calls a sibling by its PUBLIC address
+  is held like any other non-browser client" (`docs/speed/loop.md` 912 to 913). The design says
+  the opposite twice, with no exception: 4.2 item 1, "Requests from workload containers to a
+  sibling are never held, so a build of one service does not stall the others", and the new
+  list, "Still not held: a request from one workload container to another"; W22 tests that
+  sentence. A service wired to another by its public domain is an ordinary Railway arrangement
+  (a web service that renders on the server and calls its API at the API's public address). Then:
+  a person's browser asks the web service, which is never held; the web service's own request to
+  the API is not a browser's and is held for up to 60 s while the API rebuilds; the person's page
+  hangs for that time. That is the outcome the design gives as the reason a browser is never
+  held: "A person's preview must not hang on a build." And where two services are rebuilt by one
+  generation and one calls the other's public address while starting, its start waits on a hold
+  that passes only when the generation is applied, which waits on that start: bounded at 60 s,
+  ending in the hold's 503 to a starting service. Neither was run by me or, by its record, by
+  the builder; both follow from the rule as read.
+
+  (b) **A failed build refuses these callers for as long as it stays failed.** `hold` answers a
+  request to a service whose pending generation failed to build with the 503 at once, every time,
+  until a newer generation builds (`src/workspace-server.ts` 560 to 562, 571). For the agent's
+  `curl` that is the point. For every other non-browser caller it means the running, older
+  version, which a browser still reaches, is refused to them for the whole time the agent's code
+  does not build: the web service above gets 503 from an API that is up.
+
+  (c) **Third parties.** A webhook or callback from another company's server, an API client that
+  is not a browser, a monitor. They cannot send `X-Rlocal-Wait: 0`. During a rebuild they are
+  held to 60 s, past most senders' own timeouts, where before they reached the running version;
+  during a failed build they get 503. The design says nothing about them; the coordinator's
+  brief names them.
+
+  The decision's reason is sound: the agent's natural move has to be right. What is missing is
+  the other half of the decision: what the hold does to callers that are not the agent, and
+  whether that is accepted. To change: the design states the rule for each of (a), (b) and (c).
+  The options are the design's to weigh, and they differ in experience: hold everything that is
+  not a browser and say what it costs (then correct item 1, the "still not held" list and W22,
+  and say that a page rendered through a sibling's public address hangs); or hold only what
+  asks from outside the sandbox's own workloads, if the router can tell (it sees these through
+  the edge like any other, so that needs a fact nobody has read); or, for a failed build, pass
+  non-agent callers to the running version with the two headers and keep the words for the
+  agent. Until one is written the mechanism is not complete.
+
+- **2. Section 4.2 disagrees with the builder's committed record of the same change in four
+  places.** `docs/speed/loop.md`, "Public requests are held too", was committed with the build
+  (`bac05a6`) 95 seconds before v8 (`5aac998`). Each of its statements is marked live there; I
+  ran none of them.
+
+  (a) **`Sec-Fetch-Mode`.** The design and the decision define a browser as a client that sends
+  `Sec-Fetch-Mode` or a `Mozilla/` `User-Agent`, and the design says the missing test "is still
+  to be added". The record (lines 898 to 900): "node's own `fetch` sends `Sec-Fetch-Mode: cors`
+  with `User-Agent: node`; a script an agent writes with `fetch` must be held like its `curl`."
+  Adding the test the design asks for would stop holding exactly the client the hold exists for.
+  W22's new leg, "with `Sec-Fetch-Mode`, is not held", tests the wrong thing.
+  (b) **The edge's timeout.** The design: "has not been measured"; a rule for when it is; W22
+  records "what the caller gets"; section 15 item 5a, "Not measured". The record (904 to 906): a
+  request answered after 20 to 310 s with no byte before came back 200 through raildev's edge
+  every time. So on raildev it is measured and 60 s is far under it; what is unmeasured is
+  production's edge, which this project never touches, and the design should say that instead.
+  (c) **The platform's probe.** The design: `[unknown]`, section 15 item 5b. The record (901 to
+  903): 269 lines of the router's log, none of the platform's own. One sandbox, one log: a
+  measurement to cite, with its size.
+  (d) **The header lag.** The design: "why is `[unknown]`". The record (907 to 911) gives the
+  cause (the router labels from the daemon's two files; a replica answers from the moment it is
+  up; the generation is applied only when every replica is ready) and the property that holds
+  (the header is never ahead of the code).
+
+  Also: the record says "**live:** below" for the hold itself and the file ends there (line 927).
+  The evidence that exists for the public hold is a unit test against a real Caddy and a stand-in
+  hold (`test/workspace.test.ts` 1633). No run of a held request through a sandbox's edge is
+  recorded, while the header calls the mechanism "built now". To change: 4.2, W22, section 15
+  and the decision's wording take the record; the `Sec-Fetch-Mode` clause goes; the live run is
+  recorded or the design says it has not been made.
+
+- **3. The fallback of 4.6 has a hole through door A, and no supervisor.** It is a proposal (no
+  mark, and the author says it was neither read nor run), it is stated as a proposal, and most
+  of it is sound: the exit is deliberate and recorded, the bound is unchanged, the restart
+  resends under the same id, the daemon recomputes the generation from the tree because no
+  watcher ran, the teardown prepare does not need the daemon (4.4 says it never waits on it).
+  Three things are not:
+
+  (a) **Work that starts inside the window while a door is open.** Point 6 says "An agent turn
+  through door A is not this case: the daemon sees it as work in hand and does not exit." True
+  of a turn in flight when the linger is counted. Not true of a turn that starts after the exit.
+  The table gives a connected, untouched door one linger; after it the daemon exits with the
+  door's process still attached. The person comes back to the open window and types. The turn
+  runs in the VM. Point 4 restarts the daemon on "a tool call from the user's machine" or when
+  the door's process "attaches or reconnects": neither happens. Nothing inside can start a
+  session, and the one thing that could carry a request out, `/up`, is a route of the daemon
+  that is gone. So the agent's home tools answer "the daemon exited idle", its native edits are
+  not watched, built or snapshotted, and by point 5 its own `curl` is passed to the old build
+  with `X-Rlocal-Daemon: gone`. That is a stale read on every request, in the commonest door-A
+  moment there is, and "zero by construction" (4.2) is false in the window. What it needs: a way
+  for something in the VM to wake the attached client that does not pass through the daemon (the
+  stream's command is the relay, not the daemon, by the header of `src/connection.ts`; a wake
+  could ride it), and the door's process starting the daemon on that wake.
+  (b) **A crash ends the session and nothing restarts it.** Point 7 says so plainly: "from the
+  crash to the next call from outside nothing holds the sandbox." Through door A with the laptop
+  asleep, a daemon crash in the middle of an agent's turn then gets the sandbox reaped while the
+  agent works, which is the sentence 4.6 exists to make true ("the user's laptop sleeping does
+  not destroy a working agent's sandbox"). The usual answer is one the fallback does not
+  consider: the session's command is a small supervisor that starts the daemon again when it
+  dies and itself exits only on the daemon's idle exit. Then a crash costs a restart, not the
+  sandbox. (4.6 as written has the same silence: nothing says who starts a crashed daemon again
+  when it is not the session. 5.2 says only what it does once started.)
+  (c) **Point 5 states router behaviour that Caddy does not have by default.** "The router,
+  asking a daemon that does not answer, passes the request on unheld with `X-Rlocal-Daemon:
+  gone`." As built the question is a `forward_auth` (`src/compose.ts` 369, 417) and there is no
+  error handler in the generated file (a search for `handle_errors` and `X-Rlocal-Daemon` in
+  `src/` finds nothing); a `forward_auth` whose upstream does not answer fails the request. So in
+  the window, as the router is built, every held route answers the router's own error, public
+  ones included since v8. Failing open is a design choice that has to be built and run, and it
+  should be marked as such.
+
+  Undecided besides: two callers that both find no daemon and both start one (the build has a
+  rule for a second daemon, `src/cli.ts` 868 to 880, and a comment on a live failure of it; the
+  fallback does not say which caller's request waits for which daemon). To change: (a) and (b)
+  get a rule, (c) a mark and a run on local Docker, before step 6 may build the fallback on the
+  run's result; or the design says the fallback returns for review when the run fails.
+
+**Minor.**
+
+- **p1. Since v8 a non-browser caller of the public address depends on the daemon answering.**
+  Through v7 the build's own comment said the public site "never depends on the daemon"; that is
+  now true of browsers only. When the daemon is being replaced by newer code (the old one is
+  told to go before the new one listens, `src/cli.ts` 868 to 880) or has crashed, the hold's
+  port does not answer and a held request gets the router's error, not rlocal's words. 4.2 gives
+  no rule for "the daemon does not answer" outside the fallback. One sentence, and the same
+  fail-open or fail-closed choice as finding 3 (c).
+- **p2. The stale-read count cannot come from the router's log for these requests.** 4.2 now
+  counts "the agent's own requests to the public address ... sent as a browser ... from the
+  router's log", and the next sentence says a person's browser "cannot be counted". The log
+  cannot tell the two apart. As built, a stale read is counted only for the held local site
+  (`src/workspace-server.ts` 611 to 616, `entry.local`). v7's source, the transcript against the
+  daemon's build log, was the right one for the agent's requests; say that again.
+- **p3. A public request does work in the daemon.** Every non-browser request to a public
+  address makes the daemon flush its watcher, and one to a service with a pending generation
+  starts that build if it has not started (`hold`, lines 552 and 565 to 568). A monitor that
+  asks every second does that every second. It is cheap and probably right; the design should
+  say that an outside caller can start a build.
+- **p4. The 502 window is logged, not designed, and a story still says otherwise.** S1's row
+  "The user sees it: the preview updates when the build finishes" is unchanged; with two
+  replicas the person's browser sees 11 s of 502 first, on every edit that rebuilds the service.
+  The builder's record sketches the fix (replicas one at a time, lines 914 to 922) and the
+  design says "not designed here". Directive 6 says product bugs are fixed, not logged. Either
+  the roll is designed (it changes what a browser sees during it: old and new side by side) or
+  the story's row says what the person sees today.
+- **p5. The door-B merge sentence is stated as what the result says.** "The result of a merge
+  through door B says 'merged on your host's approval of this call ...'" is in no file under
+  `mcp/` or `src/`. It is a good sentence; mark it as to be built.
+- **p6. `public=1` is sent and ignored.** The public site's question carries `&public=1`
+  (`src/compose.ts` 418) and the hold's server reads only `service` and `X-Rlocal-Wait`
+  (`src/cli.ts` 851 to 858). So there is no separate bound for a public hold to be set to, which
+  the design's rule ("the smaller of 60 s and that timeout less a margin") assumes. Harmless
+  while the edge waits 310 s; say where the bound would live.
+- **p7. The run that gates step 6 should also record one thing it does not name:** whether the
+  guest's session list still shows the session as running while its detached child runs, since
+  that list is what the reaper reads (`docs/speed/backboard.md` 249 to 250). "Reaped on time"
+  observes it indirectly; the list says why.
+- **p8. A stale comment in the build** contradicts the mechanism it sits above:
+  `src/compose.ts` 393 to 394, "A service with a public address is reached from outside at that
+  address, never held". Not the design's, noted for the builder.
+
+### What must change for v9 to pass
+
+Finding 1: the design says what the public hold does to a sibling container, to a caller during
+a failed build and to a third party, and corrects the three sentences that say a container's
+request to a sibling is never held. Finding 2: 4.2, W22, section 15 and the decision's wording
+take the builder's record; `Sec-Fetch-Mode` goes. Finding 3: the fallback gets a wake path from
+inside the VM, a supervisor or a rule for a crash, and a mark and a run for the router failing
+open; or it is said to return for review if the gating run fails. The minors are a sentence each.
+
+**2026-12-05 verdict on v8 (`docs/design/workspace.md` at commit `5aac998`): does not pass; 0 open blocker, 3 open major, 8 open minor.**
