@@ -551,7 +551,14 @@ test("blanking covers every free-text position, a quoted secret, and any field a
 test("Launchpad itself: its local.env password is the project's name, and the feed still names the project", async () => {
   const { readOverrides } = await import("../src/state.ts");
   const launchpad = evaluate(join(import.meta.dirname, "..", "launchpad", ".railway", "railway.ts"), { environment: "local" });
-  const overrides = readOverrides(launchpad.root);
+  // The case this test is about, made here: a local.env whose password is the project's own name. Launchpad's own
+  // file says the same but is not in the repository (`**/.railway/local.env` is ignored), so a clean checkout has
+  // none; the file is written in a temp directory and read by the product's own reader, never into the tree.
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const home = scratchDir("rlocal-launchpad-env-");
+  mkdirSync(join(home, ".railway"), { recursive: true });
+  writeFileSync(join(home, ".railway", "local.env"), `# Every seeded account signs in with this password (synthetic data only).\nDEMO_PASSWORD=${launchpad.project.name}\n`);
+  const overrides = readOverrides(home);
   assert.equal(overrides.DEMO_PASSWORD, launchpad.project.name, "the case this test is about: the password equals the project's name");
   const plan = planLocal(launchpad.project, { root: launchpad.root, environment: "local", routerPort: 80, hostPort: (_key, internal) => internal, secret: key => `secret-for-${key}`, overrides, resolveRepo: repo => ({ directory: `/clones/${repo}`, clone: true }), maxReplicas: 1 });
   const secrets = [...secretsOf(plan), ...Object.values(overrides)];
