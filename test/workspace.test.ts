@@ -1010,6 +1010,9 @@ test("W6: a copied disk serves nothing and runs nothing until it is on its own b
 
   // The guard cannot be installed: failed, terminal, nothing started, everything refused with the step and the reason.
   const unguarded = await sealable();
+  // A copy by its manifest, which names its source (a daemon names its sandbox at its first start on a disk).
+  mkdirSync(unguarded.state, { recursive: true });
+  writeFileSync(join(unguarded.state, "manifest.json"), JSON.stringify({ sandboxId: "the-source-of-this-disk" }));
   const started: string[] = [];
   const noGuard = unguarded.make({ sandbox: { id: copyId }, installGuard: async () => ({ ok: false, detail: "nft: operation not permitted" }), startServices: async () => (started.push("start"), { ok: true }) });
   const failed = await noGuard.ready({ kind: "fork" });
@@ -1024,6 +1027,8 @@ test("W6: a copied disk serves nothing and runs nothing until it is on its own b
   // A corrupt repository: failed at step 4.
   const corrupt = await sealable();
   writeFileSync(join(corrupt.root, ".git", "HEAD"), "this is not a ref\n");
+  mkdirSync(corrupt.state, { recursive: true });
+  writeFileSync(join(corrupt.state, "manifest.json"), JSON.stringify({ sandboxId: "the-source-of-this-disk" }));
   const broken = corrupt.make({ sandbox: { id: copyId } });
   const result = await broken.ready({ kind: "fork" });
   assert.deepEqual([result.lock, (result.step as { n: number }).n], ["failed", 4]);
@@ -3129,6 +3134,8 @@ test("long-think-2 (4, 7) and copy-identity: a resume, a fork and a template sta
   mkdirSync(join(state, "runs", "carried-run"), { recursive: true });
   writeFileSync(join(state, "runs", "carried-run", "pid"), String(process.pid));
   writeFileSync(join(state, MARK_FILE), "the-source\n");
+  // Made ready already (its manifest names it); what is left of the copy is what the settle clears.
+  writeFileSync(join(state, "manifest.json"), JSON.stringify({ sandboxId: "the-copy" }));
   const { home } = carriedT3();
   const down: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], server: () => undefined, turns: () => [{ id: "carried-turn", since: Date.now() - 1000 }] };
   const copy = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "the-copy" }, idleTimeoutMinutes: () => 10, session: () => ({ running: true }), carried: { home, hosts: [down] } }).start();
@@ -3931,7 +3938,13 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
   assert.equal(dataFromDisk({ sandboxId: me, savedAs: "fork", stores: [store("db", true, "data"), store("cache", false, "data")] }).is, "copy");
   // A start from an automatic template: the stores the disk carried were removed, the mounted volume forked anew.
   assert.deepEqual(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data"), store("cache", false, "missing")] }), { is: "fresh", why: "cache's store is not on the disk: it starts empty" });
-  assert.match(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).why, /automatic template's, which vouches for no data: db's volume was forked anew/);
+  // An automatic template with only a mounted store and no record of the start (decision ready-data-unknown): the
+  // volume was forked anew or is the template's own copy (--template-data), and the disk cannot tell: unknown, not fresh.
+  const cannotTell = dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] });
+  assert.equal(cannotTell.is, "unknown");
+  assert.match(cannotTell.why, /automatic template's and no record of this sandbox's start says what db's mounted volume holds/);
+  assert.equal(dataFromDisk({ record: { sandbox: me, data: "unknown" }, sandboxId: me, stores: [store("db", true, "data")] }).is, "unknown", "the start's record may say unknown itself");
+  assert.deepEqual(dataAtReady({ data: "unknown" }, () => ({ is: "fresh", why: "x" })), { is: "unknown", by: "caller", why: "the caller said so" });
   // An automatic template started on its own data (nothing removed, nothing mounted): a copy.
   assert.equal(dataFromDisk({ sandboxId: me, savedAs: "automatic", stores: [store("db", false, "data")] }).is, "copy");
   // A capture resumed without its data: the mounted volume is new.
@@ -3941,7 +3954,7 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
   assert.deepEqual(dataFromDisk({ sandboxId: me, stores: [] }), { is: "same", why: "the project has no data store" });
   // The start's own record wins, when it is of this sandbox; another sandbox's (carried by the disk) says nothing.
   assert.equal(dataFromDisk({ record: { sandbox: me, data: "copy" }, sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).is, "copy");
-  assert.equal(dataFromDisk({ record: { sandbox: "aaaaaaaa", data: "copy" }, sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).is, "fresh");
+  assert.equal(dataFromDisk({ record: { sandbox: "aaaaaaaa", data: "copy" }, sandboxId: me, savedAs: "automatic", stores: [store("db", true, "data")] }).is, "unknown");
   assert.equal(dataFromDisk({ record: { sandbox: me, data: "whatever" }, sandboxId: me, stores: [store("db", false, "missing")] }).is, "fresh");
   // The caller's word first; the disk when it gave none.
   const disk = () => ({ is: "fresh" as const, why: "db's store is not on the disk: it starts empty" });
@@ -3963,7 +3976,7 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
 
   // In the procedure: a copy with once-claims on its disk, made ready by a caller that says nothing of the data
   // (`rlocal up`, the last resort). The disk decides, and the claims go exactly when the data is fresh.
-  const claims = async (said: Record<string, unknown>, onDisk: "fresh" | "copy") => {
+  const claims = async (said: Record<string, unknown>, onDisk: "fresh" | "copy" | "unknown") => {
     const base = await sealable();
     const source = (base.options as { sandbox: { id: string } }).sandbox.id;
     mkdirSync(join(base.state, "runs"), { recursive: true });
@@ -3975,7 +3988,10 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
       assert.equal(made.lock, "open");
       const manifest = JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")) as { data?: { is: string; by: string } };
       const steps = (made as unknown as { steps: Array<{ step: string }> }).steps.map(row => row.step);
-      assert.match(steps.find(step => step.startsWith("7."))!, onDisk === "fresh" && !("freshData" in said) && !("data" in said) ? /the data is fresh: once-claims are cleared \(read from the disk: the test's disk\)/ : /the data is (fresh|a copy of the source's): once-claims (are cleared|stand) \((said by the caller|read from the disk: the test's disk)\)/);
+      assert.match(steps.find(step => step.startsWith("7."))!, onDisk === "fresh" && !("freshData" in said) && !("data" in said) ? /the data is fresh: once-claims are cleared \(read from the disk: the test's disk\)/ : /the data is (fresh|a copy of the source's|unknown): once-claims (are cleared|stand) \((said by the caller|read from the disk: the test's disk)\)/);
+      // After ready too: /state says what the data was taken to be.
+      assert.equal((copy.state() as { data?: { is: string } }).data?.is, manifest.data?.is);
+      if (manifest.data?.is === "unknown") assert.match(steps.find(step => step.startsWith("7."))!, /the data is unknown: once-claims stand \((said by the caller|read from the disk: the test's disk)\)/);
       return { kept: existsSync(join(base.state, "runs", "migrate.json")), data: `${manifest.data?.is} by ${manifest.data?.by}` };
     } finally {
       copy.close();
@@ -3986,6 +4002,45 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
   assert.deepEqual(await claims({ freshData: true }, "copy"), { kept: false, data: "fresh by caller" });
   assert.deepEqual(await claims({ freshData: false }, "fresh"), { kept: true, data: "copy by caller" });
   assert.deepEqual(await claims({ data: "fresh" }, "copy"), { kept: false, data: "fresh by caller" });
+  // Unknown, from the disk or from the caller: the claims STAND (a once command must not run twice on data it ran on).
+  assert.deepEqual(await claims({}, "unknown"), { kept: true, data: "unknown by disk" });
+  assert.deepEqual(await claims({ data: "unknown" }, "fresh"), { kept: true, data: "unknown by caller" });
+  // b1: a daemon's first start on a disk whose manifest names no sandbox writes its own id, so a later copy of that
+  // disk (a teardown capture of a sandbox never saved or sealed) names its source and comes up preparing.
+  {
+    const never = await sealable();
+    const sourceId = (never.options as { sandbox: { id: string } }).sandbox.id;
+    rmSync(join(never.state, "manifest.json"), { force: true });
+    const first = never.make();
+    try {
+      assert.equal((first.state() as { lock: string }).lock, "open");
+      assert.equal((JSON.parse(readFileSync(join(never.state, "manifest.json"), "utf8")) as { sandboxId?: string }).sandboxId, sourceId);
+    } finally {
+      first.close();
+    }
+    const captured = never.make({ sandbox: { id: me } });
+    try {
+      const state = captured.state() as { lock: string; step?: { what: string } };
+      assert.equal(state.lock, "preparing");
+      assert.match(state.step!.what, new RegExp(`^this disk is a copy of ${sourceId.slice(0, 8)}: waiting for the ready procedure`));
+    } finally {
+      captured.close();
+    }
+    // A disk already another sandbox's by its settle mark, its manifest naming none (written by older code): a copy, preparing; never named as this one's own.
+    const old = await sealable();
+    rmSync(join(old.state, "manifest.json"), { force: true });
+    mkdirSync(old.state, { recursive: true });
+    writeFileSync(join(old.state, "settled-for"), "an-older-source\n");
+    const unnamed = old.make({ sandbox: { id: me } });
+    try {
+      const state = unnamed.state() as { lock: string; step?: { what: string } };
+      assert.equal(state.lock, "preparing");
+      assert.match(state.step!.what, /^this disk is a copy of an-older \(by its settle mark; its manifest named no sandbox\)/);
+      assert.equal(existsSync(join(old.state, "manifest.json")), false);
+    } finally {
+      unnamed.close();
+    }
+  }
   // The last resort sends no word about the data.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   const asked = cli.slice(cli.indexOf("async function readyBeforeUp"), cli.indexOf("// ---- the apply server"));
@@ -3997,7 +4052,9 @@ test("/saved: the daemon writes this sandbox's id into its own manifest when an 
   const source = (base.options as { sandbox: { id: string } }).sandbox.id;
   const daemon = base.make({});
   try {
-    assert.equal(existsSync(join(base.state, "manifest.json")), false, "never sealed: no manifest");
+    // Never sealed or saved: the daemon named its sandbox at its first start all the same (decision ready-data-unknown).
+    assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, source);
+    rmSync(join(base.state, "manifest.json"));
     const said = (await daemon.handle("/saved", { kind: "automatic" })).reply as { ok: boolean; sandboxId?: string };
     assert.deepEqual([said.ok, said.sandboxId], [true, source]);
     assert.equal(JSON.parse(readFileSync(join(base.state, "manifest.json"), "utf8")).sandboxId, source);

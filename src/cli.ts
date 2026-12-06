@@ -925,8 +925,9 @@ async function serve(flags: Flags): Promise<void> {
       freezeWorkload(
         slug,
         ROUTER_KEY,
-        key => key === STORAGE_KEY || first.plan.services.some(service => service.key === key && service.kind === "database"),
-        key => first.plan.services.some(service => service.key === key && service.kind !== "database" && service.volumes.length > 0)
+        // By the plan last applied, not the one this daemon started with: a service or a volume added since counts.
+        key => key === STORAGE_KEY || current.plan.services.some(service => service.key === key && service.kind === "database"),
+        key => current.plan.services.some(service => service.key === key && service.kind !== "database" && service.volumes.length > 0)
       ),
     thawServices: () => thawWorkload(slug, ROUTER_KEY),
     healthBack: () => healthBack(slug, ROUTER_KEY),
@@ -2148,6 +2149,10 @@ async function runCron(flags: Flags): Promise<void> {
   const service = local.services.find(candidate => candidate.name === name || candidate.key === name);
   if (!service) throw new Error(`No service named "${name}".`);
   if (!service.cron) throw new Error(`${service.name} is not a cron service; it is already running.`);
+  // A container found on the disk, not made by an apply: started only behind the same gate as the daemon's restart
+  // supervisor (this machine's guard installed and read back by this process; decision copy-always-preparing).
+  const guarded = await guardGate(async () => await ensureGuard(resolveAttached(Object.fromEntries(local.attached.map(entry => [entry.name, entry.host])))))();
+  if (guarded !== true) throw new Error(`${service.name} was not started: ${guarded}`);
   out(`${sym.clock} ${c.bold(service.name)} ${c.dim(`(schedule ${service.cron}) running now`)}`);
   const started = performance.now();
   const result = spawnSync("docker", ["start", "-a", containerName(local, service.key)], { stdio: "inherit" });

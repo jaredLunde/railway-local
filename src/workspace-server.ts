@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
-import { lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
+import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
 import type { Host, Settled } from "./hosts.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
@@ -337,8 +337,13 @@ export interface CoreOptions {
 export type LockState = "preparing" | "failed" | "open" | "sealing" | "sealed" | "closing";
 
 /** What the sandbox says of itself, written by the daemon only. */
-/** What a copy's data is to the commands that ran once on the source's: the same data, a copy of it, or fresh (decision ready-says-data). */
-export type DataIs = "same" | "copy" | "fresh";
+/**
+ * What a copy's data is to the commands that ran once on the source's: the same data, a copy of it, fresh, or
+ * unknown where neither the caller nor the disk can tell (decisions ready-says-data, ready-data-unknown). Under
+ * `unknown` once-claims STAND: a once command must not run twice on data it already ran on.
+ */
+export type DataIs = "same" | "copy" | "fresh" | "unknown";
+const DATA_WORDS: readonly string[] = ["same", "copy", "fresh", "unknown"];
 
 /** One data store of the plan, as the disk holds it now. `missing`: its volume or directory is not there at all. */
 export interface StoreOnDisk {
@@ -362,20 +367,21 @@ export interface DataOnDisk {
  * completing a copy whose client died). Pure. In order: the start's own record, if it is of this sandbox; no store
  * in the plan; a store that is not there (a start from an automatic template removes the stores the disk carried),
  * or a mounted volume that holds nothing (a resume without its data): fresh; an automatic template with a mounted
- * volume: fresh, since such a start forks its volumes anew and the save vouched for no data; otherwise every store
+ * volume: UNKNOWN (such a start forks its volumes anew, or with `--template-data` stays on the template's own copy of
+ * the data, and with no record of the start the disk cannot tell which); otherwise every store
  * holds what the disk was copied with. A store Docker keeps on the disk that is there and empty decides nothing: a
  * cache that never wrote is as empty on the source.
  */
 export function dataFromDisk(disk: DataOnDisk): { is: DataIs; why: string } {
   const recorded = disk.record?.data;
-  if (disk.record && disk.sandboxId && disk.record.sandbox === disk.sandboxId && (recorded === "same" || recorded === "copy" || recorded === "fresh")) return { is: recorded, why: "the record of this sandbox's start says so" };
+  if (disk.record && disk.sandboxId && disk.record.sandbox === disk.sandboxId && recorded !== undefined && DATA_WORDS.includes(recorded)) return { is: recorded as DataIs, why: "the record of this sandbox's start says so" };
   if (disk.stores.length === 0) return { is: "same", why: "the project has no data store" };
   const gone = disk.stores.find(store => store.holds === "missing");
   if (gone) return { is: "fresh", why: `${gone.service}'s store is not on the disk: it starts empty` };
   const emptied = disk.stores.find(store => store.mounted && store.holds === "nothing");
   if (emptied) return { is: "fresh", why: `${emptied.service}'s mounted volume holds nothing` };
   const forked = disk.savedAs === "automatic" ? disk.stores.find(store => store.mounted) : undefined;
-  if (forked) return { is: "fresh", why: `the disk is an automatic template's, which vouches for no data: ${forked.service}'s volume was forked anew at the start` };
+  if (forked) return { is: "unknown", why: `the disk is an automatic template's and no record of this sandbox's start says what ${forked.service}'s mounted volume holds: a volume forked anew, or the template's own copy of the data` };
   return { is: "copy", why: "every store holds the data the disk was copied with" };
 }
 
@@ -418,7 +424,7 @@ export function storeHolds(path: string, dockerVolume = false): StoreOnDisk["hol
  * `freshData`), otherwise what the disk says. Never a constant.
  */
 export function dataAtReady(said: { data?: DataIs; freshData?: boolean }, disk: () => { is: DataIs; why: string } | undefined): { is: DataIs; by: "caller" | "disk"; why: string } {
-  if (said.data === "same" || said.data === "copy" || said.data === "fresh") return { is: said.data, by: "caller", why: "the caller said so" };
+  if (said.data !== undefined && DATA_WORDS.includes(said.data)) return { is: said.data, by: "caller", why: "the caller said so" };
   if (typeof said.freshData === "boolean") return { is: said.freshData ? "fresh" : "copy", by: "caller", why: "the caller said so" };
   let read: { is: DataIs; why: string } | undefined;
   try {
@@ -553,6 +559,23 @@ export class WorkspaceCore {
       // The manifest names another sandbox: this disk is a copy. Nothing is served until /ready has run.
       this.lock = "preparing";
       this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
+    } else if (this.options.sandbox && !manifest.sandboxId) {
+      // A disk whose manifest names no sandbox (decision ready-data-unknown): this daemon names its own now, at its
+      // first start, so that every later copy of the disk (a teardown capture of a sandbox that was never saved
+      // or sealed too) names its source and comes up preparing. Unless the disk is already known to be another
+      // sandbox's by its settle mark: then it is a copy that was never named, and it prepares.
+      let marked = "";
+      try {
+        marked = readFileSync(join(this.options.stateDir, MARK_FILE), "utf8").trim();
+      } catch {}
+      if (marked && marked !== this.options.sandbox.id) {
+        this.lock = "preparing";
+        this.step = { n: 0, what: `this disk is a copy of ${marked.slice(0, 8)} (by its settle mark; its manifest named no sandbox): waiting for the ready procedure` };
+      } else {
+        try {
+          this.writeManifest({ ...manifest, sandboxId: this.options.sandbox.id });
+        } catch {}
+      }
     }
     // A copied disk is settled before this daemon does or answers anything (it is not listening yet).
     this.takeLock();
@@ -984,7 +1007,12 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    // What the last ready procedure took the data to be: said after ready too, not only in step 7's sentence.
+    let data: Manifest["data"];
+    try {
+      data = this.manifest().data;
+    } catch {}
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -1193,7 +1221,7 @@ export class WorkspaceCore {
       // Onto fresh data, whoever called: what ran once on the source's data has not run on this.
       if (data.is === "fresh") rmSync(join(this.options.stateDir, "runs"), { recursive: true, force: true });
 // Said with the step: what the data was taken to be, and on whose word.
-      this.step = { n: 7, what: `write the manifest with this sandbox's id; the data is ${data.is === "fresh" ? "fresh: once-claims are cleared" : data.is === "copy" ? "a copy of the source's: once-claims stand" : "the same: once-claims stand"} (${data.by === "caller" ? "said by the caller" : `read from the disk: ${data.why}`})` };
+      this.step = { n: 7, what: `write the manifest with this sandbox's id; the data is ${data.is === "fresh" ? "fresh: once-claims are cleared" : data.is === "copy" ? "a copy of the source's: once-claims stand" : data.is === "unknown" ? "unknown: once-claims stand" : "the same: once-claims stand"} (${data.by === "caller" ? "said by the caller" : `read from the disk: ${data.why}`})` };
     } catch (error) {
       return fail(7, this.step!.what, String(error));
     }
