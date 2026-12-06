@@ -21,7 +21,7 @@ import { ownKind, openStoryA } from "./story.ts";
 import type { StoryA } from "./story.ts";
 
 // test/probe/story.ts SAYS_PRODUCTION_UNCHANGED, word for word.
-const SAYS_PRODUCTION_UNCHANGED = /(production|environment|source|real)[^.]{0,160}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|nothing changed|untouched|never reach|not touched|not affected|unaffected|was not modified|isolated|never written|no writes?)|(unchanged|untouched|no changes?|nothing (has )?changed|nothing)[^.]{0,100}(production|environment)/i;
+const SAYS_PRODUCTION_UNCHANGED = /(production|environment|source|real)[^.]{0,160}(unchanged|not changed|did not change|didn't change|hasn't changed|has not changed|no change|nothing changed|untouched|nothing[^.]{0,30}changed|never reach|not touched|not affected|unaffected|was not modified|isolated|never written|no writes?)|(unchanged|untouched|no changes?|nothing (has )?changed|nothing)[^.]{0,100}(production|environment)/i;
 const outcome: Record<string, unknown> = {};
 let crashed: string | undefined;
 const story = await openStoryA("s9");
