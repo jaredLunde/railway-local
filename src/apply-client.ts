@@ -48,6 +48,13 @@ export interface ServerRecord {
   sandbox?: string;
 }
 
+/**
+ * Whether this process runs the workspace model (docs/design/workspace.md): the daemon watches the workspace and builds
+ * each generation itself, and a sandbox holds the workspace. The one place `RLOCAL_WORKSPACE` is read for this
+ * process; every other reader asks here (src/cli.ts, and `workspacePath` in src/sandbox.ts). On when it is `1`.
+ */
+export const workspaceSwitch = (env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_WORKSPACE === "1";
+
 /** When this machine booted, as milliseconds since the epoch; undefined when it cannot be read. */
 export function bootTimeMs(): number | undefined {
   try {

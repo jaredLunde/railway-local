@@ -2170,7 +2170,7 @@ const inBaseOr = (base: string | undefined, own: string | undefined): string => 
 // ---- the workspace path, beside the old one -------------------------------------------------------------------
 
 /** True when this server offers the workspace tools (chosen by whoever starts it, until the workspace path is the only one). */
-export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE === "1";
+export const workspaceMode = (): boolean => remote.workspaceMode();
 
 /**
  * SEAM(sandbox-client owner, the held connection): the channel to the daemon of the workspace a call is aimed at, or

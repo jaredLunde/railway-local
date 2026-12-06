@@ -276,6 +276,17 @@ test("the sandbox record has one writer: only src/sandbox.ts writes sandbox.json
   assert.deepEqual(namers, ["src/sandbox.ts"]);
 });
 
+// ---- the workspace switch -----------------------------------------------------------------
+
+test("the workspace switch is read in one place on each side: RLOCAL_WORKSPACE in src/apply-client.ts, RAILWAY_MCP_WORKSPACE in mcp/remote.ts", () => {
+  // A read is the variable taken from an environment object; a place that SETS it for another process (the daemon's
+  // session in a sandbox, the server inside one, the rlocal the server starts) or looks for it in another process's
+  // environment is not a read of this process's switch.
+  const readers = (name: string): string[] => [...SRC, ...MCP].filter(file => new RegExp(`\\benv\\.${name}\\b`).test(code(file))).map(rel);
+  assert.deepEqual(readers("RLOCAL_WORKSPACE"), ["src/apply-client.ts"]);
+  assert.deepEqual(readers("RAILWAY_MCP_WORKSPACE"), ["mcp/remote.ts"]);
+});
+
 // ---- the document itself ------------------------------------------------------------------
 
 const MONOREPO = process.env.LADDER_MONOREPO ?? process.env.RLOCAL_RAILDEV_ROOT ?? join(homedir(), "Code", "monorepo");

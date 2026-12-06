@@ -8,7 +8,7 @@ import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, lingerMs, readAlive, seedIdleMinutes, serveRole, serveTitle } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
-import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
+import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer, workspaceSwitch } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
 import { captureManifestFile, installTeardownPrepare, readTeardown, runTakeShell, savedManifestFile, takeChecked, takeWritten } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
@@ -533,7 +533,7 @@ async function up(flags: Flags): Promise<void> {
     // Exactly one watcher per project: the foreground one replaces a background follower.
     watching.stopFollowing(loaded.state.dir, undefined, "replaced by rlocal up --watch");
     await watchFiles(flags, loaded);
-  } else if (process.env.RLOCAL_WORKSPACE === "1") {
+  } else if (workspaceSwitch()) {
     // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
     watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace (RLOCAL_WORKSPACE=1)");
     out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."));
@@ -629,7 +629,7 @@ async function ensureHoldPort(stateDir: string): Promise<number> {
   return port;
 }
 
-const serverMode = (): string => (process.env.RLOCAL_WORKSPACE === "1" ? "workspace" : "");
+const serverMode = (): string => (workspaceSwitch() ? "workspace" : "");
 
 const pidAlive = (pid: number): boolean => {
   try {
@@ -882,7 +882,7 @@ async function serve(flags: Flags): Promise<void> {
   const core = new WorkspaceCore({
     root: first.evaluated.root,
     stateDir: join(stateDir, "workspace"),
-    autoBuild: process.env.RLOCAL_WORKSPACE === "1",
+    autoBuild: workspaceSwitch(),
     ...(process.env.RAILWAY_SANDBOX_ID ? { sandbox: { id: process.env.RAILWAY_SANDBOX_ID } } : {}),
     publish: (applied, pending, services) => {
       // For the router's public sites: small files beside its own, read on every response. What is applied, what is
@@ -1561,7 +1561,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   mark("up:built", { services: toBuild.length });
   // Built images are known now, so this is the compose file that will run.
   // The workspace path: the port the daemon answers the router's hold on is chosen before the router's file is written.
-  if (process.env.RLOCAL_WORKSPACE === "1") await ensureHoldPort(state.dir);
+  if (workspaceSwitch()) await ensureHoldPort(state.dir);
   const rendered = (loaded.rendered = render(plan, state.dir));
   const changes = diffApplied(state.state.applied, rendered.compose.services);
 

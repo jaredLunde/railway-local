@@ -9,6 +9,7 @@ import { projectSlug } from "./graph.ts";
 import type { EnvironmentFacts } from "./environment.ts";
 import type { ProjectDefinition } from "./graph.ts";
 import { hostname } from "node:os";
+import { workspaceSwitch } from "./apply-client.ts";
 import { connectionTo, disconnect, disconnectAll, downloadFile, execOnce, sessionCommand, startSession, uploadFile } from "./connection.ts";
 import type { SandboxTarget } from "./connection.ts";
 import { exportForDestroy, exportOnce } from "./export.ts";
@@ -600,7 +601,7 @@ export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
  * Built beside the old path and chosen by the switch the daemon itself reads, `RLOCAL_WORKSPACE=1`, until the old
  * path is deleted (build step 12). Sandboxes on raildev only: the held connection is the SDK's, aimed there.
  */
-export const workspacePath = (): boolean => process.env.RLOCAL_WORKSPACE === "1" && backend.target === "raildev";
+export const workspacePath = (): boolean => workspaceSwitch() && backend.target === "raildev";
 
 /**
  * What the daemon's durable session runs in a sandbox (docs/speed/loop.md, "Starting the daemon in a sandbox"): the
