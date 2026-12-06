@@ -2414,93 +2414,220 @@ test("edit-hash-required: every operation on a file that exists must carry the h
   assert.equal(applyEdit(root, [{ op: "write", path: "src/both.ts", content: "a b\n" }, { op: "replace", path: "src/both.ts", old: "b", new: "c" }]).ok, true);
 });
 
-test("copy-settle: the ready procedure clears what a copied disk carries that can act or hold by itself (a keep, the registered host, runs in flight, a carried T3's identity and its leave to continue turns) before it opens, says what it cleared in its steps, and a copy that carries nothing pays nothing; the host's settings are put back as they were once its recovery has run", async () => {
-  const { settleHosts, restoreHosts, settledHosts, T3 } = await import("../src/hosts.ts");
-  const original = await sealable();
-  const first = original.make();
-  // On the source: an explicit keep, a registered host, a run in flight, a finished run.
-  await first.handle("/keep", { minutes: 200 });
-  await first.handle("/host", { pid: process.pid, providers: ["claude"] });
-  const runs = join(original.state, "runs");
-  mkdirSync(join(runs, "run-flying"), { recursive: true });
-  writeFileSync(join(runs, "run-flying", "pid"), String(process.pid));
-  mkdirSync(join(runs, "run-done"), { recursive: true });
-  writeFileSync(join(runs, "run-done", "pid"), "1");
-  writeFileSync(join(runs, "run-done", "status"), "0\n");
-  assert.match(first.workInHand().work.join(), /kept until/);
-  await first.seal();
-  first.close();
-
-  // A home shaped like a carried T3: an identity, a run "running", the setting absent server-wide, one project
-  // override true and one that says nothing of it, and a setting of the user's that is none of ours.
+/** A home shaped like a carried T3 0.1.x: an identity, the source's server record, settings with one override on and one silent, an installed version. */
+function carriedT3(version = "0.1.13"): { home: string; userdata: string } {
   const home = scratchDir("rlocal-home-");
   const userdata = join(home, ".t3", "userdata");
   mkdirSync(userdata, { recursive: true });
   writeFileSync(join(userdata, "environment-id"), "env-of-the-source\n");
+  writeFileSync(join(userdata, "server-runtime.json"), JSON.stringify({ pid: 4242, serverVersion: version }));
   writeFileSync(join(userdata, "settings.json"), JSON.stringify({ theme: "dark", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } }));
-  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], recovered: () => recovered };
-  let recovered: boolean | undefined = false;
+  mkdirSync(join(home, ".t3", "runtime", "versions", version), { recursive: true });
+  writeFileSync(join(home, ".t3", "runtime", "versions", version, ".install-complete"), `${version}\n`);
+  return { home, userdata };
+}
+
+test("copy-settle (1, the one step): a disk whose mark names another sandbox is settled before the daemon listens and first in ready, once; the mark is this sandbox's afterwards; an own disk never marked is marked and nothing of it is cleared; /ready's steps and /state say what was cleared", async () => {
+  const { T3, MARK_FILE, settleCopy } = await import("../src/hosts.ts");
+  const original = await sealable();
+  const baseId = "aaaaaaaa-1111-2222-3333-444444444444";
+  // The base's own first start under this code: marked, and its hold and host are left alone.
+  const first = original.make();
+  await first.handle("/keep", { minutes: 200 });
+  await first.handle("/host", { pid: process.pid, providers: ["claude"] });
+  assert.equal(readFileSync(join(original.state, MARK_FILE), "utf8").trim(), baseId);
+  assert.match(first.workInHand().work.join(), /kept until/);
+  assert.equal((first.state() as { carried?: unknown }).carried, undefined);
+  // A run in flight and a finished one, as the base has them.
+  const runs = join(original.state, "runs");
+  for (const [name, status] of [["run-flying", undefined], ["run-done", "0\n"]] as const) {
+    mkdirSync(join(runs, name), { recursive: true });
+    writeFileSync(join(runs, name, "pid"), String(process.pid));
+    writeFileSync(join(runs, name, "out"), `${name} said this\n`);
+    if (status) writeFileSync(join(runs, name, "status"), status);
+  }
+  await first.seal();
+  first.close();
+  // A second start of the base (rlocal upgraded): still its own; nothing cleared.
+  const again = original.make();
+  assert.equal(existsSync(join(original.state, "keep.json")), true);
+  again.close();
+
+  const { home, userdata } = carriedT3();
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], server: () => undefined };
   const copyId = "eeeeeeee-9999-8888-7777-666666666666";
-  const copy = original.make({ sandbox: { id: copyId }, idleTimeoutMinutes: () => 10, session: () => ({ running: true }), settle: (id: string) => settleHosts(original.state, id, { hosts: [t3] }) });
+  // (a) The copy's daemon starts: settled before start() returns, which is before anything listens.
+  const copy = original.make({ sandbox: { id: copyId }, idleTimeoutMinutes: () => 10, session: () => ({ running: true }), carried: { home, hosts: [t3] } });
   try {
-    const reply = (await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string; steps: Array<{ step: string; ms: number }> };
-    assert.equal(reply.lock, "open");
-    const settle = reply.steps.find(row => row.step.startsWith("settle what the copy carried"))!;
-    assert.match(settle.step, /an explicit keep; the registered host; 1 run in flight on the source .*; t3: its identity \(environment-id\); t3: turns in flight will not continue by themselves \(continueThreadsAfterServerUpdate off server-wide and in 2 project overrides; 3 of them allowed it\)/);
-    assert.deepEqual(reply.steps.map(row => row.step.slice(0, 2)), ["1.", "2.", "se", "3.", "4.", "5.", "6.", "7.", "8.", "9."], "one row, in its place, and every numbered step as before");
-    // Nothing carried holds or acts: no keep, no host, and the run in flight on the source is unknown here, the finished one finished.
-    assert.deepEqual([existsSync(join(original.state, "keep.json")), existsSync(join(original.state, "host.json")), copy.workInHand().work], [false, false, []]);
-    const state = copy.state() as { alive: { work: string[] } };
-    assert.deepEqual(state.alive.work, []);
-    assert.equal(existsSync(join(runs, "run-flying", "pid")), false);
-    assert.equal(readFileSync(join(runs, "run-done", "status"), "utf8"), "0\n");
-    // T3: no identity; every place the leave to continue could come from says no; the user's own settings untouched.
-    assert.equal(existsSync(join(userdata, "environment-id")), false);
+    assert.equal(readFileSync(join(original.state, MARK_FILE), "utf8").trim(), copyId);
+    assert.deepEqual([existsSync(join(original.state, "keep.json")), existsSync(join(original.state, "host.json")), existsSync(join(userdata, "environment-id")), existsSync(join(userdata, "server-runtime.json"))], [false, false, false, false]);
     assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "dark", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: false, model: "x" }, p2: { model: "y", continueThreadsAfterServerUpdate: false } }, continueThreadsAfterServerUpdate: false });
-    assert.deepEqual(settledHosts(original.state, copyId), [{ host: "t3", base: join(home, ".t3") }]);
-    // The mark is the sandbox's id: another sandbox finds nothing of its own to restore here.
-    assert.deepEqual(restoreHosts(original.state, "ffffffff-0000-0000-0000-000000000000", { hosts: [t3], force: true }), { restored: [], waiting: [] });
-    // Settled again for the same sandbox (the procedure was killed and completed by the next caller): the first record of how things were is kept.
-    assert.deepEqual(settleHosts(original.state, copyId, { hosts: [t3] }), []);
-    // Not restored while the host's own recovery has not run; nor when it cannot be told, until the caller's wait is over.
-    assert.deepEqual(restoreHosts(original.state, copyId, { hosts: [t3] }).restored, []);
-    recovered = undefined;
-    assert.match(restoreHosts(original.state, copyId, { hosts: [t3] }).waiting.join(), /cannot be told/);
-    // The user changes a setting meanwhile; recovery ends; the keys go back to what they were and nothing else moves.
-    writeFileSync(join(userdata, "settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), theme: "light" }));
-    recovered = true;
-    const restored = restoreHosts(original.state, copyId, { hosts: [t3] });
-    assert.deepEqual([restored.restored.length, restored.waiting], [1, []]);
-    assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "light", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } });
-    assert.deepEqual(settledHosts(original.state, copyId), []);
+    // (b) First in ready, where it finds the disk settled and says what that settle cleared; every numbered step as before.
+    const reply = (await copy.handle("/ready", { kind: "fork", start: false })).reply as { lock: string; steps: Array<{ step: string }>; carried: { from: string; cleared: string[]; hosts: Array<{ host: string; version?: string; claimed: boolean }> } };
+    assert.equal(reply.lock, "open");
+    assert.deepEqual(reply.steps.map(row => row.step.slice(0, 2)), ["se", "1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.", "9."]);
+    assert.match(reply.steps[0]!.step, /^settle what the copy carried \(done when the daemon started\): an explicit keep; the registered host; 2 runs of the source marked as its own \(1 in flight there: how it ended is not known here\); t3: the source's server record \(server-runtime\.json\); t3: its identity \(environment-id\); t3: turns in flight will not continue by themselves \(continueThreadsAfterServerUpdate off server-wide and in 2 project overrides; 3 of them allowed it\); t3: put back when its server has started here and its recovery has run, 60 s after that start at the latest$/);
+    // /state: where the disk came from, what was cleared, and the host still settled, with its version, claimed.
+    assert.deepEqual([reply.carried.from, reply.carried.cleared.length, reply.carried.hosts], [baseId, 7, [{ host: "t3", base: join(home, ".t3"), version: "0.1.13", claimed: true }]]);
+    // (5) No run of the base reads as live here though its pid is a live process of this machine; output readable, marked the base's.
+    assert.deepEqual(copy.workInHand().work, []);
+    const flying = (copy as unknown as { readRun(name: string): { carried?: string; unknown?: boolean; running?: boolean; output?: string } }).readRun("run-flying");
+    assert.deepEqual([flying.carried, flying.unknown, flying.running], [baseId, true, undefined], JSON.stringify(flying));
+    assert.match(flying.output ?? "", /run-flying said this/);
+    assert.equal(readFileSync(join(runs, "run-done", "carried"), "utf8").trim(), baseId);
+    // Once: asked again by anyone, nothing more is cleared (a keep set on the copy since is the copy's own).
+    await copy.handle("/keep", { minutes: 5 });
+    assert.deepEqual(settleCopy(original.state, copyId, { home, hosts: [t3] }), { copy: false, cleared: [] });
+    assert.equal(existsSync(join(original.state, "keep.json")), true);
   } finally {
     copy.close();
   }
+});
 
-  // A settings file that did not exist: one is written to say no, and removed again at the restore. An explicit false stays false.
-  const bare = scratchDir("rlocal-home-");
-  mkdirSync(join(bare, ".t3", "userdata"), { recursive: true });
-  const bareT3: typeof T3 = { ...T3, bases: () => [join(bare, ".t3")], recovered: () => true };
-  const stateDir = scratchDir("rlocal-settle-");
-  assert.equal(settleHosts(stateDir, "s1", { hosts: [bareT3] }).length, 1);
-  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: false });
-  restoreHosts(stateDir, "s1", { hosts: [bareT3] });
-  assert.equal(existsSync(join(bare, ".t3", "userdata", "settings.json")), false);
-  writeFileSync(join(bare, ".t3", "userdata", "settings.json"), JSON.stringify({ continueThreadsAfterServerUpdate: false }));
-  settleHosts(stateDir, "s2", { hosts: [bareT3] });
-  restoreHosts(stateDir, "s2", { hosts: [bareT3] });
-  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: false });
-  // A copy taken of a disk that was settled and not yet restored: what it puts back is how things were before the first settle.
-  writeFileSync(join(bare, ".t3", "userdata", "settings.json"), JSON.stringify({ continueThreadsAfterServerUpdate: true }));
-  settleHosts(stateDir, "s3", { hosts: [bareT3] });
-  settleHosts(stateDir, "s4", { hosts: [bareT3] });
-  restoreHosts(stateDir, "s4", { hosts: [bareT3] });
-  assert.deepEqual(JSON.parse(readFileSync(join(bare, ".t3", "userdata", "settings.json"), "utf8")), { continueThreadsAfterServerUpdate: true });
-  // No host installed: nothing is looked at beyond whether its place exists, and nothing is written.
-  const empty = scratchDir("rlocal-home-");
-  const none = scratchDir("rlocal-settle-");
-  assert.deepEqual(settleHosts(none, "s5", { home: empty, hosts: [{ ...T3, bases: (at: string) => [join(at, ".t3")].filter(base => existsSync(join(base, "userdata"))) }] }), []);
-  assert.deepEqual(readdirSync(none), []);
+test("copy-settle (1c, the command): with no daemon running, `rlocal settle` settles a copied disk and is silent and changes nothing when the mark is this sandbox's; it never fails a login", async () => {
+  const { settleCommand } = await import("../src/settle.ts");
+  const { MARK_FILE } = await import("../src/hosts.ts");
+  const project = scratchDir("rlocal-settle-project-");
+  const state = join(project, ".railway", "local", "workspace");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, MARK_FILE), "source-sandbox\n");
+  writeFileSync(join(state, "keep.json"), "{}");
+  writeFileSync(join(project, ".railway", "local", "alive.pid"), "999999\n");
+  const done = settleCommand(project, "this-sandbox");
+  assert.equal(done.status, 0);
+  assert.match(done.line, /^rlocal settle: this disk came from sandbox source-s; cleared: an explicit keep; the source's session pid file/);
+  assert.deepEqual([existsSync(join(state, "keep.json")), existsSync(join(project, ".railway", "local", "alive.pid")), readFileSync(join(state, MARK_FILE), "utf8")], [false, false, "this-sandbox\n"]);
+  // Again, and from a real process as the guard runs it: nothing printed, nothing changed, exit 0.
+  writeFileSync(join(state, "keep.json"), "{}");
+  assert.deepEqual(settleCommand(project, "this-sandbox"), { status: 0, line: "" });
+  const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "..", "src", "settle.ts"), project], { encoding: "utf8", env: { ...process.env, RAILWAY_SANDBOX_ID: "this-sandbox" } });
+  assert.deepEqual([ran.status, ran.stdout, ran.stderr], [0, "", ""]);
+  assert.equal(existsSync(join(state, "keep.json")), true);
+  // Not in a sandbox: said, nothing touched. A disk that cannot be settled: said, and still exit 0.
+  assert.equal(settleCommand(project, undefined).status, 1);
+  assert.equal(settleCommand(join(project, "no", "such"), "x").status, 0);
+});
+
+test("copy-settle (2, 3): the daemon finds a known host's server among the processes and registers it with no /host from anyone; the host's settings are put back, key by key, no sooner than its own minimum after the server is seen, when its recovery has run, or at its own bound whatever it says; a version the table was not written from is settled the same and not claimed; a server already running on the copy is left as it is", async () => {
+  const { T3, settleCopy, settledHosts, hostTender, MARK_FILE } = await import("../src/hosts.ts");
+  const { home, userdata } = carriedT3();
+  const state = scratchDir("rlocal-settle-");
+  writeFileSync(join(state, MARK_FILE), "the-source\n");
+  let recovered: boolean | undefined = false;
+  let serving = false;
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")], recovered: () => recovered, server: (rows, at) => (serving ? T3.server(rows, at) : undefined) };
+  const settled = settleCopy(state, "the-copy", { home, hosts: [t3] });
+  assert.equal(settled.copy, true);
+  serving = true;
+  const registered: Array<{ pid: number; providers: string[] }> = [];
+  let now = 1_000_000;
+  const tend = hostTender(state, "the-copy", { hosts: [t3], home, now: () => now, register: (pid, providers) => void registered.push({ pid, providers }), registered: () => registered.at(-1)?.pid });
+  // No server yet: nothing registered, nothing restored, however long.
+  now += 600_000;
+  assert.deepEqual(tend([{ pid: 1, command: "/sbin/init" }, { pid: 50, command: "/opt/t3/bin/t3 __process-launcher" }]), { restored: [], waiting: [] });
+  assert.deepEqual(registered, []);
+  // T3's launcher starts the server: found by its command line (its record is not written yet), registered as /host would.
+  const table = [{ pid: 1, command: "/sbin/init" }, { pid: 700, command: `/root/.t3/runtime/versions/0.1.13/bin/t3 serve --host 127.0.0.1 --port 3773 --base-dir ${join(home, ".t3")}` }, { pid: 701, command: "claude --output-format stream-json" }];
+  assert.match(tend(table).waiting.join(), /its server started 0 s ago/);
+  assert.deepEqual(registered, [{ pid: 700, providers: ["claude", "codex"] }]);
+  // Past the minimum, recovery not finished: waits. Finished: the keys go back as they were; the file is otherwise the host's.
+  now += T3.restoreAfterMs + 1;
+  assert.match(tend(table).waiting.join(), /its startup recovery has not finished/);
+  writeFileSync(join(userdata, "settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), theme: "light" }));
+  recovered = true;
+  assert.equal(tend(table).restored.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(userdata, "settings.json"), "utf8")), { theme: "light", projectSettingsOverrides: { p1: { continueThreadsAfterServerUpdate: true, model: "x" }, p2: { model: "y" } } });
+  assert.deepEqual([settledHosts(state, "the-copy"), registered.length], [[], 1], "registered once, restored once");
+  assert.deepEqual(tend(table), { restored: [], waiting: [] });
+
+  // Recovery that cannot be told (no sqlite, no table): restored at the host's bound after its server was seen, not before.
+  const second = carriedT3("0.2.0");
+  const state2 = scratchDir("rlocal-settle-");
+  writeFileSync(join(state2, MARK_FILE), "the-source\n");
+  let serving2 = false;
+  const unknown: typeof T3 = { ...T3, bases: () => [join(second.home, ".t3")], recovered: () => undefined, server: (rows, at) => (serving2 ? T3.server(rows, at) : undefined) };
+  const settled2 = settleCopy(state2, "copy-2", { home: second.home, hosts: [unknown] });
+  serving2 = true;
+  // An unknown version: settled the same way, said, and not claimed.
+  assert.match(settled2.cleared.join("; "), /version 0\.2\.0 is not one this was written from: settled the same way, not claimed/);
+  assert.deepEqual(settledHosts(state2, "copy-2").map(row => [row.version, row.claimed]), [["0.2.0", false]]);
+  assert.equal(JSON.parse(readFileSync(join(second.userdata, "settings.json"), "utf8")).continueThreadsAfterServerUpdate, false);
+  const tend2 = hostTender(state2, "copy-2", { hosts: [unknown], home: second.home, now: () => now, register: () => {}, registered: () => 700 });
+  tend2(table);
+  now += T3.restoreByMs - 1000;
+  assert.match(tend2(table).waiting.join(), /cannot be told/);
+  now += 2000;
+  assert.equal(tend2(table).restored.length, 1);
+
+  // The server was already running on the copy when the settle first met the disk: nothing is changed under it.
+  const third = carriedT3();
+  const state3 = scratchDir("rlocal-settle-");
+  writeFileSync(join(state3, MARK_FILE), "the-source\n");
+  const before = readFileSync(join(third.userdata, "settings.json"), "utf8");
+  const live: typeof T3 = { ...T3, bases: () => [join(third.home, ".t3")], server: () => ({ pid: 700 }) };
+  const late = settleCopy(state3, "copy-3", { home: third.home, hosts: [live] });
+  assert.deepEqual(late.cleared, ["t3: NOT settled: its server was already running on this copy (pid 700); its identity and its turns are as the disk carried them"]);
+  assert.deepEqual([readFileSync(join(third.userdata, "settings.json"), "utf8"), existsSync(join(third.userdata, "environment-id"))], [before, true]);
+});
+
+test("long-think: a turn in flight in a host whose server runs here is work in hand, read from the host's own state; a completed turn, a server that is gone, and a turn older than the host's bound are not; an idle registered host still shows no work; /keep and /host say when no counted session runs", async () => {
+  const { T3, turnsInFlight } = await import("../src/hosts.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { home, userdata } = carriedT3();
+  const database = new DatabaseSync(join(userdata, "statev2.sqlite"));
+  database.exec("CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, requested_at TEXT, completed_at TEXT)");
+  const now = Date.parse("2026-12-06T03:00:00.000Z");
+  const insert = database.prepare("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)");
+  insert.run("r1", "thread-1", "2026-12-06T02:10:00.000Z", "2026-12-06T02:12:00.000Z");
+  const t3: typeof T3 = { ...T3, bases: () => [join(home, ".t3")] };
+  const server = [{ pid: 700, command: `/x/t3 serve --host 127.0.0.1 --port 1 --base-dir ${join(home, ".t3")}` }];
+  // Every turn completed: an idle host; nothing.
+  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), []);
+  // A turn in flight for fifty minutes, no CPU, no request: work, named.
+  insert.run("r2", "thread-2", "2026-12-06T02:10:00.000Z", null);
+  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), ["a turn is in flight in t3 (thread thread-2, since 2026-12-06T02:10:00.000Z)"]);
+  // The server is gone (its process is not here): its state says "in flight" for ever; not work.
+  assert.deepEqual(turnsInFlight([{ pid: 1, command: "/sbin/init" }], { home, hosts: [t3], now }), []);
+  // Older than the bound: not work.
+  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now: now + T3.turnMaxMs }), []);
+  // Completed: none again.
+  database.exec("UPDATE orchestration_v2_projection_runs SET completed_at = '2026-12-06T03:01:00.000Z' WHERE run_id = 'r2'");
+  assert.deepEqual(turnsInFlight(server, { home, hosts: [t3], now }), []);
+  // A state that says nothing of when: counted from when it was first seen here, for the bound.
+  database.exec("CREATE TABLE other (x)");
+  const untimed: typeof T3 = { ...t3, turns: () => [{ id: "t" }] };
+  assert.equal(turnsInFlight(server, { home, hosts: [untimed], now }).length, 1);
+  assert.equal(turnsInFlight(server, { home, hosts: [untimed], now: now + T3.turnMaxMs - 1 }).length, 1);
+  assert.equal(turnsInFlight(server, { home, hosts: [untimed], now: now + T3.turnMaxMs + 1 }).length, 0);
+  database.close();
+
+  // In the daemon: with a host registered, the turn is in its work list; and a hold or host with no session says so.
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  let session = false;
+  const flying: typeof T3 = { ...t3, server: () => ({ pid: process.pid }), turns: () => [{ id: "thread-9", since: Date.now() - 60_000 }] };
+  const daemon = new WorkspaceCore({ root, stateDir: state, quietMs: 20, build: async () => ({ ok: true }), sandbox: { id: "s" }, idleTimeoutMinutes: () => 10, session: () => ({ running: session }), carried: { home, hosts: [flying] } }).start();
+  try {
+    await daemon.barrier();
+    const kept = (await daemon.handle("/keep", { minutes: 5 })).reply as { session?: { running: boolean }; warning?: string; kept?: unknown };
+    assert.deepEqual([kept.session, Boolean(kept.kept)], [{ running: false }, true]);
+    assert.match(kept.warning ?? "", /No counted session is running in this sandbox, so nothing here can keep it/);
+    const hosted = (await daemon.handle("/host", { pid: process.pid, providers: ["claude"] })).reply as { session?: unknown; warning?: string };
+    assert.deepEqual(hosted.session, { running: false });
+    // And every route that says where it is from says it too, so a caller by any way in learns it; nothing once it runs.
+    for (const [route, body] of [["/read", { files: [{ path: "src/a.ts" }] }], ["/list", {}], ["/state", {}], ["/edit", { operations: [{ op: "write", path: "notes.txt", content: "x\n" }] }], ["/run", { command: "true" }], ["/wait", {}]] as const) {
+      assert.equal(((await daemon.handle(route, body)).reply as { where: { session?: boolean } }).where.session, false, route);
+    }
+    session = true;
+    assert.equal("warning" in ((await daemon.handle("/keep", { minutes: 0 })).reply as object), false);
+    assert.equal("session" in ((await daemon.handle("/read", { files: [{ path: "src/a.ts" }] })).reply as { where: object }).where, false);
+    assert.match(daemon.workInHand().work.join("; "), /a turn is in flight in t3 \(thread thread-9, since /);
+    // The same registered host with no turn: no work.
+    flying.turns = () => [];
+    assert.deepEqual(daemon.workInHand().work, []);
+  } finally {
+    daemon.close();
+  }
 });
 
 test("a request id is never carried out twice across a daemon's restart: an edit or an unnamed run begun by a daemon that died before keeping its reply is answered 'interrupted, not known' when the id is sent again, and is not run again; an answered one leaves no mark; a new id is carried out", async () => {

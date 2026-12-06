@@ -4,12 +4,12 @@ import { createServer, request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { FSWatcher } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { restoreHosts, settleHosts, settledHosts } from "./hosts.ts";
+import { hostTender } from "./hosts.ts";
 import { affectsStack, classifyPaths } from "./sync.ts";
 import { ALIVE_FILE, aliveRunning, aliveSession, lingerMs, seedIdleMinutes } from "./alive.ts";
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, requestServer, serverStateDir, socketPath, waitForServer } from "./apply-client.ts";
-import { WorkspaceCore, answerHttp } from "./workspace-server.ts";
+import { WorkspaceCore, answerHttp, processTable } from "./workspace-server.ts";
 import { installTeardownPrepare, readTeardown } from "./teardown.ts";
 import type { ServerRecord } from "./apply-client.ts";
 import { buildService, ensureRailpack, pruneImages, reuseBuild, tail } from "./build.ts";
@@ -597,10 +597,6 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
-/** A settled host is restored no sooner than this after its server registers, and no later than this whatever it says. */
-const HOST_RESTORE_MIN_MS = 5000;
-const HOST_RESTORE_MAX_MS = 60_000;
-
 /** Whether `pid` is an rlocal daemon by its command line (a pid from a record may be anything after a reboot). */
 const isDaemon = (pid: number): boolean => {
   const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
@@ -869,30 +865,6 @@ async function serve(flags: Flags): Promise<void> {
         return { ok: false, detail: error instanceof Error ? error.message : String(error) };
       }
     },
-    // Ready, the settle: the counted session's pid file is the source's, and each host the daemon knows is settled
-    // (src/hosts.ts). Restored when that host's server registers here and its own recovery has run; where that
-    // cannot be told (no sqlite to ask), after a fixed minute.
-    settle: sandboxId => {
-      const cleared: string[] = [];
-      if (existsSync(join(stateDir, ALIVE_FILE)) && !aliveRunning(stateDir)) {
-        rmSync(join(stateDir, ALIVE_FILE), { force: true });
-        cleared.push("the counted session's pid file");
-      }
-      rmSync(join(stateDir, ALIVE_ENDED_FILE), { force: true });
-      return [...cleared, ...settleHosts(join(stateDir, "workspace"), sandboxId)];
-    },
-    hostRegistered: () => {
-      const sandboxId = process.env.RAILWAY_SANDBOX_ID;
-      if (!sandboxId || settledHosts(join(stateDir, "workspace"), sandboxId).length === 0) return;
-      const began = Date.now();
-      const timer = setInterval(() => {
-        // Not before the server has had a moment to read its settings (it reads them once, first thing).
-        if (Date.now() - began < HOST_RESTORE_MIN_MS) return;
-        const { waiting } = restoreHosts(join(stateDir, "workspace"), sandboxId, { force: Date.now() - began >= HOST_RESTORE_MAX_MS });
-        if (waiting.length === 0) clearInterval(timer);
-      }, 2000);
-      timer.unref();
-    },
     // Whether a change can change what runs: the follower's own rule (src/sync.ts), a service's source or anything
     // beside the project's definition. A definition at the root of the tree has everything beside it: always yes.
     affects: paths => {
@@ -1033,6 +1005,16 @@ async function serve(flags: Flags): Promise<void> {
   writeFileSync(`${recordFile}.tmp-${process.pid}`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${recordFile}.tmp-${process.pid}`, recordFile);
 
+  // The hosts of this sandbox (src/hosts.ts): a known host's server is found among the processes and registered with
+  // no `/host` from anyone, and a host settled on this copy is put back when its own recovery has run.
+  if (process.env.RAILWAY_SANDBOX_ID) {
+    const tend = hostTender(join(stateDir, "workspace"), process.env.RAILWAY_SANDBOX_ID, { register: (pid, providers) => void core.setHost(pid, providers), registered: () => core.host()?.pid });
+    setInterval(() => {
+      try {
+        tend(processTable());
+      } catch {}
+    }, 5000).unref();
+  }
   // The server goes when what it serves is gone, or when another has taken its place.
   let gone = 0;
   let replacedAt = 0;

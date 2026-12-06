@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { lingerMs } from "./alive.ts";
 import { mark } from "./timing.ts";
+import { lastSettle, settleCopy, settledHosts, turnsInFlight } from "./hosts.ts";
+import type { Host, Settled } from "./hosts.ts";
 import { READ_LIMIT, Workspace, applyEdit, insidePath, readFiles, snapshotAsync, workspaceFiles } from "./workspace.ts";
 import type { EditOperation, EditResult, SnapshotResult } from "./workspace.ts";
 
@@ -23,6 +25,13 @@ export interface Where {
   applied: number;
   /** Set while the newest generation that was built failed to build. */
   failed?: { generation: number; service?: string };
+  /**
+   * `false` while the sandbox's counted session (`rlocal alive`) is not running: nothing inside can then keep the
+   * sandbox, and only a caller outside can start the session. Absent while it runs, and outside a sandbox. Every
+   * reply that says where it is from says this, so a caller that reaches the daemon by any route learns it (the
+   * relay's reply line says the same beside the reply).
+   */
+  session?: false;
 }
 
 export interface BuildOutcome {
@@ -58,7 +67,7 @@ export function psSeconds(text: string): number {
 }
 
 /** Every process, as `ps` lists them here (the same columns on Linux and macOS). */
-function processTable(): ProcessRow[] {
+export function processTable(): ProcessRow[] {
   const listed = spawnSync("ps", ["-axo", "pid=,ppid=,etime=,time=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   return (listed.stdout ?? "").split("\n").flatMap(line => {
     const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
@@ -206,13 +215,8 @@ export interface CoreOptions {
   fork?: string;
   /** Seal: stops the workload containers (reverse start order, their normal signal) and removes them. `container` names one that would not stop. */
   stopServices?: () => Promise<{ ok: boolean; container?: string; detail?: string }>;
-  /**
-   * The ready procedure's settle, beyond the daemon's own files: clears what else a copied disk carries that can act
-   * or hold by itself (src/hosts.ts), for the sandbox named. Returns what it cleared, in words. Throws when it cannot.
-   */
-  settle?: (sandboxId: string) => string[];
-  /** A host's server was registered (`/host`): the moment its settled state may be restored. */
-  hostRegistered?: (pid: number) => void;
+  /** For the settle of a copied disk (src/hosts.ts): another home or another table of hosts than this machine's (tests). */
+  carried?: { home?: string; hosts?: Host[] };
   /** Unseal: the services of this same workspace started again on the data they had at the seal. Absent: `startServices`. */
   restartServices?: () => Promise<BuildOutcome>;
   /** Unseal, and the ready procedure's last step: starts the services. Defaults to `build`. */
@@ -334,6 +338,12 @@ export class WorkspaceCore {
       // The manifest names another sandbox: this disk is a copy. Nothing is served until /ready has run.
       this.lock = "preparing";
       this.step = { n: 0, what: `this disk is a copy of ${manifest.sandboxId.slice(0, 8)}: waiting for the ready procedure` };
+    }
+    // A copied disk is settled before this daemon does or answers anything (it is not listening yet).
+    if (this.options.sandbox) {
+      try {
+        this.settleNow(this.options.sandbox.id);
+      } catch {}
     }
     this.workspace.start();
     // How late this process's own timer fires: what tells a blocked event loop or a starved CPU from a route that waits.
@@ -516,7 +526,7 @@ export class WorkspaceCore {
 
   /** The lock, the ready step in hand, the manifest, and what changed while sealed or closing. */
   state(): Record<string, unknown> {
-    return { lock: this.lock, loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...(this.verified() ? { verified: this.verified() } : {}), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
   }
 
   /**
@@ -628,6 +638,16 @@ export class WorkspaceCore {
     };
     const steps: StepTime[] = [];
     const did = stepTimer("ready", steps);
+    // First of all, the settle (docs/decisions.md "copy-settle-2"): what the disk carried that can act or hold by
+    // itself is cleared before anything else is done with it. The same step ran when this daemon started, so here
+    // it usually finds the disk settled already and says what that settle cleared.
+    try {
+      const settled = this.settleNow(id);
+      const earlier = settled.copy ? undefined : lastSettle(this.options.stateDir, id);
+      did(`settle what the copy carried${earlier ? " (done when the daemon started)" : ""}: ${(settled.copy ? settled.cleared : (earlier?.cleared ?? [])).join("; ") || "nothing"}`);
+    } catch (error) {
+      return fail(0, "settle what the copy carried", error instanceof Error ? error.message : String(error));
+    }
     // Naming a step closes the one before it.
     const at = (n: number, what: string) => {
       if (this.step && this.step.n < n) did(`${this.step.n}. ${this.step.what}`);
@@ -640,35 +660,6 @@ export class WorkspaceCore {
     at(2, "install the isolation guard and verify it");
     const guard = this.options.installGuard ? await this.options.installGuard().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
     if (!guard.ok) return fail(2, this.step!.what, (guard as { detail?: string }).detail ?? "the guard could not be installed");
-    // Settle (docs/decisions.md "copy-settle"): everything this disk carried that can act or hold by itself is cleared
-    // before the workspace opens. The daemon's own: an explicit keep (a copy would inherit a hold of hours), the
-    // registered host (its pid is the source's), and the pid of each run that was in flight on the source (a pid of
-    // this machine by chance would read as that run still running; without it the run is "unknown", which is true
-    // here). What else the machine carries (the counted session's pid file, each host's identity and turns in
-    // flight) is the caller's `settle`.
-    did(`${this.step!.n}. ${this.step!.what}`);
-    this.step = { n: 2, what: "settle what the copy carried" };
-    const cleared: string[] = [];
-    try {
-      for (const [file, what] of [["keep.json", "an explicit keep"], ["host.json", "the registered host"]] as const) {
-        if (!existsSync(join(this.options.stateDir, file))) continue;
-        rmSync(join(this.options.stateDir, file), { force: true });
-        cleared.push(what);
-      }
-      this.hostSeen.clear();
-      let runs: string[] = [];
-      try {
-        runs = readdirSync(join(this.options.stateDir, "runs"));
-      } catch {}
-      const lost = runs.filter(name => !existsSync(join(this.runDir(name), "status")) && existsSync(join(this.runDir(name), "pid")));
-      for (const name of lost) rmSync(join(this.runDir(name), "pid"), { force: true });
-      if (lost.length) cleared.push(`${lost.length} run${lost.length === 1 ? "" : "s"} in flight on the source (how ${lost.length === 1 ? "it" : "they"} ended is not known here)`);
-      cleared.push(...(this.options.settle?.(id) ?? []));
-    } catch (error) {
-      return fail(2, this.step.what, error instanceof Error ? error.message : String(error));
-    }
-    did(`settle what the copy carried: ${cleared.join("; ") || "nothing"}`);
-    this.step = undefined;
     at(3, "remove stale git lock files");
     try {
       for (const lock of this.gitLocks()) rmSync(lock, { force: true });
@@ -967,6 +958,7 @@ export class WorkspaceCore {
       generation: this.workspace.generation,
       applied: this.applied,
       ...(this.failure && this.failure.generation > this.applied ? { failed: { generation: this.failure.generation, ...(this.failure.service ? { service: this.failure.service } : {}) } } : {}),
+      ...(this.options.session && !this.options.session().running ? { session: false as const } : {}),
     };
   }
 
@@ -1183,6 +1175,23 @@ export class WorkspaceCore {
   // server tells the daemon its pid (`/host { pid, providers? }`); nothing is guessed from names of the daemon's own.
   private hostSeen: HostSeen = new Map();
 
+  /** For /state: what this disk carried when this sandbox first met it, and the hosts still settled (version, and whether it is one the table claims). */
+  private carriedState(): { from?: string; cleared: string[]; at?: string; hosts: Array<{ host: string; base: string; version?: string; claimed: boolean }> } | undefined {
+    const id = this.options.sandbox?.id;
+    if (!id) return undefined;
+    const last = lastSettle(this.options.stateDir, id);
+    const hosts = settledHosts(this.options.stateDir, id);
+    return last || hosts.length ? { ...(last?.from ? { from: last.from } : {}), cleared: last?.cleared ?? [], ...(last?.at ? { at: last.at } : {}), hosts } : undefined;
+  }
+
+  /** The one settle step (src/hosts.ts `settleCopy`) for this workspace; what a host tender needs to forget goes with it. */
+  private settleNow(sandboxId: string): Settled {
+    if (!sandboxId) return { copy: false, cleared: [] };
+    const settled = settleCopy(this.options.stateDir, sandboxId, this.options.carried ?? {});
+    if (settled.copy) this.hostSeen.clear();
+    return settled;
+  }
+
   /** The host's server as registered, if its process is alive. */
   host(): { pid: number; providers: string[] } | undefined {
     try {
@@ -1204,7 +1213,6 @@ export class WorkspaceCore {
     writeFileSync(file, `${JSON.stringify({ pid, providers: providers.map(String).filter(Boolean).slice(0, 20) })}\n`);
     this.hostSeen.clear();
     const host = this.host();
-    if (host) this.options.hostRegistered?.(host.pid);
     return host ? { host } : {};
   }
 
@@ -1212,9 +1220,11 @@ export class WorkspaceCore {
   private hostWork(now: number): string[] {
     const host = this.host();
     if (!host) return [];
-    const judged = hostWorkOf(processTable(), host, this.hostSeen, now);
+    const table = processTable();
+    const judged = hostWorkOf(table, host, this.hostSeen, now);
     this.hostSeen = judged.seen;
-    return judged.work;
+    // And what only the host's own state shows: a turn in flight (a long think uses no CPU and asks nothing).
+    return [...judged.work, ...turnsInFlight(table, { ...(this.options.carried ?? {}), now })];
   }
 
   /** Names of the runs that have no result yet and whose process is alive. */
@@ -1225,7 +1235,7 @@ export class WorkspaceCore {
     } catch {}
     return names.filter(name => {
       const dir = this.runDir(name);
-      if (existsSync(join(dir, "status"))) return false;
+      if (existsSync(join(dir, "status")) || existsSync(join(dir, "carried"))) return false;
       try {
         process.kill(Number(readFileSync(join(dir, "pid"), "utf8")) || -1, 0);
         return true;
@@ -1237,13 +1247,15 @@ export class WorkspaceCore {
 
   private async answer(route: string, body: unknown, id?: string): Promise<{ status: number; reply: unknown }> {
     if (route === "/alive") return { status: 200, reply: this.workInHand() };
+    // A hold or a host with no counted session running has nothing to hold the sandbox through: said, not left to be found out.
+    const noSession = this.options.session && !this.options.session().running ? { session: { running: false }, warning: "No counted session is running in this sandbox, so nothing here can keep it: it goes at its idle timeout after the last call from outside. Only a client outside can start the session (rlocal's client does with its next call); this request was recorded." } : {};
     if (route === "/keep") {
       const asked = (body ?? {}) as { minutes?: number };
-      return { status: 200, reply: { where: this.where(), ...(asked.minutes === undefined ? { ...(this.keep() ? { kept: this.keep() } : {}), limit: KEEP_MAX_MINUTES } : this.setKeep(asked.minutes)) } };
+      return { status: 200, reply: { where: this.where(), ...noSession, ...(asked.minutes === undefined ? { ...(this.keep() ? { kept: this.keep() } : {}), limit: KEEP_MAX_MINUTES } : this.setKeep(asked.minutes)) } };
     }
     if (route === "/host") {
       const asked = (body ?? {}) as { pid?: number; providers?: string[] };
-      return { status: 200, reply: { where: this.where(), ...(asked.pid === undefined ? (this.host() ? { host: this.host() } : {}) : this.setHost(Number(asked.pid), Array.isArray(asked.providers) ? asked.providers : [])) } };
+      return { status: 200, reply: { where: this.where(), ...noSession, ...(asked.pid === undefined ? (this.host() ? { host: this.host() } : {}) : this.setHost(Number(asked.pid), Array.isArray(asked.providers) ? asked.providers : [])) } };
     }
     // A request is work when it arrives and when it is answered; the upward path's replies are another request's tail.
     const counts = route !== "/up/reply";
@@ -1479,7 +1491,7 @@ export class WorkspaceCore {
   }
 
   /** What is known of a run by its files: finished (exit code), still running, or unknown (it has no result and no process). */
-  private readRun(name: string): { exitCode?: number; output: string; running?: boolean; unknown?: boolean; name: string; ranOn?: number } {
+  private readRun(name: string): { exitCode?: number; output: string; running?: boolean; unknown?: boolean; name: string; ranOn?: number; carried?: string } {
     const dir = this.runDir(name);
     let output = "";
     try {
@@ -1490,7 +1502,12 @@ export class WorkspaceCore {
     try {
       ranOn = Number(readFileSync(join(dir, "ranOn"), "utf8")) || undefined;
     } catch {}
-    const base = { name, output, ...(ranOn ? { ranOn } : {}) };
+    // A run of the sandbox this disk was copied from: readable, and never this sandbox's own running one.
+    let carried: string | undefined;
+    try {
+      carried = readFileSync(join(dir, "carried"), "utf8").trim() || "another sandbox";
+    } catch {}
+    const base = { name, output, ...(ranOn ? { ranOn } : {}), ...(carried ? { carried } : {}) };
     try {
       return { ...base, exitCode: Number(readFileSync(join(dir, "status"), "utf8").trim()) };
     } catch {}
@@ -1506,7 +1523,7 @@ export class WorkspaceCore {
       }
     } catch {}
     // No result and nothing running: it was started and how it ended is not known. Never "it did not run".
-    return alive ? { ...base, running: true } : { ...base, unknown: true };
+    return alive && !carried ? { ...base, running: true } : { ...base, unknown: true };
   }
 
   /** Starts `command` detached from this process (it holds no stdin and survives the daemon); resolves when it has started. */
