@@ -981,7 +981,8 @@ test("S5: the environment's listing inside another answer is bounded: late work 
   assert.equal(await within(Promise.resolve("rows"), 40, "not listed"), "rows");
   await assert.rejects(within(Promise.reject(new Error("no")), 40, "not listed"), /no/);
   const server = readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8");
-  assert.match(server, /within\(listed, LISTING_LIMIT_MS/);
+  // The bound covers the whole listing, the reading of the project's file included (live run 4): what is left of it is what the asking gets.
+  assert.match(server, /within\(listed, Math\.max\(1000, LISTING_LIMIT_MS - \(Date\.now\(\) - began\)\)/);
   assert.match(server, /timeoutMs: LISTING_EACH_MS/);
 });
 
@@ -1666,6 +1667,13 @@ test("door B S3 run 2: a result returned while a generation is building ENDS wit
   assert.equal(buildingLine({ sandbox, branch: "b", generation: 4, applied: 3, failed: { generation: 4 } } as never), "", "a failed build is said as the failure, not as building");
   assert.equal(buildingLine(undefined), "");
   assert.match(buildingLine({ branch: "main", generation: 2, applied: 1 }), /^Generation 2 is building: the addresses still answer generation 1/);
+  // Per service, from /state.services: the words agree with what a curl to each then gets.
+  const at4 = { sandbox, branch: "b", generation: 4, applied: 3 };
+  assert.match(buildingLine(at4, { web: 3, api: 4 }), /^Generation 4 is building; api is at 4, web is at 3\. web still answers the OLD code at its public address until it is at 4, so a request you make yourself now \(curl, a browser\) to it reads the old code\. Ask through railway_run \(it waits for the build\) or wait with railway_status, then look\./);
+  assert.match(buildingLine(at4, { web: 3, api: 3 }), /^Generation 4 is building; api is at 3, web is at 3\. api, web still answer the OLD code at their public addresses until they are at 4, so a request you make yourself now \(curl, a browser\) to one of them reads the old code\./);
+  assert.match(buildingLine(at4, { web: 4, api: 4 }), /^Generation 4 is building; api is at 4, web is at 4: every routed service already answers generation 4, and the generation is live once the rest of it is applied\./);
+  assert.equal(buildingLine(at4, {}), line, "no services said: the line as before");
+  assert.equal(buildingLine({ ...at4, applied: 4 }, { web: 4 }), "", "live: nothing to say, whatever the services");
   // It is the LAST line, of the text and of the summary, after however long a listing of files; and it is not said twice.
   const long = { content: [{ type: "text" as const, text: ["In sandbox launchpad-ab55 (db374178), branch launchpad-ab55, generation 4 (generation 3 is live; 4 is building).", "Changed 4 files in the sandbox.", ...Array.from({ length: 200 }, (_, index) => `${index + 1}: code`)].join("\n") }], structuredContent: { summary: "x", where: { generation: 4, applied: 3 } } };
   const ended = server.withBuildingLine(long, line);
@@ -1690,6 +1698,8 @@ test("door B S3 run 2: a result returned while a generation is building ENDS wit
     const written = await say("railway_write", { files: [{ path: "apps/api/src/new.ts", content: "export const n = 1;\n" }] });
     assert.notEqual(written.isError, true);
     assert.match(last(written), /^Generation 3 is building: the public addresses still answer generation \d until it is live/);
+    // An edit and a write stay ONE request each: no /state is asked for them (the per-service line is for up and status, which ask the daemon anyway).
+    assert.equal(daemon.requests.filter(request => request.route === "/state").length, 0);
     // A run waits behind the barrier, so its own answer is on the new generation and carries no such line.
     const ran = await say("railway_run", { command: "true" });
     assert.match(ran.content[0]!.text, /on generation 3/);
@@ -1724,6 +1734,15 @@ test("door A S7 run 1: a save this tool stopped waiting for is said as what is K
   const flying = server.saveOutcome({ name: "n", status: 0, timedOut: true, output: "asking the platform to take the disk (attempt 1 of 3)\n", listed: false, limitSeconds: 280 });
   assert.deepEqual([flying.saved, flying.state], [false, "in-progress"]);
   assert.match(flying.words, /^NOT SAVED YET, in progress: the platform was asked to take the disk .*No save named "n" is listed now\..*Tell the person: not saved yet, still in progress; do not give them the name as a way back until it is listed\.$/);
+  // The client's own lines (14a5811, 8c7712a): asked is in progress; answered is still not saved, the copy is unchecked and unlisted.
+  const asking = "  asking the platform to save the disk of sandbox e68bdf55-c537-4bf9-bc96-3a37ef259ca0 as unchecked.e68bdf55.1765012345\n";
+  const answered = `${asking}  the platform has answered: the disk is saved; held as unchecked.e68bdf55.1765012345 until it is checked: it becomes n once nothing is seen to have changed while it was taken\n`;
+  assert.equal(remote.readTimedOut(asking, remote.SAVE_ASKED).state, "in-progress");
+  assert.deepEqual([remote.platformAnswered(asking), remote.platformAnswered(answered), remote.platformAnswered(`${answered}${asking}`)], [false, true, false], "a retry's asking after an answer is asking again");
+  const checking = server.saveOutcome({ name: "n", status: 0, timedOut: true, output: answered, listed: false, limitSeconds: 280 });
+  assert.deepEqual([checking.saved, checking.state], [false, "in-progress"]);
+  assert.match(checking.words, /^NOT SAVED YET, in progress: the platform has taken the disk, and the client was still CHECKING it .*is deleted if anything changed in the sandbox while it was taken.*No save named "n" is listed now\..*Tell the person: not saved yet, the copy is being checked; do not give them the name as a way back until it is listed\.$/);
+  assert.equal(server.saveOutcome({ name: "n", status: 0, timedOut: true, output: `${answered}error Nothing was saved: files in sandbox e68bdf55 changed while the platform took the disk\n`, listed: false, limitSeconds: 280 }).state, "failed", "a refusal after the answer is the outcome");
   // Neither: nothing is claimed.
   const unknown = server.saveOutcome({ name: "n", status: 0, timedOut: true, output: "  waiting for the sandbox to stop writing\n", listed: true, limitSeconds: 280 });
   assert.deepEqual([unknown.saved, unknown.state], [false, "unknown"]);
@@ -1742,4 +1761,21 @@ test("door A S7 run 1: a save this tool stopped waiting for is said as what is K
   assert.equal(there.state, "in-flight");
   assert.match(there.words, /^Sandbox abc is NOT KNOWN TO BE DELETED: .*the platform still lists it\. Its last line was: "exporting the branch"\..*say it is deleted only when it is not listed\.$/);
   assert.equal(server.destroyOutcome({ what: "Fork a", output: "", stillListed: undefined, limitSeconds: 100 }).state, "unknown");
+});
+
+test("live run 4: the environment's listing is one asking shared by a status's local look and its answer (started beside a slow look, not after it), and asked afresh once that answer is old", async () => {
+  const server = await import("../../mcp/server.ts");
+  const held = new Map<string, { at: number; answer: Promise<string> }>();
+  let asked = 0;
+  const ask = async () => `listing ${(asked += 1)}`;
+  const first = server.sharedAsking("dir|", ask, 10_000, held);
+  const second = server.sharedAsking("dir|", ask, 10_000, held);
+  assert.equal(first, second, "the same asking, not a second one");
+  assert.equal(await second, "listing 1");
+  assert.equal(await server.sharedAsking("other|", ask, 10_000, held), "listing 2", "another directory asks for itself");
+  held.get("dir|")!.at -= 11_000;
+  assert.equal(await server.sharedAsking("dir|", ask, 10_000, held), "listing 3", "an old answer is not given again");
+  // An asking that fails is the caller's to hear, and does not crash the process when nobody waits for it.
+  const failing = server.sharedAsking("bad|", async () => { throw new Error("no platform"); }, 10_000, held);
+  await assert.rejects(failing, /no platform/);
 });

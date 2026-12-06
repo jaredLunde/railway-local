@@ -1228,6 +1228,14 @@ export function readTimedOut(output: string, asked?: RegExp): { state: "failed" 
 /** The line `rlocal sandbox save` prints when it asks the platform to take the disk. Until the client prints one, a timed-out save is never called in progress. */
 export const SAVE_ASKED = /\b(asking|asked) the platform\b[^\n]*\b(save|capture|disk|template)\b/i;
 
+/** The line the client prints when the platform has taken the disk (14a5811). That is not "saved": the copy is held under an unchecked name until the client's check passes (8c7712a). */
+export const SAVE_ANSWERED = /\bthe platform has answered: the disk is saved\b/i;
+/** True when the last thing the client said of the platform's part is that it answered (no newer asking after it). Pure. */
+export function platformAnswered(output: string): boolean {
+  const lines = output.split(/\r?\n/);
+  return lines.findLastIndex(line => SAVE_ANSWERED.test(line)) > lines.findLastIndex(line => SAVE_ASKED.test(line));
+}
+
 /** Runs `rlocal sandbox …` on this machine and waits for it, up to a limit. */
 export function runCli(site: Site, args: string[], timeoutMs: number): Promise<{ status: number; output: string; timedOut: boolean }> {
   return new Promise(done => {

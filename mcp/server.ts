@@ -730,9 +730,13 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
   }
   requireDocker();
   const deadline = Date.now() + waitOf(input.wait_seconds) * 1000;
+  // A local look that is slow (a loaded machine; another copy holding the name) does not hold the listing back: it is
+  // started beside the look, bounded from then, and whoever needs it below takes that same answer.
+  const beside = workspaceMode() && !input.view ? setTimeout(() => void environmentListing(options), LISTING_BESIDE_MS) : undefined;
   try {
     return await localStatus(input, options, deadline);
   } catch (error) {
+    clearTimeout(beside);
     // This machine could not answer for the project (seen: another copy of it runs here under the same name). What
     // there is to pick up in the environment is still worth the call; the local refusal is said with it.
     const listing = workspaceMode() && !input.view ? await environmentListing(options) : "";
@@ -742,6 +746,8 @@ async function toolStatus(input: SliceInput & { wait_seconds?: number; view?: bo
     if (said !== message) return text([said, listing].filter(Boolean).join("\n"));
     if (!listing) throw error;
     return text(`Nothing is known to run for this directory on this machine: ${message}\n${listing}`);
+  } finally {
+    clearTimeout(beside);
   }
 }
 
@@ -1638,6 +1644,7 @@ export function saveOutcome(given: { name: string; status: number; timedOut: boo
   const said = remote.readTimedOut(given.output, remote.SAVE_ASKED);
   const stopped = `this tool stopped waiting after ${given.limitSeconds} s and the client had not ended`;
   if (said.state === "failed") return { saved: false, state: "failed", words: `NOT SAVED: ${said.line} (The client said so and did not exit; ${stopped}.) ${listed}${given.listed ? ` If it is listed it is a copy the client did not vouch for: do not start from it.` : ""} ${lost} Tell the person: not saved, and why.` };
+  if (said.state === "in-progress" && remote.platformAnswered(given.output)) return { saved: false, state: "in-progress", words: `NOT SAVED YET, in progress: the platform has taken the disk, and the client was still CHECKING it when ${stopped}. Until that check passes the copy is held under an unchecked name, is not listed, and is deleted if anything changed in the sandbox while it was taken; it gets the name "${name}" only when the check passes. ${listed} It is saved only when railway_plan lists "${name}"; until then ${lost.charAt(0).toLowerCase()}${lost.slice(1)} Tell the person: not saved yet, the copy is being checked; do not give them the name as a way back until it is listed.` };
   if (said.state === "in-progress") return { saved: false, state: "in-progress", words: `NOT SAVED YET, in progress: the platform was asked to take the disk ("${said.line}") and the client had not reported the end when ${stopped}. ${listed} It is saved only when railway_plan lists "${name}" AND a later railway_save or railway_plan says so; until then ${lost.charAt(0).toLowerCase()}${lost.slice(1)} Tell the person: not saved yet, still in progress; do not give them the name as a way back until it is listed.` };
   return { saved: false, state: "unknown", words: `NOT SAVED, and why is not known: ${stopped}, without saying that the platform had been asked for the disk or that anything failed. Its last line was: ${said.line ? `"${said.line}"` : "(it printed nothing)"}. ${listed}${given.listed ? " A listed copy the client did not finish vouching for is not one to start from." : ""} ${lost} Tell the person: not saved; the reason is not known; railway_save again.` };
 }
@@ -2092,8 +2099,29 @@ export function lateListing(live: Parameters<typeof describeRows>[0] extends Arr
   return `${describeRows(rows, { inside })}\nThis is the platform's list only: what each sandbox is doing (branch, generation) was not read, because asking them took more than ${seconds} s. railway_status again, or railway_status sandbox="<name>", asks.`;
 }
 
-async function environmentListing(options: Options): Promise<string> {
+/**
+ * One asking shared by everyone who wants the same answer within a few seconds: a status starts the listing while its
+ * local look is still going (below), and takes that same answer when the look ends. Exported for its test.
+ */
+const listingsAsked = new Map<string, { at: number; answer: Promise<string> }>();
+export function sharedAsking(key: string, ask: () => Promise<string>, forMs = 10_000, held = listingsAsked): Promise<string> {
+  const had = held.get(key);
+  if (had && Date.now() - had.at < forMs) return had.answer;
+  const answer = ask();
+  answer.catch(() => {});
+  held.set(key, { at: Date.now(), answer });
+  return answer;
+}
+
+/** How long a status's local look may go on before the environment's listing is started beside it (live run 4: the listing's 8 s began only after a 15 s look). */
+const LISTING_BESIDE_MS = 1500;
+
+const environmentListing = (options: Options): Promise<string> => sharedAsking(`${options.cwd}|${options.instance ?? ""}`, () => listEnvironment(options));
+
+async function listEnvironment(options: Options): Promise<string> {
   if (!workspaceMode() || remote.sandboxBackend() !== "raildev") return "";
+  // The bound covers everything this does, the reading of the project's file included (it is synchronous and was outside the bound).
+  const began = Date.now();
   let site: remote.Site;
   try {
     site = remote.siteFor(options);
@@ -2115,7 +2143,7 @@ async function environmentListing(options: Options): Promise<string> {
     })();
     listed.catch(() => {});
     const late = "\u0000late";
-    const got = await within(listed, LISTING_LIMIT_MS, late);
+    const got = await within(listed, Math.max(1000, LISTING_LIMIT_MS - (Date.now() - began)), late);
     if (got !== late) return got;
     // The platform's list came back and the sandboxes' own answers did not all: the list is given, with what was not asked said.
     return lateListing(live, labels, LISTING_LIMIT_MS, calls.getStore()?.caller !== undefined);
@@ -2632,23 +2660,29 @@ export function withBuildingLine(output: ToolResult, line: string): ToolResult {
  */
 async function sayBuilding(name: string, args: Record<string, unknown>, output: ToolResult): Promise<ToolResult> {
   let where = (output.structuredContent as { where?: Where } | undefined)?.where;
-  let waited = false;
-  if (!where && (name === "railway_up" || name === "railway_status")) {
-    const channel = channelFor(args);
-    if (!channel) return output;
-    const ask = async (): Promise<Where | undefined> => ((await channel.request("/state", {}, { timeoutMs: 3000 })) as { where?: Where } | undefined)?.where;
-    where = await ask();
-    if (name === "railway_status" && args.wait_seconds !== 0 && buildingLine(where)) {
-      const bound = Math.min(typeof args.wait_seconds === "number" && args.wait_seconds > 0 ? args.wait_seconds * 1000 : BUILD_WAIT_MS, BUILD_WAIT_MS);
-      progress(`generation ${where!.generation} is building: waiting for it`, 0, 1);
-      await channel.request("/wait", {}, { timeoutMs: bound }).catch(() => undefined);
-      const building = where!.generation;
-      where = await ask();
-      waited = !buildingLine(where) && (where?.applied ?? 0) >= building;
-      if (waited) return withBuildingLine(output, `Generation ${building} is live now (this call waited for its build): the addresses answer it.`);
-    }
+  const asksDaemon = name === "railway_up" || name === "railway_status";
+  if (!where && !asksDaemon) return output;
+  // An edit, a write and a run stay one request each: their own reply says where the workspace is, and just after an
+  // edit every service is still on the generation before, which is what the general line says.
+  if (where) return withBuildingLine(output, buildingLine(where));
+  const channel = channelFor(args);
+  if (!channel) return withBuildingLine(output, buildingLine(where));
+  // One request: where the workspace is, and which generation each routed service's replicas run now (`services`, when the daemon says).
+  type Said = { where?: Where; services?: Record<string, number> };
+  const ask = async (): Promise<Said> => ((await channel.request("/state", {}, { timeoutMs: 3000 }).catch(() => undefined)) as Said | undefined) ?? {};
+  let state = await ask();
+  // An edit's own reply is the newer fact about where; the daemon's answer is used when it is at least as new.
+  if (!where || (state.where && state.where.generation >= where.generation)) where = state.where ?? where;
+  if (name === "railway_status" && args.wait_seconds !== 0 && buildingLine(where)) {
+    const bound = Math.min(typeof args.wait_seconds === "number" && args.wait_seconds > 0 ? args.wait_seconds * 1000 : BUILD_WAIT_MS, BUILD_WAIT_MS);
+    const building = where!.generation;
+    progress(`generation ${building} is building: waiting for it`, 0, 1);
+    await channel.request("/wait", {}, { timeoutMs: bound }).catch(() => undefined);
+    state = await ask();
+    where = state.where ?? where;
+    if (!buildingLine(where) && (where?.applied ?? 0) >= building) return withBuildingLine(output, `Generation ${building} is live now (this call waited for its build): the addresses answer it.`);
   }
-  return withBuildingLine(output, buildingLine(where));
+  return withBuildingLine(output, buildingLine(where, state.services));
 }
 
 export async function callTool(name: string, input: unknown, notify?: (message: string, done?: number, total?: number) => void, caller?: string): Promise<ToolResult> {

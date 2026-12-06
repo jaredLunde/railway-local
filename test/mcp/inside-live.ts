@@ -56,7 +56,7 @@ for (const began = Date.now(); !slot; ) {
   if (!slot) await sleep(5000);
 }
 
-const { mintToken, liveSandboxes, destroySandbox } = await import("../../src/raildev.ts");
+const { mintToken, liveSandboxes, destroySandbox, listTemplates } = await import("../../src/raildev.ts");
 const { useTarget } = await import("../../src/sandbox.ts");
 const facts = fixture();
 let created: string[] = [];
@@ -154,7 +154,7 @@ try {
     await sample().catch(() => {});
     beside[name] = { load1: Math.round(loadavg()[0]! * 10) / 10, ...(sampled ? { sandbox: sampled.said } : {}) };
     const ok = expect.test(said);
-    run.check(name, ok, `${Date.now() - began} ms (load ${beside[name]!.load1}${sampled ? `; sandbox cpu ${sampled.said.pressure}, steal ${sampled.said.stealPercent ?? "n/a"} %` : ""}): ${said.slice(0, ok ? 300 : 1500)}`);
+    run.check(name, ok, `${Date.now() - began} ms (load ${beside[name]!.load1}${sampled ? `; sandbox cpu ${sampled.said.pressure}, steal ${sampled.said.stealPercent ?? "n/a"} %` : ""}): ${ok && said.length > 900 ? `${said.slice(0, 300)}\n… (${said.length - 900} characters left out) …\n${said.slice(-600)}` : said.slice(0, 1500)}`);
     if (!ok && Object.keys(evidence).length < 6) await keep(name).catch(() => {});
     return said;
   };
@@ -175,6 +175,9 @@ try {
   run.check("any sandbox: the second checkout has no record of any sandbox", recordOf(other.project) === undefined, other.project);
   const listing = await call("any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing", "railway_status", { ...there, wait_seconds: 0 }, new RegExp(`sandbox(es)? (is|are) running in this environment:[\\s\\S]*${name} \\(${base.id.slice(0, 8)}\\)[^\\n]*branch ${name}, generation \\d+`));
   run.note("the listing", listing.slice(listing.indexOf("running in this environment") - 12));
+  // The listing's bound (run 3, run 4): if the first answer was the platform's list only, it said so and what to do; the answer checked above is then the second.
+  const lateFirst = lateListings["any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing"];
+  run.check("listing bound: a listing that ran out of its bounded time gave the platform's list and said what was not read (or the listing answered within its bound)", !lateFirst || /This is the platform's list only: what each sandbox is doing \(branch, generation\) was not read, because asking them took more than \d+ s\. railway_status again/.test(lateFirst.said), lateFirst ? `first answer at ${lateFirst.firstMs} ms: ${lateFirst.said}` : `answered within its bound: ${run.timings["any sandbox: railway_status with no local record lists the environment's sandboxes with name, branch, generation and what each is doing"]} ms`);
   await call("any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses", "railway_status", { ...there, sandbox: name }, new RegExp(`(^|\\n)Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home[\\s\\S]*In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}, generation \\d+[\\s\\S]*Changes: branch ${name} at [0-9a-f]{8}`));
   await call("any sandbox: from the first checkout the same call says it is home", "railway_status", { sandbox: base.id.slice(0, 8) }, /is your home workspace/);
   hold(await call("any sandbox: railway_read by name from the second checkout", "railway_read", { ...there, sandbox: name, paths: ["apps/api/src/index.ts"] }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}[\\s\\S]*--- apps/api/src/index\\.ts`)));
@@ -188,7 +191,9 @@ try {
   run.check("hand-over: a native write is made inside the sandbox, as through door A", /^1$/m.test(native.output), native.output.trim().slice(-200));
   await call("hand-over: door B's edit from what it read before the native write is refused, never merged over it", "railway_edit", { path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // overwritten`, hash: held }, /Nothing was changed[\s\S]*the file is not what the hash names[\s\S]*may ALREADY BE APPLIED[\s\S]*railway_read reads the file and gives its hash/);
   await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
-  await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nWiring: (all \d+ checks passed|\d+ of \d+ checks FAILED)/);
+  const checkedByName = await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nWiring: (all \d+ checks passed|\d+ of \d+ checks FAILED)/);
+  // The slice is the api alone, and the platform lists an address for every service of the project: the ones left out are named in one line, never requested, never a failure (door A S6).
+  run.check("check by name: a service left out of the sandbox's slice is listed as not in this sandbox, and its address is not requested or failed", /\nNot in this sandbox \(left out of its slice by design, so (its address was|their addresses were) not requested and (is|are) no failure\): [^\n]*\bweb\b[^\n]*\./.test(checkedByName) && !/A PAGE A PERSON WOULD OPEN FAILS/.test(checkedByName) && !/\n\s+(\d{3}|NO ANSWER) web https:/.test(checkedByName), checkedByName.split("\n").filter(line => /Not in this sandbox|NOT counted|Pages requested|A PAGE/.test(line)).join(" | ").slice(0, 600) || checkedByName.slice(-400));
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
   }
   // sandbox= on the tools that are not the six (docs/speed/mcp.md 8.1): reads reach any sandbox; tools that act through a checkout's record refuse one it does not hold.
@@ -208,6 +213,15 @@ try {
   const pair = [fresh[at]!, fresh[at + 1]!];
   const shifted = await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n"), hash: held }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
   hold(shifted);
+  // Returned while the edit's generation is building (door B S3 run 2): each result ENDS with which generation the addresses still answer.
+  const BUILDING = /\nGeneration \d+ is building[;:][^\n]*Ask through railway_run \(it waits for the build\) or wait with railway_status, then look\. Any answer's X-Rlocal-Generation header \(curl -i\) says which generation gave it\.$/;
+  const lastLine = (text: string): string => text.trimEnd().split("\n").at(-1)!.slice(0, 500);
+  run.check("building line: the edit's result ends with which generation the addresses still answer, and how to ask for the new one", BUILDING.test(shifted.trimEnd()), lastLine(shifted));
+  const upDuring = await call("building line: railway_up called while that generation is building says the same at its end", "railway_up", {}, /Started in the background|already/);
+  run.check("building line: railway_up's result ends with it (or the generation was live by the time the daemon was asked)", BUILDING.test(upDuring.trimEnd()) || !/is building[;:]/.test(upDuring), lastLine(upDuring));
+  run.note("building line: per service on railway_up, when the daemon says (/state.services, 2259fd3)", /is building; \S+ is at \d+/.test(upDuring) ? lastLine(upDuring) : "no per-service line: the daemon in this sandbox gave no services, or the generation was live already");
+  const statusDuring = await call("building line: one waiting railway_status waits for that build too, and says the generation is live (it never says READY of the generation before while the new one builds)", "railway_status", {}, /Generation \d+ is live now \(this call waited for its build\): the addresses answer it\.$|^(?![\s\S]*is building[;:])[\s\S]*: READY/);
+  run.note("building line: what the waiting status ended with", lastLine(statusDuring));
   run.check("after: the edit's result shows the edited region as the file now stands, with its line numbers (the daemon's reply, no second read)", /As the file now stands[^\n]*\n--- apps\/api\/src\/index\.ts, lines \d+-\d+ ---\n\d+: /.test(shifted), shifted.split("\n").filter(line => /^--- |^\d+: /.test(line)).slice(0, 4).join(" | ").slice(0, 300) || "(no region)");
   run.check("local copy: the result of an edit made from the checkout that holds the file says the copy on this machine is now old", /\nOn this machine apps\/api\/src\/index\.ts is now OLD: the copy here is the code as it was when the sandbox was created/.test(shifted), shifted.split("\n").find(line => line.startsWith("On this machine")) ?? "(no such line)");
   await call("local copy: railway_status from that checkout lists the files that are old on this machine", "railway_status", { wait_seconds: 0 }, /changed in the sandbox since, so on this machine (it is|they are) OLD: [^\n]*apps\/api\/src\/index\.ts/);
@@ -245,6 +259,17 @@ try {
   await call("pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed", "railway_check", { pages: ["/api/status", "api:/no-such-page"] }, /Pages requested as a browser would \(none answered 5xx\):[\s\S]*200 api https:\/\/\S+\/api\/status[\s\S]*404 api https:\/\/\S+\/no-such-page/);
   await call("production: after the passing check, railway_status says production is behind what was verified, and how to ship", "railway_status", { wait_seconds: 0 }, /PRODUCTION IS BEHIND what was verified: railway_check passed on generation \d+ with \d+ uncommitted changes? on top of commit [0-9a-f]{8}, and origin\/main \(as this repository last fetched it, at [0-9a-f]{8}\) does not have (that change|those changes)/);
 
+  if (FULL) {
+  // ---- railway_save (door A S7 run 1): whichever way the save ends, the result says whether it is listed and ends with what to tell the person ----
+  const saveName = `mcp-live-${nonce}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40);
+  const savedSaid = await call("save: railway_save's result ends with what to tell the person, and says whether a save by that name is listed now", "railway_save", { name: saveName }, /(A save named "[^"]+" IS listed now|No save named "[^"]+" is listed now|could not be read)[\s\S]*Tell the person: (saved|not saved)[^\n]*$/);
+  const toldSaved = /Tell the person: saved/.test(savedSaid);
+  const listedAfter = await listTemplates(facts.environmentId).then(list => list.some(entry => entry.name === saveName), () => undefined);
+  run.check("save: what the result tells the person agrees with the platform's list read afterwards (saved and listed, or not saved and not listed)", listedAfter === undefined ? false : toldSaved === listedAfter || (!toldSaved && /in progress/.test(savedSaid)), `told: ${savedSaid.trimEnd().split("\n").at(-1)!.slice(-300)}; listed afterwards: ${listedAfter}`);
+  if (listedAfter !== false) await call("save: the template is deleted again", "railway_down", { template: saveName }, /deleted|there is no saved template/);
+  const leftOver = await listTemplates(facts.environmentId).then(list => list.some(entry => entry.name === saveName), () => undefined);
+  run.check("save: no template of this run is left on the platform", leftOver === false, `listed: ${leftOver}`);
+  }
   run.check("any sandbox: nothing was written in either checkout by any of it", !readFileSync(join(home.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && !readFileSync(join(other.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && recordOf(other.project) === undefined, "the nonce is in neither local file; the second checkout still has no sandbox record");
 
   // ---- 2. railway_open: what the tool does itself ------------------------------------------------------------------------
@@ -270,6 +295,21 @@ try {
   run.check("open: the CLI's own user configuration holds railway-dev as this server, at home in this sandbox", new RegExp(`"command":"node"[^\\n]*/opt/rlocal/mcp/server\\.ts[^\\n]*"cwdEnv":"/work/launchpad","inside":"${base.id}"`).test(cli.output), (/__config\n(.*)/.exec(cli.output)?.[1] ?? "").slice(0, 400));
   }
   run.check("open: with no host's server running in the sandbox, the result says nothing was registered with the daemon for the sandbox's lifetime, and what to do", /NOT DONE  the host's server is not running in the sandbox yet[^\n]*Call railway_open again once the environment has been added/.test(opened), opened.split("\n").find(line => line.includes("host's server is")) ?? "(no such line)");
+  if (FULL) {
+  // The home floor (a554e1b): a small sandbox with a host's server registered is said to be too small, in the daemon's
+  // words. No host is installed here, so a STAND-IN stands for its server: a sleeping process whose pid is in the
+  // host's own runtime file, which is what railway_open reads to register a host with the daemon. Removed afterwards.
+  await call("home floor: a stand-in for a host's server is started in the sandbox (a sleeping process named in the host's runtime file)", "railway_run", { where: "workspace", command: "mkdir -p /root/.t3/userdata && (nohup setsid sleep 1200 >/dev/null 2>&1 & echo \"{\\\"pid\\\":$!}\" > /root/.t3/userdata/server-runtime.json) && cat /root/.t3/userdata/server-runtime.json" }, /exit 0[\s\S]*"pid":\d+/);
+  const FLOOR = /TOO SMALL TO BE AN AGENT'S HOME: this small sandbox has [\d,]+ MB and an agent lives in it;[^\n]*a home needs a medium sandbox \(2 vCPU \/ 4 GB\) or larger/;
+  let floored = await call("home floor: railway_open with a host registered on a small sandbox", "railway_open", { note: "home floor" }, /is prepared to be opened as a remote environment/);
+  // The daemon judges the size once a host is registered; its answer can follow the registration by a few seconds.
+  if (!FLOOR.test(floored)) {
+    await sleep(16_000);
+    floored = await call("home floor: railway_status after the registration", "railway_status", { wait_seconds: 0 }, /./);
+  }
+  run.check("home floor: with a host registered, a small sandbox is said to be too small to be an agent's home, in the daemon's words (medium or larger), first in the result", FLOOR.test(floored), floored.split("\n").find(line => /TOO SMALL|home needs/.test(line))?.slice(0, 500) ?? floored.slice(0, 400));
+  await call("home floor: the stand-in is stopped and its runtime file removed", "railway_run", { where: "workspace", command: "kill $(sed -n 's/.*\"pid\":\\([0-9]*\\).*/\\1/p' /root/.t3/userdata/server-runtime.json) 2>/dev/null; rm -f /root/.t3/userdata/server-runtime.json; echo removed" }, /exit 0[\s\S]*removed/);
+  }
   numbers.openFirstMs = run.timings["open: railway_open prepares the sandbox in one exec and reports each stage, the SSH target and the person's steps"];
   numbers.openAgainMs = run.timings["open: a second railway_open finds everything in place (idempotent)"];
 

@@ -185,11 +185,21 @@ export function whereLine(where: Where): string {
  * still answer, and how to ask so that the answer is the new one. "" when the newest generation is live, or its build
  * failed (that is said as the failure). Pure.
  */
-export function buildingLine(where: Where | undefined): string {
+export function buildingLine(where: Where | undefined, services?: Record<string, number>): string {
   if (!where || !(where.applied < where.generation)) return "";
   const failed = (where as { failed?: { generation?: number } }).failed;
   if (failed?.generation !== undefined && failed.generation >= where.generation) return "";
-  return `Generation ${where.generation} is building: the ${where.sandbox ? "public addresses" : "addresses"} still answer generation ${where.applied} until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it.`;
+  const addresses = where.sandbox ? "public addresses" : "addresses";
+  const ask = "Ask through railway_run (it waits for the build) or wait with railway_status, then look. Any answer's X-Rlocal-Generation header (curl -i) says which generation gave it.";
+  // The daemon says which generation each routed service's live replicas run: the same number the router stamps on that service's answers.
+  const each = Object.entries(services ?? {}).filter(([, generation]) => Number.isInteger(generation)).sort(([a], [b]) => (a < b ? -1 : 1));
+  if (each.length) {
+    const behind = each.filter(([, generation]) => generation < where.generation).map(([name]) => name);
+    const at = each.map(([name, generation]) => `${name} is at ${generation}`).join(", ");
+    if (!behind.length) return `Generation ${where.generation} is building; ${at}: every routed service already answers generation ${where.generation}, and the generation is live once the rest of it is applied. ${ask}`;
+    return `Generation ${where.generation} is building; ${at}. ${behind.join(", ")} still answer${behind.length === 1 ? "s" : ""} the OLD code at ${behind.length === 1 ? "its" : "their"} ${addresses.replace(/es$/, behind.length === 1 ? "" : "es")} until ${behind.length === 1 ? "it is" : "they are"} at ${where.generation}, so a request you make yourself now (curl, a browser) to ${behind.length === 1 ? "it" : "one of them"} reads the old code. ${ask}`;
+  }
+  return `Generation ${where.generation} is building: the ${addresses} still answer generation ${where.applied} until it is live, so a request you make yourself now (curl, a browser) reads the OLD code. ${ask}`;
 }
 
 /** What the daemon's flush barrier (`/wait`) answers. */

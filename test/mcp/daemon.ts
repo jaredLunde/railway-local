@@ -13,6 +13,8 @@ export class StandInDaemon implements Channel {
   requests: Array<{ route: string; body: any }> = [];
   /** Which service a path belongs to. */
   serviceOf: (path: string) => string | undefined = path => /^apps\/([^/]+)\//.exec(path)?.[1];
+  /** `/state.services`: the generation each routed service's replicas run, when a test says. */
+  services?: (where: Where) => Record<string, number>;
   /** How long a build takes, and whether the build of a generation fails. */
   buildMs = 20;
   failBuild: (generation: number) => string[] | undefined = () => undefined;
@@ -141,6 +143,7 @@ export class StandInDaemon implements Channel {
       }
       return { where: this.at(), entries: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)) };
     }
+    if (route === "/state") return { where: this.at(), ...(this.services ? { services: this.services(this.at()) } : {}) };
     if (route === "/wait") {
       const failure = await this.barrier();
       return { where: this.at(), ...(failure ? { buildFailed: { generation: failure.generation, service: failure.service, lines: failure.lines } } : {}) };
