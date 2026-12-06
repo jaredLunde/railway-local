@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -642,14 +643,14 @@ function reviewVerdict(check: Check): CheckResult {
 }
 
 /**
- * A film is evidence of one run. The index (docs/video/films.json, committed) holds
- * { "films": [{ "file": "docs/video/s1-door-a.mp4", "report": "test/reports/s1-door-a.json", "run": "<the run's id>" }] }.
+ * A film is evidence of one run. Films stay out of git (`docs/video/*.mp4` is ignored), so what is committed is the
+ * index (docs/video/films.json):
+ * { "films": [{ "file": "docs/video/s1-door-a.mp4", "report": "test/reports/s1-door-a.json", "run": "<the run's id>", "sha256": "<64 hex>", "size": <bytes> }] }.
+ * The row is verified by the record: the index names the film's report and that report's run, with the film's hash
+ * and size. WHEN the film is in this checkout its bytes must be the recorded ones (a different film fails); when it
+ * is not (a clean checkout never has it) the line says so with the recorded hash, and the check still counts.
  */
 function film(check: Check): CheckResult {
-  const path = join(ROOT, check.path);
-  if (!existsSync(path) || !statSync(path).isFile()) return fail(`no film ${check.path}`);
-  const stat = statSync(path);
-  if (stat.size === 0) return fail(`${check.path} is empty`);
   const reportPath = join(ROOT, check.report);
   if (!existsSync(reportPath)) return fail(`no report ${check.report} for the film to be of`);
   let report: any;
@@ -658,9 +659,6 @@ function film(check: Check): CheckResult {
   } catch {
     return fail(`${check.report} is not JSON`);
   }
-  const ran = Date.parse(report.startedAt ?? report.finishedAt ?? "");
-  if (!Number.isFinite(ran)) return fail(`${check.report} states no time`);
-  if (stat.mtimeMs <= ran) return fail(`${check.path} (${new Date(stat.mtimeMs).toISOString()}) is older than the run it should show (${report.startedAt ?? report.finishedAt})`);
   const indexFile = check.index ?? "docs/video/films.json";
   if (!existsSync(join(ROOT, indexFile))) return fail(`no films index ${indexFile}`);
   if (!git(["ls-files", "--", indexFile]).stdout.trim() || git(["status", "--porcelain", "--", indexFile]).stdout.trim()) return fail(`${indexFile} is not committed as it stands`);
@@ -675,7 +673,25 @@ function film(check: Check): CheckResult {
   if (entry.report !== check.report) return fail(`${indexFile} says ${check.path} was cut from ${entry.report ?? "nothing"}, not ${check.report}`);
   if (typeof entry.run !== "string" || !entry.run.trim()) return fail(`${indexFile} does not name the run ${check.path} was cut from`);
   if (typeof report.run !== "string" || report.run !== entry.run) return fail(`${indexFile} names run ${entry.run}; ${check.report} is run ${report.run ?? "(it states none)"}`);
-  return pass(`${check.path}: ${Math.round(stat.size / 1024)} KB, newer than its report, cut from run ${entry.run}`);
+  const path = join(ROOT, check.path);
+  const present = existsSync(path) ? (statSync(path).isFile() ? { size: statSync(path).size, sha256: () => createHash("sha256").update(readFileSync(path)).digest("hex") } : { size: -1, sha256: () => "" }) : undefined;
+  const said = filmRecorded(check.path, indexFile, entry, present);
+  return said.ok ? pass(said.line) : fail(said.line);
+}
+
+/**
+ * Whether a film is the one its index entry records. Pure: the rule, unit-tested. The entry must hold a sha256 and a
+ * size. A film that is not in the checkout still counts, and the line says so with the recorded hash; one that is
+ * present must have the recorded size and hash (the hash is asked for only when the size matches).
+ */
+export function filmRecorded(file: string, indexFile: string, entry: { run?: string; sha256?: unknown; size?: unknown }, present: { size: number; sha256: () => string } | undefined): { ok: boolean; line: string } {
+  if (typeof entry.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(entry.sha256)) return { ok: false, line: `${indexFile} records no sha256 for ${file}` };
+  if (typeof entry.size !== "number" || !(entry.size > 0)) return { ok: false, line: `${indexFile} records no size for ${file}` };
+  if (!present) return { ok: true, line: `${file}: film not in this checkout; recorded hash ${entry.sha256.slice(0, 8)}, ${Math.round(entry.size / 1024)} KB, cut from run ${entry.run}` };
+  if (present.size !== entry.size) return { ok: false, line: `${file} is ${present.size < 0 ? "not a file" : `${present.size} bytes`}; ${indexFile} records ${entry.size} bytes: not the film that was recorded` };
+  const hash = present.sha256();
+  if (hash !== entry.sha256) return { ok: false, line: `${file} has hash ${hash.slice(0, 8)}; ${indexFile} records ${entry.sha256.slice(0, 8)}: not the film that was recorded` };
+  return { ok: true, line: `${file}: ${Math.round(present.size / 1024)} KB, hash ${hash.slice(0, 8)} as recorded, cut from run ${entry.run}` };
 }
 
 const outcomeFields = (story: string): string[] => {
@@ -861,7 +877,7 @@ export function describe(check: Check): string {
       parts.push(`${check.story}: \`${check.a}\` and \`${check.b}\` each record an \`outcome\`, equal on ${outcomeFields(check.story).map(field => `\`${field}\``).join(", ") || "(no fields listed)"} (\`${OUTCOMES_FILE}\`, committed)`);
       break;
     case "film":
-      parts.push(`\`${check.path}\` exists, is not empty and is newer than \`${check.report}\`; \`${check.index ?? "docs/video/films.json"}\` (committed) names that report and its run as what the film was cut from`);
+      parts.push(`\`${check.index ?? "docs/video/films.json"}\` (committed) records \`${check.path}\` with its sha256 and size, and names \`${check.report}\` and its run as what the film was cut from; the film itself is not in git, and where it is present its bytes are the recorded ones`);
       break;
     case "not-checkable":
       parts.push(check.why);

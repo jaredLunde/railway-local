@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, git, loadLedger, lockHistoryIds, lockIds, readOnlyProblem, render, retired, statusFrom, validate } from "./ledger/lib.ts";
+import { KINDS, LEDGER_MD, LOCK, embeddedRun, evaluate, filmRecorded, git, loadLedger, lockHistoryIds, lockIds, readOnlyProblem, render, retired, statusFrom, validate } from "./ledger/lib.ts";
 
 // Keeps the ledger honest under `npm test`.
 //
@@ -110,4 +110,27 @@ test("only the cheap kinds run here, and the ones that do not are never counted 
   const result = (await evaluate(probe, { fast: true }))["Z1"]!;
   assert.deepEqual(result.checks.map(check => check.result), ["skipped", "skipped"]);
   assert.equal(result.status, "not re-run");
+});
+
+test("a film is verified by its committed record, since films are not in git: absent it still counts and says so with the recorded hash; present it must be the recorded bytes", () => {
+  const sha = "65207e3a".padEnd(64, "0");
+  const entry = { run: "s1-door-a-20261206T052423Z", sha256: sha, size: 23877624 };
+  const absent = filmRecorded("docs/video/s1-door-a.mp4", "docs/video/films.json", entry, undefined);
+  assert.equal(absent.ok, true);
+  assert.match(absent.line, /film not in this checkout; recorded hash 65207e3a/);
+  const same = filmRecorded("docs/video/s1-door-a.mp4", "docs/video/films.json", entry, { size: 23877624, sha256: () => sha });
+  assert.equal(same.ok, true);
+  assert.match(same.line, /hash 65207e3a as recorded/);
+  // A film present with other bytes fails, by size first (the hash is not asked for) and by hash.
+  const otherSize = filmRecorded("f.mp4", "docs/video/films.json", entry, { size: 1, sha256: () => assert.fail("not hashed when the size differs") });
+  assert.equal(otherSize.ok, false);
+  const otherHash = filmRecorded("f.mp4", "docs/video/films.json", entry, { size: 23877624, sha256: () => "ab".repeat(32) });
+  assert.equal(otherHash.ok, false);
+  assert.match(otherHash.line, /has hash abababab; .* records 65207e3a: not the film that was recorded/);
+  // An entry without a hash or a size verifies nothing, present or not.
+  assert.equal(filmRecorded("f.mp4", "docs/video/films.json", { run: "r", size: 5 }, undefined).ok, false);
+  assert.equal(filmRecorded("f.mp4", "docs/video/films.json", { run: "r", sha256: sha }, undefined).ok, false);
+  assert.equal(filmRecorded("f.mp4", "docs/video/films.json", { run: "r", sha256: "short", size: 5 }, { size: 5, sha256: () => "short" }).ok, false);
+  // The films stay out of git.
+  assert.match(readFileSync(new URL("../.gitignore", import.meta.url), "utf8"), /^docs\/video\/\*\.mp4$/m);
 });

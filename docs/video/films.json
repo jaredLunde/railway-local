@@ -3,47 +3,65 @@
     {
       "file": "docs/video/s1-door-a.mp4",
       "report": "test/reports/s1-door-a.json",
-      "run": "s1-door-a-20261206T052423Z"
+      "run": "s1-door-a-20261206T052423Z",
+      "sha256": "65207e3a67c6de5c805e8edbbb59e6d70956d39a2a79c31629b44d87d5287f68",
+      "size": 23877624
     },
     {
       "file": "docs/video/s5-door-a.mp4",
       "report": "test/reports/s5-door-a.json",
-      "run": "s5-door-a-20261206T062702Z"
+      "run": "s5-door-a-20261206T062702Z",
+      "sha256": "48c02f4b5f30aefad43c83fae1cc1ee95563cfb7503518a64a9f16938aaf1c44",
+      "size": 10857256
     },
     {
       "file": "docs/video/s3-door-a.mp4",
       "report": "test/reports/s3-door-a.json",
-      "run": "s3-door-a-20261206T073303Z"
+      "run": "s3-door-a-20261206T073303Z",
+      "sha256": "01343afb9362088b2b43637e78bc1153bcfd2df2e753afe655f72deb1da4bc6a",
+      "size": 10566837
     },
     {
       "file": "docs/video/s5-door-b.mp4",
       "report": "test/reports/s5-door-b.json",
-      "run": "s5-door-b-20261206T073202Z"
+      "run": "s5-door-b-20261206T073202Z",
+      "sha256": "ac7094e6cd491343c122fac026f674db53212060ab5ac94bd8e514f293f096d9",
+      "size": 10993777
     },
     {
       "file": "docs/video/s6-door-b.mp4",
       "report": "test/reports/s6-door-b.json",
-      "run": "s6-door-b-20261206T061020Z"
+      "run": "s6-door-b-20261206T061020Z",
+      "sha256": "4a606b496e2459b033ff79871bdc8b4b767e02619647e03c98ebe6c0e3fe647b",
+      "size": 3313786
     },
     {
       "file": "docs/video/s6-door-a.mp4",
       "report": "test/reports/s6-door-a.json",
-      "run": "s6-door-a-20261206T075829Z"
+      "run": "s6-door-a-20261206T075829Z",
+      "sha256": "9d7e487e14d5c0cf17e69f401f55748fdebc4b6da0ef35236495eb0ca36ce346",
+      "size": 8050857
     },
     {
       "file": "docs/video/s8-door-b.mp4",
       "report": "test/reports/s8-door-b.json",
-      "run": "s8-door-b-20261206T082032Z"
+      "run": "s8-door-b-20261206T082032Z",
+      "sha256": "f0784403b1bbcaf0076639297e83bf64add516e0134713bc909d3f586b185bb8",
+      "size": 5238288
     },
     {
       "file": "docs/video/s3-door-b.mp4",
       "report": "test/reports/s3-door-b.json",
-      "run": "s3-door-b-20261206T102455Z"
+      "run": "s3-door-b-20261206T102455Z",
+      "sha256": "69a0e2452768de1405a6f1abee0cacab1a59285c57f4a075d2ee3e1d29a83fcd",
+      "size": 13091497
     },
     {
       "file": "docs/video/s7-door-a.mp4",
       "report": "test/reports/s7-door-a.json",
-      "run": "s7-door-a-20261206T101135Z"
+      "run": "s7-door-a-20261206T101135Z",
+      "sha256": "385d9d11fbd84c8e2a99ceb477596b083203c3058ee0812a0f62888802773ef5",
+      "size": 17373057
     }
   ]
 }
