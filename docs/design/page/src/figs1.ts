@@ -151,7 +151,7 @@ export const stories: Story[] = [
   ] },
   { id: "S2", ask: "Which of these three migrations is safe on real data?", beats: [
     { t: "Bring-up on forked data", see: "DATA line: what is mounted and its consistency. PRODUCTION line: unreachable.", wait: "As S1, plus the volume fork.", w: 3, at: "s", b: "volumes = db: fork.", a: "The same, then open it." },
-    { t: "Fork it three ways", see: "The fork tree filling in. The preview says “sealed for a fork” for one fork's time.", wait: "One clean stop of the services, one fork, two more from that fork, three ready procedures side by side.", w: 3, at: "f", b: "railway_fork.", a: SAME },
+    { t: "Fork it three ways", see: "The fork tree filling in. The preview says “sealed for a fork” while the three copies are taken.", wait: "One seal (a freeze by default), three copies of the base at once, three ready procedures side by side.", w: 3, at: "f", b: "railway_fork.", a: SAME },
     { t: "Prepare each candidate", see: "An edit in each fork, naming the fork.", wait: "R per edit from outside, pipelined across forks.", w: 1, at: "f", b: "edit, naming the fork.", a: "The same tool, relayed: about 2R (unmeasured)." },
     { t: "Sweep", see: "A table: one row per fork with command, exit, verdict and the generation it ran on.", wait: "Each migration's real time, side by side. Each runs once.", w: 2, at: "f", b: "railway_sweep.", a: SAME },
     { t: "Keep the second, carry on", see: "“Kept <name>; home is now <name>; its preview is <new address>; branches of all three are in your repository. Its data lasts as long as it runs.”", wait: "A verification that each loser's export is complete.", w: 1, at: "u", b: "The next tool call acts in the kept fork.", a: "Until run end to end: carries on in the kept fork through the tools, and is told so." },
@@ -167,7 +167,7 @@ export const stories: Story[] = [
     { t: "Ship it", see: "The agent calls railway_ship. The host asks approval, as for any tool.", wait: "The approval.", w: 0, at: "u", b: "Called directly.", a: "Relayed to the client on the user's machine: R more." },
     { t: "Verification", see: "“Verified: commit X on base Y, tree Z.”", wait: "The check, if the code moved since the last green one.", w: 2, at: "s", b: SAME, a: SAME },
     { t: "Push", see: "“Pushed X to <branch> on <remote>: this is the verified commit.”", wait: "An export if one is owed, then the user's own git push.", w: 1, at: "u", b: SAME, a: SAME },
-    { t: "Pull request, merge", see: "If asked: “the merge would produce the verified tree”, a confirmation, then the merge. Or “refused: the base moved”, with the paths that differ.", wait: "A fetch of the target branch, and the user's confirmation.", w: 1, at: "u", b: "The host's approval of the call is the confirmation.", a: "The door's process on the user's machine asks." },
+    { t: "Pull request, merge", see: "If asked: “the merge would produce the verified tree”, then the merge. Or “refused: the base moved”, with the paths that differ.", wait: "A fetch of the target branch. No second question is asked.", w: 1, at: "u", b: "The host's approval of the call is the confirmation.", a: "The same: relayed, it merges on that approval." },
     { t: "Production", see: "Changed by the platform's own deploy. Status says when the copy is behind.", wait: "The platform.", w: 3, at: "p", b: SAME, a: SAME },
   ] },
   { id: "S5", ask: "Production does X. Why?", beats: [
@@ -200,7 +200,7 @@ export const stories: Story[] = [
   ] },
   { id: "S9", ask: "Try these twelve approaches. Keep the best.", beats: [
     { t: "Bring-up", see: "A sandbox on forked data, as S2.", wait: "As S1, plus the volume fork.", w: 3, at: "s", b: "As S2.", a: "The same, then open it." },
-    { t: "Fork it twelve ways", see: "The fork tree: one fork under the seal, then eleven from it, each preparing, then ready.", wait: "Twelve platform forks one at a time; the base is down for one. Ready procedures side by side.", w: 3, at: "f", b: "railway_fork.", a: SAME },
+    { t: "Fork it twelve ways", see: "The fork tree: twelve copies of the one sealed base, each preparing, then ready.", wait: "Twelve platform forks under one seal; the base is sealed for all twelve. Ready procedures side by side.", w: 3, at: "f", b: "railway_fork.", a: SAME },
     { t: "Write each approach", see: "A different edit in each fork. Calls to different forks run in parallel.", wait: "About R for all twelve from outside, about 2R from inside (unmeasured).", w: 1, at: "f", b: "edit in fork k, naming it; pipelined.", a: "The same tool, relayed." },
     { t: "Verify and compare", see: "Twelve rows, each with its generation. Diffs between the forks' branches, already in the user's repository.", wait: "Builds and checks, side by side.", w: 2, at: "f", b: "railway_sweep.", a: SAME },
     { t: "Keep the fourth, carry on", see: "“Kept <name>; home is now <name>.” Eleven destroyed after their export is verified. No captures are taken.", wait: "Eleven verifications.", w: 1, at: "u", b: "As S2's last beat.", a: "As S2's last beat." },

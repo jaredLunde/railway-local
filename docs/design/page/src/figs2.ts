@@ -130,7 +130,7 @@ figs.frames = F("f-frames", 960, 300, "Requests and replies on one held stream. 
 });
 
 // ---- Fork: code and data together -------------------------------------------------------------
-figs.forktree = F("f-forktree", 960, 390, "A fork tree. Production's volumes are forked copy-on-write into the base sandbox, which holds code on its branch and data. The base is sealed for one fork, fork 1. Forks 2 and 3 are taken from fork 1 before it starts anything. Each fork has its own branch and its own fork of the data. Fork 2 is kept and becomes home. Forks 1 and 3 are destroyed after their export is verified. All three branches remain in the user's repository.", 860, () => {
+figs.forktree = F("f-forktree", 960, 390, "A fork tree. Production's volumes are forked copy-on-write into the base sandbox, which holds code on its branch and data. The base is sealed once, and forks 1, 2 and 3 are each a copy of the sealed base, handed over only after the base's disk is checked. Each fork has its own branch and its own fork of the data. Fork 2 is kept and becomes home. Forks 1 and 3 are destroyed after their export is verified. All three branches remain in the user's repository.", 860, () => {
   const out: unknown[] = [zone(20, 120, 130, 140, "prod", "Production"), cyl(36, 160, 98, 76, ["Volumes"])];
   out.push(zone(220, 110, 180, 160, "vm", "Base sandbox"), repo(234, 140, 152, 46, ["code", "branch: base"], "new"), cyl(234, 196, 152, 60, ["data", "fork of production's"]));
   out.push(A([[134, 198], [234, 222]], "copy-on-write", { ly: 190, lx: 185 }));
@@ -141,9 +141,9 @@ figs.forktree = F("f-forktree", 960, 390, "A fork tree. Production's volumes are
     if (!kept) out.push(X(690, y + 14), T(700, y + 18, "destroyed after export is verified", "lb stop"));
     out.push(A([[680, y + 58], [750, y + 58], [750, 190], [770, 190]], "", { c: kept ? "acc" : "mute", none: i !== 1 }));
   });
-  out.push(A([[400, 190], [436, 190], [436, 50], [480, 50]], "", {}), T(430, 40, "1: under the seal", "lb", "end"));
-  out.push(A([[530, 120], [530, 140]], "", {}), A([[480, 86], [458, 86], [458, 310], [480, 310]], "", {}));
-  out.push(T(220, 300, "The base is sealed for one fork. The others", "lb"), T(220, 314, "are taken from fork 1 before it starts", "lb"), T(220, 328, "anything.", "lb"), T(220, 348, "A fork of a fork has not been run.", "lb warn"));
+  out.push(A([[400, 190], [440, 190], [440, 70], [480, 70]], "", {}), T(434, 60, "under one seal", "lb", "end"));
+  out.push(A([[400, 190], [480, 190]], "", {}), A([[400, 190], [440, 190], [440, 310], [480, 310]], "", {}));
+  out.push(T(220, 300, "The base is sealed once. Every fork is a", "lb"), T(220, 314, "copy of the sealed base, handed over only", "lb"), T(220, 328, "after the base's disk is checked.", "lb"), T(220, 348, "The base is sealed for all n copies.", "lb warn"));
   out.push(repo(770, 140, 170, 100, ["User's repository", "rlocal-<id8>/<branch>", "one per fork: all", "three branches stay"]), T(760, 128, "export", "lb", "end"));
   return out;
 });
@@ -246,7 +246,7 @@ figs.modelBefore = model(false);
 figs.modelAfter = model(true);
 
 // ---- Decision rules ---------------------------------------------------------------------------
-figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. A detached durable session holds the idle reaper off, measured once. Whether a process can outlive its exec without being counted by the reaper was run once on raildev and the answer is yes: rlocal alive is the one counted session beside an uncounted daemon. The other branch, the daemon as the session, was considered and is not needed. Two: forking n ways. If a fork of a fork that has started nothing works, the base is down for one fork; if not, n forks are taken under the seal. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
+figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One: who keeps a working sandbox alive. A detached durable session holds the idle reaper off, measured once. Whether a process can outlive its exec without being counted by the reaper was run once on raildev and the answer is yes: rlocal alive is the one counted session beside an uncounted daemon. The other branch, the daemon as the session, was considered and is not needed. Two: forking n ways. Decided: n copies of the one sealed base, so the base is sealed for all n. The chain, one copy and the rest from it, is kept behind a switch for measuring; which is faster is not measured. Three: adding the sandbox to the host. If the pairing link completes, at most one click; if not, railway_open prints the values for one dialog.", 880, () => {
   const tree = (x: number, title: string, root: string[], branches: [string, string[], string][]) => {
     const out: unknown[] = [T(x, 28, title, "zt"), box(x, 40, 290, 50, root)];
     const n = branches.length, w = (290 - (n - 1) * 8) / n;
@@ -259,7 +259,7 @@ figs.decide = F("f-decide", 960, 308, "Three decision rules drawn as trees. One:
   };
   return [
     tree(20, "1. WHO KEEPS A WORKING SANDBOX ALIVE", ["A process outlives its exec, uncounted?", "(run once on raildev: yes)"], [["yes", ["rlocal alive is the", "one counted session.", "The daemon runs", "beside it, uncounted."], "acc"], ["no", ["The daemon as the", "session: considered,", "not needed."], "new"]]),
-    tree(335, "2. FORKING N WAYS", ["A fork of a quiet fork works?", "one that has started nothing (not run)"], [["yes", ["The base is down", "for one fork,", "whatever n is."], "new"], ["no", ["n forks under the", "seal: the base is", "down for n."], "new"]]),
+    tree(335, "2. FORKING N WAYS", ["One source, one check, or a chain?", "(decided; which is faster: not measured)"], [["default", ["n copies of the one", "sealed base. It is", "sealed for all n."], "acc"], ["switch", ["The chain: one copy,", "the rest from it.", "Kept to measure."], "new"]]),
     tree(650, "3. ADDING THE SANDBOX TO THE HOST", ["The pairing link completes?", "the t3code://pair link (not run)"], [["yes", ["At most one click."], "new"], ["no", ["railway_open prints", "host, port and user", "for one dialog."], "new"]]),
     T(20, 292, "No branch carries a second transport, a shallow seed, or a blocked host tool.", "s"),
   ];

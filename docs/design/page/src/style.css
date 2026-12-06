@@ -31,6 +31,9 @@ main { min-width: 0; }
 .side a, .toc-top a { display: flex; gap: 8px; padding: 3px 0; color: var(--muted); text-decoration: none; line-height: 1.35; }
 .side a::before, .toc-top a::before { content: counter(toc); font: 500 11.5px var(--mono); min-width: 1.6em; color: var(--muted); padding-top: 2px; }
 .side a:hover, .toc-top a:hover { color: var(--fg); }
+.side li.un, .toc-top li.un { counter-increment: none; }
+.side li.un a::before, .toc-top li.un a::before { content: "\2192"; }
+.side li.un a, .toc-top li.un a { color: var(--fg); font-weight: 500; }
 .side .lab, .eyebrow { font: 500 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .side .lab { margin: 0 0 10px; }
 .toc-top { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 0 0 28px; font-size: 14.5px; }

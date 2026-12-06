@@ -21,7 +21,8 @@ const numbers: Record<string, number> = {};
 body = body.replace(/<figure id="([\w-]+)">/g, (m, id) => { numbers[id] = ++n; return m; });
 body = body.replace(/\{\{n:([\w-]+)\}\}/g, (_, id) => { if (!numbers[id]) throw new Error(`no figure id ${id}`); return String(numbers[id]); });
 body = body.replace(/\{\{ref:([\w-]+)\}\}/g, (_, id) => { if (!numbers[id]) throw new Error(`no figure id ${id}`); return `<a href="#${id}">Figure ${numbers[id]}</a>`; });
-const toc = [...body.matchAll(/<section id="([\w-]+)">\s*<h2><span class="n">(\d+)<\/span>([^<]+)<\/h2>/g)].map(m => `<li><a href="#${m[1]}">${m[3].trim()}</a></li>`).join("");
+// A section whose <h2> has no number (the status section) is listed without one and does not move the count.
+const toc = [...body.matchAll(/<section id="([\w-]+)">\s*<h2>(?:<span class="n">(\d+)<\/span>)?([^<]+)<\/h2>/g)].map(m => `<li${m[2] ? "" : ' class="un"'}><a href="#${m[1]}">${m[3].trim()}</a></li>`).join("");
 body = body.replaceAll("{{toc}}", toc);
 const html = `<title>UberSandbox Design</title>
 <meta name="claude:viewport-fit-sides" content="cover">
