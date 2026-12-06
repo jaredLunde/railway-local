@@ -97,11 +97,11 @@ export const stopEngineFile = (root: string): string => join(dirname(resolve(roo
 const stopEngineAsked = (root: string): boolean => process.env.RLOCAL_TEARDOWN_STOP_ENGINE === "1" || existsSync(stopEngineFile(root));
 
 /**
- * The switch for "nothing of ours writes the root while a copy of it is taken" (decision seal-quiet; measured: the
- * sandbox's root is one ext4 WITHOUT a journal, the platform thaws it before it fixes the copy's content, and under
- * a freezing seal the one process that wrote it was rlocal's own status refresher, a rename every few seconds):
- * the file `<workspace's parent>/.rlocal/seal-quiet`, or RLOCAL_SEAL_QUIET=1. Read by the daemon (its seal), by
- * the refresher (`src/state-feed.ts`, which computes the same path) and by the prepare below.
+ * The switch for the PREPARE's part of "nothing of ours writes the root while a copy of it is taken" (decision
+ * seal-quiet; measured: the sandbox's root is one ext4 WITHOUT a journal and the platform thaws it before it fixes
+ * the copy's content): the file `<workspace's parent>/.rlocal/seal-quiet`, or RLOCAL_SEAL_QUIET=1. Read only by
+ * the prepare below, which then stops rlocal's own processes. Under a SEAL nothing is behind a switch: the
+ * refresher writes nothing and the daemon writes to a tmpfs where there is one (`quietDir`).
  */
 export const sealQuietFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "seal-quiet");
 export const sealQuietAsked = (root: string, env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_SEAL_QUIET === "1" || existsSync(sealQuietFile(root));

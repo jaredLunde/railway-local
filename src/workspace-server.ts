@@ -364,19 +364,13 @@ export interface CoreOptions {
    */
   sealKind?: () => "stop" | "freeze";
   /**
-   * The seal-quiet switch (decision seal-quiet; `sealQuietAsked` in src/teardown.ts): while the workspace is
-   * sealed, this daemon writes nothing to the disk a copy is being taken of. A reply that would be kept, and the
-   * lock file when a holder joins, renews or leaves a seal still held, go to `quietDir` instead and to the disk
-   * when the seal is lifted.
-   */
-  sealQuiet?: () => boolean;
-  /**
-   * Where a quiet seal's writes go: a directory that is NOT on the disk being copied and that outlives this
-   * process (in a sandbox a tmpfs, `/dev/shm/rlocal-<slug>`). A daemon that starts under such a seal reads the
-   * lock there when it is the newer one (so every holder, its time and its renewals are known to it and the
-   * lapse rule holds as without the switch) and answers a repeated id from the replies there. With none given the
-   * same things are held in memory, and a daemon that dies under a quiet seal loses them: its successor then
-   * knows only the holders the lock file named when the seal was taken.
+   * Where a seal's writes go (decision seal-quiet; no switch): a directory that is NOT on the disk a copy is taken
+   * of and that outlives this process: in a sandbox a tmpfs, `/dev/shm/rlocal-<slug>`. While the workspace is
+   * sealed, a reply that would be kept, and the lock file when a holder joins, renews or leaves a seal still held,
+   * are written there and to the disk when the seal is lifted. A daemon that starts under such a seal takes the
+   * lock from there when it is the newer one (every holder, its time and its renewals: the lapse rule holds) and
+   * answers a repeated id from the replies there. With none given (a machine with no tmpfs) everything is written
+   * to the disk as it always was. The flush sentinels are written there too, sealed or not.
    */
   quietDir?: string;
   /** The seal's sync, its last write (a test reads what is on the disk when it is called). Default: `sync`. */
@@ -1125,8 +1119,7 @@ export class WorkspaceCore {
     if (!this.started) return;
     // Under a quiet seal only a change of the lock itself is written (the seal being taken, the seal taken): a
     // holder that joins or leaves a seal still held is in memory until the lock next changes.
-    const aside = !changed && this.lockNow === "sealed" && this.sealedWritten && Boolean(this.options.sealQuiet?.());
-    if (aside && !this.options.quietDir) return;
+    const aside = !changed && this.lockNow === "sealed" && this.sealedWritten && Boolean(this.options.quietDir);
     if (!aside) this.sealedWritten = this.lockNow === "sealed" && this.sealers.size > 0;
     try {
       const held = this.lockNow === "sealing" || this.lockNow === "sealed" || this.lockNow === "closing";
@@ -2123,7 +2116,7 @@ export class WorkspaceCore {
       // Kept: everything that did, or may have done, something. Not kept: an answer that says nothing was done because
       // of how things stand right now (no such route; preparing; sealed; no client attached), which must not outlive
       // the moment it was true.
-      // Sealed, with the seal-quiet switch on: kept in memory, and written when the seal is lifted.
+      // Sealed, with a directory aside: kept there (and in memory), and written to the disk when the seal is lifted.
       if (!NOT_KEPT.has(answer.status) && this.quietNow()) {
         this.heldReplies.set(key, answer);
         if (this.options.quietDir) this.keepReply(key, answer, join(this.options.quietDir, "replies"));
@@ -2139,9 +2132,9 @@ export class WorkspaceCore {
   private readonly answering = new Map<string, Promise<{ status: number; reply: unknown }>>();
   /** Replies answered under a quiet seal: asked again by the same id they are answered from here; written at the unseal. */
   private readonly heldReplies = new Map<string, { status: number; reply: unknown }>();
-  /** Whether this daemon must write nothing to the disk right now: sealed (or being sealed), with the seal-quiet switch on. */
+  /** Whether this daemon must write nothing to the disk right now: sealed (or being sealed), with a directory aside to write to. */
   private quietNow(): boolean {
-    return (this.lockNow === "sealed" || this.lockNow === "sealing") && Boolean(this.options.sealQuiet?.());
+    return (this.lockNow === "sealed" || this.lockNow === "sealing") && Boolean(this.options.quietDir);
   }
   private keepReply(key: string, answer: { status: number; reply: unknown }, dir = this.replies): void {
     try {

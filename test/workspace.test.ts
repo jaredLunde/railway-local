@@ -5607,50 +5607,34 @@ test("a daemon on a copied disk comes up and answers whatever the disk carries (
   assert.ok(cli.indexOf("await readyBeforeUp(flags)") > 0 && cli.indexOf("await readyBeforeUp(flags)") < cli.indexOf("const release = await watching.applyLock(flags.cwd, flags.file);"));
 });
 
-test("seal-quiet: under any seal the status refresher writes nothing; with the switch, under a seal the daemon keeps its replies in memory and writes them at the unseal, the lock file is written once, and the prepare stops rlocal's own writers before its sync", async () => {
+test("seal-quiet: under any seal the status refresher writes nothing; with a directory aside (a tmpfs) the daemon's replies and lock go there under a seal and to the disk at the unseal, and a successor loses nothing; with none, the disk as before; the prepare stops rlocal's own writers only behind its switch", async () => {
   const { sealQuietFile, sealQuietAsked, quietOwnWriters, teardownPrepare } = await import("../src/teardown.ts");
   const { quietUnderSeal } = await import("../src/state-feed.ts");
-  let quiet = false;
-  const { state, root, make } = await sealable({ sealQuiet: () => quiet });
+  // No directory aside (a machine with no tmpfs): as it always was. A reply asked under the seal is on the disk at
+  // once, and a joiner rewrites the lock file.
+  const { state, root, make } = await sealable();
   const daemon = await make();
   const kept = () => readdirSync(join(state, "replies")).filter(name => name.endsWith(".json")).sort();
-  const lockAt = () => statSync(join(state, "lock.json")).mtimeMs;
-  // Without the switch, as before: a reply asked under the seal is on the disk at once, and a joiner rewrites the lock.
   assert.equal(((await daemon.handle("/seal", { token: "one" }, "seal-1")).reply as { ok: boolean }).ok, true);
   await daemon.handle("/state", {}, "state-1");
   assert.deepEqual(kept(), ["seal-1.json", "state-1.json"]);
-  await daemon.handle("/unseal", { token: "one" }, "unseal-1");
-  // With it: the seal's steps end with the sync, after the lock file says sealed with its holder.
-  quiet = true;
-  const sealed = (await daemon.handle("/seal", { token: "two" }, "seal-2")).reply as { ok: boolean; steps: Array<{ step: string }> };
-  assert.equal(sealed.steps.at(-1)!.step, "sync");
-  const lock = JSON.parse(readFileSync(join(state, "lock.json"), "utf8")) as { lock: string; holders: Array<{ token: string }> };
-  assert.deepEqual([lock.lock, lock.holders.map(each => each.token)], ["sealed", ["two"]]);
-  const written = lockAt();
-  // Nothing more is written while it is sealed: not the seal's own reply, not a state's, not a joiner's hold.
-  const first = await daemon.handle("/state", {}, "state-2");
-  await daemon.handle("/seal", { token: "three" }, "seal-3");
-  assert.deepEqual([kept().filter(name => /-[23]\.json$/.test(name)), lockAt()], [[], written]);
-  // Asked again by the same id, it is the same reply, from memory; the joiner holds all the same.
-  assert.deepEqual(await daemon.handle("/state", {}, "state-2"), first);
-  assert.equal(((await daemon.handle("/unseal", { token: "two" }, "unseal-2")).reply as { stillSealed?: boolean }).stillSealed, true);
-  assert.equal(lockAt(), written);
-  // Lifted: every reply held is on the disk, as it would have been.
-  assert.equal(((await daemon.handle("/unseal", { token: "three", wait: true }, "unseal-3")).reply as { ok: boolean }).ok, true);
-  for (const name of ["seal-2.json", "state-2.json", "seal-3.json", "unseal-2.json"]) assert.ok(kept().includes(name), name);
-  assert.deepEqual(JSON.parse(readFileSync(join(state, "replies", "state-2.json"), "utf8")), first);
+  await daemon.handle("/seal", { token: "two" }, "seal-2");
+  assert.deepEqual((JSON.parse(readFileSync(join(state, "lock.json"), "utf8")) as { holders: Array<{ token: string }> }).holders.map(each => each.token), ["one", "two"]);
+  await daemon.handle("/unseal", { token: "one" });
+  await daemon.handle("/unseal", { token: "two", wait: true });
   daemon.close();
 
-  // With a directory aside (a tmpfs in a sandbox), a daemon that dies under a quiet seal loses nothing: its
+  // With a directory aside (a tmpfs in a sandbox), nothing more reaches the disk while sealed, and a daemon that dies under the seal loses nothing: its
   // successor knows the joiner and a renewal, answers a repeated id as it was answered, and the lapse rule holds.
   const aside = scratchDir("rlocal-quiet-");
-  const again = await sealable({ sealQuiet: () => true, quietDir: aside });
+  const again = await sealable({ quietDir: aside });
   const before = await again.make();
   await before.handle("/seal", { token: "first", forSec: 600 }, "q-seal-1");
   const onDisk = readFileSync(join(again.state, "lock.json"), "utf8");
   await before.handle("/seal", { token: "joiner", forSec: 1 }, "q-seal-2");
   const stated = await before.handle("/state", {}, "q-state");
   assert.equal(readFileSync(join(again.state, "lock.json"), "utf8"), onDisk, "the disk's lock is not written again");
+  assert.deepEqual(readdirSync(join(again.state, "replies")).filter(name => name.startsWith("q-")), [], "no reply reaches the disk under the seal");
   assert.deepEqual((JSON.parse(readFileSync(join(aside, "lock.json"), "utf8")) as { holders: Array<{ token: string }> }).holders.map(each => each.token), ["first", "joiner"]);
   assert.deepEqual(readdirSync(join(aside, "replies")).sort(), ["q-seal-1.json", "q-seal-2.json", "q-state.json"]);
   // The flush sentinels are written aside too, with or without a seal: a read asks for one.
@@ -5723,4 +5707,31 @@ test("seal-quiet: under any seal the status refresher writes nothing; with the s
   const off = teardownPrepare(project, limits, { removeContainers: () => ({ ok: true, removed: [] }), sandboxId: "sbx-q", quietOwnWriters: () => assert.fail("not asked without the switch") });
   assert.equal(off.quieted, undefined);
   void root;
+});
+
+test("seen: a 5xx counted before the sandbox's last passing check says so (beforeLastPass), one counted after it does not", async () => {
+  type Rows = { seen?: { errors: Array<{ path: string; count: number; lastAt: string; beforeLastPass?: true }> }; check?: { passed: number; failed: number } };
+  let daemon: Awaited<ReturnType<Awaited<ReturnType<typeof sealable>>["make"]>>;
+  const made = await sealable({ check: async () => ({ passed: 1, failed: 0 }), mark: (token: string) => void setTimeout(() => daemon.observe({ mark: token }), 5) });
+  daemon = await made.make();
+  try {
+    await daemon.handle("/wait", {});
+    const request = (status: number, path: string) => ({ service: "api", local: false, method: "GET", path, status, arrived: Date.now(), answered: Date.now() });
+    // A 503 drawn while something was down (a failed check's own probe did this, live); no check has passed yet: no flag.
+    daemon.observe(request(503, "/health"));
+    assert.equal(((await daemon.handle("/wait", {})).reply as Rows).seen!.errors[0]!.beforeLastPass, undefined);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    // The check passes: its own reply already says that the 503 was before it.
+    const checked = (await daemon.handle("/run", { check: true })).reply as Rows;
+    assert.deepEqual([checked.check?.failed, checked.seen!.errors.map(row => [row.path, row.count, row.beforeLastPass])], [0, [["/health", 1, true]]]);
+    assert.ok(Date.parse(checked.seen!.errors[0]!.lastAt) < Date.parse((daemon.state() as { verified: { at: string } }).verified.at));
+    // One answered after the pass is not before it; the same route seen again after the pass loses the flag.
+    await new Promise(resolve => setTimeout(resolve, 10));
+    daemon.observe(request(500, "/posts"));
+    daemon.observe(request(503, "/health"));
+    const after = ((await daemon.handle("/wait", {})).reply as Rows).seen!.errors;
+    assert.deepEqual(after.map(row => [row.path, row.count, row.beforeLastPass]).sort(), [["/health", 2, undefined], ["/posts", 1, undefined]]);
+  } finally {
+    daemon.close();
+  }
 });
