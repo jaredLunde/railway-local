@@ -15,6 +15,9 @@
 // the environment; it is the app's script, not ours to copy), holding the port forward, and adding the environment to
 // the desktop app (T3 has no command for it). Pure but for nothing: the script, its parser, the words.
 
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { settleShellLine } from "../src/settle.ts";
 
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -158,7 +161,7 @@ export function describeCopy(target: OpenTarget, prepared: Prepared, carried?: C
     carried?.claimed === false && !carried.failed && !carried.unsettled?.length ? "  NOT CLAIMED  this sandbox's daemon claims nothing about what this disk carried." : "",
   ].filter(Boolean);
   if (!kind) return said.join("\n");
-  return [describeCopyLine(target, prepared, kind), ...said].join("\n");
+  return [describeCopyLine(target, prepared, kind), `  note  ${NEW_ENTRY}`, ...said].join("\n");
 }
 
 /** What the sandbox's daemon reports of what its disk carried (`/state` `carried`): printed as given. */
@@ -166,6 +169,83 @@ export interface Carried {
   unsettled?: Array<{ host: string; base?: string; why: string }>;
   failed?: string;
   claimed?: false;
+}
+
+/**
+ * What the person sees in the host application for ANY copy (a fork, a start from a template, a resume): said in the
+ * copy words of every open. Seen live once (T3 0.1.13, after a resume): the old entry never connects again, and by
+ * hand it is More actions, Remove from this device…, Confirm.
+ */
+export const NEW_ENTRY = "The host application will list this as a NEW environment; the entry of the sandbox it continues stays dead: remove it there (More actions, Remove from this device…).";
+
+// ---- the local port a sandbox is opened on, and which host identity it was opened for ------------------------------
+//
+// A copy has a new host identity. Opened on a local port an EARLIER identity was opened on from this machine, the
+// host application refuses it without a word ("This address now runs a different T3 Code install", and the new link
+// adds nothing). So a port belongs to the one identity it was first opened for, for good: the same identity reopened
+// keeps its port (the application reconnects by itself), and any other identity gets a port no identity has had.
+// Nothing here holds a forward: whatever does (today test/door-a/door.ts) asks this for its port and records it.
+
+/** Local port -> the identity it was opened for (a sandbox's id: every copy is a new sandbox, with a new host identity). */
+export type DoorRecord = Record<string, { identity: string; name?: string; at: string }>;
+
+/** Where this machine keeps that record: one file for the machine, since a port is the machine's. */
+export const doorRecordPath = (): string => process.env.RLOCAL_DOORS_FILE?.trim() || join(homedir(), ".cache", "railway-local", "doors.json");
+
+export function readDoorRecord(path = doorRecordPath()): DoorRecord {
+  try {
+    const read = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return read && typeof read === "object" && !Array.isArray(read) ? (read as DoorRecord) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeDoorRecord(record: DoorRecord, path = doorRecordPath()): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
+  renameSync(`${path}.tmp`, path);
+}
+
+/** The port this identity was opened on before, if any. Pure. */
+export const doorPortOf = (record: DoorRecord, identity: string): number | undefined => {
+  const found = Object.entries(record).filter(([, entry]) => entry?.identity === identity).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at)))[0];
+  return found ? Number(found[0]) : undefined;
+};
+
+/** May `identity` be opened on `port`? Only when no OTHER identity was ever opened on it from this machine. Pure. */
+export const doorPortAllowed = (record: DoorRecord, port: number, identity: string): boolean => !record[String(port)] || record[String(port)]!.identity === identity;
+
+/** The record with `identity` opened on `port`. Refuses, by throwing, a port another identity has had: it is never overwritten. Pure. */
+export function noteDoor(record: DoorRecord, port: number, identity: string, at: string, name?: string): DoorRecord {
+  if (!doorPortAllowed(record, port, identity)) throw new Error(`Local port ${port} was opened for another sandbox (${record[String(port)]!.name ?? record[String(port)]!.identity}) from this machine: a sandbox with a different host identity is never opened on it. Choose another port.`);
+  return { ...record, [String(port)]: { identity, ...(name ? { name } : {}), at } };
+}
+
+/**
+ * The local port to open `identity` on: its own earlier port when it has one and that port is free now (the host
+ * application reconnects to it by itself); otherwise a free port that NO identity was opened on before. `asked` (a
+ * port the caller was told to use) is taken only if it is allowed; if not, it is refused in words, never used.
+ */
+export async function chooseDoorPort(given: { record: DoorRecord; identity: string; isFree: (port: number) => Promise<boolean>; freePort: () => Promise<number>; asked?: number }): Promise<{ port: number; kept: boolean }> {
+  const { record, identity } = given;
+  if (given.asked) {
+    if (!doorPortAllowed(record, given.asked, identity)) throw new Error(`Local port ${given.asked} was opened for another sandbox (${record[String(given.asked)]!.name ?? record[String(given.asked)]!.identity}) from this machine: a sandbox with a different host identity is never opened on it, because the host application would refuse it without saying why. Leave the port out and one is chosen.`);
+    return { port: given.asked, kept: doorPortOf(record, identity) === given.asked };
+  }
+  const before = doorPortOf(record, identity);
+  if (before !== undefined && (await given.isFree(before))) return { port: before, kept: true };
+  for (let tries = 0; tries < 50; tries += 1) {
+    const port = await given.freePort();
+    if (doorPortAllowed(record, port, identity) && port !== before) return { port, kept: false };
+  }
+  throw new Error("No free local port was found that no other sandbox was opened on from this machine (50 tried).");
+}
+
+/** What the opener says of the port it chose. Pure. */
+export function describeDoorPort(chosen: { port: number; kept: boolean }, copy: boolean): string {
+  if (chosen.kept) return `Opened on local port ${chosen.port}, the port this same sandbox was opened on before: the host application reconnects to its existing entry by itself.`;
+  return `Opened on local port ${chosen.port}, a port no sandbox was opened on from this machine before.${copy ? ` ${NEW_ENTRY}` : ""}`;
 }
 
 function describeCopyLine(target: OpenTarget, prepared: Prepared, kind: NonNullable<OpenTarget["copy"]>): string {

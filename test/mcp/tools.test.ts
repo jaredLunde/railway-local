@@ -861,12 +861,12 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   assert.match(known, /^ {2}note {2}This is a fork: its disk is a copy of the base's, a host's own state included \(its threads, the base's identity, and any turn that was in flight in the base when the fork was made, the asking turn among them/);
   assert.match(known, /This tool removed nothing of it: the sandbox's daemon is the one that settles what a copy carried, before a host starts there[^\n]*so that the host takes this fork for a NEW environment of its own, and a carried turn is cancelled and not carried on by itself\./);
   assert.match(known, SEEN);
-  assert.match(known, /The daemon has an entry for t3, whose state is on this disk; a host it has no entry for is not settled at all\.$/);
+  assert.match(known, /The daemon has an entry for t3, whose state is on this disk; a host it has no entry for is not settled at all\.$/m);
   assert.doesNotMatch(known, /claimed for T3/, "nothing is claimed for any host until the proof legs pass");
   // A host with no entry in the daemon's list: the guarantee is not claimed, and the result says so.
   const unknown = describeCopy(fork, prepared("__serving none\n__hoststate \n"));
-  assert.match(unknown, /NO state of a host the daemon knows \(t3\) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed\.$/);
-  assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon's settle, it started on the carried state and nothing was settled; this tool cannot tell which\.$/);
+  assert.match(unknown, /NO state of a host the daemon knows \(t3\) is on this disk: if you open this fork in any other host, nothing settles what that host carried, and that no turn carried from the base runs here unasked is NOT claimed\.$/m);
+  assert.match(describeCopy(fork, prepared("__serving 4312\n__hoststate t3 \n")), /A host's server is ALREADY RUNNING here \(pid 4312\): if it started before the daemon's settle, it started on the carried state and nothing was settled; this tool cannot tell which\.$/m);
   assert.match(describeOpen(fork, prepared("__serving none\n__hoststate \n"), { ms: 1 }), /\n {2}note {2}This is a fork[^\n]*NOT claimed\.\n/);
   // The other copies: EVERY copy gets a new host identity (decision copy-identity). A start from a template: no "asking turn".
   const template = describeCopy({ ...base, copy: "template" }, prepared("__serving none\n__hoststate t3 \n"));
@@ -876,7 +876,7 @@ test("railway_open on a copy removes nothing of a host's state and writes no mar
   // A resume of a sandbox that no longer exists: a NEW environment too; the host lists it anew with the carried threads, the old entry stays dead.
   const resumed = describeCopy({ ...base, copy: "resume" }, prepared("__serving none\n__hoststate \n"));
   assert.match(resumed, /^ {2}note {2}This sandbox was RESUMED from the disk the platform held of one that no longer exists[^\n]*the host takes this sandbox for a NEW environment, as with every copy: the host application lists it as a new environment that holds the carried threads, and the entry of the sandbox it continues stays dead, and a carried turn is cancelled/);
-  assert.match(resumed, /that no turn carried from the sandbox it continues runs here unasked is NOT claimed\.$/);
+  assert.match(resumed, /that no turn carried from the sandbox it continues runs here unasked is NOT claimed\.$/m);
   assert.doesNotMatch(resumed, /KEPT|same environment/);
   assert.match(readFileSync(new URL("../../mcp/server.ts", import.meta.url), "utf8"), /const copyKind = isFork \? \("fork" as const\) : home\?\.id !== box\.id \? undefined : upLog && \/case 2 of 3\/\.test\(resumeSaid\(headOf\(upLog\)\)\) \? \("resume" as const\) : home\?\.template \? \("template" as const\) : undefined;/);
   // What the fork's own daemon says of what its disk carried (/state carried), printed as given.
@@ -1349,4 +1349,51 @@ test("S3: where a size is chosen the tool says what small is, what did not fit i
   assert.doesNotMatch(server, /Use small unless what you run in each fork needs more/);
   const skill = readFileSync(new URL("../../mcp/skill/railway/SKILL.md", import.meta.url), "utf8");
   assert.match(skill, /`size`: leave it out \(large\); small \(1 vCPU \/ 2 GB\) may not fit a web build\./);
+});
+
+test("the door's local port belongs to the one host identity it was first opened for: the same sandbox reopened keeps its port, a copy never gets a port another identity had, and every copy's open says the host lists it as NEW", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { NEW_ENTRY, chooseDoorPort, describeCopy, describeDoorPort, doorPortAllowed, doorPortOf, noteDoor, readDoorRecord, writeDoorRecord } = await import("../../mcp/open.ts");
+  const at = "2026-12-06T05:00:00Z";
+  let record = noteDoor({}, 49001, "sandbox-old", at, "launchpad-88b3");
+  const free = (ports: number[]) => { const left = [...ports]; return async () => left.shift()!; };
+  // The same identity reopened: its own port, kept, when it is free.
+  assert.deepEqual(await chooseDoorPort({ record, identity: "sandbox-old", isFree: async () => true, freePort: free([50000]) }), { port: 49001, kept: true });
+  // Its port is held by something else right now: a new one, and never one another identity had.
+  record = noteDoor(record, 49002, "sandbox-other", at);
+  assert.deepEqual(await chooseDoorPort({ record, identity: "sandbox-old", isFree: async () => false, freePort: free([49002, 49001, 49003]) }), { port: 49003, kept: false });
+  // A resume: a new identity. The system offers the old sandbox's port first (it is free: the old door is gone); it is passed over.
+  const resumed = await chooseDoorPort({ record, identity: "sandbox-resumed", isFree: async () => true, freePort: free([49001, 49002, 49010]) });
+  assert.deepEqual(resumed, { port: 49010, kept: false });
+  record = noteDoor(record, resumed.port, "sandbox-resumed", at, "launchpad-1f00");
+  assert.equal(doorPortOf(record, "sandbox-resumed"), 49010);
+  assert.equal(doorPortOf(record, "sandbox-old"), 49001, "the earlier identity's port stays its own, for good");
+  assert.equal(doorPortAllowed(record, 49001, "sandbox-resumed"), false);
+  assert.equal(doorPortAllowed(record, 49001, "sandbox-old"), true);
+  assert.equal(doorPortAllowed(record, 49999, "anyone"), true);
+  // A port asked for outright that another identity had is refused in words, and recording over one throws: never overwritten.
+  await assert.rejects(chooseDoorPort({ record, identity: "sandbox-resumed", isFree: async () => true, freePort: free([]), asked: 49001 }), /Local port 49001 was opened for another sandbox \(launchpad-88b3\)[\s\S]*Leave the port out/);
+  assert.deepEqual(await chooseDoorPort({ record, identity: "sandbox-old", isFree: async () => true, freePort: free([]), asked: 49001 }), { port: 49001, kept: true });
+  assert.throws(() => noteDoor(record, 49001, "sandbox-resumed", at), /never opened on it/);
+  assert.equal(record["49001"]!.identity, "sandbox-old");
+  // The record is one file, and a missing or broken one is an empty record.
+  const dir = mkdtempSync(join(tmpdir(), "rlocal-doors-"));
+  try {
+    assert.deepEqual(readDoorRecord(join(dir, "none.json")), {});
+    writeDoorRecord(record, join(dir, "sub", "doors.json"));
+    assert.deepEqual(readDoorRecord(join(dir, "sub", "doors.json")), record);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The words: a kept port reconnects by itself; a copy on a new port is a NEW environment, with the way to remove the dead entry.
+  assert.match(describeDoorPort({ port: 49001, kept: true }, false), /the port this same sandbox was opened on before: the host application reconnects to its existing entry by itself\./);
+  const fresh = describeDoorPort(resumed, true);
+  assert.match(fresh, /Opened on local port 49010, a port no sandbox was opened on from this machine before\. The host application will list this as a NEW environment; the entry of the sandbox it continues stays dead: remove it there \(More actions, Remove from this device…\)\./);
+  assert.doesNotMatch(describeDoorPort({ port: 49020, kept: false }, false), /NEW environment/);
+  // railway_open says it for every copy, and not for a sandbox that is not one.
+  const prepared = { guard: "present", agents: ["claude"], login: true, deps: "present", serverLoads: true, registered: "claude", note: true, warm: true, repo: true, hostState: ["t3"] } as never;
+  for (const copy of ["fork", "template", "resume"] as const) assert.ok(describeCopy({ sandboxId: "s", environmentId: "e", projectDir: "/work/p", copy }, prepared).includes(NEW_ENTRY), copy);
+  assert.ok(!describeCopy({ sandboxId: "s", environmentId: "e", projectDir: "/work/p" }, prepared).includes(NEW_ENTRY));
 });
