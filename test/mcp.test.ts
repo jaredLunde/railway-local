@@ -924,7 +924,7 @@ test("the tools for n-way work: fork takes a count to the limit, names and a siz
   assert.deepEqual(tool("railway_fork").inputSchema.properties.size.enum, ["small", "medium", "large"]);
   const sweep = tool("railway_sweep");
   assert.deepEqual([sweep.inputSchema.required, sweep.annotations.destructiveHint, Boolean(sweep._meta?.ui)], [["service", "candidates"], true, true]);
-  assert.deepEqual(Object.keys(sweep.inputSchema.properties).sort(), ["candidates", "command", "cwd", "instance", "measure", "measure_service", "service", "timeout_seconds"]);
+  assert.deepEqual(Object.keys(sweep.inputSchema.properties).sort(), ["candidates", "command", "cwd", "instance", "measure", "measure_service", "question", "service", "timeout_seconds"]);
   assert.ok(framed("railway_sweep"));
   assert.ok("keep" in tool("railway_down").inputSchema.properties && "size" in tool("railway_up").inputSchema.properties);
   assert.deepEqual(toUpArgs(toOptions({ only: ["api"] }, defaults)).slice(1), ["--only", "api"]);

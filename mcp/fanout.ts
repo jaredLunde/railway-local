@@ -347,6 +347,8 @@ export interface Sweep {
   service: string;
   /** The command as asked, with its placeholder. */
   command: string;
+  /** What is being decided, in the agent's words: the comparison view leads with it. */
+  question?: string;
   measure?: { service: string; command: string; base: string };
   rows: SweepRow[];
   /** Wall time of all the runs together, and the sum of each one's own time. */

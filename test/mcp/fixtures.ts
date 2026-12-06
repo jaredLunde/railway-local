@@ -215,7 +215,7 @@ export function forkTreeFixture(states: Array<ForkTree["forks"][number]["state"]
  * Twelve forks of one sandbox on production's data, as a sweep leaves them (the numbers are the API-level run's,
  * docs/ubersandbox-scope.md O2). `stage`: the fan-out under way, every candidate run, or the winner kept and the rest deleted.
  */
-export function sweepTreeFixture(stage: "fanout" | "results" | "kept"): ForkTree {
+export function sweepTreeFixture(stage: "fanout" | "results" | "kept", untimed = false): ForkTree {
   const rows: Array<[string, "pass" | "warn" | "fail", string, string, number, number]> = [
     ["sweep-01-plain-index", "fail", "Failed", "could not create unique index \"users_handle_lower_key\": Key (lower(handle))=(hollow_birch) is duplicated", 64, 96],
     ["sweep-02-lowercase-all", "fail", "Failed", "duplicate key value violates unique constraint \"users_handle_key\": Key (handle)=(little_willow) already exists", 29, 21],
@@ -244,14 +244,14 @@ export function sweepTreeFixture(stage: "fanout" | "results" | "kept"): ForkTree
       ...(made && state !== "gone" ? { url: `https://api-${hex(index)}a2d91f03.up.railway-develop.app`, panelUrl: PANEL.replace(SANDBOX_ID, "fork"), size: "1 vCPU / 1.9 GB" } : {}),
       previews: made && state !== "gone" ? [{ name: "api", url: `https://api-${hex(index)}a2d91f03.up.railway-develop.app` }] : [],
       differs: made && state !== "gone" ? shared : [],
-      ...(stage === "fanout" ? {} : { result: { candidate, verdict, label, note, exitCode: verdict === "fail" ? 1 : 0, ms: ms + 900, numbers: [{ name: "lock_ms", value: String(lock) }, { name: "duration_ms", value: String(ms) }], ...(changed ? { changed } : {}), at: NOW.toISOString() } }),
+      ...(stage === "fanout" ? {} : { result: { candidate, verdict, label, note, exitCode: verdict === "fail" ? 1 : 0, ms: ms + 900, numbers: untimed ? [{ name: "rows_rewritten", value: String(lock * 53) }] : [{ name: "lock_ms", value: String(lock) }, { name: "duration_ms", value: String(ms) }], ...(changed ? { changed } : {}), at: NOW.toISOString() } }),
       ...(stage === "kept" && index === 11 ? { kept: true } : {}),
     };
   }) as ForkTree["forks"];
   return {
     base: { label: "base", id: SANDBOX_ID, state: "ready", detail: "data: db forked from the environment", url: `https://api-${HASH}.up.railway-develop.app`, previews: [{ name: "api", url: `https://api-${HASH}.up.railway-develop.app` }], panelUrl: PANEL, size: "4 vCPU / 7.7 GB", differs: [] },
     forks,
-    ...(stage === "fanout" ? {} : { sweep: { at: NOW.toISOString(), service: "api", command: "bun run migrations/pending/sweep-measure.ts {candidate}", measure: { service: "db", command: "psql -U postgres -d railway -Atc '…'", base: "users 5000\nposts 200000\nfollows 150000\nlikes 600000" }, wallMs: 17_000, sumMs: 140_400 } }),
+    ...(stage === "fanout" ? {} : { sweep: { at: NOW.toISOString(), service: "api", command: "bun run migrations/pending/sweep-measure.ts {candidate}", question: "Which migration makes handles unique without losing rows?", measure: { service: "db", command: "psql -U postgres -d railway -Atc '…'", base: "users 5000\nposts 200000\nfollows 150000\nlikes 600000" }, wallMs: 17_000, sumMs: 140_400 } }),
   };
 }
 
@@ -281,6 +281,7 @@ function sandboxScenes(): Scene[] {
     { name: "sandbox-show", title: "railway_show in a sandbox", canvas: buildCanvas({ ...base("railway_show", onFork, { only: ["api"] }), forks: { "db-data": "the environment's db volume" }, containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }) }) },
     { name: "forks-forking", title: "railway_fork count=3, one up, one starting, one being taken", canvas: buildCanvas({ ...base("railway_fork", onFork, { only: ["api"] }), containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }), forkTree: forkTreeFixture(["ready", "starting", "forking"]) }) },
     ...(["fanout", "results", "kept"] as const).map(stage => ({ name: `sweep-${stage}`, title: `twelve forks of one sandbox: ${stage}`, canvas: buildCanvas({ ...base(stage === "fanout" ? "railway_fork" : "railway_sweep", onFork, { only: ["api"] }), containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }), forkTree: sweepTreeFixture(stage) }) })),
+    { name: "sweep-untimed", title: "twelve candidates whose reported number is not a time: no order can be claimed", canvas: buildCanvas({ ...base("railway_sweep", onFork, { only: ["api"] }), containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }), forkTree: sweepTreeFixture("results", true) }) },
     { name: "forks-ready", title: "fork tree, both ready, one with different code", canvas: buildCanvas({ ...base("railway_fork", onFork, { only: ["api"] }), containers: containersFor(onFork.plan), sandbox: sandboxFacts("running", { volumes: forkVolume }), forkTree: forkTreeFixture(["ready", "ready"]) }) },
   ];
 }

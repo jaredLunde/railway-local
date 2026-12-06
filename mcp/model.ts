@@ -454,7 +454,7 @@ export interface ForkTree {
   base: ForkView;
   forks: ForkView[];
   /** The last railway_sweep over these forks: what was run, and the measurement taken in the base to compare with. */
-  sweep?: { at: string; service: string; command: string; measure?: { service: string; command: string; base: string }; wallMs: number; sumMs: number };
+  sweep?: { at: string; service: string; command: string; question?: string; measure?: { service: string; command: string; base: string }; wallMs: number; sumMs: number };
 }
 
 export interface Failure {

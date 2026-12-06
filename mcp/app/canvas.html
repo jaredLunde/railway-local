@@ -50,42 +50,114 @@
   .num { font-variant-numeric: tabular-nums; }
   button { font: inherit; color: inherit; }
 
-  /* NestedMetroCanvas at root: rounded-xl border border-neutral, bg-secondaryBg dark:bg-background. */
-  #frame { position: relative; width: 100%; border: 1px solid var(--gray-200); border-radius: 12px; background: var(--canvas); overflow: hidden; display: flex; flex-direction: column; }
+  /* One frame, one list. SummaryCard.tsx: rounded-xl, p-4, 20 px lines; whitespace and alignment, no inner borders. */
+  #frame { position: relative; width: 100%; border: 1px solid var(--gray-200); border-radius: 12px; background: var(--card); overflow: hidden; display: flex; flex-direction: column; }
   body[data-display-mode="fullscreen"] #frame { height: 100vh; border-radius: 0; border: 0; }
+  :root { --hover-bg: rgba(255,255,255,.05); --row-hover: var(--gray-100); } :root[data-theme="light"] { --hover-bg: rgba(19,17,28,.04); --row-hover: var(--gray-50); }
 
-  /* ---- header ---- */
-  #bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--gray-100); background: var(--card); }
+  /* ---- header: whose it is, what it is, one number ---- */
+  #bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; }
   #bar .logo { width: 16px; height: 16px; color: var(--foreground); }
-  #bar .project { font-weight: 600; white-space: nowrap; }
-  #bar .inst { font: 11px var(--mono); color: var(--gray-500); white-space: nowrap; }
-  #bar .title { color: var(--gray-600); white-space: nowrap; }
-  #bar .title::before { content: "/"; color: var(--gray-300); margin-right: 8px; }
+  #bar .project { color: var(--gray-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #bar .title { font-weight: 600; white-space: nowrap; }
+  #bar .sub { color: var(--gray-500); white-space: nowrap; margin-left: -3px; }
   #bar .grow { flex: 1 1 auto; min-width: 4px; }
-  #bar .state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--gray-600); font-size: 12px; }
+  /* One right edge: the header's figure ends where every row's value ends. */
+  #bar .state { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; color: var(--gray-500); }
   #bar .state b { font-weight: 600; color: var(--foreground); }
-  .narrow #bar .inst { display: none; }
   /* Button.tsx: ghost gray icon button, rounded-md, active:scale-95 over 50 ms. */
   .icon-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--gray-500); cursor: pointer; transition: transform 50ms; }
-  .icon-btn:hover { background: var(--gray-100); color: var(--foreground); }
+  .icon-btn:hover { background: var(--hover-bg); color: var(--foreground); }
   .icon-btn:active { transform: scale(.95); }
   .icon-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
   .icon-btn[hidden] { display: none; }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .icon-btn.ok { color: var(--foreground); }
+  /* The header's own action waits for the pointer or the keyboard, as a row's does; the canvas keeps its full-screen button in view. */
+  body:not([data-mode="canvas"]):not([data-mode="plan"]) #bar .icon-btn { opacity: 0; transition: opacity 100ms; }
+  #frame:hover #bar .icon-btn, #bar .icon-btn:focus-visible { opacity: 1; }
+
+  /* ---- the row: a mark, a name, one fact, one action. Every view is a list of these. ---- */
+  .list { padding: 0 8px 8px; } .list.under { padding-top: 8px; border-top: 1px solid var(--gray-100); }
+  body[data-display-mode="fullscreen"] .list { width: 100%; max-width: 720px; margin: 0 auto; }
+  /* The value is the row's right edge, always. The action does not hold a column: it comes in over the row's end when the pointer or the keyboard is on it. */
+  .r-line { position: relative; border-radius: 8px; }
+  .r-line:has(> button.r-main):hover, .r:focus-within > .r-line:has(> button.r-main) { background: var(--row-hover); }
+  .r-main { all: unset; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 0 8px; display: grid; grid-template-columns: 16px fit-content(62%) minmax(0, 1fr) 12px; align-items: center; column-gap: 10px; border-radius: 8px; }
+  button.r-main { cursor: pointer; }
+  button.r-main:focus-visible { box-shadow: inset 0 0 0 2px var(--pink-600); }
+  .r.in .r-main { padding-left: 34px; }
+  .r-mark { width: 16px; height: 16px; display: grid; place-items: center; }
+  .r-name { min-width: 0; color: var(--gray-600); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r-fact { min-width: 0; color: var(--gray-500); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The one row that needs a person is the only loud thing in the frame. */
+  .r.loud .r-name { color: var(--foreground); font-weight: 600; }
+  .r.loud .r-fact { color: var(--foreground); }
+  .r.t-attn .r-fact { color: var(--attn); }
+  .r.dim .r-main { opacity: .5; }
+  /* Colour is status and nothing else. Green: up, or passed. Red: needs you. Grey: not running, off, or secondary. */
+  .m-ok, .m-pass, .m-fork { color: var(--green-500); } .m-todo { color: var(--gray-400); } .m-attn { color: var(--attn); }
+  :root { --attn: var(--red-600); }
+  .fk { display: inline-grid; place-items: center; } .fk .dot { display: none; }
+  /* Shown for comparison only (preview harness): the choices that lost. */
+  :root[data-alt~="grey-ok"] .m-ok { color: var(--gray-500); }
+  :root[data-alt~="fork-dot"] .fk { grid-auto-flow: column; gap: 4px; margin-left: -14px; } :root[data-alt~="fork-dot"] .fk .m-fork { color: var(--gray-500); } :root[data-alt~="fork-dot"] .fk .dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--green-500); }
+  .r-act { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 3px 0 30px; border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-hover) 26px); opacity: 0; pointer-events: none; transition: opacity 100ms; }
+  .r-act:empty { display: none; }
+  .r-line:hover .r-act, .r:focus-within > .r-line .r-act { opacity: 1; pointer-events: auto; }
+  /* A row that opens says so at rest: a small grey chevron in a slot at the frame's right edge, under the header's figure. Every row keeps the slot, so the values make one column just left of it. */
+  .r-tick { width: 12px; height: 12px; display: grid; place-items: center; color: var(--gray-400); }
+  .tick { display: block; transition: transform 100ms ease-in-out; } .r.open > .r-line .tick { transform: rotate(90deg); }
+  .r-more [data-one] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-btn { all: unset; box-sizing: border-box; height: 24px; padding: 0 10px; margin: 4px 0 2px; border-radius: 6px; border: 1px solid var(--gray-300); color: var(--foreground); font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .q-btn:hover { background: var(--hover-bg); } .q-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); } .q-btn[disabled] { opacity: .6; cursor: default; }
+  /* Opened: the line that matters, then what to do. Set under the name, in the second grey. */
+  .r-more { padding: 0 8px 10px 34px; color: var(--gray-600); overflow-wrap: anywhere; }
+  .r.in .r-more { padding-left: 60px; }
+  .r-more .l { min-height: 20px; }
+  .r-more .l + .l { margin-top: 2px; }
+  .r-more b { font-weight: 600; color: var(--foreground); }
+  .r-more .q { color: var(--gray-500); }
+  .r-more .why { color: var(--foreground); }
+  .r-more .delta { color: var(--foreground); }
+  .r-more code { font-family: var(--mono); color: var(--foreground); }
+  .r-more .text { user-select: all; -webkit-user-select: all; cursor: text; }
+  .t-btn { all: unset; margin-left: 10px; color: var(--gray-500); cursor: pointer; border-radius: 4px; white-space: nowrap; }
+  .t-btn:first-child { margin-left: 0; }
+  .t-btn:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+  .t-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
+  .t-btn.ok { color: var(--foreground); }
+  /* logs-v2: mono rows; the tint is left out so the frame keeps to one colour. The end of a log is where the error is, so it opens scrolled there. */
+  .log { margin: 6px 0; padding: 8px 10px; max-height: 116px; overflow: auto; border-radius: 8px; background: var(--gray-100); font: inherit; font-family: var(--mono); color: var(--gray-700); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .log:focus-visible { outline: 2px solid var(--pink-600); outline-offset: 1px; }
+  /* ---- the comparison: the question, the answer, the way to keep it ---- */
+  .c-q { padding: 2px 8px 0; color: var(--foreground); overflow-wrap: anywhere; }
+  .cmp .c-what .r-main { grid-template-columns: minmax(0, 1fr) 12px; min-height: 26px; } .cmp .c-what .r-mark, .cmp .c-what .r-fact { display: none; } .cmp .c-what .r-name { color: var(--gray-500); } .cmp .c-what .r-more { padding-left: 8px; }
+  .c-answer { margin: 8px 0 10px; }
+  .c-why { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 30px 0 34px; color: var(--gray-600); }
+  .c-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0 30px 0 8px; min-height: 26px; align-items: center; color: var(--gray-500); }
+  /* Button.tsx primary, small: the one filled thing in any frame. A second press confirms, because it deletes the rest. */
+  .keep { all: unset; box-sizing: border-box; flex: none; height: 26px; padding: 0 12px; border-radius: 6px; background: var(--pink-500); color: #fff; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 50ms; }
+  .keep:hover { background: var(--pink-400); } :root[data-theme="light"] .keep:hover { background: var(--pink-600); }
+  .keep:active { transform: scale(.97); }
+  .keep:focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--pink-600); }
+  .keep[disabled] { opacity: .6; cursor: default; }
+  #empty { padding: 0 16px 14px; color: var(--gray-500); }
 
   /* ---- status marks (ServiceCanvas/statusIcons.tsx, ServiceNode.tsx) ---- */
   .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: var(--gray-600); }
-  .status.t-success { color: var(--green-600); } .status.t-danger { color: var(--red-600); } .status.t-warn { color: var(--yellow-600); } .status.t-info { color: var(--blue-600); } .status.t-progress { color: var(--gray-500); }
-  .online .core { fill: var(--green-500); } .online .ring { stroke: var(--green-200); opacity: .5; }
-  /* The agent spinner on a service card: border-2 border-gray-300 border-t-pink-500, linear. */
-  .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--pink-500); border-radius: 50%; animation: spin .7s linear infinite; }
+  .status.t-success { color: var(--gray-600); } .status.t-danger, .status.t-warn { color: var(--attn); } .status.t-info { color: var(--gray-600); } .status.t-progress { color: var(--gray-500); }
+  .online .core { fill: var(--green-500); } .online .ring { stroke: var(--green-500); opacity: .3; }
+  /* The spinner on a service card, in grey: violet is kept for a primary action. */
+  .spinner { width: 12px; height: 12px; flex: none; border: 2px solid var(--gray-300); border-top-color: var(--gray-700); border-radius: 50%; animation: spin .7s linear infinite; }
   /* NodeBadge: 10px semibold, text-background on {colour}-300... here the 500 step so it reads at this size in both themes. */
   .badge { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--background); white-space: nowrap; }
-  .badge.b-add { background: var(--green-500); } .badge.b-change { background: var(--blue-500); color: #fff; } .badge.b-remove { background: var(--red-500); color: #fff; }
-  :root[data-theme="dark"] .badge.b-add { background: var(--green-600); }
+  .badge { background: transparent !important; color: var(--gray-600) !important; border: 1px solid var(--gray-300); line-height: 13px; }
+
 
   /* ---- the canvas (plan, architecture) ---- */
   /* canvas/index.tsx: dots, gap 24, size 1, var(--gray-400). Drawn here at 2/3 scale, as the cards are. */
-  .canvas { position: relative; overflow: hidden; background-image: radial-gradient(circle at 1px 1px, var(--gray-400) 0.75px, transparent 1px); background-size: 16px 16px; touch-action: none; cursor: grab; }
+  .canvas { position: relative; overflow: hidden; background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--gray-400) 50%, transparent) 0.75px, transparent 1px); background-size: 16px 16px; touch-action: none; cursor: grab; }
   .canvas.dragging { cursor: grabbing; }
   .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .world.glide { transition: transform 240ms var(--ease-spring); }
@@ -93,19 +165,20 @@
   /* ServiceReferenceEdge.tsx: smooth step, gray-400, 1px, dashed 5,5; Markers.tsx arrow in gray-300. */
   .edge { fill: none; stroke: var(--gray-400); stroke-width: 1; stroke-dasharray: 4 4; }
   .edge.dead { stroke: var(--gray-300); opacity: .7; }
-  .edge.hot { stroke: var(--pink-500); stroke-width: 1.5; opacity: 1; }
+  .edge.hot { stroke: var(--gray-700); stroke-width: 1.5; opacity: 1; }
   .arrow { fill: none; stroke: var(--gray-400); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-  .arrow.dead { stroke: var(--gray-300); } .arrow.hot { stroke: var(--pink-500); }
+  .arrow.dead { stroke: var(--gray-300); } .arrow.hot { stroke: var(--gray-700); }
   /* canvas/Node.tsx at 2/3 scale: the real card is 288 x 144, p-6, rounded-xl, border-gray-200, shadow-sm. */
   .node { position: absolute; display: flex; flex-direction: column; cursor: default; }
   .node-card { position: relative; z-index: 2; height: 70px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; background: var(--card); border: 1px solid var(--gray-200); border-radius: 10px; box-shadow: var(--shadow-sm); transition: border-color 100ms ease-in-out, box-shadow 100ms ease-in-out; }
-  .node:hover .node-card, .node.hot .node-card { border-color: var(--pink-200); box-shadow: 0 0 0 4px var(--hover-ring); }
+  .node:hover .node-card, .node.hot .node-card { border-color: var(--gray-300); box-shadow: 0 0 0 4px var(--hover-ring); }
   :root[data-theme="dark"] .node:hover .node-card { border-color: var(--gray-300); }
-  .node.errored .node-card { border-color: var(--red-400); }
+  .node.errored .node-card { border-color: var(--attn); }
   .node .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .node .name { font-weight: 600; font-size: 13.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .node .kind { width: 18px; height: 18px; color: var(--foreground); display: grid; place-items: center; }
-  .node .kind svg { width: 18px; height: 18px; }
+  .node .kind svg { width: 18px; height: 18px; filter: grayscale(1); }
+  .edge.dangling { stroke: var(--attn); } .node-card.bare { justify-content: center; }
   .node .badge { position: absolute; top: 7px; right: 7px; }
   .node.off .node-card { background: var(--canvas); border-style: dashed; box-shadow: none; }
   .node.off .name, .node.off .kind { color: var(--gray-500); }
@@ -116,7 +189,7 @@
   .modifier svg { width: 13px; height: 13px; }
   .modifier .what { color: var(--gray-600); overflow: hidden; text-overflow: ellipsis; }
   .modifier .how { margin-left: auto; padding-left: 6px; }
-  .modifier.m-directory .how, .modifier.m-fork .how { color: var(--pink-600); }
+  .modifier.m-directory .how, .modifier.m-fork .how { color: var(--gray-700); }
   /* CanvasControls.tsx: bottom-left, bg-secondaryBg border rounded-md, stacked ghost icon buttons. */
   .controls { position: absolute; left: 10px; bottom: 10px; z-index: 5; display: flex; background: var(--secondaryBg); border: 1px solid var(--gray-200); border-radius: 6px; overflow: hidden; }
   .controls .icon-btn { width: 26px; height: 24px; border-radius: 0; } .controls .icon-btn svg { width: 14px; height: 14px; }
@@ -124,194 +197,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .legend i { width: 14px; height: 10px; border-radius: 3px; border: 1px solid var(--gray-300); background: var(--card); }
   .legend i.off { border-style: dashed; background: transparent; }
-
-  /* ---- sections under the canvas (plan) ---- */
-  .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--gray-100); background: var(--card); }
-  .narrow .notes { grid-template-columns: 1fr; }
-  .notes section { padding: 10px 14px 12px; min-width: 0; }
-  .notes section + section { border-left: 1px solid var(--gray-100); }
-  .narrow .notes section + section { border-left: 0; border-top: 1px solid var(--gray-100); }
-  h3 { margin: 0 0 6px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--gray-500); }
-  .notes .line { display: flex; gap: 7px; align-items: flex-start; font-size: 12px; line-height: 17px; margin-top: 3px; color: var(--gray-700); overflow-wrap: anywhere; }
-  .notes .line svg { width: 13px; height: 13px; margin-top: 2px; color: var(--gray-500); }
-  .notes .line b { font-weight: 600; color: var(--foreground); }
-  .notes .line.warn svg { color: var(--yellow-600); }
-  .notes .line .q { color: var(--gray-500); }
-  .notes .line .q.accent { color: var(--pink-600); }
-  .notes .line .keep { white-space: nowrap; }
-  .notes .big { font-size: 13px; color: var(--foreground); } .notes .big b { font-weight: 600; }
-
-  /* ---- bring-up rows ---- */
-  .rows { background: var(--card); }
-  .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding: 10px 14px; border-top: 1px solid var(--gray-100); }
-  .rows .row:first-child { border-top: 0; }
-  .row.errored { background: var(--red-50); }
-  .row .kind { width: 20px; height: 20px; display: grid; place-items: center; } .row .kind svg { width: 18px; height: 18px; }
-  .row .who { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-  .row .name { font-weight: 600; font-size: 13.5px; line-height: 20px; overflow-wrap: anywhere; }
-  .row .sub { color: var(--gray-500); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
-  .row .mid { grid-column: 2 / -1; grid-row: 2; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
-  .row .mid:empty { display: none; }
-  .row .status { justify-self: end; align-self: start; line-height: 20px; }
-  /* The stages of a deploy, in Railway's words. */
-  .step { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--gray-400); white-space: nowrap; }
-  .step .dot { width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--gray-300); }
-  .step svg { width: 12px; height: 12px; }
-  .step.done { color: var(--gray-600); } .step.done svg { color: var(--green-500); }
-  .step.active { color: var(--foreground); font-weight: 500; }
-  .step.failed { color: var(--red-600); font-weight: 500; }
-  .step .ms { color: var(--gray-500); font-weight: 400; }
-  .step + .step::before { content: ""; width: 14px; height: 1px; margin: 0 7px 0 3px; background: var(--gray-300); }
-  /* codeblock.css: mono, rounded-lg, bg-gray-50 dark:bg-gray-100, copy button beside it. */
-  .addr { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; padding: 2px 3px 2px 9px; border-radius: 8px; background: var(--gray-50); font: 12.5px/22px var(--mono); }
-  .addr.quiet { font-size: 12px; }
-  :root[data-theme="dark"] .addr { background: var(--gray-100); }
-  .addr .text { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; cursor: text; }
-  .addr .text .scheme { color: var(--gray-500); }
-  .addr.quiet .text { color: var(--gray-600); }
-  .addr .icon-btn { width: 22px; height: 22px; } .addr .icon-btn svg { width: 12px; height: 12px; }
-  .addr .icon-btn.ok { color: var(--green-500); }
-  .foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 14px; border-top: 1px solid var(--gray-100); color: var(--gray-500); font-size: 11.5px; background: var(--card); }
-  .foot b { font-weight: 500; color: var(--gray-600); }
-
-  /* ---- sandbox: where the slice runs, and the door to it ---- */
-  .sbx { padding: 9px 14px 10px; background: var(--card); border-bottom: 1px solid var(--gray-100); }
-  .sbx .line1 { display: flex; align-items: center; gap: 4px 8px; min-height: 24px; }
-  .narrow .sbx .line1 { flex-wrap: wrap; }
-  .sbx .line1 > svg { width: 15px; height: 15px; color: var(--pink-600); }
-  .sbx .what { font-weight: 600; font-size: 12.5px; }
-  .sbx .id { font: 11.5px var(--mono); color: var(--gray-600); user-select: all; -webkit-user-select: all; }
-  .sbx .fact { color: var(--gray-500); font-size: 12px; white-space: nowrap; flex: none; }
-  .sbx [data-synced]::before { content: none !important; }
-  .sbx .what, .sbx .id, .sbx .link-btn { flex: none; }
-  .sbx .fact + .fact::before, .sbx .id + .fact::before { content: "·"; margin-right: 8px; color: var(--gray-300); }
-  .sbx .grow { flex: 1 1 auto; }
-  .sbx .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 6px; }
-  .sbx .data { display: flex; gap: 7px; align-items: flex-start; margin-top: 6px; font-size: 12px; line-height: 17px; color: var(--gray-700); }
-  .sbx .data svg { width: 13px; height: 13px; margin-top: 2px; color: var(--pink-600); }
-  .sbx .data b { font-weight: 600; color: var(--foreground); } .sbx .data .q { color: var(--gray-500); }
-  /* Button.tsx, secondary small: border-gray-200, rounded-md, text-xs medium. */
-  .link-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--gray-200); border-radius: 6px; font-size: 11.5px; font-weight: 500; color: var(--gray-700); cursor: pointer; white-space: nowrap; transition: transform 50ms; }
-  .link-btn:hover { background: var(--gray-100); color: var(--foreground); }
-  .link-btn:active { transform: scale(.97); }
-  .link-btn:focus-visible { box-shadow: 0 0 0 2px var(--pink-600); }
-  .link-btn svg { width: 12px; height: 12px; }
-  .link-btn.ok { color: var(--green-600); border-color: var(--green-300); }
-  /* The address the person asked for leads a ready bring-up. */
-  .row.lead { padding-top: 12px; padding-bottom: 12px; }
-  .row.lead .addr { font-size: 14px; line-height: 26px; padding: 3px 4px 3px 11px; }
-  .row.lead .addr .icon-btn { width: 26px; height: 26px; } .row.lead .addr .icon-btn svg { width: 14px; height: 14px; }
-  /* A service that is only waiting its turn says so in one quiet line. */
-  .row.queued { padding-top: 7px; padding-bottom: 7px; }
-  .row.queued .mid { display: none; }
-  .row.queued .name { font-weight: 500; color: var(--gray-600); }
-  .row.queued .kind { opacity: .55; }
-  .row.queued .status svg { width: 12px; height: 12px; opacity: .8; }
-
-  /* ---- fork tree ---- */
-  .tree { background: var(--card); }
-  .fork { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 14px; border-top: 1px solid var(--gray-100); }
-  .tree .fork:first-child { border-top: 0; }
-  .fork.child { padding-left: 38px; }
-  /* The branch line from the base down to each fork, as the deployment list draws a tree. */
-  .fork.child::before { content: ""; position: absolute; left: 23px; top: 0; bottom: 0; width: 1px; background: var(--gray-200); }
-  .fork.child:last-child::before { bottom: calc(100% - 21px); }
-  .fork.child::after { content: ""; position: absolute; left: 23px; top: 21px; width: 10px; height: 1px; background: var(--gray-200); }
-  .fork .kind { width: 20px; height: 20px; display: grid; place-items: center; color: var(--gray-600); } .fork .kind svg { width: 16px; height: 16px; }
-  .fork.base .kind { color: var(--pink-600); }
-  .fork .who { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-  .fork .name { font-weight: 600; font-size: 13.5px; line-height: 20px; }
-  .fork .sub { color: var(--gray-500); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
-  .fork .sub .id { font-family: var(--mono); font-size: 11.5px; }
-  .fork .mid { grid-column: 2 / -1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
-  .fork .mid:empty { display: none; }
-  .fork .diff { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 3px 6px; }
-  .fork .diff:empty { display: none; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 999px; background: var(--gray-50); border: 1px solid var(--gray-100); color: var(--gray-600); font-size: 11px; line-height: 16px; max-width: 100%; overflow-wrap: anywhere; }
-  :root[data-theme="dark"] .chip { background: var(--gray-100); border-color: var(--gray-200); }
-  .chip.accent { color: var(--pink-600); border-color: var(--pink-200); background: var(--pink-50); }
-  .chip svg { width: 11px; height: 11px; }
-  .fork .status { justify-self: end; align-self: start; line-height: 20px; }
-  .fork.gone { opacity: .55; }
-  /* Many forks, or forks that each ran a candidate: one line per fork, so twenty read as a table, not twenty cards. */
-  .tree.dense .fork { padding-top: 7px; padding-bottom: 7px; }
-  .tree.dense .fork.base .acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 10px; } .tree.dense .fork.base { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
-  .tree.dense .fork.child { grid-template-columns: 14px var(--cand, 190px) 106px minmax(0, 1fr) minmax(18px, auto); align-items: start; gap: 0 10px; padding: 4px 10px 4px 34px; font-size: 12px; line-height: 18px; }
-  .tree.dense.plain .fork.child { grid-template-columns: 14px var(--cand, 120px) 84px minmax(0, 1fr) minmax(18px, auto); }
-  .tree.dense .fork.child::before { left: 21px; } .tree.dense .fork.child::after { left: 21px; top: 13px; width: 8px; }
-  .tree.dense .fork.child:last-child::before { bottom: calc(100% - 13px); }
-  .tree.dense .fork.child .kind { width: 14px; height: 18px; } .tree.dense .fork.child .kind svg { width: 12px; height: 12px; }
-  .tree.dense .fork .cand { min-width: 0; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tree.dense .fork .cand .name { font-size: 12.5px; line-height: 18px; }
-  .tree.dense .fork .cand .lbl { color: var(--gray-500); font-size: 11.5px; margin-left: 6px; }
-  .tree.dense .fork.child .status { justify-self: start; line-height: 18px; gap: 5px; } .tree.dense .fork.child .status svg { width: 13px; height: 13px; }
-  .tree.dense .fork .note { min-width: 0; color: var(--gray-600); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .tree.dense .fork .note .nums { font-family: var(--mono); font-size: 11px; color: var(--gray-500); }
-  .tree.dense .fork .note .delta { color: var(--yellow-600); } .tree.dense .fork[data-verdict="fail"] .note { color: var(--gray-700); }
-  .tree.dense .fork.child .acts { display: inline-flex; align-items: center; gap: 4px; min-height: 18px; }
-  .tree.dense .fork .acts .icon-btn { width: 18px; height: 18px; } .tree.dense .fork .acts .icon-btn svg { width: 12px; height: 12px; }
-  .tree.dense .fork.gone { opacity: 1; } .tree.dense .fork.gone .cand, .tree.dense .fork.gone .note, .tree.dense .fork.gone .status, .tree.dense .fork.gone .kind { opacity: .5; }
-  .tree.dense .fork.kept { background: var(--pink-50); box-shadow: inset 2px 0 0 var(--pink-500); }
-  .tree .thead { display: grid; grid-template-columns: 14px var(--cand, 190px) 106px minmax(0, 1fr) 18px; gap: 0 10px; padding: 4px 10px 2px 34px; border-top: 1px solid var(--gray-100); color: var(--gray-500); font-size: 11px; line-height: 16px; }
-  .narrow .tree.dense .fork.child, .narrow .tree.dense.plain .fork.child { grid-template-columns: 14px minmax(0, 1fr) auto; }
-  .narrow .tree.dense .fork .note { grid-column: 2 / -1; } .narrow .tree.dense .fork.child .status { justify-self: end; } .narrow .tree.dense .fork.child .acts { display: none; } .narrow .tree .thead { display: none; }
-  .tag { font-size: 10px; font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 999px; white-space: nowrap; color: var(--gray-500); border: 1px solid var(--gray-200); }
-  .tag.kept { color: var(--pink-600); border-color: var(--pink-200); background: var(--card); }
-
-  /* ---- failure ---- */
-  .fail { padding: 12px 14px 14px; background: var(--card); border-bottom: 1px solid var(--gray-100); }
-  .fail .head { display: flex; align-items: flex-start; gap: 10px; }
-  .fail .head svg { width: 18px; height: 18px; margin-top: 1px; color: var(--red-500); }
-  .fail .what { font-size: 14px; font-weight: 600; line-height: 20px; }
-  .fail .why { color: var(--gray-600); font-size: 12px; overflow-wrap: anywhere; }
-  .fail .where { margin-left: auto; color: var(--gray-500); font-size: 11.5px; white-space: nowrap; padding-top: 2px; }
-  /* logs-v2: font-mono text-xs, error rows on bg-red-50. */
-  .log { margin: 10px 0 0; padding: 8px 10px; max-height: 206px; overflow: auto; border-radius: 8px; border: 1px solid var(--red-200); background: var(--red-50); font: 11px/17px var(--mono); color: var(--gray-800); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-  .log .src { display: block; font-family: var(--sans); color: var(--gray-500); margin-bottom: 3px; }
-  .fail ol { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: try; }
-  .fail li { counter-increment: try; display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: var(--gray-700); margin-top: 3px; overflow-wrap: anywhere; }
-  .fail li::before { content: counter(try); flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--gray-100); color: var(--gray-600); font-size: 10px; line-height: 16px; text-align: center; font-weight: 600; }
-  .fail li code, .ev code { font: 11.5px var(--mono); color: var(--pink-600); }
-
-  /* ---- verification ---- */
-  .verdict { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--card); }
-  .verdict svg { width: 20px; height: 20px; color: var(--green-500); }
-  .verdict.bad svg { color: var(--red-500); }
-  .verdict .what { font-size: 14px; font-weight: 600; line-height: 20px; }
-  .verdict .sub { color: var(--gray-500); font-size: 12px; }
-  .verdict .tally { margin-left: auto; text-align: right; font-size: 12px; color: var(--gray-600); white-space: nowrap; }
-  .verdict .tally b { font-size: 14px; font-weight: 600; color: var(--foreground); }
-  .group { border-top: 1px solid var(--gray-100); background: var(--card); padding: 8px 14px 9px; }
-  .group h3 { margin-bottom: 2px; } .group h3 span { color: var(--gray-400); font-weight: 400; }
-  .ev { display: grid; grid-template-columns: 14px var(--subj, max-content) minmax(12ch, 1fr) fit-content(50%); align-items: baseline; column-gap: 9px; font-size: 12px; line-height: 22px; }
-  .ev > svg { width: 13px; height: 13px; align-self: center; color: var(--green-500); }
-  .ev .subj { font-weight: 600; white-space: nowrap; }
-  .ev .test { min-width: 0; color: var(--gray-600); font: 11.5px/22px var(--mono); overflow-wrap: anywhere; }
-  .ev .test .to { color: var(--gray-400); font-family: var(--sans); padding: 0 3px; }
-  .ev .answer { color: var(--gray-600); text-align: right; overflow-wrap: anywhere; }
-  .ev .answer .code { color: var(--green-600); font-weight: 600; }
-  /* An answer that is a sentence goes under what was tested, in the same column: it may wrap there, and never takes the test's width. */
-  .ev.long { grid-template-columns: 14px var(--subj, max-content) minmax(0, 1fr); padding-bottom: 3px; }
-  .ev.long .answer { grid-column: 3; text-align: left; line-height: 17px; }
-  /* A passing answer that is a list (ten addresses tried) keeps the row a row: two lines, the rest on hover and on a click. Failures are never cut. */
-  .group:not(.bad) .ev.long:not([data-more="open"]) .answer { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .ev[data-more] .answer { cursor: pointer; border-radius: 3px; } .ev[data-more] .answer:hover { color: var(--foreground); }
-  .ev[data-more] .answer:focus-visible { outline: 1px solid var(--gray-400); outline-offset: 2px; }
-  .ev[data-more="open"] .answer { user-select: text; -webkit-user-select: text; }
-  .narrow .ev { grid-template-columns: 14px minmax(0, 1fr); } .narrow .ev .test, .narrow .ev .answer { grid-column: 2; text-align: left; white-space: normal; line-height: 17px; } .narrow .ev { padding: 3px 0; }
-  .group.bad { background: var(--red-50); border-top-color: var(--red-200); border-bottom: 1px solid var(--red-200); }
-  .group.bad h3 { color: var(--red-600); }
-  .group.bad .ev { grid-template-columns: 14px minmax(0, 1fr); padding: 3px 0; }
-  .group.bad .ev > svg { color: var(--red-500); align-self: start; margin-top: 5px; }
-  .group.bad .ev .test, .group.bad .ev .answer { grid-column: 2; text-align: left; white-space: normal; line-height: 17px; }
-  .group.bad .ev .answer { color: var(--red-600); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-
-  /* ---- one-line states ---- */
-  .strip { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--card); color: var(--gray-600); font-size: 12px; }
-  .strip svg { width: 14px; height: 14px; color: var(--gray-500); }
-  .strip.top { border-bottom: 1px solid var(--gray-100); background: var(--yellow-50); color: var(--gray-700); }
-  .strip.top svg { color: var(--yellow-600); }
-  #empty { padding: 14px; color: var(--gray-500); font-size: 12px; background: var(--card); }
+  .canvas { border-top: 1px solid var(--gray-100); }
 
   /* Tooltip.tsx: text-sm, bg-gray-800 dark:bg-gray-200, rounded, py-2 px-3. */
   #tip { position: fixed; z-index: 20; display: none; max-width: 300px; padding: 6px 9px; border-radius: 4px; background: var(--gray-800); color: var(--gray-50); font-size: 11.5px; line-height: 16px; pointer-events: none; }
@@ -322,8 +208,8 @@
   .flash { animation: flash 1200ms ease-out 1; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-  @keyframes flash { from { background: var(--green-100); } }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spinner { border-top-color: var(--pink-500); } }
+  @keyframes flash { from { background: var(--hover-bg); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spinner { border-top-color: var(--gray-700); } }
 </style>
 </head>
 <body>
@@ -366,6 +252,7 @@
     maximize: feather('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
     expand: feather('<path d="m21 21-6-6m6 6v-4.8m0 4.8h-4.8"/><path d="M3 16.2V21m0 0h4.8M3 21l6-6"/><path d="M21 7.8V3m0 0h-4.8M21 3l-6 6"/><path d="M3 7.8V3m0 0h4.8M3 3l6 6"/>'),
     plus: feather('<path d="M12 5v14m-7-7h14"/>'),
+    chevron: feather('<path d="m9 18 6-6-6-6"/>'),
     minus: feather('<path d="M5 12h14"/>'),
     refresh: feather('<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>'),
     crash: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="m15.202 16.186 3.131-3.649-3.958.588 1.303-5.877-3.661 3.6L10 2.5l-2.017 8.349-3.662-3.601 1.304 5.877-3.958-.588 3.13 3.649m3.25.48L9.5 15l.5-1.5.5 1.5 1.452 1.667" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -408,7 +295,7 @@
   }
 
   // ---- state ----
-  const S = { data: null, received: 0, args: {}, host: null, caps: {}, modes: [], family: "", jobId: "", superseded: false, stale: false, refreshing: false, pollTimer: 0, pollUntil: 0, pollFailures: 0, lastHeight: 0, cam: null, previous: {} };
+  const S = { data: null, received: 0, args: {}, host: null, caps: {}, modes: [], family: "", jobId: "", superseded: false, stale: false, refreshing: false, pollTimer: 0, pollUntil: 0, pollFailures: 0, lastHeight: 0, cam: null, previous: {}, open: {}, shown: {} };
   const elapsed = () => (S.data && S.data.job ? S.data.job.elapsedMs + (S.data.job.state === "running" && !S.stale ? Date.now() - S.received : 0) : 0);
 
   // ---- host bridge: JSON-RPC 2.0 over postMessage ----
@@ -551,39 +438,37 @@
     if (total) total.textContent = clock(elapsed());
   }, 1000);
 
-  // ---- header ----
-  const TITLE = { plan: "Plan", progress: "Bring-up", ready: "Bring-up", failure: "Bring-up", verify: "Verification", canvas: "Architecture", idle: "Status", forks: "Forks" };
+  // ---- header: the project, what this frame is (at most four words in all), and one number ----
   const compares = data => S.opened === "railway_sweep" && Boolean(data.forkTree) && data.forkTree.forks.some(fork => fork.result);
-  const titleOf = (mode, data) => (mode === "forks" && compares(data) ? "Comparison" : TITLE[mode] || "");
-  function renderBar(data) {
-    if (!data) { bar.innerHTML = `${ICON.railway}<span class="project">Railway</span>`; return; }
-    const mode = currentMode();
+  function headline(mode, data) {
     const active = data.nodes.filter(node => !node.off);
-    const part = data.slice.total === active.length ? `all ${data.slice.total}` : `${active.length} of ${data.slice.total}`;
-    let state = "";
-    if (mode === "progress") state = S.stale ? `<span>Snapshot from ${esc(timeOf(data.capturedAt))}</span>` : `<span class="spinner"></span><span>${active.filter(node => ["healthy", "running", "completed", "scheduled"].includes(node.state)).length} of ${active.length} online · <span class="num" data-elapsed>${clock(elapsed())}</span></span>`;
-    else if (mode === "ready") state = `${ICON.online}<span><b>Ready</b>${data.job && data.job.progress && data.job.progress.readyIn ? ` in ${esc(span(data.job.elapsedMs))}` : ""}</span>`;
-    else if (mode === "failure") state = `<span class="status t-danger">${ICON.alert}<span>Failed${data.job && data.job.state === "failed" ? ` after ${esc(span(data.job.elapsedMs))}` : ""}</span></span>`;
-    else if (mode === "plan") state = `<span>Nothing started yet</span>`;
-    else if (mode === "verify") state = `<span>Checked at <span class="num">${esc(timeOf(data.capturedAt))}</span></span>`;
-    else if (mode === "canvas") state = `<span>${esc(part)} running</span>`;
-    else if (mode === "forks") {
+    const job = data.job;
+    if (mode === "superseded") return { title: "Replaced further down" };
+    if (mode === "progress") return S.stale ? { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` } : { title: "Starting", sub: `<span class="num" data-elapsed>${clock(elapsed())}</span>` };
+    if (mode === "ready") return { title: "Ready", sub: job && job.progress && job.progress.readyIn ? `in ${span(job.elapsedMs)}` : "" };
+    if (mode === "failure") return { title: "Failed", sub: job && job.state === "failed" ? `after ${span(job.elapsedMs)}` : "" };
+    if (mode === "plan") return { title: "Plan", num: String(active.length), unit: `of ${data.slice.total} in this slice` };
+    if (mode === "verify") return { title: data.checks.failed ? "Not verified" : "Verified", tip: data.checks.verdict || (data.checks.failed ? "" : "Wiring verified"), num: data.checks.failed ? `${data.checks.failed} of ${data.checks.total}` : `${data.checks.passed} of ${data.checks.total}`, unit: data.checks.failed ? `${data.checks.total === 1 ? "check" : "checks"} failed` : `${data.checks.total === 1 ? "check" : "checks"} passed` };
+    if (mode === "canvas") return { title: "Architecture", num: String(active.length), unit: data.slice.total === active.length ? "running" : `of ${data.slice.total} running` };
+    if (mode === "forks") {
       const forks = (data.forkTree && data.forkTree.forks) || [];
-      const ready = forks.filter(fork => fork.state === "ready").length;
+      const there = forks.filter(fork => fork.state !== "gone"), ready = there.filter(fork => fork.state === "ready").length;
       const busy = forks.some(fork => fork.state === "forking" || fork.state === "starting");
-      const tried = compares(data) ? forks.filter(fork => fork.result) : [];
-      const of = verdict => tried.filter(fork => fork.result.verdict === verdict).length;
-      const tally = [`<b>${count(tried.length, "candidate")}</b>`, `${of("pass")} passed`, of("warn") ? `${of("warn")} not safe` : "", of("fail") ? `${of("fail")} failed` : "", of("error") ? `${of("error")} not run` : ""].filter(Boolean).join(" · ");
-      const there = forks.filter(fork => fork.state !== "gone");
-      state = S.stale && busy ? `<span>Snapshot from ${esc(timeOf(data.capturedAt))}</span>` : tried.length && !busy ? `<span data-tally>${tally}</span>` : `${busy ? '<span class="spinner"></span>' : ready === there.length && there.length ? ICON.online : ""}<span>${busy || ready !== there.length ? `${ready} of ${there.length} ready` : `<b>${count(there.length, "fork")}</b> ready`}</span>`;
+      if (S.stale && busy) return { title: "Snapshot", sub: `from ${timeOf(data.capturedAt)}` };
+      if (compares(data) && !busy) return { title: "Comparison", num: `${forks.filter(fork => fork.result && fork.result.verdict === "pass").length} of ${forks.filter(fork => fork.result).length}`, unit: "passed", tally: true };
+      return { title: "Forks", num: busy || ready !== there.length ? `${ready} of ${there.length}` : String(there.length), unit: "ready" };
     }
-    const canvasView = mode === "plan" || mode === "canvas";
-    bar.innerHTML = `${ICON.railway}<span class="project">${esc(data.project)}</span>` +
-      (data.instance ? `<span class="inst" title="Copy of the project named ${esc(data.instance)}">${esc(data.instance)}</span>` : "") +
-      `<span class="title">${esc(titleOf(mode, data))}</span><span class="grow"></span>` +
-      `<span class="state" data-bar-state>${state}</span>` +
+    return { title: data.phase === "stopped" ? (data.sandbox && !data.sandbox.id ? "No sandbox" : "Nothing running") : "Not started" };
+  }
+  function renderBar(data) {
+    if (!data) { bar.innerHTML = `${ICON.railway}<span class="title">Railway</span>`; return; }
+    const mode = S.superseded ? "superseded" : currentMode();
+    const head = headline(mode, data);
+    const full = document.body.dataset.displayMode === "fullscreen";
+    bar.innerHTML = `${ICON.railway}<span class="project"${data.instance ? ` title="Copy of the project named ${esc(data.instance)}"` : ""}>${esc(data.project)}</span><span class="title"${head.tip ? ` title="${esc(head.tip)}"` : ""}>${esc(head.title)}</span>${head.sub ? `<span class="sub">${head.sub}</span>` : ""}<span class="grow"></span>` +
       `<button type="button" class="icon-btn" data-act="refresh" ${S.caps.serverTools && (mode === "canvas" || mode === "verify") ? "" : "hidden"} title="${mode === "verify" ? "Check again" : "Refresh"}" aria-label="${mode === "verify" ? "Check again" : "Refresh"}">${ICON.refresh}</button>` +
-      `<button type="button" class="icon-btn" data-act="expand" ${canvasView && S.modes.includes("fullscreen") ? "" : "hidden"} title="${document.body.dataset.displayMode === "fullscreen" ? "Exit full screen" : "Full screen"}" aria-label="${document.body.dataset.displayMode === "fullscreen" ? "Exit full screen" : "Full screen"}" data-expanded="${document.body.dataset.displayMode === "fullscreen"}">${document.body.dataset.displayMode === "fullscreen" ? ICON.minimize : ICON.maximize}</button>`;
+      `<button type="button" class="icon-btn" data-act="expand" ${(mode === "canvas" || mode === "plan") && S.modes.includes("fullscreen") ? "" : "hidden"} title="${full ? "Exit full screen" : "Full screen"}" aria-label="${full ? "Exit full screen" : "Full screen"}" data-expanded="${full}">${full ? ICON.minimize : ICON.maximize}</button>` +
+      `<span class="state num" data-bar-state${head.tally ? " data-tally" : ""}>${head.num ? `<b>${head.num}</b>` : ""}${head.unit ? `<span>${esc(head.unit)}</span>` : ""}</span>`;
   }
   bar.addEventListener("click", event => {
     const button = event.target.closest && event.target.closest("button[data-act]");
@@ -610,17 +495,21 @@
     const width = document.documentElement.clientWidth || window.innerWidth;
     frame.classList.toggle("narrow", width < 520);
     const mode = S.superseded ? "superseded" : currentMode();
+    // A refresh redraws the list; the keyboard keeps its place in it.
+    const at = document.activeElement && document.activeElement.closest ? document.activeElement.closest("[data-row]") : null;
+    const focus = at ? [at.dataset.row, document.activeElement.matches(".r-main") ? ".r-main" : ".r-act button"] : null;
+    document.body.dataset.mode = mode;
     renderBar(data);
-    if (mode === "superseded") view.innerHTML = `<div class="strip">${ICON.clock}<span>A newer bring-up replaced this one. Its view is further down.</span></div>`;
+    if (mode === "superseded" || mode === "idle") view.innerHTML = "";
     else if (mode === "plan") renderPlan(data, width);
     else if (mode === "canvas") renderArchitecture(data, width);
     else if (mode === "verify") renderVerify(data);
     else if (mode === "forks") renderForks(data);
-    else if (mode === "idle") view.innerHTML = sandboxHtml(data, mode) + `<div class="strip" data-idle>${ICON.clock}<span>${data.phase === "stopped" ? (data.sandbox && !data.sandbox.id ? "There is no sandbox for this project." : "Nothing is running in this slice.") : "Nothing has been started."}</span></div>` + offFoot(data);
     else renderBringUp(data, mode);
+    for (const log of view.querySelectorAll("[data-log]")) log.scrollTop = log.scrollHeight;
+    if (focus) { const target = view.querySelector(`[data-row="${CSS.escape(focus[0])}"] ${focus[1]}`); if (target) target.focus({ preventScroll: true }); }
     S.previous = Object.fromEntries(data.nodes.map(node => [node.id, node.state]));
     document.body.dataset.rendered = "1";
-    document.body.dataset.mode = mode;
     document.body.dataset.phase = data.phase;
     document.body.dataset.tool = data.tool;
     document.body.dataset.stale = String(S.stale);
@@ -636,44 +525,70 @@
     }
   }
 
-  // ---- bring-up: one row per service, from queued to Online ----
+  // ---- the row: one thing, four slots, always in the same place ----
+  // A mark for its state, its name, the one fact worth reading now, and one action that waits for the pointer or the keyboard.
+  // A row with more to say is a button: a click or Enter opens it in place. The row that needs a person opens itself.
+  const UP = ["healthy", "running", "completed", "scheduled"], BAD = ["failed", "crashed", "unhealthy"];
+  const cap = text => String(text || "").replace(/^./, ch => ch.toUpperCase());
+  // The one word for what a stateful service is on.
+  const dataWord = volume => (volume.how === "fork" ? "Forked data" : cap(volume.how));
+  const bare = url => String(url || "").replace(/^https?:\/\//, "");
+  const svg16 = (cls, body) => `<svg class="m ${cls}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${body}</svg>`;
+  // SummaryCard.tsx StateGlyph: a filled disc with the sign cut out of it for what went wrong or is held; a spinner for what is moving.
+  const disc = (cls, sign) => svg16(cls, `<circle cx="8" cy="8" r="7.5" fill="currentColor"/><g fill="none" stroke="var(--card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${sign}</g>`);
+  const MARK = {
+    ok: svg16("m-ok", '<circle cx="8" cy="8" r="3.5" fill="currentColor"/>'),
+    todo: svg16("m-todo", '<circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/>'),
+    gone: svg16("m-todo", '<path d="M5 8h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'),
+    busy: '<span class="spinner"></span>',
+    attn: disc("m-attn", '<path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/>'),
+    pass: svg16("m-pass", '<path d="m3.5 8.4 3 3 6-6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'),
+    fork: '<span class="fk"><svg class="m m-fork" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><i class="dot"></i></span>',
+  };
+  const isOpen = (id, auto) => (S.open[id] === undefined ? Boolean(auto) : S.open[id]);
+  function row(o) {
+    const open = Boolean(o.more) && isOpen(o.id, o.auto);
+    const act = o.act || "";
+    const tick = o.more ? `<svg class="tick" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>` : "";
+    const main = `<span class="r-mark" role="img" aria-label="${esc(o.state || "")}">${o.mark}</span><span class="r-name">${o.name}</span><span class="r-fact num">${o.fact || ""}</span><span class="r-tick">${tick}</span>`;
+    const fresh = open && !S.shown[o.id];
+    S.shown[o.id] = open;
+    return `<div class="r${o.more ? " can" : ""}${o.cls ? ` ${o.cls}` : ""}${o.loud ? " loud" : ""}${o.tone ? ` t-${o.tone}` : ""}${o.indent ? " in" : ""}${open ? " open" : ""}${o.dim ? " dim" : ""}${o.flash ? " flash" : ""}" data-row="${esc(o.id)}" ${o.attrs || ""}>` +
+      `<div class="r-line">${o.more ? `<button type="button" class="r-main" data-toggle aria-expanded="${open}">${main}</button>` : `<div class="r-main">${main}</div>`}<span class="r-act">${act}</span></div>` +
+      (open ? `<div class="r-more${fresh ? " rise" : ""}">${o.more}</div>` : "") + `</div>`;
+  }
+  const l = (html, attrs = "") => (html ? `<div class="l"${attrs ? ` ${attrs}` : ""}>${html}</div>` : "");
+  const openAct = (url, label, extra = "") => `<button type="button" class="icon-btn" data-open="${esc(url)}" ${extra} title="${esc(label)}" aria-label="${esc(label)}">${ICON.external}</button>`;
+  const copyAct = (value, label, extra = "") => `<button type="button" class="icon-btn" data-copy="${esc(value)}" ${extra} title="${esc(label)}" aria-label="${esc(label)}">${ICON.clipboard}</button>`;
+  // Where the host can open a link the row's action opens it; where it cannot, the action copies it. Both are in the opened row.
+  const linkAct = (url, name) => (S.caps.openLinks ? openAct(url, `Open ${name}`) : copyAct(url, `Copy ${name} address`));
+  const addressLine = (value, openable) => l(`<span class="text mono">${esc(value)}</span><button type="button" class="t-btn" data-copy="${esc(value)}" data-say="Copy">Copy</button>${openable && S.caps.openLinks ? `<button type="button" class="t-btn" data-open="${esc(value)}">Open</button>` : ""}`, `data-url="${esc(value)}"`);
+  const listHtml = rows => `<div class="list" data-list>${rows.join("")}</div>`;
+
+  // ---- bring-up: where it runs, then one row per service, from queued to Online ----
   function subLine(node, mode) {
     const parts = [node.flavor];
     const build = (node.stages || []).find(step => step.id === "build");
     if (mode === "ready" && build && build.state === "done") parts[0] = `${node.flavor}, ${/cached/.test(build.note || "") ? "cached" : build.ms !== undefined ? `built in ${span(build.ms)}` : "built"}`;
     if (node.prebuilt) parts[0] = `image ${tailPath(node.prebuilt, 34)}`;
-    if (node.replicas && node.replicas.wanted > 1) parts.push(mode === "ready" ? count(node.replicas.wanted, "replica") : `${node.replicas.ready}/${node.replicas.wanted} replicas`);
-    for (const volume of node.volumes || []) { const v = volumeHow(volume); parts.push(volume.source === "volume" ? `${v.how} ${v.what}` : `${v.how} ${v.what}`); }
+    if (node.replicas && node.replicas.wanted > 1) parts.push(mode === "ready" || mode === "plan" ? count(node.replicas.wanted, "replica") : `${node.replicas.ready}/${node.replicas.wanted} replicas`);
     if (node.cron) parts.push(`${node.cron} UTC`);
     return parts.join(" · ");
   }
-  function stepsHtml(node) {
-    return (node.stages || []).map(step => {
-      const mark = step.state === "done" ? ICON.check : step.state === "active" ? '<span class="spinner"></span>' : step.state === "failed" ? ICON.x : '<span class="dot"></span>';
-      const ms = step.ms !== undefined && step.state === "done" ? ` <span class="ms num">${esc(/cached/.test(step.note || "") ? "cached" : span(step.ms))}</span>` : "";
-      return `<span class="step ${step.state}" data-step="${step.id}" data-step-state="${step.state}" title="${esc(step.note || step.label)}">${mark}<span>${esc(step.label)}${ms}</span></span>`;
-    }).join("");
+  // The stages of a deploy, in Railway's words, as one line: what is done and how long it took, and what is running now.
+  function stagesLine(stages, times = true) {
+    const said = (stages || []).filter(step => step.state !== "todo").map(step => `<span data-step="${step.id}" data-step-state="${step.state}">${esc(step.label)}${step.state === "done" ? (times && step.ms !== undefined ? ` ${esc(/cached/.test(step.note || "") ? "cached" : span(step.ms))}` : "") : step.state === "active" ? "…" : " failed"}</span>`);
+    return said.join(' <span class="q">·</span> ');
   }
-  function addressHtml(node) {
-    const value = node.url || node.tcp;
-    if (!value) return "";
-    const match = /^(https?:\/\/)(.*)$/.exec(value);
-    const open = node.url && S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(node.url)}" title="Open" aria-label="Open ${esc(node.name)}">${ICON.external}</button>` : "";
-    return `<span class="addr${node.url ? "" : " quiet"}" data-url="${esc(value)}"><span class="text">${match ? `<span class="scheme">${esc(match[1])}</span>${esc(match[2])}` : esc(value)}</span><button type="button" class="icon-btn" data-copy="${esc(value)}" title="Copy" aria-label="Copy ${esc(node.name)} address">${ICON.clipboard}</button>${open}</span>`;
-  }
-  function offFoot(data) {
-    return data.slice.off.length ? `<div class="foot"><span><b>Off in this slice</b> ${esc(data.slice.off.join(", "))}</span></div>` : "";
-  }
-  function rowHtml(node, mode) {
-    const up = ["healthy", "running", "completed", "scheduled"].includes(node.state);
-    const bad = ["failed", "crashed", "unhealthy"].includes(node.state) || (node.stages || []).some(step => step.state === "failed");
-    const mid = mode === "ready" || (up && mode === "failure") ? addressHtml(node) : stepsHtml(node);
-    const changed = S.previous[node.id] !== undefined && S.previous[node.id] !== node.state && up;
-    const lead = mode === "ready" && leadNames(S.data).includes(node.name);
-    const queued = mode === "progress" && node.status && node.status.label === "Queued";
-    return `<div class="row${bad ? " errored" : ""}${changed ? " flash" : ""}${lead ? " lead" : ""}${queued ? " queued" : ""}" ${lead ? "data-lead " : ""}data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-kind="${esc(node.kind)}">` +
-      `<span class="kind">${kindIcon(node)}</span><div class="who"><div class="name">${esc(node.name)}</div><div class="sub">${esc(subLine(node, mode))}</div></div>` +
-      `<div class="mid">${mid}</div>${statusHtml(node)}</div>`;
+  const code = text => esc(text).replace(/\b(railway_(?:logs|env) [a-z][\w-]*|railway_[a-z]+(?: volumes=true)?|images=\{[^}]*\})/g, "<code>$1</code>");
+  // What broke, in one line; the end of the log; the first thing to try. The other things to try are one click away.
+  function failureMore(failure, id) {
+    const tries = failure.tries || [];
+    const all = S.open[`${id}:tries`];
+    return l(`<span class="why">${esc(String(failure.reason || failure.title).replace(/^./, ch => ch.toUpperCase()))}</span>`) +
+      (failure.log && failure.log.length ? `<pre class="log" data-log tabindex="0" aria-label="Last ${count(failure.log.length, "line")} of the ${esc(failure.logSource || "log")}">${esc(failure.log.join("\n"))}</pre>` : "") +
+      (tries.length ? `<div role="group" aria-label="What to try">${(all ? tries : tries.slice(0, 1)).map(entry => l(code(entry), "data-try")).join("")}</div>` : "") +
+      (!all && tries.length > 1 ? l(`<button type="button" class="t-btn" data-all="${esc(id)}:tries">${tries.length - 1} more to try</button>`) : "");
   }
   // The services the person asked for by name, when they have an address: what a ready bring-up leads with.
   function leadNames(data) {
@@ -682,176 +597,238 @@
     const asked = (data.slice.only || []).filter(name => withUrl.some(node => node.name === name));
     return asked.length ? asked : withUrl.length ? [withUrl[0].name] : [];
   }
-  // Where the slice runs when that is a sandbox: what it is, how far it has come, and the door to it.
-  function sandboxHtml(data, mode) {
+  function serviceRow(node, mode, data, indent) {
+    const status = node.status || { label: node.state };
+    const up = UP.includes(node.state);
+    const bad = BAD.includes(node.state) || (node.stages || []).some(step => step.state === "failed");
+    const busy = Boolean(status.busy) && !S.stale;
+    const lead = mode === "ready" && leadNames(data).includes(node.name);
+    const address = mode === "progress" || bad || !up ? "" : node.url || node.tcp || "";
+    const volume = (node.volumes || [])[0] ? volumeHow(node.volumes[0]) : null;
+    const failure = bad && data.failure && data.failure.service === node.name ? data.failure : null;
+    // The one fact: while it starts, the stage it is in; once up, where it answers; for data with no address here, what it is on.
+    const fact = bad || mode === "progress" || (!up && mode !== "ready") ? `${esc(status.label)}` : address ? `<span class="mono">${esc(bare(address))}</span>` : volume && volume.how !== "volume" ? esc(dataWord(volume)) : esc(status.label);
+    const more = (failure ? failureMore(failure, node.name) : "") +
+      (address ? addressLine(address, Boolean(node.url)) : "") +
+      (failure ? "" : l(esc(subLine(node, mode))) +
+      (node.volumes || []).map(entry => l(esc(volumeHow(entry).long), `data-volume="${esc(entry.source)}"`)).join("") +
+      l(stagesLine(node.stages), "data-stages"));
+    return row({
+      id: node.name, indent, mark: bad ? MARK.attn : busy ? MARK.busy : up ? MARK.ok : MARK.todo, state: status.label,
+      name: esc(node.name), fact, tone: bad ? "attn" : "", loud: bad || lead || (mode === "progress" && busy), auto: Boolean(failure),
+      act: bad ? "" : node.url ? linkAct(node.url, node.name) : address ? copyAct(address, `Copy ${node.name} address`) : "",
+      flash: S.previous[node.id] !== undefined && S.previous[node.id] !== node.state && up, more,
+      attrs: `${lead ? "data-lead " : ""}data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-kind="${esc(node.kind)}" data-status="${esc(status.label)}"`,
+    });
+  }
+  // Where the slice runs when that is a sandbox: a row like any other, first, with the services under it. Its action is the door to the dashboard.
+  function sandboxRow(data, mode) {
     const sandbox = data.sandbox;
     if (!sandbox) return "";
-    const facts = [sandbox.size, sandbox.region].filter(Boolean).map(fact => `<span class="fact">${esc(fact)}</span>`).join("");
-    const name = sandbox.label && sandbox.label !== "base" ? `Fork ${esc(sandbox.label)}` : "Sandbox";
-    const id = sandbox.id ? `<span class="id" title="${esc(sandbox.id)}" data-sandbox-id="${esc(sandbox.id)}">${esc(sandbox.id.slice(0, 8))}</span>` : `<span class="fact">being created</span>`;
-    const panel = sandbox.panelUrl ? (S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(sandbox.panelUrl)}" data-panel="${esc(sandbox.panelUrl)}" title="Previews, terminal and architecture for this sandbox, in the Railway dashboard">Open in dashboard ${ICON.external}</button>` : `<button type="button" class="link-btn" data-copy="${esc(sandbox.panelUrl)}" data-panel="${esc(sandbox.panelUrl)}" data-copy-label="Copy dashboard link" title="Previews, terminal and architecture for this sandbox, in the Railway dashboard">Copy dashboard link ${ICON.clipboard}</button>`) : "";
-    const steps = mode === "progress" || (mode === "failure" && sandbox.steps.some(step => step.state === "failed")) ? `<div class="steps" data-sandbox-steps>${stepsHtml({ stages: sandbox.steps.map(step => ({ ...step, ms: undefined })) })}</div>` : "";
-    // "2 changed, 0 removed, 1 KB" -> "2 files synced": the detail is in the tooltip.
+    const failed = sandbox.steps.find(step => step.state === "failed");
+    const active = mode === "progress" ? sandbox.steps.find(step => step.state === "active" && step.id !== "deploy") : null;
+    const name = sandbox.label && sandbox.label !== "base" ? `fork ${esc(sandbox.label)}` : "sandbox";
+    const panel = sandbox.panelUrl ? (S.caps.openLinks ? openAct(sandbox.panelUrl, "Open in dashboard", `data-panel="${esc(sandbox.panelUrl)}"`) : copyAct(sandbox.panelUrl, "Copy dashboard link", `data-panel="${esc(sandbox.panelUrl)}"`)) : "";
+    const steps = mode === "progress" || failed ? l(stagesLine(sandbox.steps, false), "data-sandbox-steps") : "";
+    // "2 changed, 0 removed, 1 KB" -> "2 files synced".
     const changed = /^(\d+) changed, (\d+) removed/.exec(sandbox.synced || "");
-    const syncWords = !sandbox.synced ? "" : changed ? `${count(Number(changed[1]) + Number(changed[2]), "file")} synced` : /^no changes/.test(sandbox.synced) ? "in sync" : "tree synced";
-    const synced = mode !== "progress" && syncWords ? `<span class="fact" data-synced title="Your working tree was synced in: ${esc(sandbox.synced)}">${esc(syncWords)}</span>` : "";
-    const volumes = (sandbox.volumes || []).map(volume => `<div class="data" data-sandbox-volume="${esc(volume.name)}">${ICON.branch}<span><b>${esc(volume.name)}</b> ${sandbox.template ? `runs on its own fork of the ${esc(volume.name)} data saved in template ${esc(sandbox.template)}` : `runs on a fork of the environment's ${esc(volume.name)} volume`} <span class="q">· ${sandbox.template ? "real rows, as saved" : "real rows"}, copy-on-write · writes stay here${volume.credentials && volume.credentials.length ? " · uses the credentials that data was created with" : ""}</span></span></div>`).join("");
-    // Started from a saved template: say so once, where the data lines are, so the first line keeps its room.
-    const template = sandbox.template ? `<div class="data" data-sandbox-template="${esc(sandbox.template)}">${ICON.layers}<span><b>Started from template ${esc(sandbox.template)}</b> <span class="q">· its disk as saved, images already built</span></span></div>` : "";
-    const note = sandbox.note ? `<div class="data"><span class="q">${esc(sandbox.note)}</span></div>` : "";
+    const synced = mode !== "progress" && sandbox.synced ? l(esc(changed ? `${count(Number(changed[1]) + Number(changed[2]), "file")} synced from your working tree` : /^no changes/.test(sandbox.synced) ? "In sync with your working tree" : `Working tree synced: ${sandbox.synced}`), "data-synced") : "";
     // Workspace mode: the work is in the sandbox's own repository. Branch, commit, and how much is committed and not.
     const ch = sandbox.changes;
-    const changes = ch && mode !== "progress" ? `<span class="fact" data-changes="${esc(ch.branch)}" title="Read from the sandbox's own git${ch.base ? `, against ${esc(ch.base.slice(0, 8))} (what it was started from)` : ""}${ch.files.length ? `: ${esc(ch.files.slice(0, 12).join(", "))}${ch.files.length > 12 ? ", …" : ""}` : ""}"><span class="mono">${esc(ch.branch)}</span> @ <span class="mono">${esc(ch.head.slice(0, 7))}</span>${ch.commits ? ` · ${count(ch.commits, "commit")}` : ""}${ch.uncommitted ? ` · ${ch.uncommitted} uncommitted` : ch.commits ? "" : " · no changes"}</span>` : "";
+    const changes = ch && mode !== "progress" ? l(`<span class="mono">${esc(ch.branch)}</span> at <span class="mono">${esc(ch.head.slice(0, 7))}</span>${ch.commits ? ` · ${count(ch.commits, "commit")}` : ""}${ch.uncommitted ? ` · ${ch.uncommitted} uncommitted` : ch.commits ? "" : " · no changes"}${ch.files.length ? ` <span class="q">${esc(ch.files.slice(0, 6).join(", "))}${ch.files.length > 6 ? ", …" : ""}</span>` : ""}`, `data-changes="${esc(ch.branch)}"`) : "";
     // A follower sends saved edits in by itself: the one thing a person wants to know before they touch a file.
-    const follows = sandbox.following && sandbox.following.length && mode !== "progress" ? `<div class="data" data-following="${/^Following/.test(sandbox.following[0]) ? "yes" : "no"}" title="${esc(sandbox.following.join(" "))}">${ICON.refresh}<span>${/^Following/.test(sandbox.following[0]) ? `<b>Following your working tree</b> <span class="q">· a saved edit is applied here by itself${sandbox.following[1] ? ` · ${esc(sandbox.following[1].replace(/^Last change /, "last ").replace(/\.$/, ""))}` : ""}</span>` : `<span class="q">${esc(sandbox.following[0])}</span>`}</span></div>` : "";
-    return `<div class="sbx" data-sandbox="${esc(sandbox.id)}" data-sandbox-state="${esc(sandbox.state)}" data-sandbox-size="${esc(sandbox.size || "")}" data-sandbox-region="${esc(sandbox.region || "")}"><div class="line1">${ICON.cloud}<span class="what">${name}</span>${id}${facts}<span class="grow"></span>${frame.classList.contains("narrow") ? "" : changes || synced}${panel}</div>${steps}${template}${volumes}${follows}${note}</div>`;
+    const follows = sandbox.following && sandbox.following.length && mode !== "progress" ? l(/^Following/.test(sandbox.following[0]) ? `<b>Following your working tree</b>${sandbox.following[1] ? ` <span class="q">${esc(sandbox.following[1].replace(/^Last change /, "last ").replace(/\.$/, ""))}</span>` : ""}` : esc(sandbox.following[0]), `data-following="${/^Following/.test(sandbox.following[0]) ? "yes" : "no"}"`) : "";
+    const volumes = (sandbox.volumes || []).map(volume => l(`<b>${esc(volume.name)}</b> ${sandbox.template ? `runs on its own fork of the data saved in template ${esc(sandbox.template)}` : `runs on a fork of the environment's ${esc(volume.name)} volume`}. Writes stay here.${volume.credentials && volume.credentials.length ? " It uses the credentials that data was created with." : ""}`, `data-sandbox-volume="${esc(volume.name)}"`)).join("");
+    const more = steps +
+      l(esc([sandbox.size, sandbox.region].filter(Boolean).join(" · "))) +
+      (sandbox.template ? l(`Started from template <b>${esc(sandbox.template)}</b>, images already built`, `data-sandbox-template="${esc(sandbox.template)}"`) : "") +
+      volumes + follows + (changes || synced) + l(esc(sandbox.note || "")) +
+      (sandbox.id ? addressLine(sandbox.id, false) : l("A new Railway sandbox. Your working tree is synced in.")) +
+      (sandbox.panelUrl ? l(`<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(sandbox.panelUrl)}" data-say="${S.caps.openLinks ? "Open in dashboard" : "Copy dashboard link"}">${S.caps.openLinks ? "Open in dashboard" : "Copy dashboard link"}</button>`) : "");
+    return row({
+      id: "sandbox", mark: failed ? MARK.attn : active && !S.stale ? MARK.busy : sandbox.id && sandbox.state !== "gone" ? (sandbox.label && sandbox.label !== "base" ? MARK.fork : MARK.ok) : MARK.todo, state: sandbox.state,
+      name, fact: failed ? `${esc(failed.label)} failed` : active ? esc(active.label) : sandbox.id ? `<span class="mono">${esc(sandbox.id.slice(0, 8))}</span>` : mode === "plan" ? "New" : "", tone: failed ? "attn" : "", loud: Boolean(failed || active), act: panel, more,
+      attrs: `data-sandbox="${esc(sandbox.id)}" data-sandbox-state="${esc(sandbox.state)}" data-sandbox-size="${esc(sandbox.size || "")}" data-sandbox-region="${esc(sandbox.region || "")}"${sandbox.id ? ` data-sandbox-id="${esc(sandbox.id)}"` : ""}`,
+    });
   }
+  const staleRow = data => row({ id: "stale", mark: MARK.attn, state: "Not live", name: "Not live any more", fact: "", loud: true, auto: true, more: l("This is how it looked then. Ask for the status to see it now."), attrs: "data-stale" });
   function renderBringUp(data, mode) {
     const active = data.nodes.filter(node => !node.off);
-    // Services first (their URLs are what people came for), then the data they read. Once ready, the one that was asked for leads.
+    // Services first (their addresses are what people came for), then the data they read. Once ready, the one that was asked for leads.
     const leads = mode === "ready" ? leadNames(data) : [];
     const services = active.filter(node => node.kind === "service" || node.kind === "function");
     const ordered = [...services.filter(node => leads.includes(node.name)), ...services.filter(node => !leads.includes(node.name)), ...active.filter(node => node.kind === "database" || node.kind === "bucket")];
-    let top = "";
-    if (S.stale && mode === "progress") top = `<div class="strip top" data-stale>${ICON.clock}<span>Not live any more: this is how it looked at ${esc(timeOf(data.capturedAt))}. Ask for the status to see it now.</span></div>`;
-    if (mode === "failure") top = failureHtml(data);
-    view.innerHTML = top + sandboxHtml(data, mode) + `<div class="rows">${ordered.map(node => rowHtml(node, mode)).join("")}</div>` + offFoot(data);
-    // The end of a log is where the error is.
-    const log = view.querySelector("[data-log]");
-    if (log) log.scrollTop = log.scrollHeight;
-  }
-  const code = text => esc(text).replace(/\b(railway_(?:logs|env) [a-z][\w-]*|railway_[a-z]+(?: volumes=true)?|images=\{[^}]*\})/g, "<code>$1</code>");
-  function failureHtml(data) {
-    const failure = data.failure || { title: "The bring-up did not finish", reason: (data.job && data.job.progress && data.job.progress.error) || "", log: [], tries: [], stage: "run" };
-    const stage = { build: "Build", "pre-deploy": "Pre-deploy", deploy: "Deploy", healthcheck: "Healthcheck", run: "" }[failure.stage] || "";
-    const where = [stage ? `Stage: ${stage}` : "", data.job && data.job.state === "failed" ? `after ${span(data.job.elapsedMs)}` : ""].filter(Boolean).join(" · ");
-    return `<div class="fail rise" data-failure="${esc(failure.service || "")}" data-failure-stage="${esc(failure.stage)}">` +
-      `<div class="head">${failure.stage === "deploy" ? ICON.crash : ICON.alert}<div><div class="what">${esc(failure.title)}</div><div class="why">${esc(String(failure.reason).replace(/^./, ch => ch.toUpperCase()))}</div></div><span class="where">${esc(where)}</span></div>` +
-      (failure.log && failure.log.length ? `<pre class="log" data-log tabindex="0"><span class="src">Last ${count(failure.log.length, "line")} of the ${esc(failure.logSource || "log")}</span>${esc(failure.log.join("\n"))}</pre>` : "") +
-      (failure.tries && failure.tries.length ? `<h3 style="margin:12px 0 0">What to try</h3><ol>${failure.tries.map(entry => `<li><span>${code(entry)}</span></li>`).join("")}</ol>` : "") + `</div>`;
+    const rows = [];
+    if (S.stale && mode === "progress") rows.push(staleRow(data));
+    // A failure that belongs to no failing row (a port taken once everything was up) gets its own.
+    if (mode === "failure") {
+      const failure = data.failure || { title: "The bring-up did not finish", reason: (data.job && data.job.progress && data.job.progress.error) || "", log: [], tries: [], stage: "run" };
+      const owner = active.find(node => node.name === failure.service && (BAD.includes(node.state) || (node.stages || []).some(step => step.state === "failed")));
+      if (!owner || !data.failure) rows.push(row({ id: "failure", mark: MARK.attn, state: "Failed", name: esc(failure.title), fact: "", tone: "attn", loud: true, auto: true, more: failureMore(failure, "failure"), attrs: `data-failure="${esc(failure.service || "")}" data-failure-stage="${esc(failure.stage)}"` }));
+    }
+    rows.push(sandboxRow(data, mode));
+    for (const node of ordered) rows.push(serviceRow(node, mode, data, Boolean(data.sandbox)));
+    view.innerHTML = listHtml(rows);
   }
 
-  // ---- verification: the proof, failures first ----
-  const GROUPS = [["Reference", "References", "connected from inside the consuming service's container"], ["Route", "Public routes", "requested through the local router"], ["Health", "Healthchecks", "read from each container"], ["Isolation", "Isolation", "the environment this sandbox was made in, tried from here"]];
-  function evidenceHtml(entry) {
-    let test = "", answer = esc(entry.detail);
-    if (entry.group === "Reference" || entry.group === "Isolation") test = `${esc(entry.what)}<span class="to">→</span>${esc(entry.target)}`;
-    else if (entry.group === "Route") {
-      test = `${esc(entry.what)}<span class="to">on</span>${esc(String(entry.target).replace(/^https?:\/\//, ""))}`;
-      const http = /^HTTP (\d+)(.*?) in (\d+)\s?ms$/.exec(entry.detail);
-      if (http && entry.ok) answer = `<span class="code num">${http[1]}</span>${esc(http[2])} in ${http[3]} ms`;
-    } else test = `${esc(entry.what)}<span class="to">on</span>${esc(entry.target)}`;
-    return `<div class="ev${String(entry.detail).length > 44 ? " long" : ""}" data-evidence="${esc(entry.group)}" data-ok="${entry.ok}">${entry.ok ? ICON.check : ICON.x}<span class="subj">${esc(entry.subject)}</span><span class="test">${test}</span><span class="answer">${answer}</span></div>`;
-  }
+  // ---- verification: a failure is a row and says why; what passed is one row per kind, with the proof inside ----
+  const GROUPS = [["Reference", "References", "connected from inside the service that reads it"], ["Route", "Public routes", "requested through the local router"], ["Health", "Healthchecks", "read from each container"], ["Isolation", "Isolation", "the environment this sandbox was made in, tried from here"]];
+  const testOf = entry => `${esc(entry.what)} <span class="q">${entry.group === "Reference" || entry.group === "Isolation" ? "→" : "on"}</span> ${esc(entry.group === "Route" ? bare(entry.target) : entry.target)}`;
   function renderVerify(data) {
-    const checks = data.checks;
-    const results = checks.results || [];
+    const results = data.checks.results || [];
     const failed = results.filter(entry => !entry.ok), passed = results.filter(entry => entry.ok);
     const down = data.nodes.filter(node => !node.off && ["crashed", "unhealthy", "failed", "stopped"].includes(node.state));
-    const sub = failed.length
-      ? `${passed.length} passed${down.length ? ` · ${down.map(node => `${node.name} is ${node.status.label.toLowerCase()}`).join(", ")}` : ""}`
-      : data.sandbox ? "Checked inside the sandbox: every reference connected from the service that reads it" : "Every reference was connected from inside the service that reads it";
-    let html = `<div class="verdict${failed.length ? " bad" : ""}" data-verdict="${failed.length ? "fail" : "pass"}">${failed.length ? ICON.alert : ICON.checkCircle}` +
-      `<div><div class="what">${esc(checks.verdict || (failed.length ? `${failed.length} of ${checks.total} checks failed` : "Wiring verified"))}</div><div class="sub">${esc(sub)}</div></div>` +
-      `<div class="tally"><b class="num">${checks.passed}/${checks.total}</b><br>checks passed</div></div>`;
-    if (failed.length) html += `<div class="group bad"><h3>Failed</h3>${failed.map(evidenceHtml).join("")}</div>`;
-    for (const [group, label, how] of GROUPS) {
-      const mine = passed.filter(entry => entry.group === group);
-      if (mine.length) html += `<div class="group"><h3>${label} <span>· ${data.sandbox ? how.replace("the local router", "the router in the sandbox") : how}</span></h3>${mine.map(evidenceHtml).join("")}</div>`;
+    const rows = [sandboxRow(data, "verify")];
+    failed.forEach((entry, index) => rows.push(row({
+      id: `failed-${index}`, indent: Boolean(data.sandbox), mark: MARK.attn, state: "Failed", name: `${esc(entry.subject)} ${esc(entry.what)}`, fact: "Failed", tone: "attn", loud: true, auto: index === 0,
+      more: l(`<span class="why">${esc(entry.detail)}</span>`) + l(testOf(entry)) + l(esc(down.map(node => `${node.name} is ${String(node.status.label).toLowerCase()}`).join(", "))),
+      attrs: `data-evidence="${esc(entry.group)}" data-ok="false"`,
+    })));
+    const evidence = (mine, how) => mine.map(entry => l(`<b>${esc(entry.subject)}</b> ${testOf(entry)} <span class="q">${esc(entry.detail)}</span>`, `data-evidence="${esc(entry.group)}" data-ok="true"`)).join("") + (how ? l(`<span class="q">${esc(cap(how).replace("the local router", data.sandbox ? "the router in the sandbox" : "the local router"))}</span>`) : "");
+    if (failed.length) {
+      // With a failure on screen, what passed is one line that says so, and opens to all of it.
+      if (passed.length) rows.push(row({ id: "passed", indent: Boolean(data.sandbox), mark: MARK.pass, state: "Passed", name: `${passed.length} other ${passed.length === 1 ? "check" : "checks"} passed`, fact: "", more: evidence(passed, ""), attrs: 'data-group="passed"' }));
+    } else {
+      // All passed: one row per kind says what "verified" covers, each with its count in words and the proof inside.
+      for (const [group, label, how] of GROUPS) {
+        const mine = passed.filter(entry => entry.group === group);
+        if (mine.length) rows.push(row({ id: `group-${group}`, indent: Boolean(data.sandbox), mark: MARK.pass, state: "Passed", name: label, fact: `${mine.length} passed`, more: evidence(mine, how), attrs: `data-group="${esc(group)}"` }));
+      }
     }
-    view.innerHTML = html;
-    view.style.setProperty("--subj", `${Math.max(2, ...results.map(entry => String(entry.subject).length)) * 0.62 + 0.4}em`);
-    // An answer cut at two lines says so: the whole of it on hover, and it opens in place on a click or Enter.
-    S.moreOpen = S.moreOpen || {};
-    for (const answer of view.querySelectorAll(".group:not(.bad) .ev.long .answer")) {
-      const row = answer.parentElement, key = row.textContent;
-      if (!S.moreOpen[key] && answer.scrollHeight <= answer.clientHeight + 1) continue;
-      row.dataset.more = S.moreOpen[key] ? "open" : "closed";
-      row.dataset.moreKey = key;
-      answer.tabIndex = 0;
-      answer.setAttribute("role", "button");
-      answer.setAttribute("aria-expanded", String(Boolean(S.moreOpen[key])));
-      if (!S.moreOpen[key]) answer.dataset.tip = answer.textContent;
-    }
-  }
-  function toggleMore(row) {
-    const open = row.dataset.more !== "open", answer = row.querySelector(".answer");
-    S.moreOpen[row.dataset.moreKey] = open;
-    row.dataset.more = open ? "open" : "closed";
-    answer.setAttribute("aria-expanded", String(open));
-    if (open) delete answer.dataset.tip; else answer.dataset.tip = answer.textContent;
-    tip.style.display = "none";
-    reportSize();
+    view.innerHTML = listHtml(rows);
+    view.firstElementChild.dataset.verdict = failed.length ? "fail" : "pass";
   }
 
   // ---- forks: the base sandbox and what was forked from it ----
-  function forkStatus(fork) {
-    const map = { forking: { label: "Forking", tone: "progress", busy: true }, starting: { label: "Starting", tone: "progress", busy: true }, ready: { label: "Online", tone: "success" }, failed: { label: "Failed", tone: "danger" }, gone: { label: "Destroyed", tone: "neutral" } };
-    const status = map[fork.state] || { label: fork.state, tone: "neutral" };
-    const mark = status.busy ? '<span class="spinner"></span>' : status.label === "Online" ? ICON.online : status.tone === "danger" ? ICON.alert : "";
-    return `<span class="status t-${status.tone}" data-status="${esc(status.label)}">${mark}<span>${esc(status.label)}</span></span>`;
+  // A fork that is up carries Railway's branch glyph where a service carries a dot: the mark itself says what the nested rows are.
+  const FORK_STATE = { forking: "Forking", starting: "Starting", ready: "Online", failed: "Failed", gone: "Deleted" };
+  const numberOf = entry => { const ms = /^(.*)_ms$/.exec(entry.name); return ms ? `${ms[1].replace(/_/g, " ")} ${entry.value} ms` : `${entry.name.replace(/_/g, " ")} ${entry.value}`; };
+  const panelBtn = fork => (fork.panelUrl ? `<button type="button" class="t-btn" ${S.caps.openLinks ? "data-open" : "data-copy"}="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}" data-say="${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}">${S.caps.openLinks ? "Dashboard" : "Copy dashboard link"}</button>` : "");
+  const forkFacts = fork => l(`${[fork.id ? `<span class="mono" title="${esc(fork.id)}">${esc(fork.id.slice(0, 8))}</span>` : "", esc(fork.size || ""), esc(fork.detail || "")].filter(Boolean).join(" · ")}${panelBtn(fork)}`);
+  const forkAttrs = (fork, base) => `data-fork="${esc(base ? "base" : fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}"${fork.result && !base ? ` data-verdict="${esc(fork.result.verdict)}" data-candidate="${esc(fork.result.candidate)}"` : ""}${fork.kept ? " data-kept" : ""}`;
+  function forkRow(fork, context) {
+    const base = context.base === fork;
+    const busy = (fork.state === "forking" || fork.state === "starting") && !S.stale;
+    const gone = fork.state === "gone";
+    const own = (fork.differs || []).filter(text => !context.shared.includes(text));
+    return row({
+      id: base ? "base" : fork.label, indent: !base, state: FORK_STATE[fork.state] || fork.state,
+      mark: fork.state === "failed" ? MARK.attn : busy ? MARK.busy : gone ? MARK.gone : fork.state !== "ready" ? MARK.todo : base ? MARK.ok : MARK.fork,
+      name: esc(base ? "base" : fork.label), fact: fork.state !== "ready" ? esc(FORK_STATE[fork.state] || fork.state) : fork.url ? `<span class="mono">${esc(bare(fork.url))}</span>` : "Online",
+      tone: fork.state === "failed" ? "attn" : "", loud: busy || fork.state === "failed", dim: gone,
+      more: (fork.url && !gone ? addressLine(fork.url, true) : "") + own.map(text => l(esc(text), "data-differs")).join("") + (base && context.shared.length ? l(esc(["Every fork", ...context.shared].join(" · "))) : "") + forkFacts(fork),
+      act: fork.url && !gone ? linkAct(fork.url, base ? "base" : fork.label) : "", attrs: forkAttrs(fork, base),
+    });
   }
-  function forkHtml(fork, base) {
-    const address = fork.url ? addressHtml({ name: fork.label, url: fork.url }) : "";
-    const panel = fork.panelUrl ? (S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}">Dashboard ${ICON.external}</button>` : `<button type="button" class="link-btn" data-copy="${esc(fork.panelUrl)}" data-panel="${esc(fork.panelUrl)}" data-copy-label="Dashboard link">Dashboard link ${ICON.clipboard}</button>`) : "";
-    const sub = [fork.id ? `<span class="id" title="${esc(fork.id)}">${esc(fork.id.slice(0, 8))}</span>` : "", esc(fork.size || ""), esc(fork.detail || "")].filter(Boolean).join(" · ");
-    const chips = (fork.differs || []).map(text => `<span class="chip${/differ/.test(text) ? " accent" : ""}" data-differs>${/fork|data/.test(text) ? ICON.branch : ""}${esc(text)}</span>`).join("");
-    return `<div class="fork ${base ? "base" : "child"}${fork.state === "gone" ? " gone" : ""}" data-fork="${esc(fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}">` +
-      `<span class="kind">${base ? ICON.cloud : ICON.branch}</span><div class="who"><div class="name">${esc(base ? "base" : fork.label)}</div><div class="sub">${sub}</div></div>${forkStatus(fork)}` +
-      `<div class="mid">${address}${panel}</div><div class="diff">${chips}</div></div>`;
+  // ---- comparison: one decision, which candidate to keep ----
+  // In this order: what was asked; what was compared and by what; the answer and why it is the answer; the way to keep it;
+  // the others that passed, under a label for the figure; and one row for what was ruled out, which says what that means.
+  // Best is the passing candidate with the lowest first number when that number is a time (the only direction the app
+  // can know); otherwise nothing is called best and the candidates stay in the order the tool gave.
+  const TIMED = /(_ms|_s|_sec|_seconds|duration|latency|time)$/i;
+  function compareModel(tree, prefix) {
+    const tried = tree.forks.filter(fork => fork.result);
+    const short = fork => (prefix && fork.result.candidate.startsWith(prefix) ? fork.result.candidate.slice(prefix.length) : fork.result.candidate);
+    const passes = tried.filter(fork => fork.result.verdict === "pass");
+    const metric = ((passes.find(fork => fork.result.numbers && fork.result.numbers.length) || { result: { numbers: [{}] } }).result.numbers[0] || {}).name || "";
+    const timed = TIMED.test(metric);
+    const value = fork => { const entry = (fork.result.numbers || []).find(number => number.name === metric); return entry ? Number(entry.value) : NaN; };
+    if (timed) passes.sort((a, b) => (Number.isNaN(value(a)) ? Infinity : value(a)) - (Number.isNaN(value(b)) ? Infinity : value(b)));
+    const unit = /_ms$/.test(metric) ? " ms" : /_(s|sec|seconds)$/.test(metric) ? " s" : "";
+    const kept = tree.forks.find(fork => fork.kept);
+    return { tree, tried, passes, out: tried.filter(fork => fork.result.verdict !== "pass"), kept, short, timed, metric,
+      measure: metric.replace(/_(ms|s|sec|seconds)$/, "").replace(/_/g, " "),
+      figure: fork => (Number.isNaN(value(fork)) ? "" : `${value(fork)}${unit}`),
+      best: kept || (timed || passes.length === 1 ? passes[0] : null),
+      canKeep: fork => Boolean(S.caps.serverTools) && !kept && fork.state === "ready" };
   }
-  // One line per fork: what it is (or what ran in it), how it stands, why, and the way in.
-  function verdictStatus(result) {
-    const tone = { pass: "success", warn: "warn", fail: "danger", error: "neutral" }[result.verdict] || "neutral";
-    const mark = result.verdict === "pass" ? ICON.check : result.verdict === "error" ? ICON.clock : ICON.alert;
-    return `<span class="status t-${tone}" data-status="${esc(result.label)}" data-verdict-label>${mark}<span>${esc(result.label)}</span></span>`;
-  }
-  function forkLine(fork, shared, prefix) {
+  const othersOf = (model, fork) => model.tree.forks.filter(other => other !== fork && other.state !== "gone").length;
+  const keepButton = (model, fork) => `<button type="button" class="keep" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}" aria-label="Keep ${esc(model.short(fork))}">Keep</button>`;
+  // What a candidate said, in words; then its numbers, where it ran, and its address.
+  function candidateMore(model, fork, withKeep) {
     const result = fork.result;
-    const own = (fork.differs || []).filter(text => !shared.includes(text));
-    const nums = result && result.numbers ? result.numbers.slice(0, 2).map(entry => `${entry.name.replace(/_/g, " ")} ${entry.value}`).join(" · ") : "";
-    const why = result ? (result.changed && result.changed.length ? `<span class="delta">${esc(result.note)}</span>` : esc(result.note || "")) : esc([fork.detail, ...own].filter(Boolean).join(" · "));
-    const title = result ? [result.candidate, result.note, nums, result.exitCode === undefined ? "" : `exit ${result.exitCode}`, `fork ${fork.label}`].filter(Boolean).join("\n") : [fork.detail, ...own, fork.id].filter(Boolean).join("\n");
-    const open = fork.url && fork.state !== "gone" ? (S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(fork.url)}" title="Open ${esc(fork.url)}" aria-label="Open ${esc(fork.label)}">${ICON.external}</button>` : `<button type="button" class="icon-btn" data-copy="${esc(fork.url)}" title="Copy ${esc(fork.url)}" aria-label="Copy ${esc(fork.label)} address">${ICON.clipboard}</button>`) : "";
-    const tags = fork.kept ? '<span class="tag kept" data-kept>Kept</span>' : "";
-    // A pass needs no sentence: its numbers are the content. Anything else leads with why.
-    const lead = result && result.verdict === "pass" && nums ? "" : why;
-    const name = result ? (prefix && result.candidate.startsWith(prefix) ? result.candidate.slice(prefix.length) : result.candidate) : fork.label;
-    return `<div class="fork child${fork.state === "gone" ? " gone" : ""}${fork.kept ? " kept" : ""}" data-fork="${esc(fork.label)}" data-fork-id="${esc(fork.id)}" data-fork-state="${esc(fork.state)}" data-fork-url="${esc(fork.url || "")}"${result ? ` data-verdict="${esc(result.verdict)}" data-candidate="${esc(result.candidate)}"` : ""}>` +
-      `<span class="kind">${ICON.branch}</span>` +
-      `<div class="cand" title="${esc(result ? `${result.candidate} (fork ${fork.label})` : fork.label)}"><span class="name">${esc(name)}</span></div>` +
-      `${result ? verdictStatus(result) : forkStatus(fork)}` +
-      `<div class="note" title="${esc(title)}" data-note>${lead}${nums ? `${lead ? " · " : ""}<span class="nums">${esc(nums)}</span>` : ""}</div>` +
-      `<span class="acts">${tags}${open}</span></div>`;
+    const rest = (result.numbers || []).filter(entry => entry.name !== model.metric).map(numberOf);
+    if (result.exitCode) rest.push(`exit ${result.exitCode}`);
+    return l(esc(rest.join(" · ") || (model.figure(fork) ? "" : result.note || "")), "data-note") +
+      (withKeep && model.canKeep(fork) ? l(`<button type="button" class="q-btn" data-keep="${esc(fork.label)}" data-others="${othersOf(model, fork)}">${model.best ? "Keep this one instead" : "Keep this one"}</button>`) : "");
   }
-  function renderForks(data) {
-    let tree = data.forkTree;
-    if (!tree) { view.innerHTML = `<div class="strip" data-idle>${ICON.clock}<span>There is no sandbox to fork.</span></div>`; return; }
-    const stale = S.stale && tree.forks.some(fork => fork.state === "forking" || fork.state === "starting") ? `<div class="strip top" data-stale>${ICON.clock}<span>Not live any more: this is how it looked at ${esc(timeOf(data.capturedAt))}. Ask for the status to see it now.</span></div>` : "";
-    const results = compares(data);
-    if (!results) tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
-    const dense = results || tree.forks.length > 4;
-    if (!dense) {
-      view.innerHTML = stale + `<div class="tree" data-tree>${forkHtml(tree.base, true)}${tree.forks.map(fork => forkHtml(fork, false)).join("")}</div>` +
-        `<div class="foot"><span>Each fork has its own copy of the disk and of the data, taken when it was made. Nothing written in one reaches another, or the base.</span></div>`;
+  function renderComparison(data, tree, prefix) {
+    const model = compareModel(tree, prefix);
+    const sweep = tree.sweep || {}, base = tree.base, n = model.tried.length, best = model.best;
+    // One line per candidate: its name, then the reason cut to its first clause. The whole reason is in the title.
+    const clause = text => String(text || "").split(/[:;,(]| → /)[0].trim();
+    const reasons = forks => forks.map(fork => l(`<b>${esc(model.short(fork))}</b> ${esc(fork.result.verdict === "pass" ? fork.result.label : (clause(fork.result.note).split(" ").length > 2 ? clause(fork.result.note) : fork.result.label))}`, `data-one title="${esc(fork.result.note || fork.result.label)}" ${forkAttrs(fork, false)} data-note`)).join("");
+    // What was compared, and by what: the line every figure below it refers to. It opens to how the run was made.
+    const by = model.timed ? `, compared by ${model.measure} time` : model.metric ? `, each reporting ${model.measure}` : "";
+    const asked = (sweep.question ? `<div class="c-q" data-question>${esc(sweep.question)}</div>` : "") +
+      row({ id: "compared", mark: "", state: "", name: `${count(n, "candidate")}${esc(by)}`, fact: "", cls: "c-what",
+        more: (sweep.command ? l(`<span class="mono">${esc(sweep.command)}</span>`, `data-one title="${esc(sweep.command)}" data-sweep`) : "") + l("Each in its own fork · base untouched"),
+        attrs: forkAttrs(base, true) });
+    // The answer: its name, the figure it won on, and in words why it is the one.
+    const why = model.kept || !best ? "" : model.passes.length === 1 ? `The only one of ${n} that passed` : `Lowest ${model.measure} of the ${model.passes.length} that passed`;
+    const answer = best ? `<div class="c-answer" data-answer>` + row({ id: best.label, mark: MARK.pass, state: model.kept ? "Kept" : "Passed", name: esc(model.short(best)), fact: esc([model.kept ? "Kept" : "", model.figure(best) ? `${model.figure(best)} ${model.measure}` : ""].filter(Boolean).join(" · ")), loud: true, more: candidateMore(model, best, false), act: best.url && best.state !== "gone" ? linkAct(best.url, best.label) : "", attrs: forkAttrs(best, false) }) +
+      (why ? `<div class="c-why"><span>${esc(why)}</span>${model.canKeep(best) ? keepButton(model, best) : ""}</div>` : "") + `</div>` : "";
+    const others = model.kept ? [] : model.passes.filter(fork => fork !== best);
+    // The figure's column says what it is, once.
+    const label = others.length ? `<div class="c-label"><span>${best ? "Also passed" : "Passed, in the order given"}</span><span class="r-fact">${esc(cap(model.measure))}</span></div>` : "";
+    const also = others.map(fork => row({ id: fork.label, mark: MARK.pass, state: "Passed", name: esc(model.short(fork)), fact: esc(model.figure(fork) || "Passed"), more: candidateMore(model, fork, true), act: fork.url && fork.state !== "gone" ? linkAct(fork.url, fork.label) : "", attrs: forkAttrs(fork, false) }));
+    // What "ruled out" means here, in the verdicts' own words.
+    const kinds = [...new Set(model.out.map(fork => String(fork.result.label).toLowerCase()))];
+    const meaning = cap(kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]}` : kinds[0] || "");
+    const gone = model.tried.filter(fork => fork !== model.kept && fork.state === "gone");
+    const fold = model.kept
+      ? (gone.length ? row({ id: "deleted", mark: MARK.gone, state: "Deleted", name: `${count(gone.length, "other")} deleted`, fact: "", more: reasons(gone), attrs: 'data-fold="deleted"' }) : "")
+      : (model.out.length ? row({ id: "ruled-out", mark: MARK.gone, state: "Ruled out", name: `${model.out.length} ruled out`, fact: esc(meaning), auto: !model.passes.length, more: reasons(model.out), attrs: 'data-fold="ruled-out"' }) : "");
+    view.innerHTML = `<div class="list cmp" data-list data-tree data-dense data-compare="x">${asked}${answer}${label}${also.join("")}${fold}</div>`;
+  }
+  // Keeping deletes the other forks and their copies of the data: the first press says so, the second does it.
+  async function keepFork(button) {
+    const label = button.dataset.keep, others = Number(button.dataset.others || 0);
+    if (button.dataset.armed !== "1") {
+      button.dataset.armed = "1";
+      button.dataset.was = button.textContent;
+      button.textContent = others ? `Delete ${count(others, "other")}?` : "Keep?";
+      setTimeout(() => { if (button.isConnected && button.dataset.armed === "1" && !button.disabled) { button.dataset.armed = ""; button.textContent = button.dataset.was; } }, 5000);
       return;
     }
-    // What every fork has in common is said once, under the table; so is the start every candidate's name shares.
-    const shared = tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];
+    const data = S.data || {}, place = data.refresh || {};
+    button.disabled = true;
+    button.textContent = "Keeping…";
+    try {
+      const result = await request("tools/call", { name: "railway_down", arguments: { ...(data.cwd ? { cwd: data.cwd } : {}), ...(data.instance ? { instance: data.instance } : {}), ...(place.target ? { target: place.target } : {}), keep: label } }, 150000);
+      if (result && result.isError) throw new Error((result.content && result.content[0] && result.content[0].text) || "not kept");
+      document.body.dataset.kept = label;
+      if (!(await refresh(true))) render();
+    } catch (error) {
+      document.body.dataset.kept = `error: ${error && error.message ? error.message : error}`;
+      button.disabled = false;
+      button.dataset.armed = "";
+      button.textContent = "Not kept";
+      button.title = String(error && error.message ? error.message : error);
+    }
+  }
+  document.addEventListener("click", event => {
+    const keep = event.target.closest && event.target.closest("[data-keep]");
+    if (!keep) return;
+    event.stopPropagation();
+    keepFork(keep);
+  }, true);
+  function renderForks(data) {
+    let tree = data.forkTree;
+    if (!tree) { view.innerHTML = listHtml([row({ id: "none", mark: MARK.todo, state: "", name: "There is no sandbox to fork", fact: "" })]); return; }
+    const results = compares(data);
+    const busy = tree.forks.some(fork => fork.state === "forking" || fork.state === "starting");
     const names = tree.forks.filter(fork => fork.result).map(fork => fork.result.candidate);
     let prefix = names.length > 1 ? names[0] : "";
     for (const name of names) while (prefix && !name.startsWith(prefix)) prefix = prefix.slice(0, -1);
     prefix = prefix.slice(0, prefix.search(/[^-_./ ]*$/));
-    const longest = Math.max(...tree.forks.map(fork => (fork.result ? fork.result.candidate.length - prefix.length : fork.label.length)));
-    const sizes = [...new Set(tree.forks.map(fork => fork.size).filter(Boolean))];
-    const sweep = tree.sweep;
-    const cols = results ? `<div class="thead" aria-hidden="true"><span></span><span>Candidate${prefix ? ` <span title="${esc(prefix)}…">(${esc(prefix)}…)</span>` : ""}</span><span>Verdict</span><span>${sweep && sweep.measure ? "Against the base, and what it reported" : "What it reported"}</span><span></span></div>` : "";
-    const ran = sweep ? `<span data-sweep><b>Ran in ${esc(sweep.service)}</b>, one candidate per fork, all at once: ${esc((sweep.wallMs / 1000).toFixed(1))} s for ${esc((sweep.sumMs / 1000).toFixed(1))} s of runs.${sweep.measure ? ` Measured in ${esc(sweep.measure.service)} after each, against the base, which nothing ran in.` : " Nothing ran in the base."}</span>` : "";
-    const base = tree.base;
-    const baseOpen = base.url ? (S.caps.openLinks ? `<button type="button" class="icon-btn" data-open="${esc(base.url)}" title="Open ${esc(base.url)}" aria-label="Open base">${ICON.external}</button>` : `<button type="button" class="icon-btn" data-copy="${esc(base.url)}" title="Copy ${esc(base.url)}" aria-label="Copy base address">${ICON.clipboard}</button>`) : "";
-    const baseHtml = `<div class="fork base" data-fork="base" data-fork-id="${esc(base.id)}" data-fork-state="${esc(base.state)}" data-fork-url="${esc(base.url || "")}"><span class="kind">${ICON.cloud}</span><div class="who"><div class="name">base</div><div class="sub">${[base.id ? `<span class="id" title="${esc(base.id)}">${esc(base.id.slice(0, 8))}</span>` : "", esc(base.size || ""), esc(results ? "untouched reference" : base.detail || "")].filter(Boolean).join(" · ")}</div></div>${forkStatus(base)}<span class="acts">${baseOpen}${base.panelUrl && S.caps.openLinks ? `<button type="button" class="link-btn" data-open="${esc(base.panelUrl)}" data-panel="${esc(base.panelUrl)}">Dashboard ${ICON.external}</button>` : ""}</span></div>`;
-    view.innerHTML = stale + `<div class="tree dense${results ? " results" : " plain"}" data-tree data-dense style="--cand: ${Math.min(196, Math.max(64, Math.round(longest * 6.9 + 4)))}px">${baseHtml}${cols}${tree.forks.map(fork => forkLine(fork, shared, prefix)).join("")}</div>` +
-      `<div class="foot">${ran}${tree.forks.some(fork => fork.kept) ? `<span data-kept-note><b>Kept ${esc((kept => (kept.result ? `${kept.result.candidate} (fork ${kept.label})` : kept.label))(tree.forks.find(fork => fork.kept)))}</b>${tree.forks.some(fork => fork.state === "gone") ? `; the other ${count(tree.forks.filter(fork => fork.state === "gone").length, "fork")} deleted with their copies of the data` : ""}.</span>` : ""}<span><b>Every fork</b> ${esc([sizes.length === 1 ? sizes[0] : "", ...shared].filter(Boolean).join(" · ") || "has its own copy of the disk and of the data")}. Nothing written in one reaches another, the base, or the environment.</span></div>`;
+    if (results && !busy) { renderComparison(data, tree, prefix); return; }
+    tree = { ...tree, forks: tree.forks.map(fork => ({ ...fork, result: undefined })), sweep: undefined };
+    const dense = tree.forks.length > 4;
+    // What every fork has in common is said once, in the base's row.
+    const shared = dense && tree.forks.length > 1 ? ((tree.forks.find(fork => fork.differs && fork.differs.length) || {}).differs || []).filter(text => tree.forks.every(fork => !fork.differs || !fork.differs.length || fork.differs.includes(text))) : [];
+    const context = { base: tree.base, shared };
+    view.innerHTML = listHtml([S.stale && busy ? staleRow(data) : "", forkRow(tree.base, context), ...tree.forks.map(fork => forkRow(fork, context))]).replace("data-list", dense ? "data-list data-tree data-dense" : "data-list data-tree");
   }
 
   // ---- the canvas: plan and architecture ----
@@ -866,8 +843,9 @@
     for (const volume of node.volumes || []) { const v = volumeHow(volume); list.push({ kind: volume.source, icon: v.icon, what: v.what, how: v.how, long: v.long }); }
     return list.slice(0, 2);
   }
-  function nodeHtml(node, width) {
-    const badge = node.change && !node.off ? `<span class="badge b-${node.change.kind}">${node.change.kind === "add" ? "New" : node.change.kind === "remove" ? "Removed" : "Edited"}</span>` : "";
+  function nodeHtml(node, width, mode) {
+    // On a first start everything is new, so nothing says so; after that the badge marks what changes.
+    const badge = node.change && !node.off && !(S.data.plan && S.data.plan.firstRun) ? `<span class="badge b-${node.change.kind}">${node.change.kind === "add" ? "New" : node.change.kind === "remove" ? "Removed" : "Edited"}</span>` : "";
     const budget = Math.floor((width - 52) / 6);
     const tabs = modifiersOf(node).map(entry => {
       // The honest word for where the data comes from always fits; the name gives way first.
@@ -877,37 +855,40 @@
     }).join("");
     const errored = ["failed", "crashed", "unhealthy"].includes(node.state);
     return `<article class="node${node.off ? " off" : ""}${errored ? " errored" : ""}" data-node="${esc(node.name)}" data-state="${esc(node.state)}" data-off="${Boolean(node.off)}" data-kind="${esc(node.kind)}" aria-label="${esc(`${node.name}, ${node.flavor}, ${node.status.label}`)}">` +
-      `<div class="node-card">${badge}<div class="top"><span class="kind">${kindIcon(node)}</span><span class="name">${esc(node.name)}</span></div>${statusHtml(node)}</div>${tabs}</article>`;
+      `<div class="node-card${mode === "plan" ? " bare" : ""}">${badge}<div class="top"><span class="kind">${kindIcon(node)}</span><span class="name">${esc(node.name)}</span></div>${mode === "plan" ? "" : statusHtml(node)}</div>${tabs}</article>`;
   }
-  function drawCanvas(data, width, maxHeight) {
+  function drawCanvas(data, width, maxHeight, mode) {
     // An edge between two things that are both off says nothing about this slice.
     const edges = data.edges.filter(edge => { const a = data.nodes.find(node => node.id === edge.from), b = data.nodes.find(node => node.id === edge.to); return a && b && !(a.off && b.off); });
     const fullscreen = document.body.dataset.displayMode === "fullscreen";
     // Full screen draws at a reading width and magnifies, rather than spreading small cards over a large frame.
-    const layout = layoutGraph(data.nodes.map(node => ({ id: node.id, h: nodeHeight(node) })), edges, { width: fullscreen ? Math.min(width, 760) : Math.max(320, width), padTop: 18, padBottom: 46, minCard: 140 });
-    const viewport = { width, height: fullscreen ? Math.max(200, window.innerHeight - bar.offsetHeight - (S.family === "plan" ? S.notesHeight || 170 : 0)) : Math.min(layout.height, maxHeight) };
+    const layout = layoutGraph(data.nodes.map(node => ({ id: node.id, h: nodeHeight(node) })), edges, { width: fullscreen ? Math.min(width, 760) : Math.max(320, width), padTop: 18, padBottom: mode === "plan" && !fullscreen ? 18 : 46, minCard: 140 });
+    const viewport = { width, height: fullscreen ? Math.max(200, window.innerHeight - bar.offsetHeight - (data.sandbox ? 40 : 0) - (mode === "plan" ? 48 * new Set(((data.plan && data.plan.dangling) || []).map(entry => entry.from)).size : 0)) : Math.min(layout.height, maxHeight) };
     const fit = fitView({ width: layout.width, height: layout.height }, viewport, { min: 0.5, max: fullscreen ? 1.7 : 1 });
     if (!S.cam || !S.cam.user) S.cam = { ...fit, user: false };
     const byEdge = new Map(edges.map(edge => [edge.id, edge]));
-    let paths = "";
+    let paths = "", marks = "";
     for (const route of Object.values(layout.routes)) {
       const edge = byEdge.get(route.id);
-      const dead = edge.dead ? " dead" : "";
+      // On a plan, a service that will run reading from one that will not is the edge to look at: drawn in the one colour, marked where nothing answers.
+      const hangs = mode === "plan" && ((data.plan && data.plan.dangling) || []).some(entry => (entry.from === edge.from && entry.to === edge.to) || (entry.from === edge.to && entry.to === edge.from));
+      const dead = hangs ? " dangling" : edge.dead ? " dead" : "";
       paths += `<path class="edge${dead}" d="${route.d}" data-edge="${esc(route.id)}" data-status="${edge.dead ? "dead" : "live"}" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}"/>`;
       // Markers.tsx: polyline -5,-4 0,0 -5,4.
       const head = end => `<path class="arrow${dead}" data-edge-arrow="${esc(route.id)}" d="M${end.x - 3.5},${end.y - end.dir * 5} L${end.x},${end.y - end.dir * 0.5} L${end.x + 3.5},${end.y - end.dir * 5}"/>`;
-      paths += head(route.to) + (route.both ? head(route.from) : "");
+      if (hangs) { const end = (data.nodes.find(node => node.id === edge.to) || {}).off ? route.to : route.from; marks += `<g transform="translate(${end.x - 7},${end.y - end.dir * 13 - 7}) scale(.875)" data-dangling-mark="${esc(route.id)}"><circle cx="8" cy="8" r="7.5" fill="var(--attn)"/><g fill="none" stroke="var(--canvas)" stroke-width="1.6" stroke-linecap="round"><path d="M8 4.5v4"/><path d="M8 11.3h.01" stroke-width="2"/></g></g>`; }
+      else paths += head(route.to) + (route.both ? head(route.from) : "");
     }
     const cards = data.nodes.map(node => {
       const box = layout.boxes[node.id];
-      return nodeHtml(node, box.w).replace('<article class="', `<article style="left:${box.x}px;top:${box.y}px;width:${box.w}px" class="`);
+      return nodeHtml(node, box.w, mode).replace('<article class="', `<article style="left:${box.x}px;top:${box.y}px;width:${box.w}px" class="`);
     }).join("");
     const any = data.nodes.some(node => node.off);
     return { layout, viewport, html:
       `<div class="canvas" style="height:${viewport.height}px" data-canvas>` +
-      `<div class="world" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})"><svg width="${layout.width}" height="${layout.height}" aria-hidden="true">${paths}</svg>${cards}</div>` +
-      `<div class="controls"><button type="button" class="icon-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">${ICON.plus}</button><button type="button" class="icon-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">${ICON.minus}</button><button type="button" class="icon-btn" data-zoom="fit" title="Fit" aria-label="Fit">${ICON.expand}</button></div>` +
-      (any ? `<div class="legend"><span><i></i>${S.family === "plan" ? "will run" : "in the slice"}</span><span><i class="off"></i>off</span></div>` : "") + `</div>` };
+      `<div class="world" style="width:${layout.width}px;height:${layout.height}px;transform:translate(${S.cam.x}px,${S.cam.y}px) scale(${S.cam.scale})"><svg width="${layout.width}" height="${layout.height}" aria-hidden="true">${paths}${marks}</svg>${cards}</div>` +
+      (mode === "plan" && !fullscreen ? "" : `<div class="controls"><button type="button" class="icon-btn" data-zoom="in" title="Zoom in" aria-label="Zoom in">${ICON.plus}</button><button type="button" class="icon-btn" data-zoom="out" title="Zoom out" aria-label="Zoom out">${ICON.minus}</button><button type="button" class="icon-btn" data-zoom="fit" title="Fit" aria-label="Fit">${ICON.expand}</button></div>`) +
+      (any && mode !== "plan" ? `<div class="legend"><span><i></i>${S.family === "plan" ? "will run" : "in the slice"}</span><span><i class="off"></i>off</span></div>` : "") + `</div>` };
   }
   function afterCanvas(drawn) {
     S.layout = drawn.layout;
@@ -917,35 +898,25 @@
     document.body.dataset.scale = String(S.cam.scale);
   }
   function renderArchitecture(data, width) {
-    const drawn = drawCanvas(data, width - 2, 520);
-    view.innerHTML = sandboxHtml(data, "canvas") + drawn.html;
+    const drawn = drawCanvas(data, width - 2, 520, "canvas");
+    view.innerHTML = (data.sandbox ? listHtml([sandboxRow(data, "canvas")]) : "") + drawn.html;
     afterCanvas(drawn);
   }
+  // ---- plan: the whole project as the picture, the slice solid and the rest dashed; under it, only what needs a decision ----
   function renderPlan(data, width) {
-    const drawn = drawCanvas(data, width - 2, 440);
-    const plan = data.plan || { create: [], change: [], remove: [], builds: [], prebuilt: [], data: [], dangling: [], firstRun: false };
-    const active = data.nodes.filter(node => !node.off);
-    const line = (icon, html, cls = "") => `<div class="line ${cls}">${icon}<span>${html}</span></div>`;
-    let run = `<div class="line big"><span><b>${active.length} of ${data.slice.total}</b> ${data.slice.total === 1 ? "resource" : "resources"}</span></div>`;
-    if (data.sandbox) run += `<div class="line" data-plan-sandbox="${esc(data.sandbox.id)}">${ICON.cloud}<span>${data.sandbox.id ? `In sandbox <span class="mono">${esc(data.sandbox.id.slice(0, 8))}</span> <span class="q">${esc([data.sandbox.size, data.sandbox.region].filter(Boolean).join(", "))}</span>` : `In a <b>new Railway sandbox</b> <span class="q">your working tree is synced in</span>`}</span></div>`;
-    if (plan.firstRun) run += line(ICON.plus, "First start: everything is created");
-    else {
-      if (plan.create.length) run += line(ICON.plus, `New: <b>${esc(plan.create.join(", "))}</b>`);
-      for (const change of plan.change) run += line(ICON.refresh, `Redeploys: <b>${esc(change.name)}</b> <span class="q">${esc(change.fields.join(", "))}</span>`);
-      if (plan.remove.length) run += line(ICON.minus, `Removed: <b>${esc(plan.remove.join(", "))}</b>`);
-      if (!plan.create.length && !plan.change.length && !plan.remove.length) run += line(ICON.check, "No configuration changes since the last start");
+    const drawn = drawCanvas(data, width - 2, 440, "plan");
+    const plan = data.plan || { dangling: [], remove: [] };
+    const dangling = plan.dangling || [];
+    const rows = [];
+    // A service that will run reads from one that will not: one row per reader, in words. The variable names are inside.
+    for (const from of [...new Set(dangling.map(entry => entry.from))]) {
+      const mine = dangling.filter(entry => entry.from === from);
+      rows.push(row({ id: `dangling-${from}`, mark: MARK.attn, state: "Needs a look", name: `${esc(from)} reads ${mine.map(entry => esc(entry.to)).join(" and ")}`, fact: "Off in this slice", tone: "attn", loud: true,
+        more: mine.map(entry => l(`<span class="mono">${esc(entry.variables.join(", "))}</span> <span class="q">→</span> ${esc(entry.to)}: nothing will answer there`, `data-dangling="${esc(entry.from)}->${esc(entry.to)}"`)).join(""), attrs: 'data-plan="off"' }));
     }
-    for (const build of plan.builds) run += line(ICON.terminal, `Builds <b>${esc(build.name)}</b> from your working tree <span class="q">with ${esc(build.builder)}</span>`);
-    for (const image of plan.prebuilt) run += line(ICON.box, `Runs <b>${esc(image.name)}</b> from <span class="q mono">${esc(tailPath(image.image, 40))}</span>, no build`);
-    let store = plan.data.length ? "" : line(ICON.hardDrive, '<span class="q">Nothing in this slice keeps data</span>');
-    for (const volume of plan.data) { const v = volumeHow(volume); store += `<div class="line" data-plan-volume="${esc(volume.source)}" data-tip="${esc(v.long)}">${v.icon}<span><b>${esc(volume.service)}</b> <span class="q${volume.source === "volume" ? "" : " accent"}">${esc(v.how)}</span> <span class="q mono${volume.source === "directory" ? "" : " keep"}">${esc(volume.source === "directory" ? volume.hostPath : v.what)}</span></span></div>`; }
-    let left = data.slice.off.length ? line(ICON.minus, `<span class="q">${esc(data.slice.off.join(", "))}</span>`) : line(ICON.check, '<span class="q">Nothing: the whole project runs</span>');
-    for (const entry of plan.dangling) left += `<div class="line warn" data-dangling="${esc(entry.from)}->${esc(entry.to)}">${ICON.alert}<span><b>${esc(entry.from)}</b> reads <span class="mono">${esc(entry.variables.slice(0, 2).join(", "))}${entry.variables.length > 2 ? ` +${entry.variables.length - 2}` : ""}</span> from <b>${esc(entry.to)}</b>: nothing will answer there</span></div>`;
-    view.innerHTML = drawn.html + `<div class="notes"><section data-plan="run"><h3>Will run</h3>${run}</section><section data-plan="data"><h3>Data</h3>${store}</section><section data-plan="off"><h3>Left off</h3>${left}</section></div>`;
+    if (plan.remove && plan.remove.length) rows.push(row({ id: "removed", mark: MARK.gone, state: "Removed", name: esc(plan.remove.join(", ")), fact: "Removed" }));
+    view.innerHTML = (data.sandbox ? listHtml([sandboxRow(data, "plan")]) : "") + drawn.html + (rows.length ? listHtml(rows).replace('class="list"', 'class="list under"') : "");
     afterCanvas(drawn);
-    // In full screen the canvas takes what the notes leave.
-    const notesHeight = view.querySelector(".notes").offsetHeight;
-    if (document.body.dataset.displayMode === "fullscreen" && notesHeight !== S.notesHeight) { S.notesHeight = notesHeight; if (S.cam && !S.cam.user) S.cam = null; renderPlan(data, width); }
   }
 
   // Pan, zoom and fit, as on the project canvas.
@@ -974,14 +945,21 @@
     }
     const copy = target.closest("[data-copy]");
     if (copy) { copyText(copy.dataset.copy, copy); return; }
-    const more = target.closest("[data-more] .answer");
-    if (more) { if (!String(getSelection && getSelection()).trim()) toggleMore(more.parentElement); return; }
     const open = target.closest("[data-open]");
-    if (open) request("ui/open-link", { url: open.dataset.open }).catch(() => {});
-  });
-  view.addEventListener("keydown", event => {
-    const more = event.target.closest && event.target.closest("[data-more] .answer");
-    if (more && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggleMore(more.parentElement); }
+    if (open) { request("ui/open-link", { url: open.dataset.open }).catch(() => {}); return; }
+    const all = target.closest("[data-all]");
+    if (all) { S.open[all.dataset.all] = true; render(); return; }
+    // Anywhere on a row's line opens it, or closes it.
+    const line = target.closest(".r-line");
+    const toggle = line && line.querySelector("[data-toggle]");
+    if (toggle && !String(getSelection && getSelection()).trim()) {
+      const row = line.parentElement;
+      S.open[row.dataset.row] = !row.classList.contains("open");
+      tip.style.display = "none";
+      render();
+      const main = view.querySelector(`[data-row="${CSS.escape(row.dataset.row)}"] .r-main`);
+      if (main && event.detail === 0) main.focus({ preventScroll: true });
+    }
   });
   let drag = null;
   view.addEventListener("pointerdown", event => {
@@ -1057,14 +1035,13 @@
     }
     document.body.dataset.copied = ok ? value : "refused";
     if (ok) {
+      // CopyButton: the icon turns into a check; a worded button says Copied.
+      const label = button.dataset.say, title = button.title;
       button.classList.add("ok");
-      if (!button.dataset.copyLabel) button.innerHTML = ICON.checkCircle;
-      button.title = "Copied";
-      const label = button.dataset.copyLabel;
-      if (label) button.innerHTML = `Copied ${ICON.check}`;
-      setTimeout(() => { button.classList.remove("ok"); button.innerHTML = label ? `${esc(label)} ${ICON.clipboard}` : ICON.clipboard; button.title = "Copy"; }, 1600);
+      if (label) button.textContent = "Copied"; else { button.innerHTML = ICON.check; button.title = "Copied"; }
+      setTimeout(() => { if (!button.isConnected) return; button.classList.remove("ok"); if (label) button.textContent = label; else { button.innerHTML = ICON.clipboard; button.title = title; } }, 1600);
     } else {
-      const textElement = button.parentElement.querySelector(".text");
+      const textElement = button.parentElement.querySelector(".text") || (button.closest(".r") || button).querySelector(".text");
       if (!textElement) { button.title = value; return; }
       const range = document.createRange();
       range.selectNodeContents(textElement);
