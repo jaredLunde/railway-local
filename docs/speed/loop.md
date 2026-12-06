@@ -2001,3 +2001,121 @@ keep it from them, `/var/lib/docker/containers` would have to be moved aside (on
 file inside) by something that runs before the engine in a boot that knows it is a copy. That is the seed's
 and the image's to carry, leaves the old containers' layers behind on the disk, and protects one directory of
 a filesystem that may be damaged anywhere.
+
+## The fifth slot: the root has no journal; what writes it under a seal; the engine stop live (2026-12-06 21:20 UTC on, slot 2)
+
+Measured on raildev by hand with scratch scripts, one small base (`482466f1`, then its resume `978f0fbc`; api
+slice, db forked) and its forks, client and daemon from a clean worktree at `e33f1dd` (which holds `e4c60fb`),
+later `0399346`. Another agent's sandboxes ran on the host throughout: every time here is **host shared** unless
+it says otherwise.
+
+### The guest's filesystems (measured)
+
+- **One root for everything of ours.** `/`, `/var/lib/docker`, `/var/lib/docker/volumes`, `/work`, `/opt/rlocal`,
+  `/tmp` and `/etc/sandbox` are one ext4 on `vdc` (29 G; `findmnt -T` gives the same mount and `stat` the same
+  device number for each). Only a forked volume is its own mount (`/data/db`, ext4 on `vde`). Docker's root is
+  `/var/lib/docker`, driver `overlayfs`. Mounted `rw,relatime`. `/dev/shm` and `/run` are tmpfs (about 230 MB each).
+- **The root has no journal.** The kernel's words at the boot of the resumed sandbox (`dmesg`):
+
+  ```
+  EXT4-fs (vdc): warning: mounting unchecked fs, running e2fsck is recommended
+  EXT4-fs (vdc): mounting with "discard" option, but the device does not support discard
+  EXT4-fs (vdc): mounted filesystem 00000000-0000-0000-0000-000000000000 r/w without journal. Quota mode: disabled.
+  EXT4-fs (vde): mounted filesystem 4f554dec-a18e-42df-9dec-4df5c0c75ad6 r/w with ordered data mode. Quota mode: disabled.
+  ```
+
+  The volume has a journal; the root does not. A copy of the root taken while its metadata is being written has
+  nothing to replay at its next mount, and nothing checks it ("unchecked fs"). This is what run 33-B2's "structure
+  needs cleaning" looks like from the other side. Read on one boot (a resume); the two lines were counted again in
+  every fork the loop below made.
+- **`fsfreeze` exists and works, and cannot be held over the platform's capture.** `/usr/sbin/fsfreeze`
+  (util-linux 2.41.3), uid 0 with every capability. In a fork, `/` frozen for 2 s: a read asked 500 ms in returned
+  at once; a write asked then returned at the thaw (2,154 ms); a second freeze asked during it failed
+  `Device or resource busy`. That last line is the measured form of what the platform's code says (the section
+  above): its own FIFREEZE fails under a freeze of ours.
+- No systemd in the guest (`systemctl: not found`; pid 1 is `rlwy-init`). The engine stop's service path never
+  applies there: it is always the TERM. `inotifywait`, `fatrace`, `strace` and `blktrace` are not installed.
+
+### What writes the root under a freezing seal (measured: files newer than a mark on tmpfs, and `/proc/<pid>/io`)
+
+One seal of the base, nothing asked for 40 s, then three requests in 10 s. `disk` is `write_bytes`, what reached
+the block layer; `wchar` also counts sockets and pipes.
+
+| Window | Files on the root newer than the mark | Processes whose `disk` moved |
+|---|---|---|
+| open, 20 s | the three running containers' `-json.log` under `/var/lib/docker/containers`, `machine.json`, `probes.json`, the two `state.json` documents, `/tmp` | dockerd 20 KB, five shims 12 to 28 KB each, **the status refresher 2.2 MB** |
+| sealed, nothing asked, 40 s | `machine.json`, `probes.json`, `router/full/state.json`, `router/site/_rlocal/state.json` and their directories | **the status refresher 3.7 MB; nothing else** (dockerd, containerd and every shim: 0 bytes) |
+| sealed, `/state` twice and `/git`, 10 s | the two `state.json` documents, `workspace/flush` | the refresher 991 KB, the daemon 16 KB |
+
+So under a freezing seal with no traffic the engine wrote nothing in 40 s, and the one writer was rlocal's own
+status refresher (`src/state-feed.ts --refresh`): two documents written to a temporary file and renamed into place
+every few seconds, which is directory and inode metadata on a filesystem with no journal, through the whole
+window in which the platform copies it. The daemon writes when it is asked something (a kept reply, its lock).
+**Not quieted and not measured writing here:** the router (not paused; a request held at it is a log line, which
+dockerd writes to that container's `-json.log`), the platform's own agent, and the kernel's time stamps (relatime).
+
+### Seal-quiet, behind a switch (`0399346`; unit, then the loop below)
+
+The switch is the file `<workspace's parent>/.rlocal/seal-quiet` (in a sandbox `/work/.rlocal/seal-quiet`) or
+`RLOCAL_SEAL_QUIET=1`; off by default.
+
+- Unconditional: **the seal's `sync` is its last write.** The lock file that says "sealed", its kind and its
+  holder, and the check record, used to be written after the sync and reached the disk by whatever flushed next;
+  a copy's daemon reads exactly those files. They are now written before it.
+- With the switch, while the lock says sealing or sealed: the refresher reads nothing from Docker and writes
+  nothing (the documents stand as they were until the unseal); the daemon keeps the replies it would have written
+  in memory, answers a repeated id from there, and writes them at the unseal; a holder that joins or leaves a seal
+  still held is not written to the lock file until the lock next changes (a daemon that dies under such a seal
+  loses those, and its successor reads the lock as the first holder left it).
+- With the switch, the teardown prepare stops (SIGSTOP) the refresher and the daemon before its sync and says so
+  in its record (`quieted`). Like the engine stop, that is only right when the teardown is certain to follow.
+- **Not built: stopping the engine (SIGSTOP dockerd, containerd) over a seal.** It wrote 0 bytes in the sealed
+  window measured, and it is needed inside the window: the take's manifest asks it for its images, the thaw is its
+  call, and every `docker` call made while it is stopped hangs rather than fails (measured below for an engine
+  that is gone). The one engine write a seal can still see is the router's log line; the cheaper cures for that
+  are a router whose log is not kept on the root, or pausing the router with the rest. Proposed, not built.
+
+### The engine stop behind its switch, live (measured)
+
+- By hand in a fork, the prepare run as the platform runs it with the switch file on: five steps ok, the engine
+  "stopped at a TERM in 2612 ms".
+- **With the engine gone, `docker ps` hangs, it does not fail**: the socket file stays, nothing started dockerd
+  again in the three minutes watched, and the daemon's own `docker` calls queued behind it. This is why the stop
+  must never be the default unless the teardown is certain to follow (noted at the step in `src/teardown.ts`).
+- A real teardown of the base with the switch on: the platform listed the capture "prepare ok". Steps: snapshot
+  191 ms, containers 4,351, sync 82, whole 2,014, engine 2,648; 9.3 s summed (the record's `finishedAt` is stamped
+  before the sync by design and is not the prepare's end).
+- The resume from that capture by name: exit 0 in 89 s ("Ready in 28.5s", `/ready` 2,275 ms), the client's
+  vouching line printed, dockerd running, seven containers up and healthy, check 12 of 12, an uncommitted marker
+  file as it was left. One clean resume shows no harm. It does not show a cure: the damage of run 33-B2 has not
+  been reproduced on demand.
+
+### A seal asked right after an unseal, again (measured at `e33f1dd`, which holds `ac37dbb`)
+
+Three rounds on the base: seal, 15 s, unseal waited, and a seal asked at once. The quiet file was written for
+the leg, was removed by another agent's script during round one and was put back: **host shared**.
+
+| Round | first seal | of which listing | seal right after the unseal | of which listing |
+|---|---|---|---|---|
+| 1 | 2,490 ms | 314 | 856 ms | 81 |
+| 2 | 1,226 ms | 67 | 785 ms | 71 |
+| 3 | 906 ms | 95 | 727 ms | 70 |
+
+The 15.1 s freeze with its 10.0 s listing of the third slot is gone: the listing no longer asks the engine for
+sizes (`PS_FORMAT`).
+
+### The harm mark, and the joint last-check leg
+
+- `fsmark.sh` (scratch; given to the client owner for its harness): per copy, the root's
+  `/sys/fs/ext4/<dev>/errors_count`, `warning_count`, `first_error_*`, the kernel's `EXT4-fs error|warning` lines
+  other than the two that stand at every boot, a `find / -xdev` over every inode, and whether `docker ps -a`
+  answers. A clean copy: 0, 0, about 121,000 inodes walked, no words.
+- The last-check leg, measured by the tools owner (`test/mcp/lastcheck-live.ts`, 35 of 39, the four its own
+  patterns): `verified` after a pass; `lastCheckFailed` with three failures after the db was stopped and a fresh
+  check failed, ship refused in those words; `verified` back with a newer `at` and the same generation after the
+  start; a plain check after it "not run again", answered from the record in 7.1 s; a fork made while the last
+  check was failed carried none of the three fields; a fork made after the pass carried `verifiedInSource` naming
+  the base until its own check. `/state` and `/git` agreed at every step and `checkRecordLost` never appeared.
+  The base's record lost its `check` field after a fork: that is `forgetCheck`, by design (a seal drops the
+  check's answer and keeps what was verified), so the next plain check on the base is a real run. Seen beside
+  it: a passing check's result still leads with the router's count of the 503 answered while the db was down.
