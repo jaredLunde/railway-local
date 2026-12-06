@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { REMOTE_TIMING_FILE, mark, timingFile } from "./timing.ts";
 import { PER_APPLY_ENV, askServer } from "./apply-client.ts";
 import type { Classified } from "./diff.ts";
-import { evaluate, findConfigFile } from "./evaluate.ts";
+import { evaluateAsync, findConfigFile } from "./evaluate.ts";
 import { projectSlug } from "./graph.ts";
 import { Coalescer, affectsStack, classifyPaths, createIgnore, describePaths, diffManifests, manifestDigest, manifestOf, mergeManifest } from "./sync.ts";
 import type { Manifest, PathClass, Scope, StatCache } from "./sync.ts";
@@ -424,7 +424,7 @@ async function scopeOf(options: FollowOptions): Promise<{ scope: Scope; slug: st
     const loaded = await load({ cwd: options.root, environment: options.environment ?? "local", maxReplicas: options.maxReplicas ?? 2, ...(options.instance ? { instance: options.instance } : {}) });
     return { scope: { iac: ".railway", contexts: contextsOf(loaded.evaluated.root, loaded.plan.services) }, slug: loaded.plan.slug };
   }
-  const evaluated = evaluate(file, { environment: options.environment ?? "local" });
+  const evaluated = await evaluateAsync(file, { environment: options.environment ?? "local" });
   const { planInSandbox } = await import("./sandbox.ts");
   const plan = planInSandbox(evaluated.project, evaluated.root, { environment: options.environment ?? "local" });
   return { scope: { iac: relative(evaluated.root, dirname(file)) || ".", contexts: contextsOf(evaluated.root, plan.services) }, slug: projectSlug(evaluated.project.name, options.instance) };

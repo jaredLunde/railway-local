@@ -305,3 +305,31 @@ test("the isolation probe at one second tells reachable from refused from silent
     server.close();
   }
 });
+
+test("evaluateAsync is evaluate without holding the event loop: the same project for the same file, the same error for a file that throws, and timers run while the child does", async () => {
+  const { evaluate, evaluateAsync } = await import("../src/evaluate.ts");
+  const { join } = await import("node:path");
+  const demo = join(import.meta.dirname, "..", "demo", ".railway", "railway.ts");
+  let ticks = 0;
+  const timer = setInterval(() => (ticks += 1), 5);
+  const later = await evaluateAsync(demo, { environment: "local" });
+  clearInterval(timer);
+  const now = evaluate(demo, { environment: "local" });
+  assert.deepEqual({ ...later, ms: 0 }, { ...now, ms: 0 });
+  assert.ok(ticks > 0, "the event loop ran while the file was evaluated");
+  const broken = join(import.meta.dirname, "fixtures", "scenarios", "broken-file", ".railway", "railway.ts");
+  let sync = "";
+  try {
+    evaluate(broken, { environment: "local" });
+  } catch (error) {
+    sync = (error as Error).message;
+  }
+  await assert.rejects(evaluateAsync(broken, { environment: "local" }), error => {
+    assert.match((error as Error).message, /railway\.ts[\s\S]*boom from the/);
+    assert.equal((error as Error).message.split("\n")[0], sync.split("\n")[0]);
+    return true;
+  });
+  // In the daemon's path nothing evaluates synchronously any more.
+  const { readFileSync } = await import("node:fs");
+  for (const name of ["load.ts", "watch.ts", "cli.ts", "workspace-server.ts"]) assert.ok(!/[^.\w]evaluate\(/.test(readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8")), `${name} does not call the synchronous evaluate`);
+});

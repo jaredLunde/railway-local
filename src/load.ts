@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { clientFor, differences, fetchEnvironment, isSnapshotPath, parseRef, readSnapshot, toProject, withTree } from "./environment.ts";
 import type { ApiTarget, Converted, Difference, EnvironmentFacts } from "./environment.ts";
-import { evaluate, findConfigFile } from "./evaluate.ts";
+import { evaluateAsync, findConfigFile } from "./evaluate.ts";
 import type { Evaluated } from "./evaluate.ts";
 import { render } from "./compose.ts";
 import type { Rendered } from "./compose.ts";
@@ -115,7 +115,7 @@ export async function load(options: Options): Promise<Loaded> {
     if (options.file || options.fromFile) throw noFile;
     source = resolveSource({ cwd: bare, ...(options.fromEnvironment ? { fromEnvironment: options.fromEnvironment } : {}), ...(options.target ? { target: options.target } : {}), kept });
   }
-  const fromFile = file ? evaluate(file, { environment: options.environment }) : undefined;
+  const fromFile = file ? await evaluateAsync(file, { environment: options.environment }) : undefined;
   const root = fromFile?.root ?? source!.root;
   const state = new StateDir(root);
   // A link names the environment; what was read from it last time serves until `plan` or `up` asks again.

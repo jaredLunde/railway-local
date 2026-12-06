@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { ProjectDefinition, Resource } from "./graph.ts";
@@ -77,24 +77,23 @@ export function findConfigFile(cwd: string, explicit?: string): string {
   throw new Error("No .railway/railway.ts found here or in any parent directory. Pass --file to point at one.");
 }
 
-export function evaluate(file: string, options: EvalOptions): Evaluated {
-  const started = performance.now();
+/** The child that evaluates the file: this node, on the script above, told the context by its environment. */
+function evalChild(file: string, options: EvalOptions): { args: string[]; cwd: string; env: NodeJS.ProcessEnv } {
   const context = {
     command: options.command ?? "dev",
     environment: options.environment,
     environmentName: options.environment,
     features: ["variables-policy", "environments"],
   };
-  const result = spawnSync(
-    process.execPath,
-    ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", EVAL_SCRIPT, "--", file],
-    {
-      cwd: dirname(file),
-      encoding: "utf8",
-      env: { ...process.env, RAILWAY_IAC_CONTEXT: JSON.stringify(context) },
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
+  return {
+    args: ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", EVAL_SCRIPT, "--", file],
+    cwd: dirname(file),
+    env: { ...process.env, RAILWAY_IAC_CONTEXT: JSON.stringify(context) },
+  };
+}
+
+/** What the child said, as the project it defines; or why it defines none. */
+function evaluatedFrom(file: string, result: { status: number | null; stdout: string; stderr: string; error?: Error | undefined }, started: number): Evaluated {
   if (result.status !== 0) {
     const stderr = (result.stderr ?? "").trim();
     if (/Cannot find package 'railway'/.test(stderr)) {
@@ -120,6 +119,30 @@ export function evaluate(file: string, options: EvalOptions): Evaluated {
     project: { name: definition.name ?? "app", resources },
     ms: performance.now() - started,
   };
+}
+
+export function evaluate(file: string, options: EvalOptions): Evaluated {
+  const started = performance.now();
+  const child = evalChild(file, options);
+  const result = spawnSync(process.execPath, child.args, { cwd: child.cwd, encoding: "utf8", env: child.env, maxBuffer: 64 * 1024 * 1024 });
+  return evaluatedFrom(file, result, started);
+}
+
+/**
+ * `evaluate` without holding the event loop while the child runs: for a process that answers others meanwhile (the
+ * workspace daemon loads the project again for every apply; 130 to 335 ms per apply measured in a loaded sandbox).
+ * The same child, the same answer, the same errors.
+ */
+export async function evaluateAsync(file: string, options: EvalOptions): Promise<Evaluated> {
+  const started = performance.now();
+  const child = evalChild(file, options);
+  const result = await new Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }>(resolve => {
+    execFile(process.execPath, child.args, { cwd: child.cwd, encoding: "utf8", env: child.env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as { code?: unknown }).code === "number" ? ((error as { code?: unknown }).code as number) : 1) : 0;
+      resolve({ status: code, stdout, stderr, ...(error ? { error } : {}) });
+    });
+  });
+  return evaluatedFrom(file, result, started);
 }
 
 // Same defaults as the CLI's `normalize_project`: a resource without an
