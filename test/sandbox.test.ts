@@ -615,10 +615,11 @@ test("sandbox run: the arguments the CLI hands over become the daemon's run requ
 
 test("sandbox run: what follows -- belongs to the command, even words that are options of the sandbox verb", () => {
   // `--target bogus` before -- is the verb's and is refused; after --, it is the command's, and the verb goes on to
-  // look for a project (there is none in an empty directory).
+  // look for a project (there is none in an empty directory). The target is raildev throughout: the default one,
+  // railway, is refused before a project is looked for (its own test, below).
   const empty = temp("rlocal-run-args");
   const rlocal = (...args: string[]) => {
-    const ran = spawnSync(join(REPO, "bin", "rlocal"), ["sandbox", "run", ...args], { cwd: empty, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "" } });
+    const ran = spawnSync(join(REPO, "bin", "rlocal"), ["sandbox", "run", ...args], { cwd: empty, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", RLOCAL_INSTANCE: "", RLOCAL_SANDBOX_TARGET: "raildev" } });
     return `${ran.stdout}${ran.stderr}`;
   };
   assert.match(rlocal("--target", "bogus", "--", "npm", "test"), /Unknown sandbox target "bogus"/);
@@ -2196,13 +2197,16 @@ test("destroy: --box names one fork; naming the base (the word or its id) is ref
   assert.ok(!source.includes("destroy --fork base"));
 });
 
-test("target railway has no workspace path: with the workspace switch on every sandbox command aimed there is refused in words, before the project is read, and nothing falls back to the old path", async () => {
+test("target railway has no workspace path: by default every sandbox command aimed there is refused in words, before the project is read, and nothing falls back to the old path", async () => {
   const { noWorkspaceRefusal } = await import("../src/sandbox.ts");
   const said = 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
   assert.equal(noWorkspaceRefusal("railway", true), said);
   assert.equal(noWorkspaceRefusal("raildev", true), undefined);
   // Off the workspace path (the old one, while it exists) the target is as it was.
   assert.equal(noWorkspaceRefusal("railway", false), undefined);
+  // Asked with nothing said, it answers for this process: the workspace path unless RLOCAL_WORKSPACE is exactly 0.
+  const { workspaceSwitch } = await import("../src/apply-client.ts");
+  assert.deepEqual([workspaceSwitch({}), workspaceSwitch({ RLOCAL_WORKSPACE: "1" }), workspaceSwitch({ RLOCAL_WORKSPACE: "" }), workspaceSwitch({ RLOCAL_WORKSPACE: "0" })], [true, true, true, false]);
   // The command line, for real: an empty directory, so anything past the refusal would fail on "no project" instead.
   const empty = temp("rlocal-no-workspace");
   try {
@@ -2211,16 +2215,50 @@ test("target railway has no workspace path: with the workspace switch on every s
       return spawnSync(join(REPO, "bin", "rlocal"), ["sandbox", ...args], { cwd: empty, encoding: "utf8", env: { ...rest, NO_COLOR: "1", RLOCAL_INSTANCE: "", ...env } });
     };
     for (const args of [["up"], ["status"], ["fork"], ["save", "x"], ["exec", "status"], ["run", "--", "true"], ["destroy"], ["up", "--target", "railway"]]) {
-      const ran = run(args, { RLOCAL_WORKSPACE: "1" });
-      assert.notEqual(ran.status, 0, args.join(" "));
-      assert.ok(`${ran.stdout}${ran.stderr}`.includes(said), `sandbox ${args.join(" ")}: ${ran.stderr}`);
-      assert.doesNotMatch(`${ran.stdout}${ran.stderr}`, /RLOCAL_WORKSPACE/, "the refusal offers no way back to the old path");
+      // With the variable absent (the default), and with it set as it was before the flip.
+      for (const env of [{}, { RLOCAL_WORKSPACE: "1" }]) {
+        const ran = run(args, env);
+        assert.notEqual(ran.status, 0, args.join(" "));
+        assert.ok(`${ran.stdout}${ran.stderr}`.includes(said), `sandbox ${args.join(" ")}: ${ran.stderr}`);
+        assert.doesNotMatch(`${ran.stdout}${ran.stderr}`, /RLOCAL_WORKSPACE/, "the refusal offers no way back to the old path");
+      }
     }
+    // The `0` escape, while the old path exists: not refused; the command goes on to look for a project.
+    const old = run(["status"], { RLOCAL_WORKSPACE: "0" });
+    assert.ok(!`${old.stdout}${old.stderr}`.includes("Nothing was done: rlocal makes and reaches no sandbox"), old.stderr);
+    assert.match(`${old.stdout}${old.stderr}`, /No \.railway\/railway\.ts found/);
     // Named raildev (by the flag, or by the variable), the refusal is not what is said: the command goes on to read the project.
     for (const [args, env] of [[["status", "--target", "raildev"], {}], [["status"], { RLOCAL_SANDBOX_TARGET: "raildev" }]] as const) {
-      const ran = run([...args], { RLOCAL_WORKSPACE: "1", ...env });
+      const ran = run([...args], { ...env });
       assert.ok(!`${ran.stdout}${ran.stderr}`.includes("Nothing was done: rlocal makes and reaches no sandbox"), ran.stderr);
+      assert.match(`${ran.stdout}${ran.stderr}`, /No \.railway\/railway\.ts found/);
     }
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("rlocal up --watch is refused on the default path before anything is started: the daemon is the one watcher; under the RLOCAL_WORKSPACE=0 escape it is not refused", () => {
+  const empty = temp("rlocal-no-watch");
+  try {
+    const run = (args: string[], env: Record<string, string>) => {
+      const { RLOCAL_WORKSPACE: _switch, ...rest } = process.env;
+      const ran = spawnSync(join(REPO, "bin", "rlocal"), args, { cwd: empty, encoding: "utf8", env: { ...rest, NO_COLOR: "1", RLOCAL_INSTANCE: "", ...env } });
+      return { status: ran.status, said: `${ran.stdout}${ran.stderr}` };
+    };
+    const refusal = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
+    for (const [args, env] of [[["up", "--watch"], {}], [["up", "-w"], {}], [["up", "--watch", "--only", "api"], { RLOCAL_WORKSPACE: "1" }]] as const) {
+      const ran = run([...args], { ...env });
+      assert.notEqual(ran.status, 0);
+      assert.ok(ran.said.includes(refusal), ran.said);
+      // Refused first: an empty directory has no project, and that is not what was said.
+      assert.doesNotMatch(ran.said, /No \.railway\/railway\.ts found|RLOCAL_WORKSPACE/);
+    }
+    // The old path, while it exists: the flag is its own again, and the command goes on (to Docker, or to "no project").
+    const old = run(["up", "--watch"], { RLOCAL_WORKSPACE: "0" });
+    assert.ok(!old.said.includes("Nothing was started: rlocal up --watch"), old.said);
+    // The help no longer offers it.
+    assert.doesNotMatch(run(["--help"], {}).said, /--watch follows in the foreground/);
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }

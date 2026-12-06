@@ -601,14 +601,41 @@ test("a sandbox that is followed says so, to the model and in the view", () => {
   assert.ok(appDocument().includes("data-following"));
 });
 
+/**
+ * Runs `body` on the OLD path, which since the flip is reached only by RAILWAY_MCP_WORKSPACE=0 (decision
+ * workspace-is-the-only-path). What is asserted inside is a pin of the old path: it goes when that path is deleted.
+ */
+async function onOldPath<T>(body: () => T | Promise<T>): Promise<T> {
+  const before = process.env.RAILWAY_MCP_WORKSPACE;
+  process.env.RAILWAY_MCP_WORKSPACE = "0";
+  try {
+    return await body();
+  } finally {
+    if (before === undefined) delete process.env.RAILWAY_MCP_WORKSPACE;
+    else process.env.RAILWAY_MCP_WORKSPACE = before;
+  }
+}
+
 test("the server lists railway_run, and it is a text tool that may change things", async () => {
   const { createServer } = await import("../mcp/server.ts");
+  // The default is the workspace path: railway_run takes a command with nothing else required, and the list holds the workspace tools.
+  {
+    const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
+    const { tools } = await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {});
+    const run = tools.find((tool: any) => tool.name === "railway_run");
+    assert.deepEqual([run.inputSchema.required, run.annotations.readOnlyHint, run._meta], [[], false, undefined]);
+    assert.equal(framed("railway_run"), false);
+    for (const name of ["railway_read", "railway_search", "railway_list", "railway_edit", "railway_write", "railway_open", "railway_ship"]) assert.ok(tools.some((tool: any) => tool.name === name), name);
+  }
+  // The old path's list, behind the `0` escape until it is deleted.
+  await onOldPath(async () => {
   const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
   const { tools } = await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {});
   const run = tools.find((tool: any) => tool.name === "railway_run");
   assert.deepEqual([run.inputSchema.required, run.annotations.readOnlyHint, run._meta], [["service", "command"], false, undefined]);
   assert.equal(framed("railway_run"), false);
   assert.equal(tools.length, 12);
+  });
 });
 
 // ---- templates: a sandbox saved by name, and started from again -----------------
@@ -960,7 +987,8 @@ test("the fork tree carries each fork's result: the text for the agent, the lean
   for (const marker of ["data-dense", "data-verdict", "data-candidate", "data-kept", "tree.forks.length > 4", 'data.tool === "railway_fork" || data.tool === "railway_sweep"']) assert.ok(app.includes(marker), marker);
 });
 
-test("the tools for n-way work: fork takes a count to the limit, names and a size; sweep is framed; down keeps one; up takes a size", async () => {
+test("the tools for n-way work: fork takes a count to the limit, names and a size; sweep is framed; down keeps one; up takes a size", () => onOldPath(async () => {
+  // The schemas as the old path lists them (no `sandbox` on a tool): behind the `0` escape until that path is deleted.
   const { createServer } = await import("../mcp/server.ts");
   const handlers = (createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
   const { tools } = await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {});
@@ -978,7 +1006,7 @@ test("the tools for n-way work: fork takes a count to the limit, names and a siz
   assert.ok(toSandboxUpArgs(toOptions({ only: ["api"] }, defaults), { backend: "raildev", size: "small" }).join(" ").includes("--size small --only api"));
   // A sandbox that cannot be asked is an error in its own words, never "stopped".
   assert.match(new Unreachable({ id: "abc", domains: {} }, "Failed to fetch: error decoding response body").message, /could not be asked what is running: Failed to fetch.*not the slice stopping: nothing is known to have stopped/);
-});
+}));
 
 test("a checkout has one sandbox: a start under another instance name is recognised, so it can be refused with the way to fork", async () => {
   const { sandboxStartedAs, writeTarget } = await import("../mcp/remote.ts");
@@ -1361,7 +1389,8 @@ test("with no channel attached the workspace tools say so and change nothing; ou
     for (const name of ["railway_read", "railway_write", "railway_edit", "railway_search", "railway_list", "railway_open", "railway_ship"]) assert.ok(names.includes(name), name);
     const run = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.find((tool: any) => tool.name === "railway_run");
     for (const key of ["where", "edits", "check", "once", "rerun"]) assert.ok(run.inputSchema.properties[key], key);
-    delete process.env.RAILWAY_MCP_WORKSPACE;
+    // Outside workspace mode: since the flip that is RAILWAY_MCP_WORKSPACE=0, not the variable's absence (`done` removes it).
+    process.env.RAILWAY_MCP_WORKSPACE = "0";
     const plain = (await handlers.get("tools/list")!({ method: "tools/list", params: {} }, {})).tools.map((tool: any) => tool.name);
     assert.ok(!plain.includes("railway_read"), "beside the old path, not instead of it, until the workspace path is the only one");
     assert.equal((await server.callTool("railway_read", { path: "a" })).isError, true);
@@ -1565,16 +1594,22 @@ test("in workspace mode nothing the server says is the old model: instructions, 
     const line = sandboxLine({ ...(view as object), workspace: true } as never);
     assert.match(line, /The sandbox is the workspace: the code is in it, and is read and edited there with the workspace tools\./);
     assert.doesNotMatch(line, OLD_WORDING);
+    // Workspace mode is the default: with the variable absent the server says the same, word for word.
+    delete process.env.RAILWAY_MCP_WORKSPACE;
+    assert.deepEqual(await said(), now, "unset is workspace mode");
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
   }
-  const then = await said();
-  assert.match(then.instructions, /Edit code in your own working tree, then use these tools/);
-  assert.match(then.tools, /your working tree is synced into it on every railway_up, so you still edit here/);
-  assert.match(then.tools, /your working tree is synced in on each railway_up/);
-  assert.match(then.skill, /Your edits stay in your own checkout/);
-  assert.match(sandboxLine(view), /your working tree is synced in on every railway_up \(last: no changes\)/);
-  assert.ok(then.instructions.length < 2050);
+  // The mode off is RAILWAY_MCP_WORKSPACE=0 since the flip: the old words, unchanged, until the old path is deleted.
+  await onOldPath(async () => {
+    const then = await said();
+    assert.match(then.instructions, /Edit code in your own working tree, then use these tools/);
+    assert.match(then.tools, /your working tree is synced into it on every railway_up, so you still edit here/);
+    assert.match(then.tools, /your working tree is synced in on each railway_up/);
+    assert.match(then.skill, /Your edits stay in your own checkout/);
+    assert.match(sandboxLine(view), /your working tree is synced in on every railway_up \(last: no changes\)/);
+    assert.ok(then.instructions.length < 2050);
+  });
 });
 
 // ---- experience invariant E3 (docs/ARCHITECTURE.md, section 8) ---------------------------------------------------------

@@ -42,7 +42,7 @@ export interface ServerRecord {
   /** The arguments and instance the server applies with: it declines an `up --reapply` asked with others. */
   args: string[];
   instance: string;
-  /** "workspace" when the daemon builds each generation itself (RLOCAL_WORKSPACE=1); absent on the old path. */
+  /** "workspace" when the daemon builds each generation itself (the default); absent on the old path (RLOCAL_WORKSPACE=0). */
   mode?: string;
   /** The sandbox the daemon runs in ("" outside one). A record that names another is a copied disk's: its pid and socket are another machine's. */
   sandbox?: string;
@@ -51,9 +51,11 @@ export interface ServerRecord {
 /**
  * Whether this process runs the workspace model (docs/design/workspace.md): the daemon watches the workspace and builds
  * each generation itself, and a sandbox holds the workspace. The one place `RLOCAL_WORKSPACE` is read for this
- * process; every other reader asks here (src/cli.ts, and `workspacePath` in src/sandbox.ts). On when it is `1`.
+ * process; every other reader asks here (src/cli.ts, and `workspacePath` in src/sandbox.ts). It is the path unless the
+ * variable is exactly `0`: a temporary way back to the old path (the follower, the whole-tree upload) until that is
+ * deleted, and the variable with it (decision workspace-is-the-only-path).
  */
-export const workspaceSwitch = (env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_WORKSPACE === "1";
+export const workspaceSwitch = (env: NodeJS.ProcessEnv = process.env): boolean => env.RLOCAL_WORKSPACE !== "0";
 
 /** When this machine booted, as milliseconds since the epoch; undefined when it cannot be read. */
 export function bootTimeMs(): number | undefined {

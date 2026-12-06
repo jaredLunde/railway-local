@@ -2664,10 +2664,20 @@ test("this server's sandboxes on the production platform have no workspace path:
   const env = { backend: process.env.RLOCAL_SANDBOX_TARGET, workspace: process.env.RAILWAY_MCP_WORKSPACE, target: process.env.RAILWAY_MCP_TARGET };
   delete process.env.RLOCAL_SANDBOX_TARGET;
   delete process.env.RAILWAY_MCP_TARGET;
-  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  // Workspace mode is the default: the variable is absent here, as in a server started with nothing said.
+  delete process.env.RAILWAY_MCP_WORKSPACE;
   const server = await import("../../mcp/server.ts");
   try {
+    assert.equal(remote.workspaceMode(), true);
     assert.equal(remote.sandboxBackend(), "railway", "unset, this server's sandboxes are on production");
+    assert.equal(remote.backendRefusal(), said);
+    // Only `0` is the way back, while the old path exists; `1` is what it was.
+    for (const [value, mode] of [["0", false], ["1", true], ["", true]] as const) {
+      process.env.RAILWAY_MCP_WORKSPACE = value;
+      assert.equal(remote.workspaceMode(), mode, JSON.stringify(value));
+      assert.equal(remote.backendRefusal(), mode ? said : undefined);
+    }
+    delete process.env.RAILWAY_MCP_WORKSPACE;
     const up = (await server.callTool("railway_up", { cwd: root, target: "sandbox" })) as { content: Array<{ text: string }>; isError?: boolean };
     assert.equal(up.isError, true);
     assert.equal(up.content[0]!.text, said);

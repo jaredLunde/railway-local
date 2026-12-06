@@ -301,8 +301,8 @@ never do. "Runs" says where its processes execute.
     `loop2/s8-proof2.log` and is in no commit): the recorded daemon's pid changed 13 s after a source save, and
     a check 121 s after it was answered in 786 ms. It follows the router's access log (`followLogs`, `src/docker.ts`; `routerLogName`,
     `src/compose.ts`) to say on `/wait` and `/run` which 5xx answers the router gave since the live generation
-    (`seen`) and to count stale reads from the router's side. With `RLOCAL_WORKSPACE=1` the daemon builds
-    each generation itself and `up` starts no follower. On that path the router holds a request to a local route on the daemon's answer
+    (`seen`) and to count stale reads from the router's side. The daemon builds
+    each generation itself and `up` starts no follower (the default; `RLOCAL_WORKSPACE=0` is the old path, until it is deleted). On that path the router holds a request to a local route on the daemon's answer
     (`src/compose.ts` `caddyfile`, `forward_auth` to the port in `.railway/local/hold-port`, where the daemon serves
     `GET /hold` only). **The daemon at HEAD, in its own words** (numbers and runs: `docs/speed/loop.md`
     section 13). *A carried container that is down is never trusted:* before an apply's first wave, a workload
@@ -365,8 +365,8 @@ never do. "Runs" says where its processes execute.
     re-applies (`src/watch.ts`); the apply lock that serialises it with `sandbox up`
     (`src/watch.ts:295`).
   - On raildev only: the throwaway project it creates and its ledger (`src/raildev.ts:173`).
-  - **On the workspace path** (`RLOCAL_WORKSPACE=1`, built beside the old path until it is the
-    only one; `workspacePath` in `src/sandbox.ts`):
+  - **On the workspace path** (the default; `RLOCAL_WORKSPACE=0` runs the old path beside it until that is
+    deleted; `workspacePath` in `src/sandbox.ts`; target `railway` has no such path and is refused, `noWorkspaceRefusal`):
     - No follower: `rlocal sandbox up` starts none on this path and stops one an earlier start
       left for the sandbox (`src/cli.ts`); the sandbox's daemon watches the workspace.
     - The held connection to a sandbox's daemon (`src/connection.ts`): one exec stream per
@@ -457,8 +457,8 @@ never do. "Runs" says where its processes execute.
   `railway_show`, `railway_fork`, `railway_sweep`, `railway_save`, `railway_logs`,
   `railway_env`, `railway_run`, `railway_down` (`mcp/server.ts:128`); resources
   `ui://railway-dev/canvas.html` and `skill://railway/…`.
-- **Beside them, only when the server is started with `RAILWAY_MCP_WORKSPACE=1`** (the workspace
-  path of `docs/design/workspace.md`, built beside the old one until it is the only one): the
+- **Beside them, unless the server is started with `RAILWAY_MCP_WORKSPACE=0`** (the workspace
+  path of `docs/design/workspace.md`, the default; the old one stays behind that `0` until it is deleted): the
   workspace tools `railway_read`, `railway_search`, `railway_list`, `railway_edit`,
   `railway_write`, plus `railway_open` and `railway_ship`, and `railway_run` with `where`, `edits`,
   `check`, `once`, `rerun`. Each is one request to the workspace's daemon and one reply
@@ -466,7 +466,7 @@ never do. "Runs" says where its processes execute.
   handed in by a test (`setWorkspaceChannels` in `mcp/server.ts`). `mcp/workspace.ts` imports nothing from `src/`. For the local target the channel is
   the daemon on this machine, reached on its Unix socket through `requestServer`
   (`src/apply-client.ts`, a pinned entry point), one request with an id per call; `railway_up`
-  in workspace mode starts that daemon building by itself (`RLOCAL_WORKSPACE=1`). For a sandbox
+  in workspace mode starts that daemon building by itself (it passes its own mode on as `RLOCAL_WORKSPACE`, `1` or `0`). For a sandbox
   the channel is the held connection to its daemon, `connectionTo` (`src/connection.ts`, a
   pinned entry point; `mcp/sandboxes.ts` `channelOf`): one stream per sandbox per process, one
   round trip per call. `mcp/` adds to each reply only what it knows and the daemon does not:
@@ -1022,7 +1022,7 @@ Status, not narrative. Each is the owner's to decide.
 | Lifetime under a door-A turn | The one live run of a turn in flight with the user's machine gone failed (design 6.7, gate 6c): the counted session had ended before the turn began, and a hold from inside held nothing. Decided (long-think-2; 3.3). Built, with no live run recorded here: `railway_open` starts the session; a turn as work for two hours; no-session on every reply; the daemon's notice to a client whose stream is open (`dea8f64`). Door A's stages for these are in the harness (`659963d`), their results not yet in a file this document reads. |
 | A host's server on a copy | Decided (copy-settle-2): one settle step at the daemon's start, first in ready and from the login profile; claimed per host, with three cases not claimed (3.3). Built at the daemon's start and first in ready (`a0b30df`) and as the first line of the login files (`5527531`); a failed settle fails the copy (`dea8f64`); every copy gets a new host identity, a resume included (copy-identity). Run live nowhere. Whether T3's launcher passes the login profile before its server starts: unknown, being established by a run. A hazard until the design's W24 legs pass. |
 | Work in progress on disk when this was written | Uncommitted in both repositories and described above as found: the one-exec bring-up, the apply server, templates saved without data, automatic templates, container events in place of polling, the MCP server reading the feed; in Backboard, changes to exec (`packages/backboard/src/controllers/sandboxes/exec.ts`, `packages/backboard/src/gateways/tcpProxy/ws.ts`) and `includeVolumes` on `sandboxCheckpointCreate`. Re-check this document when they land. |
-| Workspace model | Directive 7b is set; the design is `docs/design/workspace.md`, whose review is recorded in `docs/design/workspace-review.md`. Its path is built beside the old one (3.3, 3.4, 3.6) and runs only with `RLOCAL_WORKSPACE=1` (and `RAILWAY_MCP_WORKSPACE=1` for the MCP server). Until the old path is deleted (step 12 of the design's build order, which takes the sandbox follower with it), section 7 describes the code and W1 lists what would move. |
+| Workspace model | Directive 7b is set; the design is `docs/design/workspace.md`, whose review is recorded in `docs/design/workspace-review.md`. Its path is the default since the flip (decision workspace-is-the-only-path, stage 2); the old one stays beside it (3.3, 3.4, 3.6) and runs only with `RLOCAL_WORKSPACE=0` (and `RAILWAY_MCP_WORKSPACE=0` for the MCP server). Until the old path is deleted (step 12 of the design's build order, which takes the sandbox follower with it), section 7 describes the code and W1 lists what would move. |
 
 ## 12. Glossary
 

@@ -43,9 +43,10 @@ const RLOCAL = join(import.meta.dirname, "..", "bin", "rlocal");
 /**
  * Whether this server runs the workspace model (docs/design/workspace.md): the code is in the sandbox, the six workspace
  * tools are offered, and the rlocal it starts builds each generation itself. The one place `RAILWAY_MCP_WORKSPACE` is
- * read for this process (mcp/server.ts asks through its own `workspaceMode`). On when it is `1`.
+ * read for this process (mcp/server.ts asks through its own `workspaceMode`). It is the mode unless the variable is
+ * exactly `0`: a temporary way back to the local-edit tools until the old path is deleted, and the variable with it.
  */
-export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE === "1";
+export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE !== "0";
 
 /** Which Railway the sandboxes are made on: production through the logged-in CLI, or the local development environment. */
 export const sandboxBackend = (): Target => (process.env.RLOCAL_SANDBOX_TARGET === "raildev" ? "raildev" : "railway");
@@ -255,8 +256,9 @@ export function upVerified(progress: JobProgress): boolean {
 /** The environment a child `rlocal sandbox …` runs with: the target, the instance, and the token already in memory so it need not mint its own. */
 function childEnv(site: Site): NodeJS.ProcessEnv {
   const token = sandboxBackend() === "raildev" ? heldToken() : undefined;
-  // Workspace mode: the sandbox's daemon is started watching and building by itself (src/sandbox.ts reads the same switch).
-  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), ...(workspaceMode() ? { RLOCAL_WORKSPACE: "1" } : {}), ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
+  // The rlocal this server starts is told which path the server is on, both ways: workspace mode (the sandbox's daemon
+  // watches and builds by itself; src/sandbox.ts reads the same switch), or `0`, which must reach the child too.
+  return { ...process.env, NO_COLOR: "1", FORCE_COLOR: "", RLOCAL_INSTANCE: site.instance ?? "", RLOCAL_SANDBOX_TARGET: sandboxBackend(), RLOCAL_WORKSPACE: workspaceMode() ? "1" : "0", ...(token ? { RLOCAL_RAILDEV_TOKEN: token } : {}) };
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {

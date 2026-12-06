@@ -47,9 +47,8 @@ Usage: rlocal <command> [options]
 Commands:
   up                Build and start everything in .railway/railway.ts
                     and keep it following the project: an edit to the IaC file or to a
-                    service's source is applied as you save, by a small background process
-                    (rlocal status shows it, rlocal down stops it; --no-watch or
-                    RLOCAL_NO_WATCH=1 for none; --watch follows in the foreground instead)
+                    service's source is built and applied as you save, by rlocal's daemon
+                    (rlocal status shows it, rlocal down stops it)
   plan              Show what would run, and what changed since the last up
   status            Show what is running
   check             Prove the wiring: connect along every reference in the graph
@@ -519,7 +518,15 @@ function progress(plan: LocalPlan): (symbol: string, name: string, detail: strin
   return (symbol, name, detail, tail = "") => out(`  ${symbol}  ${pad(c.bold(name), nameWidth)}  ${tail ? pad(detail, 46) : detail}  ${tail}`.trimEnd());
 }
 
+/**
+ * `rlocal up --watch` is a watcher in this process. The daemon already watches the workspace and applies each edit,
+ * so a second one would apply every edit twice, or race it: on the workspace path it is refused, before anything is
+ * started. It still runs under the `0` escape, and is deleted with the old path.
+ */
+const WATCH_REFUSED = "Nothing was started: rlocal up --watch is not a way to run any more. The daemon that rlocal up starts watches the project itself and builds and applies each edit as it is saved; a second watcher in this terminal would apply every edit twice. Run rlocal up (rlocal status shows the daemon, rlocal logs -f follows the services).";
+
 async function up(flags: Flags): Promise<void> {
+  if (flags.watch && workspaceSwitch()) throw new Error(WATCH_REFUSED);
   requireDocker();
   if (flags.serve) return serve(flags);
   // In a sandbox, on the workspace path: a disk that is a copy is made ready before anything is applied to it.
@@ -542,8 +549,8 @@ async function up(flags: Flags): Promise<void> {
     await watchFiles(flags, loaded);
   } else if (workspaceSwitch()) {
     // The workspace path (docs/design/workspace.md): the daemon itself watches the tree and builds each generation.
-    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace (RLOCAL_WORKSPACE=1)");
-    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved (RLOCAL_WORKSPACE=1)."));
+    watching.stopFollowing(loaded.state.dir, undefined, "the daemon watches the workspace");
+    out(c.dim("  The daemon is watching the workspace: an edit is built and applied as it is saved."));
   } else if (flags.noWatch || !watching.followByDefault(loaded.evaluated.root)) {
     watching.stopFollowing(loaded.state.dir, undefined, "rlocal up --no-watch");
   } else {
@@ -857,7 +864,7 @@ async function serve(flags: Flags): Promise<void> {
   };
 
   // The workspace core (src/workspace-server.ts): the watcher and generation, edit, read, run, and the barrier, on this
-  // same socket. With RLOCAL_WORKSPACE=1 a new generation is built by this process itself; without it the old path's
+  // same socket. A new generation is built by this process itself; with RLOCAL_WORKSPACE=0 the old path's
   // follower asks for applies as before and this only keeps count.
   const building = ({ signal }: { signal: AbortSignal }, env: Record<string, string> = {}): Promise<{ ok: boolean; superseded?: boolean; service?: string; lines?: string[]; printed?: string[] }> => {
       busy += 1;
