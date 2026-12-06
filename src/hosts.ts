@@ -272,6 +272,9 @@ function mergeStash(older: unknown, newer: unknown): unknown {
 /** How long the SQLite checks of a home may take, all together, before they are given up and the files left as they are. */
 export const HOME_CHECK_MS = 20_000;
 
+/** How long the pass over a home's `.jsonl` files may take. */
+export const JSONL_CHECK_MS = 5000;
+
 const SQLITE_CHECK = [
   'const { DatabaseSync } = require("node:sqlite"); const out = {};',
   "for (const file of process.argv.slice(1)) {",
@@ -364,6 +367,16 @@ export function trimCutLine(file: string): boolean {
   const WINDOW = 1024 * 1024;
   const size = statSync(file).size;
   if (size === 0) return false;
+  // The last byte first, read-only: a file that ends in a newline (nearly every one) costs one byte read, not its
+  // tail. On a copied disk every byte asked for is fetched, and this runs before anything is served.
+  const peek = openSync(file, "r");
+  try {
+    const last = Buffer.alloc(1);
+    readSync(peek, last, 0, 1, size - 1);
+    if (last[0] === 0x0a) return false;
+  } finally {
+    closeSync(peek);
+  }
   const handle = openSync(file, "r+");
   try {
     const length = Math.min(size, WINDOW);
@@ -444,11 +457,18 @@ export function checkHome(home: string, options: { hostRuns?: boolean; limitMs?:
     }
   }
   let trimmed = 0;
-  for (const file of [join(home, ".t3"), join(home, ".claude")].flatMap(directory => jsonlFiles(directory, 5000))) {
+  // Bounded in time as the databases are: this runs before anything is served, and a home can hold many logs.
+  const began = Date.now();
+  const files = [join(home, ".t3"), join(home, ".claude")].flatMap(directory => jsonlFiles(directory, 5000));
+  let looked = 0;
+  for (const file of files) {
+    if (Date.now() - began > JSONL_CHECK_MS) break;
+    looked += 1;
     try {
       if (trimCutLine(file)) trimmed += 1;
     } catch {}
   }
+  if (looked < files.length) said.push(`${files.length - looked} of ${files.length} .jsonl files were not looked at for a cut last line (the ${Math.round(JSONL_CHECK_MS / 1000)} s for it ran out)`);
   if (trimmed) said.push(`${trimmed} .jsonl file${trimmed === 1 ? "" : "s"} had a last line cut while it was being written: that line was removed`);
   return said;
 }
