@@ -638,7 +638,7 @@ const EVIDENCE_SHELL = [
   `echo "== when $(date -u +%T) load $(cut -d' ' -f1-3 /proc/loadavg) cpu-pressure $(grep some /proc/pressure/cpu | cut -d' ' -f2-4) memory $(awk '/MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo) MB available"`,
   `echo "== cpu: percent taken by the host (steal) over one second, then percent of ten seconds tasks waited: $({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
   `echo "== record"; cat apply-server.json 2>/dev/null; echo; echo "alive.pid $(cat alive.pid 2>/dev/null)"; cat daemon.starting.json 2>/dev/null`,
-  `p=$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' apply-server.json 2>/dev/null | head -1)`,
+  `p=$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' apply-server.json 2>/dev/null | head -1)`,
   `echo "record-pid=$p is=$(ps -o lstart=,args= -p "$p" 2>/dev/null | cut -c1-160 | tr -s ' ')"`,
   `echo "== rlocal processes"; ps -eo pid,ppid,lstart,stat,pcpu,args | grep -E 'cli.ts|apply-client' | grep -v grep | cut -c1-230`,
   `echo "== lock"; cat workspace/lock.json 2>/dev/null; echo`,
