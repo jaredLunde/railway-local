@@ -172,6 +172,12 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const captures = await listCaptures(facts.environmentId).catch(() => []);
   const capture = captures.find(entry => entry.sourceSandboxId === first!.id && entry.key !== name);
   run.check("night: the first sandbox no longer exists (destroyed by id through the API, as its idle timeout would), and the checkout still records it", goneNow && story.record()?.id === first!.id, `sandbox ${first!.id.slice(0, 8)} gone: ${goneNow}; the platform ${capture ? `captured its disk at teardown (${capture.key.slice(0, 24)}…, prepare ${capture.teardownPrepare ?? "?"})` : "holds no teardown capture of it"}; the save ${template ? "is still listed" : "is NOT listed"}`);
+  // Before day 2: every save the environment lists. Another checkout's save beside this run's own is what the agent
+  // has to tell apart (the wrong-save finding of run 3), so the report says whether there was one.
+  const listed = await listTemplates(facts.environmentId).catch(() => []);
+  const others = listed.map(entry => entry.name).filter(entry => entry !== name);
+  run.note("the environment's saves before day 2", { all: listed.map(entry => entry.name), thisRuns: name, others: others.length ? others : "none: this run's save is the only one listed", automatic: others.filter(entry => entry.startsWith("auto-")) });
+  outcome.otherSavesBeforeDay2 = others;
   run.note("what the platform holds of sandbox 1 after the night", { save: template?.name ?? null, capture: capture ? { key: capture.key, teardownPrepare: capture.teardownPrepare ?? null, volumes: capture.volumeMountPaths } : null });
 
   // ---- thread 2, turn 4: a new thread, "pick up where I left off" ---------------------------------------------------
