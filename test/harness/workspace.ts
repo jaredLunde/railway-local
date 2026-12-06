@@ -771,7 +771,9 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
     // The platform records no source for a saved template: it is this base's when it was made after this run began
     // (the bring-up's own log names the sandbox it was saved from; quoted in the check).
     const listed = (await listCaptures(target.environmentId).catch(() => [])).find(entry => entry.key === name);
-    from = listed && Date.parse(listed.createdAt) >= run.startedAt.getTime() ? (listed.sourceSandboxId ?? target.sandboxId) : undefined;
+    // Listed is not kept: a save whose disk moved while it was taken is deleted and taken again. The save's own log says when it is kept.
+    const kept = existsSync(join(project, ".railway", "local", "auto-template.log")) && /automatic template \S+ saved from sandbox/.test(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8"));
+    from = kept && listed && Date.parse(listed.createdAt) >= run.startedAt.getTime() ? (listed.sourceSandboxId ?? target.sandboxId) : undefined;
     if (!from) await sleep(5000);
   }
   if (!run.check("template: the base's bring-up saved an automatic template of its disk, in the background", from === target.sandboxId, `${name}: ${from ? `saved from ${from.slice(0, 8)}` : "not listed"} after ${Math.round((Date.now() - began) / 1000)} s (the base is ${target.sandboxId.slice(0, 8)}, ${baseName}); log: ${existsSync(join(project, ".railway", "local", "auto-template.log")) ? run.oneLine(readFileSync(join(project, ".railway", "local", "auto-template.log"), "utf8")).slice(-200) : "none"}`)) return;

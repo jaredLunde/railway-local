@@ -2893,7 +2893,18 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   };
   // One checkpoint of a sandbox at a time: a fork or another save in flight makes the platform say so.
   /** Asks the platform for the checkpoint. True when an automatic save was refused and there is nothing more to do. */
+  /** An automatic save whose disk moved while the platform took it is deleted and taken again, three more times at most (a build that ended meanwhile made a new image; the next round finds it still). */
+  const AUTO_ROUNDS = 4;
   const takeCopy = async (): Promise<boolean> => {
+    for (let round = 1; ; round += 1) {
+      const taken = await takeOnce(round);
+      if (taken !== "again") return taken;
+      facts = undefined;
+      // A build in hand ends in a new image: given time to end before the next round looks.
+      await new Promise(resolve => setTimeout(resolve, 15_000));
+    }
+  };
+  const takeOnce = async (round: number): Promise<boolean | "again"> => {
     // Last before the platform is asked (under the seal, when there is one): the disk still, synced to the end, the manifest written (wholeWriteShell).
     const whole = await execIn(cwd, box, wholeWriteShell(box.id, automatic ? "automatic" : "named", vouched), { timeoutMs: 300_000 });
     mark("save:whole", { box: box.id, ok: whole.status === 0, ms: Number(/^whole_ms=(\d+)$/m.exec(whole.output)?.[1] ?? -1), waitedS: Number(/^waited_s=(\d+)$/m.exec(whole.output)?.[1] ?? -1), trees: vouched.trees.length, stores: vouched.stores.length });
@@ -2907,7 +2918,7 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
     }
     for (let attempt = 1; !facts; attempt += 1) {
     try {
-      mark("save:request", { box: box.id, attempt, automatic });
+      mark("save:request", { box: box.id, attempt, automatic, round });
       facts = await saveTemplate(saved.environment, box.id, name, automatic && mounts ? { includeVolumes: false } : {});
       mark("save:answered", { box: box.id, volumes: facts.volumeMountPaths.length });
       // The trees did not move between the sync and the platform's acknowledgement, or the save is not kept.
@@ -2916,6 +2927,10 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
       mark("save:after", { box: box.id, ok: !moved, ...(moved ? { why: moved } : {}) });
       if (moved) {
         await deleteTemplate(saved.environment!, name).catch(() => false);
+        if (automatic && round < AUTO_ROUNDS) {
+          out(c.dim(`  the sandbox changed while the platform took its disk (${moved}); that copy is deleted and the save is taken again (${round} of ${AUTO_ROUNDS - 1})`));
+          return "again";
+        }
         await letGo();
         if (!automatic) throw new Error(`Nothing was saved: files in sandbox ${box.id} changed while the platform took the disk (${moved}), so the copy could hold names without their contents; it was deleted. Save again when nothing is writing there.`);
         out(`${sym.warn} ${c.dim(`no automatic template was kept: files in the sandbox changed while the platform took the disk (${moved})`)}`);
