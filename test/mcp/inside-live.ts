@@ -499,4 +499,5 @@ try {
   Object.assign(run.numbers, numbers);
   releaseSlot();
 }
-run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve" }, crashed);
+// The commit the run was on, at the report's top level: where the ledger reads it (test/ledger/lib.ts, report.commit).
+run.finish({ commit: typeof numbers.commit === "string" && numbers.commit ? numbers.commit : undefined, target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools: B from two checkouts, and the same server inside the base sandbox", carrier: "POST /up on the sandbox's daemon, up the stream the attached client holds, answered by Connection.serve" }, crashed);

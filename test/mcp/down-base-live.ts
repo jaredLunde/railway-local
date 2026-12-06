@@ -203,4 +203,5 @@ try {
   run.note("evidence", `the directory given with --evidence (its name: ${EVIDENCE.split("/").at(-1)})`);
   releaseSlot();
 }
-run.finish({ target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools from the person's machine (B), with the platform's own list of sandboxes read before and after each call" }, crashed);
+// The commit the run was on, at the report's top level: where the ledger reads it (test/ledger/lib.ts, report.commit).
+run.finish({ commit: typeof run.numbers.commit === "string" && run.numbers.commit ? run.numbers.commit : undefined, target: "raildev sandbox, in the real app's fixture environment", workspace: "sandbox", door: "the tools from the person's machine (B), with the platform's own list of sandboxes read before and after each call" }, crashed);
