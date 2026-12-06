@@ -223,7 +223,7 @@ in that fork; after a keep, calls that name no fork act in the kept one.
 | Find code | `railway_search` | `pattern`, `globs`, `context`. Matches come with their lines, so a read rarely follows. |
 | Read code | `railway_read` | `paths`: several files, each whole or `{path, from, to}`. |
 | List files | `railway_list` | `path` or `glob`. |
-| Edit code | `railway_edit` | `edits`: `{path, old, new}` exact replacements across files, all or none; `delete`, `rename_to`. Refused if the file changed since you read it: read again. |
+| Edit code | `railway_edit` | `edits`: `{path, old, new, hash}` exact replacements, all or none; `delete`, `rename_to`. `hash`: the file's, from `railway_read` or your last edit's result. |
 | Write whole files | `railway_write` | `files`: `{path, content}`. For new files. |
 | Run a command | `railway_run` | `command`; `where`: `"workspace"` (the repository: tests, git) or `service` (inside its container: a migration, a query). `edits` and `check: true` in the same call. `once: "<name>"` for a command that must not run twice. Says the generation it ran on. |
 | Prove the wiring | `railway_check` | After READY and after changes. Waits for the build; says its generation. Shows the evidence as a view. |

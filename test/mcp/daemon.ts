@@ -67,10 +67,13 @@ export class StandInDaemon implements Channel {
     for (const [index, operation] of operations.entries()) {
       if (operation.path.startsWith("/") || operation.path.split("/").includes("..")) return refuse(index, operation.path, "outside");
       const current = next.get(operation.path);
-      // The hash the caller last saw must be the hash now: a change by anyone since is refused, never merged.
-      if (operation.hash !== undefined && (current === undefined || hashOf(current) !== operation.hash)) return refuse(index, operation.path, "stale", current === undefined ? {} : { currentHash: hashOf(current) });
+      // The hash the caller last saw must be the hash now: a change by anyone since is refused, never merged. As the real
+      // daemon: no hash on a file that exists is refused the same way; a file changed earlier in this request is not checked again.
+      if (!touched.includes(operation.path)) {
+        if (operation.hash !== undefined && (current === undefined || hashOf(current) !== operation.hash)) return refuse(index, operation.path, "stale", current === undefined ? {} : { currentHash: hashOf(current) });
+        if (operation.hash === undefined && current !== undefined) return refuse(index, operation.path, "stale", { currentHash: hashOf(current) });
+      }
       if (operation.op === "write") {
-        if (operation.hash === undefined && current !== undefined && this.files.get(operation.path) === current && !touched.includes(operation.path)) return refuse(index, operation.path, "stale", { currentHash: hashOf(current) });
         next.set(operation.path, operation.content);
       } else if (operation.op === "replace") {
         if (current === undefined) return refuse(index, operation.path, "missing");

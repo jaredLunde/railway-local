@@ -112,7 +112,7 @@ test("tools from inside: in the server itself, a call on home is answered by the
     // No client attached: home works, the rest waits for one and says so.
     const home = await server.callTool("railway_read", { paths: ["apps/api/src/index.ts"] });
     assert.match(said(home as ToolResult), /--- apps\/api\/src\/index\.ts/);
-    const self = await server.callTool("railway_edit", { sandbox: SELF.name, path: "apps/api/src/index.ts", old: "'Launchpad'", new: "'Pinned'" });
+    const self = await server.callTool("railway_edit", { sandbox: SELF.name, path: "apps/api/src/index.ts", old: "'Launchpad'", new: "'Pinned'", hash: /hash ([0-9a-f]{16})\)/.exec(said(home as ToolResult))![1]! });
     assert.match(said(self as ToolResult), /Changed 1 file/);
     assert.equal(daemon.files.get("apps/api/src/index.ts"), "export const title = 'Pinned';\n");
     for (const [tool, args] of [["railway_fork", { count: 2 }], ["railway_read", { fork: "try-1", paths: ["a.ts"] }], ["railway_run", { sandbox: "teammate-box", command: "true" }], ["railway_down", { keep: "try-1" }], ["railway_ship", {}]] as const) {

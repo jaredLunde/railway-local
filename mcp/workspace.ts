@@ -114,7 +114,11 @@ export interface RunReply {
 
 // ---- what the server remembers per workspace ---------------------------------------------------------------------
 
-/** The hash of each file as this server last saw it, per workspace: an edit carries it, so a change made since is refused, never overwritten. */
+/**
+ * What this server has seen of each file, per workspace. NOT a source of the hash an edit carries (decision
+ * edit-hash-from-the-caller: that hash is the agent's, passed in the call): nothing reads it for that. Kept for what a
+ * result may say about files (which the caller has been shown).
+ */
 export class Seen {
   private readonly hashes = new Map<string, string>();
   note(target: string, path: string, hash: string | null | undefined): void {
@@ -279,25 +283,35 @@ export function readRequest(input: { path?: unknown; paths?: unknown; from?: unk
 }
 
 /** railway_write's and railway_edit's arguments as one list of operations, each carrying the hash this server last saw. */
-export function editOperations(input: { path?: unknown; content?: unknown; files?: unknown; old?: unknown; new?: unknown; all?: unknown; edits?: unknown }, seen: Seen, target: string): Operation[] {
+/** The sentence an edit with no hash is refused with, before anything is sent. One contract with the hosted tools (sandbox-edit). */
+export const needsHash = (path: string): string =>
+  `The edit of ${path} needs hash: the file's hash as you last saw it. railway_read returns it, and so does the result of each edit (for the file as that edit left it), so a chain of edits needs no read between them. Nothing was changed.`;
+
+/**
+ * The operations of an edit or a write, each carrying the hash THE CALLER passed (decision edit-hash-from-the-caller):
+ * the agent holds the hash it was given by its last read, or by its last edit's result, and passes it back. This server
+ * attaches nothing from a memory of its own and reads nothing to get one: a memory that moves on with each edit would
+ * make the same call sent twice apply twice. A replace, a rename or a delete with no hash is refused here, before
+ * anything is sent. A write needs one only to overwrite a file that exists; the daemon refuses that without it.
+ */
+export function editOperations(input: { path?: unknown; content?: unknown; files?: unknown; old?: unknown; new?: unknown; all?: unknown; hash?: unknown; edits?: unknown }): Operation[] {
   const operations: Operation[] = [];
-  const hashed = <T extends Operation>(operation: T): T => {
-    const hash = seen.of(target, operation.path);
-    return hash ? { ...operation, hash } : operation;
-  };
+  const hashed = <T extends Operation>(operation: T, hash: unknown): T => (text(hash).trim() ? { ...operation, hash: text(hash).trim() } : operation);
   const path = text(input.path).trim();
-  if (path && typeof input.content === "string") operations.push(hashed({ op: "write", path, content: input.content }));
-  for (const file of list<{ path?: unknown; content?: unknown }>(input.files)) if (text(file.path).trim() && typeof file.content === "string") operations.push(hashed({ op: "write", path: text(file.path).trim(), content: file.content }));
-  const edits = [...(path && typeof input.old === "string" ? [{ path, old: input.old, new: input.new, all: input.all }] : []), ...list<Record<string, unknown>>(input.edits)];
+  if (path && typeof input.content === "string") operations.push(hashed({ op: "write", path, content: input.content }, input.hash));
+  for (const file of list<{ path?: unknown; content?: unknown; hash?: unknown }>(input.files)) if (text(file.path).trim() && typeof file.content === "string") operations.push(hashed({ op: "write", path: text(file.path).trim(), content: file.content }, file.hash));
+  const edits = [...(path && typeof input.old === "string" ? [{ path, old: input.old, new: input.new, all: input.all, hash: input.hash }] : []), ...list<Record<string, unknown>>(input.edits)];
   for (const edit of edits) {
     const where = text(edit.path).trim();
     if (!where) throw new Error("Every edit needs a path.");
-    if (edit.delete === true) operations.push(hashed({ op: "delete", path: where }));
-    else if (text(edit.rename_to).trim()) operations.push(hashed({ op: "rename", path: where, to: text(edit.rename_to).trim() }));
-    else if (typeof edit.old === "string" && edit.old !== "") operations.push(hashed({ op: "replace", path: where, old: edit.old, new: text(edit.new), ...(edit.all === true ? { all: true } : {}) }));
-    else throw new Error(`The edit of ${where} needs old (the exact text to replace) and new, or delete=true, or rename_to.`);
+    const changes = edit.delete === true || Boolean(text(edit.rename_to).trim()) || (typeof edit.old === "string" && edit.old !== "");
+    if (!changes) throw new Error(`The edit of ${where} needs old (the exact text to replace) and new, or delete=true, or rename_to.`);
+    if (!text(edit.hash).trim()) throw new Error(needsHash(where));
+    if (edit.delete === true) operations.push(hashed({ op: "delete", path: where }, edit.hash));
+    else if (text(edit.rename_to).trim()) operations.push(hashed({ op: "rename", path: where, to: text(edit.rename_to).trim() }, edit.hash));
+    else operations.push(hashed({ op: "replace", path: where, old: edit.old as string, new: text(edit.new), ...(edit.all === true ? { all: true } : {}) }, edit.hash));
   }
-  if (operations.length === 0) throw new Error("Nothing to change: pass edits (path, old, new), or files (path, content).");
+  if (operations.length === 0) throw new Error("Nothing to change: pass edits (path, old, new, hash), or files (path, content).");
   if (operations.length > 100) throw new Error("At most 100 operations per call.");
   return operations;
 }
@@ -317,13 +331,15 @@ export function describeRead(reply: { where: Where; files: FileRead[] }): string
   const parts = reply.files.map(file => {
     if (file.error) return `--- ${file.path}: ${WHY[file.error]}${file.size !== undefined && file.error === "too-large" ? ` (${file.size} bytes)` : ""} ---`;
     const range = file.lines && (file.lines.from > 1 || file.lines.to < file.lines.total) ? `lines ${file.lines.from}-${file.lines.to} of ${file.lines.total}` : file.lines ? `${file.lines.total} lines` : "";
-    return `--- ${file.path}${range ? ` (${range})` : ""} ---\n${file.content ?? ""}`;
+    // The hash is the whole file's, whatever range was asked for: an edit of the file must carry it.
+    const facts = [range, file.hash ? `hash ${file.hash}` : ""].filter(Boolean);
+    return `--- ${file.path}${facts.length ? ` (${facts.join(", ")})` : ""} ---\n${file.content ?? ""}`;
   });
   return [whereLine(reply.where), ...parts].join("\n");
 }
 
 const REFUSED: Record<NonNullable<EditReply["refused"]>["reason"], string> = {
-  stale: "the file has changed since you last read it. Read it again, then edit",
+  stale: "the file is not what the hash you passed names (it changed since you read it, perhaps by an earlier sending of this same edit, or you passed no hash for a file that exists). Read it with railway_read, then pass its hash",
   "no-match": "old was not found in the file. It must match exactly, whitespace included: read the file and copy the text",
   "many-matches": "old occurs more than once. Give more of the surrounding text so it matches once, or pass all=true",
   missing: "no such file",
@@ -494,9 +510,12 @@ export function describeEdit(reply: EditReply, operations: Operation[], help = "
     const refused = reply.refused;
     const which = refused ? `operation ${refused.index + 1} of ${operations.length} (${refused.path})` : "an operation";
     const rest = refused && operations.length > 1 ? ` The other ${operations.length - 1} operation${operations.length === 2 ? " was" : "s were"} not applied either: send the whole call again with operation ${refused.index + 1} corrected.` : "";
-    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.${rest}`, help].filter(Boolean).join("\n");
+    const now = refused?.reason === "stale" && refused.currentHash ? `The file's hash is now ${refused.currentHash}. If you were repeating an edit, it may already be applied: read the file before deciding.` : "";
+    return [whereLine(reply.where), `NOTHING WAS CHANGED (all or none): ${which} was refused: ${refused ? REFUSED[refused.reason] : "the daemon gave no reason"}${refused?.matches ? ` (${refused.matches} matches)` : ""}.${rest}`, now, help].filter(Boolean).join("\n");
   }
-  const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}` : operation.op === "delete" ? `${operation.path} (deleted)` : operation.path)))];
+  // Each changed file with the hash it has NOW: the next edit of it carries that, so a chain of edits needs no read between them.
+  const hashNow = (path: string): string => (typeof reply.hashes?.[path] === "string" ? ` (hash ${reply.hashes[path]})` : "");
+  const paths = [...new Set(operations.map(operation => (operation.op === "rename" ? `${operation.path} -> ${operation.to}${hashNow(operation.to)}` : operation.op === "delete" ? `${operation.path} (deleted)` : `${operation.path}${hashNow(operation.path)}`)))];
   const building = reply.rebuilds?.length ? `Rebuilding ${reply.rebuilds.join(", ")} for it: railway_run and railway_check wait for that build, so verify next.` : "No service is built from these files, so nothing is rebuilt.";
   return [whereLine(reply.where), `Changed ${paths.length} file${paths.length === 1 ? "" : "s"} ${reply.where.sandbox ? "in the sandbox" : "in this directory"}: ${paths.join(", ")}. That is generation ${reply.generation}. ${building}`, describeAfter(reply.after)].filter(Boolean).join("\n");
 }
@@ -651,9 +670,15 @@ export function describeShip(input: { pushed?: { commit: string; branch: string;
 // ---- the tools ---------------------------------------------------------------------------------------------------
 
 /** What railway_run gains in the workspace model. */
+/** What the hash on an edit is, in the words of the hosted tools (one contract in both homes). */
+export const HASH_PARAM = "REQUIRED: the file's hash as you last saw it, from railway_read or from the result of your last edit of it. The edit is refused if the file is not that";
+export const HASH_RULE = "Every edit REQUIRES hash: the file's hash as you last saw it, which railway_read returns and which the result of each edit returns for the file as it left it (so a chain of edits needs no read between them). The edit is refused, never merged, if the file is not that, so an edit sent twice cannot apply twice. All operations of a call apply or none does.";
+/** One edit, as railway_edit, railway_run and a sweep's candidate take it. */
+export const EDIT_ITEM = { type: "object", properties: { path: { type: "string" }, old: { type: "string", description: "The exact text to replace, whitespace included." }, new: { type: "string" }, hash: { type: "string", description: HASH_PARAM }, all: { type: "boolean", description: "Replace every occurrence." }, delete: { type: "boolean", description: "Delete the file." }, rename_to: { type: "string", description: "Rename the file to this path." } }, required: ["path", "hash"] } as const;
+
 export const RUN_PROPERTIES = {
   where: { type: "string", description: 'Where the command runs. "workspace": in the sandbox itself, in the project\'s repository (tests, git, a script). A service name (e.g. "api", "db"): inside that service\'s container. Default: service when given, else "workspace".' },
-  edits: { type: "array", description: "Edits to apply first, as in railway_edit, in the same call: the command runs on the code they produce, after its build. If an edit is refused, nothing is run.", items: { type: "object" } },
+  edits: { type: "array", description: "Edits to apply first, exactly as in railway_edit (each with path, old, new and hash: the file's hash as you last saw it), in the same call: the command runs on the code they produce, after its build. If an edit is refused, nothing is run.", items: EDIT_ITEM },
   check: { type: "boolean", description: "Also run the wiring check on the same generation and return its result." },
   once: { type: "string", description: 'For a command that must not run twice (a migration): a name for it. A second call with the same name returns the first run\'s result, or reattaches to it; it never runs it again.' },
   rerun: { type: "string", description: "Run a once-command again by its name. Only when the person says so." },
@@ -687,42 +712,16 @@ export async function fileTool(name: string, input: Record<string, unknown>, cha
     return { text: describeList(reply), structured: { where: reply.where, entries: reply.entries.length, ...(reply.truncated ? { truncated: true } : {}) } };
   }
   if (name === "railway_edit" || name === "railway_write") {
-    const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, edits: input.edits }, seen, key);
-    const hashed = await attachHashes(operations, channel, seen, key);
-    const settled = await settleEdit(hashed.operations, channel, async sent => {
+    const operations = editOperations(name === "railway_write" ? { path: input.path, content: input.content, hash: input.hash, files: input.files } : { path: input.path, old: input.old, new: input.new, all: input.all, hash: input.hash, edits: input.edits });
+    const settled = await settleEdit(operations, channel, async sent => {
       const answer = (await channel.request("/edit", { operations: sent })) as EditReply;
       return { edit: answer, whole: answer };
     });
     const reply = settled.whole;
     noteEdit(seen, key, reply);
-    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? [...settled.notes, hashed.note] : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
+    return { text: [describeEdit(reply, settled.operations, settled.help), ...(reply.ok ? settled.notes : [])].filter(Boolean).join("\n"), structured: { where: reply.where, ok: reply.ok, ...(reply.generation === undefined ? {} : { generation: reply.generation }), ...(reply.rebuilds ? { rebuilds: reply.rebuilds } : {}), ...(reply.refused ? { refused: reply.refused } : {}) }, ...(reply.ok ? {} : { isError: true }) };
   }
   throw new Error(`Not a workspace file tool: ${name}`);
-}
-
-/**
- * The daemon refuses an edit of an existing file that carries no hash (decision edit-hash-required). A replace, a
- * rename or a delete of a file this thread has not read is still a clear instruction (a replace is compare-and-
- * replace on the exact text; the others name the file), so the file is read here first, in the same call, and the
- * edit carries the hash of the file as it stood at that moment. That read is said in the result. A WRITE over a file
- * the thread has not read is not helped this way: it would overwrite content nobody looked at, and stays refused.
- */
-export async function attachHashes(operations: Operation[], channel: Channel, seen: Seen, key: string): Promise<{ operations: Operation[]; note: string }> {
-  const unread = [...new Set(operations.filter(operation => operation.op !== "write" && !operation.hash).map(operation => operation.path))];
-  if (unread.length === 0) return { operations, note: "" };
-  let files: FileRead[] = [];
-  try {
-    files = ((await channel.request("/read", { files: unread.slice(0, 40).map(path => ({ path, from: 1, to: 1 })) })) as { files: FileRead[] }).files ?? [];
-  } catch {
-    return { operations, note: "" };
-  }
-  const hashes = new Map(files.filter(file => file.hash).map(file => [file.path, file.hash!]));
-  for (const [path, hash] of hashes) seen.note(key, path, hash);
-  const got = unread.filter(path => hashes.has(path));
-  return {
-    operations: operations.map(operation => (operation.op !== "write" && !operation.hash && hashes.has(operation.path) ? { ...operation, hash: hashes.get(operation.path)! } : operation)),
-    note: got.length ? `${got.length === 1 ? `${got[0]} had` : `${got.length} files (${got.slice(0, 6).join(", ")}${got.length > 6 ? ", …" : ""}) had`} not been read by this thread: ${got.length === 1 ? "it was" : "each was"} read inside this call, just before the edit, and the edit applied to ${got.length === 1 ? "it" : "them"} as ${got.length === 1 ? "it" : "they"} stood then.` : "",
-  };
 }
 
 /**
@@ -746,9 +745,10 @@ export async function settleEdit<T>(operations: Operation[], channel: Channel, s
       return { whole, edit, operations: current, notes, help: "" };
     }
     const fixed = refused.reason === "no-match" && operation?.op === "replace" && !operation.all && file?.content !== undefined && round < 8 ? whitespaceMatch(file.content, operation.old, operation.new) : undefined;
-    if (!fixed || !file?.hash) return { whole, edit, operations: current, notes, help: refusalHelp(refused, operation, file?.content) };
+    // The corrected edit is sent with the hash the CALLER passed, not the one of the file as just read: if the file is no longer that, it is refused as stale.
+    if (!fixed || !operation?.hash) return { whole, edit, operations: current, notes, help: refusalHelp(refused, operation, file?.content) };
     notes.push(`Operation ${refused.index + 1} (${refused.path}): old matched lines ${fixed.from}${fixed.to > fixed.from ? `-${fixed.to}` : ""} once whitespace was set aside, in that one place only (${fixed.how}). It was applied to the file's own text there.`);
-    current = current.map((entry, index) => (index === refused.index ? { op: "replace", path: entry.path, old: fixed.old, new: fixed.new, hash: file!.hash! } : entry));
+    current = current.map((entry, index) => (index === refused.index ? { op: "replace", path: entry.path, old: fixed.old, new: fixed.new, hash: operation.hash! } : entry));
   }
 }
 
@@ -765,7 +765,7 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
   if (!command && !named && !text(input.rerun).trim()) throw new Error("command is required: the shell command to run.");
   const service = text(input.service).trim();
   const where = text(input.where).trim() || service || "workspace";
-  const operations = Array.isArray(input.edits) && input.edits.length ? editOperations({ edits: input.edits }, seen, key) : undefined;
+  const operations = Array.isArray(input.edits) && input.edits.length ? editOperations({ edits: input.edits }) : undefined;
   const seconds = Math.max(1, Math.min(600, typeof input.timeout_seconds === "number" ? Math.round(input.timeout_seconds) : 120));
   const ask = (sent: Operation[] | undefined): Promise<RunReply> => channel.request(
     "/run",
@@ -773,14 +773,13 @@ export async function runTool(input: Record<string, unknown>, channel: Channel, 
     { timeoutMs: (seconds + 30) * 1000 },
   ) as Promise<RunReply>;
   // A refused edit runs nothing, so sending it again corrected (whitespace only, one place) runs the command once.
-  const hashed = operations ? await attachHashes(operations, channel, seen, key) : undefined;
-  const settled = hashed ? await settleEdit(hashed.operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
+  const settled = operations ? await settleEdit(operations, channel, async sent => { const answer = await ask(sent); return { edit: answer.edit, whole: answer }; }) : undefined;
   const reply = settled?.whole ?? (await ask(undefined));
   if (reply.edit) noteEdit(seen, key, reply.edit);
   const notRun = Boolean((reply.edit && !reply.edit.ok) || reply.buildFailed || reply.unknown);
   const refusedEdit = reply.edit && !reply.edit.ok;
   return {
-    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? []), ...(reply.edit?.ok && hashed?.note ? [hashed.note] : [])].join("\n"),
+    text: refusedEdit ? [describeEdit(reply.edit!, settled?.operations ?? [], settled?.help ?? ""), "The command was NOT run."].join("\n") : [describeRun(reply, tail), ...(settled?.notes ?? [])].join("\n"),
     structured: { where: reply.where, ...(reply.exitCode === undefined ? {} : { exitCode: reply.exitCode }), ...(reply.ranOn === undefined ? {} : { ranOn: reply.ranOn }), ...(reply.changedTo ? { changedTo: reply.changedTo } : {}), ...(reply.running ? { running: reply.running } : {}), ...(reply.unknown ? { unknown: reply.unknown } : {}), ...(reply.check ? { check: { passed: reply.check.passed, failed: reply.check.failed } } : {}), ...(notRun ? { ran: false } : {}) },
     ...(notRun ? { isError: true } : {}),
   };

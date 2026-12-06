@@ -57,7 +57,7 @@ import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
 import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { NO_CHANNEL, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import { EDIT_ITEM, HASH_RULE, NO_CHANNEL, RUN_PROPERTIES, Seen, insideAddresses, verifyInside, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
 import type { Baseline, Channel, InsideAddress, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
@@ -212,7 +212,7 @@ const TOOLS = [
         ...instanceProperty,
         service: { type: "string", description: "The service whose container runs each candidate, e.g. api or db." },
         candidates: {
-          description: 'The alternatives. A list of names (["sweep-01-plain-index", "sweep-02-lowercase"]) used with command; or an object of name -> the full command for that candidate ({"concurrent": "psql … -f a.sql", "locked": "psql … -f b.sql"}); or, to try several changes to the CODE in one call, an object of name -> { "edits": [the same edits railway_edit takes], "command": "…" }: each candidate\'s edits are made in its own fork only, built there, and then its command runs (leave command out of a candidate to use the shared command: the same check for every way). Each row names the generation it ran on.',
+          description: 'The alternatives. A list of names (["sweep-01-plain-index", "sweep-02-lowercase"]) used with command; or an object of name -> the full command for that candidate ({"concurrent": "psql … -f a.sql", "locked": "psql … -f b.sql"}); or, to try several changes to the CODE in one call, an object of name -> { "edits": [the same edits railway_edit takes, each with its hash: a fork starts as a copy of the base, so the hash railway_read gave for the base\'s file is the fork\'s too], "command": "…" }: each candidate\'s edits are made in its own fork only, built there, and then its command runs (leave command out of a candidate to use the shared command: the same check for every way). Each row names the generation it ran on.',
           anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "object", properties: { command: { type: "string" }, edits: { type: "array", items: { type: "object" } } } }] } }],
         },
         command: { type: "string", description: 'With a list of names: the command to run for each, with {candidate} where the name goes, e.g. "bun run migrations/pending/try.ts {candidate}".' },
@@ -295,7 +295,7 @@ export const WORKSPACE_TOOLS = [
     name: "railway_read",
     title: "Read files in the sandbox",
     description:
-      "Reads files of the project where it actually lives: in the sandbox (the sandbox is the workspace; the files on this machine are not what runs). Several files in one call, each whole or a range of lines. Returns each file's content, or why not (missing, binary, over 256 KiB, outside the workspace). Use this, not your own file reader, for the project's code; use railway_search first when you do not know where something is. The result's first line says which sandbox, branch and generation it shows.",
+      "Reads files of the project where it actually lives: in the sandbox (the sandbox is the workspace; the files on this machine are not what runs). Several files in one call, each whole or a range of lines. Returns each file's content with its hash (pass that hash to railway_edit or railway_write when you change the file), or why not (missing, binary, over 256 KiB, outside the workspace). Use this, not your own file reader, for the project's code; use railway_search first when you do not know where something is. The result's first line says which sandbox, branch and generation it shows.",
     inputSchema: {
       type: "object",
       properties: { paths: { type: "array", description: 'The files, relative to the workspace root: a path, or {"path", "from", "to"} for a range of lines (1-based, inclusive). Up to 40.', items: { anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" }, from: { type: "number" }, to: { type: "number" } }, required: ["path"] }] } }, path: { type: "string", description: "One file, instead of paths." }, from: { type: "number" }, to: { type: "number" }, ...workspaceTarget, ...cwdProperty },
@@ -327,14 +327,15 @@ export const WORKSPACE_TOOLS = [
     name: "railway_edit",
     title: "Edit files in the sandbox",
     description:
-      "Changes the project's files in the sandbox by exact replacement: each edit names a file, the exact text to replace (old) and what to put there (new). Several edits, across several files, in ONE call, applied all or none: if any is refused, nothing changes and the result says which and why. old must occur exactly once unless all=true. A file changed by anyone since you last read it is refused rather than overwritten: read it again. An edit can also delete a file (delete=true) or rename it (rename_to). The result gives the generation the edit produced and which services are rebuilding for it; railway_run and railway_check wait for that build, so there is nothing to wait for by hand. This is how you edit in the sandbox: your own file tools change files on this machine, which are not what runs.",
+      `Changes the project's files in the sandbox by exact replacement: each edit names a file, the exact text to replace (old), what to put there (new) and the file's hash. Several edits, across several files, in ONE call. old must occur exactly once unless all=true. ${HASH_RULE} A refusal says which operation and why, with the nearest text of the file. An edit can also delete a file (delete=true) or rename it (rename_to). The result gives each changed file's new hash, the edited region as the file now stands, the generation the edit produced and which services are rebuilding for it; railway_run and railway_check wait for that build, so there is nothing to wait for by hand. This is how you edit in the sandbox: your own file tools change files on this machine, which are not what runs.`,
     inputSchema: {
       type: "object",
       properties: {
-        edits: { type: "array", description: "The edits, applied in order, all or none. Up to 100.", items: { type: "object", properties: { path: { type: "string" }, old: { type: "string", description: "The exact text to replace, whitespace included." }, new: { type: "string" }, all: { type: "boolean", description: "Replace every occurrence." }, delete: { type: "boolean", description: "Delete the file." }, rename_to: { type: "string", description: "Rename the file to this path." } }, required: ["path"] } },
+        edits: { type: "array", description: "The edits, applied in order, all or none. Up to 100.", items: EDIT_ITEM },
         path: { type: "string", description: "For one edit, instead of edits." },
         old: { type: "string" },
         new: { type: "string" },
+        hash: { type: "string", description: "With path: REQUIRED, the file's hash as you last saw it (from railway_read, or from the result of your last edit of it)." },
         all: { type: "boolean" },
         ...workspaceTarget,
         ...cwdProperty,
@@ -347,8 +348,8 @@ export const WORKSPACE_TOOLS = [
     name: "railway_write",
     title: "Write files in the sandbox",
     description:
-      "Creates or overwrites whole files of the project in the sandbox: several in one call, all or none, missing directories made. For a change to part of an existing file use railway_edit (smaller, and it cannot clobber the rest). A file that changed since you last read it is refused rather than overwritten. The result gives the generation produced and what is rebuilding.",
-    inputSchema: { type: "object", properties: { files: { type: "array", description: "The files to write. Up to 50.", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] } }, path: { type: "string", description: "For one file, instead of files." }, content: { type: "string" }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
+      "Creates or overwrites whole files of the project in the sandbox: several in one call, all or none, missing directories made. For a change to part of an existing file use railway_edit (smaller, and it cannot clobber the rest). A file that does not exist yet needs no hash; overwriting a file that exists REQUIRES its hash (from railway_read, or from the result of your last edit of it) and is refused, never merged, if the file is not that. The result gives each file's new hash, the generation produced and what is rebuilding.",
+    inputSchema: { type: "object", properties: { files: { type: "array", description: "The files to write. Up to 50.", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, hash: { type: "string", description: "REQUIRED to overwrite a file that exists: its hash from railway_read or from the result of your last edit of it. Leave out only for a file that does not exist yet" } }, required: ["path", "content"] } }, path: { type: "string", description: "For one file, instead of files." }, content: { type: "string" }, hash: { type: "string", description: "With path: the hash of the file being overwritten." }, ...workspaceTarget, ...cwdProperty }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {

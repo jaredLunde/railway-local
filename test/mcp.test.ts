@@ -1176,6 +1176,8 @@ const workspaceServer = async (daemon: StandInDaemon | undefined) => {
   };
   return { server, call, done: () => (delete process.env.RAILWAY_MCP_WORKSPACE, server.setWorkspaceChannels(undefined)) };
 };
+/** The hash an agent would hold of a file: what railway_read printed for it, or the last edit's result. */
+const h = (daemon: StandInDaemon, path: string): string => hashOf(daemon.files.get(path)!);
 const tree = () => new StandInDaemon({ "apps/api/src/index.ts": "import { db } from './db';\nexport const title = 'Launchpad';\nexport const limit = 10;\n", "apps/api/src/db.ts": "export const db = 1;\n", "apps/web/page.tsx": "export const title = 'Launchpad';\n", "README.md": "# Launchpad\n\nline 3\nline 4\n" });
 
 test("the file tools reach the sandbox: read several files and ranges, search with context, list, write, and edit across files all or none, one round trip each", async () => {
@@ -1184,28 +1186,27 @@ test("the file tools reach the sandbox: read several files and ranges, search wi
   try {
     const read = await call("railway_read", { paths: ["apps/api/src/index.ts", { path: "README.md", from: 3, to: 4 }, "nope.ts"] });
     assert.match(read.text, /^In sandbox pinned-posts \(4aa004c5\), branch rlocal\/pinned-posts, generation 1 \(live\)\.\n/);
-    assert.match(read.text, /--- apps\/api\/src\/index\.ts \(4 lines\) ---\nimport \{ db \}/);
-    assert.match(read.text, /--- README\.md \(lines 3-4 of 5\) ---\nline 3\nline 4/);
+    assert.match(read.text, /--- apps\/api\/src\/index\.ts \(4 lines, hash [0-9a-f]{16}\) ---\nimport \{ db \}/);
+    assert.match(read.text, /--- README\.md \(lines 3-4 of 5, hash [0-9a-f]{16}\) ---\nline 3\nline 4/);
     assert.match(read.text, /--- nope\.ts: no such file ---/);
     const found = await call("railway_search", { pattern: "title", context: 1 });
     assert.match(found.text, /2 matches for "title":\n--- apps\/api\/src\/index\.ts ---\n1- import \{ db \} from '\.\/db';\n2: export const title = 'Launchpad';\n3- export const limit = 10;/);
     assert.match((await call("railway_list", { path: "apps/api/src" })).text, /apps\/api\/src\/db\.ts {2}\d+\napps\/api\/src\/index\.ts/);
     // Several edits across files in one call.
-    const edited = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "'Launchpad'", new: "'Pinned'" }, { path: "apps/web/page.tsx", old: "'Launchpad'", new: "'Pinned'" }] });
-    assert.match(edited.text, /Changed 2 files in the sandbox: apps\/api\/src\/index\.ts, apps\/web\/page\.tsx\. That is generation 2\. Rebuilding api, web for it/);
+    const edited = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "'Launchpad'", new: "'Pinned'", hash: h(daemon, "apps/api/src/index.ts") }, { path: "apps/web/page.tsx", old: "'Launchpad'", new: "'Pinned'", hash: h(daemon, "apps/web/page.tsx") }] });
+    assert.match(edited.text, /Changed 2 files in the sandbox: apps\/api\/src\/index\.ts \(hash [0-9a-f]{16}\), apps\/web\/page\.tsx \(hash [0-9a-f]{16}\)\. That is generation 2\. Rebuilding api, web for it/);
     assert.equal(edited.structured.generation, 2);
     // All or none: the second edit does not match, so the first is not applied either.
-    const refused = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20" }, { path: "apps/web/page.tsx", old: "not there", new: "x" }] });
+    const refused = await call("railway_edit", { edits: [{ path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20", hash: h(daemon, "apps/api/src/index.ts") }, { path: "apps/web/page.tsx", old: "not there", new: "x", hash: h(daemon, "apps/web/page.tsx") }] });
     assert.equal(refused.isError, true);
     assert.match(refused.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/page\.tsx\) was refused: old was not found/);
     assert.match(daemon.files.get("apps/api/src/index.ts")!, /limit = 10/);
     assert.equal(daemon.generation, 2);
     const written = await call("railway_write", { files: [{ path: "apps/api/migrations/003.sql", content: "alter table posts add pinned boolean;\n" }] });
-    assert.match(written.text, /apps\/api\/migrations\/003\.sql\. That is generation 3/);
-    // One request per call. Two exceptions: an edit of a file this thread has not read reads it first, inside the call (the daemon takes no edit of an
-    // existing file without its hash; here apps/web/page.tsx, once); and a replacement refused for text that is not there reads the file once, to show what it really has.
-    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/read", "/edit", "/edit", "/read", "/edit"]);
-    assert.deepEqual(daemon.requests[3]!.body.files, [{ path: "apps/web/page.tsx", from: 1, to: 1 }]);
+    assert.match(written.text, /apps\/api\/migrations\/003\.sql \(hash [0-9a-f]{16}\)\. That is generation 3/);
+    // One request per call: the hash of each edit is the caller's, so nothing is read to get one. The one exception: a
+    // replacement refused for text that is not there reads the file once, to show what it really has.
+    assert.deepEqual(daemon.requests.map(request => request.route), ["/read", "/search", "/list", "/edit", "/edit", "/read", "/edit"]);
     assert.match(refused.text, /The other 1 operation was not applied either: send the whole call again with operation 2 corrected\./);
   } finally {
     done();
@@ -1216,19 +1217,20 @@ test("an edit in the sandbox never overwrites a change it has not seen: a file c
   const daemon = tree();
   const { call, done } = await workspaceServer(daemon);
   try {
-    await call("railway_read", { path: "apps/api/src/db.ts" });
+    const seen = /apps\/api\/src\/db\.ts \(\d+ lines?, hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
     daemon.nativeWrite("apps/api/src/db.ts", "export const db = 2; // changed in the sandbox by its own agent\n");
-    const stale = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 3" });
-    assert.match(stale.text, /NOTHING WAS CHANGED.*the file has changed since you last read it\. Read it again, then edit/s);
+    const stale = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 3", hash: seen });
+    assert.match(stale.text, /NOTHING WAS CHANGED.*the file is not what the hash you passed names.*Read it with railway_read, then pass its hash/s);
+    assert.match(stale.text, new RegExp(`The file's hash is now ${h(daemon, "apps/api/src/db.ts")}\\. If you were repeating an edit, it may already be applied`));
     assert.match(daemon.files.get("apps/api/src/db.ts")!, /db = 2/);
-    await call("railway_read", { path: "apps/api/src/db.ts" });
-    assert.equal((await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 2", new: "db = 3" })).isError, false);
+    const again = /hash ([0-9a-f]{16})\)/.exec((await call("railway_read", { path: "apps/api/src/db.ts" })).text)![1]!;
+    assert.equal((await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 2", new: "db = 3", hash: again })).isError, false);
     // A whole-file write over a file never read is refused the same way; and an ambiguous replace says how many.
     daemon.files.set("never-read.md", "someone's work\n");
     assert.match((await call("railway_write", { path: "never-read.md", content: "gone\n" })).text, /NOTHING WAS CHANGED/);
     assert.equal(daemon.files.get("never-read.md"), "someone's work\n");
     daemon.files.set("twice.ts", "a\na\n");
-    assert.match((await call("railway_edit", { path: "twice.ts", old: "a", new: "b" })).text, /occurs more than once.*\(2 matches\)/s);
+    assert.match((await call("railway_edit", { path: "twice.ts", old: "a", new: "b", hash: h(daemon, "twice.ts") })).text, /occurs more than once.*\(2 matches\)/s);
   } finally {
     done();
   }
@@ -1241,30 +1243,30 @@ test("no tool answers on stale code: a run sent with or right after an edit wait
   try {
     await call("railway_read", { path: "apps/api/src/index.ts" });
     // Edit, then run at once: the command sees generation 2, not 1.
-    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20" });
+    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = 20", hash: h(daemon, "apps/api/src/index.ts") });
     assert.equal(daemon.applied, 1, "the build is still going when the run is sent");
     const ran = await call("railway_run", { service: "api", command: "bun test" });
     assert.match(ran.text, /generation 2 \(live\)\.\nexit 0, on generation 2\.\nran bun test on generation 2/);
     // The edit and the run in ONE call, with the check: one round trip, one generation.
     const before = daemon.requests.length;
-    const both = await call("railway_run", { service: "api", command: "bun test", check: true, edits: [{ path: "apps/api/src/index.ts", old: "limit = 20", new: "limit = 30" }] });
+    const both = await call("railway_run", { service: "api", command: "bun test", check: true, edits: [{ path: "apps/api/src/index.ts", old: "limit = 20", new: "limit = 30", hash: h(daemon, "apps/api/src/index.ts") }] });
     assert.equal(daemon.requests.length - before, 1);
     assert.match(both.text, /exit 0, on generation 3 \(your edit made it; the build was waited for\)\./);
     assert.match(both.text, /Check: all 17 passed, on the same generation\./);
     // A refused edit: nothing is run.
-    const none = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "no such text", new: "x" }] });
+    const none = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "no such text", new: "x", hash: h(daemon, "apps/api/src/index.ts") }] });
     assert.match(none.text, /NOTHING WAS CHANGED.*The command was NOT run\./s);
     assert.equal(none.structured.ran, false);
     // A build that fails: the failure, not the previous generation's answer.
     daemon.failBuild = generation => (generation === 4 ? ["src/index.ts(3,1): error TS1005: ';' expected."] : undefined);
-    const broken = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "limit = 30", new: "limit = 30 oops" }] });
+    const broken = await call("railway_run", { service: "api", command: "bun test", edits: [{ path: "apps/api/src/index.ts", old: "limit = 30", new: "limit = 30 oops", hash: h(daemon, "apps/api/src/index.ts") }] });
     assert.match(broken.text, /NOT RUN: generation 4 failed to build \(api\).*error TS1005/s);
     assert.doesNotMatch(broken.text, /ran bun test/);
     assert.equal(broken.isError, true);
     // In the workspace itself, and a command that changes files reports the new generation.
     daemon.failBuild = () => undefined;
     daemon.exec = (command, place) => ({ exitCode: 0, output: `${place}: ${command}`, writes: { "apps/api/bun.lock": "x" } });
-    const fixed = await call("railway_run", { where: "workspace", command: "bun install", edits: [{ path: "apps/api/src/index.ts", old: " oops", new: "" }] });
+    const fixed = await call("railway_run", { where: "workspace", command: "bun install", edits: [{ path: "apps/api/src/index.ts", old: " oops", new: "", hash: h(daemon, "apps/api/src/index.ts") }] });
     assert.match(fixed.text, /exit 0, on generation 5.*The command changed files: the workspace is now at generation 6\.\nworkspace: bun install/s);
   } finally {
     done();
@@ -1293,7 +1295,7 @@ test("a command that must not run twice does not: the second call returns the re
 test("with no channel attached the workspace tools say so and change nothing; outside workspace mode they are not offered", async () => {
   const { call, done, server } = await workspaceServer(undefined);
   try {
-    const answer = await call("railway_edit", { path: "a", old: "b", new: "c" });
+    const answer = await call("railway_edit", { path: "a", old: "b", new: "c", hash: "0000000000000000" });
     assert.equal(answer.isError, true);
     assert.match(answer.text, /none is attached\. Nothing was read or changed\./);
     const handlers = (server.createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>;
@@ -1394,8 +1396,8 @@ test("the local target: the six tools reach the daemon on this machine over its 
     setTimeout(() => writeFileSync(join(project, ".railway", "local", SERVER_FILE), JSON.stringify({ pid: process.pid, socket, stamp: "x", startedAt: new Date().toISOString(), args: [], instance: "" })), 200);
     const read = await call("railway_read", { path: "apps/api/src/db.ts" });
     assert.match(read.text, /^In local \(this machine's directory\), branch main, generation 1 \(live\)\.\n--- apps\/api\/src\/db\.ts/);
-    const edited = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 2" });
-    assert.match(edited.text, /Changed 1 file in this directory: apps\/api\/src\/db\.ts\. That is generation 2/);
+    const edited = await call("railway_edit", { path: "apps/api/src/db.ts", old: "db = 1", new: "db = 2", hash: h(daemon, "apps/api/src/db.ts") });
+    assert.match(edited.text, /Changed 1 file in this directory: apps\/api\/src\/db\.ts \(hash [0-9a-f]{16}\)\. That is generation 2/);
     assert.match((await call("railway_run", { service: "api", command: "bun test" })).text, /exit 0, on generation 2\./);
     assert.match((await call("railway_search", { pattern: "db = 2" })).text, /1 match/);
     assert.match((await call("railway_list", {})).text, /README\.md/);
@@ -1418,7 +1420,7 @@ test("railway_check never answers on stale code either: in workspace mode it pas
   const { call, done } = await workspaceServer(daemon);
   try {
     await call("railway_read", { path: "apps/api/src/index.ts" });
-    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = }" });
+    await call("railway_edit", { path: "apps/api/src/index.ts", old: "limit = 10", new: "limit = }", hash: h(daemon, "apps/api/src/index.ts") });
     const checked = await call("railway_check", {});
     assert.equal(checked.isError, true);
     assert.match(checked.text, /^In sandbox pinned-posts .*\nNOT CHECKED: generation 2 failed to build \(api\), so there is no running code for it to check\. This is the build failing, not the wiring:\n {2}src\/index\.ts\(2,1\): error TS1128/);

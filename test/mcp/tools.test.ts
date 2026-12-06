@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { changesOf, describeChanges, describeDiff, newestVerified, verifiedOf } from "../../mcp/changes.ts";
 import { HANDOVER_PATH, PROFILE_GUARD, describeOpen, handoverNote, insideServerConfig, parsePrepared, prepareScript } from "../../mcp/open.ts";
 import { notShippable } from "../../mcp/server.ts";
-import { describeEdit, nearest, occurrences, refusalHelp } from "../../mcp/workspace.ts";
+import { describeEdit, hashOf, nearest, occurrences, refusalHelp } from "../../mcp/workspace.ts";
 import type { EditReply, Operation } from "../../mcp/workspace.ts";
 
 // The pure halves of: the refusal that helps the retry, what changed (from the sandbox's own git), open, and what ship will ship.
@@ -178,32 +178,35 @@ test("a whitespace-only mismatch is tolerated only when it is certain: one place
   process.env.RAILWAY_MCP_SKILL = "0";
   server.setWorkspaceChannels(() => daemon);
   const say = async (tool: string, input: Record<string, unknown>) => ((await server.callTool(tool, input)) as { content: Array<{ text: string }>; isError?: boolean });
+  // The hash the agent holds of a file: what its last read or its last edit's result printed.
+  const A = "apps/api/src/a.ts", B = "apps/web/b.ts";
+  const held = (path: string): string => hashOf(daemon.files.get(path)!);
   try {
-    const failed = await say("railway_edit", { edits: [{ path: "apps/api/src/a.ts", old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }" }, { path: "apps/web/b.ts", old: "not there at all", new: "x" }] });
+    const failed = await say("railway_edit", { edits: [{ path: A, old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }", hash: held(A) }, { path: B, old: "not there at all", new: "x", hash: held(B) }] });
     assert.equal(failed.isError, true);
     assert.match(failed.content[0]!.text, /NOTHING WAS CHANGED \(all or none\): operation 2 of 2 \(apps\/web\/b\.ts\) was refused/);
     assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 1;/, "the corrected first operation was not applied on its own");
-    const landed = await say("railway_edit", { edits: [{ path: "apps/api/src/a.ts", old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }" }, { path: "apps/web/b.ts", old: "b = 1", new: "b = 2" }] });
+    const landed = await say("railway_edit", { edits: [{ path: A, old: "      if (x) {\n        return 1;\n      }", new: "      if (x) {\n        return 2;\n      }", hash: held(A) }, { path: B, old: "b = 1", new: "b = 2", hash: held(B) }] });
     assert.notEqual(landed.isError, true);
     assert.match(landed.content[0]!.text, /Changed 2 files/);
     assert.match(landed.content[0]!.text, /Operation 1 \(apps\/api\/src\/a\.ts\): old matched lines 2-4 once whitespace was set aside, in that one place only \(old was indented 4 spaces deeper than the file; new was shifted by the same\)\. It was applied to the file's own text there\./);
     assert.equal(daemon.files.get("apps/api/src/a.ts"), "export function a() {\n  if (x) {\n    return 2;\n  }\n}\n");
     assert.equal(daemon.files.get("apps/web/b.ts"), "export const b = 2;\n");
     // The same inside railway_run: the corrected edit goes first, the command runs once.
-    const ran = await say("railway_run", { command: "true", edits: [{ path: "apps/api/src/a.ts", old: "        return 2;", new: "        return 3;" }] });
+    const ran = await say("railway_run", { command: "true", edits: [{ path: A, old: "        return 2;", new: "        return 3;", hash: held(A) }] });
     assert.match(ran.content[0]!.text, /exit 0[\s\S]*Operation 1 \(apps\/api\/src\/a\.ts\): old matched lines 3 once whitespace was set aside/);
     assert.match(daemon.files.get("apps/api/src/a.ts")!, /\n    return 3;\n/);
     assert.equal(daemon.requests.filter(request => request.route === "/run" && !request.body.edit?.operations?.some?.((op: { hash?: string }) => !op.hash)).length >= 1, true);
-    // The file changed between the refusal's read and the retry: the retry carries that read's hash and is refused as stale, not applied blindly.
+    // The file changed between the refusal's read and the retry: the retry carries the CALLER's hash, never that read's, and is refused as stale, not applied blindly.
     const original = daemon.request.bind(daemon);
     daemon.request = async (route: string, body: Record<string, unknown>) => {
       const reply = await original(route, body);
       if (route === "/read") daemon.nativeWrite("apps/api/src/a.ts", "export function a() {\n  if (x) {\n    return 3;\n  }\n}\n// someone else\n");
       return reply;
     };
-    const raced = await say("railway_edit", { path: "apps/api/src/a.ts", old: "        return 3;", new: "        return 4;" });
+    const raced = await say("railway_edit", { path: A, old: "        return 3;", new: "        return 4;", hash: held(A) });
     assert.equal(raced.isError, true);
-    assert.match(raced.content[0]!.text, /changed since you last read it/);
+    assert.match(raced.content[0]!.text, /the file is not what the hash you passed names/);
     assert.match(daemon.files.get("apps/api/src/a.ts")!, /return 3;[\s\S]*someone else/);
   } finally {
     server.setWorkspaceChannels(undefined);
@@ -304,16 +307,16 @@ test("local copy behind the sandbox: an edit's result names the files on this ma
   server.setWorkspaceChannels(() => daemon);
   try {
     const said = async (tool: string, input: Record<string, unknown>): Promise<string> => (await server.callTool(tool, { cwd: root, ...input })).content[0]!.text;
-    const edited = await said("railway_edit", { target: "sandbox", edits: [{ path: "svc/behind/held.ts", old: "'Launchpad'", new: "'Pinned'" }, { path: "svc/behind/absent.tsx", old: "'Launchpad'", new: "'Pinned'" }] });
+    const edited = await said("railway_edit", { target: "sandbox", edits: [{ path: "svc/behind/held.ts", old: "'Launchpad'", new: "'Pinned'", hash: hashOf(daemon.files.get("svc/behind/held.ts")!) }, { path: "svc/behind/absent.tsx", old: "'Launchpad'", new: "'Pinned'", hash: hashOf(daemon.files.get("svc/behind/absent.tsx")!) }] });
     assert.match(edited, /Changed 2 files in the sandbox/);
     assert.match(edited, /\nOn this machine svc\/behind\/held\.ts is now OLD/);
     assert.doesNotMatch(edited, /absent\.tsx is now OLD|absent\.tsx are now OLD/);
     // Nothing on this machine was written.
     assert.equal(readFileSync(join(root, "svc/behind/held.ts"), "utf8"), "export const title = 'Launchpad';\n");
     // A refused edit changes nothing, so nothing is called old; an edit with no target here (the local workspace) says nothing either.
-    const refused = await said("railway_edit", { target: "sandbox", path: "svc/behind/held.ts", old: "not there", new: "x" });
+    const refused = await said("railway_edit", { target: "sandbox", path: "svc/behind/held.ts", old: "not there", new: "x", hash: hashOf(daemon.files.get("svc/behind/held.ts")!) });
     assert.doesNotMatch(refused, /now OLD/);
-    assert.doesNotMatch(await said("railway_edit", { path: "svc/behind/held.ts", old: "'Pinned'", new: "'Again'" }), /now OLD/);
+    assert.doesNotMatch(await said("railway_edit", { path: "svc/behind/held.ts", old: "'Pinned'", new: "'Again'", hash: hashOf(daemon.files.get("svc/behind/held.ts")!) }), /now OLD/);
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
     server.setWorkspaceChannels(undefined);
@@ -362,8 +365,8 @@ test("an edit's result shows what it made: the daemon's `after` regions with the
   const server = await import("../../mcp/server.ts");
   server.setWorkspaceChannels(() => channel as never);
   try {
-    const edited = (await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/after/shown.ts", old: "two", new: "TWO" }] })).content[0]!.text;
-    assert.match(edited, /As the file now stands[^\n]*\n--- svc\/after\/shown\.ts, lines 1-3 ---\n1: one\n2: TWO\n3: three\n(svc\/after\/shown\.ts had not been read by this thread[^\n]*\n)?On this machine svc\/after\/shown\.ts is now OLD/);
+    const edited = (await server.callTool("railway_edit", { cwd: root, target: "sandbox", edits: [{ path: "svc/after/shown.ts", old: "two", new: "TWO", hash: hashOf(daemon.files.get("svc/after/shown.ts")!) }] })).content[0]!.text;
+    assert.match(edited, /As the file now stands[^\n]*\n--- svc\/after\/shown\.ts, lines 1-3 ---\n1: one\n2: TWO\n3: three\nOn this machine svc\/after\/shown\.ts is now OLD/);
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
     server.setWorkspaceChannels(undefined);
@@ -491,61 +494,91 @@ test("railway_open's call to the daemon: POST /host { pid, providers: [\"claude\
   assert.deepEqual(await registerHost(up, undefined), { failed: "no daemon to ask" });
 });
 
-test("edit-hash-required: every replace, rename and delete that reaches the daemon carries the file's hash; a file this thread has not read is read inside the call and that is said; a write over an unread file is not helped", async () => {
-  const { attachHashes, Seen, hashOf } = await import("../../mcp/workspace.ts");
+test("edit-hash-from-the-caller: the hash on an edit is the one the agent passes, from its read or its last edit's result; the same call sent twice applies once; no hash is refused before anything is sent; the server reads nothing to get one", async () => {
   const { StandInDaemon } = await import("./daemon.ts");
-  const files = { "svc/hash/a.ts": "alpha\nbeta\n", "svc/hash/b.ts": "gamma\n", "svc/hash/c.ts": "delta\n", "svc/hash/d.ts": "epsilon\n" };
-  const daemon = new StandInDaemon(files);
-  const seen = new Seen();
-  seen.note("k", "svc/hash/b.ts", hashOf(files["svc/hash/b.ts"]));
-  const attached = await attachHashes([
-    { op: "replace", path: "svc/hash/a.ts", old: "alpha", new: "ALPHA" },
-    { op: "replace", path: "svc/hash/b.ts", old: "gamma", new: "GAMMA", hash: hashOf(files["svc/hash/b.ts"]) },
-    { op: "rename", path: "svc/hash/c.ts", to: "svc/hash/c2.ts" },
-    { op: "delete", path: "svc/hash/d.ts" },
-    { op: "write", path: "svc/hash/new.ts", content: "new\n" },
-    { op: "replace", path: "svc/hash/absent.ts", old: "x", new: "y" },
-  ], daemon, seen, "k");
-  assert.deepEqual(daemon.requests.map(request => request.route), ["/read"], "one read for all of them");
-  assert.deepEqual(daemon.requests[0]!.body.files, [{ path: "svc/hash/a.ts", from: 1, to: 1 }, { path: "svc/hash/c.ts", from: 1, to: 1 }, { path: "svc/hash/d.ts", from: 1, to: 1 }, { path: "svc/hash/absent.ts", from: 1, to: 1 }], "only what this thread had not read; one line each, the hash is of the whole file");
-  assert.deepEqual(attached.operations.map(operation => (operation.hash ? "hash" : "none")), ["hash", "hash", "hash", "hash", "none", "none"], "a new file needs none; a file that is not there gets none and the daemon says missing");
-  assert.equal(attached.operations[0]!.hash, hashOf(files["svc/hash/a.ts"]));
-  assert.match(attached.note, /^3 files \(svc\/hash\/a\.ts, svc\/hash\/c\.ts, svc\/hash\/d\.ts\) had not been read by this thread: each was read inside this call, just before the edit, and the edit applied to them as they stood then\.$/);
-  assert.equal(seen.of("k", "svc/hash/a.ts"), hashOf(files["svc/hash/a.ts"]));
-  // Nothing unread: no request at all.
-  const quiet = new StandInDaemon(files);
-  assert.equal((await attachHashes([{ op: "replace", path: "svc/hash/b.ts", old: "g", new: "G", hash: "h" }, { op: "write", path: "svc/hash/a.ts", content: "x" }], quiet, seen, "k")).note, "");
-  assert.equal(quiet.requests.length, 0);
-
-  // Through the server, as railway_edit, railway_run with edits, and railway_write: what the daemon is sent.
+  const { EDIT_ITEM, needsHash } = await import("../../mcp/workspace.ts");
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-hash-")));
   mkdirSync(join(root, ".railway"), { recursive: true });
   writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
-  const live = new StandInDaemon({ "svc/hash2/a.ts": "alpha\n", "svc/hash2/b.ts": "beta\n", "svc/hash2/c.ts": "gamma\n" });
+  const P = "svc/hash3/count.ts";
+  const live = new StandInDaemon({ [P]: "export const count = 1;\n", "svc/hash3/b.ts": "beta\n", "svc/hash3/c.ts": "gamma\n" });
   process.env.RAILWAY_MCP_WORKSPACE = "1";
   const server = await import("../../mcp/server.ts");
   server.setWorkspaceChannels(() => live);
+  const routes = (route: string) => live.requests.filter(request => request.route === route);
   try {
-    const said = async (tool: string, input: Record<string, unknown>) => (await server.callTool(tool, { cwd: root, target: "sandbox", ...input })).content[0]!.text;
-    const edited = await said("railway_edit", { edits: [{ path: "svc/hash2/a.ts", old: "alpha", new: "ALPHA" }] });
-    assert.match(edited, /Changed 1 file[\s\S]*svc\/hash2\/a\.ts had not been read by this thread: it was read inside this call, just before the edit, and the edit applied to it as it stood then\./);
-    const ran = await said("railway_run", { command: "true", edits: [{ path: "svc/hash2/b.ts", delete: true }] });
-    assert.match(ran, /svc\/hash2\/b\.ts had not been read by this thread/);
-    const sent = live.requests.filter(request => request.route === "/edit" || request.route === "/run").flatMap(request => (request.body.operations ?? request.body.edit?.operations ?? []) as Array<{ op: string; hash?: string }>);
-    assert.equal(sent.length, 2);
-    assert.ok(sent.every(operation => typeof operation.hash === "string" && operation.hash.length > 0), "nothing reached the daemon without a hash");
-    // A second edit of a file this thread has now seen costs no read.
-    const before = live.requests.filter(request => request.route === "/read").length;
-    assert.doesNotMatch(await said("railway_edit", { edits: [{ path: "svc/hash2/a.ts", old: "ALPHA", new: "alpha" }] }), /had not been read/);
-    assert.equal(live.requests.filter(request => request.route === "/read").length, before);
-    // A write over a file nobody read: refused by the daemon, no read made for it, nothing changed.
-    const wrote = await said("railway_write", { path: "svc/hash2/c.ts", content: "clobber\n" });
-    assert.match(wrote, /NOTHING WAS CHANGED/);
-    assert.equal(live.files.get("svc/hash2/c.ts"), "gamma\n");
-    assert.equal(live.requests.filter(request => request.route === "/read").length, before);
+    const call = async (tool: string, input: Record<string, unknown>) => {
+      const result = (await server.callTool(tool, { cwd: root, target: "sandbox", ...input })) as { content: Array<{ text: string }>; isError?: boolean };
+      return { text: result.content[0]!.text, isError: result.isError === true };
+    };
+    // The schema says it: an edit has no shape without a hash.
+    assert.deepEqual(EDIT_ITEM.required, ["path", "hash"]);
+    const tools = (await ((server.createServer() as any)._requestHandlers as Map<string, (request: unknown, extra: unknown) => Promise<any>>).get("tools/list")!({ method: "tools/list", params: {} }, {})).tools as Array<{ name: string; description: string; inputSchema: any }>;
+    const editTool = tools.find(tool => tool.name === "railway_edit")!;
+    assert.deepEqual(editTool.inputSchema.properties.edits.items.required, ["path", "hash"]);
+    assert.match(editTool.description, /Every edit REQUIRES hash: the file's hash as you last saw it, which railway_read returns and which the result of each edit returns/);
+    assert.deepEqual(tools.find(tool => tool.name === "railway_run")!.inputSchema.properties.edits.items.required, ["path", "hash"]);
+
+    // railway_read prints the hash: 16 hex, the whole file's.
+    const read = await call("railway_read", { path: P });
+    const first = /svc\/hash3\/count\.ts \(\d+ lines?, hash ([0-9a-f]{16})\) ---/.exec(read.text)![1]!;
+    assert.equal(first, hashOf("export const count = 1;\n"));
+
+    // THE REVIEWER'S CASE. An edit whose old text is still there after it applies (so a second application would land), sent twice.
+    const same = { path: P, old: "count = 1", new: "count = 1 + 1", hash: first };
+    const once = await call("railway_edit", same);
+    assert.equal(once.isError, false);
+    const second = hashOf("export const count = 1 + 1;\n");
+    assert.match(once.text, new RegExp(`Changed 1 file in the sandbox: svc/hash3/count\\.ts \\(hash ${second}\\)\\. That is generation 2`), "the result prints the file's new hash");
+    const twice = await call("railway_edit", same);
+    assert.equal(twice.isError, true);
+    assert.match(twice.text, /NOTHING WAS CHANGED \(all or none\): operation 1 of 1 \(svc\/hash3\/count\.ts\) was refused: the file is not what the hash you passed names/);
+    assert.match(twice.text, new RegExp(`The file's hash is now ${second}\\. If you were repeating an edit, it may already be applied: read the file before deciding\\.`));
+    assert.equal(live.files.get(P), "export const count = 1 + 1;\n", "ONE write: the second sending did not apply again");
+    assert.equal(live.generation, 2);
+    assert.deepEqual(routes("/edit").map(request => (request.body.operations as Array<{ hash?: string }>)[0]!.hash), [first, first], "what the daemon was sent is the caller's hash both times, not one this server moved on");
+    assert.equal(routes("/read").length, 1, "the server read nothing of its own: the one read is the agent's");
+
+    // A chain of edits needs no read between them: the next edit carries the hash the last result printed.
+    const printed = /count\.ts \(hash ([0-9a-f]{16})\)/.exec(once.text)![1]!;
+    const chained = await call("railway_edit", { edits: [{ path: P, old: "1 + 1", new: "2", hash: printed }] });
+    assert.equal(chained.isError, false);
+    assert.equal(live.files.get(P), "export const count = 2;\n");
+    assert.equal(routes("/read").length, 1);
+
+    // No hash: refused HERE, before anything is sent, with how to get one. Replace, delete, rename; in railway_edit and in railway_run.
+    const sent = live.requests.length;
+    for (const input of [{ path: P, old: "2", new: "3" }, { edits: [{ path: P, old: "2", new: "3" }] }, { edits: [{ path: "svc/hash3/b.ts", delete: true }] }, { edits: [{ path: "svc/hash3/b.ts", rename_to: "svc/hash3/b2.ts" }] }, { edits: [{ path: P, old: "2", new: "3", hash: "  " }] }]) {
+      const refused = await call("railway_edit", input);
+      assert.equal(refused.isError, true, JSON.stringify(input));
+      assert.ok(refused.text.includes(needsHash(((input as any).edits?.[0] ?? input).path)), refused.text);
+      assert.match(refused.text, /railway_read returns it, and so does the result of each edit.*Nothing was changed\./s);
+    }
+    const notRun = await call("railway_run", { command: "true", edits: [{ path: P, old: "2", new: "3" }] });
+    assert.equal(notRun.isError, true);
+    assert.ok(notRun.text.includes(needsHash(P)));
+    assert.equal(live.requests.length, sent, "not one request was made for any of them: nothing was read, changed or run");
+    assert.equal(live.files.get(P), "export const count = 2;\n");
+
+    // A hash that is not the file's (a guess, or a shortened one) goes as it is and is refused by the daemon: exact, all 16.
+    const short = await call("railway_edit", { path: P, old: "2", new: "3", hash: hashOf(live.files.get(P)!).slice(0, 12) });
+    assert.match(short.text, /NOTHING WAS CHANGED.*The file's hash is now [0-9a-f]{16}\./s);
+    assert.equal((routes("/edit").at(-1)!.body.operations as Array<{ hash?: string }>)[0]!.hash!.length, 12);
+
+    // railway_write: a new file needs none; over a file that exists none is refused by the daemon (no read made for it), and the file's hash lets it through.
+    assert.equal((await call("railway_write", { path: "svc/hash3/new.ts", content: "new\n" })).isError, false);
+    const clobber = await call("railway_write", { path: "svc/hash3/c.ts", content: "clobber\n" });
+    assert.match(clobber.text, /NOTHING WAS CHANGED.*The file's hash is now /s);
+    assert.equal(live.files.get("svc/hash3/c.ts"), "gamma\n");
+    const over = await call("railway_write", { files: [{ path: "svc/hash3/c.ts", content: "delta\n", hash: hashOf("gamma\n") }] });
+    assert.match(over.text, new RegExp(`svc/hash3/c\\.ts \\(hash ${hashOf("delta\n")}\\)`));
+    assert.equal(routes("/read").length, 1, "still only the agent's own read");
+    // The source has no way back: nothing in the tools layer attaches a hash from a memory of its own.
+    const { readFileSync } = await import("node:fs");
+    for (const file of ["../../mcp/workspace.ts", "../../mcp/server.ts"]) assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /attachHashes|seen\.of\([^)]*\)\s*\}?\s*:\s*operation|hash: seen\./, file);
   } finally {
     delete process.env.RAILWAY_MCP_WORKSPACE;
     server.setWorkspaceChannels(undefined);

@@ -72,6 +72,16 @@ stopped = () => {
     process.exit(143);
   })();
 };
+/**
+ * The hash of the api's index file as the agent holds it: what the last railway_read of it printed, or the last edit's
+ * result. Every edit below passes it back (decision edit-hash-from-the-caller); nothing else supplies one.
+ */
+let held = "";
+const hold = (text: string): string => {
+  const found = [...text.matchAll(/apps\/api\/src\/index\.ts \((?:[^)\n]*?, )?hash ([0-9a-f]{16})\)/g)].at(-1)?.[1];
+  if (found) held = found;
+  return text;
+};
 const words = (result: { content?: Array<{ text: string }> }): string => (result.content ?? []).map(part => part.text).join("\n");
 
 try {
@@ -115,16 +125,16 @@ try {
   run.note("the listing", listing.slice(listing.indexOf("running in this environment") - 12));
   await call("any sandbox: railway_status sandbox=<name> from that checkout describes it: not home there, branch, generation, addresses", "railway_status", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home[\\s\\S]*In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}, generation \\d+[\\s\\S]*Changes: branch ${name} at [0-9a-f]{8}`));
   await call("any sandbox: from the first checkout the same call says it is home", "railway_status", { sandbox: base.id.slice(0, 8) }, /is your home workspace/);
-  await call("any sandbox: railway_read by name from the second checkout", "railway_read", { ...there, sandbox: name, paths: ["apps/api/src/index.ts"] }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}[\\s\\S]*--- apps/api/src/index\\.ts`));
-  await call("any sandbox: railway_edit by id prefix from the second checkout", "railway_edit", { ...there, sandbox: base.id.slice(0, 8), path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // ${nonce}` }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
+  hold(await call("any sandbox: railway_read by name from the second checkout", "railway_read", { ...there, sandbox: name, paths: ["apps/api/src/index.ts"] }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch ${name}[\\s\\S]*--- apps/api/src/index\\.ts`)));
+  await call("any sandbox: railway_edit by id prefix from the second checkout", "railway_edit", { ...there, sandbox: base.id.slice(0, 8), path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // ${nonce}`, hash: held }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
   await call("any sandbox: railway_run by name sees that edit, on its generation", "railway_run", { ...there, sandbox: name, where: "workspace", command: `grep -c ${nonce} apps/api/src/index.ts` }, /exit 0, on generation \d+\.\n1/);
   // Hand-over between doors on one sandbox: a NATIVE write in the sandbox (what an agent or a person inside does with
   // their own tools) between this thread's read and its edit. (One server process has one memory of what it read, so
   // the "other thread" here is the other door itself, not the second checkout above.)
-  await call("hand-over: the thread on this machine reads the file", "railway_read", { paths: ["apps/api/src/index.ts"] }, new RegExp(nonce));
+  hold(await call("hand-over: the thread on this machine reads the file", "railway_read", { paths: ["apps/api/src/index.ts"] }, new RegExp(nonce)));
   const native = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never))!, `cd /work/launchpad && sed -i 's|// ${nonce}|// ${nonce}-native|' apps/api/src/index.ts && grep -c '${nonce}-native' apps/api/src/index.ts`, 60_000);
   run.check("hand-over: a native write is made inside the sandbox, as through door A", /^1$/m.test(native.output), native.output.trim().slice(-200));
-  await call("hand-over: door B's edit from what it read before the native write is refused, never merged over it", "railway_edit", { path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // overwritten` }, /NOTHING WAS CHANGED[\s\S]*changed since you last read it/);
+  await call("hand-over: door B's edit from what it read before the native write is refused, never merged over it", "railway_edit", { path: "apps/api/src/index.ts", old: anchor, new: `${anchor} // overwritten`, hash: held }, /NOTHING WAS CHANGED[\s\S]*the file is not what the hash you passed names[\s\S]*The file's hash is now [0-9a-f]{16}\. If you were repeating an edit, it may already be applied/);
   await call("hand-over: door B reads door A's change on its next read (nothing lost, same sandbox)", "railway_search", { pattern: `${nonce}-native`, globs: ["apps/api/src/**"] }, /1 match/);
   await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
@@ -141,23 +151,26 @@ try {
   }
 
   // The indentation-shift edit (8.9): old is the file's own two lines, each two spaces deeper than the file has them.
-  const fresh = (await call("shift: the file as it is now", "railway_read", { paths: ["apps/api/src/index.ts"] }, /--- apps\/api\/src\/index\.ts/)).split("\n");
+  const fresh = hold(await call("shift: the file as it is now", "railway_read", { paths: ["apps/api/src/index.ts"] }, /--- apps\/api\/src\/index\.ts \(\d+ lines, hash [0-9a-f]{16}\) ---/)).split("\n");
   const at = fresh.findIndex((line, index) => index > 2 && /^\s{2,}\S/.test(line) && /^\s{2,}\S/.test(fresh[index + 1] ?? "") && fresh.filter((other, place) => other.trim() === line.trim() && (fresh[place + 1] ?? "").trim() === fresh[index + 1]!.trim()).length === 1 && line.trim().length > 14);
   const pair = [fresh[at]!, fresh[at + 1]!];
-  const shifted = await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n") }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
+  const shifted = await call("shift: an edit whose old is indented two spaces deeper than the file, in one place, is applied to the file's own text and says so", "railway_edit", { path: "apps/api/src/index.ts", old: pair.map(line => `  ${line}`).join("\n"), new: [`  ${pair[0]} // ${nonce}-shift`, `  ${pair[1]}`].join("\n"), hash: held }, /Changed 1 file in the sandbox[\s\S]*old was indented 2 spaces deeper than the file; new was shifted by the same/);
+  hold(shifted);
   run.check("after: the edit's result shows the edited region as the file now stands, with its line numbers (the daemon's reply, no second read)", /As the file now stands[^\n]*\n--- apps\/api\/src\/index\.ts, lines \d+-\d+ ---\n\d+: /.test(shifted), shifted.split("\n").filter(line => /^--- |^\d+: /.test(line)).slice(0, 4).join(" | ").slice(0, 300) || "(no region)");
   run.check("local copy: the result of an edit made from the checkout that holds the file says the copy on this machine is now old", /\nOn this machine apps\/api\/src\/index\.ts is now OLD: the copy here is the code as it was when the sandbox was created/.test(shifted), shifted.split("\n").find(line => line.startsWith("On this machine")) ?? "(no such line)");
   await call("local copy: railway_status from that checkout lists the files that are old on this machine", "railway_status", { wait_seconds: 0 }, /changed in the sandbox since, so on this machine (it is|they are) OLD: [^\n]*apps\/api\/src\/index\.ts/);
   await call("shift: the file holds the new line at the file's own indentation", "railway_run", { where: "workspace", command: `grep -n -- '${nonce}-shift' apps/api/src/index.ts | cut -c1-200` }, new RegExp(`exit 0, on generation \\d+\\.\\n\\d+:${pair[0]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} // ${nonce}-shift`));
 
   // ---- logs behind the barrier (S3/S5): read at once after an edit, the lines are the edit's generation's, and it says so ----
-  const logsEdit = await call("logs: an edit to the api, and nothing waited for", "railway_edit", { path: "apps/api/src/index.ts", old: `// ${nonce}-shift`, new: `// ${nonce}-shift logs` }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
+  const logsEdit = await call("logs: an edit to the api, and nothing waited for", "railway_edit", { path: "apps/api/src/index.ts", old: `// ${nonce}-shift`, new: `// ${nonce}-shift logs`, hash: held }, /Changed 1 file in the sandbox: apps\/api\/src\/index\.ts \(hash [0-9a-f]{16}\)[\s\S]*That is generation \d+/);
+  hold(logsEdit);
   const editGeneration = Number(/That is generation (\d+)/.exec(logsEdit)?.[1]);
   const logged = await call("logs: railway_logs called at once passes the barrier and names the generation its lines belong to", "railway_logs", { service: "api", lines: 5 }, /^In sandbox [^\n]*generation (\d+) \(live\)\. Every edit saved before this call was built and started first: the lines below are from the containers running generation \1 [^\n]*\n--- \S+ \(running\) ---/);
   run.check("logs: that generation is the edit's (the old build's lines were not read as the new one's)", Number(/running generation (\d+)/.exec(logged)?.[1]) === editGeneration && editGeneration > 0, `edit made generation ${editGeneration}; logs say ${/running generation (\d+)/.exec(logged)?.[1] ?? "(none)"}`);
 
   // ---- try two ways in one call (S2/S9): railway_sweep with an edit per candidate, each in its own fork, rows by generation ----
-  const ways = { "way-a": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-a` }] }, "way-b": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-b` }] } };
+  // A fork is a copy of the base, so the hash the base's last edit printed is the file's hash in each fork.
+  const ways = { "way-a": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-a`, hash: held }] }, "way-b": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-b`, hash: held }] } };
   const swept = await call("sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit", "railway_sweep", { service: "api", candidates: ways, command: "true" }, /PASS +way-a +fork (\S+) +on generation \d+ \(its edit: apps\/api\/src\/index\.ts\)[\s\S]*PASS +way-b +fork (\S+) +on generation \d+ \(its edit: apps\/api\/src\/index\.ts\)/);
   const forkA = /way-a +fork (\S+)/.exec(swept)?.[1] ?? "sweep-1";
   const forkB = /way-b +fork (\S+)/.exec(swept)?.[1] ?? "sweep-2";
@@ -238,6 +251,8 @@ try {
     run.timings[checkName] = got?.ms ?? -1;
     run.check(checkName, Boolean(got) && expect.test(got!.text), got ? `${got.ms} ms: ${got.text.slice(0, expect.test(got.text) ? 300 : 1500)}` : "the step did not run");
   };
+  // The hash the agent inside holds for its edit in a fork: the base's file as it is now, which the fork copies.
+  hold(await call("tools from inside: the base's file as it is now (a fork starts with this hash)", "railway_read", { fork: "base", paths: ["apps/api/src/index.ts"] }, /hash [0-9a-f]{16}\)/));
   const labels = ["in-1", "in-2"];
   const first = await insideCalls(
     [
@@ -253,7 +268,7 @@ try {
       ["fork-read-3", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
       ["fork-read-4", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
       ["fork-search", "railway_search", { fork: "in-1", pattern: nonce, globs: ["apps/api/src/**"] }],
-      ["fork-edit", "railway_edit", { fork: "in-1", path: "apps/api/src/index.ts", old: `// ${nonce}-native`, new: `// ${nonce}-fork` }],
+      ["fork-edit", "railway_edit", { fork: "in-1", path: "apps/api/src/index.ts", old: `// ${nonce}-native`, new: `// ${nonce}-fork`, hash: held }],
       ["fork-run", "railway_run", { fork: "in-1", where: "workspace", command: `grep -c ${nonce}-fork apps/api/src/index.ts` }],
       ["other-fork-read", "railway_search", { fork: "in-2", pattern: `${nonce}-fork` }],
       ["home-after", "railway_search", { pattern: `${nonce}-fork` }],
