@@ -441,6 +441,20 @@ before); the platform completes a save whose CLI was killed (run 1's appeared 20
 name; the client now saves under an `unchecked.` name first, 8c7712a); door B's story and this one chose the same
 save name in the same environment and one deleted the other's (the name now carries the door and the run).
 
+**S2, run 1** (`s2-door-a.run1.json`, film `docs/video/s2-door-a.run1.mp4`, evidence `runs/s2-run1/`; tree
+299ff0c): **15/17, failed on a known defect** fixed after that tree (b5fc2e3: a base whose services were brought
+up once and never rebuilt stays down after a fork's unseal). All measured. The home (medium, api only, db forked)
+came up from nothing in 233 s under a note file, all three slots being held; the door took 139 s; `railway_open`
+said 19 tools, 1.4 s for the asking. Turn 1 (93 s, load 6 to 6.6, 3 sandboxes live, pace 68 then 65 ms, no
+swapping): the naive migration failed on production's rows at home and the agent said why. Turn 2 (311 s, load
+6.2 to 9.2, 6 live, pace 101 then 196 ms, no swapping): `railway_fork` three times FROM INSIDE the home, relayed
+to the door, small forks named fix-lowercase, fix-delete, fix-rename; each fix run in its fork by the fork's name;
+the SQL in each fork was right (lowercase 5000/200000 and no index; delete 4996/199870 with the index; rename
+5000/200000 with the index and the renames). Then the home's api answered 503 from outside ("generation 1 failed
+to build: launchpad is not running here any more: not applying the change. rlocal up starts it (and following)
+again.; this is not your service answering") and the story stopped there by its own rule. The pace mark is this
+harness's own (20,000 turns of an empty dash loop in the home). A door B thread may have been running.
+
 ### The login line's three cases: PASS 7/7 (`runs/s3-run1/login-line.json`, `login-line.txt`)
 
 On S3 run 1's home, each login T3's own launcher line. The settle mark names this sandbox: a login runs nothing
@@ -541,7 +555,7 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | story | state | what it showed or still needs |
 |---|---|---|
 | S1 a feature | green, 38/38 (section 4) | |
-| S2 migration, three fixes on three forks | not run; waits for the coordinator's word | three forks at once from inside, relayed (one fork from inside is shown: gate 3, 3.4); memory on this raildev |
+| S2 migration, three fixes on three forks | run 1 red, 15/17, on a known defect since fixed (4a); the rerun waits for the model login's refresh | three forks from inside and each fix in its fork are shown; the home staying up after them, keep one and the last two turns are not yet shown |
 | S3 build and boot | green, 28/28 (4a) | a failing build's log and a crash on start were read from inside |
 | S4 ship | not run; one user of the ship copy at a time | the whole ship path from inside: which credentials the home has for the repository and the deploy is not known |
 | S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
