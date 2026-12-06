@@ -45,6 +45,15 @@ export const teardownWholeFile = (root: string): string => join(dirname(resolve(
 /** The manifest a save writes last (src/sandbox.ts `WHOLE_FILE`), and the mark beside it: `<workspace's parent>/.rlocal/template-whole`. */
 export const savedManifestFile = (root: string): string => join(dirname(resolve(root)), ".rlocal", "template-whole");
 
+/**
+ * The manifest of ONE teardown capture (decision `one-manifest-per-take`): `template-whole.capture.<token>`, the
+ * token being the sandbox's id with only its letters and digits (the same narrowing the client's `manifestFile` does
+ * for a save's and a fork's, src/sandbox.ts), which is what a resume knows of the capture it starts from. The
+ * prepare writes, checks and removes this file only; a save's or a fork's manifest on the disk is another take's.
+ */
+export const captureToken = (sandboxId: string): string => sandboxId.replace(/[^A-Za-z0-9]/g, "") || "unknown";
+export const captureManifestFile = (root: string, sandboxId: string): string => `${savedManifestFile(root)}.capture.${captureToken(sandboxId)}`;
+
 export interface TeardownStep {
   step: "snapshot" | "containers" | "sync" | "whole";
   ok: boolean;
@@ -81,8 +90,11 @@ export function readTeardown(root: string): TeardownRecord | undefined {
 /** Runs the steps on the workspace at `root`. Never throws; returns what it recorded. */
 export function teardownPrepare(root: string, limits: { snapshot: number; containers: number; sync: number; budget?: number } = TEARDOWN_LIMITS_MS, deps: { removeContainers?: typeof removeWorkloadContainers } = {}): TeardownRecord {
   const startedMs = Date.now();
-  // Whatever an earlier save vouched for is no longer what this disk is: a capture cut short must not carry it.
-  for (const stale of [savedManifestFile(root), `${savedManifestFile(root)}.tmp`]) {
+  // This take's own manifest from an earlier prepare is no longer what this disk is: a capture cut short must not
+  // carry it. So is the one file there was before a take had its own (the old path, which a resume that predates
+  // this still reads): it is nobody's take now. A save's or a fork's own file is another take's and is left.
+  const own = captureManifestFile(root, process.env.RAILWAY_SANDBOX_ID ?? "");
+  for (const stale of [own, `${own}.at`, `${own}.mark`, `${own}.tmp`, savedManifestFile(root), `${savedManifestFile(root)}.at`, `${savedManifestFile(root)}.tmp`]) {
     try {
       rmSync(stale, { force: true });
     } catch {}
@@ -168,15 +180,15 @@ export function teardownPrepare(root: string, limits: { snapshot: number; contai
       write(true);
       const ran = spawnSync("sh", [shell], { encoding: "utf8", timeout: left, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
       const said = `${ran.stdout ?? ""}`.trim().split("\n").filter(Boolean).join(", ").slice(0, 200);
-      const ok = ran.status === 0 && existsSync(savedManifestFile(root));
+      const ok = ran.status === 0 && existsSync(own);
       record.steps[record.steps.length - 1] = {
         step: "whole",
         ok,
         ms: Date.now() - wholeBegan,
-        detail: ok ? `the save's manifest is written (${said})` : `${ran.error ? `not finished in ${Math.round(left / 100) / 10} s` : ran.status === 47 ? `the disk was still being written (${said})` : `exit ${ran.status} (${(said || `${ran.stderr ?? ""}`.trim().split("\n").pop() || "").slice(0, 200)})`}; ${unread}`,
+        detail: ok ? `the capture's manifest is written (${said})` : `${ran.error ? `not finished in ${Math.round(left / 100) / 10} s` : ran.status === 47 ? `the disk was still being written (${said})` : `exit ${ran.status} (${(said || `${ran.stderr ?? ""}`.trim().split("\n").pop() || "").slice(0, 200)})`}; ${unread}`,
       };
       // A manifest that is there after a step that did not end well is not one to trust.
-      if (!ok) rmSync(savedManifestFile(root), { force: true });
+      if (!ok) for (const file of [own, `${own}.at`, savedManifestFile(root), `${savedManifestFile(root)}.at`]) rmSync(file, { force: true });
       write(true);
     }
   }

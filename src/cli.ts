@@ -10,7 +10,7 @@ import { ALIVE_FILE, aliveCarried, aliveFileText, aliveRunning, aliveSession, li
 import type { AliveAnswer } from "./alive.ts";
 import { EXIT_MARK, PER_APPLY_ENV, SERVER_FILE, readServer, recordStale, requestServer, serverStateDir, socketPath, startDecision, upOnLock, lockLine, waitForServer } from "./apply-client.ts";
 import { WorkspaceCore, answerHttp, dataFromDisk, lockOnDisk, processTable, savedAs, startRecord, storeHolds, watchSyncCalls } from "./workspace-server.ts";
-import { installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
+import { captureManifestFile, installTeardownPrepare, readTeardown, savedManifestFile } from "./teardown.ts";
 import type { LockSeen, ServerRecord } from "./apply-client.ts";
 import { SMALL_MACHINE_MB, paceMs, sizeRecord, buildFitWarning, buildService, homeFitWarning, ensureRailpack, machineFacts, machineLine, pruneImagesAsync, reuseBuild, tail } from "./build.ts";
 import { ensureDockerPlugins } from "./bootstrap.ts";
@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, teardownWholeShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, vouchedFor, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -1079,7 +1079,12 @@ async function serve(flags: Flags): Promise<void> {
   // and its stores (the mounted volumes and Docker's own): by then the prepare has removed every workload container.
   if (serverMode() && process.env.RAILWAY_SANDBOX_ID) {
     const mounts = [...new Set(first.plan.services.flatMap(service => service.volumes.flatMap(volume => (volume.hostPath ? [volume.hostPath] : []))))];
-    installTeardownPrepare(first.evaluated.root, undefined, `${teardownWholeShell(slug, process.env.RAILWAY_SANDBOX_ID, [...mounts, DOCKER_VOLUMES])}\n`);
+    // The capture's manifest is this take's own file (decision one-manifest-per-take), written by the client's own
+    // shell for a manifest. Until a resume reads that name, the same two files are also left at the old path, as the
+    // client's check leaves them in a copy: one line to drop when it does.
+    const own = captureManifestFile(first.evaluated.root, process.env.RAILWAY_SANDBOX_ID);
+    const old = savedManifestFile(first.evaluated.root);
+    installTeardownPrepare(first.evaluated.root, undefined, `${wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)}\ncp -p '${own}' '${old}' && cp -p '${own}.at' '${old}.at' && sync\n`);
   }
   // On the workspace path Docker restarts no workload container by itself: this process applies each service's policy,
   // and never while the workspace is sealed, preparing or closing. A service that died while no daemon ran is started now.

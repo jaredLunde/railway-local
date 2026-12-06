@@ -1690,3 +1690,12 @@ lock.json keeps them for a successor.
 A hold's renewal by its own holder (the same `by`, or none given) is accepted while a seal is in force (decision
 `holds-and-seals-apart`; unit): a save in flight when a fork seals keeps its hold, so nothing is built between the
 fork's unseal and the save's release. A new hold, or another asker's, is refused under a seal as before.
+
+### The capture's manifest is its own file; the kind of take is read from the take's own (decision `one-manifest-per-take`; unit only)
+
+The teardown prepare writes `template-whole.capture.<the sandbox's id, letters and digits only>` beside the old
+path, by the client's own shell for a manifest told that file. It removes, checks and withdraws only that file and
+the old path's; a save's or a fork's own file is left. Until a resume reads the new name
+(`captureCheckShell`, the client's), the prepare's shell also leaves the same two files at the old path: one line to
+drop then. `savedAs` reads the take's own file (`template-whole.<save|fork|capture>.<token>`, the one written last
+if several) and the old path only when there is none, so the client's copy to the old path in a copy can go.

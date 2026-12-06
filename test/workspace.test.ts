@@ -2,7 +2,7 @@
 // edit as compare-and-replace. Test names carry the invariant they prove (W2, W8).
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -2409,26 +2409,41 @@ test("the teardown prepare never refuses and never hangs: a step that fails or p
   assert.equal(installTeardownPrepare(root, "/proc/nowhere/pre-teardown"), false);
 });
 
-test("the teardown prepare's last step writes the save's manifest; an earlier save's manifest is removed first, and a step that is cut or has no time left leaves none (the resume reads a crash image)", async () => {
-  const { teardownPrepare, installTeardownPrepare, teardownWholeFile, savedManifestFile, readTeardown } = await import("../src/teardown.ts");
-  const { WHOLE_FILE, teardownWholeShell } = await import("../src/sandbox.ts");
-  // The same file the client's save and check read.
+test("the teardown prepare's last step writes the capture's own manifest (one manifest per take); its own earlier one and the old path's are removed first, another take's is left, and a step that is cut or has no time left leaves none (the resume reads a crash image)", async t => {
+  const { teardownPrepare, installTeardownPrepare, teardownWholeFile, savedManifestFile, captureManifestFile, captureToken, readTeardown } = await import("../src/teardown.ts");
+  const { WHOLE_FILE, manifestFile, vouchedFor, wholeWriteShell } = await import("../src/sandbox.ts");
+  // The old path is the one file there was; the capture's own is named as the client names a save's and a fork's
+  // (the same prefix, the kind, a token of letters and digits): here the sandbox's id, which a resume knows.
   assert.equal(savedManifestFile("/work/app"), WHOLE_FILE);
-  assert.ok(teardownWholeShell("app", "sbx-1", ["/data/db"]).includes("save sbx-1 capture"));
+  assert.equal(captureManifestFile("/work/app", "0899fd71-8772-45d4"), "/work/.rlocal/template-whole.capture.0899fd71877245d4");
+  assert.equal(captureManifestFile("/work/app", "0899fd71-8772-45d4"), manifestFile("fork", "0899fd71-8772-45d4").replace(".fork.", ".capture."));
+  assert.equal(captureToken(""), "unknown");
+  // The shell the daemon installs is the client's own for a manifest, told this take's file.
+  const shellFor = wholeWriteShell("sbx-1", "capture", vouchedFor("app", "capture", ["/data/db"]), 10, captureManifestFile("/work/app", "sbx-1"));
+  assert.ok(shellFor.includes("save sbx-1 capture") && shellFor.includes("M=/work/.rlocal/template-whole.capture.sbx1"));
+  const daemonSource = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
+  assert.ok(daemonSource.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)'));
+  process.env.RAILWAY_SANDBOX_ID = "sbx-1";
+  t.after(() => void delete process.env.RAILWAY_SANDBOX_ID);
   const { root } = scratch();
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "first");
-  const manifest = savedManifestFile(root);
+  const manifest = captureManifestFile(root, "sbx-1");
+  const oldPath = savedManifestFile(root);
+  // A save in flight has its own file on the disk: never this take's to read or remove.
+  const savesOwn = `${oldPath}.save.0123456789ab`;
   const limits = { snapshot: 5000, containers: 5000, sync: 5000 };
   const stale = () => {
     mkdirSync(dirname(manifest), { recursive: true });
-    writeFileSync(manifest, "save old automatic\n");
+    writeFileSync(manifest, "save old capture\n");
+    writeFileSync(oldPath, "save old automatic\n");
+    writeFileSync(savesOwn, "save sbx-1 automatic\n");
   };
   // No shell beside the record (not a sandbox's daemon): three steps, as before; the earlier manifest is still removed.
   stale();
   assert.deepEqual(teardownPrepare(root, limits).steps.map(step => step.step), ["snapshot", "containers", "sync"]);
-  assert.equal(existsSync(manifest), false);
+  assert.deepEqual([existsSync(manifest), existsSync(oldPath), existsSync(savesOwn)], [false, false, true]);
   // The daemon's shell, installed with the platform's file: run last, and its manifest is the capture's.
   const file = join(root, "..", "etc", "pre-teardown");
   assert.equal(installTeardownPrepare(root, file, `echo "save sbx-1 capture" > '${manifest}'; echo waited_s=1; echo whole_ms=3\n`), true);
@@ -2436,7 +2451,8 @@ test("the teardown prepare's last step writes the save's manifest; an earlier sa
   stale();
   const whole = teardownPrepare(root, limits);
   assert.deepEqual(whole.steps.map(step => `${step.step}:${step.ok}`).slice(2), ["sync:true", "whole:true"]);
-  assert.match(whole.steps[3]!.detail, /the save's manifest is written \(waited_s=1, whole_ms=3\)/);
+  assert.match(whole.steps[3]!.detail, /the capture's manifest is written \(waited_s=1, whole_ms=3\)/);
+  assert.equal(readFileSync(savesOwn, "utf8"), "save sbx-1 automatic\n", "another take's manifest is left as it is");
   assert.equal(readFileSync(manifest, "utf8"), "save sbx-1 capture\n");
   // Cut inside the step (the disk never still, a find that crawls): no manifest, new or old, and the record says what a resume will read.
   installTeardownPrepare(root, file, `sleep 30; echo late > '${manifest}'\n`);
@@ -2481,7 +2497,9 @@ test("the teardown prepare's last step writes the save's manifest; an earlier sa
   assert.deepEqual([stuck.ok, stuck.detail], [false, "spawnSync docker ETIMEDOUT (2 of 4 were paused)"]);
   // The daemon gives the shell of this sandbox, its project and its stores.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
-  assert.ok(cli.includes("teardownWholeShell(slug, process.env.RAILWAY_SANDBOX_ID, [...mounts, DOCKER_VOLUMES])"));
+  assert.ok(cli.includes('wholeWriteShell(process.env.RAILWAY_SANDBOX_ID, "capture", vouchedFor(slug, "capture", [...mounts, DOCKER_VOLUMES]), 10, own)'));
+  // Until a resume reads the capture's own name, the same two files are left at the old path too.
+  assert.ok(cli.includes("cp -p '${own}' '${old}' && cp -p '${own}.at' '${old}.at' && sync"));
 });
 
 test("seal (local Docker): every workload container of the project is stopped and removed, whatever plan the daemon was started with: the services are asked of Docker, and one the Compose file does not hold is removed too; the router stays", { skip: !existsSync("/var/run/docker.sock") && !process.env.DOCKER_HOST }, async () => {
@@ -4695,6 +4713,30 @@ test("z4 (ready-says-data): whoever makes a copy ready says what its data is, or
   );
   writeFileSync(join(place, "whole"), "save aaaaaaaa automatic\ntree 3 /opt/rlocal\n");
   assert.deepEqual([savedAs(join(place, "whole")), savedAs(join(place, "none"))], [{ savedAs: "automatic" }, {}]);
+  // One manifest per take: the take's own file beside the old path is what is read, whatever the old path says
+  // (the old path is for a save made before a take had its own file).
+  const takes = scratchDir("rlocal-takes-");
+  const old = join(takes, "template-whole");
+  writeFileSync(old, "save aaaaaaaa automatic\n");
+  assert.deepEqual(savedAs(old), { savedAs: "automatic" }, "no take's own file: the old path");
+  writeFileSync(`${old}.save.0123456789ab`, "save aaaaaaaa named\n");
+  writeFileSync(`${old}.save.0123456789ab.at`, "");
+  assert.deepEqual(savedAs(old), { savedAs: "named" });
+  // A fork's and a capture's are read the same way; of several, the one written last is this copy's.
+  writeFileSync(`${old}.fork.abc123`, "save aaaaaaaa fork\n");
+  utimesSync(`${old}.save.0123456789ab`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  assert.deepEqual(savedAs(old), { savedAs: "fork" });
+  writeFileSync(`${old}.capture.aaaaaaaa`, "save aaaaaaaa capture\n");
+  utimesSync(`${old}.fork.abc123`, new Date(Date.now() - 30_000), new Date(Date.now() - 30_000));
+  assert.deepEqual(savedAs(old), { savedAs: "capture" });
+  // Not a take's file: a mark, a half-written one, another name.
+  const others = scratchDir("rlocal-takes-");
+  for (const name of ["template-whole.save.abc.at", "template-whole.save.abc.mark", "template-whole.other.abc", "template-whole.save."]) writeFileSync(join(others, name), "save aaaaaaaa named\n");
+  assert.deepEqual(savedAs(join(others, "template-whole")), {});
+  // No old path at all (the client's shim dropped): the take's own file is enough.
+  const alone = scratchDir("rlocal-takes-");
+  writeFileSync(join(alone, "template-whole.save.0123456789ab"), "save aaaaaaaa automatic\n");
+  assert.deepEqual(savedAs(join(alone, "template-whole")), { savedAs: "automatic" });
   writeFileSync(join(place, START_DATA_FILE), JSON.stringify({ sandbox: me, data: "fresh" }));
   assert.deepEqual([startRecord(place), startRecord(join(place, "none"))], [{ record: { sandbox: me, data: "fresh" } }, {}]);
 

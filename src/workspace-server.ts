@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { lingerMs, pidRuns } from "./alive.ts";
 import { mark } from "./timing.ts";
 import { MARK_FILE, lastSettle, recordTurnsAtSave, settleCopy, settledHosts, toolServers, turnsEndedOnSource, turnsInFlight, turnsWithoutServer } from "./hosts.ts";
@@ -430,14 +430,36 @@ export function startRecord(stateDir: string): { record?: { sandbox?: string; da
   }
 }
 
-/** The kind of save a disk came from, by the first line of the save's own manifest (`save <sandbox> <kind>`; src/sandbox.ts). */
+/**
+ * The kind of take a disk came from, by the first line of the take's own manifest (`save <sandbox> <kind>`;
+ * src/sandbox.ts). `file` is the old path, `template-whole`: the take's own file is beside it, named
+ * `template-whole.<save|fork|capture>.<token>` (decision one-manifest-per-take). In a copy the client's first check
+ * has removed every other take's, so one is left; should several be there, the one written last is this copy's (a
+ * copy is taken after its own take's manifest is written). The old path is read only when no take has its own
+ * file: a save made before there were any.
+ */
 export function savedAs(file: string): { savedAs?: string } {
+  const kindOf = (path: string): string | undefined => {
+    try {
+      return /^save \S+ (\S+)/.exec(readFileSync(path, "utf8").split("\n")[0] ?? "")?.[1];
+    } catch {
+      return undefined;
+    }
+  };
+  let own: Array<{ kind: string; at: number }> = [];
   try {
-    const kind = /^save \S+ (\S+)/.exec(readFileSync(file, "utf8").split("\n")[0] ?? "")?.[1];
-    return kind ? { savedAs: kind } : {};
-  } catch {
-    return {};
-  }
+    const base = basename(file);
+    own = readdirSync(dirname(file))
+      .filter(name => name.startsWith(`${base}.`) && /^\.(save|fork|capture)\.[A-Za-z0-9]+$/.test(name.slice(base.length)))
+      .flatMap(name => {
+        const path = join(dirname(file), name);
+        const kind = kindOf(path);
+        return kind ? [{ kind, at: statSync(path).mtimeMs }] : [];
+      })
+      .sort((a, b) => b.at - a.at);
+  } catch {}
+  const kind = own[0]?.kind ?? kindOf(file);
+  return kind ? { savedAs: kind } : {};
 }
 
 /** What a store's directory holds now. A Docker volume whose volumes directory is not there to be read (not this machine's Docker) is unknown, not missing. */
