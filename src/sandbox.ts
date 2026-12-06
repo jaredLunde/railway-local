@@ -422,9 +422,10 @@ export function stealOver(before: { all: number; steal: number } | undefined, af
 export const STALL_SHELL = [
   `awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/{printf "%s %d MB\\n", $1, $2/1024}' /proc/meminfo`,
   `echo "load $(cut -d' ' -f1-3 /proc/loadavg)"`,
-  `echo "cpu $({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
+  // No sleep here (the ask is bounded at 10 s and an exec costs 2 to 3 of them): steal since the machine booted, and the last ten seconds' wait.
+  `echo "cpu $(awk '/^cpu /{ all=$2+$3+$4+$5+$6+$7+$8+$9; printf "%d", all > 0 ? 100 * $9 / all : -1 }' /proc/stat) $(sed -n 's/^some avg10=\\([0-9]*\\).*/\\1/p' /proc/pressure/cpu 2>/dev/null || echo -1)"`,
   `dmesg 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process' | tail -n 2 | sed 's/^/oom: /'`,
-  `timeout 5 docker ps -a --format 'container {{.Names}} {{.State}}' 2>/dev/null | head -n 30`,
+  `timeout 3 docker ps -a --format 'container {{.Names}} {{.State}}' 2>/dev/null | head -n 30`,
 ].join("\n");
 
 /** What a stall's facts say, in one line, and whether they say the machine is out of memory. Pure. */
@@ -444,9 +445,9 @@ export function stallFacts(output: string): { line: string; outOfMemory: boolean
     total !== undefined && available !== undefined ? `memory ${available} MB available of ${total} MB` : "memory unread",
     swapTotal !== undefined ? (swapTotal ? `swap ${swapFree ?? "?"} MB free of ${swapTotal} MB` : "no swap") : undefined,
     load ? `load ${load}` : undefined,
-    cpu ? `${cpu[1]}% of the CPU taken by the host (steal), tasks waiting for a CPU ${cpu[2]}% of the time` : undefined,
+    cpu ? `${cpu[1]}% of the CPU taken by the host since boot (steal), tasks waiting for a CPU ${cpu[2]}% of the last ten seconds` : undefined,
     kills.length ? `the kernel's last out-of-memory kills: ${kills.map(kill => kill.slice(0, 140)).join(" | ")}` : "no out-of-memory kill in the kernel's log",
-    states.size ? `containers: ${[...states].map(([state, names]) => `${names.length} ${state}${state === "running" ? "" : ` (${names.slice(0, 4).join(", ")})`}`).join(", ")}` : "Docker did not answer in 5 s",
+    states.size ? `containers: ${[...states].map(([state, names]) => `${names.length} ${state}${state === "running" ? "" : ` (${names.slice(0, 4).join(", ")})`}`).join(", ")}` : "Docker did not answer in 3 s",
   ];
   return { line: parts.filter(Boolean).join("; "), outOfMemory };
 }

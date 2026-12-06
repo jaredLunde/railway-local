@@ -783,11 +783,11 @@ test("a stall's facts are said in one line, and name out of memory when the kern
   const { stallFacts } = await import("../src/sandbox.ts");
   const fine = stallFacts("MemTotal: 2200 MB\nMemAvailable: 900 MB\nSwapTotal: 0 MB\nSwapFree: 0 MB\nload 1.20 0.80 0.50\ncpu 24 57 \ncontainer launchpad-api-1 running\ncontainer launchpad-db-1 running\ncontainer launchpad-migrate-1 exited\n");
   assert.equal(fine.outOfMemory, false);
-  assert.equal(fine.line, "memory 900 MB available of 2200 MB; no swap; load 1.20 0.80 0.50; 24% of the CPU taken by the host (steal), tasks waiting for a CPU 57% of the time; no out-of-memory kill in the kernel's log; containers: 2 running, 1 exited (launchpad-migrate-1)");
+  assert.equal(fine.line, "memory 900 MB available of 2200 MB; no swap; load 1.20 0.80 0.50; 24% of the CPU taken by the host since boot (steal), tasks waiting for a CPU 57% of the last ten seconds; no out-of-memory kill in the kernel's log; containers: 2 running, 1 exited (launchpad-migrate-1)");
   const killed = stallFacts("MemTotal: 2200 MB\nMemAvailable: 700 MB\nload 9.1 8.0 4.0\noom: [ 1234.5] Out of memory: Killed process 4321 (node) total-vm:3000000kB\n");
   assert.equal(killed.outOfMemory, true);
   assert.match(killed.line, /out-of-memory kills: Out of memory: Killed process 4321 \(node\)/);
-  assert.match(killed.line, /Docker did not answer in 5 s/);
+  assert.match(killed.line, /Docker did not answer in 3 s/);
   assert.equal(stallFacts("MemTotal: 2200 MB\nMemAvailable: 40 MB\n").outOfMemory, true);
 });
 
