@@ -1602,3 +1602,27 @@ Found on the way, not fixed here: the teardown prepare's container step failed o
 ETIMEDOUT" after its 10 s) and the prepare wrote its manifest all the same (cause of the timeout not established:
 a forced removal of a paused container takes 0.2 s on this Mac's Docker); a successor daemon's
 `/state.frozen.durable` is empty.
+
+### The second slot: the prepare's rule, the resume with the volume forked, the guard gate (2026-12-06 12:10 to 12:28 UTC, slot 2)
+
+Same report, key `secondSlot`. One small base whose synced `src` equals `689b5fe` (hashed in the sandbox). The
+stop against freeze figures in the table above are one sample each.
+
+- **The prepare's rule (`689b5fe`, unit).** A prepare whose containers or sync step failed writes no manifest, so
+  the capture reads as a crash image; removal kills paused containers first. Live with it, the frozen base's
+  prepare removed the workload in 2.7 s and wrote its manifest. In the guest a forced removal of a paused
+  container took 603 ms and a kill 437 ms, so the pause does not explain the first slot's 10 s timeout. Its cause
+  is not established; it did not happen again.
+- **A resume from the frozen base's teardown capture, with `--volume db=fork` (measured).** 78.5 s; the capture
+  vouched; the lock preparing, then open; no frozen cgroup; Redis and the bucket equal to the base's by checksum;
+  12 of 12. Postgres started by recovery and holds the fixture's counts (5,000 / 200,000 / 150,000 / 600,000),
+  but it is the environment's fork, not the base's: a teardown capture does not carry the mounted volume, so the
+  base's two marker rows are not there and the dump differs (955,003 inserts against 955,005). "Rows and dump
+  equal to the base" cannot be shown on this path.
+- **`frozen.durable`** is kept in `lock.json` and restored by a successor (`689b5fe`, unit).
+- **The guard gate, live.** The guard is installed at the first need, not when a daemon starts: with its table
+  deleted, a new daemon left it absent for the 10 s watched. A service killed by its host pid: the table was
+  there 1 s later and the container Up at 3 s. With an `nft` made to fail, the container was held for the 25 s
+  watched and `/state.notStarted` said why. Found there: once the real `nft` was back, nobody started what had
+  been held. Fixed in `e7f683e` (unit; live with the two files put in: Up 1 s after the successor answered).
+  Open: whether the daemon should install the guard at its start; a successor's stale `notStarted` rows.

@@ -5,13 +5,24 @@
   "where": "raildev, slot 2, 10:49Z to 11:50Z; small sandboxes (1 vCPU, 2,259 MB by /work/.rlocal/size.json)",
   "how": "Driven by hand with scripts in the session scratchpad (not a harness in the repository): rlocal's own commands from this machine (sandbox up, save, fork, up --from-template, a resume by RLOCAL_RESUME) and scripts run inside the sandboxes through exec. The daemon inside was started again with RLOCAL_SEAL=freeze. Every figure below was measured in these runs unless it says 'read'.",
   "tree": {
-    "base1": { "sandbox": "09bf0369", "srcEquals": "01aa989", "how": "sha256 over the sha256 of each of the 39 files of /opt/rlocal/src in the sandbox equals the same over `git archive 01aa989 src` (0307972…); `git diff HEAD -- src` was empty when the bring-up began" },
-    "base2": { "sandbox": "2c578c91", "srcEquals": "396f892", "how": "the same comparison (3540606…); 396f892, 699a780, f97dbc0, 7cb4234 and 21a3296 have the same src" },
+    "base1": {
+      "sandbox": "09bf0369",
+      "srcEquals": "01aa989",
+      "how": "sha256 over the sha256 of each of the 39 files of /opt/rlocal/src in the sandbox equals the same over `git archive 01aa989 src` (0307972…); `git diff HEAD -- src` was empty when the bring-up began"
+    },
+    "base2": {
+      "sandbox": "2c578c91",
+      "srcEquals": "396f892",
+      "how": "the same comparison (3540606…); 396f892, 699a780, f97dbc0, 7cb4234 and 21a3296 have the same src"
+    },
     "client": "this machine's working tree at the time of each command: HEAD 01aa989 to 0e4b428, src clean against HEAD each time it was looked at (before the first bring-up, before the five forks, before the resume)"
   },
   "pace": {
     "note": "paceMs is my own mark (a 10,000,000-step integer loop in node inside the sandbox), not the product's up:pace; the sampler's pace is the product-shaped mark of scratchpad inside-press.mjs. Swap is this machine's (test/harness/host-swap.ts) over the step.",
-    "hostSwapUsedMb": { "runsOneToThree": "5,001 to 5,033", "afterTheResume": 6682 }
+    "hostSwapUsedMb": {
+      "runsOneToThree": "5,001 to 5,033",
+      "afterTheResume": 6682
+    }
   },
   "runs": {
     "1_named_save_under_the_freeze_and_a_start_from_it": {
@@ -23,11 +34,23 @@
         "sealAnswerMs": 3849,
         "freezeStepMs": 997,
         "sealedMs": 25117,
-        "durable": ["cache: redis: SAVE", "railway-storage: versitygw (files only): sync", "db: postgres: CHECKPOINT"],
+        "durable": [
+          "cache: redis: SAVE",
+          "railway-storage: versitygw (files only): sync",
+          "db: postgres: CHECKPOINT"
+        ],
         "clientChecks": "save:precheck ok; save:whole ok (trees 6, stores 2, waited 1 s, 3,745 ms); save:after ok; renamed from unchecked.09bf0369.* to its name. The client's after-check accepted the save with the five workload containers paused: it needs no change for the freeze (it judges by files not newer than its mark, not by container state: read, src/sandbox.ts wholeWriteShell).",
         "unsealAnswerMs": 1042,
         "baseAfter": "the same containers, never restarted (their uptimes ran on), 12 of 12 checks; rows and checksums as before",
-        "hostSwap": { "seconds": 43.2, "swapins": 12, "swapouts": 0, "load": [6.08, 6.58] }
+        "hostSwap": {
+          "seconds": 43.2,
+          "swapins": 12,
+          "swapouts": 0,
+          "load": [
+            6.08,
+            6.58
+          ]
+        }
       },
       "start": {
         "command": "rlocal sandbox up --from-template loop2-freeze-r30 (a second copy of the project directory)",
@@ -38,13 +61,50 @@
         "lock": "preparing before /ready was asked; open after (made ready by the client's /ready in 2,707 ms)",
         "postgres": "database system was interrupted; last known up at 2026-12-06 10:57:56 UTC; not properly shut down; automatic recovery in progress; redo done (elapsed 0.00 s); ready to accept connections",
         "paceMs": 156,
-        "hostSwap": { "seconds": 77.3, "swapins": 8, "swapouts": 0, "load": [5.75, 6.19] }
+        "hostSwap": {
+          "seconds": 77.3,
+          "swapins": 8,
+          "swapouts": 0,
+          "load": [
+            5.75,
+            6.19
+          ]
+        }
       },
       "data": {
         "what": "a marker row, Redis key and bucket object written just before the save; the whole database as `pg_dump --data-only --inserts` hashed",
-        "baseBefore": { "proofRows": 1, "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "paceMs": 56 },
-        "baseAfter": { "proofRows": 1, "proofSum": "c3cec097445c0d4b9e93413768e29d82", "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "paceMs": 54 },
-        "started": { "proofRows": 1, "proofSum": "c3cec097445c0d4b9e93413768e29d82", "dump": "322b0d7b52efd0e9", "inserts": 955004, "redisKeys": 1, "redisSum": "68345f6dda428287", "bucketFiles": 1, "bucketSum": "2565caccf49dba4f", "check": "12 of 12" },
+        "baseBefore": {
+          "proofRows": 1,
+          "dump": "322b0d7b52efd0e9",
+          "inserts": 955004,
+          "redisKeys": 1,
+          "redisSum": "68345f6dda428287",
+          "bucketFiles": 1,
+          "bucketSum": "2565caccf49dba4f",
+          "paceMs": 56
+        },
+        "baseAfter": {
+          "proofRows": 1,
+          "proofSum": "c3cec097445c0d4b9e93413768e29d82",
+          "dump": "322b0d7b52efd0e9",
+          "inserts": 955004,
+          "redisKeys": 1,
+          "redisSum": "68345f6dda428287",
+          "bucketFiles": 1,
+          "bucketSum": "2565caccf49dba4f",
+          "paceMs": 54
+        },
+        "started": {
+          "proofRows": 1,
+          "proofSum": "c3cec097445c0d4b9e93413768e29d82",
+          "dump": "322b0d7b52efd0e9",
+          "inserts": 955004,
+          "redisKeys": 1,
+          "redisSum": "68345f6dda428287",
+          "bucketFiles": 1,
+          "bucketSum": "2565caccf49dba4f",
+          "check": "12 of 12"
+        },
         "equal": true
       }
     },
@@ -52,10 +112,18 @@
       "a_the_daemon_killed": {
         "verdict": "pass",
         "base": "09bf0369",
-        "seal": { "answerMs": 2722, "freezeStepMs": 2295 },
+        "seal": {
+          "answerMs": 2722,
+          "freezeStepMs": 2295
+        },
         "killed": "kill -9 of the daemon's pid while sealed and frozen",
         "seen": "the five containers stayed Paused throughout (looked at 5, 10, 15, 20 s). A successor daemon was there within 10 s, started by the session process above it (rlocal-session), with the same environment. Its /state: lock sealed, frozen (the list of durable commands empty: it is not kept in lock.json), applied 1, generation 1. lock.json: sealed, kind freeze, frozen true.",
-        "unseal": { "answerMs": 1632, "thawMs": 431, "healthMs": 1190, "ok": true },
+        "unseal": {
+          "answerMs": 1632,
+          "thawMs": 431,
+          "healthMs": 1190,
+          "ok": true
+        },
         "after": "lock open; 12 of 12 checks; rows and checksums equal to before (dump 322b0d7b52efd0e9, 955,004 inserts; Redis 68345f6dda428287; bucket 2565caccf49dba4f); Postgres was never restarted"
       },
       "b_the_machine_going_away": {
@@ -72,7 +140,13 @@
         },
         "teardown_with_its_capture": {
           "what": "base 2c578c91 sealed and frozen, then destroyed without `discard`: the platform ran the pre-teardown step and captured the disk (teardown.2c578c91…, listed 41 s after the destroy was asked)",
-          "prepare": { "snapshot": "ok, 121 ms", "containers": "FAILED after 10,073 ms: spawnSync docker ETIMEDOUT (the five workload containers were paused; cause not established: on this Mac's Docker 29.8.2 a forced removal of a paused container took 0.2 s, and `docker ps` in a frozen sandbox took 81 ms)", "sync": "ok, 196 ms", "whole": "ok, 5,931 ms: the manifest was written", "took": "10.2 s of the platform's 30 s" },
+          "prepare": {
+            "snapshot": "ok, 121 ms",
+            "containers": "FAILED after 10,073 ms: spawnSync docker ETIMEDOUT (the five workload containers were paused; cause not established: on this Mac's Docker 29.8.2 a forced removal of a paused container took 0.2 s, and `docker ps` in a frozen sandbox took 81 ms)",
+            "sync": "ok, 196 ms",
+            "whole": "ok, 5,931 ms: the manifest was written",
+            "took": "10.2 s of the platform's 30 s"
+          },
           "resume": {
             "command": "RLOCAL_RESUME=launchpad-86ec rlocal sandbox up (a fresh copy of the project directory; client at 0e4b428)",
             "sandbox": "af1d732b",
@@ -84,7 +158,16 @@
             "storesOnTheDisk": "Redis: 'DB loaded from disk', 3 keys, sum c9029e884c2c11a2: equal to the base's. Bucket: 3 files, sum 016e1a83c0cb721d: equal to the base's.",
             "postgres": "NOT shown for this leg: a resume from a teardown capture does not carry the mounted volume, and I ran the resume without --volume db=fork, so db was a new empty database (6 tables, 2 rows). Postgres starting by recovery from a paused state is shown in runs 1 and 3.",
             "check": "12 of 12",
-            "hostSwap": { "seconds": 180.4, "swapins": 68, "swapouts": 0, "swapUsedMbAfter": 6682, "load": [6.62, 4.86] }
+            "hostSwap": {
+              "seconds": 180.4,
+              "swapins": 68,
+              "swapouts": 0,
+              "swapUsedMbAfter": 6682,
+              "load": [
+                6.62,
+                4.86
+              ]
+            }
           }
         }
       }
@@ -95,34 +178,172 @@
       "command": "rlocal sandbox fork --labels f1,f2,f3,f4,f5 --size small (the default order at 396f892 and later: five copies of the one sealed base)",
       "seconds": 96,
       "forksRunningAfter": "42.1 to 42.2 s",
-      "forksReadyAfter": ["1m28s", "1m29s", "1m32s", "1m35s", "1m35s"],
-      "seal": { "answerMs": 4209, "freezeStepMs": 1325, "clientWholeMs": 3094, "clientAfterCheck": "ok" },
+      "forksReadyAfter": [
+        "1m28s",
+        "1m29s",
+        "1m32s",
+        "1m35s",
+        "1m35s"
+      ],
+      "seal": {
+        "answerMs": 4209,
+        "freezeStepMs": 1325,
+        "clientWholeMs": 3094,
+        "clientAfterCheck": "ok"
+      },
       "unsealAnswerMs": 1074,
       "baseAfter": "lock open, 12 of 12 checks, public /health 200 in 0.98 s, the same Postgres process as before the forks (no restart)",
       "data": {
-        "base": { "proofRows": 3, "proofSum": "16377d04abae7e175ea552820f5f0017", "dump": "b5c37d951e171972", "inserts": 955006, "redisKeys": 3, "redisSum": "c9029e884c2c11a2", "bucketFiles": 3, "bucketSum": "016e1a83c0cb721d" },
+        "base": {
+          "proofRows": 3,
+          "proofSum": "16377d04abae7e175ea552820f5f0017",
+          "dump": "b5c37d951e171972",
+          "inserts": 955006,
+          "redisKeys": 3,
+          "redisSum": "c9029e884c2c11a2",
+          "bucketFiles": 3,
+          "bucketSum": "016e1a83c0cb721d"
+        },
         "eachFork": "f1 to f5: the stores answer (select 1; PONG); proof rows 3 and sum 16377d04…; dump b5c37d951e171972 with 955,006 inserts; Redis 3 keys c9029e884c2c11a2; bucket 3 files 016e1a83c0cb721d; carried from 2c578c91; lock open; 12 of 12 checks. (In f1, f2 and f4 my first dump timed out at my script's 60 s with six dumps running at once; taken again one at a time, equal.)",
         "postgresInEachFork": "database system was interrupted; last known up at 2026-12-06 11:29:24 UTC (recovery), at 11:30:35 to 11:30:37",
         "equal": true
       },
-      "pace": { "samplerLeastMs": [20.2, 20.4, 20.8, 20.3, 20.3], "samplerMedianMs": [42.9, 26.4, 28.7, 34.4, 37.3], "stealMedian": [4, 5, 3, 4, 5], "upStartMarks": "not read" },
-      "hostSwap": { "seconds": 109.2, "swapins": 16, "swapouts": 0, "load": [4.33, 5.01] },
+      "pace": {
+        "samplerLeastMs": [
+          20.2,
+          20.4,
+          20.8,
+          20.3,
+          20.3
+        ],
+        "samplerMedianMs": [
+          42.9,
+          26.4,
+          28.7,
+          34.4,
+          37.3
+        ],
+        "stealMedian": [
+          4,
+          5,
+          3,
+          4,
+          5
+        ],
+        "upStartMarks": "not read"
+      },
+      "hostSwap": {
+        "seconds": 109.2,
+        "swapins": 16,
+        "swapouts": 0,
+        "load": [
+          4.33,
+          5.01
+        ]
+      },
       "sealKindsOnTheSameBase": {
         "stop": [
-          { "sealAnswerMs": 23875, "stopStepMs": 23276, "servicesBackAfterUnsealMs": 21640, "paceMsBefore": 183, "hostSwap": { "seconds": 115.8, "swapins": 12, "swapouts": 0, "load": [3.93, 4.08] } },
-          { "sealAnswerMs": 5542, "stopStepMs": 5339, "servicesBackAfterUnsealMs": 15930, "paceMsBefore": 57, "hostSwap": { "seconds": 70.2, "swapins": 3, "swapouts": 0, "load": [4.14, 3.79] } }
+          {
+            "sealAnswerMs": 23875,
+            "stopStepMs": 23276,
+            "servicesBackAfterUnsealMs": 21640,
+            "paceMsBefore": 183,
+            "hostSwap": {
+              "seconds": 115.8,
+              "swapins": 12,
+              "swapouts": 0,
+              "load": [
+                3.93,
+                4.08
+              ]
+            }
+          },
+          {
+            "sealAnswerMs": 5542,
+            "stopStepMs": 5339,
+            "servicesBackAfterUnsealMs": 15930,
+            "paceMsBefore": 57,
+            "hostSwap": {
+              "seconds": 70.2,
+              "swapins": 3,
+              "swapouts": 0,
+              "load": [
+                4.14,
+                3.79
+              ]
+            }
+          }
         ],
         "freeze": [
-          { "sealAnswerMs": 1414, "freezeStepMs": 1262, "unsealAnswerMs": 603, "servicesBackAfterUnsealMs": 1506, "paceMsBefore": 65, "hostSwap": { "seconds": 51.3, "swapins": 4, "swapouts": 0, "load": [4.02, 4.42] } }
+          {
+            "sealAnswerMs": 1414,
+            "freezeStepMs": 1262,
+            "unsealAnswerMs": 603,
+            "servicesBackAfterUnsealMs": 1506,
+            "paceMsBefore": 65,
+            "hostSwap": {
+              "seconds": 51.3,
+              "swapins": 4,
+              "swapouts": 0,
+              "load": [
+                4.02,
+                4.42
+              ]
+            }
+          }
         ],
         "note": "the first stop seal was taken about a minute after the base came up, at pace 183 ms; by the pace rule it is not like for like with the others (57 and 65 ms). The second stop seal and the freeze are."
       }
     }
   },
   "found": [
-    "The teardown prepare's container step failed on a frozen workload (10 s, docker timed out), and the prepare still wrote its manifest; the resume's check then read the capture as vouched while the record said the step had failed. Cause of the timeout not established.",
-    "A successor daemon's /state.frozen.durable is empty: the list is not kept in lock.json.",
-    "The platform keeps no capture of a sandbox whose init was ended; a guest whose processes are all killed is still listed RUNNING."
+    "FIXED 689b5fe: the teardown prepare's container step failed on a frozen workload and the prepare still wrote its manifest. Cause of that one timeout not established.",
+    "FIXED 689b5fe: a successor daemon's /state.frozen.durable was empty.",
+    "FIXED e7f683e: a container the guard gate held was started by nobody once the guard could be installed.",
+    "For the platform: it keeps no capture of a sandbox whose init was ended (SIGTERM to pid 1: FAILED, nothing to resume).",
+    "For the platform: a guest whose processes are all killed stays listed RUNNING, exec answers, 502 outside, pid 1 restarts nothing (ten minutes watched).",
+    "For the platform: a teardown capture does not carry the mounted volume; a resume's database is a fresh fork of the environment."
   ],
-  "cleanup": "sandboxes 09bf0369, f332d647, 2c578c91, its five forks and af1d732b destroyed by id; the template loop2-freeze-r30 and the capture teardown.2c578c91 are mine and are deleted at the end of the slot's use (see docs/speed/loop.md)"
+  "cleanup": "every sandbox of both slots destroyed by id (09bf0369, f332d647, 2c578c91 and its five forks, af1d732b, 8d1c7294, 92dfb099); the save loop2-freeze-r30 and the captures teardown.2c578c91 and teardown.8d1c7294 deleted; the environment listed none of mine live at 12:27Z",
+  "stopAgainstFreeze": "The stop seal against the freezing seal at like pace (seal answered 5.5 s against 1.4 s; services back 15.9 s against 1.5 s) is ONE SAMPLE EACH: a direction, not a distribution.",
+  "secondSlot": {
+    "where": "raildev, slot 2, 12:10:24Z to 12:27:51Z; one small sandbox (8d1c7294) and its resume (92dfb099)",
+    "how": "by hand with scratch scripts, as the first slot; all measured unless a line says unit or read",
+    "tree": {
+      "synced": "the sandbox's /opt/rlocal/src hashed equal to `git archive 689b5fe src` (0e0890665100aa64)",
+      "put": "for the guard leg's last step only, src/docker.ts and src/cli.ts were put into the sandbox as they are at e7f683e (the fix that step found)",
+      "client": "this machine's tree at e7f683e for the resume"
+    },
+    "A_the_prepare_rule": {
+      "rule": "fixed in 689b5fe (unit): a prepare whose containers or sync step failed writes no manifest, records `whole` as not written, and the capture reads as a crash image; workload removal kills paused containers first",
+      "live": "the frozen base's teardown prepare with 689b5fe: containers step 2,691 ms, ok (removed the workload), manifest written, whole 3,475 ms",
+      "pausedIsNotSlow": "in the guest, `docker rm --force` of a paused container took 603 ms and `docker kill` of one 437 ms",
+      "notEstablished": "why the first slot's containers step timed out at its 10 s. A paused container is not slow to remove here, so the pause alone does not explain it; it was not reproduced."
+    },
+    "B_resume_from_a_frozen_teardown_capture_with_the_volume_forked": {
+      "base": "8d1c7294, started from my save loop2-freeze-r30 in 87.6 s; sealed frozen (seal 967 ms); before: marker rows 2, dump 5de3c35ce96d5cc2 (955,005 inserts), Redis 2 keys 3efcc8274d5ee424, bucket 2 files 2a157aa5ecda99d2",
+      "teardown": "destroyed with its capture; the capture was listed about 22 s later",
+      "resume": "RLOCAL_RESUME with --volume db=fork: 78.5 s, sandbox 92dfb099",
+      "captureCheck": "vouched: the manifest is its own teardown step's, no newer file in 6 trees",
+      "lock": "preparing, then open (data fresh, by the caller; 3,369 ms)",
+      "frozenCgroups": 0,
+      "onTheDisk": "Redis and the bucket: checksums EQUAL to the base's",
+      "postgres": "NOT the base's paused Postgres. A teardown capture does not carry the mounted volume, so the resume's database is the environment's fork: started by recovery (\"database system was interrupted … automatic recovery in progress\"), users/posts/follows/likes 5,000/200,000/150,000/600,000 (the fixture's recorded counts), dump b574dc451190b91c with 955,003 inserts. The base's two marker rows are not in it, and its dump differs from the base's, as it must.",
+      "checks": "12 of 12",
+      "reading": "What was asked was 'recovered, rows and dump equal'. Recovered: yes. Rows and dump equal to the frozen base: no, and by the platform's design not possible on this path; equal to the environment's fixture by the four table counts. Whether that makes B green is the coordinator's call.",
+      "swap": "this Mac over the resume: 32 pages in, 0 out, 6,666 MB used"
+    },
+    "durable": "lock.json keeps the frozen stores' durable list and a successor daemon restores it (689b5fe, unit; not asked live)",
+    "guard_gate_live": {
+      "asBuilt": "The guard is NOT installed when a daemon starts. With the table deleted and the daemon started again, it was absent for the 10 s watched. It is installed at the first need.",
+      "installedAtNeed": "a service's process killed by its host pid (`docker kill` counts as asked, and is left): the table was present 1 s later (20 lines, chains private/output/forward, 2 drops) and the container Up at 3 s",
+      "madeToFail": "with an `nft` that fails first on PATH: the container was held for the 25 s watched; /state.notStarted said \"this machine's guard has not been verified in this boot, so nothing found on the disk is started (… could not be installed (Error: Could not process rule: Operation not permitted …\"",
+      "found": "with the real nft again, a successor daemon did not start the held container in 40 s and /state said nothing of it (exit 137 read as stopped on purpose). Fixed in e7f683e (unit): the supervisor keeps what it owes in not-started.json, asks again every 30 s, and a successor takes the kept names as due.",
+      "afterTheFix": "with e7f683e's two files put in: the successor installed the guard and the container was Up 1 s after it answered",
+      "open": [
+        "the daemon does not install the guard at its own start; the review's text says it does",
+        "a successor's /state.notStarted kept five stale 'the workspace is not open' rows from the bring-up while the lock was open (seen once, earlier in the leg; not fixed)"
+      ]
+    }
+  }
 }
