@@ -155,6 +155,8 @@ export interface TemplateRecord {
   savedAt: string;
   /** The sandbox it was saved from. */
   from: string;
+  /** That sandbox's name (a save can be resumed by it: the platform's own list does not say what a save was taken from). */
+  fromName?: string;
   project?: string;
   environment?: string;
   /** The project's directory name inside the sandbox. */
@@ -1422,7 +1424,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     if (!environment) throw new Error(`Resuming ${resumeName} needs the environment it was in: pass --railway-project and --railway-environment.`);
     const [live, captures] = await Promise.all([liveSandboxes(environment), listCaptures(environment)]);
     const exported = gitIn(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/", "refs/rlocal/"], { allowFailure: true }).out.split("\n").filter(Boolean).map(line => ({ commit: line.slice(0, line.indexOf(" ")), ref: line.slice(line.indexOf(" ") + 1) }));
-    resumed = chooseResume(resumeName, live, captures, exported);
+    resumed = chooseResume(resumeName, live, withSources(captures, readTemplates(loaded)), exported);
     mark("resume:chosen", { how: resumed.how });
     if (resumed.how === "nothing") throw new Error(`Nothing named ${resumeName} can be resumed: no sandbox of that name is running in this environment, the platform holds no capture or save of one, and this repository holds no branch it exported.`);
     if (resumed.how === "ambiguous") throw new Error(`More than one sandbox was named ${resumeName}. Say which by its id:\n${resumed.candidates.map(each => `  ${each.from}  captured ${each.capturedAt}  (${each.key})`).join("\n")}`);
@@ -2201,6 +2203,7 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
     name,
     savedAt: new Date().toISOString(),
     from: box.id,
+    ...(box.name ? { fromName: box.name } : {}),
     ...(saved.project ? { project: saved.project } : {}),
     environment: saved.environment,
     slug: loaded.plan.slug,
@@ -2373,6 +2376,19 @@ export type Resume =
  * disk; if sandboxes that shared the name left several, the newest is NOT guessed: they are listed, and the id says
  * which. (3) Only refs exported into this repository: a new sandbox seeded from them. `wanted` is a name or an id.
  */
+/**
+ * The platform lists a named save with no source (a teardown capture has one). This checkout's own record of the save
+ * says which sandbox it was taken from: filled in, so "resume <sandbox name>" finds the save. Automatic templates are
+ * never a sandbox's saved state and are left as they are.
+ */
+export function withSources<Row extends { key: string; sourceSandboxId?: string | null; sourceSandboxName?: string | null }>(captures: Row[], templates: Record<string, Pick<TemplateRecord, "from" | "fromName" | "automatic">>): Row[] {
+  return captures.map(row => {
+    const known = templates[row.key];
+    if (!known || known.automatic || row.sourceSandboxId || row.sourceSandboxName) return row;
+    return { ...row, sourceSandboxId: known.from, ...(known.fromName ? { sourceSandboxName: known.fromName } : {}) };
+  });
+}
+
 export function chooseResume(wanted: string, live: Array<{ id: string; name?: string | null; status: string }>, captures: Array<{ key: string; createdAt: string; sourceSandboxId?: string | null; sourceSandboxName?: string | null; teardownPrepare?: string | null; volumeMountPaths: string[] }>, refs: Array<{ ref: string; commit: string }>): Resume {
   const running = live.find(box => (box.name === wanted || box.id === wanted) && !/DESTROY|FAILED|ERROR|STOPPED/.test(box.status));
   if (running) return { how: "running", id: running.id, name: running.name ?? wanted };

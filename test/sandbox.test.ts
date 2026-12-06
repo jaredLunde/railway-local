@@ -640,3 +640,24 @@ test("before a base is copied its rlocal is brought to this checkout's tree: not
   assert.equal(failed.ok, false);
   assert.equal((await bring()).sent, 1);
 });
+
+test("resume by a sandbox's name finds a named save of it: the platform lists a save with no source, this checkout's record of the save has it", async () => {
+  const { chooseResume, withSources } = await import("../src/sandbox.ts");
+  // As raildev lists them (read live): a named save and an automatic template, both with no source.
+  const listed = [
+    { key: "before-refactor", createdAt: "2026-12-06T02:55:03.584Z", sourceSandboxId: null, sourceSandboxName: null, teardownPrepare: null, volumeMountPaths: ["/data/db"] },
+    { key: "auto-app-b9b9c48436c97882", createdAt: "2026-12-06T02:46:20.494Z", sourceSandboxId: null, sourceSandboxName: null, teardownPrepare: null, volumeMountPaths: [] },
+  ];
+  const refs = [{ ref: "refs/remotes/rlocal-7a43e185/app-c1cd", commit: "44188fb9" }];
+  // Without the record the save is not found, and the resume falls to what was exported (everything rebuilt).
+  assert.equal(chooseResume("app-c1cd", [], listed, refs).how, "refs");
+  const records = { "before-refactor": { from: "7a43e185-611b", fromName: "app-c1cd" }, "auto-app-b9b9c48436c97882": { from: "7a43e185-611b", fromName: "app-c1cd", automatic: true } };
+  const chosen = chooseResume("app-c1cd", [], withSources(listed, records), refs);
+  assert.equal(chosen.how, "capture");
+  assert.deepEqual(chosen.how === "capture" && [chosen.key, chosen.from, chosen.name, chosen.kind], ["before-refactor", "7a43e185-611b", "app-c1cd", "save"]);
+  // By the sandbox's id too; an automatic template is never taken for a sandbox's saved state; a row that has a source keeps it.
+  assert.equal(chooseResume("7a43e185-611b", [], withSources(listed, records), []).how, "capture");
+  assert.equal(withSources(listed, records)[1]!.sourceSandboxId, null);
+  const own = [{ key: "teardown.x", sourceSandboxId: "x", sourceSandboxName: "n" }];
+  assert.deepEqual(withSources(own, { "teardown.x": { from: "y" } }), own);
+});
