@@ -1670,3 +1670,19 @@ stop against freeze figures in the table above are one sample each.
   that throws is recorded as the last check, failed. A record that cannot be written removes the one before it and
   `/state.checkRecordLost` says so. A named limit, not seen by any of this: a request through the sandbox's own
   address that writes data.
+
+### The seal's holders are counted (decision `one-manifest-per-take`, after run 30-D; unit only)
+
+Read from the code, for run 30-D: the automatic save's `/hold` is not a seal. While it is held the lock is open and
+nothing is frozen or stopped; only builds and applies do not start, so the save's capture is of a running base.
+`/release` thaws nothing (it only lets queued builds start, and does nothing at all under a seal), so the fork's
+seal stood when the save released. Not run.
+
+Built: `/seal { token, by, forSec }` makes its asker a holder. A seal asked while the base is sealed joins (`joined:
+true`, the base as that seal left it); asked while another seal is being taken it waits for that seal, not for its
+holder. `/unseal { token }` releases that holder only: `stillSealed: true` while others hold, a thaw at the last.
+A token that holds nothing is refused in words while others hold; `force: true` lifts them all. A holder with a
+token holds for 15 minutes unless it says otherwise (at most 60) or asks again; one whose time runs out is dropped
+and said (`/state.sealLapsed`), is told `lapsed: true` if it comes back, and if it was the last the daemon opens the
+base. An asker that names no token is one shared holder with no time, as before. `/state.sealHolders` lists them;
+lock.json keeps them for a successor.

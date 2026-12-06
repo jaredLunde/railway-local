@@ -653,6 +653,7 @@ export class WorkspaceCore {
   close(): void {
     clearTimeout(this.startTimer);
     clearTimeout(this.holdTimer);
+    clearTimeout(this.sealerTimer);
     clearInterval(this.lagTimer);
     clearInterval(this.sessionTimer);
     this.workspace.close();
@@ -916,14 +917,14 @@ export class WorkspaceCore {
       if (!held && !this.downNow && !this.frozenNow) return void rmSync(this.lockFile(), { force: true });
       mkdirSync(this.options.stateDir, { recursive: true });
       const temp = `${this.lockFile()}.tmp-${process.pid}`;
-      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, ...(this.frozenNow ? { kind: "freeze", frozen: true, durable: this.durable } : {}), sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
+      writeFileSync(temp, `${JSON.stringify({ sandbox: this.options.sandbox?.id ?? "", lock: held ? this.lockNow : "open", down: this.downNow, ...(this.frozenNow ? { kind: "freeze", frozen: true, durable: this.durable } : {}), ...(this.sealers.size ? { holders: [...this.sealers].map(([token, holder]) => ({ token, ...holder })) } : {}), sinceSeal: [...this.sinceSeal].sort(), at: new Date().toISOString() })}\n`);
       renameSync(temp, this.lockFile());
     } catch {}
   }
 
   /** At start, before anything is served: the state the daemon before this one was in. */
   private takeLock(): void {
-    let kept: { sandbox?: string; lock?: LockState; down?: boolean; frozen?: boolean; durable?: string[]; sinceSeal?: string[] } | undefined;
+    let kept: { sandbox?: string; lock?: LockState; down?: boolean; frozen?: boolean; durable?: string[]; sinceSeal?: string[]; holders?: Array<{ token?: string; by?: string; since?: number; until?: number }> } | undefined;
     try {
       kept = JSON.parse(readFileSync(this.lockFile(), "utf8")) as typeof kept;
     } catch {}
@@ -938,7 +939,13 @@ export class WorkspaceCore {
     // And what that freeze made durable, for the successor's /state.
     if (this.frozenNow && Array.isArray(kept.durable)) this.durable = kept.durable.map(String);
     if (kept.lock === "sealed" || kept.lock === "closing") this.lockNow = kept.lock;
-    else if (kept.lock === "sealing") {
+    // The seal's holders, as the daemon before this one knew them: each still lifts its own, and one whose time has
+    // passed lapses at once (the timer is armed at the first look).
+    if (kept.lock === "sealed") {
+      for (const holder of kept.holders ?? []) this.sealers.set(String(holder.token ?? ""), { by: String(holder.by ?? "a take"), since: Number(holder.since) || Date.now(), ...(Number(holder.until) > 0 ? { until: Number(holder.until) } : {}) });
+      this.armSealers();
+    }
+    if (kept.lock === "sealing") {
       // A seal was begun and its daemon went before it ended: nobody was told "sealed", so it is not. Containers
       // may be stopped: the workspace is open and the services are started again, as after an unseal.
       this.downNow = true;
@@ -1065,7 +1072,61 @@ export class WorkspaceCore {
     try {
       data = this.manifest().data;
     } catch {}
-    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+    return { lock: this.lock, ...(data ? { data } : {}), ...(this.down ? { down: true } : {}), ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.sealers.size ? { sealHolders: this.sealersSaid() } : {}), ...(this.lapsed.length ? { sealLapsed: this.lapsed.map(row => ({ by: row.by, ...(row.token ? { token: row.token.slice(0, 12) } : {}), at: new Date(row.at).toISOString() })) } : {}), ...(this.fellBack && this.lock === "sealed" ? { sealFellBack: this.fellBack } : {}), ...this.notStartedState(), ...(this.unnamed ? { manifestUnnamed: this.unnamed } : {}), ...(this.recordLost ? { checkRecordLost: this.recordLost } : {}), ...this.guardState(), ...(this.lock === "sealing" && this.sealWaitSince !== undefined && this.inHand() ? { sealing: { waitingFor: this.inHand()!, forMs: Date.now() - this.sealWaitSince } } : {}), ...(this.down && this.startFailed ? { startFailed: this.startFailed } : {}), ...this.servicesState(), ...(this.held ? { hold: { until: new Date(this.held.until).toISOString(), by: this.held.by, forMs: Date.now() - this.held.since, queued: this.wanted > Math.max(this.applied, this.failure?.generation ?? 0) } } : {}), ...(this.interrupted ? { interrupted: this.interrupted } : {}), ...(this.carriedState() ? { carried: this.carriedState() } : {}), loop: { ...this.loopLag(), snapshotMs: this.snapshotMs, ...(slowSyncCalls().length ? { blocks: slowSyncCalls() } : {}) }, ...(this.options.session ? { alive: { session: this.options.session(), ...this.workInHand() } } : {}), clients: this.clients.length, ...(this.sessionAsks.asked ? { sessionAsks: this.sessionAsks } : {}), builds: { started: this.builds, superseded: this.superseded, unbuilt: this.unbuilt, ...(this.building ? { building: this.buildingGeneration } : {}) }, ...(this.building && this.options.machine?.() ? { machine: this.options.machine() } : {}), ...this.homeState(), holds: { ...this.holds }, ...(this.options.mark ? { router: { local: this.router.local, publicHeld: this.router.publicHeld, publicUnheld: this.router.publicUnheld, stale: this.router.stale, unheldWhilePending: this.router.unheldWhilePending, ...(this.router.daemonGone ? { daemonGone: this.router.daemonGone } : {}), ...(this.router.staleSamples.length ? { staleSamples: this.router.staleSamples } : {}), errors: [...this.seenErrors.values()].reduce((sum, row) => sum + row.count, 0) } } : {}), ...(this.step ? { step: this.step } : {}), manifest: this.manifest(), ...(this.lastSnapshot?.error ? { snapshotFailed: { generation: this.lastSnapshot.generation, error: this.lastSnapshot.error } } : {}), ...this.verifiedState(), ...(this.options.teardown?.() ? { teardown: this.options.teardown() } : {}), ...(this.headMoved ? { headMoved: this.headMoved } : {}), ...(this.sinceSeal.size ? { changedWhileSealed: [...this.sinceSeal].sort() } : {}) };
+  }
+
+  // ---- who holds the seal (decision one-manifest-per-take): takes of this disk may overlap ----
+
+  /**
+   * The seal's holders, by token ("" is the one holder of every asker that names no token: as before this, asking
+   * again is the same holder and one unseal lifts it). The base stays sealed from the first holder taken to the
+   * last one released: a seal asked while it is sealed JOINS, and one holder's unseal never thaws the base under
+   * another. A holder with a token has a time (`until`): one whose client died lapses and is said, and if it was
+   * the last the base is opened, so a dead client leaves neither a sealed machine nor a holder nobody can release.
+   * Kept in lock.json with the lock, so a successor daemon knows them.
+   */
+  private readonly sealers = new Map<string, { by: string; since: number; until?: number }>();
+  /** Holders whose time ran out, newest last (at most ten): a take whose holder lapsed was not sealed to its end. */
+  private readonly lapsed: Array<{ token: string; by: string; at: number }> = [];
+  private sealerTimer: NodeJS.Timeout | undefined;
+
+  private holdSeal(options: { token?: string; by?: string; forMs?: number }, now = Date.now()): void {
+    const token = safeId(options.token ?? "") ?? "";
+    const was = this.sealers.get(token);
+    const forMs = Math.max(1000, Math.min(options.forMs ?? SEAL_HOLDER_MS, SEAL_HOLDER_MAX_MS));
+    // Asked again by the same holder: the same holder, its time counted from now.
+    this.sealers.set(token, { by: options.by ?? was?.by ?? (token ? "a take" : "an asker that named no token"), since: was?.since ?? now, ...(token ? { until: now + forMs } : {}) });
+    this.keepLock();
+    this.armSealers();
+  }
+
+  private sealersSaid(): Array<{ by: string; token?: string; since: string; until?: string }> {
+    return [...this.sealers].map(([token, holder]) => ({ by: holder.by, ...(token ? { token: token.slice(0, 12) } : {}), since: new Date(holder.since).toISOString(), ...(holder.until ? { until: new Date(holder.until).toISOString() } : {}) }));
+  }
+
+  private armSealers(): void {
+    clearTimeout(this.sealerTimer);
+    this.sealerTimer = undefined;
+    const next = Math.min(Infinity, ...[...this.sealers.values()].map(holder => holder.until ?? Infinity));
+    if (!Number.isFinite(next)) return;
+    this.sealerTimer = setTimeout(() => void this.lapseSealers(), Math.max(0, next - Date.now()) + 5);
+    this.sealerTimer.unref();
+  }
+
+  /** Holders whose time has run out go, and are said; the last one gone opens the base, as its own unseal would. */
+  private async lapseSealers(now = Date.now()): Promise<void> {
+    let gone = 0;
+    for (const [token, holder] of [...this.sealers]) {
+      if (holder.until === undefined || holder.until > now) continue;
+      this.sealers.delete(token);
+      this.lapsed.push({ token, by: holder.by, at: now });
+      if (this.lapsed.length > 10) this.lapsed.shift();
+      gone += 1;
+    }
+    this.armSealers();
+    if (gone === 0) return;
+    this.keepLock();
+    if (this.sealers.size === 0 && this.lock === "sealed") await this.unseal({ lapse: true }).catch(() => undefined);
   }
 
   /**
@@ -1074,8 +1135,16 @@ export class WorkspaceCore {
    * generation are recorded, and the disk is synced. If a container will not stop, the lock reopens and the answer
    * names it.
    */
-  async seal(options: { waitMs?: number; kind?: "stop" | "freeze" } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[] }> {
-    if (this.lock === "sealed") return { ok: true, manifest: this.manifest() };
+  async seal(options: { waitMs?: number; kind?: "stop" | "freeze"; token?: string; by?: string; forMs?: number } = {}): Promise<{ ok: boolean; reason?: string; container?: string; manifest?: Manifest; snapshot?: SnapshotResult; frozen?: { durable: string[] }; fellBack?: string; steps?: StepTime[]; joined?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]> }> {
+    // Another seal is being taken right now: this one waits for THAT seal to end and joins it (or, if it was given
+    // up, takes its own). It never waits for the other holder to release.
+    if (this.lock === "sealing") await this.until(() => this.lock !== "sealing", options.waitMs ?? 10 * 60_000);
+    // Sealed already (by another take, or by this asker before): joined. The base is as that seal left it, whatever
+    // kind this one asked for, and stays so until the last holder releases.
+    if (this.lock === "sealed") {
+      this.holdSeal(options);
+      return { ok: true, manifest: this.manifest(), joined: true, ...(this.frozen ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), holders: this.sealersSaid() };
+    }
     if (this.lock !== "open") return { ok: false, reason: `the workspace is ${this.lock}` };
     this.sinceSeal.clear();
     this.lock = "sealing";
@@ -1143,7 +1212,8 @@ export class WorkspaceCore {
     this.lock = "sealed";
     this.upAgain.clear();
     this.restarted = undefined;
-    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps };
+    this.holdSeal(options);
+    return { ok: true, manifest, snapshot: taken, ...(freeze ? { frozen: { durable: this.durable } } : {}), ...(this.fellBack ? { fellBack: this.fellBack } : {}), steps, holders: this.sealersSaid() };
   }
 
   /**
@@ -1153,8 +1223,24 @@ export class WorkspaceCore {
    * as it comes up), and a start that fails is reported as a failed build is. `wait: true` answers only when the
    * start has ended, with how it ended.
    */
-  async unseal(options: { wait?: boolean } = {}): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome & { pending?: boolean }; steps?: StepTime[] }> {
+  async unseal(options: { wait?: boolean; token?: string; force?: boolean; lapse?: boolean } = {}): Promise<{ ok: boolean; reason?: string; changedWhileSealed?: string[]; started?: BuildOutcome & { pending?: boolean }; steps?: StepTime[]; stillSealed?: true; lapsed?: true; holders?: ReturnType<WorkspaceCore["sealersSaid"]> }> {
+    const token = safeId(options.token ?? "") ?? "";
+    // A holder whose time ran out is told so, whatever the lock is now: its take was not sealed to its end.
+    const ranOut = token ? this.lapsed.find(row => row.token === token) : undefined;
+    if (ranOut) return { ok: false, lapsed: true, reason: `this holder's time ran out at ${new Date(ranOut.at).toISOString()} and it was released then: the base may have been opened under its take since, which is not vouched for by this seal`, holders: this.sealersSaid() };
     if (this.lock !== "sealed") return { ok: false, reason: `the workspace is ${this.lock}, not sealed` };
+    // One holder releases its own hold, never another's (`force`: a person's word lifts them all; `lapse`: the
+    // last holder's time ran out, and nobody holds).
+    if (options.force) this.sealers.clear();
+    else if (!options.lapse && this.sealers.size > 0) {
+      if (!this.sealers.has(token)) return { ok: false, reason: `the seal is held by ${this.sealers.size === 1 ? "another take" : `${this.sealers.size} other takes`} (${this.sealersSaid().map(holder => holder.by).join(", ")}): it is not this asker's to lift; each lifts its own, or its time runs out`, holders: this.sealersSaid() };
+      this.sealers.delete(token);
+    }
+    this.armSealers();
+    if (this.sealers.size > 0) {
+      this.keepLock();
+      return { ok: true, stillSealed: true, holders: this.sealersSaid() };
+    }
     const steps: StepTime[] = [];
     const did = stepTimer("unseal", steps);
     // A frozen workload is thawed before the workspace opens. A container that is not running afterwards (it died
@@ -2035,8 +2121,8 @@ export class WorkspaceCore {
       return { status: taken.held ? 200 : 409, reply: { where: this.where(), ...taken } };
     }
     if (route === "/release") return { status: 200, reply: { where: this.where(), ...this.release() } };
-    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}) })) } };
-    if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true })) } };
+    if (route === "/seal") return { status: 200, reply: { where: this.where(), ...(await this.seal({ ...(Number(body.waitSec) > 0 ? { waitMs: Number(body.waitSec) * 1000 } : {}), ...(body.kind === "stop" || body.kind === "freeze" ? { kind: body.kind } : {}), ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(typeof body.by === "string" && body.by ? { by: body.by.slice(0, 80) } : {}), ...(Number(body.forSec) > 0 ? { forMs: Number(body.forSec) * 1000 } : {}) })) } };
+    if (route === "/unseal") return { status: 200, reply: { where: this.where(), ...(await this.unseal({ wait: body.wait === true, ...(typeof body.token === "string" && body.token ? { token: body.token } : {}), ...(body.force === true ? { force: true } : {}) })) } };
     if (route === "/close") return { status: 200, reply: { where: this.where(), ...this.closing() } };
     if (route === "/edit" || route === "/run") {
       // Sealed for a fork or a save: wait, bounded, for it to be lifted; closing: refused at once. Reads go on.
@@ -2487,6 +2573,10 @@ export class WorkspaceCore {
 
 /** After a start after a seal fails: when it is tried again by itself (ms after each failure); then it stays failed. */
 export const START_AGAIN_MS = [10_000, 60_000];
+
+/** A seal's holder that named a token holds for this long unless it says otherwise or asks again, and never longer than the second. */
+export const SEAL_HOLDER_MS = 15 * 60_000;
+export const SEAL_HOLDER_MAX_MS = 60 * 60_000;
 
 /** The longest a hold over a capture lasts before it lifts by itself. */
 export const HOLD_MAX_MS = 60_000;

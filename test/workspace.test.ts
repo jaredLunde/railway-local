@@ -1727,6 +1727,109 @@ test("the record's limits narrowed (review round 20 e2, e3; decision record-limi
   await assert.rejects(workloadIds("launchpad", async () => ({ status: 1, stdout: "", stderr: "no" })));
 });
 
+test("the seal's holders are counted (decision one-manifest-per-take; run 30-D): a seal asked while sealed joins; one holder's unseal never thaws the base under another; the last release thaws; a holder that dies lapses and is said; a capture's hold is not a seal and its release thaws nothing", async () => {
+  const { WorkspaceCore } = await import("../src/workspace-server.ts");
+  const { root, state } = scratch();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  const did: string[] = [];
+  const options = {
+    root,
+    stateDir: state,
+    quietMs: 20,
+    sandbox: { id: "the-base" },
+    build: async () => ({ ok: true }),
+    sealKind: () => "freeze" as const,
+    stopServices: async () => (did.push("stop"), { ok: true }),
+    freezeServices: async () => (did.push("freeze"), { ok: true, frozen: ["api-1", "db-1"], durable: ["db: postgres: CHECKPOINT"] }),
+    thawServices: async () => (did.push("thaw"), { ok: true, missing: [] as string[] }),
+    restartServices: async () => (did.push("restart"), { ok: true }),
+  };
+  type Holders = Array<{ by: string; token?: string; since: string; until?: string }>;
+  type Sealed = { ok: boolean; joined?: true; frozen?: unknown; holders?: Holders; reason?: string; stillSealed?: true; lapsed?: true };
+  let daemon = new WorkspaceCore(options).start();
+  const post = async (route: string, body: Record<string, unknown> = {}) => (await daemon.handle(route, body)).reply as Sealed & Record<string, unknown>;
+  const holders = () => ((daemon.state() as { sealHolders?: Holders }).sealHolders ?? []).map(row => `${row.by}:${row.token ?? ""}`);
+  try {
+    await daemon.barrier();
+    // Run 30-D as it was: the automatic save takes the capture's HOLD. That is not a seal: the lock is open and
+    // nothing is frozen or stopped (only builds and applies do not start).
+    assert.equal((await post("/hold", { waitSec: 0, forSec: 60, by: "automatic save" })).held, true);
+    assert.deepEqual([daemon.lock, did, (daemon.state() as { frozen?: unknown }).frozen], ["open", [], undefined]);
+    // A fork seals while the save's hold is held: it does not wait for the hold, and is the seal's one holder.
+    const fork = await post("/seal", { token: "fork-1", by: "fork" });
+    assert.deepEqual([fork.ok, fork.joined, Boolean(fork.frozen), daemon.lock, did, holders()], [true, undefined, true, "sealed", ["freeze"], ["fork:fork-1"]]);
+    // The save releases its hold: the fork's seal stands; nothing is thawed under the fork's copy.
+    assert.equal((await post("/release", { by: "automatic save" })).released, true);
+    assert.deepEqual([daemon.lock, did], ["sealed", ["freeze"]]);
+
+    // The decision's overlap, with two takes that both seal: the save joins the fork's seal.
+    const save = await post("/seal", { token: "save-1", by: "save", kind: "stop" });
+    assert.deepEqual([save.ok, save.joined, Boolean(save.frozen), did, holders()], [true, true, true, ["freeze"], ["fork:fork-1", "save:save-1"]], "joined as the seal is (frozen), nothing stopped or frozen again");
+    // A second fork joins too, and an asker with no token is one more holder.
+    assert.equal((await post("/seal", { token: "fork-2", by: "fork" })).joined, true);
+    assert.equal((await post("/seal", {})).joined, true);
+    assert.equal(holders().length, 4);
+    // The first fork releases: still sealed, said; nothing thawed.
+    const first = await post("/unseal", { token: "fork-1" });
+    assert.deepEqual([first.ok, first.stillSealed, daemon.lock, did, holders()], [true, true, "sealed", ["freeze"], ["save:save-1", "fork:fork-2", "an asker that named no token:"]]);
+    // Asked to lift with a token that holds nothing, or with none after the tokenless holder went: refused, in words.
+    assert.equal((await post("/unseal", {})).stillSealed, true);
+    const stranger = await post("/unseal", { token: "somebody-else" });
+    assert.deepEqual([stranger.ok, daemon.lock], [false, "sealed"]);
+    assert.match(String(stranger.reason), /the seal is held by 2 other takes \(save, fork\): it is not this asker's to lift/);
+    assert.equal((await post("/unseal", {})).ok, false, "an asker with no token holds nothing now");
+    assert.deepEqual([daemon.lock, did], ["sealed", ["freeze"]]);
+    // A successor daemon knows the holders (lock.json), and each still lifts its own.
+    daemon.close();
+    daemon = new WorkspaceCore(options).start();
+    assert.deepEqual([daemon.lock, holders()], ["sealed", ["save:save-1", "fork:fork-2"]]);
+    assert.equal((await post("/unseal", { token: "save-1" })).stillSealed, true);
+    // The last holder releases: thawed, open, no holder said.
+    const last = await post("/unseal", { token: "fork-2", wait: true });
+    assert.deepEqual([last.ok, last.stillSealed, daemon.lock, did, holders()], [true, undefined, "open", ["freeze", "thaw"], []]);
+
+    // A holder that dies: its time runs out, it is said, and it does not keep the base sealed under the living.
+    did.length = 0;
+    assert.equal((await post("/seal", { token: "dies", by: "a fork whose client died", forSec: 1 })).ok, true);
+    assert.equal((await post("/seal", { token: "lives", by: "save", forSec: 600 })).joined, true);
+    for (let tries = 0; holders().length !== 1 && tries < 400; tries += 1) await sleep(10);
+    assert.deepEqual([holders(), daemon.lock, did], [["save:lives"], "sealed", ["freeze"]], "lapsed alone: the other holder's seal stands");
+    const lapsedSaid = (daemon.state() as { sealLapsed?: Array<{ by: string; token?: string; at: string }> }).sealLapsed;
+    assert.deepEqual([lapsedSaid?.length, lapsedSaid?.[0]?.by, lapsedSaid?.[0]?.token], [1, "a fork whose client died", "dies"]);
+    // Should it come back after all, it is told its take was not sealed to its end.
+    const back = await post("/unseal", { token: "dies" });
+    assert.deepEqual([back.ok, back.lapsed, daemon.lock], [false, true, "sealed"]);
+    assert.equal((await post("/unseal", { token: "lives", wait: true })).ok, true);
+    assert.deepEqual([daemon.lock, did], ["open", ["freeze", "thaw"]]);
+    // The LAST holder dying: the base is opened by the daemon itself, as its own unseal would.
+    did.length = 0;
+    assert.equal((await post("/seal", { token: "alone", by: "a save whose client died", forSec: 1 })).ok, true);
+    for (let tries = 0; daemon.lock !== "open" && tries < 400; tries += 1) await sleep(10);
+    assert.deepEqual([daemon.lock, did, holders()], ["open", ["freeze", "thaw"], []]);
+    // Asked again by its holder, its time counts from now: it does not lapse while it keeps asking.
+    did.length = 0;
+    await post("/seal", { token: "renews", by: "fork", forSec: 1 });
+    await sleep(600);
+    assert.equal((await post("/seal", { token: "renews", by: "fork", forSec: 1 })).joined, true);
+    await sleep(600);
+    assert.deepEqual([daemon.lock, holders()], ["sealed", ["fork:renews"]]);
+    // A person's word lifts them all.
+    await post("/seal", { token: "other", by: "save" });
+    assert.equal((await post("/unseal", { force: true, wait: true })).ok, true);
+    assert.deepEqual([daemon.lock, holders()], ["open", []]);
+    // As before this for an asker that names no token: sealing again is the same holder, and one unseal lifts it.
+    await post("/seal", {});
+    await post("/seal", {});
+    assert.equal(holders().length, 1);
+    assert.equal((await post("/unseal", { wait: true })).ok, true);
+    assert.equal(daemon.lock, "open");
+  } finally {
+    daemon.close();
+  }
+});
+
 test("seal-freeze-3: the freeze is the default seal; RLOCAL_SEAL=stop is the switch back, and the daemon takes its seal from that", async () => {
   const { sealKindOf } = await import("../src/docker.ts");
   assert.deepEqual([sealKindOf({}), sealKindOf({ RLOCAL_SEAL: "" }), sealKindOf({ RLOCAL_SEAL: "freeze" }), sealKindOf({ RLOCAL_SEAL: "stop" }), sealKindOf({ RLOCAL_SEAL: " stop " }), sealKindOf({ RLOCAL_SEAL: "other" })], ["freeze", "freeze", "freeze", "stop", "stop", "freeze"]);
