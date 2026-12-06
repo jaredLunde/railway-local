@@ -3425,8 +3425,10 @@ async function sandboxSaveHeld(loaded: Loaded, flags: Partial<SandboxFlags>, raw
   // A sealed save starts no `sandbox exec` process (take-steps-in-the-daemon): the record goes through the Files API,
   // whole or not at all (written beside and renamed), and is flushed by the manifest's own syncs under the seal. The
   // exec only when the Files API did not take it.
-  const wrote = sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: "" }), () => recordByExec()) : await recordByExec();
-  mark("save:record-written", { box: box.id });
+  let recordBy: "files" | "exec" = sealedSave ? "files" : "exec";
+  const wrote = sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: "" }), () => ((recordBy = "exec"), recordByExec())) : await recordByExec();
+  // Which way it went, and what was sent: whoever reads the file on the disk can tell it is these bytes.
+  mark("save:record-written", { box: box.id, by: recordBy, path: TEMPLATE_FILE, bytes: recordBytes.length, sha256: createHash("sha256").update(recordBytes).digest("hex") });
   if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
   if (automatic && workspacePath()) {
     // copy-always-preparing: the daemon writes its own manifest with its own id (`/saved`, the one writer of that file),

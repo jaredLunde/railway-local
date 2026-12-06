@@ -456,7 +456,15 @@ export async function startSession(target: SandboxTarget, options: { force?: boo
  * beside it and renamed.
  */
 export async function uploadFile(target: Pick<SandboxTarget, "sandboxId" | "environmentId">, path: string, data: Uint8Array): Promise<void> {
-  const files = (await sdkSandbox(target)).files;
+  await writeWhole((await sdkSandbox(target)).files, path, data);
+}
+
+/**
+ * A file put in place whole: written beside its name (`<path>.part`) and renamed onto it, so a reader sees the old
+ * file or the new one and never part of one. The bytes are the ones given; nothing is left beside the file. The
+ * mode is the Files API's own (the SDK creates files `0644` and is passed no other).
+ */
+export async function writeWhole(files: { write(path: string, data: Uint8Array): Promise<unknown>; rename(from: string, to: string): Promise<unknown> }, path: string, data: Uint8Array): Promise<void> {
   await files.write(`${path}.part`, data);
   await files.rename(`${path}.part`, path);
 }

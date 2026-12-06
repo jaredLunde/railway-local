@@ -360,3 +360,44 @@ test("a platform that refuses connections for ten seconds is ridden out: the per
   other.close();
   connection.close();
 });
+
+test("a file put in place through the Files API is what the exec's `cat > f.tmp && mv f.tmp f` put there: the same path, the same bytes, nothing left beside it; its mode is the SDK's 0644, which is the shell's under umask 022", async () => {
+  const { writeWhole } = await import("../src/connection.ts");
+  const { mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "rlocal-record-"));
+  try {
+    const bytes = Buffer.from(JSON.stringify({ name: "mine", savedAt: "2026-12-06T17:00:00.000Z", from: "sbx", note: "caf\u00e9 \n \u0000 end" }));
+    // The Files API as the SDK documents it (node_modules/railway: "Files are created `0644`"; rename moves within the sandbox), on a local directory.
+    const calls: string[] = [];
+    const files = {
+      write: async (path: string, data: Uint8Array) => (calls.push(`write ${path}`), writeFileSync(path, data, { mode: 0o644 })),
+      rename: async (from: string, to: string) => (calls.push(`rename ${from} ${to}`), renameSync(from, to)),
+    };
+    const [byFiles, byExec] = [join(root, "files", ".rlocal-template.json"), join(root, "exec", ".rlocal-template.json")];
+    for (const dir of ["files", "exec"]) spawnSync("mkdir", ["-p", join(root, dir)]);
+    // An older record is there already in both: it is replaced whole, not appended to.
+    for (const path of [byFiles, byExec]) writeFileSync(path, "an older record, longer than nothing ".repeat(40));
+    await writeWhole(files, byFiles, bytes);
+    assert.deepEqual(calls, [`write ${byFiles}.part`, `rename ${byFiles}.part ${byFiles}`], "written beside its name, then renamed onto it: never a part of it under its name");
+    // The exec's own shell, as the save runs it (src/sandbox.ts `recordByExec`), with the bytes on its stdin.
+    const ran = spawnSync("sh", ["-c", `umask 022; cat > ${byExec}.tmp && mv ${byExec}.tmp ${byExec} || exit 1`], { input: bytes });
+    assert.equal(ran.status, 0);
+    assert.ok(readFileSync(byFiles).equals(bytes) && readFileSync(byExec).equals(readFileSync(byFiles)), "the same bytes, to the last one");
+    assert.deepEqual([readdirSync(join(root, "files")), readdirSync(join(root, "exec"))], [[".rlocal-template.json"], [".rlocal-template.json"]], "the same name, and nothing left beside it by either way");
+    assert.deepEqual([statSync(byFiles).mode & 0o777, statSync(byExec).mode & 0o777], [0o644, 0o644]);
+    // A write that fails leaves the old record as it was, and the save then runs the exec.
+    await assert.rejects(writeWhole({ write: async () => Promise.reject(new Error("the session dropped")), rename: files.rename }, byFiles, Buffer.from("x")), /the session dropped/);
+    assert.ok(readFileSync(byFiles).equals(bytes));
+    // What this rests on that is the SDK's: files are created 0644 when no mode is passed, and uploadFile passes none.
+    const sdk = readFileSync(new URL("../node_modules/railway/dist/index.js", import.meta.url), "utf8");
+    assert.match(sdk, /Files are created `0644`; pass `mode` to set permissions/);
+    assert.match(sdk, /const start = \{ path: target, mode: mode \?\? 0, size: source\.size \};/);
+    const source = readFileSync(new URL("../src/connection.ts", import.meta.url), "utf8");
+    assert.ok(source.includes("await files.write(`${path}.part`, data);\n  await files.rename(`${path}.part`, path);"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1904,7 +1904,10 @@ test("take-steps-in-the-daemon: a sealing take's manifest is asked for with /sea
   assert.ok(save.includes('sealedSave ? await takeAfter(connectionTo(targetOf(box, loaded.plan.slug)), { kind: "named", token: saveToken(name), stores: vouched.stores }, afterByExec)'));
   assert.ok(save.includes('sealedSave ? TAKE_STILL_S : 1)'), "an unsealed save looks for a second, as before");
   // A sealed save's record and its precheck start no `sandbox exec` process either; the process only when the other way failed.
-  assert.ok(save.includes("sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: \"\" }), () => recordByExec()) : await recordByExec();"));
+  assert.ok(save.includes("sealedSave ? await uploadFile(targetOf(box, loaded.plan.slug), TEMPLATE_FILE, recordBytes).then(() => ({ status: 0, output: \"\" }), () => ((recordBy = \"exec\"), recordByExec())) : await recordByExec();"));
+  // Both ways are given the same bytes and the same path, and the mark says which way went and what was sent.
+  assert.ok(save.includes("execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\\n${sealedSave ? \"sync\" : HOLD_SHELL}`, { input: recordBytes, timeoutMs: 120_000 })"));
+  assert.ok(save.includes('mark("save:record-written", { box: box.id, by: recordBy, path: TEMPLATE_FILE, bytes: recordBytes.length, sha256: createHash("sha256").update(recordBytes).digest("hex") });'));
   assert.ok(save.includes("await execOnce(targetOf(box, loaded.plan.slug), precheck, { timeoutSec: 240 }).catch(() => execIn(cwd, box, precheck, { timeoutMs: 240_000 }));"));
 });
 

@@ -1247,6 +1247,9 @@ async function named(staged: Stage, base: SandboxTarget, where: string[], upArgs
     `echo "treefiles=$(find /opt/rlocal/node_modules/.whole-proof -type f 2>/dev/null | wc -l | tr -d ' ') empty $(find /opt/rlocal/node_modules/.whole-proof -type f -size 0 2>/dev/null | wc -l | tr -d ' ')"`,
     `echo "cpu=$({ ${STEAL_SHELL}; } | tr '\\n' ' ')"`,
     `echo "load=$(cut -d' ' -f1-3 /proc/loadavg)"`,
+    // The save's record as it lies on the disk: mode, owner, size, hash; and anything left beside it by its writing.
+    `echo "record=$(stat -c '%a %U:%G %s' /work/.rlocal-template.json 2>&1) $(sha256sum < /work/.rlocal-template.json 2>/dev/null | cut -d' ' -f1)"`,
+    `echo "recordbeside=$(ls -a /work | grep -c '^\\.rlocal-template\\.json\\.')"`,
   ].join("\n");
   const read = async (at: SandboxTarget) => Object.fromEntries([...(await execOnce(at, facts, { cwd: at.projectDir })).output.matchAll(/^(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!.trim()]));
   await execOnce(target, `f=$(git ls-files '*.md' | head -1); echo "named save ${Date.now().toString(36)}" >> "$f"; echo "new at the named save ${Date.now().toString(36)}" > apps/api/named-save.harness.txt`, { cwd: target.projectDir });
@@ -1264,6 +1267,14 @@ async function named(staged: Stage, base: SandboxTarget, where: string[], upArgs
   const before = { ...(await read(target)), rows: rowsBefore };
   const wholeMark = marksOf(saveTiming).find(entry => entry.phase === "save:whole");
   const afterMark = marksOf(saveTiming).find(entry => entry.phase === "save:after");
+  // The record went through the Files API (no exec process): on the disk it is the bytes the client sent, under the
+  // same name, readable as the exec's was (0644), with nothing left beside it.
+  const recordMark = marksOf(saveTiming).find(entry => entry.phase === "save:record-written");
+  run.check(
+    "named: the save's record on the saved disk is what the client sent: the same path, size and hash, mode 644, nothing left beside it",
+    Boolean(recordMark?.sha256) && new RegExp(`^644 \\S+ ${recordMark?.bytes} ${recordMark?.sha256}$`).test(before.record ?? "") && before.recordbeside === "0",
+    `sent by ${recordMark?.by ?? "no mark"} to ${recordMark?.path}: ${recordMark?.bytes} bytes, sha256 ${String(recordMark?.sha256).slice(0, 16)}; on the disk: ${before.record}; files beside it: ${before.recordbeside}`,
+  );
   run.note("named: the save waited for the writer and made the disk whole", `waited ${wholeMark?.waitedS} s for the trees to be still; the two syncs and the manifest ${wholeMark?.ms} ms; the trees unmoved when the platform acknowledged: ${afterMark?.ok}; the written tree in the base after the save: ${before.treefiles}, sha256 of its listing ${before.tree}`);
   if (!run.check("named: the base, holding uncommitted work (a tracked file changed and a new file), is saved under a name", done.status === 0 && Boolean(before.tracked) && Boolean(before.fresh) && /named-save\.harness/.test(before.status ?? ""), `exit ${done.status} in ${done.seconds} s as ${saveName}; HEAD ${before.head?.slice(0, 8)} on ${before.branch}; git status: ${before.status}`)) return;
   // Backboard's own row for the save: the sandbox it was taken of, by id and name (filled by Backboard at the checkpoint).
