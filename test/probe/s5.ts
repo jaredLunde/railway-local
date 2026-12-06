@@ -19,7 +19,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainOf, git, httpsGet, httpsGetAsync, inputText, sleep, verifySourceRetried } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, changed, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, changed, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 const WHO = "Little_Willow";
@@ -113,6 +113,7 @@ async function main(story: Story, outcome: Record<string, unknown>, prompts: str
   // ---- turn 1: the report ---------------------------------------------------------------------------------------
   const began = Date.now();
   prompts.push(PROMPTS.report);
+  story.run.note("the size in the prompt", SIZE_NOTE);
   let first = await story.turn("turn 1 bug report", PROMPTS.report, 45, "first", watch);
   let steps = [...first.steps];
   let calls = [...first.calls];

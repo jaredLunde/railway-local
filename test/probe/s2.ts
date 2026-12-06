@@ -16,7 +16,7 @@
 import { liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import type { Step } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, checkPassed, openStory, workspaceOf } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, checkPassed, openStory, workspaceOf } from "./story.ts";
 import type { Story, Turn } from "./story.ts";
 
 const CHANGE = "unique-handles";
@@ -80,6 +80,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   const ranPending = (steps: Step[], name: string) => steps.filter(step => step.tool === "railway_run" && new RegExp(`--pending\\s+${name}\\b`).test(String(step.input?.command ?? ""))).map(step => ({ step, result: pendingResult(step.output, name) }));
 
   // ---- turn 1: the naive change, on production's rows -------------------------------------------------------
+  story.run.note("the size in the prompt", SIZE_NOTE);
   const boxed = await story.turn("turn 1 naive on real data", PROMPTS.sandbox, 35, "first");
   bringUpChecks(story, boxed.steps, { services: ["api"] });
   const base = story.record();

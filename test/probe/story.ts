@@ -122,6 +122,9 @@ export function readWhere(output: string): Where {
   return out;
 }
 
+/** For the report of every story whose prompt asks for small sandboxes. */
+export const SIZE_NOTE = "the prompt asks for small sandboxes: that is this rig's limit (one 16 GB stacker shared by every sandbox), not part of the story";
+
 /**
  * Whether a railway_check result is the tools' passing verdict. Two forms: every probe run now ("Wiring: all N checks
  * passed."), or, when nothing but code changed since a full pass, the isolation probes run now and the rest carried

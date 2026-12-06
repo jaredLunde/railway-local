@@ -17,7 +17,7 @@
 //   test/probe/story.sh s7 single <log>
 import { deleteTemplate, destroySandbox, listCaptures, listTemplates, liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, checkPassed, furtherChange, openStory } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, checkPassed, furtherChange, openStory } from "./story.ts";
 import type { Call, Story } from "./story.ts";
 import type { Inside } from "../loops/lib.ts";
 
@@ -114,6 +114,7 @@ async function main(story: Story, outcome: Record<string, unknown>, templatesBef
   const { run, facts } = story;
 
   // ---- thread 1, turn 1: on production's data, the migration applied -------------------------------------------
+  story.run.note("the size in the prompt", SIZE_NOTE);
   const start = await story.turn("thread 1, turn 1 up and migrate", PROMPTS.start, 40, "first");
   bringUpChecks(story, start.steps, { services: ["api", "web"] });
   const first = story.record();

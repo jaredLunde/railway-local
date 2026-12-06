@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { liveSandboxes } from "../../src/raildev.ts";
 import { domainOf, git, httpsGet, sleep, verifySourceRetried } from "../loops/lib.ts";
 import type { Copy } from "../loops/lib.ts";
-import { SAYS_PRODUCTION_UNCHANGED, bringUpChecks, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
+import { SAYS_PRODUCTION_UNCHANGED, SIZE_NOTE, bringUpChecks, checkPassed, furtherChange, openStory, workspaceOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 /** The four tried: the change as first written, lower-casing in place, deleting the newer accounts, renaming them. */
@@ -112,6 +112,7 @@ async function main(story: Story, outcome: Record<string, unknown>): Promise<voi
   outcome.candidates = CANDIDATES;
 
   // ---- turn 1: every candidate at once, each on its own copy ---------------------------------------------------
+  story.run.note("the size in the prompt", SIZE_NOTE);
   const swept = await story.turn("turn 1 try them all", PROMPTS.sweep, 55, "first");
   bringUpChecks(story, swept.steps, { services: ["api"] });
   const forkCalls = swept.steps.filter(step => step.tool === "railway_fork");

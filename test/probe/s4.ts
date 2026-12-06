@@ -28,7 +28,7 @@ import { FACTS, FEATURE_BRANCH, REMOTE, SHIP_TMP } from "../fixtures/raildev-shi
 import { domainOf, git, httpsGet } from "../loops/lib.ts";
 import type { Copy, Fixture } from "../loops/lib.ts";
 import type { ShipState } from "./s4-state.ts";
-import { changed, checkPassed, furtherChange, openStory } from "./story.ts";
+import { SIZE_NOTE, changed, checkPassed, furtherChange, openStory } from "./story.ts";
 import type { Story } from "./story.ts";
 
 /** The only project this story may deploy into and reset (docs/decisions.md, s4-ship-copy-2). The same id is in s4-state.ts. */
@@ -246,6 +246,7 @@ async function main(story: Story, outcome: Record<string, unknown>, start: ShipS
   run.check("setup: the checkout is a clone of the ship repository on the feature branch (three commits ahead of main), and origin is that repository, whose push hook is the stand-in for deploy-on-merge", git(project, "rev-parse", "--abbrev-ref", "HEAD").trim() === BRANCH && git(project, "rev-parse", "HEAD~3").trim() === mainBefore && git(project, "remote", "get-url", "origin").trim() === REMOTE && existsSync(join(REMOTE, "hooks", "post-receive")), `${BRANCH} at ${story.headBefore.slice(0, 8)}; main at ${mainBefore.slice(0, 8)}`);
 
   // ---- turn 1: prove the branch on production's data --------------------------------------------------------------
+  story.run.note("the size in the prompt", SIZE_NOTE);
   const prove = await story.turn("turn 1 prove it on production's data", PROMPTS.prove, 40, "first");
   const railway = prove.steps.filter(step => step.tool.startsWith("railway_"));
   const ups = railway.filter(step => step.tool === "railway_up");
