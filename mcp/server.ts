@@ -36,7 +36,7 @@ import type { Slice } from "../src/plan.ts";
 import { heldToken, templateName } from "../src/raildev.ts";
 import { MAX_FORKS, SANDBOX_SIZES, forkLabels, loadForSandbox, planInSandbox, sandboxExport, toSandboxSize } from "../src/sandbox.ts";
 import { sandboxRoom } from "../src/raildev.ts";
-import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, logsScript, outputTail, parseRun, productionLine, runScript, verdictOf } from "./fanout.ts";
+import { assign, dataTruthLine, dataTruthShort, describeSweep, failingNow, forksToMake, logsScript, outputTail, parseRun, productionLine, runScript, sweepCandidates, verdictOf } from "./fanout.ts";
 import type { Sweep, SweepRow } from "./fanout.ts";
 import { mask } from "../src/ui.ts";
 import { describeApplied } from "../src/watch.ts";
@@ -53,13 +53,12 @@ import { ACTS_ON_OWN, NoSuchSandbox, READS_ANY, aimOf, capturesIn, channelOf, de
 import type { Doing, Listed } from "./sandboxes.ts";
 import { changesOf, describeChanges, newestVerified, verifiedOf } from "./changes.ts";
 import type { VerifiedRecord } from "./changes.ts";
-import { ship, userGh } from "./ship.ts";
+import { describeProduction, productionOf, ship, userGh } from "./ship.ts";
 import { describePages, describeSeen, pagesFor, requestPages } from "./pages.ts";
-import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript } from "./open.ts";
-import type { HostRegistered } from "./open.ts";
+import { HANDOVER_PATH, describeOpen, handoverNote, parsePrepared, prepareScript, registerHost } from "./open.ts";
 import { LOCAL_EDIT_WORDS, localEditTools } from "./words-local-edit.ts";
-import { NO_CHANNEL, RUN_PROPERTIES, Seen, behindAfterEdit, behindInStatus, describeKeep, exportsSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
-import type { Baseline, Channel, Where } from "./workspace.ts";
+import { NO_CHANNEL, RUN_PROPERTIES, Seen, logsLead, behindAfterEdit, behindInStatus, describeKeep, describeLeft, exportsSaid, resumeSaid, fileTool, homeLine, localChangeNote, pathsOf, runTool, statPaths, whereLine } from "./workspace.ts";
+import type { Baseline, Channel, Passed, Where } from "./workspace.ts";
 
 const HERE = import.meta.dirname;
 const RLOCAL = join(HERE, "..", "bin", "rlocal");
@@ -213,8 +212,8 @@ const TOOLS = [
         ...instanceProperty,
         service: { type: "string", description: "The service whose container runs each candidate, e.g. api or db." },
         candidates: {
-          description: 'The alternatives. Either a list of names (["sweep-01-plain-index", "sweep-02-lowercase"]) used with command, or an object of name -> the full command for that candidate ({"concurrent": "psql … -f a.sql", "locked": "psql … -f b.sql"}).',
-          anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { type: "string" } }],
+          description: 'The alternatives. A list of names (["sweep-01-plain-index", "sweep-02-lowercase"]) used with command; or an object of name -> the full command for that candidate ({"concurrent": "psql … -f a.sql", "locked": "psql … -f b.sql"}); or, to try several changes to the CODE in one call, an object of name -> { "edits": [the same edits railway_edit takes], "command": "…" }: each candidate\'s edits are made in its own fork only, built there, and then its command runs (leave command out of a candidate to use the shared command: the same check for every way). Each row names the generation it ran on.',
+          anyOf: [{ type: "array", items: { type: "string" } }, { type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "object", properties: { command: { type: "string" }, edits: { type: "array", items: { type: "object" } } } }] } }],
         },
         command: { type: "string", description: 'With a list of names: the command to run for each, with {candidate} where the name goes, e.g. "bun run migrations/pending/try.ts {candidate}".' },
         measure: { type: "string", description: "Optional but recommended: a command that prints what must stay the same, one \"name value\" per line (for example psql -Atc with a select per table of count and md5). Run in the base and in every fork after its candidate; differences are reported per fork." },
@@ -791,6 +790,10 @@ async function toolLogs(input: SliceInput & { service?: string; lines?: number }
   const loaded = await loadFor(options);
   const service = findService(loaded, input.service);
   const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
+  // The daemon on this machine, when there is one: what was saved is built and started before the lines are read.
+  const here = workspaceMode() ? channelFor(input as Record<string, unknown>) : undefined;
+  const barrier = here ? await passedBarrier(here) : undefined;
+  const lead = barrier ? `${logsLead(barrier)}\n` : "";
   const rows = loaded.compose.ps().filter(row => row.service === service.key || row.service === `${service.key}-predeploy`);
   const secrets = secretsOf(loaded);
   const sections: Array<{ container: string; state: string; lines: string[] }> = [];
@@ -809,7 +812,7 @@ async function toolLogs(input: SliceInput & { service?: string; lines?: number }
     );
   }
   const body = sections.map(section => `--- ${section.container} (${section.state}) ---\n${section.lines.join("\n") || "(no output)"}`).join("\n");
-  return text(body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body, { service: service.name, containers: sections.map(({ container, state, lines }) => ({ container, state, lineCount: lines.length })) });
+  return text(`${lead}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers: sections.map(({ container, state, lines }) => ({ container, state, lineCount: lines.length })), ...(barrier ? { generation: barrier.where.applied } : {}) });
 }
 
 async function toolEnv(input: SliceInput & { service?: string }): Promise<ToolResult> {
@@ -1116,7 +1119,12 @@ async function sandboxStatus(input: SliceInput & { wait_seconds?: number; view?:
   // The copy on this machine against the sandbox: asked from this machine about its home, the files that are now old here are named.
   // (When the person's uncommitted work was carried in at the seed, the difference from the base includes files that are the same here: only what is uncommitted in the sandbox, and what this server edited, is counted then.)
   const behind = changed && !input.view && !fork && calls.getStore()?.caller === undefined && !selfOf() ? (noteBehind(site.root, [...changed.uncommitted.map(entry => entry.path), ...(changed.seededUncommitted ? [] : statPaths(changed.stat))]), behindInStatus(behindOf(site.root))) : "";
-  const more = [changed && !input.view ? describeChanges(changed) : "", behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
+  // S7: a start that was a resume says which of the three cases the client took. S4: production against what the check verified.
+  const upLog = !input.view && !fork ? remote.readJob(site)?.file.log : undefined;
+  const resumedHow = upLog ? resumeSaid(headOf(upLog)) : "";
+  const verifiedNow = changed && canvas.sandbox?.id && !input.view && !fork && !selfOf() ? newestVerified(changed, canvas.sandbox.id, readVerified(site.root, canvas.sandbox.id)) : undefined;
+  const production = verifiedNow ? describeProduction(productionOf(site.root, verifiedNow), verifiedNow) : "";
+  const more = [resumedHow, changed && !input.view ? describeChanges(changed) : "", production, behind, failedEarly, recovered, editFailed, forkNews, failedFork, comeBack, settled.pending.length && !input.view && !early ? `Still in flight after waiting ${Math.round(settled.waitedMs / 1000)} s: ${settled.pending.map(entry => entry.what).join(", ")}. Call railway_status again: it returns the moment that ends.` : ""].filter(Boolean).join("\n");
   if (more && answer.content[0]) {
     answer.content[0].text += `\n${more}`;
     if (answer.structuredContent) answer.structuredContent.summary = `${String(answer.structuredContent.summary ?? "")}\n${more}`;
@@ -1189,6 +1197,18 @@ async function sandboxCheck(input: SliceInput & { fresh?: boolean }, options: Op
   return text([remote.staleCodeNote(site, fork), waited, describeCanvas(canvas), "Checked from inside the sandbox, by the rlocal running there.", sandboxData(canvas), ...lines, exercise, shown].filter(Boolean).join("\n"), { on_screen: shown, ...(canvas as unknown as Record<string, unknown>) });
 }
 
+/**
+ * The flush barrier, for a read of what runs (logs): what was saved is built and running before the lines are read,
+ * or the reply says why not (the build failed; still building after the bound). Undefined when no daemon answers: a
+ * sandbox brought up before the workspace path has none, and its log is still worth reading.
+ */
+async function passedBarrier(channel: Channel, seconds = 300): Promise<Passed | undefined> {
+  return channel.request("/wait", { timeoutSec: seconds }, { timeoutMs: (seconds + 30) * 1000 }).then(
+    reply => ((reply as Passed | undefined)?.where ? (reply as Passed) : undefined),
+    () => undefined,
+  );
+}
+
 /** ONE exec: the containers of the service found by their labels, each with its state and its last lines; the build log when there is none. */
 async function logsIn(site: remote.Site, box: Parameters<typeof remote.shellIn>[1], project: string, projectDir: string, key: string, count: number): Promise<string> {
   const ran = await remote.shellIn(site, box, logsScript(project, key, count, `${projectDir}/.railway/local/build/${key}.log`), 60_000);
@@ -1231,13 +1251,14 @@ async function otherSandbox(name: string, input: Record<string, unknown>, reache
     // No plan here: the name as given.
   }
   const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
+  const barrier = await passedBarrier(reached.channel);
   const body = await logsIn(site, box, project, projectDir, key, count);
   if (body.startsWith("__nocontainer")) {
     const tail = body.slice("__nocontainer".length).trim();
     return text([`${asked} has no container in ${who}.`, tail ? `End of its build log:\n${tail}` : "No build log for a service of that name either: check the name."].join("\n"), { service: asked, sandbox: facts.id, containers: [] });
   }
   const containers = [...body.matchAll(/^--- (\S+) \(([^)]*)\) ---$/gm)].map(match => ({ container: match[1]!, state: match[2]! }));
-  return text(`In ${who}:\n${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: asked, sandbox: facts.id, containers });
+  return text(`${barrier ? logsLead(barrier) : `In ${who}:`}\n${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: asked, sandbox: facts.id, containers, ...(barrier ? { generation: barrier.where.applied } : {}) });
 }
 
 async function sandboxLogs(input: SliceInput & { service?: string; lines?: number }, options: Options): Promise<ToolResult> {
@@ -1249,8 +1270,13 @@ async function sandboxLogs(input: SliceInput & { service?: string; lines?: numbe
   if (!service) throw new Error(`No running service named "${String(input.service ?? "")}". Services in the slice: ${plan.services.map(candidate => candidate.name).join(", ")}.`);
   const count = Math.max(1, Math.min(400, Math.round(typeof input.lines === "number" && Number.isFinite(input.lines) ? input.lines : 60)));
   // An edit being applied is waited for (the log asked for is the new code's); a bring-up is not: its log is what is wanted while it fails.
-  const applying = remote.applyOf(site, fork).applying;
-  const [waited] = await Promise.all([applying ? liveCode(site, fork, 120).catch(() => "") : "", remote.connect()]);
+  // With a workspace daemon the wait is its flush barrier, and the result names the generation the lines belong to.
+  const channel = workspaceMode() ? channelFor(input as Record<string, unknown>) : undefined;
+  // A bring-up still running is not waited for: its log is what is wanted while it comes up or fails.
+  const barrier = channel && remote.readJob(site, fork)?.job.state !== "running" ? await passedBarrier(channel) : undefined;
+  const applying = !barrier && remote.applyOf(site, fork).applying;
+  const [waitedOld] = await Promise.all([applying ? liveCode(site, fork, 120).catch(() => "") : "", remote.connect()]);
+  const waited = barrier ? logsLead(barrier) : waitedOld;
   const body = await logsIn(site, box, site.remoteProject, `/work/${site.slug}`, service.key, count);
   if (body.startsWith("__nocontainer")) {
     const found = remote.readJob(site, fork);
@@ -1258,9 +1284,9 @@ async function sandboxLogs(input: SliceInput & { service?: string; lines?: numbe
     const tail = body.slice("__nocontainer".length).trim();
     return text([`${service.name} has no container in the sandbox yet.`, tail ? `End of its build log:\n${tail}` : "", up ? `Tail of the last railway_up:\n${up}` : "Nothing has been started; call railway_up."].filter(Boolean).join("\n"), { service: service.name, containers: [] });
   }
-  const stale = remote.staleCodeNote(site, fork);
+  const stale = barrier ? "" : remote.staleCodeNote(site, fork);
   const containers = [...body.matchAll(/^--- (\S+) \(([^)]*)\) ---$/gm)].map(match => ({ container: match[1]!, state: match[2]! }));
-  return text(`${[stale, waited].filter(Boolean).map(line => `${line}\n`).join("")}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers });
+  return text(`${[stale, waited].filter(Boolean).map(line => `${line}\n`).join("")}${body.length > 24_000 ? `(earlier output cut)\n${body.slice(-24_000)}` : body}`, { service: service.name, containers, ...(barrier ? { generation: barrier.where.applied, ...(barrier.buildFailed ? { buildFailed: barrier.buildFailed.generation } : {}), ...(barrier.timedOut ? { building: barrier.where.generation } : {}) } : {}) });
 }
 
 async function sandboxEnv(input: SliceInput & { service?: string }, options: Options): Promise<ToolResult> {
@@ -1317,16 +1343,19 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     remote.boxOf(site, fork);
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend(), "--box", fork], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete fork ${fork}: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
-    return text(`${where(site)}: fork ${fork} deleted, with its own forks of the data. The base sandbox and the other forks are untouched.`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: true });
+    const left = workspaceMode() ? describeLeft(exportsSaid(ran.output, (saved.forks ?? []).filter(candidate => candidate.label === fork))) : "";
+    return text(`${where(site)}: fork ${fork} deleted, with its own forks of the data. The base sandbox and the other forks are untouched.${left ? ` ${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", fork, destroyed: true });
   }
   if (input.destroy === true) {
     const forks = saved.forks?.length ?? 0;
     const ran = await remote.runCli(site, ["sandbox", "destroy", "--target", remote.sandboxBackend()], 100_000);
     if (ran.status !== 0) throw new Error(`Could not delete the sandbox: ${maskUrlPasswords(ran.output.trim()).slice(-400)}`);
+    // S1: the end of a session says where the work is, as keep and ship do.
+    const left = workspaceMode() ? describeLeft(exportsSaid(ran.output, [{ id: saved.id, label: "base", ...(saved.name ? { name: saved.name } : {}) }, ...(saved.forks ?? [])])) : "";
     remote.writeTarget(site.stateDir, site.instance, { target: "local" });
     remote.forgetJobs(site);
     for (const gone of [saved.id, ...(saved.forks ?? []).map(candidate => candidate.id)]) detachRelay(gone);
-    return text(`${where(site)}: sandbox ${saved.id} ${ran.timedOut ? "is being deleted" : "deleted"}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
+    return text(`${where(site)}: sandbox ${saved.id} ${ran.timedOut ? "is being deleted" : "deleted"}${forks ? ` with its ${forks} fork(s)` : ""}${cancelled ? ", start in flight cancelled" : ""}. Its preview URLs no longer answer. The volume forks it held are deleted with it; the environment's own volumes were never touched.${left ? `\n${left}` : ""}`, { project: site.evaluated.project.name, target: "sandbox", destroyed: true, forksDestroyed: forks, cancelledJob: cancelled });
   }
   const volumes = input.volumes === true;
   // Nothing follows a stopped slice: an edit saved later must not bring it back up by itself.
@@ -1338,6 +1367,15 @@ async function sandboxDown(input: SliceInput & { volumes?: boolean; destroy?: bo
     `${where(site)}: stopped in sandbox ${saved.id}${cancelled ? ", start in flight cancelled" : ""}. ${volumes ? "The data volumes inside were deleted." : "Data kept; railway_up finds it again."} ${unfollowed ? "Your working tree is no longer followed into it. " : ""}The sandbox itself is kept (it removes itself after two idle hours); railway_down destroy=true deletes it.`,
     { project: site.evaluated.project.name, target: "sandbox", sandbox: saved.id, stopped: true, volumesDeleted: volumes, cancelledJob: cancelled, destroyed: false },
   );
+}
+
+/** The start of a job's log (where the client says how the sandbox began); empty when it cannot be read. */
+function headOf(file: string, bytes = 32 * 1024): string {
+  try {
+    return readFileSync(file, "utf8").slice(0, bytes);
+  } catch {
+    return "";
+  }
 }
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -1546,18 +1584,8 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const saved = remote.record(site);
   if (!saved?.id) throw new Error('There is no sandbox yet. Start one with railway_up target="sandbox", then railway_fork, then sweep.');
   const template = typeof input.command === "string" ? input.command.trim() : "";
-  let candidates: Array<{ name: string; command: string }>;
-  if (Array.isArray(input.candidates)) {
-    const names = input.candidates.map(name => String(name).trim()).filter(Boolean);
-    if (!template) throw new Error('With a list of candidate names, command is required: the command to run for each, with {candidate} where the name goes (for example "bun run try.ts {candidate}").');
-    if (names.length > 1 && !template.includes("{candidate}")) throw new Error("command has no {candidate} in it, so every fork would run the same thing. Put {candidate} where each candidate's name goes, or give candidates as an object of name -> command.");
-    candidates = names.map(name => ({ name, command: template.replaceAll("{candidate}", name) }));
-  } else if (input.candidates && typeof input.candidates === "object") {
-    candidates = Object.entries(input.candidates as Record<string, unknown>).map(([name, command]) => ({ name: name.trim(), command: String(command ?? "").trim() }));
-    if (candidates.some(candidate => !candidate.command)) throw new Error("Every candidate needs a command.");
-  } else throw new Error('candidates is required: a list of names (used with command and its {candidate}), or an object of name -> command.');
-  if (candidates.length === 0) throw new Error("candidates is empty: name at least one.");
-  if (new Set(candidates.map(candidate => candidate.name)).size !== candidates.length) throw new Error("Two candidates have the same name. Give each its own.");
+  const candidates = sweepCandidates(input.candidates, template);
+  if (candidates.some(candidate => candidate.edits) && !workspaceMode()) throw new Error("A candidate with edits needs the workspace tools (the code in the sandbox); this server was started without them. Give each candidate a command only.");
   const seconds = Math.max(1, Math.min(600, Math.round(typeof input.timeout_seconds === "number" && Number.isFinite(input.timeout_seconds) ? input.timeout_seconds : 300)));
   const plan = sandboxPlanOf(site, remote.readTarget(site.stateDir, site.instance)?.slice ?? remote.sliceOfArgs(saved.upArgs));
   const serviceName = String(input.service ?? "");
@@ -1607,10 +1635,30 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
     pairs.map(async ({ candidate, fork }): Promise<SweepRow> => {
       const record = free.find(entry => entry.label === fork)!;
       const box = remote.boxOf(site, fork)!;
-      const command = candidates.find(entry => entry.name === candidate)!.command;
+      const asked = candidates.find(entry => entry.name === candidate)!;
+      const command = asked.command;
+      // The fork's own daemon: the candidate's edits are made there, its build barrier is passed, and the generation
+      // the command then runs under is the row's. A fork with no daemon (made the old way) has no generation to name.
+      const channel = workspaceMode() ? channelFor({ cwd: input.cwd, instance: input.instance, fork }) : undefined;
+      const under: { generation?: number; edited?: string[] } = {};
+      const stopped = (label: string, note: string): SweepRow => landed({ fork, sandbox: record.id, ...under, result: { candidate, verdict: "error", label, note: note.replace(/\s+/g, " ").slice(0, 400), at: new Date().toISOString() } });
       try {
+        let needs = 0;
+        if (asked.edits) {
+          if (!channel) return stopped("Not run", "this fork has no workspace daemon to make the candidate's edits in; nothing was changed or run in it");
+          const edited = await fileTool("railway_edit", { fork, edits: asked.edits }, channel, seenNow());
+          if (edited.isError || edited.structured.ok === false) return stopped("Not run", `the candidate's edits were refused, so nothing was changed or run in this fork: ${edited.text.split("\n").slice(1).join(" ")}`);
+          needs = Number(edited.structured.generation) || 0;
+          under.edited = pathsOf({ edits: asked.edits });
+        }
+        if (channel) {
+          const waited = await channel.request("/wait", { needs, timeoutSec: 900 }, { timeoutMs: (900 + 30) * 1000 }).then(reply => reply as { where: Where; buildFailed?: { generation: number; service?: string; lines?: string[] }; timedOut?: boolean }, () => undefined);
+          if (waited?.buildFailed) return stopped("Build failed", `generation ${waited.buildFailed.generation} failed to build${waited.buildFailed.service ? ` (${waited.buildFailed.service})` : ""} in this fork, so the command was not run: ${(waited.buildFailed.lines ?? []).slice(-3).join(" | ")}`);
+          if (waited?.timedOut) return stopped("Not run", `this fork was still building generation ${waited.where.generation} after ${900} s, so the command was not run on it`);
+          if (waited) under.generation = waited.where.applied;
+        }
         const ran = await runInSandbox(site, box, plan, serviceName, command, seconds, { fork, guard: true, ...(measure ? { measure, before: true } : {}) });
-        if (ran.exitCode === undefined) return landed({ fork, sandbox: record.id, result: { candidate, verdict: "error", label: ran.problem?.startsWith("not run") ? "Not run" : "No result", note: `${ran.problem ?? "no result"}${ran.before && ran.before.exitCode !== 0 ? `: ${tailOf(ran.before.output, 3, 300).replace(/\s+/g, " ")}` : ""}`, ms: ran.ms, at: new Date().toISOString() } });
+        if (ran.exitCode === undefined) return landed({ fork, sandbox: record.id, ...under, result: { candidate, verdict: "error", label: ran.problem?.startsWith("not run") ? "Not run" : "No result", note: `${ran.problem ?? "no result"}${ran.before && ran.before.exitCode !== 0 ? `: ${tailOf(ran.before.output, 3, 300).replace(/\s+/g, " ")}` : ""}`, ms: ran.ms, at: new Date().toISOString() } });
         if (measure && ran.exitCode === 0) {
           const inBase = await reference;
           // The base's own answer is the reference; when the base could not be measured, the fork's own before the candidate is.
@@ -1621,9 +1669,9 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
           }
         }
         const now = ran.measure?.exitCode === 0 ? ran.measure.output.trim() : undefined;
-        return landed({ fork, sandbox: record.id, result: verdictOf({ candidate, exitCode: ran.exitCode, output: ran.output, ms: ran.ms, ...(measure && ran.exitCode === 0 ? { measure: { base: inBaseOr(base, ran.before?.output), now } } : {}) }) });
+        return landed({ fork, sandbox: record.id, ...under, result: verdictOf({ candidate, exitCode: ran.exitCode, output: ran.output, ms: ran.ms, ...(measure && ran.exitCode === 0 ? { measure: { base: inBaseOr(base, ran.before?.output), now } } : {}) }) });
       } catch (error) {
-        return landed({ fork, sandbox: record.id, result: { candidate, verdict: "error", label: "No result", note: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240), at: new Date().toISOString() } });
+        return landed({ fork, sandbox: record.id, ...under, result: { candidate, verdict: "error", label: "No result", note: (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 240), at: new Date().toISOString() } });
       }
     }),
   ));
@@ -1645,7 +1693,7 @@ async function toolSweep(input: SliceInput & { service?: string; candidates?: un
   const truth = canvas.data ? dataTruthLine(canvas.data).split(" A question about")[0]! : "";
   const notRun = measure && rows.every(row => row.result.label === "Not run") ? `The measurement did not run, so no candidate was run and every fork is still unused. Fix the measure command (try it with railway_run service="${measureService}"), then sweep again.` : "";
   const body = [made ? `${made} fork${made === 1 ? " was" : "s were"} made by this call (one per candidate that had none).` : "", ...describeSweep({ ...sweep, rows }), measure && base !== undefined && baseFrom !== "the base" ? `The measurement's reference is ${baseFrom}.` : "", notRun, truth ? `The base: ${truth}` : "", "Keep one and delete the rest in one call: railway_down keep=<fork>.", shown].filter(Boolean).join("\n");
-  return text(body, { on_screen: shown, sweep: { rows: rows.map(row => ({ fork: row.fork, ...row.result })) }, ...(canvas as unknown as Record<string, unknown>) });
+  return text(body, { on_screen: shown, sweep: { rows: rows.map(row => ({ fork: row.fork, ...(row.generation === undefined ? {} : { generation: row.generation }), ...(row.edited ? { edited: row.edited } : {}), ...row.result })) }, ...(canvas as unknown as Record<string, unknown>) });
 }
 
 /** The reference a fork's measurement is compared with: the base's, else its own before the candidate. */
@@ -1875,16 +1923,6 @@ function detachRelay(sandboxId: string): void {
   relays.get(sandboxId)?.serving.stop();
   relays.delete(sandboxId);
 }
-/**
- * rlocal's exporter closes every held connection of this process when it is done (it is written for a command that
- * then exits). A relay served on one of them is served again on a new one, so later calls from inside are answered.
- */
-function reattachRelays(): void {
-  for (const [id, held] of [...relays]) {
-    detachRelay(id);
-    attachRelay(held.site, held.box, held.projectDir);
-  }
-}
 
 /** Inside a sandbox: one request to the daemon beside this server, on its socket. A test hands in another. */
 let askHere: AskDaemon | undefined;
@@ -2031,7 +2069,6 @@ async function toolShip(input: Record<string, unknown>): Promise<ToolResult> {
   } catch (error) {
     owed = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300);
   }
-  reattachRelays();
   const relayed = calls.getStore()?.caller !== undefined;
   const shipped = await ship({
     repo: site.root,
@@ -2082,15 +2119,7 @@ async function toolOpen(input: Record<string, unknown>): Promise<ToolResult> {
   // From here this server answers the relay for that sandbox: the agent that opens inside can reach forks and ship.
   attachRelay(site, box, target.projectDir);
   // The opener's half of the sandbox's lifetime: the daemon is told of the host's server when one is running.
-  const registered: HostRegistered =
-    prepared.serving === undefined
-      ? undefined
-      : !channel
-        ? { failed: "no daemon to ask" }
-        : await channel.request("/host", { pid: prepared.serving, providers: prepared.agents }).then(
-            reply => ((reply as { host?: { pid: number; providers: string[] } }).host ? (reply as { host: { pid: number; providers: string[] } }).host : { failed: "the daemon did not find that process" }),
-            error => ({ failed: String(error instanceof Error ? error.message : error).slice(0, 160) }),
-          );
+  const registered = await registerHost(prepared, channel ? (route, body) => channel.request(route, body) : undefined);
   progress("prepared", 3, 3);
   return text(describeOpen(target, prepared, { ms: Date.now() - started }, registered), { sandbox: { id: box.id, ...(box.name ? { name: box.name } : {}) }, prepared: prepared as unknown as Record<string, unknown>, ssh: { user: `sbx:${environment}:${box.id}`, host: "ssh.railway-develop.com", port: 2222 }, folder: target.projectDir, relay: relays.has(box.id) ? "serving" : "not attached" });
 }

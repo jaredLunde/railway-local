@@ -360,3 +360,49 @@ export async function ship(input: ShipInput): Promise<ShipResult> {
     return refuse([error.message]);
   }
 }
+
+/** Whether the branch production is deployed from, as this repository last fetched it, has what the sandbox's check verified. */
+export interface Production {
+  remote: string;
+  into: string;
+  /** The target branch's commit as last fetched. */
+  target: string;
+  state: "has-commit" | "has-tree" | "behind";
+}
+
+/**
+ * Read from the person's repository only, with nothing fetched and nothing written: the remote ship would use, its
+ * default branch as last fetched, and whether that has the verified commit (an ancestor) or the verified tree (a
+ * squash). Undefined when it cannot be said (no remote, no such ref): then nothing is claimed.
+ */
+export function productionOf(repo: string, verified: { commit: string; tree: string }): Production | undefined {
+  try {
+    const remotes = lines(must(repo, ["remote"]));
+    const remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+    if (!remote) return undefined;
+    const into = defaultBranch(repo, remote);
+    const target = git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${into}^{commit}`]);
+    if (target.status !== 0 || !target.stdout.trim()) return undefined;
+    const head = target.stdout.trim();
+    const facts = { remote, into, target: head };
+    if (git(repo, ["cat-file", "-e", `${verified.commit}^{commit}`]).status === 0 && git(repo, ["merge-base", "--is-ancestor", verified.commit, head]).status === 0) return { ...facts, state: "has-commit" };
+    const tree = git(repo, ["rev-parse", "--verify", "--quiet", `${head}^{tree}`]);
+    if (verified.tree && tree.status === 0 && tree.stdout.trim() === verified.tree) return { ...facts, state: "has-tree" };
+    return { ...facts, state: "behind" };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The line of railway_status about production and the verified commit. Empty when nothing can be said. Pure. */
+export function describeProduction(found: Production | undefined, verified: { commit: string; generation: number; uncommitted: string[] }): string {
+  if (!found) return "";
+  const where = `${found.remote}/${found.into} (as this repository last fetched it, at ${found.target.slice(0, 8)})`;
+  const commit = verified.commit.slice(0, 8);
+  // A check that passed on uncommitted changes proved files no commit holds: no branch anywhere has them yet.
+  if (verified.uncommitted.length && found.state !== "has-tree") return `PRODUCTION IS BEHIND what was verified: railway_check passed on generation ${verified.generation} with ${verified.uncommitted.length} uncommitted change${verified.uncommitted.length === 1 ? "" : "s"} on top of commit ${commit}, and ${where} does not have ${verified.uncommitted.length === 1 ? "that change" : "those changes"}${found.state === "has-commit" ? " (it has the commit under them)" : ""}. To ship: commit in the sandbox, check again, and when the person says so railway_ship ships exactly the verified commit.`;
+  if (found.state === "has-commit") return `Production has what was verified: ${where} contains commit ${commit}, which railway_check passed on generation ${verified.generation}.`;
+  if (found.state === "has-tree") return `Production has what was verified: ${where} holds the same files as commit ${commit}, which railway_check passed on generation ${verified.generation} (the commit itself is not there: it was squashed or rewritten).`;
+  return `PRODUCTION IS BEHIND what was verified: ${where} does not have commit ${commit}, which railway_check passed on generation ${verified.generation}. Nothing is shipped until the person says so; then railway_ship ships exactly that commit.`;
+}
+

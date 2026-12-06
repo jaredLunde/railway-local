@@ -126,7 +126,7 @@ try {
   await call("any sandbox: railway_check by name runs in the sandbox's own daemon and names the generation", "railway_check", { ...there, sandbox: name }, /The check below ran on generation \d+\.\nCheck: (all \d+ passed|\d+ of \d+ FAILED)/);
   await call("any sandbox: a name nobody has is refused with what is running", "railway_read", { ...there, sandbox: "no-such-box", paths: ["a"] }, new RegExp(`No running sandbox is named "no-such-box"[\\s\\S]*${name}`));
   // sandbox= on the tools that are not the six (docs/speed/mcp.md 8.1): reads reach any sandbox; tools that act through a checkout's record refuse one it does not hold.
-  await call("sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start", "railway_logs", { ...there, sandbox: name, service: "api", lines: 20 }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\):\\n--- \\S+ \\(running\\) ---`));
+  await call("sandbox= on logs: from the checkout with no record, the api's log of a sandbox it did not start", "railway_logs", { ...there, sandbox: name, service: "api", lines: 20 }, new RegExp(`^In sandbox ${name} \\(${base.id.slice(0, 8)}\\), branch [^\\n]*the lines below are from the containers running generation \\d+[^\\n]*\\n--- \\S+ \\(running\\) ---`));
   await call("sandbox= on env: from the checkout with no record, the api's variables, secrets masked", "railway_env", { ...there, sandbox: name, service: "api" }, new RegExp(`^api in sandbox ${name} \\(${base.id.slice(0, 8)}\\): \\d+ variables \\(secret values masked`));
   await call("sandbox= on show: from the checkout with no record, the sandbox described", "railway_show", { ...there, sandbox: name }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is not your home`));
   await call("sandbox= on fork: a sandbox this checkout did not start is refused, with the way in, and nothing is made", "railway_fork", { ...there, sandbox: name, count: 1 }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is running, but it was not started from this directory[\\s\\S]*resume="${name}"[\\s\\S]*Nothing was changed\\.$`));
@@ -144,8 +144,35 @@ try {
   await call("local copy: railway_status from that checkout lists the files that are old on this machine", "railway_status", { wait_seconds: 0 }, /changed in the sandbox since, so on this machine (it is|they are) OLD: [^\n]*apps\/api\/src\/index\.ts/);
   await call("shift: the file holds the new line at the file's own indentation", "railway_run", { where: "workspace", command: `grep -n -- '${nonce}-shift' apps/api/src/index.ts | cut -c1-200` }, new RegExp(`exit 0, on generation \\d+\\.\\n\\d+:${pair[0]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} // ${nonce}-shift`));
 
+  // ---- logs behind the barrier (S3/S5): read at once after an edit, the lines are the edit's generation's, and it says so ----
+  const logsEdit = await call("logs: an edit to the api, and nothing waited for", "railway_edit", { path: "apps/api/src/index.ts", old: `// ${nonce}-shift`, new: `// ${nonce}-shift logs` }, /Changed 1 file in the sandbox[\s\S]*That is generation \d+/);
+  const editGeneration = Number(/That is generation (\d+)/.exec(logsEdit)?.[1]);
+  const logged = await call("logs: railway_logs called at once passes the barrier and names the generation its lines belong to", "railway_logs", { service: "api", lines: 5 }, /^In sandbox [^\n]*generation (\d+) \(live\)\. Every edit saved before this call was built and started first: the lines below are from the containers running generation \1 [^\n]*\n--- \S+ \(running\) ---/);
+  run.check("logs: that generation is the edit's (the old build's lines were not read as the new one's)", Number(/running generation (\d+)/.exec(logged)?.[1]) === editGeneration && editGeneration > 0, `edit made generation ${editGeneration}; logs say ${/running generation (\d+)/.exec(logged)?.[1] ?? "(none)"}`);
+
+  // ---- try two ways in one call (S2/S9): railway_sweep with an edit per candidate, each in its own fork, rows by generation ----
+  const ways = { "way-a": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-a` }] }, "way-b": { edits: [{ path: "apps/api/src/index.ts", old: `// ${nonce}-shift logs`, new: `// ${nonce}-way-b` }] } };
+  const swept = await call("sweep: two candidates, each an edit, in one call: the forks are made, each is edited and built, the command runs, and each row names its generation and its edit", "railway_sweep", { service: "api", candidates: ways, command: "true" }, /PASS +way-a +fork (\S+) +on generation \d+ \(its edit: apps\/api\/src\/index\.ts\)[\s\S]*PASS +way-b +fork (\S+) +on generation \d+ \(its edit: apps\/api\/src\/index\.ts\)/);
+  const forkA = /way-a +fork (\S+)/.exec(swept)?.[1] ?? "sweep-1";
+  const forkB = /way-b +fork (\S+)/.exec(swept)?.[1] ?? "sweep-2";
+  run.check("sweep: each row's generation is one past the base's (the fork's own edit, built before its command)", [...swept.matchAll(/on generation (\d+) \(its edit/g)].every(match => Number(match[1]) === editGeneration + 1), [...swept.matchAll(/on generation (\d+) \(its edit/g)].map(match => match[1]).join(", ") + ` against the base's ${editGeneration}`);
+  await call("sweep: way-a's fork holds way-a's edit", "railway_search", { fork: forkA, pattern: `${nonce}-way-` }, new RegExp(`1 match for[\\s\\S]*${nonce}-way-a`));
+  await call("sweep: way-b's fork holds way-b's edit and not way-a's", "railway_search", { fork: forkB, pattern: `${nonce}-way-` }, new RegExp(`1 match for[\\s\\S]*${nonce}-way-b`));
+  await call("sweep: the base has neither", "railway_search", { fork: "base", pattern: `${nonce}-way-` }, /No match for/);
+  // ---- the end of a fork says where its work is (S1) ----
+  const gone = await call("left: railway_down fork=<the fork> deletes it and says which branch of the person's repository holds its work", "railway_down", { fork: forkA }, /fork \S+ deleted[\s\S]*The work is in your repository as the branch rlocal-[0-9a-f]{8}\/\S+ \(fork /);
+  const leftBranch = /as the branch (rlocal-[0-9a-f]{8}\/\S+) \(fork/.exec(gone)?.[1] ?? "";
+  run.check("left: that branch is in the checkout and holds the fork's edit (read with git)", Boolean(leftBranch) && spawnSync("git", ["grep", "-c", `${nonce}-way-a`, `refs/remotes/${leftBranch}`, "--", "apps/api/src/index.ts"], { cwd: home.project, encoding: "utf8" }).status === 0, leftBranch || "(no branch named)");
+  await call("left: the other fork is deleted too (room for what follows)", "railway_down", { fork: forkB }, /fork \S+ deleted/);
+
   // railway_check on home with pages (8.9): the per-probe check, then the pages a person would open, requested from this machine.
+  // ---- production against the verified commit (S4): the checkout gets a remote that holds what production runs ----
+  const origin = join(home.project, "..", "origin.git");
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  spawnSync("git", ["remote", "add", "origin", origin], { cwd: home.project });
+  spawnSync("git", ["push", "-q", "-u", "origin", "main"], { cwd: home.project });
   await call("pages: railway_check requests the named page and the service's root at the preview address, and a 404 is listed, not failed", "railway_check", { pages: ["/api/status", "api:/no-such-page"] }, /Pages requested as a browser would \(none answered 5xx\):[\s\S]*200 api https:\/\/\S+\/api\/status[\s\S]*404 api https:\/\/\S+\/no-such-page/);
+  await call("production: after the passing check, railway_status says production is behind what was verified, and how to ship", "railway_status", { wait_seconds: 0 }, /PRODUCTION IS BEHIND what was verified: railway_check passed on generation \d+ with \d+ uncommitted changes? on top of commit [0-9a-f]{8}, and origin\/main \(as this repository last fetched it, at [0-9a-f]{8}\) does not have (that change|those changes)/);
 
   run.check("any sandbox: nothing was written in either checkout by any of it", !readFileSync(join(home.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && !readFileSync(join(other.project, "apps/api/src/index.ts"), "utf8").includes(nonce) && recordOf(other.project) === undefined, "the nonce is in neither local file; the second checkout still has no sandbox record");
 
@@ -156,6 +183,12 @@ try {
   run.check("open: the hand-over note is written", /done {2}the hand-over note is at/.test(opened), "");
   await call("open: a second railway_open finds everything in place (idempotent)", "railway_open", { note: `The person asked to pin posts. An edit marked ${nonce} is in apps/api/src/index.ts.` }, /the guard line is already first in \/root\/\.profile[\s\S]*its dependency was already installed/);
   await call("open: railway_open by name from the checkout with no record prepares the same sandbox (its workspace found from the sandbox itself)", "railway_open", { ...there, sandbox: name }, new RegExp(`is prepared to be opened as a remote environment[\\s\\S]*its dependency was already installed[\\s\\S]*Open the folder /work/launchpad there`));
+  // ---- resume, case 1 (S7): the checkout with no record carries on in the sandbox by its name; status says which case; open after it ----
+  await call("resume: railway_up resume=<name> from the checkout with no record starts the client's resume", "railway_up", { ...there, target: "sandbox", resume: name, only: ["api"] }, new RegExp(`carrying on in "${name}"`));
+  await call("resume: railway_status there says it was RESUMED and which case applied (still running: the same sandbox), and it is home now", "railway_status", { ...there }, new RegExp(`^Your workspace is sandbox ${name}[\\s\\S]*This sandbox was RESUMED, it was still running \\(case 1 of 3\\): this checkout now points at the same sandbox`));
+  run.check("resume: that checkout's record is the same sandbox (nothing new was made)", recordOf(other.project)?.id === base.id, `${recordOf(other.project)?.id ?? "(no record)"} against ${base.id}`);
+  await call("resume: the workspace is as it was (the other thread's edits are still there)", "railway_search", { ...there, pattern: `${nonce}-shift logs` }, /1 match for/);
+  await call("resume: railway_open after the resume, naming nothing, prepares that sandbox", "railway_open", { ...there }, new RegExp(`^Sandbox ${name} \\(${base.id.slice(0, 8)}\\) is prepared to be opened`));
   // What the agent CLI in the sandbox itself says of the registration (the flags of `claude mcp add-json` are checked against the CLI that is there).
   const cli = await remote.shellIn(remote.siteFor({ cwd: home.project } as never), remote.boxOf(remote.siteFor({ cwd: home.project } as never), "base")!, `echo "__version $(claude --version 2>&1 | head -n 1)"; echo "__help"; claude mcp add-json --help 2>&1 | head -n 30; echo "__get"; claude mcp get railway-dev 2>&1 | head -n 30; echo "__config"; node -e 'const c=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers?.["railway-dev"];console.log(JSON.stringify(c?{command:c.command,args:c.args,env:Object.keys(c.env||{}).sort(),cwdEnv:c.env?.RAILWAY_MCP_CWD,inside:c.env?.RAILWAY_MCP_INSIDE}:null))' 2>&1; echo __cli_done`, 120_000);
   run.note("open: the claude CLI in the sandbox (version, add-json help, mcp get)", cli.output.slice(0, 3000));

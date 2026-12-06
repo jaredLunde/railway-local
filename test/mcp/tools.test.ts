@@ -389,3 +389,105 @@ test("railway_open and the sandbox's lifetime: the host's server found running i
   assert.match(describeOpen(target, up, { ms: 1000 }, { pid: 4312, providers: ["claude"] }), /\n {2}done {2}the host's server \(pid 4312\) is registered/);
   assert.match(describeOpen(target, none, { ms: 1000 }), /\n {2}NOT DONE {2}the host's server is not running/);
 });
+
+test("railway_sweep: candidates as names, as commands, or as { edits, command } per fork; each row names the generation it ran on and what was edited there", async () => {
+  const { sweepCandidates, describeSweep } = await import("../../mcp/fanout.ts");
+  assert.deepEqual(sweepCandidates(["a", "b"], "try {candidate}"), [{ name: "a", command: "try a" }, { name: "b", command: "try b" }]);
+  assert.deepEqual(sweepCandidates({ a: "one", b: "two" }, ""), [{ name: "a", command: "one" }, { name: "b", command: "two" }]);
+  const edits = [{ path: "apps/api/src/index.ts", old: "x", new: "y" }];
+  // n ways in one call: n edits, one command each; a candidate with no command of its own takes the shared one.
+  assert.deepEqual(sweepCandidates({ index: { edits, command: "bench index" }, cache: { edits }, plain: {} }, "bench {candidate}"), [{ name: "index", command: "bench index", edits }, { name: "cache", command: "bench cache", edits }, { name: "plain", command: "bench plain" }]);
+  assert.throws(() => sweepCandidates({ a: { edits } }, ""), /Every candidate needs a command: its own, or the shared command/);
+  assert.throws(() => sweepCandidates(["a", "b"], "same"), /name -> \{ edits, command \}/);
+  assert.throws(() => sweepCandidates(undefined, "x"), /candidates is required/);
+  assert.throws(() => sweepCandidates({}, "x"), /empty/);
+  const at = "2026-12-06T00:00:00.000Z";
+  const row = (fork: string, candidate: string, more: object) => ({ fork, sandbox: `id-${fork}`, result: { candidate, verdict: "pass" as const, label: "Passed", exitCode: 0, ms: 10, at }, ...more });
+  const said = describeSweep({ at, service: "api", command: "bench", wallMs: 1000, sumMs: 20, rows: [row("sweep-1", "index", { generation: 5, edited: ["apps/api/src/index.ts"] }), row("sweep-2", "plain", { generation: 4 })] }).join("\n");
+  assert.match(said, /PASS  index +fork sweep-1  on generation 5 \(its edit: apps\/api\/src\/index\.ts\)  Passed \(exit 0, 10 ms\)/);
+  assert.match(said, /PASS  plain +fork sweep-2  on generation 4  Passed/);
+  assert.match(said, /a candidate with edits was edited in its own fork, built there, and only then run\. Forks count their generations separately/);
+  // Forks made the old way have no daemon and no generation: nothing is said of one.
+  assert.doesNotMatch(describeSweep({ at, service: "api", command: "bench", wallMs: 1, sumMs: 1, rows: [row("f", "a", {})] }).join("\n"), /generation/);
+});
+
+test("railway_logs after the barrier: the first line names the generation the lines belong to; a failed or unfinished build says the lines are NOT the latest edit's", async () => {
+  const { logsLead } = await import("../../mcp/workspace.ts");
+  const where = (generation: number, applied: number) => ({ root: "/work/x", sandbox: { id: "4aa004c5-0000-0000-0000-000000000000", name: "pinned" }, branch: "pinned", generation, applied }) as never;
+  assert.match(logsLead({ where: where(4, 4) }), /^In sandbox pinned \(4aa004c5\), branch pinned, generation 4 \(live\)\. Every edit saved before this call was built and started first: the lines below are from the containers running generation 4 /);
+  const failed = logsLead({ where: where(5, 4), buildFailed: { generation: 5, service: "api", lines: ["a", "error TS2304: Cannot find name 'x'."] } });
+  assert.match(failed, /Generation 5 FAILED TO BUILD \(api\), so nothing runs it: the lines below are generation 4's, the last that runs, NOT your latest edit's\. The end of the failed build:\n {2}a\n {2}error TS2304[^\n]*\nGeneration 4's lines:$/);
+  assert.match(logsLead({ where: where(5, 4), timedOut: true }), /Generation 5 was STILL BUILDING when the wait for it ran out: the lines below are generation 4's, NOT your latest edit's/);
+});
+
+test("S7 and S1 words: which of resume's three cases a start took (from the client's own line); where the work of a deleted sandbox is", async () => {
+  const { resumeSaid, describeLeft, exportsSaid } = await import("../../mcp/workspace.ts");
+  assert.equal(resumeSaid("✓ sandbox 0523 running in us-west1\n✓ started from the automatic template x\n"), "");
+  assert.match(resumeSaid("\u001b[32m✓\u001b[0m resuming \u001b[1mpinned\u001b[0m 052f4c33: it is still running. The same workspace, data and services.\n"), /^This sandbox was RESUMED, it was still running \(case 1 of 3\): this checkout now points at the same sandbox\. The client's own words: resuming pinned 052f4c33: it is still running/);
+  assert.match(resumeSaid("x\n✓ resuming pinned from its capture of 2026-12-05 22:10 UTC (teardown.pinned): code, uncommitted changes and build cache as they were on its disk. Its data is gone: this is a fresh fork of the environment as it is now.\n"), /RESUMED, from the disk the platform held \(case 2 of 3\): a new sandbox on that disk\.[\s\S]*Its data is gone/);
+  assert.match(resumeSaid("✓ resuming pinned from what it exported into this repository (refs/remotes/rlocal-052f4c33/pinned at 1a2b3c4d): a new sandbox, everything rebuilt. Ignored files are not restored. Its data is gone: this is a fresh fork of the environment as it is now.\n"), /RESUMED, from the branch it had exported into this repository \(case 3 of 3\): a new sandbox seeded from it\.[\s\S]*refs\/remotes\/rlocal-052f4c33\/pinned/);
+  const base = { id: "052f4c33-255f-4150-818a-13ade27709bd", label: "base", name: "pinned" };
+  const fork = { id: "229a57a3-0000-0000-0000-000000000000", label: "try-2", name: "pinned-try-2" };
+  const output = "✓ work of sandbox pinned is in this repository as of its generation 4: rlocal-052f4c33/pinned\n⚠ work of sandbox pinned-try-2 could NOT be brought into this repository (timeout)\n";
+  const left = describeLeft(exportsSaid(output, [base, fork]));
+  assert.match(left, /^The work is in your repository as the branch rlocal-052f4c33\/pinned: remote-tracking branches, exported before the delete \(git log rlocal-052f4c33\/pinned\)\. Nothing was merged into your own branches or files\. NOT everything of rlocal-229a57a3\/pinned-try-2 \(fork try-2\) could be verified as exported/);
+  assert.equal(describeLeft(exportsSaid("nothing about anyone\n", [base])), "", "a sandbox the client said nothing of gets no claim");
+});
+
+test("S4: production against the verified commit, read from the person's repository with nothing fetched: behind, has the commit, has the tree, or not said", async () => {
+  const { productionOf, describeProduction } = await import("../../mcp/ship.ts");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "rlocal-prod-"));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", cwd, ...args], { encoding: "utf8" }).trim();
+  try {
+    const origin = join(dir, "origin.git");
+    const repo = join(dir, "repo");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    git(repo, "add", "."); git(repo, "commit", "-q", "-m", "one");
+    assert.equal(productionOf(repo, { commit: git(repo, "rev-parse", "HEAD"), tree: git(repo, "rev-parse", "HEAD^{tree}") }), undefined, "no remote: nothing is claimed");
+    git(repo, "remote", "add", "origin", origin); git(repo, "push", "-q", "-u", "origin", "main");
+    const shipped = { commit: git(repo, "rev-parse", "HEAD"), tree: git(repo, "rev-parse", "HEAD^{tree}") };
+    assert.equal(productionOf(repo, shipped)?.state, "has-commit");
+    writeFileSync(join(repo, "a.txt"), "two\n");
+    git(repo, "commit", "-q", "-am", "two");
+    const verified = { commit: git(repo, "rev-parse", "HEAD"), tree: git(repo, "rev-parse", "HEAD^{tree}") };
+    const behind = productionOf(repo, verified)!;
+    assert.deepEqual({ remote: behind.remote, into: behind.into, state: behind.state }, { remote: "origin", into: "main", state: "behind" });
+    assert.equal(productionOf(repo, { commit: "f".repeat(40), tree: "e".repeat(40) })?.state, "behind", "a commit this repository does not hold is not in production either");
+    // A squash: another commit with the same files.
+    git(repo, "checkout", "-q", "-b", "squash", "origin/main"); writeFileSync(join(repo, "a.txt"), "two\n"); git(repo, "commit", "-q", "-am", "squashed"); git(repo, "push", "-q", "origin", "squash:main");
+    assert.equal(productionOf(repo, verified)?.state, "has-tree");
+    const record = { commit: verified.commit, generation: 4, uncommitted: [] as string[] };
+    assert.match(describeProduction(behind, record), new RegExp(`^PRODUCTION IS BEHIND what was verified: origin/main \\(as this repository last fetched it, at [0-9a-f]{8}\\) does not have commit ${verified.commit.slice(0, 8)}, which railway_check passed on generation 4\\. Nothing is shipped until the person says so; then railway_ship ships exactly that commit\\.$`));
+    assert.match(describeProduction(behind, { ...record, uncommitted: ["a.txt"] }), /^PRODUCTION IS BEHIND what was verified: railway_check passed on generation 4 with 1 uncommitted change on top of commit [0-9a-f]{8}, and origin\/main [^\n]* does not have that change\. To ship: commit in the sandbox, check again/);
+    // The commit under uncommitted work being in production does not make production current.
+    assert.match(describeProduction({ ...behind, state: "has-commit" }, { ...record, uncommitted: ["a.txt", "b.txt"] }), /^PRODUCTION IS BEHIND[^\n]*2 uncommitted changes[^\n]*does not have those changes \(it has the commit under them\)/);
+    assert.match(describeProduction({ ...behind, state: "has-commit" }, record), /^Production has what was verified: origin\/main[^\n]* contains commit/);
+    assert.match(describeProduction({ ...behind, state: "has-tree" }, record), /holds the same files as commit/);
+    assert.equal(describeProduction(undefined, record), "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("railway_open's call to the daemon: POST /host { pid, providers: [\"claude\"] } once, only when the host's server is running; what the daemon answers, or its failure, is what is reported", async () => {
+  const { registerHost } = await import("../../mcp/open.ts");
+  const lines = "__guard present\n__agents claude codex \n__login ok\n__deps present\n__server loads\n__registered claude\n__note written\n__host warm\n";
+  const none = parsePrepared(`${lines}__serving none\n__repo yes\n__open_done\n`)!;
+  const up = parsePrepared(`${lines}__serving 4312\n__repo yes\n__open_done\n`)!;
+  const asked: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const daemon = (answer: unknown) => async (route: string, body: Record<string, unknown>) => (asked.push({ route, body }), answer);
+  assert.equal(await registerHost(none, daemon({ host: { pid: 1, providers: [] } })), undefined);
+  assert.equal(asked.length, 0, "nothing running: the daemon is not asked");
+  assert.deepEqual(await registerHost(up, daemon({ where: {}, host: { pid: 4312, providers: ["claude"] } })), { pid: 4312, providers: ["claude"] });
+  assert.deepEqual(asked, [{ route: "/host", body: { pid: 4312, providers: ["claude"] } }], "one request; codex found by the login shell is not a provider the daemon is told of");
+  assert.deepEqual(await registerHost(up, daemon({ where: {} })), { failed: "the daemon did not find that process" });
+  assert.deepEqual(await registerHost(up, async () => { throw new Error("No workspace daemon answers in sandbox x\nmore"); }), { failed: "No workspace daemon answers in sandbox x" });
+  assert.deepEqual(await registerHost(up, undefined), { failed: "no daemon to ask" });
+});
+

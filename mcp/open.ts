@@ -8,7 +8,8 @@
 //   3. the hand-over note the agent in the sandbox is shown by its first railway_status;
 //   4. a look at whether the host's server is already on the disk (a warm open) and which agent CLIs the login shell finds;
 //   5. whether the host's server is running now: when it is, the caller registers its pid with the sandbox's daemon
-//      (`POST /host`), so an agent working under it counts as work in hand (docs/speed/loop.md, lifetime).
+//      (`POST /host { pid, providers: ["claude"] }`), so an agent working under it counts as work in hand
+//      (docs/speed/loop.md, lifetime).
 // NOT done here, and said in the result: starting the host's server (T3's own launcher does that when the person adds
 // the environment; it is the app's script, not ours to copy), holding the port forward, and adding the environment to
 // the desktop app (T3 has no command for it). Pure but for nothing: the script, its parser, the words.
@@ -78,6 +79,25 @@ export interface Prepared {
 }
 
 /** What became of registering the host's server with the sandbox's daemon (`POST /host`), for the sandbox's lifetime. */
+/** What the daemon is told runs the agent under the host's server (the daemon's rule, 9401bfa: this name only). */
+export const HOST_PROVIDERS = ["claude"];
+
+/**
+ * Registers the host's server found running with the sandbox's daemon. `ask` is one request to that daemon. Never
+ * throws: what became of it is the return value, and the result says it.
+ */
+export async function registerHost(prepared: Prepared, ask: ((route: string, body: Record<string, unknown>) => Promise<unknown>) | undefined): Promise<HostRegistered> {
+  if (prepared.serving === undefined) return undefined;
+  if (!ask) return { failed: "no daemon to ask" };
+  return ask("/host", { pid: prepared.serving, providers: HOST_PROVIDERS }).then(
+    reply => {
+      const host = (reply as { host?: { pid: number; providers: string[] } } | undefined)?.host;
+      return host ? { pid: host.pid, providers: host.providers } : { failed: "the daemon did not find that process" };
+    },
+    error => ({ failed: String(error instanceof Error ? error.message : error).split("\n")[0]!.slice(0, 160) }),
+  );
+}
+
 export type HostRegistered = { pid: number; providers: string[] } | { failed: string } | undefined;
 
 /**

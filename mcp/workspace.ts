@@ -139,6 +139,27 @@ export function whereLine(where: Where): string {
   return `In ${place}, ${where.branch ? `branch ${where.branch}` : "no branch (this sandbox holds no git repository: its work is not being exported)"}, generation ${where.generation} (${live}).`;
 }
 
+/** What the daemon's flush barrier (`/wait`) answers. */
+export interface Passed {
+  where: Where;
+  buildFailed?: { generation: number; service?: string; lines?: string[] };
+  timedOut?: boolean;
+}
+
+/**
+ * The first line of railway_logs once the barrier was asked: which generation the lines below belong to. Lines are
+ * read from the containers that run now, so they are the live generation's; when the newest generation did not get
+ * there (its build failed, or it is still building) that is said first, in capitals, because the lines are then NOT
+ * the latest edit's. Pure.
+ */
+export function logsLead(passed: Passed): string {
+  const { where } = passed;
+  const head = whereLine({ ...where, applied: where.applied });
+  if (passed.buildFailed) return [`${head} Generation ${passed.buildFailed.generation} FAILED TO BUILD${passed.buildFailed.service ? ` (${passed.buildFailed.service})` : ""}, so nothing runs it: the lines below are generation ${where.applied}'s, the last that runs, NOT your latest edit's. The end of the failed build:`, ...(passed.buildFailed.lines ?? []).slice(-8).map(line => `  ${line}`), `Generation ${where.applied}'s lines:`].join("\n");
+  if (passed.timedOut) return `${head} Generation ${where.generation} was STILL BUILDING when the wait for it ran out: the lines below are generation ${where.applied}'s, NOT your latest edit's. Call railway_logs again, or railway_run, which waits for the build.`;
+  return `${head} Every edit saved before this call was built and started first: the lines below are from the containers running generation ${where.applied} (a service rebuilt for it starts its log at that start; one it did not touch keeps its earlier lines).`;
+}
+
 /** The one instruction about the agent's home, which every railway_status result begins with (design rule 9). Pure. */
 export function homeLine(home: { kind: "sandbox-outside"; name: string } | { kind: "sandbox-inside"; name: string } | { kind: "local"; directory: string }): string {
   if (home.kind === "sandbox-outside") return `Your workspace is sandbox ${home.name}: the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs.`;
@@ -513,6 +534,37 @@ export function exportsSaid(output: string, forks: Array<{ id: string; label: st
     if (!line) return { label: fork.label };
     return { label: fork.label, branch: `rlocal-${fork.id.slice(0, 8)}/${fork.name ?? `rlocal-${fork.id.slice(0, 8)}`}`, exported: line.includes("is in this repository") && !line.includes("could NOT") };
   });
+}
+
+/**
+ * Where the work of sandboxes that were just deleted is, in the words of railway_down's result: each one's branch in
+ * the person's repository when the client said it was exported, and plainly when it did not. Empty when nothing was
+ * said of any of them (a sandbox made before the workspace path holds no repository). Pure.
+ */
+export function describeLeft(said: Array<{ label: string; branch?: string; exported?: boolean }>): string {
+  const known = said.filter(each => each.branch);
+  if (!known.length) return "";
+  const safe = known.filter(each => each.exported);
+  const not = known.filter(each => !each.exported);
+  const which = (each: { label: string; branch?: string }) => (each.label === "base" ? each.branch! : `${each.branch} (fork ${each.label})`);
+  return [
+    safe.length ? `The work is in your repository as ${safe.length === 1 ? "the branch" : "branches"} ${safe.map(which).join(", ")}: remote-tracking branches, exported before the delete (git log ${safe[0]!.branch}). Nothing was merged into your own branches or files.` : "",
+    not.length ? `NOT everything of ${not.map(which).join(", ")} could be verified as exported before the delete: what is in your repository under ${not.length === 1 ? "that name" : "those names"} may be older than the sandbox was.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+/**
+ * Which of resume's three cases a bring-up took, read from the client's own line in the job's log ("resuming …"): it
+ * is the client that chose, and its sentence says what came back and what did not. Empty when the start was not a
+ * resume. Pure.
+ */
+export function resumeSaid(log: string): string {
+  const line = log.replace(/\u001b\[[0-9;]*m/g, "").split("\n").find(candidate => /^\S* ?resuming /.test(candidate.trim()));
+  if (!line) return "";
+  const said = line.trim().replace(/^\S+ resuming /, "");
+  const which = /it is still running/.test(said) ? "it was still running (case 1 of 3): this checkout now points at the same sandbox" : /from its (capture|save) of/.test(said) ? "from the disk the platform held (case 2 of 3): a new sandbox on that disk" : /from what it exported into this repository/.test(said) ? "from the branch it had exported into this repository (case 3 of 3): a new sandbox seeded from it" : "";
+  if (!which) return "";
+  return `This sandbox was RESUMED, ${which}. The client's own words: resuming ${said}`;
 }
 
 /**

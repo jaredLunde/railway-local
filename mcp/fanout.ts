@@ -271,6 +271,47 @@ export interface SweepRow {
   fork: string;
   sandbox: string;
   result: ForkResult;
+  /** The generation of the fork's workspace that was running when the candidate's command ran (asked of the fork's own daemon after its build barrier). */
+  generation?: number;
+  /** The files this candidate's own edits changed in its fork, before its command. */
+  edited?: string[];
+}
+
+/** One alternative of a sweep: the command to run in its fork and, when the alternative is a change to the code, the edits made in that fork first. */
+export interface SweepCandidate {
+  name: string;
+  command: string;
+  edits?: unknown[];
+}
+
+/**
+ * The candidates as railway_sweep takes them: a list of names used with `command` and its {candidate}; or an object
+ * of name -> command; or an object of name -> { command?, edits } where `edits` are railway_edit's (applied in that
+ * candidate's fork only, built there, then the command runs) and a missing command is the shared `command`. Throws,
+ * in words, on anything else. Pure.
+ */
+export function sweepCandidates(given: unknown, template: string): SweepCandidate[] {
+  let candidates: SweepCandidate[];
+  if (Array.isArray(given)) {
+    const names = given.map(name => String(name).trim()).filter(Boolean);
+    if (!template) throw new Error('With a list of candidate names, command is required: the command to run for each, with {candidate} where the name goes (for example "bun run try.ts {candidate}").');
+    if (names.length > 1 && !template.includes("{candidate}")) throw new Error("command has no {candidate} in it, so every fork would run the same thing. Put {candidate} where each candidate's name goes, or give candidates as an object of name -> command (or name -> { edits, command } when each candidate is a different change to the code).");
+    candidates = names.map(name => ({ name, command: template.replaceAll("{candidate}", name) }));
+  } else if (given && typeof given === "object") {
+    candidates = Object.entries(given as Record<string, unknown>).map(([name, value]) => {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const own = value as { command?: unknown; edits?: unknown };
+        const edits = Array.isArray(own.edits) ? own.edits : [];
+        const command = typeof own.command === "string" && own.command.trim() ? own.command.trim() : template.replaceAll("{candidate}", name.trim());
+        return { name: name.trim(), command, ...(edits.length ? { edits } : {}) };
+      }
+      return { name: name.trim(), command: String(value ?? "").trim() };
+    });
+    if (candidates.some(candidate => !candidate.command)) throw new Error("Every candidate needs a command: its own, or the shared command (the same check for every way of doing it) when a candidate gives only edits.");
+  } else throw new Error("candidates is required: a list of names (used with command and its {candidate}), an object of name -> command, or an object of name -> { edits, command } to try several changes to the code, one per fork.");
+  if (candidates.length === 0) throw new Error("candidates is empty: name at least one.");
+  if (new Set(candidates.map(candidate => candidate.name)).size !== candidates.length) throw new Error("Two candidates have the same name. Give each its own.");
+  return candidates;
 }
 
 export interface Sweep {
@@ -318,10 +359,12 @@ export function describeSweep(sweep: Sweep): string[] {
     ...sweep.rows.map(row => {
       const result = row.result;
       const numbers = (result.numbers ?? []).map(entry => `${entry.name}=${entry.value}`).join(" ");
-      return `  ${TONE[result.verdict].padEnd(5)} ${result.candidate.padEnd(width)}  fork ${row.fork.padEnd(forkWidth)}  ${result.label}${result.exitCode === undefined ? "" : ` (exit ${result.exitCode}${result.ms === undefined ? "" : `, ${result.ms} ms`})`}${result.note ? `: ${result.note}` : ""}${numbers ? `  [${numbers}]` : ""}`;
+      const under = row.generation === undefined ? "" : `on generation ${row.generation}${row.edited?.length ? ` (its edit: ${row.edited.slice(0, 3).join(", ")}${row.edited.length > 3 ? `, and ${row.edited.length - 3} more` : ""})` : ""}  `;
+      return `  ${TONE[result.verdict].padEnd(5)} ${result.candidate.padEnd(width)}  fork ${row.fork.padEnd(forkWidth)}  ${under}${result.label}${result.exitCode === undefined ? "" : ` (exit ${result.exitCode}${result.ms === undefined ? "" : `, ${result.ms} ms`})`}${result.note ? `: ${result.note}` : ""}${numbers ? `  [${numbers}]` : ""}`;
     }),
   ];
   if (sweep.measure) lines.push(`Measured after each run with \`${short(sweep.measure.command, 120)}\` in ${sweep.measure.service}, against the same in the base (which nothing was run in): ${short(sweep.measure.base.trim().replace(/\s*\n\s*/g, ", "), 200)}.`);
+  if (sweep.rows.some(row => row.generation !== undefined)) lines.push(`"on generation n" is the generation of that fork's code that was built and running when its command ran${sweep.rows.some(row => row.edited?.length) ? "; a candidate with edits was edited in its own fork, built there, and only then run" : ""}. Forks count their generations separately: the same number in two forks is not the same code.`);
   lines.push(
     "PASS = ran to the end and nothing measured differs. WARN = ran green but the measurement (or its own report) says data changed or it is not acceptable: read the note. FAIL = did not run to the end on this data.",
     "Each fork is now in the state its candidate left: look closer with railway_run fork=<fork>. The base is untouched. When you have chosen, railway_down keep=<fork> keeps that fork and deletes the others.",
