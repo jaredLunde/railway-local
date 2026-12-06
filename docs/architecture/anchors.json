@@ -7,42 +7,42 @@
  [
   "mcp/model.ts",
   "export const FRAME_TOOLS",
-  535
+  561
  ],
  [
   "mcp/model.ts",
   "export function maskUrlPasswords",
-  1109
+  1135
  ],
  [
   "mcp/model.ts",
   "export function parseSandboxLog",
-  261
+  287
  ],
  [
   "mcp/model.ts",
   "export function parseUpLog",
-  165
+  191
  ],
  [
   "mcp/model.ts",
   "export function scrub",
-  1131
+  1157
  ],
  [
   "mcp/model.ts",
   "export function serviceState",
-  621
+  647
  ],
  [
   "mcp/model.ts",
   "export function toSandboxUpArgs",
-  50
+  52
  ],
  [
   "mcp/model.ts",
   "export function toUpArgs",
-  116
+  141
  ],
  [
   "mcp/remote.ts",
@@ -112,57 +112,57 @@
  [
   "mcp/server.ts",
   "\".railway\", \"local\", \"state.json\"",
-  607
+  613
  ],
  [
   "mcp/server.ts",
   "\"volume\", \"ls\"",
-  516
+  522
  ],
  [
   "mcp/server.ts",
   "One checkout, one sandbox",
-  1004
+  1048
  ],
  [
   "mcp/server.ts",
   "async function toolSweep",
-  1602
+  1646
  ],
  [
   "mcp/server.ts",
   "const DEFAULTS =",
-  67
+  68
  ],
  [
   "mcp/server.ts",
   "const INSTRUCTIONS",
-  379
+  385
  ],
  [
   "mcp/server.ts",
   "const TOOLS = [",
-  118
+  124
  ],
  [
   "mcp/server.ts",
   "const cwdProperty",
-  81
+  82
  ],
  [
   "mcp/server.ts",
   "const slice = options.slice ?",
-  1015
+  1059
  ],
  [
   "mcp/server.ts",
   "export function createServer",
-  2349
+  2414
  ],
  [
   "mcp/server.ts",
   "for the harness: the skill counts",
-  2367
+  2432
  ],
  [
   "mcp/server.ts",
@@ -172,17 +172,17 @@
  [
   "mcp/server.ts",
   "function trace(",
-  2227
+  2292
  ],
  [
   "mcp/server.ts",
   "interface JobFile",
-  401
+  407
  ],
  [
   "mcp/server.ts",
   "spawn(\"docker\", [\"exec\"",
-  1494
+  1538
  ],
  [
   "mcp/skill-local-edit/railway/SKILL.md",
@@ -232,12 +232,12 @@
  [
   "src/cli.ts",
   "// Three waves",
-  1309
+  1315
  ],
  [
   "src/cli.ts",
   "async function apply(",
-  1175
+  1180
  ],
  [
   "src/cli.ts",
@@ -252,7 +252,7 @@
  [
   "src/cli.ts",
   "const guard = ensureGuard(",
-  1211
+  1217
  ],
  [
   "src/cli.ts",
