@@ -542,6 +542,47 @@ added pathspec `:(exclude,literal).railway/local` makes `git add` exit 1 and no 
 export is "complete" without the work in progress. Reported to the coordinator with a three-line reproduction. Fixed by the
 daemon owner in 33f297b; run 7's exports held the work in progress.
 
+### The stories' fork shape: four forks, a command in each, keep one (run 10)
+
+Run 10 (base 0c3bc571 `launchpad-a07d`, small, two other agents' sandboxes live; 13 of 13 checks that ran; the
+harness crashed on its own bad git call before keep-one's verification). `sandbox fork --labels a,b,c,d`: 95.9 s,
+four of four ready (the old model, section 3: 69.8 s). Seconds from the command's start:
+
+| step | at |
+|---|---|
+| `/seal` answered (8.7 s; 72 s in run 9, before the daemon's cut) | 9.0 |
+| fork a asked of the base / answered / RUNNING | 9.0 / 15.4 / 19.9 |
+| forks b, c, d asked of a, together / answered / RUNNING | 19.9 / 25.6 to 25.7 / 29.9 to 30.8 |
+| `/unseal` answered (the request took 22.9 s; base sealed 38.1 s) | 38.3 |
+| daemons started (durable sessions) | 40.4 to 45.9 |
+| `/ready` answered (34.6 to 35.9 s each) | 75.1 to 81.8 |
+| each fork's `rlocal up` ended | 88.0 to 94.5 |
+| exit | 95.7 |
+
+A different command in each fork through `rlocal sandbox run --box <l> --once sweep-<l>`, side by side: 13.0 s
+for commands of 2, 4, 6 and 8 s (5 to 6 s of each call is the command line's own start, token and stream open);
+three exits 0 and one 3 (on purpose), each result with its fork's own commit. `destroy --keep b`: 11.3 s, the
+other three exported side by side (6.6 to 6.8 s each) before being destroyed.
+
+Where the 26 s over 69.8 s is, on the last fork's path: seal 9.0 s against the hold's 2.8 s (+6.2); one copy of
+the base before the other three are asked for (+11.2); RUNNING to daemon started 15.1 s against 8.1 s to staged
+(+7.0, of which 2.2 s the durable start and about 4 s a second exec per fork: the whole of rlocal's tree was sent
+again because the harness's second checkout had synced the base in between, so the first checkout's record was
+old); `/ready` 35.9 s against `rlocal up`'s 41 to 45 s (-7); and `rlocal up` AGAIN after `/ready` (+12.7): the
+ready procedure started the services from what the copied disk remembered (its source's public addresses) and
+the bring-up then started them with the fork's own. Since 56a1c76 the client asks `/ready { start: false }` and
+since af69dd6 the daemon honours it: the bring-up's `rlocal up` is the one start. Since 56a1c76 a sync compares
+the digest of the tree the sandbox holds (every file's mode and content) with the one being sent before anything
+else, so a sandbox that already holds the tree is never sent it again; a third tree is still replaced whole, and
+the bring-up says why.
+
+`once` (design 4.5), same run: a 12 s command asked with `once`, the gateway's sockets cut while it ran: a second
+stream, the same request id, the command's own result, one line in its count file; asked again: `recorded`, not
+started. Through the command line: `rlocal sandbox run --once <name>` killed by PID mid-command; the same line
+again 3.7 s, "was already started", exit 124 while it runs; by name with no command: its output and exit 0; one
+line in the count file. Resume's first case, same run: a second checkout with no record, `RLOCAL_RESUME=<name>`,
+the sandbox running: 55.4 s, the record points at the same sandbox, none was created, the workspace untouched.
+
 ### Where a first attach's time goes, and the stream as a carrier by size (measured during run 9)
 
 One process, against the unsealed base 87d18f47 while its forks were being readied, from this machine
@@ -606,8 +647,8 @@ file written after its last export; its daemon left, the platform's idle timer d
 new sandbox (ede8b98d) of the same name RUNNING 12.6 s after the request, on a fresh fork of the environment's
 volume; the output names the capture, its time, and that the data is a fresh fork. Read in the new sandbox: the
 same branch, the sandbox's own commit, the never-exported file with its content, 2 uncommitted paths, lock open,
-the manifest under the new sandbox's id. Case 1 (still running) and case 3 (only exported refs) have not been run
-on raildev; case 3's restore of the snapshot is unit tested.
+the manifest under the new sandbox's id. Case 1 (still running) ran in run 10 (above). Case 3 (only exported refs) has not been run on raildev; its
+restore of the snapshot is unit tested.
 
 ### Not built, or not as the design has it (this area)
 
