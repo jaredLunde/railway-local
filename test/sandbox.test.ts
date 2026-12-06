@@ -771,6 +771,14 @@ test("a silent rlocal up is ended only when the sandbox has answered nothing bes
   assert.match(ended.hung!.what, /stopped answering while rlocal up ran/);
 });
 
+test("the host's share of a step's CPU time is the steal between two cpu lines", async () => {
+  const { stealOver } = await import("../src/sandbox.ts");
+  assert.equal(stealOver({ all: 1000, steal: 40 }, { all: 7029, steal: 1496 }), 24.1);
+  assert.equal(stealOver({ all: 1000, steal: 40 }, { all: 1000, steal: 40 }), undefined, "no time passed");
+  assert.equal(stealOver(undefined, { all: 1, steal: 0 }), undefined);
+  assert.equal(stealOver({ all: 1000, steal: 40 }, { all: 900, steal: 10 }), undefined, "another boot's counters");
+});
+
 test("a stall's facts are said in one line, and name out of memory when the kernel killed for it or almost nothing is available", async () => {
   const { stallFacts } = await import("../src/sandbox.ts");
   const fine = stallFacts("MemTotal: 2200 MB\nMemAvailable: 900 MB\nSwapTotal: 0 MB\nSwapFree: 0 MB\nload 1.20 0.80 0.50\ncpu 24 57 \ncontainer launchpad-api-1 running\ncontainer launchpad-db-1 running\ncontainer launchpad-migrate-1 exited\n");

@@ -409,6 +409,12 @@ export function stepWatch(inputBytes: number, now: () => number = () => performa
  */
 export const STEAL_SHELL = `st() { awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $9}' /proc/stat; }; a=$(st); sleep 1; b=$(st); echo "$a $b" | awk '{ if ($3 > $1) printf "%d\\n", 100 * ($4 - $2) / ($3 - $1); else print -1 }'; sed -n 's/^some avg10=\\([0-9]*\\).*/\\1/p' /proc/pressure/cpu 2>/dev/null || echo -1`;
 
+/** Percent of the CPU time between two `cpu` lines that the host took (steal); undefined when they say nothing. Pure. */
+export function stealOver(before: { all: number; steal: number } | undefined, after: { all: number; steal: number } | undefined): number | undefined {
+  if (!before || !after || !(after.all > before.all) || after.steal < before.steal) return undefined;
+  return Math.round((1000 * (after.steal - before.steal)) / (after.all - before.all)) / 10;
+}
+
 /**
  * Shell: the few facts that explain a stall, for a machine that may barely be answering. Reads only; each line is
  * cheap, and Docker is asked last, under a bound of its own.
@@ -515,6 +521,12 @@ export const SIZE_FILE = "/work/.rlocal/size.json";
 const SIGNAL = "\u001e";
 /** The shell fragment that prints one marked line. `words` is shell text (it may expand variables). */
 const signal = (words: string): string => `printf '\\036%s\\n' "${words}"`;
+
+/**
+ * Shell: one marked line, `cpu <all jiffies> <steal jiffies>`, the machine's counters since it booted. Costs nothing;
+ * two of them give the share of a step's time the host took from this machine (`stealOver`).
+ */
+export const CPU_LINE = signal(`cpu $(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $9}' /proc/stat)`);
 
 /**
  * Splits a stream into marked lines (handed to `onSignal`, without the mark) and everything else (handed to `sink`
@@ -1212,14 +1224,18 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
       `trap 'rm -rf "$IN"' EXIT`,
       ...(input ? [`tar -xf - -C "$IN" || { ${signal("failed unpacking what was sent")}; exit 1; }`] : []),
       signal(`size $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)`),
+      CPU_LINE,
       // The same two numbers, kept beside the seed record for whatever applies in this machine later (SIZE_FILE):
       // written by every bring-up's first exec, so a fork of another size holds its own.
       `mkdir -p ${WORK_DIR}/.rlocal && printf '{"kind":"rlocal.size","cpu":%s,"memoryMb":%s}\\n' "$(nproc)" "$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)" > ${SIZE_FILE}.tmp && mv ${SIZE_FILE}.tmp ${SIZE_FILE}`,
       ...stage.map(script => `${script} || exit $?`),
       `rm -rf "$IN"`,
+      CPU_LINE,
       signal("staged"),
       ...(workspace && options.ready ? [`cd ${remoteProjectDir(slug)} && ${install}${signal("deps")}`, untilOpen(slug)] : []),
       `${shellMark("remote:staged")}cd ${remoteProjectDir(slug)} && ${install}${workspace && options.ready ? "" : `${signal("deps")} && `}${shellMark("remote:deps-ready")}${remoteTimingEnv()}${Object.entries({ ...options.env, ...(workspace ? { RLOCAL_WORKSPACE: "1", RLOCAL_DAEMON: "external" } : {}) }).map(([name, value]) => `${name}=${quote(value)} `).join("")}RLOCAL_START_TIMEOUT_SCALE=${scale} ${sink ? "NO_COLOR=1" : colour()} ${TOOL_DIR}/bin/rlocal up ${environmentArgs}${[...domains, ...rlocalArgs].map(quote).join(" ")}`,
+      // The host's share of the CPU over `rlocal up`, said after it; the script still ends with rlocal up's own status.
+      `rc=$?; ${CPU_LINE}; exit $rc`,
     ].filter(Boolean).join("\n");
 
     let staged = false;
@@ -1229,6 +1245,9 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     let held: string | undefined;
     /** Workspace path: the daemon's durable session, started from here once the machine holds rlocal and the project's dependencies. */
     let daemon: Promise<string | undefined> | undefined;
+    /** The machine's CPU counters as last said (`cpu` lines: at the first line, when staged, after rlocal up). */
+    let cpuBefore: { all: number; steal: number } | undefined;
+    let cpuLines = 0;
     /** A copy's session, started before its Docker answered (the "session" line). */
     let session: Promise<unknown> | undefined;
     const what = (sync: StagedSync) => (sync.full ? `whole tree, ${kb(sync.bytes)}` : sync.sent + sync.removed === 0 ? "no changes" : `${sync.sent} changed, ${sync.removed} removed, ${kb(sync.bytes)}`);
@@ -1244,6 +1263,15 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
         const seen = /^boot guard=(\w+) running=(\d+) stopped=(\d+)(?: router=(\d+))?/.exec(line);
         mark("boot:state", { box: box.id, guard: seen?.[1] ?? "?", running: Number(seen?.[2] ?? -1), stopped: Number(seen?.[3] ?? -1), router: Number(seen?.[4] ?? -1) });
         if (Number(seen?.[3] ?? 0) > 0) say(`${sym.warn} ${c.dim(`${seen![3]} container(s) were running in this copy before the isolation guard was in place (it was not copied by rlocal); they were stopped at once and are started again under the guard`)}`);
+      } else if (line.startsWith("cpu ")) {
+        // The machine's CPU counters at the end of a step: how much of that step's time the host took from it.
+        const [all, steal] = line.slice(4).split(" ").map(Number);
+        const now = { all: all ?? NaN, steal: steal ?? NaN };
+        const step = ["reach", "stage", "up"][cpuLines] ?? "later";
+        cpuLines += 1;
+        const pct = stealOver(cpuBefore, now);
+        if (pct !== undefined) mark("remote:cpu", { box: box.id, step, stealPct: pct, jiffies: now.all - cpuBefore!.all });
+        cpuBefore = now;
       } else if (line.startsWith("data ")) {
         const cleared = /^data cleared=(\d+)$/.exec(line);
         if (cleared) {

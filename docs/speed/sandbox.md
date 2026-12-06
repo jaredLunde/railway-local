@@ -751,6 +751,13 @@ was sealed, by one daemon, at each copy.
 base marks of a fork (`copy:base`: `stealPct`, `cpuWaitPct`), the stall facts and the harness's evidence carry the
 percent of a second the host took and the percent of ten seconds tasks waited for a CPU (`STEAL_SHELL`).
 
+**The comparison rule.** Two times are like for like only if the steal over the measured step is within five
+points; otherwise the report says "not comparable" and prints no ratio (the harness's `compared`). Every bring-up
+marks the host's share of its staging and of its `rlocal up` (`remote:cpu`, from the machine's own counters at no
+cost), and the harness reads the base's counters every 10 s through a fork pass. The old model's 69.8 s, run 11's
+98.8 s and run 13's 106.1 s were all taken without steal recorded: none of them can be called a time on a quiet
+stacker, and the table that sets them side by side above is not like for like in this sense.
+
 Evidence of run 18, not committed (container logs): `scratchpad/evidence/run-18/` of the session that ran it:
 `<label>.txt` and `<label>-late.txt` per fork (the record, the pid it names and what that pid is, rlocal's
 processes, the lock, `docker ps -a`, the api containers' health logs and last 200 lines, the fork's timing file),

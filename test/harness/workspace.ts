@@ -29,7 +29,7 @@ import { UNCOMMITTED_AT_SEED, id8 } from "../../src/seed.ts";
 import { hashOf } from "../../src/workspace.ts";
 import type { SandboxTarget } from "../../src/connection.ts";
 import { deleteTemplate, listCaptures, listTemplates, liveSandboxes, readSandbox } from "../../src/raildev.ts";
-import { STEAL_SHELL, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
+import { STEAL_SHELL, stealOver, attachByName, autoTemplateName, farOf, loadForSandbox, remoteProjectDir, runIn } from "../../src/sandbox.ts";
 import { REPO, cleanup, git, inside, newRun, option, recordOf, sleep, stage } from "../loops/lib.ts";
 import type { Stage } from "../loops/lib.ts";
 
@@ -561,8 +561,10 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   await room(staged, 2, `before the four forks (${name})`);
   const timing = join(LOGS, `${name}-timing.jsonl`);
   rmSync(timing, { force: true });
+  const watching = stealWatch(target, name);
   const forked = await cli(project, ["sandbox", "fork", ...where, "--box", "base", "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], `8-${name}-fork`, 30 * 60_000, { RLOCAL_TIMING_FILE: timing, ...options.env });
   run.timings[`${name}ForkS`] = forked.seconds;
+  passDone(name, forked.seconds, (await watching.stop()).overall, forked.status === 0);
   const saved = recordOf(project)!;
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   const table = forkTable(timing);
@@ -571,6 +573,59 @@ async function pass(staged: Stage, target: SandboxTarget, where: string[], optio
   if (!made.every(fork => fork?.id)) return;
   const { baseHost, routed } = await addresses(target, saved.domains?.api, made.map(fork => ({ id: fork!.id, label: fork!.label, api: fork!.domains?.api })));
   run.check(`${name}: each fork serves its api under its own public address`, served(baseHost, routed), saidOf(baseHost, routed));
+}
+
+/**
+ * The CPU the base really gets through a pass: its counters read every 10 s (one small exec each), so the report
+ * says what share of the pass the host took from it (steal) beside every time. `stop()` returns the summary.
+ */
+function stealWatch(target: SandboxTarget, name: string): { stop: () => Promise<{ overall: number | undefined; worst: number | undefined; samples: number }> } {
+  const seen: Array<{ at: number; all: number; steal: number; wait: number }> = [];
+  let going = true;
+  const read = async (): Promise<void> => {
+    const got = await execOnce(target, `awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $9}' /proc/stat; sed -n 's/^some avg10=\\([0-9.]*\\).*/\\1/p' /proc/pressure/cpu`, { timeoutSec: 20 }).catch(() => undefined);
+    const found = /^(\d+) (\d+)\n([0-9.]+)?/.exec(got?.output ?? "");
+    if (found) seen.push({ at: Date.now(), all: Number(found[1]), steal: Number(found[2]), wait: Number(found[3] ?? -1) });
+  };
+  const loop = (async () => {
+    while (going) {
+      await read();
+      for (let waited = 0; going && waited < 10_000; waited += 500) await sleep(500);
+    }
+    await read();
+  })();
+  return {
+    stop: async () => {
+      going = false;
+      await loop;
+      const between = seen.slice(1).map((sample, index) => stealOver(seen[index], sample)).filter((value): value is number => value !== undefined);
+      const overall = stealOver(seen[0], seen.at(-1));
+      const summary = { overall, worst: between.length ? Math.max(...between) : undefined, samples: seen.length };
+      run.numbers[`${name}Steal`] = { ...summary, every10s: between, cpuWaitPct: seen.map(sample => sample.wait) };
+      run.note(`${name}: the CPU the host took from the base through the pass (steal)`, `${overall ?? "unread"}% over the pass, worst 10 s ${summary.worst ?? "unread"}%, ${seen.length} samples; tasks waiting for a CPU (avg10) ${seen.map(sample => sample.wait).join(", ")}%`);
+      return summary;
+    },
+  };
+}
+
+/** Steal over the measured step must be within this many points for two times to be set side by side. */
+const LIKE_FOR_LIKE_POINTS = 5;
+
+/**
+ * The comparison rule: two passes are like for like only if the steal over each is within a few points; otherwise
+ * the report says "not comparable" and prints no ratio. Pure.
+ */
+function compared(a: { name: string; seconds: number; steal: number | undefined }, b: { name: string; seconds: number; steal: number | undefined }): string {
+  if (a.steal === undefined || b.steal === undefined) return `not comparable: steal was not read over ${a.steal === undefined ? a.name : b.name} (${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s)`;
+  if (Math.abs(a.steal - b.steal) > LIKE_FOR_LIKE_POINTS) return `not comparable: the host took ${a.steal}% of the base's CPU over ${a.name} and ${b.steal}% over ${b.name} (more than ${LIKE_FOR_LIKE_POINTS} points apart); ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, no ratio`;
+  return `like for like (steal ${a.steal}% and ${b.steal}%): ${a.name} ${a.seconds} s, ${b.name} ${b.seconds} s, ${b.name} is ${(b.seconds / a.seconds).toFixed(2)} times ${a.name}`;
+}
+
+/** Each pass of this run, for the comparison at the end of the next. */
+const passes: Array<{ name: string; seconds: number; steal: number | undefined; ok: boolean }> = [];
+function passDone(name: string, seconds: number, steal: number | undefined, ok: boolean): void {
+  for (const earlier of passes) run.note(`comparison: ${earlier.name} and ${name}`, !earlier.ok || !ok ? `not comparable: ${!earlier.ok ? earlier.name : name} did not end with every fork ready` : compared(earlier, { name, seconds, steal }));
+  passes.push({ name, seconds, steal, ok });
 }
 
 /**
@@ -616,9 +671,11 @@ async function sweep(staged: Stage, target: SandboxTarget, where: string[]): Pro
   // Four more small sandboxes beside the base: at most two that are not this run's may be live.
   await room(staged, 2, "before the four forks");
   process.env.RLOCAL_TIMING_FILE = timing;
+  const watching = stealWatch(target, "sweep");
   const forked = await cli(project, ["sandbox", "fork", ...where, "--labels", labels.join(","), "--size", SIZE, "--idle-minutes", "20"], "7-sweep-fork", 30 * 60_000);
   delete process.env.RLOCAL_TIMING_FILE;
   run.timings.sweepForkS = forked.seconds;
+  passDone("sweep", forked.seconds, (await watching.stop()).overall, forked.status === 0);
   const saved = recordOf(project)!;
   const made = labels.map(label => saved.forks?.find(fork => fork.label === label));
   run.check("sweep: four forks of one base, asked for together, all end ready", forked.status === 0 && made.every(fork => fork?.id), `exit ${forked.status} in ${forked.seconds} s; ${run.oneLine(forked.output.split("\n").filter(line => /ready|seal/i.test(line)).join(" | ")).slice(0, 500)}`);
@@ -744,6 +801,7 @@ async function template(staged: Stage, target: SandboxTarget, where: string[], b
   // Not from the copy's uptime: a booted copy reports its source's boot time. The sandbox's own clock now, less the
   // seconds since this side asked for the bring-up, is before the machine existed.
   const booted = Number(/^now=(\d+)$/m.exec(inCopy.output)?.[1] ?? 0) - Math.ceil((Date.now() - upBegan) / 1000);
+  run.note("template: the CPU the host took from the new sandbox (steal), by step of its bring-up", marks.filter(entry => entry.phase === "remote:cpu").map(entry => `${entry.step} ${entry.stealPct}%`).join(", ") || "not read");
   const cleared = marks.find(entry => entry.phase === "template:data-cleared");
   const kept = marks.filter(entry => entry.phase === "template:data-kept");
   run.check(
