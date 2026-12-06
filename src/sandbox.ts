@@ -23,7 +23,7 @@ import type { LocalPlan, Slice } from "./plan.ts";
 import { FORK_BUSY, NO_DATALESS_SAVE, cleanup, createProject, createSandbox, deleteTemplate, destroySandbox, environmentVolumes, heldToken, listCaptures, listTemplates, liveSandboxes, markPending, raildevCli, readSandbox, recordVm, sandboxRoom, saveTemplate, templateName } from "./raildev.ts";
 import type { SandboxCreate, SandboxFacts, TemplateFacts } from "./raildev.ts";
 import { StateDir, readOverrides } from "./state.ts";
-import { mark, remoteTimingEnv, shellMark } from "./timing.ts";
+import { mark, remoteTimingEnv, shellMark, timingFile } from "./timing.ts";
 import { createIgnore, excludedBy, manifestDigest, manifestOf as filesOf } from "./sync.ts";
 import { c, duration, heading, out, sym, table } from "./ui.ts";
 
@@ -2056,6 +2056,18 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (saved.ledger) markPending(saved.ledger, false);
     throw new Error(`Sandbox ${source.id} could not be prepared for copying (${ws ? "its workspace could not be sealed" : `its containers' restart policies could not be held, exit ${held.status}`}), so no fork was asked for: a copy taken now would start its containers before the isolation guard. ${held.output.trim().split("\n").at(-1) ?? ""}`);
   }
+  // Instrumentation only (with marks on): what the base is while its copies are taken. Its lock by /state, and its
+  // daemon's process by the record on its disk; read once the seal has answered and again when the last copy has
+  // been answered, so a run can show the base was sealed, by one daemon, throughout.
+  const baseNow = async (when: string): Promise<void> => {
+    if (!ws || !timingFile()) return;
+    const [state, record] = await Promise.all([
+      connectionTo(targetOf(source, slug)).request<{ lock?: string }>("/state", {}, { timeoutMs: 30_000 }).then(answer => answer.reply.lock ?? `status ${answer.status}`, () => "unreachable"),
+      execOnce({ sandboxId: source.id, environmentId: environment }, `sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' ${remoteProjectDir(slug)}/.railway/local/apply-server.json; cut -d' ' -f1 /proc/loadavg`, { timeoutSec: 30 }).then(ran => ran.output.trim().split("\n"), () => []),
+    ]);
+    mark("copy:base", { when, lock: state, daemon: Number(record[0] ?? 0), load: Number(record[1] ?? -1) });
+  };
+  void baseNow("sealed");
   let copies = labels.length;
   let released: Promise<unknown> | undefined;
   const copied = (): void => {
@@ -2063,7 +2075,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
     if (copies !== 0) return;
     if (!ws) return void (released = execIn(cwd, source, RELEASE_SHELL, { timeoutMs: 120_000 }).then(done => mark("copy:released", { box: source.id, ok: done.status === 0 })));
     // The one copy of the base is taken: its services come back. The others are copies of the first fork.
-    released = connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 }).then(
+    released = baseNow("copied").then(() => connectionTo(targetOf(source, slug)).request<{ ok?: boolean; reason?: string; started?: { ok?: boolean; pending?: boolean }; changedWhileSealed?: string[] }>("/unseal", {}, { timeoutMs: 20 * 60_000 })).then(
       answer => {
         // Open at once; its services start behind the reply (`started.pending`), as after a build: not a failure.
         const ok = answer.status === 200 && answer.reply.ok === true;
