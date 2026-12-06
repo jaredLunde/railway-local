@@ -233,6 +233,27 @@ test("in a copy, a pre-deploy is not run again only when it and its service are 
   assert.equal(predeployHolds(applied, applied, "api"), false, "only a pre-deploy step is ever held");
 });
 
+test("what decides whether a pre-deploy runs again is the data's identity, not the kind of start: a start from a template or a resume carries the record of an apply and is told nothing, so every step runs; a fork (a copy of the data) and an unseal (the same data) hold a step of the same image and command", async () => {
+  const { predeploysHeld } = await import("../src/compose.ts");
+  const step = (image: string, command = "bun run src/migrate.ts") => ({ image, entrypoint: ["/bin/sh", "-c", command] });
+  const applied = { api: step("rlocal/app-api:aaa", "bun run src/index.ts"), "api-predeploy": step("rlocal/app-api:aaa") };
+  // The disk of a template start: the same record, the same images. Nothing says the data is the data it ran on.
+  assert.deepEqual(predeploysHeld(undefined, applied, applied, ["api-predeploy"]), []);
+  assert.deepEqual(predeploysHeld("", applied, applied, ["api-predeploy"]), []);
+  // A fork names its source; an unseal says the data never left.
+  assert.deepEqual(predeploysHeld("the-source-sandbox", applied, applied, ["api-predeploy"]), ["api-predeploy"]);
+  assert.deepEqual(predeploysHeld("sealed and unsealed", applied, applied, ["api-predeploy"]), ["api-predeploy"]);
+  // And even then, another image runs it.
+  assert.deepEqual(predeploysHeld("the-source-sandbox", applied, { api: step("rlocal/app-api:bbb", "bun run src/index.ts"), "api-predeploy": step("rlocal/app-api:bbb") }, ["api-predeploy"]), []);
+  // The only things that say so, in the whole of src: a fork's bring-up (RLOCAL_COPY_OF) and the daemon's unseal (RLOCAL_SAME_DATA).
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const src = new URL("../src/", import.meta.url);
+  const setters = readdirSync(src).filter(name => name.endsWith(".ts")).flatMap(name => readFileSync(new URL(name, src), "utf8").split("\n").filter(line => /RLOCAL_COPY_OF: |RLOCAL_SAME_DATA: /.test(line)).map(line => `${name}: ${line.trim().slice(0, 200)}`));
+  assert.equal(setters.length, 2, setters.join(" | "));
+  assert.match(setters.join(" | "), /sandbox\.ts: env: \{ RLOCAL_COPY_OF: source\.id \}/);
+  assert.match(setters.join(" | "), /cli\.ts: restartServices: .*RLOCAL_SAME_DATA/);
+});
+
 test("copy-start skips checks, never the firewall: in apply() the guard is installed before anything a copy may skip or start", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
@@ -248,7 +269,7 @@ test("copy-start skips checks, never the firewall: in apply() the guard is insta
   assert.match(apply.slice(lineStart, guard), /^ {2}$/, "ensureGuard is a statement of apply() itself, not inside a condition");
   assert.ok(!/copyOf[^\n]*ensureGuard|ensureGuard[^\n]*copyOf/.test(apply), "the guard never depends on being a copy");
   // And it comes before everything a copy starts or is excused from.
-  for (const later of ["feed.serveEarly(", "imagesPresent(", "reportDeployed(", "buildService(", "predeployHolds(", "compose.start(", "new ContainerEvents("]) assert.ok(guard < at(later), `ensureGuard comes before ${later}`);
+  for (const later of ["feed.serveEarly(", "imagesPresent(", "reportDeployed(", "buildService(", "predeploysHeld(", "compose.start(", "new ContainerEvents("]) assert.ok(guard < at(later), `ensureGuard comes before ${later}`);
 });
 
 test("the isolation probe at one second tells reachable from refused from silent, also on a busy machine", async () => {

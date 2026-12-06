@@ -16,7 +16,7 @@ import { buildService, ensureRailpack, pruneImagesAsync, reuseBuild, tail } from
 import { ensureDockerPlugins } from "./bootstrap.ts";
 import { check, parseGroups } from "./check.ts";
 import type { CheckResult } from "./check.ts";
-import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeployHolds, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
+import { GENERATION_DIR, HOLD_PORT_FILE, ROUTER_MARK, containerName, parseRouterLog, predeploysHeld, render, routerLogName, serviceGenerationFile, settledKeys } from "./compose.ts";
 import { classify, diffApplied, redeploys } from "./diff.ts";
 import { ContainerEvents, RestartSupervisor, WaveRetries, containerLogs, docker, dockerAvailable, execOk, followLogs, freezeWorkload, healthBack, restartCountAsync, thawWorkload } from "./docker.ts";
 import type { Container } from "./docker.ts";
@@ -1345,7 +1345,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
   // The same holds for the services of a workspace started again after a seal (RLOCAL_SAME_DATA, set by the daemon's
   // unseal): the data is the very data the step ran on, and nothing ran while it was sealed.
   const sameData = process.env.RLOCAL_SAME_DATA || undefined;
-  const held = new Set(copyOf || sameData ? rendered.oneShot.filter(key => predeployHolds(state.state.applied, rendered.compose.services, key)) : []);
+  const held = new Set(predeploysHeld(copyOf || sameData, state.state.applied, rendered.compose.services, rendered.oneShot));
   for (const key of held) {
     const service = plan.services.find(candidate => candidate.key === owner(key));
     stages.emit({ stage: "pre-deploy-end", service: service?.name ?? owner(key), key, exitCode: 0, skipped: true, reason: copyOf ? `already run on the data this machine's is a copy of (${copyOf})` : `already run on this data, from the same image (${sameData})` });

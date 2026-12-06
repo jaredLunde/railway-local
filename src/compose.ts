@@ -539,6 +539,18 @@ export function settledKeys(changes: Array<{ service: string; kind: string }>, c
 }
 
 /**
+ * The pre-deploy steps an apply does not run again. What decides is the DATA's identity, never the kind of start or
+ * a record found on the disk: a step is held only when the apply is TOLD that the data is the very data, or a copy of
+ * the very data, the step already ran on (`sameData`: a fork names its source, whose volumes the platform copied with
+ * its disk; an unseal says the data never left), and then only if the image and the command are the same
+ * (`predeployHolds`). A start from a template or a resume is told nothing: the disk carries the record of an apply,
+ * but the database may be a new fork of the environment's volume, and every step runs. Pure.
+ */
+export function predeploysHeld(sameData: string | undefined, applied: Record<string, unknown> | undefined, desired: Record<string, unknown>, oneShot: string[]): string[] {
+  return sameData ? oneShot.filter(key => predeployHolds(applied, desired, key)) : [];
+}
+
+/**
  * Whether a pre-deploy step need not run again on a machine that is a copy of one where it ran: the step that was
  * applied there used the same image and the same command as the one rendered now, and so did its service. Its
  * variables may differ (a fork has its own public addresses); the image and the command are what decide what the
