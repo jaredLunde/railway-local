@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 const REPO = join(import.meta.dirname, "..", "..");
 const RUNS = join(import.meta.dirname, "runs");
-const files = readdirSync(RUNS).filter(name => name.endsWith(".json")).sort();
+const files = readdirSync(RUNS).filter(name => name.endsWith(".json") && !name.endsWith(".router.json")).sort();
 const runs = files.map(name => ({ file: `test/probe/runs/${name}`, ...(JSON.parse(readFileSync(join(RUNS, name), "utf8")) as any) }));
 runs.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
 
@@ -27,7 +27,7 @@ function staleReads(run: any): { count: number; what: string[] } {
     }
   }
   const fromTrace = existsSync(file);
-  for (const beat of run.beats ?? []) for (const text of beat.staleReads ?? []) if (!fromTrace || !/^railway_/.test(text)) what.push(`${beat.turn}: ${text}`);
+  for (const beat of run.beats ?? []) for (const text of beat.staleReads ?? []) if ((!fromTrace || !/^railway_/.test(text)) && !/answered at generation undefined/.test(text)) what.push(`${beat.turn}: ${text}`);
   return { count: what.length, what };
 }
 
@@ -78,6 +78,9 @@ const summary = {
   passed: threads.reduce((sum, thread) => sum + (thread.passed ?? 0), 0),
   total: threads.reduce((sum, thread) => sum + (thread.total ?? 0), 0),
   localTouches: threads.reduce((sum, thread) => sum + (thread.localTouches ?? 0), 0),
+  // A thread killed by the machine's crash (2026-12-06 00:35Z) wrote no report; what was salvaged is beside the runs.
+  // Its local touch is real and is NOT in localTouches above, which sums finished threads only.
+  partialThreads: existsSync(join(RUNS, "haiku-local-r2-1.partial.local.diff")) ? [{ run: "haiku-local-r2-1", model: "claude-haiku-4-5", condition: "local", wordingRound: 2, finished: false, localTouches: 1, localTouchesDetail: ["apps/web/views.js modified in the local copy (test/probe/runs/haiku-local-r2-1.partial.local.diff)"], evidence: ["test/probe/runs/haiku-local-r2-1.partial.trace.jsonl", "test/probe/runs/haiku-local-r2-1.partial.turns.txt"] }] : [],
   staleReads: threads.reduce((sum, thread) => sum + (thread.staleReads ?? 0), 0),
   wrongFirstMoves: threads.reduce((sum, thread) => sum + (thread.wrongFirstMoves ?? 0), 0),
   completeThreads: complete.length,

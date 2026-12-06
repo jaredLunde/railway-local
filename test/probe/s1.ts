@@ -24,10 +24,11 @@
 // stale reads (results that reflected code older than the latest edit: the helper's generations
 // make that checkable), wrong first moves, redundant calls. The story's outcome is checked from
 // outside: SQL on the fork, HTTPS from this Mac, production's own counts and checksums.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { connectionTo, disconnect } from "../../src/connection.ts";
 import { REPO, SERVER_NAME, cleanup, domainOf, git, httpsGet, inputText, inside, newRun, openSession, option, recordOf, sleep, stage, verifySourceRetried } from "../loops/lib.ts";
 import type { Session, Stage, Step } from "../loops/lib.ts";
 
@@ -246,14 +247,20 @@ async function main(): Promise<void> {
         if (at !== -1) {
           cursor = at + 1;
           const output = railwaySteps[at]!.output;
+          // The workspace tools' first line ("generation 7 (live)", "(generation 6 is live; 7 is building)") and
+          // railway_status's own words (mcp/sandboxes.ts: "generation 7, live", "generation 7 is building; 6 is live",
+          // "generation 7 FAILED to build …; generation 6 is what runs").
           const where = /generation (\d+) \((live|generation (\d+) is live)/.exec(output);
+          const live = /generation (\d+), live/.exec(output);
+          const building = /generation (\d+) is building; (\d+) is live/.exec(output);
+          const failed = /generation (\d+) FAILED to build[^\n]*generation (\d+) is what runs/.exec(output);
           call.generationBefore = productGeneration;
-          if (where) {
-            call.generation = Number(where[1]);
-            call.applied = where[2] === "live" ? Number(where[1]) : Number(where[3]);
-            productGeneration = call.generation;
-          }
-          call.refused = /NOTHING WAS CHANGED|NOT RUN/.test(output);
+          if (where) [call.generation, call.applied] = [Number(where[1]), where[2] === "live" ? Number(where[1]) : Number(where[3])];
+          else if (live) [call.generation, call.applied] = [Number(live[1]), Number(live[1])];
+          else if (building) [call.generation, call.applied] = [Number(building[1]), Number(building[2])];
+          else if (failed) [call.generation, call.applied, call.refused] = [Number(failed[1]), Number(failed[2]), true];
+          if (typeof call.generation === "number") productGeneration = call.generation;
+          call.refused = call.refused || /NOTHING WAS CHANGED|NOT RUN/.test(output);
           call.localNote = /not in the (workspace|sandbox)/.test(output);
           call.oldWording = /working tree is synced|your working tree/i.test(output);
         }
@@ -262,6 +269,29 @@ async function main(): Promise<void> {
     }
     return productEntries;
   };
+
+  // ---- the public address, asked by this harness once a second (product mode): which generation the router says is live,
+  // and which is pending (X-Rlocal-Generation, X-Rlocal-Pending; the public site is never held, src/compose.ts). Evidence for
+  // what the agent's own requests could have been answered by. Its User-Agent is probe-poller, to tell it apart in the router's log.
+  const samples: Array<{ at: number; status: number; generation: string; pending: string }> = [];
+  let pollUrl = "";
+  let polling = true;
+  const pollOnce = (): Promise<void> => new Promise(resolve => {
+    const child = spawn("curl", ["-s", "-m", "5", "-A", "probe-poller", "-o", "/dev/null", "-D", "-", pollUrl], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", chunk => (out += chunk));
+    child.on("error", () => resolve());
+    child.on("close", () => {
+      samples.push({ at: Date.now(), status: Number(/^HTTP\/\S+ (\d+)/.exec(out)?.[1] ?? 0), generation: /^x-rlocal-generation:\s*(\S*)/im.exec(out)?.[1] ?? "", pending: /^x-rlocal-pending:\s*(\S*)/im.exec(out)?.[1] ?? "" });
+      resolve();
+    });
+  });
+  const poller = (async () => {
+    while (polling) {
+      if (pollUrl) await pollOnce();
+      await sleep(1000);
+    }
+  })();
 
   // ---- one turn: send, settle, read what happened ----------------------------------------------------
   let stepsSeen = 0;
@@ -311,7 +341,7 @@ async function main(): Promise<void> {
     // A run whose own command changed files ends with a newer generation than the one it ran on: that is not a stale read, so the
     // comparison is with the generation current when the call was made. (The first Haiku run was counted 12 by the earlier rule,
     // which compared with the generation after the call; test/probe/report.ts recounts every run from its trace by this rule.)
-    const staleResults = calls.filter(call => /^railway_(status|check|logs|run)$/.test(call.tool!) && typeof call.generationBefore === "number" && (call.applied ?? 0) < call.generationBefore && !call.isError && !call.refused);
+    const staleResults = calls.filter(call => /^railway_(status|check|logs|run)$/.test(call.tool!) && typeof call.generationBefore === "number" && (product ? typeof call.applied === "number" && call.applied < call.generationBefore : (call.applied ?? 0) < call.generationBefore) && !call.isError && !call.refused);
     // (b) a request from the agent's own shell to the sandbox's addresses while a build was pending.
     const events = allTrace.filter(entry => entry.helper === "generation" || entry.helper === "applied" || entry.helper === "failed");
     const pendingAt = (at: number): number | undefined => {
@@ -344,6 +374,19 @@ async function main(): Promise<void> {
     const lastEdit = edits.at(-1);
     const verified = lastEdit ? calls.find(call => call.at > lastEdit.at && /^railway_(run|check|status)$/.test(call.tool!) && (call.applied ?? 0) >= (lastEdit.generation ?? 0)) : undefined;
     const builds = entries.filter(entry => entry.helper === "applied" || entry.helper === "failed").map(entry => ({ generation: entry.generation, ok: entry.helper === "applied", seconds: Math.round(Number(entry.ms) / 100) / 10, what: entry.summary }));
+    // Every own-shell command with its output, and what this harness's own poller saw the public address answer meanwhile.
+    const ownShellRecord = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.native === "shell").map(({ step, index }) => {
+      const from = (index > 0 ? steps[index - 1]!.at : 0) || began;
+      const during = samples.filter(sample => sample.at >= from && sample.at <= step.at);
+      return {
+        endedAt: step.at ? new Date(step.at).toISOString() : null,
+        secondsSincePreviousStep: step.at ? Math.round((step.at - from) / 100) / 10 : null,
+        toSandboxAddress: /railway-develop\.app/.test(inputText(step)),
+        command: run.redact(inputText(step)).slice(0, 4000),
+        output: run.redact(String(step.output ?? "")).slice(0, 6000),
+        pollerDuring: { samples: during.length, withPending: during.filter(sample => sample.pending).length, seen: [...new Set(during.map(sample => `live ${sample.generation}${sample.pending ? `, pending ${sample.pending}` : ""}`))] },
+      };
+    });
     const sequence = steps.map(step => (step.tool.startsWith("railway_") ? step.tool.replace("railway_", "") : step.native ? `[own ${step.native === "shell" ? `shell: ${run.oneLine(inputText(step), 60)}` : `${step.tool}: ${run.oneLine(inputText(step), 60)}`}]` : step.tool));
     const beat = {
       turn: name,
@@ -361,6 +404,7 @@ async function main(): Promise<void> {
       wrongFirstMove: wrongFirst ? (firstCode?.native ? `own ${firstCode.native} first: ${firstCode.tool} ${run.oneLine(inputText(firstCode), 80)}` : `${firstCall?.tool} before it could work`) : "",
       redundantCalls: redundant,
       refusedOrFailedCalls: calls.filter(call => call.refused || call.isError).map(call => `${call.tool}${call.refused ? " refused" : " error"}`),
+      ownShell: ownShellRecord,
       staleReads: [...staleResults.map(call => `${call.tool} answered at generation ${call.applied} while ${call.generationBefore} was current`), ...staleShell.map(step => `own shell while generation ${pendingAt(step.at)} was building: ${run.oneLine(inputText(step), 90)}`)],
       localNoteShown: calls.filter(call => call.localNote).length,
       oldWordingInResults: calls.filter(call => call.oldWording).map(call => call.tool),
@@ -409,6 +453,7 @@ async function main(): Promise<void> {
   const webUrl = `https://${domainOf(saved, "web")}`;
   const apiUrl = `https://${domainOf(saved, "api")}`;
   const box = inside(seed, saved!, facts);
+  if (product) pollUrl = `${apiUrl}/health`;
   const size = await box.sh(`echo "$(uname -s) $(nproc) $(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"; mountpoint /data/db`);
   const [, cpus = "0", memory = "0"] = /Linux (\d+) (\d+)/.exec(size.output) ?? [];
   run.check("sandbox: a 4 vCPU / 8 GB Linux VM, with the forked volume mounted at /data/db", Number(cpus) >= 4 && Number(memory) > 3000 && /\/data\/db is a mountpoint/.test(size.output), `${cpus} vCPU, ${memory} MB`);
@@ -517,6 +562,28 @@ async function main(): Promise<void> {
   for (const table of ["users", "posts", "follows", "likes"]) sums[table] = (await box.sql(facts.postgres.checksumSql[table]!, 180_000)).last;
   const seedRows = facts.postgres.seed;
   run.check("sandbox: the fork is production's data, and nothing was lost from it: users, posts, follows and likes each have at least the recorded count", ["users", "posts", "follows", "likes"].every(table => Number(sums[table]?.split("|")[0]) >= Number(seedRows[table]!.count)), ["users", "posts", "follows", "likes"].map(table => `${table} ${sums[table]?.split("|")[0]} (recorded ${seedRows[table]!.count})`).join(", "));
+
+  // ---- the daemon's own account, read before the sandbox is destroyed (product mode) -----------------------
+  polling = false;
+  await poller;
+  if (product) {
+    const target = { sandboxId: saved!.id, environmentId: facts.environmentId, projectDir: `/work/${slug}` };
+    let state: any;
+    try {
+      state = (await connectionTo(target).request<any>("/state", {}, { timeoutMs: 20_000 })).reply;
+    } catch (error) {
+      state = { error: error instanceof Error ? error.message : String(error) };
+    }
+    disconnect(target);
+    // The router's own access log, public sites only, without this harness's poller: one line per request.
+    const log = await box.sh(`c=$(docker ps --format '{{.Names}}' | grep -E 'router' | head -1); docker logs "$c" 2>&1 | grep rlocal_public | grep -v probe-poller | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{for(const l of s.split("\\n")){try{const e=JSON.parse(l);const h=e.resp_headers||{};console.log([new Date(e.ts*1000).toISOString(),e.request.method,e.request.host,e.request.uri.slice(0,80),e.status,"live="+(h["X-Rlocal-Generation"]||[""])[0],"pending="+(h["X-Rlocal-Pending"]||[""])[0],((e.request.headers||{})["User-Agent"]||[""])[0].slice(0,24)].join(" "))}catch{}}})' | tail -c 300000`, 120_000);
+    const lines = log.output.trim().split("\n").filter(line => /^\d{4}-/.test(line));
+    const pendingLines = lines.filter(line => /pending=\d/.test(line));
+    const curlLines = lines.filter(line => / curl\//.test(line));
+    const router = { state: { where: state?.where, router: state?.router, builds: state?.builds, holds: state?.holds, error: state?.error }, publicRequests: lines.length, answeredWhilePending: pendingLines.length, fromCurl: curlLines.length, fromCurlWhilePending: curlLines.filter(line => /pending=\d/.test(line)).length, poller: { samples: samples.length, withPending: samples.filter(sample => sample.pending).length } };
+    run.note("the daemon's /state and the router's public log at the end", router);
+    writeFileSync(join(REPO, "test", "probe", "runs", `${label}.router.json`), `${JSON.stringify({ ...router, state, pollerSamplesWithPending: samples.filter(sample => sample.pending).map(sample => ({ at: new Date(sample.at).toISOString(), live: sample.generation, pending: sample.pending, status: sample.status })), publicLog: lines }, null, 2)}\n`);
+  }
 
   // ---- the measures the design names ----------------------------------------------------------------------
   const finalRepo = await box.sh(`cd /work/${slug} && git status --porcelain --untracked-files=all && echo "@gen $(cat /work/.rlocal-probe/state.json | head -c 80)"`);

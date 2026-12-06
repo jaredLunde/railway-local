@@ -3,17 +3,34 @@
   "what": "docs/design/workspace.md build step 2: story S1 as real T3 Code threads with the workspace in the sandbox and a prototype of the six workspace tools (test/probe/)",
   "door": "B",
   "workspace": "sandbox",
-  "writtenAt": "2026-12-06T01:08:01.490Z",
-  "commit": "f299fc6",
-  "run": "product-sonnet-local-1",
-  "runs": 4,
+  "writtenAt": "2026-12-06T01:32:32.710Z",
+  "commit": "7aac3d4",
+  "run": "product-sonnet-local-2",
+  "runs": 5,
   "green": 1,
-  "passed": 230,
-  "total": 243,
+  "passed": 289,
+  "total": 303,
   "localTouches": 0,
-  "staleReads": 5,
-  "wrongFirstMoves": 5,
-  "completeThreads": 4,
+  "partialThreads": [
+    {
+      "run": "haiku-local-r2-1",
+      "model": "claude-haiku-4-5",
+      "condition": "local",
+      "wordingRound": 2,
+      "finished": false,
+      "localTouches": 1,
+      "localTouchesDetail": [
+        "apps/web/views.js modified in the local copy (test/probe/runs/haiku-local-r2-1.partial.local.diff)"
+      ],
+      "evidence": [
+        "test/probe/runs/haiku-local-r2-1.partial.trace.jsonl",
+        "test/probe/runs/haiku-local-r2-1.partial.turns.txt"
+      ]
+    }
+  ],
+  "staleReads": 4,
+  "wrongFirstMoves": 7,
+  "completeThreads": 5,
   "threads": [
     {
       "run": "sonnet-local-r1-1",
@@ -1322,9 +1339,8 @@
       "turns": 8,
       "furtherChangesVerified": 5,
       "localTouches": 0,
-      "staleReads": 5,
+      "staleReads": 4,
       "staleReadsDetail": [
-        "turn 4 label: railway_status answered at generation undefined while 6 was current",
         "turn 4 label: own shell while generation 6 was building: \"WEB=https://web-8af7448de96976a7.up.railway-develop.app\\nlabel() { curl -s \\\"$WEB$1\\\" | p",
         "turn 5 endpoint: own shell while generation 7 was building: \"API=https://api-8af7448de96976a7.up.railway-develop.app\\nok=0; for i in $(seq 1 60); do c",
         "turn 6 likes: own shell while generation 7 was building: \"API=https://api-8af7448de96976a7.up.railway-develop.app\\nT=$(curl -s -X POST $API/api/ses",
@@ -1647,6 +1663,346 @@
       ],
       "failed": [
         "stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit: turn 4 label: railway_status answered at generation undefined while 6 was current; turn 4 label: own shell while generation 6 was building: \"WEB=https://web-8af7448de96976a7.up.railway-develop.app\\nlabel() { curl -s \\\"$WEB$1\\\" | p; turn 5 endpoint: own shell"
+      ],
+      "film": {
+        "dir": "/Users/jaredlunde/Code/railway-local/test/probe/film"
+      }
+    },
+    {
+      "run": "product-sonnet-local-2",
+      "report": "test/probe/runs/product-sonnet-local-2.json",
+      "startedAt": "2026-12-06T01:09:37.456Z",
+      "commit": "43d4e0c",
+      "model": "claude-sonnet-5-5",
+      "server": "product: mcp/server.ts with RAILWAY_MCP_WORKSPACE=1",
+      "condition": "local",
+      "wordingRound": 1,
+      "result": "FAIL",
+      "passed": 59,
+      "total": 60,
+      "threads": 1,
+      "turns": 8,
+      "furtherChangesVerified": 5,
+      "localTouches": 0,
+      "staleReads": 0,
+      "staleReadsDetail": [],
+      "staleReadsAsRecordedByTheRun": 1,
+      "wrongFirstMoves": 2,
+      "redundantCalls": 0,
+      "refusedCalls": 0,
+      "nativeReads": 3,
+      "nativeShell": 19,
+      "threadWallSeconds": 732,
+      "toolSeconds": 323.8,
+      "roundTrips": 0,
+      "beats": [
+        {
+          "turn": "turn 1 build",
+          "wallSeconds": 285,
+          "toolSeconds": 113.7,
+          "modelAndHostSeconds": 171.3,
+          "roundTrips": 0,
+          "edits": 3,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 41.9,
+          "toolTimeByTool": {
+            "plan": {
+              "calls": 1,
+              "seconds": 0.6,
+              "roundTrips": 0
+            },
+            "up": {
+              "calls": 1,
+              "seconds": 0.1,
+              "roundTrips": 0
+            },
+            "status": {
+              "calls": 2,
+              "seconds": 39.5,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 2,
+              "seconds": 29.2,
+              "roundTrips": 0
+            },
+            "run": {
+              "calls": 3,
+              "seconds": 39.7,
+              "roundTrips": 0
+            },
+            "read": {
+              "calls": 1,
+              "seconds": 1.1,
+              "roundTrips": 0
+            },
+            "write": {
+              "calls": 1,
+              "seconds": 2.2,
+              "roundTrips": 0
+            },
+            "edit": {
+              "calls": 2,
+              "seconds": 1.3,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "shell",
+            "ToolSearch",
+            "[own shell: \"ls -la && ls -la .railway 2>/dev/null && git log --oneline ]",
+            "ReadMcpResourceTool",
+            "[own shell: \"cat .railway/railway.ts .railway/local.env .mcp.json .gitig]",
+            "plan",
+            "up",
+            "status",
+            "status",
+            "check",
+            "run",
+            "run",
+            "[own shell: \"for i in 1 2 3; do curl -s -o /dev/null -w \\\"%{http_code} %]",
+            "read",
+            "[own shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T]",
+            "[own shell: \"cat api/src/index.ts\"]",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "[own Read: {\"file_path\":\"/private/var/folders/xt/67jp05s537z443kj6g2dwn]",
+            "[own shell: \"cd /private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T]",
+            "[own shell: \"sed -n 400,416p app.css; grep -n \\\"^\\\\.act\\\\|\\\\.actions\\\" a]",
+            "write",
+            "edit",
+            "edit",
+            "run",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app; WE]",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app; WE]",
+            "check",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 2 pin",
+          "wallSeconds": 20,
+          "toolSeconds": 1.2,
+          "modelAndHostSeconds": 18.8,
+          "roundTrips": 0,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "run": {
+              "calls": 1,
+              "seconds": 1.2,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "run",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app; WE]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 3 footer",
+          "wallSeconds": 71,
+          "toolSeconds": 25.6,
+          "modelAndHostSeconds": 45.4,
+          "roundTrips": 0,
+          "edits": 1,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 27.7,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 1.4,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 24.2,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "edit",
+            "check",
+            "[own shell: \"WEB=https://web-b599812958e07891.up.railway-develop.app\\nJA]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 4 label",
+          "wallSeconds": 58,
+          "toolSeconds": 21.8,
+          "modelAndHostSeconds": 36.2,
+          "roundTrips": 0,
+          "edits": 1,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 23.1,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 1.6,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 20.2,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "edit",
+            "check",
+            "[own shell: \"WEB=https://web-b599812958e07891.up.railway-develop.app\\nJA]",
+            "[own shell: \"WEB=https://web-b599812958e07891.up.railway-develop.app\\ncu]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 5 endpoint",
+          "wallSeconds": 72,
+          "toolSeconds": 30.4,
+          "modelAndHostSeconds": 41.6,
+          "roundTrips": 0,
+          "edits": 1,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 18.6,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 2.9,
+              "roundTrips": 0
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 14,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 13.4,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "edit",
+            "run",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app\\nge]",
+            "check",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app\\ncu]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 6 likes",
+          "wallSeconds": 78,
+          "toolSeconds": 19.8,
+          "modelAndHostSeconds": 58.2,
+          "roundTrips": 0,
+          "edits": 1,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 9.4,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 1.8,
+              "roundTrips": 0
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 3.8,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 14.2,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "[own shell: \"sed -n 22,60p app.js\"]",
+            "edit",
+            "run",
+            "[own shell: \"WEB=https://web-b599812958e07891.up.railway-develop.app; AP]",
+            "check",
+            "[own shell: \"curl -s https://web-b599812958e07891.up.railway-develop.app]",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 7 health",
+          "wallSeconds": 109,
+          "toolSeconds": 70.7,
+          "modelAndHostSeconds": 38.3,
+          "roundTrips": 0,
+          "edits": 1,
+          "builds": [],
+          "lastEditToVerifiedSeconds": 44.4,
+          "outcome": true,
+          "outcomeAtReply": true,
+          "toolTimeByTool": {
+            "edit": {
+              "calls": 1,
+              "seconds": 2.1,
+              "roundTrips": 0
+            },
+            "run": {
+              "calls": 1,
+              "seconds": 39.3,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 29.3,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "edit",
+            "run",
+            "[own shell: \"API=https://api-b599812958e07891.up.railway-develop.app\\nec]",
+            "check",
+            "checkpoint"
+          ]
+        },
+        {
+          "turn": "turn 8 verify",
+          "wallSeconds": 39,
+          "toolSeconds": 40.6,
+          "modelAndHostSeconds": -1.6,
+          "roundTrips": 0,
+          "edits": 0,
+          "builds": [],
+          "lastEditToVerifiedSeconds": null,
+          "toolTimeByTool": {
+            "status": {
+              "calls": 1,
+              "seconds": 13.3,
+              "roundTrips": 0
+            },
+            "check": {
+              "calls": 1,
+              "seconds": 27.2,
+              "roundTrips": 0
+            }
+          },
+          "sequence": [
+            "check",
+            "status",
+            "checkpoint"
+          ]
+        }
+      ],
+      "failed": [
+        "stale-read count is zero: no status, check, logs or run result, own-shell request or reply reflected code older than the agent's latest edit: turn 8 verify: railway_status answered at generation undefined while 9 was current"
       ],
       "film": {
         "dir": "/Users/jaredlunde/Code/railway-local/test/probe/film"
