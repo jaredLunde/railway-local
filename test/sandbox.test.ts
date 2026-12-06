@@ -928,13 +928,22 @@ test("save-vouched 5, 6: a start checks first; an automatic template or a named 
   assert.match(prepare, /\/work\/app/);
 });
 
-test("copy-always-preparing: an automatic save names its sandbox in the daemon's manifest", async () => {
-  const { manifestIdShell } = await import("../src/sandbox.ts");
-  const shell = manifestIdShell("app", "11111111-2222-3333-4444-555555555555");
-  assert.match(shell, /F=\/work\/app\/\.railway\/local\/manifest\.json/);
-  assert.match(shell, /m\.sandboxId=id/);
-  assert.match(shell, /renameSync/, "replaced in one step: the daemon reads it at any moment");
-  assert.match(shell, /"\$F" 11111111-2222-3333-4444-555555555555/);
+test("ready-says-data: what a new sandbox's data is, by how it began; said in /ready and left on the disk for the daemon", async () => {
+  const { dataAtStart, dataSaid, startDataShell } = await import("../src/sandbox.ts");
+  assert.equal(dataAtStart({ path: "fork" }), "copy");
+  assert.equal(dataAtStart({ path: "template" }), "copy");
+  assert.equal(dataAtStart({ path: "capture", withData: true }), "copy");
+  assert.equal(dataAtStart({ path: "capture", withData: false }), "fresh");
+  // An automatic template: its stores are emptied and its volumes forked anew, so what ran once on the source's data has not run here.
+  assert.equal(dataAtStart({ path: "automatic-template" }), "fresh");
+  // The case the disk cannot tell: the template's own data was asked for.
+  assert.equal(dataAtStart({ path: "automatic-template", templateData: true }), "copy");
+  assert.equal(dataSaid({ data: "fresh" }), "fresh");
+  assert.equal(dataSaid({ freshData: true }), "fresh");
+  assert.equal(dataSaid({}), "copy");
+  const shell = startDataShell("app", "11111111-2222", "fresh");
+  assert.match(shell, /D=\/work\/app\/\.railway\/local\/workspace/);
+  assert.match(shell, /'\{"sandbox":"11111111-2222","data":"fresh"\}' > "\$D\/start-data\.json\.tmp" && mv "\$D\/start-data\.json\.tmp" "\$D\/start-data\.json"/);
 });
 
 test("the same-slice template fallback is on by default; RLOCAL_NEAREST_TEMPLATE=off is the way out", async () => {

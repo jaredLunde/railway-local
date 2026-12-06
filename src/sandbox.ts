@@ -659,12 +659,32 @@ export const untilOpen = (slug: string, bounds: { totalSec?: number; silentSec?:
 // `start: false`: the bring-up that asks runs `rlocal up` in the copy right after, with the copy's OWN arguments (its
 // public addresses differ from its source's, which are what the copied disk remembers). A start by the ready
 // procedure first is a start with the wrong addresses, done again seconds later (measured: 12.7 s per fork).
+/** What a ready request says the data is: the caller's word, else the old flag's meaning (fresh, or a copy). */
+export const dataSaid = (ready: { data?: "same" | "copy" | "fresh"; freshData?: boolean }): "same" | "copy" | "fresh" => ready.data ?? (ready.freshData ? "fresh" : "copy");
+
+/**
+ * What the data of a new sandbox is, by how it began. Pure: the rule, unit-tested (decision ready-says-data). A fork
+ * and a start from a named save run on their own copy of the source's data; a resume from a capture on the data
+ * saved with it, or on a fresh fork when it kept none; a start from an automatic template on fresh data (its stores
+ * are emptied, its volumes forked anew from the environment) unless the template's own data was asked for, which
+ * the disk alone cannot tell when every store is a mounted volume: a copy.
+ */
+export function dataAtStart(began: { path: "fork" | "template" | "capture" | "automatic-template"; withData?: boolean; templateData?: boolean }): "copy" | "fresh" {
+  if (began.path === "fork" || began.path === "template") return "copy";
+  if (began.path === "capture") return began.withData ? "copy" : "fresh";
+  return began.templateData ? "copy" : "fresh";
+}
+
+/** Shell that leaves the start's own record where the daemon reads it when its caller does not say (`rlocal up` completing a copy whose client died): temp, then rename. */
+export const startDataShell = (slug: string, sandboxId: string, data: "same" | "copy" | "fresh"): string =>
+  `D=${remoteProjectDir(slug)}/.railway/local/workspace; mkdir -p "$D" && printf '%s' ${quote(JSON.stringify({ sandbox: sandboxId, data }))} > "$D/start-data.json.tmp" && mv "$D/start-data.json.tmp" "$D/start-data.json"`;
+
 async function makeReady(target: SandboxTarget, id: string, ready: NonNullable<BringUpOptions["ready"]>): Promise<void> {
   const began = performance.now();
   let last = "the daemon did not answer";
   for (let attempt = 0; performance.now() - began < 120_000; attempt += 1) {
     try {
-      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(ready.freshData ? { freshData: true } : {}), start: false }, { timeoutMs: 15 * 60_000 });
+      const answer = await connectionTo(target).request<{ lock?: string; step?: { n: number; what: string; reason?: string }; headMoved?: string }>("/ready", { kind: ready.kind, id, ...(ready.branch ? { branch: ready.branch } : {}), ...(dataSaid(ready) === "fresh" ? { freshData: true } : {}), data: dataSaid(ready), start: false }, { timeoutMs: 15 * 60_000 });
       if (answer.status === 200 && answer.reply.lock === "open") return void mark("copy:ready", { box: id, kind: ready.kind, ms: Math.round(performance.now() - began), ...(answer.reply.headMoved ? { headMoved: answer.reply.headMoved } : {}) });
       if (answer.status === 200 && answer.reply.lock === "failed") throw Object.assign(new Error(`the ready procedure failed at step ${answer.reply.step?.n} (${answer.reply.step?.what}): ${answer.reply.step?.reason ?? "no reason given"}`), { final: true });
       last = `the daemon answered ${answer.status}${answer.reply.lock ? `, lock ${answer.reply.lock}` : ""}`;
@@ -1068,7 +1088,7 @@ interface BringUpOptions {
    * and `rlocal up` inside does not begin until the daemon says the workspace is open: on its own branch, behind a
    * verified guard. `restore` keeps the branch (a disk booted from a save or a capture) and may be on fresh data.
    */
-  ready?: { kind: "fork" | "restore"; branch?: string; freshData?: boolean };
+  ready?: { kind: "fork" | "restore"; branch?: string; freshData?: boolean; /** What this copy's data is to the commands that ran once on the source's (decision ready-says-data); `freshData` is the same said the old way. */ data?: "same" | "copy" | "fresh" };
 }
 
 /** What a bring-up learned, beyond its exit status. */
@@ -1169,6 +1189,8 @@ async function bringUp(loaded: Loaded, box: Box, rlocalArgs: string[], sink?: (t
     // The copied machine's dockerd is started by its first client (the platform activates it by its socket): asked
     // for at once, in the background, so it comes up while the trees are checked and the session starts.
     const stage: string[] = [...(options.before?.first ? [options.before.first] : []), ...(early ? ["(docker info >/dev/null 2>&1 &)", ...syncs.map(sync => sync.script)] : [...(options.before?.scripts ?? []), ...syncs.map(sync => sync.script)])];
+    // What this start made of the data, on the disk before the daemon is asked anything (ready-says-data).
+    if (workspace && options.ready) stage.push(startDataShell(slug, box.id, dataSaid(options.ready)));
     /** The bundle goes through the Files API, beside the exec that waits for it. */
     let upload: Promise<string | undefined> | undefined;
     // A copy's record of itself: the copied one names the sandbox it came from, with that one's idle timeout.
@@ -1793,14 +1815,6 @@ export const teardownWholeShell = (slug: string, sandboxId: string, stores: stri
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
-/**
- * Shell for an automatic save on the workspace path (decision `copy-always-preparing`): the daemon's manifest names
- * this sandbox, so a sandbox started from the template comes up `preparing` and the ready procedure is the one path
- * to a running container there. A named save has it from its seal.
- */
-export const manifestIdShell = (slug: string, sandboxId: string): string =>
-  `F=${remoteProjectDir(slug)}/.railway/local/manifest.json; if [ -d "$(dirname "$F")" ]; then node -e 'const fs=require("fs");const [f,id]=process.argv.slice(1);let m={};try{m=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};m.sandboxId=id;fs.writeFileSync(f+".tmp-save",JSON.stringify(m));fs.renameSync(f+".tmp-save",f)' "$F" ${quote(sandboxId)} || exit 1; fi`;
-
 /** The first things the exec does in a sandbox started from a template. */
 function templateChecks(restored: TemplateInside | undefined, whole = false): string[] {
   return [
@@ -2166,11 +2180,11 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
   const probes = previewProbes(record, record);
   /**
    * A start from an AUTOMATIC template on the workspace path: the disk names the sandbox it was saved from, so the
-   * daemon comes up `preparing` and this side asks for the ready procedure (copy-always-preparing). `freshData`: its
+   * daemon comes up `preparing` and this side asks for the ready procedure (copy-always-preparing). The data is fresh: its
    * stores were emptied and its volumes are new forks of the environment, so what ran once on the source's data
    * (a pre-deploy's claim) has not run on this data and must run again. The workspace is seeded, not inherited.
    */
-  const templateReady = began.path === "automatic-template" && workspacePath() ? { ready: { kind: "restore" as const, freshData: began.data !== "template" } } : {};
+  const templateReady = began.path === "automatic-template" && workspacePath() ? { ready: { kind: "restore" as const, data: dataAtStart({ path: "automatic-template", templateData: began.data === "template" }) } } : {};
   let up = await bringUp(loaded, record, args, undefined, record, {
     environment: environmentFacts,
     // A running sandbox that was handed the snapshot before still holds it (in memory), and its data is the data that snapshot is for.
@@ -2186,9 +2200,9 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     idleMinutes: flags.idleMinutes,
     // Booted from a capture or a save: a copy of that disk. Its workspace is kept as it lay, on its branch; what ran once on the old data has not run on this data.
     // A resume: the sandbox this disk was captured from is gone (a live one of that name is attached to instead), and this one carries it on.
-    ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, freshData: !fromCapture.withData }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
+    ...(fromCapture ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "capture", withData: fromCapture.withData }) }, ...(fromCapture.from ? { continues: fromCapture.from } : {}) } : {}),
     // Started just now from a template a person named: the same, on the template's own data. Its workspace is the work that was saved (workspaceOnStart).
-    ...(!fromCapture && named && began.path === "template" && workspacePath() ? { copy: true, ready: { kind: "restore" as const, freshData: false } } : {}),
+    ...(!fromCapture && named && began.path === "template" && workspacePath() ? { copy: true, ready: { kind: "restore" as const, data: dataAtStart({ path: "template" }) } } : {}),
     ...templateReady,
   });
   if (named && began.path === "template" && seedIfNone(up.refused)) {
@@ -2205,7 +2219,7 @@ async function sandboxUpHeld(loaded: Loaded, flags: SandboxFlags, rlocalArgs: st
     mark("capture:workspace", { box: record.id, fsck: false, rebuilt: byName.how === "refs" });
     if (byName.how !== "refs") throw new Error(`The capture of ${fromCapture.name} is a crash image and git does not find its repository whole; this repository holds no export of that sandbox to rebuild the workspace from. Nothing was started in sandbox ${record.id}.`);
     out(`${sym.warn} ${c.dim(`the capture's repository is not whole (git fsck); the workspace is rebuilt from what the sandbox exported here (refs/remotes/rlocal-${byName.id8}/${byName.branch} at ${byName.commit.slice(0, 8)}${byName.wip ? ", with its work in progress put back as uncommitted changes" : ""}); work that was never exported is lost`)}`);
-    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd, { commit: byName.commit, branch: byName.branch, ...(byName.wip ? { wip: byName.wip } : {}) })), idleMinutes: flags.idleMinutes, ready: { kind: "restore" as const, freshData: !fromCapture.withData } });
+    up = await bringUp(loaded, record, args, undefined, record, { environment: environmentFacts, onSize: size => void (record.size = size), onOutput: probes.watch, seed: Promise.resolve().then(() => makeSeed(cwd, { commit: byName.commit, branch: byName.branch, ...(byName.wip ? { wip: byName.wip } : {}) })), idleMinutes: flags.idleMinutes, ready: { kind: "restore" as const, data: dataAtStart({ path: "capture", withData: fromCapture.withData }) } });
   }
   const notWhole = diskNotWhole(up.refused);
   if (notWhole && record.template) {
@@ -2554,7 +2568,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,
         idleMinutes: flags.idleMinutes,
-        ...(ws ? { ready: { kind: "fork" as const, branch: workBranch(record) } } : {}),
+        ...(ws ? { ready: { kind: "fork" as const, branch: workBranch(record), data: dataAtStart({ path: "fork" }) } } : {}),
         onSize: size => {
           record.size = size;
           mark("fork:reachable", { label, box: created!.id, ok: true });
@@ -2829,9 +2843,22 @@ export async function sandboxSave(loaded: Loaded, flags: Partial<SandboxFlags>, 
   const kept = savedStores({ automatic, sealed: sealedSave, mounts: Object.values(mounts ?? {}).map(mount => mount.mountPath) });
   if (kept.refuse) throw new Error(`Nothing was saved: ${kept.refuse}.`);
   const vouched = vouchedFor(loaded.plan.slug, automatic ? "automatic" : "named", kept.stores);
-  // An automatic save on the workspace path names this sandbox in the daemon's manifest: a start from it comes up `preparing` (copy-always-preparing).
-  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}${automatic && workspacePath() ? `\n${manifestIdShell(loaded.plan.slug, box.id)}` : ""}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
+  const wrote = await execIn(cwd, box, `cat > ${TEMPLATE_FILE}.tmp && mv ${TEMPLATE_FILE}.tmp ${TEMPLATE_FILE} || exit 1\n${sealedSave ? "sync" : HOLD_SHELL}`, { input: Buffer.from(JSON.stringify(insideCopy)), timeoutMs: 120_000 });
   mark("save:record-written", { box: box.id });
+  if (wrote.status !== 0) throw new Error(`Could not reach sandbox ${box.id} to save it (exit ${wrote.status}): ${wrote.output.trim().split("\n").at(-1) ?? ""}`);
+  if (automatic && workspacePath()) {
+    // copy-always-preparing: the daemon writes its own manifest with its own id (`/saved`, the one writer of that file),
+    // before the save's last sync, so a sandbox started from this template comes up `preparing`. Without it nothing is saved.
+    const target = targetOf(box, loaded.plan.slug);
+    const unnamed = await connectionTo(target).request<{ ok?: boolean; sandboxId?: string; reason?: string }>("/saved", { kind: "automatic" }, { timeoutMs: 60_000 }).then(answer => (answer.status === 200 && answer.reply.ok === true && answer.reply.sandboxId === box.id ? undefined : (answer.reply.reason ?? `the daemon answered ${answer.status}${answer.reply.sandboxId ? ` for sandbox ${answer.reply.sandboxId}` : ""}`)), error => (error instanceof Error ? error.message : String(error)).split("\n")[0]);
+    disconnect(target);
+    mark("save:manifest-id", { box: box.id, ok: !unnamed, ...(unnamed ? { why: unnamed } : {}) });
+    if (unnamed) {
+      await execIn(cwd, box, RELEASE_SHELL, { timeoutMs: 120_000 }).catch(() => undefined);
+      out(`${sym.warn} ${c.dim(`no automatic template was saved: the sandbox's daemon did not record this sandbox in its manifest (${unnamed}), and a copy of a disk that does not say whose it is would not come up preparing`)}`);
+      return 0;
+    }
+  }
   const started = performance.now();
   let facts: TemplateFacts | undefined;
   let released = false;
