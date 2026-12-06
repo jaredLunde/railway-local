@@ -475,6 +475,8 @@ export async function openStory(options: StoryOptions): Promise<Story | undefine
       story.counts.staleReads += measures.staleReads.length;
       const ownShell = steps.filter(step => step.native === "shell").map(step => ({ endedAt: step.at ? new Date(step.at).toISOString() : null, toSandboxAddress: /railway-develop\.app/.test(inputText(step)), command: run.redact(inputText(step)).slice(0, 3000), output: run.redact(String(step.output ?? "")).slice(0, 4000) }));
       const beat: Record<string, unknown> = { turn: name, thread: session.threads, prompt, startedAt: new Date(began).toISOString(), wallSeconds: outcome.seconds, modelAndHostSeconds: Math.round((outcome.seconds - measures.toolSeconds) * 10) / 10, ...measures, ownShell, reply: run.redact(reply).slice(0, 3000) };
+      // What each railway tool answered, in its own words (redacted, the first 1,500 characters): the evidence a check is read against.
+      (beat as Record<string, unknown>).results = steps.filter(step => step.tool.startsWith("railway_")).map(step => ({ tool: step.tool.replace("railway_", ""), input: run.oneLine(JSON.stringify(step.input ?? {}).replace(/"cwd":"[^"]*",?/, ""), 300), output: run.redact(String(step.output ?? "").replace(/\\n/g, "\n").slice(0, 1500)) }));
       story.beats.push(beat);
       console.log(`\n      ${name}: ${outcome.seconds}s wall, ${measures.toolSeconds}s in the server's tools, ${steps.length} steps: ${measures.sequence.join(" > ")}`);
       run.check(`${name}: the turn completed`, ok, `status=${thread?.status} pending=${thread?.pendingRequestCount} ${outcome.seconds}s model=${thread?.model}`);
