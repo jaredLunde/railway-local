@@ -516,6 +516,8 @@ function forkTable(timing: string): { text: string; sealedThroughout: boolean } 
     `exec reached ${span("fork:reachable")}, session asked ${span("session:early")}, Docker answered ${span("boot:state")}, /ready 200 at ${span("copy:ready")} (${all("copy:ready").map(entry => `${entry.ms} ms`).join(", ")})`,
     `rlocal up ended ${span("fork:up-end")}`,
     `base while copied: ${base.map(entry => `${entry.when}: lock ${entry.lock}, daemon ${entry.daemon}, load ${entry.load}`).join("; ") || "not read"}; unseal ok ${unsealed?.ok} (pending ${unsealed?.pending}) with the base sealed ${unsealed ? Math.round(Number(unsealed.sealedMs) / 100) / 10 : "?"} s (includes the second reading)`,
+    // What vouching for the copies cost (save-vouched for forks): the exec before the copies and the one after, on the base; the check inside each fork's first exec.
+    `vouched: before the copies ${all("fork:whole").map(entry => `${entry.execMs} ms (still after ${entry.waitedS} s; syncs and manifest ${entry.ms} ms; ok ${entry.ok})`).join(", ") || "no mark"}; after them ${all("fork:after").map(entry => `${entry.execMs} ms (unmoved ${entry.ok}${entry.why ? `: ${entry.why}` : ""})`).join(", ") || "no mark"}; each fork's own check ${all("disk:checked").map(entry => `${entry.ms} ms`).join(", ") || "no mark"}; forks destroyed as not vouched: ${all("fork:not-vouched").length}`,
     `daemon:unreachable ${all("daemon:unreachable").length}, whole tool tree resent ${all("sync:resent").length}, files of rlocal sent to a fork ${all("remote:staged").map(entry => entry.toolSent).join(",")}`,
     `this machine's load ${loadavg().map(value => value.toFixed(1)).join(" ")}`,
   ].join(" | ");
