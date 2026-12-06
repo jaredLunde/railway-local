@@ -340,6 +340,9 @@ sandboxes and, in the home, the three pressures, memory available and steal. All
 | S3 build and boot | **28/28** (run 3) | 544 s | 263, 129, 30 | 7.1 to 8.7 | 5 | `test/reports/s3-door-a.json`, `docs/video/s3-door-a.mp4` |
 | S6 review | **26/26** | 410 s | 136, 114, 40 | 6.4 to 11.9 | 6 | `test/reports/s6-door-a.json`, `docs/video/s6-door-a.mp4` |
 | S7 resume | **39/39** (run 4) | 381 s in two threads; 717 s with the night | 89, 69, 73; 61, 59, 30 | 5.2 to 8.3 | 3 | `test/reports/s7-door-a.json`, `docs/video/s7-door-a.mp4` |
+| S2 migration n ways | **37/37** (run 2; HOST SLOW, heavy swap in turn 1) | 864 s | 154, 443, 38, 109, 87, 33 | 4.6 to 7.8 | 4 to 9 | `test/reports/s2-door-a.json`, `docs/video/s2-door-a.mp4` |
+| S9 try it n ways | **35/35** | 384 s | 199, 33, 106, 46 | 7.2 to 9.6 | 5 of its own | `test/reports/s9-door-a.json`, `docs/video/s9-door-a.mp4` |
+| S4 ship (full, on the ship copy) | **30/44, red** (run 1): nothing shipped | 270 s | 104, 76, 72, 18 | 4.3 to 6.3 | 1 | `test/reports/s4-door-a.run1.json`, `docs/video/s4-door-a.run1.mp4` |
 
 Bring-up of a medium home from nothing: 181 to 309 s; from an automatic template 76 s (once; that template was
 the poisoned one below); a small sandbox 476 to 546 s. The door: 75 to 152 s from the ask to the link.
@@ -455,6 +458,38 @@ to build: launchpad is not running here any more: not applying the change. rloca
 again.; this is not your service answering") and the story stopped there by its own rule. The pace mark is this
 harness's own (20,000 turns of an empty dash loop in the home). A door B thread may have been running.
 
+**S2, run 2** (tree 0e4b428, which holds b5fc2e3): **37/37**, marked **host slow** with heavy swapping in turn 1,
+so its times are not the product's. The home (medium, api only, db forked) came from an automatic template in
+61 s (marks: disk check 1,760 ms; made ready by this side, a restore, in 3,870 ms with the daemon's lock at
+"preparing" before it was asked), under a note file; the door 107 s. One `railway_fork` from inside for the three
+small forks, each fix run in its fork by name, the home's api 200 after them, keep the rename, `/api/renames` and
+`handles_unique` made in the kept fork from home by the workspace tools naming it, the check called again at
+generation 3, production unchanged. **The home was sealed 60.7 s for the three forks together** (load 4.8 to 6.7,
+7 to 9 sandboxes live). Pace by the daemon's own mark at an up's start: home 22.5 ms (medium, not judged), the
+kept fork 122.5 ms (small; slow is over 33); swap-outs 672 a second over turn 1, 0 to 3 after.
+
+**S9** (tree 6d7dd6e, on a real slot): **35/35**, host healthy. The home (medium, the four candidates staged) from
+an automatic template in 100 s; the door 111 s. One `railway_fork` from inside for all four small forks, then one
+`railway_sweep`; every candidate in a fork of its own and none at home; the home unchanged and answering; keep
+sweep-05, the three others gone 6 s after the turn; the old profile links fixed in the kept fork from home; the
+check called again at generation 3. **The home was sealed 37.4 s for the four forks together** (load 7.2 to 9.6).
+Pace at start: home 21.2 ms, forks 22, 22, 30 ms; swap 0 to 1 a second. Seen and not scored: after the keep the
+agent told the person the kept fork "is now the home sandbox" (the keep's wording), while the agent's own home is
+still the base: through door A the word names two sandboxes after a keep.
+
+**S4, run 1** (tree 5b9c190; the full ship on the ship copy, door B's reset and state reader before and after):
+**30/44, nothing shipped**, traced to the product. The proof at home held (schema 3, the index, 4 renames, 5,000
+users on the ship copy's rows; `renamed_accounts` = 4 from outside the moment turn 2 ended), and the copy was
+equal to its starting state before, after the proof and at the end (differences: none). But **a passing
+`railway_check` from inside the home leaves no record of a verified commit**: the check passed three times on
+generation 5, and `railway_ship`, asked from inside and relayed to the client on the laptop, answered four times
+"No passing railway_check is on record for sandbox 40c6e2e8 ... Nothing was pushed or merged." The home's daemon
+held no `verified.json` (read before teardown); the laptop's record is written only by a check run on the laptop
+(read in `mcp/server.ts`). Also red: from inside, the tools' DATA line says "db = existing data in a mounted
+directory", not that it is a fork of the real volume. One red was this harness's own misjudgment (a refused
+`railway_up` from inside counted as starting a sandbox; fixed). The home: from an automatic template in 81 s after
+440 s waiting for a real slot; the door 89 s; pace at start 22.1 ms; no heavy swap.
+
 ### The login line's three cases: PASS 7/7 (`runs/s3-run1/login-line.json`, `login-line.txt`)
 
 On S3 run 1's home, each login T3's own launcher line. The settle mark names this sandbox: a login runs nothing
@@ -528,6 +563,16 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 14. **The api's public address answered 503 from outside while the old container still listened**, after an
     apply (S3's staging): untraced.
 15. **A home whose checkout has no Railway file**, planned from the linked environment: not run (S8's decision).
+16. **A check passed inside the home cannot be shipped** (S4 run 1, 4a). `railway_check` from inside leaves no
+    verified record, in the home's daemon or on the laptop, so `railway_ship` refuses: "No passing railway_check
+    is on record". Through door A the ship path stops here. Sent; no fix yet.
+17. **From inside, the DATA line does not say the db is a fork of the real volume** (S4 run 1): it reads
+    "existing data in a mounted directory", and the cache "NEW EMPTY volume". The agent in its home cannot tell a
+    person, from the tools' words, that it worked on a copy of production's rows. Sent.
+18. **After a keep, "home" names two sandboxes** (S9, 4a): the keep's words make the kept fork the home; the
+    agent's own home, where it lives and its thread runs, is still the base. Sent to the tools owner.
+19. **Forking seals the home**: 60.7 s for three small forks together (S2 run 2, host slow), 37.4 s for four (S9,
+    host healthy). The agent's own services are down for that long; measured, with the load beside, in 4a.
 
 ### Defects and open items found by these runs, and where they went
 
@@ -555,13 +600,13 @@ raildev account. On T3's own route (its "Add environment" form) the person's key
 | story | state | what it showed or still needs |
 |---|---|---|
 | S1 a feature | green, 38/38 (section 4) | |
-| S2 migration, three fixes on three forks | run 1 red, 15/17, on a known defect since fixed (4a); the rerun waits for the model login's refresh | three forks from inside and each fix in its fork are shown; the home staying up after them, keep one and the last two turns are not yet shown |
+| S2 migration, three fixes on three forks | green, 37/37 (4a, run 2; host slow) | three forks from inside in one request, each fix in its fork, keep one, the further work in the kept fork from home |
 | S3 build and boot | green, 28/28 (4a) | a failing build's log and a crash on start were read from inside |
-| S4 ship | not run; one user of the ship copy at a time | the whole ship path from inside: which credentials the home has for the repository and the deploy is not known |
+| S4 ship | red, 30/44 (4a, run 1): nothing shipped | a passing check from inside must leave a verified record the ship can read; then a rerun, on the coordinator's word (one user of the ship copy) |
 | S5 fix a bug | green, 30/30 (4a) | a home must be medium or larger |
 | S6 review | green, 26/26 (4a) | a sandbox that is not a fork of home was reached by name from inside |
 | S7 resume | green, 39/39 (4a, run 4) | by hand on day 2: `railway_up template=` and the door |
 | S8 no Railway file | no run (decision `s8-inside-door`) | a home whose checkout has no Railway file is a product question |
-| S9 try it n ways | not run; waits for the coordinator's word | fan-out from inside; "keep one" moving HOME to a fork while the agent is in the base is undefined for door A |
+| S9 try it n ways | green, 35/35 (4a) | after a keep the word "home" names two sandboxes (the kept fork for the checkout, the base for the agent) |
 
 Common to all: the door must be running for any call that leaves home; the model login must outlive the story.
