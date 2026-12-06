@@ -386,6 +386,7 @@ try {
       ["home-read", "railway_read", { paths: ["apps/api/src/index.ts"] }],
       ["home-read-2", "railway_read", { paths: ["apps/api/src/index.ts"] }],
       ["home-read-3", "railway_read", { paths: ["apps/api/src/index.ts"] }],
+      ["look", "railway_ship", { look: true }],
       ["fork", "railway_fork", { labels, size: "small" }],
       ["wait", "railway_status", {}],
       ["fork-read", "railway_read", { fork: "in-1", paths: ["apps/api/src/index.ts"] }],
@@ -405,6 +406,9 @@ try {
   run.check("tools from inside: the inside skill does not tell the agent its own files are not the workspace", Boolean(first.skill) && !/Files on this machine\s+are not the workspace/.test(first.skill!.text), `${Buffer.byteLength(first.skill?.text ?? "")} bytes`);
   expectInside(first, "status", "tools from inside: railway_status says home is this sandbox, edited with the agent's own file tools, and shows the hand-over note", /(^|\n)Your workspace is this sandbox[^\n]*edit it with your own file tools[\s\S]*# Hand-over: sandbox/);
   expectInside(first, "home-read", "tools from inside: a read on home is answered by the local daemon (no round trip to the person's machine)", new RegExp(`^In sandbox [^\\n]*generation \\d+[\\s\\S]*${nonce}`));
+  // The read-only look at production, asked from inside (f1edae3): the request is made by the person's machine, and nothing is shipped.
+  expectInside(first, "look", "look from inside: railway_ship look=true is answered by the person's machine, which asks production's addresses read-only (or says none is known), and ships nothing", /^Production, asked from the person's machine at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC \(GET, read only\): [\s\S]*Nothing was shipped or changed: this was a look\.|^Nothing was asked and nothing was shipped: no public address of production is known to this tool/);
+  run.note("look from inside: the whole result", first.look?.text ?? "(the step did not run)");
   expectInside(first, "fork", "fork created from inside: railway_fork called in the base sandbox makes the forks through the attached client", /Forking sandbox [0-9a-f-]+ 2 times at once/);
   expectInside(first, "wait", "tools from inside: railway_status waits for the forks and lists them", /in-1[\s\S]*in-2/);
   expectInside(first, "fork-read", "read in a fork from inside: railway_read fork=in-1 returns the fork's file, naming the fork", new RegExp(`^In sandbox [^\\n]*fork in-1[^\\n]*\\n[\\s\\S]*${nonce}`));
