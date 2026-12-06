@@ -889,17 +889,40 @@ export class RestartSupervisor {
  */
 export function removeWorkloadContainers(root: string, timeoutMs: number, run: (args: string[], timeout: number) => { status: number | null; stdout: string; stderr: string; error?: Error } = (args, timeout) => spawnSync("docker", args, { encoding: "utf8", timeout, killSignal: "SIGKILL" })): { ok: boolean; removed: string[]; detail?: string } {
   const deadline = Date.now() + timeoutMs;
-  const spawnSync = (_command: string, args: string[], options: { timeout: number }) => run(args, options.timeout);
-  const listed = spawnSync("docker", ["ps", "-a", "--filter", `label=dev.railway.local.root=${root}`, "--format", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}'], { encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL" } as never);
-  if (listed.status !== 0) return { ok: false, removed: [], detail: listed.error ? String(listed.error.message) : (listed.stderr ?? "").trim().split("\n").pop() || "docker ps failed" };
-  const rows = listed.stdout.split("\n").filter(Boolean).map(line => line.split("|")).filter(([, , kind]) => kind !== "router");
+  const left = () => Math.max(1, deadline - Date.now());
+  const list = () => {
+    const listed = run(["ps", "-a", "--filter", `label=dev.railway.local.root=${root}`, "--format", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}'], left());
+    if (listed.status !== 0) return { error: listed.error ? String(listed.error.message) : (listed.stderr ?? "").trim().split("\n").pop() || "docker ps failed" };
+    return { rows: listed.stdout.split("\n").filter(Boolean).map(line => line.split("|")).filter(([, , kind]) => kind !== "router") };
+  };
+  const first = list();
+  if (!first.rows) return { ok: false, removed: [], detail: first.error };
+  const rows = first.rows;
   if (rows.length === 0) return { ok: true, removed: [] };
+  // The scheduler first, alone: it starts the cron jobs' containers through the engine, and must not start one
+  // while the others are being removed. Best effort: it is in the removal below as well.
+  const schedulers = rows.filter(([, , kind]) => kind === "cron-scheduler");
+  if (schedulers.length) run(["rm", "--force", "--volumes=false", ...schedulers.map(([id]) => id!)], Math.min(4000, left()));
   const paused = rows.filter(([, , , state]) => state === "paused");
   // Best effort: what it leaves, the forced removal below still has to remove, and says if it cannot.
-  if (paused.length) spawnSync("docker", ["kill", ...paused.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, Math.min(4000, deadline - Date.now())), killSignal: "SIGKILL" } as never);
-  const removed = spawnSync("docker", ["rm", "--force", "--volumes=false", ...rows.map(([id]) => id!)], { encoding: "utf8", timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" } as never);
+  if (paused.length) run(["kill", ...paused.map(([id]) => id!)], Math.min(4000, left()));
+  const rest = rows.filter(row => !schedulers.includes(row));
+  const removed = rest.length ? run(["rm", "--force", "--volumes=false", ...rest.map(([id]) => id!)], left()) : { status: 0, stdout: "", stderr: "" };
   const names = rows.map(([, name]) => name!);
-  return removed.status === 0 ? { ok: true, removed: names } : { ok: false, removed: [], detail: `${removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed"}${paused.length ? ` (${paused.length} of ${rows.length} were paused)` : ""}` };
+  const pausedSaid = paused.length ? ` (${paused.length} of ${rows.length} were paused)` : "";
+  if (removed.status !== 0) return { ok: false, removed: [], detail: `${removed.error ? String(removed.error.message) : (removed.stderr ?? "").trim().split("\n").pop() || "docker rm failed"}${pausedSaid}` };
+  // "Removed" is what a second listing says, not what the command's exit said: a container made or started while
+  // the removal ran (found: a capture the platform called prepared held one, with the engine's own file half
+  // written) is removed once more, and if any is still there the step has not ended well.
+  let after = list();
+  if (after.rows?.length) {
+    run(["rm", "--force", "--volumes=false", ...after.rows.map(([id]) => id!)], left());
+    names.push(...after.rows.map(([, name]) => name!).filter(name => !names.includes(name)));
+    after = list();
+  }
+  if (!after.rows) return { ok: false, removed: [], detail: `the removal could not be checked (${after.error})${pausedSaid}` };
+  if (after.rows.length) return { ok: false, removed: [], detail: `still there after two removals: ${after.rows.map(([, name, , state]) => `${name} (${state})`).join(", ")}${pausedSaid}` };
+  return { ok: true, removed: names };
 }
 
 /**

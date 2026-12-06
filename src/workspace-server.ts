@@ -266,6 +266,9 @@ export function takeOf(body: unknown): { take?: Take; error?: string } {
   return { take: { kind: given.kind, token: given.token, ...(given.stores ? { stores: given.stores as string[] } : {}) } };
 }
 
+/** The kernel's words for a filesystem it will not trust, as the engine or a command relays them. */
+export const DISK_DAMAGE = /structure needs cleaning|input\/output error|read-only file system|bad message|filesystem (?:is )?corrupt/i;
+
 /** A take's manifest by its time: the wait for a still disk, the syncs and the manifest, and the shell's own split of the latter when it prints one. */
 export interface TakeMs {
   stillMs?: number;
@@ -1140,7 +1143,7 @@ export class WorkspaceCore {
     this.keepLock();
   }
   /** While `preparing` or `failed`: the ready step in hand, and why it could not be completed. */
-  step: { n: number; what: string; reason?: string } | undefined;
+  step: { n: number; what: string; reason?: string; damaged?: true } | undefined;
   /** Paths whose content changed while sealed or closing: nothing stops a process in the machine writing a file. */
   private readonly sinceSeal = new Set<string>();
   private inFlight = 0;
@@ -1556,7 +1559,17 @@ export class WorkspaceCore {
     this.step = undefined;
     at(1, "remove workload containers without starting them");
     const removed = this.options.removeContainers ? await this.options.removeContainers().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
-    if (!removed.ok) return fail(1, this.step!.what, (removed as { detail?: string }).detail ?? "a container could not be removed");
+    if (!removed.ok) {
+      const detail = (removed as { detail?: string }).detail ?? "a container could not be removed";
+      // The kernel's word for a filesystem it will not trust is not "a container could not be removed": this disk
+      // is damaged, whatever was vouched of its trees, and it is said so. Still a failure: nothing here mends a disk.
+      const damage = DISK_DAMAGE.exec(detail)?.[0]?.toLowerCase();
+      if (!damage) return fail(1, this.step!.what, detail);
+      const failed = fail(1, this.step!.what, `this disk's filesystem is damaged (the kernel says "${damage}" of the engine's own directory): it was not whole when it was taken, whatever its manifest vouches of the trees it names, and it cannot be made ready. Destroy this sandbox and start again without this capture; the work is in the exported branch. The engine said: ${detail}`);
+      // For a caller that decides by a field, not by the words: the remedy is another disk, not another try.
+      this.step = { ...this.step!, damaged: true };
+      return { ...failed, step: this.step };
+    }
     at(2, "install the isolation guard and verify it");
     const guard = this.options.installGuard ? await this.options.installGuard().catch(error => ({ ok: false, detail: String(error) })) : { ok: true };
     if (!guard.ok) return fail(2, this.step!.what, (guard as { detail?: string }).detail ?? "the guard could not be installed");

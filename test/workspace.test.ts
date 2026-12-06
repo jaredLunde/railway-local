@@ -2263,6 +2263,33 @@ async function served() {
   return { ...made, stream, close: () => (made.core.close(), server.closeAllConnections(), server.close()) };
 }
 
+test("a copy whose engine directory is damaged fails ready step 1 in the kernel's words and says so by a field; any other failed removal reads as before", async () => {
+  const said = 'Error response from daemon: cannot remove container "558a6a729ced": unable to remove filesystem: unlinkat /var/lib/docker/containers/558a/.tmp-config.v2.json3550370826: structure needs cleaning';
+  const damaged = await sealable({ removeContainers: async () => ({ ok: false, detail: said }) });
+  const daemon = damaged.make();
+  try {
+    const reply = (await daemon.handle("/ready", { kind: "restore", id: "bbbbbbbb-1111-2222-3333-444444444444", start: false })).reply as { lock: string; step: { n: number; reason: string; damaged?: boolean } };
+    assert.deepEqual([reply.lock, reply.step.n, reply.step.damaged], ["failed", 1, true]);
+    assert.match(reply.step.reason, /^this disk's filesystem is damaged \(the kernel says "structure needs cleaning"/);
+    assert.match(reply.step.reason, /cannot be made ready\. Destroy this sandbox and start again without this capture/);
+    assert.ok(reply.step.reason.endsWith(`The engine said: ${said}`), "the engine's own words are kept whole");
+    // It stays failed and says the same to whoever asks next: nothing is retried into "ready".
+    const again = (await daemon.handle("/state", {})).reply as { lock: string; step: { damaged?: boolean } };
+    assert.deepEqual([again.lock, again.step.damaged], ["failed", true]);
+    assert.equal((await daemon.handle("/wait", {})).status, 503);
+  } finally {
+    daemon.close();
+  }
+  const plain = await sealable({ removeContainers: async () => ({ ok: false, detail: "spawnSync docker ETIMEDOUT" }) });
+  const other = plain.make();
+  try {
+    const reply = (await other.handle("/ready", { kind: "restore", id: "cccccccc-1111-2222-3333-444444444444", start: false })).reply as { lock: string; step: { reason: string; damaged?: boolean } };
+    assert.deepEqual([reply.lock, reply.step.reason, "damaged" in reply.step], ["failed", "spawnSync docker ETIMEDOUT", false]);
+  } finally {
+    other.close();
+  }
+});
+
 test("the listing of containers asks the engine for five fields and never for sizes, and its rows read as before", async () => {
   const { PS_FORMAT, containerRows } = await import("../src/docker.ts");
   // `Size` in a template (and the whole row, `{{json .}}`, has it) makes the engine walk every container's layer.
@@ -2785,13 +2812,31 @@ test("the teardown prepare's last step writes the capture's own manifest (one ma
   const { removeWorkloadContainers } = await import("../src/docker.ts");
   const calls: string[][] = [];
   const listing = "c1|p-api-1|service|paused\nc2|p-db-1|database|paused\nc3|p-web-1|service|running\nc4|p-router-1|router|running\nc5|p-job-1|service|exited\n";
-  const done = removeWorkloadContainers("/work/p", 5000, args => (calls.push(args), { status: 0, stdout: args[0] === "ps" ? listing : "", stderr: "" }));
+  let listed = 0;
+  const done = removeWorkloadContainers("/work/p", 5000, args => (calls.push(args), { status: 0, stdout: args[0] === "ps" ? ((listed += 1) === 1 ? listing : "c4|p-router-1|router|running\n") : "", stderr: "" }));
   assert.deepEqual(done, { ok: true, removed: ["p-api-1", "p-db-1", "p-web-1", "p-job-1"] });
-  assert.deepEqual(calls.slice(1), [["kill", "c1", "c2"], ["rm", "--force", "--volumes=false", "c1", "c2", "c3", "c5"]]);
-  // None paused: no kill. A removal that fails says how many were paused.
-  calls.length = 0;
-  removeWorkloadContainers("/work/p", 5000, args => (calls.push(args), { status: 0, stdout: args[0] === "ps" ? "c3|p-web-1|service|running\n" : "", stderr: "" }));
-  assert.deepEqual(calls.map(args => args[0]), ["ps", "rm"]);
+  // (That stub lists the same rows after the removal: see below for what a second listing is for. Here: the order.)
+  assert.deepEqual(calls.slice(1, 3), [["kill", "c1", "c2"], ["rm", "--force", "--volumes=false", "c1", "c2", "c3", "c5"]]);
+  // "Removed" is what a second listing says. A listing that empties: ok, and none paused means no kill.
+  const engine = (listings: string[], rmStatus = 0) => {
+    const seen: string[][] = [];
+    let asked = 0;
+    return { seen, run: (args: string[]) => (seen.push(args), args[0] === "ps" ? { status: 0, stdout: listings[Math.min(asked++, listings.length - 1)]!, stderr: "" } : { status: rmStatus, stdout: "", stderr: "" }) };
+  };
+  const clean = engine(["c3|p-web-1|service|running\nc4|p-router-1|router|running\n", "c4|p-router-1|router|running\n"]);
+  assert.deepEqual(removeWorkloadContainers("/work/p", 5000, clean.run), { ok: true, removed: ["p-web-1"] });
+  assert.deepEqual(clean.seen.map(args => args[0]), ["ps", "rm", "ps"]);
+  // The scheduler goes first and alone: it starts the cron jobs' containers, and must not while the rest is removed.
+  const cron = engine(["c1|p-job-1|service|exited\nc2|p-railway-cron-1|cron-scheduler|running\nc3|p-web-1|service|running\n", ""]);
+  assert.deepEqual(removeWorkloadContainers("/work/p", 5000, cron.run).ok, true);
+  assert.deepEqual(cron.seen.slice(1, 3), [["rm", "--force", "--volumes=false", "c2"], ["rm", "--force", "--volumes=false", "c1", "c3"]]);
+  // A container that appeared while the removal ran (a job started, anything made since the listing) is removed once more, and named.
+  const late = engine(["c3|p-web-1|service|running\n", "c9|p-job-1|service|created\n", ""]);
+  assert.deepEqual(removeWorkloadContainers("/work/p", 5000, late.run), { ok: true, removed: ["p-web-1", "p-job-1"] });
+  assert.deepEqual(late.seen.map(args => args.at(-1)), ['{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}', "c3", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}', "c9", '{{.ID}}|{{.Names}}|{{.Label "dev.railway.local.kind"}}|{{.State}}']);
+  // One that is still there after two removals: the step did not end well, in words, whatever the commands' exits said. (No manifest is then written: above.)
+  const stays = removeWorkloadContainers("/work/p", 5000, engine(["c3|p-web-1|service|running\n", "c3|p-web-1|service|dead\n"]).run);
+  assert.deepEqual([stays.ok, stays.detail], [false, "still there after two removals: p-web-1 (dead)"]);
   const stuck = removeWorkloadContainers("/work/p", 5000, args => (args[0] === "ps" ? { status: 0, stdout: listing, stderr: "" } : { status: null, stdout: "", stderr: "", error: new Error("spawnSync docker ETIMEDOUT") }));
   assert.deepEqual([stuck.ok, stuck.detail], [false, "spawnSync docker ETIMEDOUT (2 of 4 were paused)"]);
   // The daemon gives the shell of this sandbox, its project and its stores.

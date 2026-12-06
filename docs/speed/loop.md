@@ -1934,3 +1934,39 @@ it is the cause in the sandbox is inferred, not yet measured there. Now every li
 `src/docker.ts`) names `ID`, `Names`, `State`, `Status` and `Labels` and nothing else; the rows read as
 before. `parts.freeze.list` already carries the listing's time. The same format is in `mcp/fanout.ts` and
 `mcp/remote.ts` (the tools owner's).
+
+## Run 33-B2: a capture called whole whose engine directory was damaged (read; two changes, unit only)
+
+A base had the whole project applied, was destroyed without discard (the platform's word for the prepare: ok),
+and its resume vouched for the capture, then failed at ready step 1: the engine could not remove container
+`558a…`, `unlinkat …/.tmp-config.v2.json…: structure needs cleaning`. The sandbox is gone; this is read.
+
+- **What the prepare does to Docker** (`src/teardown.ts`, `removeWorkloadContainers`): paused containers are
+  killed, every container labelled with the workspace's root but the router is force-removed, then `sync`,
+  then the manifest's shell (a still look over the vouched trees and the stores, `sync`, the manifest,
+  `sync`). The engine is not stopped or told anything; the router and rlocal's daemon run on. It took the
+  removal's exit for the removal, and did not look again.
+- **What "whole" vouches**: six trees and, by "nothing was writing", the stores. Not `/var/lib/docker`'s own
+  files. A container made, started or still being removed when the disk is taken is outside all of it, and
+  `.tmp-config.v2.json…` is the engine's temp for a container's state, written at each change of state (and,
+  read from the engine's behaviour here, at each health result: after a freeze Docker called every paused
+  container unhealthy, so it had recorded probes while they were paused).
+- **Which it was is not known.** A workload container was on the captured disk after a removal that said ok:
+  made or started while the removal ran, or its removal not finished on the disk. The kept capture of a rerun
+  would say (the container's name and state, the engine's log).
+
+Built: (1) the prepare's removal is believed only when a second listing shows no workload container; the
+cron scheduler is removed first and alone (it starts job containers through the engine); what appeared since
+the listing is removed once more; if any is still there the step has not ended well, so no manifest is written
+and the resume reads a crash image, never "vouched". (2) Ready step 1 that fails with the kernel's word for a
+filesystem it will not trust (`structure needs cleaning`, `input/output error`, `read-only file system`) says
+so: "this disk's filesystem is damaged … it cannot be made ready. Destroy this sandbox and start again without
+this capture", with the engine's words whole and `step.damaged: true`. It still fails: nothing mends a disk.
+
+Proposed, not built: stopping the engine as the prepare's last act before its final sync (after the manifest,
+which asks the engine for its images), so that nothing of Docker's can be in flight when the disk is taken;
+its cost in the 30 s budget is not measured (the prepare took 8.7 s in the fourth slot). Moving a damaged
+container directory aside and restarting the engine in the copy: not proposed, a filesystem the kernel calls
+unclean is not one to carry on with. The same exposure under a freeze (a fork, a save): yes in kind, the
+engine runs and records the paused containers' probes during the copy; in none of the forks of these slots
+did a copy's step 1 fail, and step 1 there removes exactly those directories.
