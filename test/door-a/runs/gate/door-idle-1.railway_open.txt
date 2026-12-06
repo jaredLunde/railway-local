@@ -1,0 +1,19 @@
+Sandbox launchpad-69e6-idle-1 (2750e41e) is prepared to be opened as a remote environment (21.7 s). Nothing was copied or converted: it is the same sandbox, code and data this thread works in, and this thread keeps working.
+Prepared in the sandbox:
+  done  login shell: the guard line is already first in /root/.profile, and `sh -l` runs; it finds claude and codex
+  done  the railway tools for the agent inside: this server starts there (its dependency was already installed)
+  done  registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home
+  done  the hand-over note is at /work/.rlocal/handover.md; the agent inside is shown it by its first railway_status
+  done  This is a fork: its disk is a copy of the base's, the host's own state (~/.t3: its threads, and the base's environment id) included. The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base. The carried threads are still on this disk; a turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting, or the server would run that turn again here, unasked.
+  NOT DONE  the host's server is not running in the sandbox yet, so there was nothing to register with the sandbox's daemon: until it is, an agent working inside does not count as work in hand and the sandbox can idle out under it. Call railway_open again once the environment has been added in the host (it registers the server then); it changes nothing else.
+The host's server is already on this sandbox's disk: the open is a warm one (9 to 14 s measured). It is started by the host's own launcher when the environment is added; this tool does not start it.
+What is left is in the host, by hand (T3 Code has no command to add an environment):
+  1. Once per Railway account: a public SSH key registered with it (the sandbox accepts only those).
+  2. In T3 Code, add an SSH environment with exactly: host ssh.railway-develop.com, port 2222, user sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20. If the dialog will not take a user name with colons, put this in ~/.ssh/config and add the alias "sandbox-launchpad-69e6-idle-1" instead:
+       Host sandbox-launchpad-69e6-idle-1
+         HostName ssh.railway-develop.com
+         Port 2222
+         User sbx:5474c447-7fe5-4fc5-88bb-a29202541b32:2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20
+  3. Open the folder /work/launchpad there. The first time, sign the agent in where it runs (in the sandbox), as on any machine.
+While this conversation's server runs, it is the client attached to the sandbox: tool calls the agent inside makes about forks, other sandboxes, or shipping are answered here. With no client attached those calls say so; the agent's own files, builds and checks do not need one.
+Not built: holding the door open after this conversation ends, the pairing link that would add the environment without the dialog, and removing a dead environment from the host's list.

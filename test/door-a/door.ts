@@ -86,7 +86,7 @@ try {
   // 2. The host's server.
   await ensureSshKey(state);
   say("starting the host's server (installing it first when this disk does not have it: 185 MB)");
-  const register = option("--register", "wide") as "wide" | "claude" | "none";
+  const register = option("--register", "claude") as "wide" | "claude" | "none";
   const host = await startHost(state, { sandboxId, register });
   writeFileSync(join(evidenceDir(state), `door-${key}.host.txt`), host.raw);
   done("host", host.ok ? `install ${host.install || "?"}; server ${host.server}; as ${host.who}; ${host.memory}; login ${host.loginStatus}; daemon told the host's server is ${host.registered}; keeper ${host.keeper}; ${host.refusals} refused SSH connection(s)` : `NOT started: ${host.raw.slice(-600)}`);

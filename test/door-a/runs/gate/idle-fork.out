@@ -1,2 +1,7 @@
 PASS  a turn is in flight in the source when the fork is taken  ::  thread mcp:458c46c9-8c4a-406f-a2bc-396a93789d5c: running
 [02:40:10Z] Forking sandbox 73bf59b1-7dd8-4e5d-a5df-e44a3540390a once in the background (idle-1), each small (1 vCPU / 2 GB): each fork is a fork of the workspace, code and data together: the code as it is in the sandbox now (what is not committed included) and its own fork of the data (db, cache), with the sli
+PASS  a small fork with a 6-minute idle timeout is READY  ::  2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20 Your workspace is sandbox launchpad-69e6-idle-1 (fork idle-1): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | 
+PASS  the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)  ::  {"kind":"rlocal.seed","sandbox":"2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20","name":"launchpad-69e6-idle-1","branch":"launchpad-69e6-idle-1","projectDir":"/work/launchpad","idleTimeoutMinutes":6,"head":"37366eacc6d57bdc9487537ef1f3f8c84376ca74","start":"37366eacc6d57bdc9487537ef1f3f8c84376ca74","uncommitt
+INFO  the source's own turn went on and ended :: completed
+
+PASS  idle fork: 3/3

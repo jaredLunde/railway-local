@@ -22,7 +22,8 @@
   "slug": "launchpad",
   "created": [
     "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
-    "c283df73-23de-401a-8bf2-239a4e029ce0"
+    "c283df73-23de-401a-8bf2-239a4e029ce0",
+    "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20"
   ],
   "doors": {
     "base": {
@@ -32,6 +33,14 @@
       "sandboxId": "73bf59b1-7dd8-4e5d-a5df-e44a3540390a",
       "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/door-base.link",
       "log": "/Users/jaredlunde/Code/railway-local/test/door-a/runs/gate/door-base.log"
+    },
+    "idle-1": {
+      "pid": 52622,
+      "localPort": 59679,
+      "remotePort": 3773,
+      "sandboxId": "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+      "linkFile": "/private/var/folders/xt/67jp05s537z443kj6g2dwnfc0000gn/T/door-a-gate-0qV2Ie/door-idle-1.link",
+      "log": "/Users/jaredlunde/Code/railway-local/test/door-a/runs/gate/door-idle-1.log"
     }
   },
   "host": {

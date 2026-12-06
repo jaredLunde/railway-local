@@ -1,0 +1,12 @@
+__who root uid=0 home=/root
+__install warm
+__carried yes: T3's state is here with no environment-id (railway_open's mark says opened for '2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20'); runs in flight in the carried state: 1
+__server started pid 9260 20241 ms
+__settled new identity aee42cbf-d90a-4790-b4a9-4018704c9bd8; runs still in flight after T3's own recovery: 0; runs now: [{"status":"completed","requested_at":"2026-12-06T02:06:07.964Z","completed_at":"2026-12-06T02:07:23.565Z"},{"status":"completed","requested_at":"2026-12-06T02:10:21.697Z","completed_at":"2026-12-06T02:15:06.621Z"},{"status":"completed","requested_at":"2026-12-06T02:29:31.211Z","completed_at":"2026-12-06T02:31:52.126Z"},{"status":"cancelled","requested_at":"2026-12-06T02:39:38.578Z","completed_at":"2026-12-06T02:44:39.670Z"}]
+__registered {"pid":9260,"providers":["claude","/t3 __process-launcher","t3-resource-monitor","/opt/rlocal/mcp/server.ts","read -r _ <&4"]}
+__keeper started pid 9928
+__login 1 in-server-env; cli: {"loggedIn":false,"authMethod":"none","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"/root/.claude/projects","configDirectory":"/root
+__environment aee42cbf-d90a-4790-b4a9-4018704c9bd8
+__mem 2259 total 1228 available cpus 1
+__host_done
+

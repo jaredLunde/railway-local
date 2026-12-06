@@ -1,0 +1,5 @@
+PASS  the fork's door is open (railway_open, T3's server, the keeper)  ::  pid 52622
+PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:470ab544-7fff-460d-b9d8-a90af7c88be2","projectId":"99e8f282-72b1-4c7d-bdd6-65766241eafb","runId":"run:thread:mcp%3A470ab544-7fff-460d-b9d8-a90af7c88be2:ordinal:1"} 
+FAIL  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see  ::  the agent's sleep was never seen
+
+FAIL  idle think: 2/3

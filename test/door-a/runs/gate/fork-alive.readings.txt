@@ -1,0 +1,26 @@
+/alive on the short-idle fork 2750e41e (launchpad-69e6-idle-1), idle host (T3's server up, no turn), by reading.
+Its daemon runs the tree as synced when the fork was opened (its /opt/rlocal/src/workspace-server.ts has the
+"commands.push(row)" classification of 9401bfa). Linger there: 180000 ms (idle timeout 6 min).
+
+Registrations on that fork, in order (door-idle-1.out, door-idle-1.host.txt):
+  A. 02:45:1xZ  the stand-in's host script: /host { pid 9260, providers ["claude", "/t3 __process-launcher",
+                "t3-resource-monitor", "/opt/rlocal/mcp/server.ts", "read -r _ <&4"] }  (the workaround list)
+  B. 02:45:2xZ  railway_open, called again with the server up: /host { pid 9260, providers ["claude"] }
+No /alive was read between A and B. Every reading below followed B (providers ["claude"] alone).
+
+Readings (each is the daemon's own reply to /alive, which does not count as work):
+  1. 02:45:30Z  {"work":[],"idleMs":10905,"lingerMs":180000}     door-idle-1.out, "opened again" line
+  2. ~02:47:40Z {"work":[],"idleMs":137102,"lingerMs":180000}    read by hand over the platform's exec after the
+                `settled` stage; /host then read {"pid":9260,"providers":["claude"]}. Process tree at that reading:
+                9260 t3 serve (up 195 s) > 9394 t3 __process-launcher (186 s) > 9472 t3-resource-monitor (184 s);
+                the keeper 9928 beside it, not under it.
+     Between 1 and 2: 126 s of wall time, idleMs rose by 126.2 s: no reset.
+  3. ~02:47:50Z a /state request sent on purpose (a request is work) so the fork would not idle out before the next
+                stage: /alive right after read {"work":[],"idleMs":7,"lingerMs":180000}
+  4. ~02:48:55Z {"work":[],"idleMs":64574,"lingerMs":180000}; /state then read clients 1 (the fork's door attached).
+     Between 3 and 4: about 65 s, idleMs rose by 64.6 s: no reset.
+So: two stretches with no reset, 126 s and 65 s, separated by a request of the harness's own. Not three readings of one
+climb, which is how the first report to the coordinator put it (10.9 -> 64.6 -> 137.1 s): that order was wrong.
+The longest stretch seen with no reset is 137 s; "at least 3 minutes" is NOT shown (the linger there is 3 minutes).
+Readings 2 to 4 were not written to a file when taken; they are copied here from the session's command output.
+Kind: measured, live on raildev; times marked ~ are from the order of commands, not from a clock in the output.

@@ -103,3 +103,39 @@ export async function environmentsText(page: Page): Promise<string> {
 }
 
 export const desktopLog = (state: DoorState): string => (existsSync(join(evidenceDir(state), "desktop.log")) ? readFileSync(join(evidenceDir(state), "desktop.log"), "utf8") : "");
+
+// ---- the composer: what a person does to send a message ------------------------------------------------------------------
+
+/** A real click on the first visible element whose aria-label satisfies the pattern. */
+async function clickLabelled(page: Page, pattern: RegExp): Promise<string | undefined> {
+  const spot = await page.evaluate<{ x: number; y: number; label: string } | undefined>(`(() => { const want = new RegExp(${JSON.stringify(pattern.source)}, ${JSON.stringify(pattern.flags)}); for (const element of document.querySelectorAll('[aria-label]')) { const label = element.getAttribute('aria-label') || ''; const box = element.getBoundingClientRect(); if (want.test(label) && box.width > 0 && box.height > 0) return { x: box.x + box.width / 2, y: box.y + box.height / 2, label }; } return undefined; })()`);
+  if (!spot) return undefined;
+  await page.click(spot.x, spot.y);
+  return spot.label;
+}
+
+/** A new thread in the project, with the model chosen from the composer's own menu. Returns what the composer then names as its model. */
+export async function newThreadInApp(page: Page, project: string, modelName: string): Promise<string> {
+  if (!(await clickLabelled(page, new RegExp(`^New thread in ${project}$`)))) throw new Error(`no "New thread in ${project}" button`);
+  await sleep(1500);
+  if (!(await page.clickOn("button,[role=button]", /^(Opus|Sonnet|Haiku) /))) throw new Error("no model button in the composer");
+  await sleep(1000);
+  if (!(await page.clickOn("button,[role=button],[role=menuitem],[role=option],[role=menuitemradio]", new RegExp(`^Claude ${modelName}\\b`)))) throw new Error(`no "Claude ${modelName}" in the model menu`);
+  await sleep(1000);
+  await page.key("Escape", "Escape", 27);
+  await sleep(500);
+  return (await page.spot("button,[role=button]", /^(Opus|Sonnet|Haiku) /))?.text.replace(/\s+/g, " ") ?? "";
+}
+
+/** Types a message into the composer and submits it with the composer's own button, as a person does. */
+export async function sendInApp(page: Page, text: string): Promise<void> {
+  const box = await page.evaluate<{ x: number; y: number } | undefined>(`(() => { const element = document.querySelector('[contenteditable=true]'); if (!element) return undefined; const box = element.getBoundingClientRect(); return { x: box.x + Math.min(60, box.width / 2), y: box.y + box.height / 2 }; })()`);
+  if (!box) throw new Error("no composer");
+  await page.click(box.x, box.y);
+  await sleep(300);
+  await page.type(text);
+  await sleep(600);
+  const typed = await page.evaluate<string>(`(document.querySelector('[contenteditable=true]')?.innerText || '')`);
+  if (!typed.includes(text.slice(0, 24))) throw new Error(`the composer did not take the text (it holds "${typed.slice(0, 60)}")`);
+  if (!(await clickLabelled(page, /^Submit message$/))) throw new Error("no Submit message button");
+}

@@ -1,0 +1,274 @@
+{
+  "fork": {
+    "midTurn": {
+      "threadId": "mcp:458c46c9-8c4a-406f-a2bc-396a93789d5c",
+      "requestedAt": "2026-12-06T02:39:44.549Z",
+      "sourceEnded": "completed"
+    },
+    "id": "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+    "name": "launchpad-69e6-idle-1",
+    "label": "idle-1",
+    "idleMinutes": 6,
+    "readySeconds": 199,
+    "at": "2026-12-06T02:43:23.167Z",
+    "tree": {
+      "commit": "cb457d6",
+      "gitStatus": [
+        "M docs/speed/sandbox.md",
+        " M src/apply-client.ts",
+        " M src/cli.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/idle.ts",
+        " M test/door-a/lib.ts",
+        " M test/door-a/runs/gate/door-base.log",
+        " M test/door-a/runs/gate/door-base.reopen.out",
+        " M test/door-a/runs/gate/idle-fork.out",
+        " M test/door-a/runs/gate/state.json",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        "?? test/door-a/s1.ts",
+        "?? test/probe/film/probe-s8-20261206T023759.mp4",
+        "?? test/probe/runs/s8-door-b.mcp-trace.jsonl",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/s8-door-b.json",
+        "?? test/reports/workspace-stories.json",
+        "?? test/reports/workspace-sweep.json"
+      ]
+    },
+    "checks": [
+      {
+        "name": "a turn is in flight in the source when the fork is taken",
+        "result": "PASS",
+        "detail": "thread mcp:458c46c9-8c4a-406f-a2bc-396a93789d5c: running"
+      },
+      {
+        "name": "a small fork with a 6-minute idle timeout is READY",
+        "result": "PASS",
+        "detail": "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20 Your workspace is sandbox launchpad-69e6-idle-1 (fork idle-1): the code is in the sandbox. Read and edit it there with the workspace tools (railway_read, railway_search, railway_list, railway_edit, railway_write, railway_run), not with your own file tools: files on this machine are not what runs. | "
+      },
+      {
+        "name": "the fork's own record of its idle timeout is the short one (what the daemon's linger is derived from)",
+        "result": "PASS",
+        "detail": "{\"kind\":\"rlocal.seed\",\"sandbox\":\"2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20\",\"name\":\"launchpad-69e6-idle-1\",\"branch\":\"launchpad-69e6-idle-1\",\"projectDir\":\"/work/launchpad\",\"idleTimeoutMinutes\":6,\"head\":\"37366eacc6d57bdc9487537ef1f3f8c84376ca74\",\"start\":\"37366eacc6d57bdc9487537ef1f3f8c84376ca74\",\"uncommitt"
+      }
+    ],
+    "baseEnvironmentId": "0c499085-21f3-43f1-8e54-8195bf76b4ba"
+  },
+  "settledThread": {
+    "status": "cancelled",
+    "activeRunId": null,
+    "forkedAt": "2026-12-06T02:39:44.549Z"
+  },
+  "settled": {
+    "at": "2026-12-06T02:47:19.346Z",
+    "tree": {
+      "commit": "2334d06",
+      "gitStatus": [
+        "M docs/speed/mcp.md",
+        " M docs/speed/sandbox.md",
+        " M src/apply-client.ts",
+        " M src/cli.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/idle.ts",
+        " M test/door-a/lib.ts",
+        " M test/door-a/runs/gate/door-base.log",
+        " M test/door-a/runs/gate/door-base.reopen.out",
+        " M test/door-a/runs/gate/idle-fork.out",
+        " M test/door-a/runs/gate/state.json",
+        " M test/harness/workspace.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/workspace.test.ts",
+        "?? test/door-a/runs/gate/door-idle-1.after-open-again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.host.txt",
+        "?? test/door-a/runs/gate/door-idle-1.json",
+        "?? test/door-a/runs/gate/door-idle-1.log",
+        "?? test/door-a/runs/gate/door-idle-1.out",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.txt",
+        "?? test/door-a/runs/gate/fork-open.settled.txt",
+        "?? test/door-a/runs/gate/idle.json",
+        "?? test/door-a/s1.ts",
+        "?? test/probe/film/probe-s8-20261206T023759.mp4",
+        "?? test/probe/runs/s8-door-b.mcp-trace.jsonl",
+        "?? test/probe/s8-repro.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/s8-door-b.json",
+        "?? test/reports/workspace-stories.json",
+        "?? test/reports/workspace-sweep.json"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the opener saw the carried state: T3's state with its identity removed by railway_open, and a run in flight",
+        "result": "PASS",
+        "detail": "yes: T3's state is here with no environment-id (railway_open's mark says opened for '2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20'); runs in flight in the carried state: 1"
+      },
+      {
+        "name": "railway_open on the fork, called before T3's server was started, says it removed the carried environment id (no NOT DONE for it)",
+        "result": "PASS",
+        "detail": "  done  This is a fork: its disk is a copy of the base's, the host's own state (~/.t3: its threads, and the base's environment id) included. The carried environment id was removed, before any host's server ran here, so the host takes this fork for a new environment and not for the base. The carried threads are still on this disk; a turn that was in flight in the base when the fork was made is NOT settled by this tool: the door that starts the host's server settles it before starting, or the serv"
+      },
+      {
+        "name": "a minute after T3's server started on the fork: the carried in-flight run is cancelled, and NO run was started after it",
+        "result": "PASS",
+        "detail": "[{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:06:07.964Z\",\"completed_at\":\"2026-12-06T02:07:23.565Z\"},{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:10:21.697Z\",\"completed_at\":\"2026-12-06T02:15:06.621Z\"},{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:29:31.211Z\",\"completed_at\":\"2026-12-06T02:31:52.126Z\"},{\"status\":\"cancelled\",\"requested_at\":\"2026-12-06T02:39:38.578Z\",\"completed_at\":\"2026-12-06T02:44:39.670Z\"}]"
+      },
+      {
+        "name": "T3 wrote its own 'Server restarted' notice and no restart-continuation",
+        "result": "PASS",
+        "detail": "[{\"type\":\"system_notice\",\"updated_at\":\"2026-12-06T02:44:39.670Z\",\"id\":\"d5c%3Aordinal%3A1:signal:server-recovery\"}]"
+      },
+      {
+        "name": "no agent process was started on the fork (no model call)",
+        "result": "PASS",
+        "detail": "claude processes: 0; keeper: 2026-12-06T02:45:16.508Z idle: no run in flight"
+      },
+      {
+        "name": "the fork has an identity of its own, marked as minted for it, and T3's setting is back as it was",
+        "result": "PASS",
+        "detail": "environment-id aee42cbf-d90a-4790-b4a9-4018704c9bd8 (the base's: 0c499085-21f3-43f1-8e54-8195bf76b4ba); railway_open's mark /root/.t3/rlocal-opened-for \"2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20\"; settings {\"projectSettingsFolded\":true,\"idleCompaction\":\"onReturn\"}"
+      },
+      {
+        "name": "the carried threads are still listed and readable on the fork",
+        "result": "PASS",
+        "detail": "gate 2's thread: status completed, 13 assistant message(s)"
+      }
+    ]
+  },
+  "pair": {
+    "hostname": "fvm-64ae71a7-439a-4484-80c6-b90b0a2bbb7d-1-0",
+    "localPort": 59679,
+    "environmentId": "aee42cbf-d90a-4790-b4a9-4018704c9bd8",
+    "at": "2026-12-06T02:50:11.978Z",
+    "tree": {
+      "commit": "ff92715",
+      "gitStatus": [
+        "M docs/speed/mcp.md",
+        " M docs/speed/sandbox.md",
+        " M mcp/server.ts",
+        " M mcp/workspace.ts",
+        " M src/apply-client.ts",
+        " M src/cli.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/desktop.ts",
+        " M test/door-a/idle.ts",
+        " M test/door-a/lib.ts",
+        " M test/door-a/runs/gate/door-base.log",
+        " M test/door-a/runs/gate/door-base.reopen.out",
+        " M test/door-a/runs/gate/idle-fork.out",
+        " M test/door-a/runs/gate/state.json",
+        " M test/harness/workspace.ts",
+        " M test/probe/s8.ts",
+        " M test/probe/story.test.ts",
+        " M test/probe/story.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/workspace.test.ts",
+        "?? test/door-a/runs/gate/door-idle-1.after-open-again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.host.txt",
+        "?? test/door-a/runs/gate/door-idle-1.json",
+        "?? test/door-a/runs/gate/door-idle-1.log",
+        "?? test/door-a/runs/gate/door-idle-1.out",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.txt",
+        "?? test/door-a/runs/gate/fork-open.settled.txt",
+        "?? test/door-a/runs/gate/idle.json",
+        "?? test/door-a/s1.ts",
+        "?? test/probe/film/probe-s8-20261206T023759.mp4",
+        "?? test/probe/runs/s8-door-b.mcp-trace.jsonl",
+        "?? test/probe/s8-repro.ts",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/s8-door-b.json",
+        "?? test/reports/workspace-stories.json",
+        "?? test/reports/workspace-sweep.json"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the fork, opened with an identity of its own, is added to the app as another environment with one click",
+        "result": "FAIL",
+        "detail": "Add the backend at http://127.0.0.1:59679?; fvm-64ae71a7-439a-4484-80c6-b90b0a2bbb7d-1-0 listed: false"
+      }
+    ],
+    "note": "The check below is recorded FAIL for the hostname text only. The pairing happened on the first click: see idle-pair.trace.txt (the app's own trace: registerPairingConnection 02:48:31Z, connect 02:48:33Z; its saved-environments file grew 4096 -> 6036 bytes). Why the Connections page text did not show the fork's hostname 6 s after the click is untraced."
+  },
+  "think": {
+    "threadId": "mcp:470ab544-7fff-460d-b9d8-a90af7c88be2",
+    "nonce": "thinkmxb8upo1",
+    "at": "2026-12-06T02:54:35.684Z",
+    "tree": {
+      "commit": "e283736",
+      "gitStatus": [
+        "M docs/speed/mcp.md",
+        " M docs/speed/sandbox.md",
+        " M mcp/server.ts",
+        " M mcp/workspace.ts",
+        " M src/apply-client.ts",
+        " M src/cli.ts",
+        " M src/workspace-server.ts",
+        " M src/workspace.ts",
+        " M test/door-a/desktop.ts",
+        " M test/door-a/idle.ts",
+        " M test/door-a/lib.ts",
+        " M test/door-a/runs/gate/door-base.log",
+        " M test/door-a/runs/gate/door-base.reopen.out",
+        " M test/door-a/runs/gate/idle-fork.out",
+        " M test/door-a/runs/gate/state.json",
+        " M test/harness/workspace.ts",
+        " M test/mcp.test.ts",
+        " M test/mcp/daemon.ts",
+        " M test/mcp/inside.test.ts",
+        " M test/mcp/tools.test.ts",
+        " M test/reports/isolation.json",
+        " M test/reports/no-iac.json",
+        " M test/reports/strays.json",
+        " M test/workspace.test.ts",
+        "?? src/hosts.ts",
+        "?? test/door-a/runs/gate/door-idle-1.after-open-again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.host.txt",
+        "?? test/door-a/runs/gate/door-idle-1.json",
+        "?? test/door-a/runs/gate/door-idle-1.log",
+        "?? test/door-a/runs/gate/door-idle-1.out",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.again.txt",
+        "?? test/door-a/runs/gate/door-idle-1.railway_open.txt",
+        "?? test/door-a/runs/gate/fork-open.settled.txt",
+        "?? test/door-a/runs/gate/idle-think.out",
+        "?? test/door-a/runs/gate/idle.json",
+        "?? test/door-a/s1.ts",
+        "?? test/probe/film/probe-s8-20261206T023759.mp4",
+        "?? test/reports/loop-local.json",
+        "?? test/reports/loop-local2.json",
+        "?? test/reports/workspace-stories.json",
+        "?? test/reports/workspace-sweep.json"
+      ]
+    },
+    "checks": [
+      {
+        "name": "the fork's door is open (railway_open, T3's server, the keeper)",
+        "result": "PASS",
+        "detail": "pid 52622"
+      },
+      {
+        "name": "a turn is started on the fork's own server",
+        "result": "PASS",
+        "detail": "{\"threadId\":\"mcp:470ab544-7fff-460d-b9d8-a90af7c88be2\",\"projectId\":\"99e8f282-72b1-4c7d-bdd6-65766241eafb\",\"runId\":\"run:thread:mcp%3A470ab544-7fff-460d-b9d8-a90af7c88be2:ordinal:1\"}\n"
+      },
+      {
+        "name": "mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see",
+        "result": "FAIL",
+        "detail": "the agent's sleep was never seen"
+      }
+    ]
+  }
+}

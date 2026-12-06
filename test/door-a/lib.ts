@@ -291,20 +291,20 @@ export function hostScript(input: { version: string; port: number; projectDir: s
     `RUNNING=""; if [ -f /root/.t3/userdata/server-runtime.json ]; then RPID=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8"));console.log((r.pid||"")+" "+(r.port||""))}catch{}' 2>/dev/null); set -- $RPID; if [ -n "\${1:-}" ] && kill -0 "$1" 2>/dev/null && [ "\${2:-}" = "$PORT" ]; then RUNNING="$1"; fi; fi`,
     `if [ -n "$RUNNING" ] && [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/")" = "200" ]; then echo "__server reused pid $RUNNING"; else`,
     `  mkdir -p /root/.t3/door-a; cd "$DIR" || { echo "__server failed no project directory $DIR"; exit 4; }`,
-    // A fork's disk carries its source's whole ~/.t3 (decision fork-open-for-host). T3's environment-id says nothing
-    // about which sandbox it was made in, so the opener keeps its own mark beside T3's state: the NAME of the sandbox
-    // the identity was minted for (the seed record's, which a fork has its own of and a resume keeps). An identity
-    // with no mark, or another sandbox's, is carried: it is removed so T3 mints one, and T3 is told not to continue
-    // the runs that were in flight when the disk was copied (its own setting, read at startup; its recovery then
-    // cancels them itself, "Server restarted", and starts nothing). The setting is put back once that has happened.
-    `  NAME=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/work/.rlocal/seed.json","utf8")).name||"")}catch{console.log("")}'); MARK=/root/.t3/door-a/minted-for; CARRIED=no; SETTINGS=/root/.t3/userdata/settings.json`,
-    `  if [ -f /root/.t3/userdata/environment-id ] && [ "$(cat $MARK 2>/dev/null)" != "$NAME" ]; then CARRIED=yes; fi`,
+    // A fork's disk carries its source's whole ~/.t3 (decision fork-open-for-host). railway_open, run on the fork
+    // BEFORE this script, removes the carried environment-id (once, when no host's server runs there) and writes its
+    // own mark, /root/.t3/rlocal-opened-for, with the sandbox's id. What is left to do here is the carried turns:
+    // T3's state without an identity is a carried state being started for the first time, so T3 is told not to
+    // continue the runs that were in flight when the disk was copied (its own setting, read at startup; its recovery
+    // then cancels them itself, "Server restarted", and starts nothing). The setting is put back once that has
+    // happened, so the fork keeps T3's own continuation after a real server update.
+    `  CARRIED=no; SETTINGS=/root/.t3/userdata/settings.json; OPENED_FOR=$(cat /root/.t3/rlocal-opened-for 2>/dev/null)`,
+    `  if [ ! -f /root/.t3/userdata/environment-id ] && [ -f /root/.t3/userdata/statev2.sqlite ]; then CARRIED=yes; fi`,
     `  if [ "$CARRIED" = yes ]; then`,
     `    INFLIGHT=$(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(d.prepare("select count(*) c from orchestration_v2_projection_runs where completed_at is null").get().c)}catch(e){console.log("unreadable")}' 2>/dev/null | tail -n 1)`,
-    `    OLDID=$(cat /root/.t3/userdata/environment-id); rm -f /root/.t3/userdata/environment-id`,
     `    cp -p "$SETTINGS" /root/.t3/door-a/settings.before 2>/dev/null || rm -f /root/.t3/door-a/settings.before`,
-    `    node -e 'const fs=require("fs");const f=process.argv[1];let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};j.continueThreadsAfterServerUpdate=false;fs.mkdirSync(require("path").dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(j,null,2)+"\\n")' "$SETTINGS"`,
-    `    echo "__carried yes: identity $OLDID was minted for '$(cat $MARK 2>/dev/null)', this sandbox is '$NAME'; runs in flight in the carried state: $INFLIGHT"`,
+    `    node -e 'const fs=require("fs");const f=process.argv[1];let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};j.continueThreadsAfterServerUpdate=false;for(const k of Object.keys(j.projectSettingsOverrides||{}))if(j.projectSettingsOverrides[k]&&typeof j.projectSettingsOverrides[k]==="object")j.projectSettingsOverrides[k].continueThreadsAfterServerUpdate=false;fs.mkdirSync(require("path").dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify(j,null,2)+"\\n")' "$SETTINGS"`,
+    `    echo "__carried yes: T3's state is here with no environment-id (railway_open's mark says opened for '$OPENED_FOR'); runs in flight in the carried state: $INFLIGHT"`,
     `  else echo "__carried no"; fi`,
     // A login shell, so the server (and the agent it starts) has the PATH a person's shell has there: node, claude.
     `  if [ -n "$DOOR_LOGIN" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$DOOR_LOGIN"; fi`,
@@ -312,7 +312,6 @@ export function hostScript(input: { version: string; port: number; projectDir: s
     `  setsid nohup bash -lc ${quote(`exec "${runtime}/t3" serve --host 127.0.0.1 --port ${input.port} --base-dir /root/.t3 ${quote(input.projectDir)}`)} >>/root/.t3/door-a/server.log 2>&1 < /dev/null &`,
     `  SPID=$!; N=0; until [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/")" = "200" ]; do N=$((N+1)); if [ $N -gt 120 ] || ! kill -0 $SPID 2>/dev/null; then echo "__server failed $(tail -n 5 /root/.t3/door-a/server.log | tr '\\n' '|' | cut -c1-600)"; exit 4; fi; sleep 0.5; done`,
     `  RUNNING=$SPID; echo "__server started pid $SPID $(( ($(date +%s%N) - T1) / 1000000 )) ms"`,
-    `  printf '%s' "$NAME" > $MARK`,
     `  if [ "$CARRIED" = yes ]; then`,
     `    N=0; LEFT=x; while [ $N -lt 30 ]; do LEFT=$(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");try{const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(d.prepare("select count(*) c from orchestration_v2_projection_runs where completed_at is null").get().c)}catch(e){console.log("x")}' 2>/dev/null | tail -n 1); [ "$LEFT" = 0 ] && break; N=$((N+1)); sleep 1; done`,
     `    sleep 5; RUNS=$(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select status,requested_at,completed_at from orchestration_v2_projection_runs order by requested_at").all()))' 2>/dev/null | tail -n 1)`,
@@ -363,7 +362,7 @@ export async function startHost(state: DoorState, options: { sandboxId?: string;
   const version = state.host?.version ?? localT3Version();
   const port = options.port ?? state.host?.remotePort ?? 3773;
   const login = options.withLogin !== false && loginAvailable() ? readFileSync(TOKEN_FILE, "utf8").trim().split("\n")[0]!.trim() : "";
-  const script = hostScript({ version, port, projectDir: `/work/${state.slug}`, browserSandboxOff: options.browserSandboxOff ?? true, isSandbox: options.isSandbox ?? true, register: options.register ?? "wide" });
+  const script = hostScript({ version, port, projectDir: `/work/${state.slug}`, browserSandboxOff: options.browserSandboxOff ?? true, isSandbox: options.isSandbox ?? true, register: options.register ?? "claude" });
   // bash reads its script from standard input a line at a time, so the script's first line (`read`) takes the line
   // after it: that line is the login, and it is in no command line and no file.
   const [first, ...rest] = script.split("\n");

@@ -1,0 +1,10 @@
+The short-idle fork (2750e41e, launchpad-69e6-idle-1) paired in the isolated desktop app: what the app's own trace says.
+Read from <isolated app home>/.t3/userdata/logs/server.trace.ndjson at 02:56:01Z (span name, start time UTC, duration ms, exit); environment aee42cbf is the fork's new identity.
+02:48:31.958Z clientRuntime.connection.onboarding.resolvePairingTarget 0ms "" ""
+02:48:31.958Z clientRuntime.connection.onboarding.preparePairingRegistration 1931ms "" ""
+02:48:31.958Z clientRuntime.connection.onboarding.registerPairingConnection 1940ms "" ""
+02:48:33.911Z clientRuntime.connection.remote.fetchDescriptor 326ms "" ""
+02:48:34.952Z environment.websocket.open 800ms "" ""
+02:48:33.911Z ConnectionDriver.connect 3890ms "" "aee42cbf-d90a-4790-b4a9-4018704c9bd8"
+The app's saved-environments file (connection-catalog.json): 6036 bytes, modified 2026-12-05T18:48:33 local (4096 bytes after gate 5c at 02:26:56Z).
+idle.json records the pair check as FAIL: the harness looked for the fork's hostname (fvm-64ae71a7-…) in the Settings > Connections text and did not find it there 6 s after the click; the cause of that text miss is untraced. The pairing itself happened, as the lines above show.

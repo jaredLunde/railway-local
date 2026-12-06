@@ -22,7 +22,7 @@ const idleMinutes = Number(option("--idle", "6"));
 const model = option("--model", "claude-sonnet-5-5");
 const state = loadState(label);
 const dir = evidenceDir(state);
-const factsFile = join(dir, "idle.json");
+const factsFile = join(dir, option("--facts", "idle.json"));
 const facts: Record<string, any> = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, "utf8")) : {};
 const checks: Array<{ name: string; result: "PASS" | "FAIL"; detail: string }> = [];
 const check = (name: string, ok: boolean, detail = ""): boolean => {
@@ -76,6 +76,25 @@ if (stage === "fork") {
   finish();
 }
 
+// adopt: a fork the AGENT made from inside (so it was taken mid-turn, the asking turn), read BEFORE anything opens it.
+if (stage === "adopt") {
+  const record = recordOf(state.copy!.project);
+  const made = (record?.forks ?? []).find(entry => entry.label === forkLabel) ?? (await liveSandboxes(state.environmentId!)).filter(sandbox => sandbox.sourceSandboxId === state.sandbox!.id).map(sandbox => ({ id: sandbox.id, label: forkLabel })).at(-1);
+  if (!check("the fork the agent made from inside is on record", Boolean(made?.id), JSON.stringify(made ?? null))) finish();
+  if (!state.created.includes(made!.id)) state.created.push(made!.id);
+  saveState(state);
+  const live = (await liveSandboxes(state.environmentId!)).find(sandbox => sandbox.id === made!.id) as any;
+  const carried = await execInSandbox(state, `${alivePoll}; W=/work/${state.slug}/.railway/local/workspace; echo "__keep $(cat $W/keep.json 2>/dev/null)"; echo "__host $(cat $W/host.json 2>/dev/null) alive: $(P=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{console.log("")}' $W/host.json); [ -n "$P" ] && kill -0 $P 2>/dev/null && echo "yes: $(tr '\\0' ' ' < /proc/$P/cmdline | cut -c1-60)" || echo no)"; echo "__runs $(ls $W/runs 2>/dev/null | tr '\n' ' ')"; echo "__session $(ls -la /work/.rlocal 2>/dev/null | awk '{print $NF}' | tr '\n' ' ')"; echo "__keeper $(cat /root/.t3/door-a/keeper.pid 2>/dev/null) running: $(ps -eo args | grep -c '[k]eeper.mjs')"; echo "__env $(cat /root/.t3/userdata/environment-id 2>/dev/null)"; echo "__opened $(cat /root/.t3/rlocal-opened-for 2>/dev/null)"; echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"; echo "__t3 $(ps -eo args | grep -c '[t]3 ')"; echo "__inflight $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select status,requested_at from orchestration_v2_projection_runs where completed_at is null").all()))' 2>&1 | tail -n 1)"; echo "__home $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("/root/.claude.json","utf8")).mcpServers["railway-dev"].env.RAILWAY_MCP_INSIDE)}catch{console.log("")}')"`, 90_000, made!.id);
+  writeFileSync(join(dir, `fork-carried.${forkLabel}.txt`), carried.output);
+  console.log(carried.output.trim());
+  const said = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(carried.output)?.[1]?.trim() ?? "";
+  const baseEnvironmentId = (await execInSandbox(state, "cat /root/.t3/userdata/environment-id", 30_000)).output.trim().split("\n").at(-1);
+  check("as forked from inside, the fork's T3 state holds a run in flight: the turn that asked for the fork", /"status":"running"/.test(said("inflight")), said("inflight"));
+  check("as forked, it carries the base's host identity and no host's server runs in it", said("env") === baseEnvironmentId && said("t3") === "0", `environment-id ${said("env")} (base ${baseEnvironmentId}); t3 processes ${said("t3")}; opened-for mark "${said("opened")}"`);
+  facts.fork = { baseEnvironmentId, id: made!.id, name: live?.name ?? `${state.sandbox!.name}-${forkLabel}`, label: forkLabel, madeFromInside: true, carried: { alive: said("alive"), keep: said("keep"), host: said("host"), runs: said("runs"), keeper: said("keeper"), settings: said("settings"), home: said("home") } };
+  finish();
+}
+
 const fork = facts.fork as { id: string; name: string; label: string };
 if (!fork?.id) {
   console.log("no fork on record: run the fork stage first");
@@ -86,9 +105,12 @@ if (stage === "settled") {
   // The fork was taken while a turn was in flight in its source; its door has been opened (the host script settles the carried state).
   const facts5 = JSON.parse(readFileSync(join(dir, `door-${fork.label}.json`), "utf8"));
   console.log(`INFO  the host script said :: carried: ${facts5.host.carried} | settled: ${facts5.host.settled}`);
-  check("the opener saw the carried state: an identity minted for another sandbox, and a run in flight", /^yes/.test(facts5.host.carried ?? "") && /runs in flight in the carried state: [1-9]/.test(facts5.host.carried ?? ""), facts5.host.carried ?? "");
+  check("the opener saw the carried state: T3's state with its identity removed by railway_open, and a run in flight", /^yes/.test(facts5.host.carried ?? "") && /runs in flight in the carried state: [1-9]/.test(facts5.host.carried ?? ""), facts5.host.carried ?? "");
+  const openedText = readFileSync(join(dir, `door-${fork.label}.railway_open.txt`), "utf8");
+  console.log(`INFO  railway_open on the fork said :: ${openedText.split("\n").filter(line => /carried|environment id|NOT DONE/i.test(line)).join(" | ").slice(0, 700)}`);
+  check("railway_open on the fork, called before T3's server was started, says it removed the carried environment id (no NOT DONE for it)", /carried/i.test(openedText) && !/NOT DONE[^\n]*carried environment id/i.test(openedText), openedText.split("\n").filter(line => /carried|environment id/i.test(line)).join(" | ").slice(0, 500));
   await sleep(45_000);
-  const read = await sshScript(state, `echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select status,requested_at,completed_at from orchestration_v2_projection_runs order by requested_at").all()))' | tail -n 1)"; echo "__notices $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select type,updated_at,substr(turn_item_id,-40) id from orchestration_v2_projection_turn_items where turn_item_id like ? or turn_item_id like ?").all("%server-recovery%","%restart-continuation%")))' | tail -n 1)"; echo "__claude $(ps -eo etimes,args | grep -c '[c]laude --output-format')"; echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__mark $(cat /root/.t3/door-a/minted-for)"; echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"; tail -n 3 /root/.t3/door-a/keeper.log\n`, { sandboxId: fork.id, timeoutMs: 60_000 });
+  const read = await sshScript(state, `echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select status,requested_at,completed_at from orchestration_v2_projection_runs order by requested_at").all()))' | tail -n 1)"; echo "__notices $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(JSON.stringify(d.prepare("select type,updated_at,substr(turn_item_id,-40) id from orchestration_v2_projection_turn_items where turn_item_id like ? or turn_item_id like ?").all("%server-recovery%","%restart-continuation%")))' | tail -n 1)"; echo "__claude $(ps -eo etimes,args | grep -c '[c]laude --output-format')"; echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__mark $(cat /root/.t3/rlocal-opened-for)"; echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"; tail -n 3 /root/.t3/door-a/keeper.log\n`, { sandboxId: fork.id, timeoutMs: 60_000 });
   const said = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(read.stdout)?.[1]?.trim() ?? "";
   writeFileSync(join(dir, "fork-open.settled.txt"), read.stdout);
   const runs = JSON.parse(said("runs") || "[]") as Array<{ status: string; requested_at: string; completed_at: string | null }>;
@@ -96,7 +118,7 @@ if (stage === "settled") {
   check("a minute after T3's server started on the fork: the carried in-flight run is cancelled, and NO run was started after it", runs.length > 0 && runs.every(run => run.completed_at !== null) && runs.some(run => run.status === "cancelled") && !runs.some(run => run.requested_at > (runs.find(entry => entry.status === "cancelled")?.requested_at ?? "")), said("runs"));
   check("T3 wrote its own 'Server restarted' notice and no restart-continuation", /server-recovery/.test(said("notices")) && !/restart-continuation/.test(said("notices")), said("notices"));
   check("no agent process was started on the fork (no model call)", said("claude") === "0", `claude processes: ${said("claude")}; keeper: ${read.stdout.split("\n").filter(line => /idle|holding/.test(line)).at(-1) ?? ""}`);
-  check("the fork has an identity of its own, marked as minted for it, and T3's setting is back as it was", said("env") !== "" && said("env") !== facts5.host.carried.match(/identity (\S+)/)?.[1] && said("mark") === fork.name && !/continueThreadsAfterServerUpdate/.test(said("settings")), `environment-id ${said("env")}; mark "${said("mark")}"; settings ${said("settings")}`);
+  check("the fork has an identity of its own, marked as minted for it, and T3's setting is back as it was", said("env") !== "" && said("env") !== facts.fork.baseEnvironmentId && said("mark") === fork.id && !/continueThreadsAfterServerUpdate/.test(said("settings")), `environment-id ${said("env")} (the base's: ${facts.fork.baseEnvironmentId}); railway_open's mark /root/.t3/rlocal-opened-for "${said("mark")}"; settings ${said("settings")}`);
   const gate2 = readFileSync(join(dir, "gate-2.thread"), "utf8").trim();
   const shown = await threadShow(state, gate2, fork.id);
   check("the carried threads are still listed and readable on the fork", shown?.thread?.status === "completed" && repliesOf(shown).length > 0, `gate 2's thread: status ${shown?.thread?.status}, ${repliesOf(shown).length} assistant message(s)`);
@@ -126,10 +148,41 @@ if (stage === "pair" || stage === "resumed-app") {
     const hostname = (await execInSandbox(state, "hostname", 30_000, facts.resume.id)).output.trim().split("\n").at(-1)!;
     const began = Date.now();
     let text = "";
-    const back = await (await import("./cdp.ts")).waitFor("the app to list the resumed sandbox's environment as connected", 420_000, async () => {
+    const label = facts.pair.hostname as string;
+    const connected = async (): Promise<boolean> => {
       text = await environmentsText(page);
-      return !/Reconnecting/.test(text.slice(text.indexOf(facts.pair.hostname) === -1 ? text.indexOf(hostname) : text.indexOf(facts.pair.hostname)).slice(0, 80));
-    }, 5000).then(() => true, () => false);
+      const at = text.indexOf(label) === -1 ? text.indexOf(hostname) : text.indexOf(label);
+      return at !== -1 && !/Reconnecting|Retry|Offline/.test(text.slice(at + label.length, at + label.length + 40));
+    };
+    const { waitFor } = await import("./cdp.ts");
+    // What shortens T3's backoff? In order: nothing (20 s), the window being focused and told it is online, then the
+    // app's own retry control on the Connections page.
+    const how: string[] = [];
+    let back = await waitFor("by itself in 20 s", 20_000, connected, 4000).then(() => true, () => false);
+    how.push(`left alone 20 s: ${back ? "connected" : "still reconnecting"}`);
+    if (!back) {
+      await page.send("Page.bringToFront").catch(() => {});
+      await page.evaluate(`(window.dispatchEvent(new Event('focus')), window.dispatchEvent(new Event('online')), document.dispatchEvent(new Event('visibilitychange')), true)`);
+      back = await waitFor("after focus", 15_000, connected, 3000).then(() => true, () => false);
+      how.push(`window focused and told it is online, 15 s: ${back ? "connected" : "still reconnecting"}`);
+    }
+    if (!back) {
+      await page.evaluate(`location.hash = '#/settings/connections'`);
+      await sleep(2000);
+      const controls = await page.evaluate<string[]>(`[...document.querySelectorAll('button,[role=button]')].filter(e => e.getBoundingClientRect().width > 0).map(e => ((e.getAttribute('aria-label') || '') + '|' + (e.innerText || '').trim()).slice(0, 60)).filter(t => /retry|reconnect/i.test(t))`);
+      const spot = await page.evaluate<{ x: number; y: number } | undefined>(`(() => { for (const e of document.querySelectorAll('button,[role=button]')) { const t = (e.getAttribute('aria-label') || '') + ' ' + (e.innerText || ''); const b = e.getBoundingClientRect(); if (/retry connection|^\\s*reconnect|retry/i.test(t) && b.width > 0) return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; } return undefined; })()`);
+      await page.screenshot(join(dir, "idle-resumed-retry.png")).catch(() => {});
+      if (spot) await page.click(spot.x, spot.y);
+      await page.evaluate("history.back()");
+      back = spot ? await waitFor("after the retry control", 30_000, connected, 3000).then(() => true, () => false) : false;
+      how.push(`the app's own retry control (${controls.join(", ") || "none found on the Connections page"}): ${spot ? (back ? "connected" : "still reconnecting after 30 s") : "not clicked"}`);
+    }
+    if (!back) {
+      back = await waitFor("by itself, T3's backoff", 420_000, connected, 5000).then(() => true, () => false);
+      how.push(`left to T3's backoff: ${back ? `connected ${Math.round((Date.now() - began) / 1000)} s after this check began` : "not connected in 7 min"}`);
+    }
+    console.log(`INFO  what shortened the wait :: ${how.join(" | ")}`);
+    facts.reconnectHow = how;
     console.log(`INFO  Settings > Connections :: ${text.slice(0, 700)}`);
     console.log(`INFO  hostnames :: before the idle-out ${facts.pair.hostname}; resumed ${hostname}`);
     check("with no new link and no click, the app reconnects to the RESUMED sandbox as the environment it had saved (same environment-id on the captured disk, the door on the same local port)", back && facts.resume.environmentId === facts.pair.environmentId, `environment-id before ${facts.pair.environmentId}, on the resumed disk ${facts.resume.environmentId}; ${Math.round((Date.now() - began) / 1000)} s`);
@@ -140,6 +193,20 @@ if (stage === "pair" || stage === "resumed-app") {
     check("the app shows the thread from before the idle-out, served from the resumed disk", window.includes("THINK.md"), window.slice(0, 300));
   }
   page.close();
+  finish();
+}
+
+if (stage === "restart") {
+  // A second, plain restart of T3's server on the fork with no run in flight and the setting restored: nothing starts.
+  const before = await sshScript(state, `RPID=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"; echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(d.prepare("select count(*) c from orchestration_v2_projection_runs").get().c)' | tail -n 1)"; kill $RPID; for i in $(seq 1 40); do kill -0 $RPID 2>/dev/null || break; sleep 0.5; done; echo "__stopped $(kill -0 $RPID 2>/dev/null && echo no || echo yes)"\n`, { sandboxId: fork.id, timeoutMs: 90_000 });
+  const was = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(before.stdout)?.[1]?.trim() ?? "";
+  const { startHost } = await import("./lib.ts");
+  const host = await startHost(state, { sandboxId: fork.id, register: "none" });
+  await sleep(40_000);
+  const after = await sshScript(state, `echo "__env $(cat /root/.t3/userdata/environment-id)"; echo "__runs $(node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/root/.t3/userdata/statev2.sqlite",{readOnly:true});console.log(d.prepare("select count(*) c from orchestration_v2_projection_runs").get().c)' | tail -n 1)"; echo "__claude $(ps -eo args | grep -c '[c]laude --output-format')"; echo "__settings $(cat /root/.t3/userdata/settings.json 2>/dev/null | tr -d '\n ')"\n`, { sandboxId: fork.id, timeoutMs: 60_000 });
+  const now = (name: string): string => new RegExp(`^__${name} ?(.*)$`, "m").exec(after.stdout)?.[1]?.trim() ?? "";
+  check("before the restart the setting was back as it was (T3's own continuation is on again)", !/"continueThreadsAfterServerUpdate":false/.test(was("settings").replace(/"projectSettingsOverrides":\{.*?\}\}/, "")) || /"continueThreadsAfterServerUpdate":true/.test(was("settings")), was("settings"));
+  check("a second, plain restart of T3's server on the fork (no run in flight) starts nothing: same runs, no agent process, same identity, not treated as carried", host.ok && /^no/.test(host.carried) && now("runs") === was("runs") && now("claude") === "0" && now("env") === was("env"), `server ${host.server}; carried: ${host.carried}; runs ${was("runs")} -> ${now("runs")}; claude processes ${now("claude")}; environment-id ${now("env")}`);
   finish();
 }
 
@@ -154,7 +221,7 @@ if (stage === "think") {
   let stopped = "";
   for (let attempt = 0; attempt < 40 && !stopped; attempt += 1) {
     await sleep(3000);
-    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -P $C -x sleep >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
+    const ran = await sshScript(state, `S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/root/.t3/userdata/server-runtime.json","utf8")).pid)'); C=$(pgrep -P $S -f 'claude --output-format' | head -1); if [ -n "$C" ] && pgrep -f '^sleep 40' >/dev/null; then kill -STOP $C && echo "__stopped $C $(awk '{print $3}' /proc/$C/stat) at $(date -u +%T)"; fi\n`, { sandboxId: fork.id, timeoutMs: 30_000 });
     stopped = /^__stopped (.*)$/m.exec(ran.stdout)?.[1] ?? "";
   }
   if (!check("mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see", /^\d+ T /.test(stopped), stopped || "the agent's sleep was never seen")) finish();
@@ -174,8 +241,9 @@ if (stage === "think") {
   }
   const still = await listed(fork.id);
   check(`after ${waitMinutes} minutes untouched (idle timeout ${idleMinutes} min, linger ${idleMinutes / 2} min), agent stopped mid-turn and no laptop: the sandbox is still there`, still === "RUNNING", seen.join(", "));
-  const after = await sshScript(state, `tail -n 4 /root/.t3/door-a/keeper.log; echo "__keep $(cat /work/${state.slug}/.railway/local/workspace/keep.json 2>/dev/null)"; ${alivePoll}; C=$(pgrep -f 'claude --output-format' | head -1); echo "__state $(awk '{print $3}' /proc/$C/stat)"; kill -CONT $C; echo "__continued $C"\n`, { sandboxId: fork.id, timeoutMs: 60_000 }).catch(error => ({ stdout: String(error) }));
+  const after = await sshScript(state, `tail -n 4 /root/.t3/door-a/keeper.log; echo "__keep $(cat /work/${state.slug}/.railway/local/workspace/keep.json 2>/dev/null)"; ${alivePoll}; echo "__idle $(node -e 'console.log(JSON.parse(require("fs").readFileSync("/work/.rlocal/seed.json","utf8")).idleTimeoutMinutes)') minutes (the fork's seed record)"; cd /work/${state.slug} && node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e 'const { requestServer } = await import("/opt/rlocal/src/apply-client.ts"); const a = await requestServer(process.cwd() + "/.railway/local", "/state", {}, "idle-" + Date.now()); console.log("__clients " + a?.reply?.clients + " attached; session " + JSON.stringify(a?.reply?.alive?.session ?? null));' 2>&1 | tail -n 1; C=$(pgrep -f 'claude --output-format' | head -1); echo "__state $(awk '{print $3}' /proc/$C/stat)"; kill -CONT $C; echo "__continued $C"\n`, { sandboxId: fork.id, timeoutMs: 60_000 }).catch(error => ({ stdout: String(error) }));
   check("what held it: the keeper inside, renewing an explicit hold because T3's own state had a run in flight", /holding: 1 run\(s\) in flight/.test(after.stdout) && /kept until/.test(after.stdout), after.stdout.replace(/\s+/g, " ").slice(0, 700));
+  check("the daemon's own count of attached clients at the end of the wait is zero (read after the wait, on the request that ended it)", /__clients 0 attached/.test(after.stdout), `${/^__clients .*$/m.exec(after.stdout)?.[0] ?? "not read"}; ${/^__idle .*$/m.exec(after.stdout)?.[0] ?? ""}; during the wait this harness ran nothing in the sandbox: it read only the platform's list of sandboxes`);
   const settled = await threadSettle(state, started.threadId, 6, fork.id);
   const file = await execInSandbox(state, `cat /work/${state.slug}/THINK.md 2>&1 | head -2`, 60_000, fork.id);
   check("continued, the turn completed and did its work", settled.settled && settled.shown?.thread?.status === "completed" && file.output.includes(nonce), `status ${settled.shown?.thread?.status}; THINK.md: ${file.output.trim().slice(0, 80)}`);

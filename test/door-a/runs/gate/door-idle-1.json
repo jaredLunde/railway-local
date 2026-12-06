@@ -1,0 +1,63 @@
+{
+  "sandbox": "idle-1",
+  "sandboxId": "2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20",
+  "pid": 52622,
+  "localPort": 59679,
+  "remotePort": 3773,
+  "openedInMs": 133035,
+  "stages": [
+    {
+      "stage": "prepared",
+      "ms": 35795,
+      "detail": "Sandbox launchpad-69e6-idle-1 (2750e41e) is prepared to be opened as a remote environment (21.7 s). Nothing was copied or converted: it is the same sandbox, cod"
+    },
+    {
+      "stage": "attached",
+      "ms": 2215,
+      "detail": "this process is the client attached to the sandbox's daemon (the relay answers the tools from inside)"
+    },
+    {
+      "stage": "agent settings",
+      "ms": 3911,
+      "detail": "/root/.claude/settings.json: the tools allowed, the web and the Railway CLI denied"
+    },
+    {
+      "stage": "host",
+      "ms": 61548,
+      "detail": "install warm; server started pid 9260 20241 ms; as root uid=0 home=/root; 2259 total 1228 available cpus 1; login 1 in-server-env; cli: {\"loggedIn\":false,\"authMethod\":\"none\",\"apiProvider\":\"firstParty\",\"analyticsDisabled\":false,\"projectsDirectory\":\"/root/.claude/projects\",\"configDirectory\":\"/root; daemon told the host's server is {\"pid\":9260,\"providers\":[\"claude\",\"/t3 __process-launcher\",\"t3-resource-monitor\",\"/opt/rlocal/mcp/server.ts\",\"read -r _ <&4\"]}; keeper started pid 9928; 0 refused SSH connection(s)"
+    },
+    {
+      "stage": "opened again",
+      "ms": 12005,
+      "detail": "  done  the railway tools for the agent inside: this server starts there (its dependency was already installed) |   done  registered with Claude Code in the sandbox (user scope) as railway-dev, with the sandbox as its home |   done  this fork was opened before: the host's state on its disk is its own (the environment id carried from the base was dealt with then). |   done  the host's server (pid 9 || daemon: __host {\"pid\":9260,\"providers\":[\"claude\"]} __alive {\"work\":[],\"idleMs\":10905,\"lingerMs\":180000} "
+    },
+    {
+      "stage": "project",
+      "ms": 9593,
+      "detail": "    at runProjectMutation (definition) (file:///root/.t3/runtime/versions/0.1.13/t3:431150:23)"
+    },
+    {
+      "stage": "forward",
+      "ms": 2589,
+      "detail": "127.0.0.1:59679 answers HTTP 200 from the server in the sandbox (port 3773 there)"
+    },
+    {
+      "stage": "pairing",
+      "ms": 5375,
+      "detail": "a one-time pairing made by the server's own CLI (expires 2026-12-06T03:15:47.271Z); the app link is in a file of mode 600 outside the repository"
+    }
+  ],
+  "host": {
+    "who": "root uid=0 home=/root",
+    "install": "warm",
+    "server": "started pid 9260 20241 ms",
+    "environmentId": "aee42cbf-d90a-4790-b4a9-4018704c9bd8",
+    "memory": "2259 total 1228 available cpus 1",
+    "registered": "{\"pid\":9260,\"providers\":[\"claude\",\"/t3 __process-launcher\",\"t3-resource-monitor\",\"/opt/rlocal/mcp/server.ts\",\"read -r _ <&4\"]}",
+    "keeper": "started pid 9928",
+    "carried": "yes: T3's state is here with no environment-id (railway_open's mark says opened for '2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20'); runs in flight in the carried state: 1",
+    "settled": "new identity aee42cbf-d90a-4790-b4a9-4018704c9bd8; runs still in flight after T3's own recovery: 0; runs now: [{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:06:07.964Z\",\"completed_at\":\"2026-12-06T02:07:23.565Z\"},{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:10:21.697Z\",\"completed_at\":\"2026-12-06T02:15:06.621Z\"},{\"status\":\"completed\",\"requested_at\":\"2026-12-06T02:29:31.211Z\",\"completed_at\":\"2026-12-06T02:31:52.126Z\"},{\"status\":\"cancelled\",\"requested_at\":\"2026-12-06T02:39:38.578Z\",\"completed_at\":\"2026-12-06T02:44:39.670Z\"}]",
+    "loginGiven": true,
+    "sshRefusals": 0
+  }
+}

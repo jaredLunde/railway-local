@@ -1,0 +1,9 @@
+__runs [{"status":"completed","requested_at":"2026-12-06T02:06:07.964Z","completed_at":"2026-12-06T02:07:23.565Z"},{"status":"completed","requested_at":"2026-12-06T02:10:21.697Z","completed_at":"2026-12-06T02:15:06.621Z"},{"status":"completed","requested_at":"2026-12-06T02:29:31.211Z","completed_at":"2026-12-06T02:31:52.126Z"},{"status":"cancelled","requested_at":"2026-12-06T02:39:38.578Z","completed_at":"2026-12-06T02:44:39.670Z"}]
+__notices [{"type":"system_notice","updated_at":"2026-12-06T02:44:39.670Z","id":"d5c%3Aordinal%3A1:signal:server-recovery"}]
+__claude 0
+__env aee42cbf-d90a-4790-b4a9-4018704c9bd8
+__mark 2750e41e-1ba1-4a7a-b2f2-3962ca0c4c20
+__settings {"projectSettingsFolded":true,"idleCompaction":"onReturn"}
+2026-12-06T02:39:52.624Z holding: 1 run(s) in flight (running)
+2026-12-06T02:45:16.132Z started, pid 9928, workspace /work/launchpad
+2026-12-06T02:45:16.508Z idle: no run in flight

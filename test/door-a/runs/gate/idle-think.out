@@ -1,0 +1,4 @@
+PASS  the fork's door is open (railway_open, T3's server, the keeper)  ::  pid 52622
+PASS  a turn is started on the fork's own server  ::  {"threadId":"mcp:da7be1f7-1a20-467c-9241-905ee7592b60","projectId":"99e8f282-72b1-4c7d-bdd6-65766241eafb","runId":"run:thread:mcp%3Ada7be1f7-1a20-467c-9241-905ee7592b60:ordinal:1"} 
+PASS  mid-turn, while its shell command runs, the agent's process is stopped (SIGSTOP): a think the daemon cannot see  ::  45439 T at 02:55:32
+PASS  the laptop side is gone: the fork's door process has exited  ::  pid 52622
