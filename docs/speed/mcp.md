@@ -163,7 +163,7 @@ end state is one round trip per call on that stream, and `mcp/` reaches it by ch
 | Tool | Over the channel | Expected | The floor that remains |
 |---|---|---|---|
 | `railway_status`, nothing in flight | no request at all: a `follow` on the feed file (`tail -F` of `state.json`'s directory, or `inotifywait`) keeps the last document in memory; mounts and guard join the feed (asked of the feed owner) or are one pipelined `exec` | 0 s from the subscription; 0.3–0.6 s if mounts are asked for | the round trip |
-| `railway_status`, waiting | the same subscription: READY, a crash or a failed build arrives as the feed line is written (today: a GET a second and a 2.5 s refresher) | the event + 0 s | the refresher's interval, until the feed is written on events |
+| `railway_status`, waiting | the same subscription: READY, a crash or a failed build arrives as the feed line is written (today: a GET a second; the feed is written on an event or an up at once, and by a refresher every 10 s at rest since `94e32f8`, 2.5 s before it) | the event + 0 s | the refresher's interval, until the feed is written on events |
 | `railway_run` | one `exec` of today's script; output streamed (`onOutput`) so a long command shows progress through MCP progress notifications | command + 0.4 s inside + 0.3 s round trip | the command; `docker exec` start; the round trip |
 | `railway_logs` | one `exec`; with `follow`, a later call can return only what is new since the last | 0.5–0.6 s | `docker logs`; the round trip |
 | `railway_check`, every probe | one `exec` of `rlocal check --json` | the check + 0.3 s | the check itself (`src/check.ts`) |
@@ -743,6 +743,12 @@ logs (status, read, edit, run, check with the "Wiring:" line, pages and `fresh` 
 `railway_open` and open by name, and all the tools from inside (the relay, forks from inside, keep-one, the inside
 words). Not exercised at all: the unreachable-sandbox words, the daemon's `orphanedTurns` and `homeFit`, the door's
 port record, a copy opened for a host. The feed is rewritten every 10 s at rest now, not 2.5 s (`94e32f8`).
+
+`railway_open` now starts the server it registers and waits for `initialize` and `tools/list` inside the prepare exec
+(`bc5cae6`). Measured: 306 ms for the asking, one sample, on a laptop under load (load about 8), with the dependency
+present. In a sandbox: not measured; the result prints the time on every open ("N tools, X s for the asking"), so the
+next live open records it. A tree that does not start costs that, a removal, one `npm install` and a second asking;
+the bounds are 20 s of silence and 60 s for each asking. Not exercised live: the reinstall, the stale registration.
 
 Cost removed: an edit is one request again (no read inside the call). Cost added, by design: `railway_logs` waits
 for a build in flight; `railway_open` makes one `/state` request, and a session start when there is none; on the
