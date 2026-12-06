@@ -2195,3 +2195,33 @@ test("destroy: --box names one fork; naming the base (the word or its id) is ref
   assert.ok(!source.includes('flags.box !== "base" && flags.box !== saved.id'));
   assert.ok(!source.includes("destroy --fork base"));
 });
+
+test("target railway has no workspace path: with the workspace switch on every sandbox command aimed there is refused in words, before the project is read, and nothing falls back to the old path", async () => {
+  const { noWorkspaceRefusal } = await import("../src/sandbox.ts");
+  const said = 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
+  assert.equal(noWorkspaceRefusal("railway", true), said);
+  assert.equal(noWorkspaceRefusal("raildev", true), undefined);
+  // Off the workspace path (the old one, while it exists) the target is as it was.
+  assert.equal(noWorkspaceRefusal("railway", false), undefined);
+  // The command line, for real: an empty directory, so anything past the refusal would fail on "no project" instead.
+  const empty = temp("rlocal-no-workspace");
+  try {
+    const run = (args: string[], env: Record<string, string>) => {
+      const { RLOCAL_WORKSPACE: _switch, RLOCAL_SANDBOX_TARGET: _target, ...rest } = process.env;
+      return spawnSync(join(REPO, "bin", "rlocal"), ["sandbox", ...args], { cwd: empty, encoding: "utf8", env: { ...rest, NO_COLOR: "1", RLOCAL_INSTANCE: "", ...env } });
+    };
+    for (const args of [["up"], ["status"], ["fork"], ["save", "x"], ["exec", "status"], ["run", "--", "true"], ["destroy"], ["up", "--target", "railway"]]) {
+      const ran = run(args, { RLOCAL_WORKSPACE: "1" });
+      assert.notEqual(ran.status, 0, args.join(" "));
+      assert.ok(`${ran.stdout}${ran.stderr}`.includes(said), `sandbox ${args.join(" ")}: ${ran.stderr}`);
+      assert.doesNotMatch(`${ran.stdout}${ran.stderr}`, /RLOCAL_WORKSPACE/, "the refusal offers no way back to the old path");
+    }
+    // Named raildev (by the flag, or by the variable), the refusal is not what is said: the command goes on to read the project.
+    for (const [args, env] of [[["status", "--target", "raildev"], {}], [["status"], { RLOCAL_SANDBOX_TARGET: "raildev" }]] as const) {
+      const ran = run([...args], { RLOCAL_WORKSPACE: "1", ...env });
+      assert.ok(!`${ran.stdout}${ran.stderr}`.includes("Nothing was done: rlocal makes and reaches no sandbox"), ran.stderr);
+    }
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});

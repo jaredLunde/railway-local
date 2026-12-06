@@ -50,6 +50,21 @@ export const workspaceMode = (): boolean => process.env.RAILWAY_MCP_WORKSPACE ==
 /** Which Railway the sandboxes are made on: production through the logged-in CLI, or the local development environment. */
 export const sandboxBackend = (): Target => (process.env.RLOCAL_SANDBOX_TARGET === "raildev" ? "raildev" : "railway");
 
+/**
+ * Decision no-workspace-means-refused: this server's sandboxes are on the production platform unless it is started
+ * with RLOCAL_SANDBOX_TARGET=raildev, and there the workspace path cannot run. In workspace mode nothing is started
+ * or reached there and nothing falls back to sending a local tree: the three ways this server reaches the platform
+ * (its own connection, a job, a command of rlocal's) refuse with these words. Pure.
+ */
+export function backendRefusal(facts: { workspace: boolean; backend: Target } = { workspace: workspaceMode(), backend: sandboxBackend() }): string | undefined {
+  if (!facts.workspace || facts.backend === "raildev") return undefined;
+  return 'Nothing was done: this server would make or reach a sandbox on Railway\'s production platform (it was started without RLOCAL_SANDBOX_TARGET=raildev), and it does neither there. A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Start this server with RLOCAL_SANDBOX_TARGET=raildev for a sandbox, or work on this machine: target="local".';
+}
+const refuseBackend = (): void => {
+  const refused = backendRefusal();
+  if (refused) throw new Error(refused);
+};
+
 /** What a sandbox call works from: the project as evaluated, and where its records live. */
 export interface Site {
   evaluated: Evaluated;
@@ -128,6 +143,7 @@ let connected = false;
 /** Mints the raildev token (about 15 s, once) and aims the CLI. Never blocks the event loop. */
 export function connect(): Promise<void> {
   connecting ??= (async () => {
+    refuseBackend();
     const backend = sandboxBackend();
     if (backend === "raildev") await mintToken();
     await useTarget(backend);
@@ -244,6 +260,7 @@ function childEnv(site: Site): NodeJS.ProcessEnv {
 }
 
 function spawnJob(site: Site, name: string, args: string[], file: string, env: Record<string, string> = {}): JobFile {
+  refuseBackend();
   const id = randomBytes(4).toString("hex");
   mkdirSync(mcpDir(site), { recursive: true });
   const job: JobFile = { id, pid: 0, startedAt: new Date().toISOString(), args, log: join(mcpDir(site), `${name}-${id}.log`), exit: join(mcpDir(site), `${name}-${id}.exit`) };
@@ -1473,6 +1490,8 @@ export function platformAnswered(output: string): boolean {
 
 /** Runs `rlocal sandbox …` on this machine and waits for it, up to a limit. */
 export function runCli(site: Site, args: string[], timeoutMs: number): Promise<{ status: number; output: string; timedOut: boolean }> {
+  const refused = backendRefusal();
+  if (refused) return Promise.reject(new Error(refused));
   return new Promise(done => {
     const child = spawn(RLOCAL, args, { cwd: site.root, stdio: ["ignore", "pipe", "pipe"], env: childEnv(site), detached: true });
     let output = "";

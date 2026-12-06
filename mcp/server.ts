@@ -1148,6 +1148,9 @@ async function sandboxPlan(input: SliceInput, options: Options): Promise<ToolRes
 }
 
 async function sandboxUp(input: SliceInput, options: Options): Promise<ToolResult> {
+  // Where the workspace path cannot run, a start is refused before anything is recorded (no-workspace-means-refused).
+  const noWorkspace = remote.backendRefusal();
+  if (noWorkspace) throw new Error(noWorkspace);
   const site = remote.siteFor(options);
   const fork = input.fork?.trim() || undefined;
   const volumes = toVolumes(input.volumes);

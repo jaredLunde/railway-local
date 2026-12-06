@@ -604,6 +604,16 @@ export const remoteProjectDir = (slug: string): string => `${WORK_DIR}/${slug}`;
 export const workspacePath = (): boolean => workspaceSwitch() && backend.target === "raildev";
 
 /**
+ * Decision no-workspace-means-refused: on target `railway` (the production platform, which this project never writes)
+ * the workspace path cannot run, and nothing falls back to sending a local tree. With the workspace switch on, every
+ * `rlocal sandbox` command aimed there is refused before anything is read or made, with what to name instead. Pure.
+ */
+export function noWorkspaceRefusal(target: Target, workspace: boolean = workspaceSwitch()): string | undefined {
+  if (!workspace || target === "raildev") return undefined;
+  return 'Nothing was done: rlocal makes and reaches no sandbox on Railway\'s production platform (target "railway"). A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Name it: --target raildev, or RLOCAL_SANDBOX_TARGET=raildev.';
+}
+
+/**
  * What the daemon's durable session runs in a sandbox (docs/speed/loop.md, "Starting the daemon in a sandbox"): the
  * daemon in the foreground, reading nothing from stdin. It is the session, not a process `rlocal up` detaches,
  * because only a durable session's running process keeps the platform's reaper off the sandbox.

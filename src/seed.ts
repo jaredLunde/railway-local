@@ -79,7 +79,7 @@ export function seedable(root: string): { head: string; branch: string } {
   const inside = git(root, ["rev-parse", "--is-shallow-repository", "--show-prefix"], { allowFailure: true });
   if (!inside.ok) throw new Error(`${root} is not a git repository. The workspace in a sandbox is a clone of yours: run \`git init && git add -A && git commit -m start\` here first.`);
   const [shallow = "false", prefix = ""] = inside.out.split("\n");
-  if (prefix) throw new Error(`This project is the directory ${prefix} of a larger git repository. The workspace path seeds a sandbox from a repository's top directory only, for now: run from the repository's top, or without RLOCAL_WORKSPACE=1.`);
+  if (prefix) throw new Error(`This project is the directory ${prefix} of a larger git repository. A sandbox's workspace is a clone of a whole repository, seeded from its top directory only, for now: run from the repository's top.`);
   if (shallow === "true") throw new Error("This checkout is a shallow clone, and a sandbox is seeded with the history of your commit. Run `git fetch --unshallow`, then try again.");
   const head = git(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"], { allowFailure: true });
   if (!head.ok) throw new Error("This repository has no commit yet. Commit once (`git add -A && git commit -m start`), then try again: a sandbox's workspace starts from a commit.");

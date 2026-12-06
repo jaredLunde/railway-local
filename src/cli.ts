@@ -30,7 +30,7 @@ import type { Loaded, Options } from "./load.ts";
 import { CRON_KEY, ROUTER_KEY, STORAGE_KEY } from "./plan.ts";
 import type { LocalPlan, LocalService } from "./plan.ts";
 import { mark } from "./timing.ts";
-import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
+import { DOCKER_VOLUMES, loadForSandbox, parseRunArgs, readRecord, sandboxDestroy, sandboxExec, sandboxFork, sandboxRunCommand, sandboxSave, sandboxShell, sandboxStatus, sandboxTemplates, sandboxUp, workspacePath, noWorkspaceRefusal, TAKE_STILL_S, manifestFile, vouchedFor, wholeAfterShell, wholeWriteShell, useTarget } from "./sandbox.ts";
 import type { SandboxFlags, Target } from "./sandbox.ts";
 import { renderSite } from "./site.ts";
 import { parseFrameOrigins } from "./preview-headers.ts";
@@ -275,6 +275,9 @@ async function sandbox(argv: string[]): Promise<void> {
     } else inner.push(arg);
   }
   if (target !== "railway" && target !== "raildev") throw new Error(`Unknown sandbox target "${target}". Use railway or raildev.`);
+  // Where the workspace path cannot run the command is refused, in words; nothing falls back to the old path.
+  const refused = noWorkspaceRefusal(target);
+  if (refused) throw new Error(refused);
   // Nothing runs on this machine, so this machine's Docker is not asked: a local copy of the project must not block a sandbox.
   let loaded: Loaded;
   try {
@@ -1707,7 +1710,7 @@ async function apply(flags: Flags, quiet: boolean, live?: (loaded: Loaded, conta
     const there = answers ? undefined : await requestServer(state.dir, "/state", {}).catch(() => undefined);
     const why = there?.status === 200 ? lockLine(there.reply as LockSeen) : undefined;
     if (!answers && why) throw new Error(`the project's services are up and rlocal's daemon answers, but ${why}: it serves no workspace tool until that is lifted.`);
-    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s (${there ? `it answered ${there.status} to /state` : `nothing listens on its socket${readServer(state.dir) ? `; its record names pid ${readServer(state.dir)!.pid}` : "; it left no record"}`}), so the project is not ready for the workspace tools. rlocal up tries again; RLOCAL_WORKSPACE= (unset) runs without it.`);
+    if (!answers) throw new Error(`the project's services are up, but rlocal's daemon did not answer within ${boundMs / 1000} s (${there ? `it answered ${there.status} to /state` : `nothing listens on its socket${readServer(state.dir) ? `; its record names pid ${readServer(state.dir)!.pid}` : "; it left no record"}`}), so the project is not ready for the workspace tools. Run rlocal up again: it starts the daemon if none runs and waits for its answer.`);
   }
 
   const touched = hadApplied ? foldPredeploy(changes.filter(change => change.kind !== "same")) : [];

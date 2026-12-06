@@ -2647,3 +2647,43 @@ test("a route the router last saw failing BEFORE the last passing check is histo
   assert.match(source, /const body = \[pages\.failed \? pages\.text : "", routerSaw\.now, lead, answer\.content\[0\]\.text, pages\.failed \? "" : pages\.text, routerSaw\.before, note\]/);
   assert.match(source, /text: said_, said, \.\.\.\(reply\.seen \? \{ seen: reply\.seen \} : \{\}\) \};/);
 });
+
+test("this server's sandboxes on the production platform have no workspace path: in workspace mode a start there is refused in words before anything is recorded or started, and the server's own ways to the platform refuse the same", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const remote = await import("../../mcp/remote.ts");
+  const said = 'Nothing was done: this server would make or reach a sandbox on Railway\'s production platform (it was started without RLOCAL_SANDBOX_TARGET=raildev), and it does neither there. A sandbox holds the workspace, and that exists on Railway\'s development environment only, for now; production is never written. Start this server with RLOCAL_SANDBOX_TARGET=raildev for a sandbox, or work on this machine: target="local".';
+  assert.equal(remote.backendRefusal({ workspace: true, backend: "railway" }), said);
+  assert.equal(remote.backendRefusal({ workspace: true, backend: "raildev" }), undefined);
+  // The old path, while it exists, is as it was.
+  assert.equal(remote.backendRefusal({ workspace: false, backend: "railway" }), undefined);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "rlocal-no-workspace-")));
+  mkdirSync(join(root, ".railway"), { recursive: true });
+  writeFileSync(join(root, ".railway/railway.ts"), "export default {};\n");
+  const env = { backend: process.env.RLOCAL_SANDBOX_TARGET, workspace: process.env.RAILWAY_MCP_WORKSPACE, target: process.env.RAILWAY_MCP_TARGET };
+  delete process.env.RLOCAL_SANDBOX_TARGET;
+  delete process.env.RAILWAY_MCP_TARGET;
+  process.env.RAILWAY_MCP_WORKSPACE = "1";
+  const server = await import("../../mcp/server.ts");
+  try {
+    assert.equal(remote.sandboxBackend(), "railway", "unset, this server's sandboxes are on production");
+    const up = (await server.callTool("railway_up", { cwd: root, target: "sandbox" })) as { content: Array<{ text: string }>; isError?: boolean };
+    assert.equal(up.isError, true);
+    assert.equal(up.content[0]!.text, said);
+    // Nothing recorded, nothing started: no target file says "sandbox", and no job was written.
+    assert.equal(existsSync(join(root, ".railway", "local", "mcp")), false, "the refusal came before the target was recorded and before a job");
+    // The ways to the platform themselves: a command of rlocal's, and the server's own connection.
+    const site = { root, stateDir: join(root, ".railway", "local") } as never;
+    await assert.rejects(remote.runCli(site, ["sandbox", "destroy", "--target", "railway"], 1000), error => (error as Error).message === said);
+    await assert.rejects(remote.connect(), error => (error as Error).message === said);
+    assert.equal(remote.isConnected(), false);
+    assert.equal(existsSync(join(root, ".railway", "local", "mcp")), false);
+  } finally {
+    for (const [key, name] of [["backend", "RLOCAL_SANDBOX_TARGET"], ["workspace", "RAILWAY_MCP_WORKSPACE"], ["target", "RAILWAY_MCP_TARGET"]] as const) {
+      if (env[key] === undefined) delete process.env[name];
+      else process.env[name] = env[key];
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
