@@ -1891,13 +1891,22 @@ export const uncheckedSaid = (name: string): string =>
 /** Whether a refusal is the disk check's. */
 export const diskNotWhole = (refused: string | undefined): string | undefined => (refused?.startsWith("stale disk ") ? refused.slice("stale disk ".length) : undefined);
 
+/**
+ * Waits for a copy's Docker engine to answer, for a minute at most. A copy has one vCPU and is busiest just then, and
+ * `docker info` is a process started and a full report asked of an engine that is itself starting: asked four times a
+ * second it was near the top of a fork's CPU while it staged. So the engine is asked once a second, with its cheapest
+ * question, and only once its socket is there (a test the shell makes itself; where the platform starts the engine
+ * by its socket the socket is there at once, and the first question is what starts it).
+ */
+export const DOCKER_WAIT = `for i in $(seq 1 240); do [ -S /var/run/docker.sock ] && break; sleep 0.25; done; for i in $(seq 1 60); do docker version --format '{{.Server.Version}}' >/dev/null 2>&1 && break; sleep 1; done`;
+
 /** The first things the exec does in a sandbox started from a template. */
 function templateChecks(restored: TemplateInside | undefined, whole = false): string[] {
   return [
     // The disk must be the template this side believes it is, before anything is sent on that belief.
     ...(restored ? [`{ grep -q ${quote(`"savedAt":"${restored.savedAt}"`)} ${TEMPLATE_FILE} 2>/dev/null || { ${signal("stale template")}; exit 43; }; }`] : []),
     // The machine was started from a disk image: its Docker engine takes a moment to answer.
-    `for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`,
+    DOCKER_WAIT,
     // With the disk check's functions defined before it (`before.first`): Docker holds the images that were saved.
     ...(whole ? [wholeImagesShell()] : []),
     BOOT_STATE,
@@ -2644,7 +2653,7 @@ async function sandboxForkHeld(loaded: Loaded, flags: SandboxFlags): Promise<num
         handedFrom: source.id,
         // A machine booted from a copy of a disk: its Docker engine takes a moment to answer.
         // First of all the fork's own disk is checked against the manifest the base wrote under its seal (a copy of the first fork too).
-        before: { ...(ws ? { first: wholeCheckShell() } : {}), scripts: [`for i in $(seq 1 240); do docker info >/dev/null 2>&1 && break; sleep 0.25; done`, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
+        before: { ...(ws ? { first: wholeCheckShell() } : {}), scripts: [DOCKER_WAIT, ...(ws ? [wholeImagesShell()] : []), BOOT_STATE] },
         // For the rlocal inside: this machine is a copy of one where this slice was up (see docs/speed/sandbox.md, "what a fork needs from `up`").
         env: { RLOCAL_COPY_OF: source.id },
         copy: true,

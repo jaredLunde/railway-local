@@ -1096,3 +1096,11 @@ test("a save has its name only once it has been checked: it is taken under an un
   const raildev = readFileSync(new URL("../src/raildev.ts", import.meta.url), "utf8");
   assert.equal(raildev.match(/!isUnchecked\(row\.key\)/g)?.length, 2, "neither the templates nor the captures list one");
 });
+
+test("the wait for a copy's Docker engine starts no process until the engine's socket is there, and then asks once a second", async () => {
+  const { DOCKER_WAIT } = await import("../src/sandbox.ts");
+  assert.doesNotMatch(DOCKER_WAIT, /docker info/);
+  assert.match(DOCKER_WAIT, /^for i in \$\(seq 1 240\); do \[ -S \/var\/run\/docker\.sock \] && break; sleep 0\.25; done; for i in \$\(seq 1 60\); do docker version .* && break; sleep 1; done$/);
+  const source = readFileSync(new URL("../src/sandbox.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /docker info >\/dev\/null 2>&1 && break; sleep 0\.25/, "no loop asks the engine four times a second");
+});
