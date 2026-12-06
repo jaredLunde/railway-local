@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -197,6 +198,49 @@ test("production is never written: every GraphQL mutation rlocal sends is in src
   const raildev = code(join(ROOT, "src", "raildev.ts"));
   assert.equal([...raildev.matchAll(/\bfetch\(/g)].length, 1, "src/raildev.ts has one fetch, inside gql()");
   assert.match(raildev, /async function gql[\s\S]{0,200}assertRaildev\(ENDPOINT\)/);
+});
+
+test("production is never written, target `railway` included: there rlocal runs the railway CLI for sandbox create, list, exec and destroy only, and its GraphQL client refuses a host that is not raildev before anything is sent", () => {
+  // On target `railway` the only thing rlocal has that can write is the `railway` CLI. It is run from one file, and only for
+  // a sandbox: made, listed, executed in, destroyed. Nothing sets a variable, deploys, or touches a service or a volume.
+  // (What the CLI itself does with those four commands is the CLI's and is not tested here.)
+  const users = [...SRC, ...MCP].filter(file => /\bbackend\.bin\b/.test(code(file))).map(rel);
+  assert.deepEqual(users, ["src/sandbox.ts"]);
+  const client = code(join(ROOT, "src", "sandbox.ts"));
+  // The helper passes its caller's arguments on; the two streaming execs name theirs.
+  const spawns = [...client.matchAll(/\bspawn(?:Sync)?\(backend\.bin,\s*(\[[^\]]*?"(\w+)",\s*"(\w+)"|args\b)/g)];
+  assert.equal(spawns.length, [...client.matchAll(/\bbackend\.bin\b/g)].length, "every use of the CLI's binary is a spawn this test can read");
+  const helperCalls = [...client.matchAll(/(?<!function )\brailway\(\s*(\[\s*"(\w+)",\s*"(\w+)")?/g)];
+  assert.ok(helperCalls.every(call => call[1]), "every call of railway() names its command in place");
+  const commands = new Set([...spawns.filter(spawn => spawn[2]), ...helperCalls].map(match => `${match[2]} ${match[3]}`));
+  assert.deepEqual([...commands].sort(), ["sandbox create", "sandbox destroy", "sandbox exec", "sandbox list"]);
+  // No other file runs the CLI, but to ask its version.
+  for (const file of [...SRC, ...MCP]) {
+    for (const match of code(file).matchAll(/\bspawn(?:Sync)?\(\s*"railway"\s*,\s*\[([^\]]*)\]/g)) assert.equal(match[1]!.trim(), '"--version"', `${rel(file)} runs the railway CLI itself`);
+  }
+  // The GraphQL client that holds the mutations, pointed at production's API: each mutation is refused, and nothing is fetched.
+  const script = `
+    let fetched = 0;
+    globalThis.fetch = async () => { fetched++; throw new Error("fetched"); };
+    const raildev = await import(${JSON.stringify(join(ROOT, "src", "raildev.ts"))});
+    const said = [];
+    for (const send of [
+      () => raildev.createSandbox({ environmentId: "e", idleTimeoutMinutes: 60, domains: [], volumes: [] }),
+      () => raildev.destroySandbox("s", "e"),
+      () => raildev.deleteTemplate("e", "t"),
+      // What aims the SDK's streams (src/connection.ts) is refused the same way.
+      () => raildev.streamOptions(),
+    ]) said.push(await send().then(() => "sent", error => String(error.message)));
+    console.log(JSON.stringify({ fetched, said }));
+  `;
+  const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", script], {
+    encoding: "utf8",
+    env: { ...process.env, RLOCAL_RAILDEV_GQL: "https://backboard.railway.com/graphql/v2", RLOCAL_RAILDEV_TOKEN: "not-a-token", NODE_TEST_CONTEXT: undefined } as NodeJS.ProcessEnv,
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  const result = JSON.parse(ran.stdout.trim().split("\n").at(-1)!) as { fetched: number; said: string[] };
+  assert.equal(result.fetched, 0, "a request left for a host that is not raildev");
+  for (const line of result.said) assert.match(line, /^https:\/\/backboard\.railway\.com\/graphql\/v2 is not a raildev backboard\./);
 });
 
 test("the MCP server holds no API client of its own: the only URL it fetches is a sandbox's state feed, and it holds no GraphQL document", () => {
