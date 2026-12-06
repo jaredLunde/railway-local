@@ -235,7 +235,14 @@ never do. "Runs" says where its processes execute.
     output as `{ up, route, body }` and is answered on its input as `{ up, status, reply }` (the other end is
     `Connection.serve`, `src/connection.ts`). In a sandbox the daemon installs the platform's teardown prepare
     (`/etc/sandbox/pre-teardown`, `src/teardown.ts`: snapshot, force-remove the workload containers, sync, each
-    under its own limit). **The settle** (decisions copy-settle and copy-settle-2; design 5.2): one idempotent step that clears what a
+    under its own limit; then, with what is left of 26 s, the save's manifest by the client's shell, so a prepared
+    capture is not read as a crash image: an earlier save's manifest is removed first, and a prepare cut anywhere
+    leaves none; `c00cb7c`, unit only). The daemon starts no container it found on the disk unless the lock is
+    open and this process has installed the guard and read it back (`guardGate`, `src/isolation.ts`; `/state.notStarted`
+    says what was left and why; `0b382d0`, unit only). The ready procedure takes what the copy's data is from its
+    caller or reads it from the disk, never a constant, and clears once-claims whenever it is fresh (`dataFromDisk`;
+    decision ready-says-data; `4b05450`, unit only); `POST /saved` has the daemon name its sandbox in its own
+    manifest before an unsealed save. **The settle** (decisions copy-settle and copy-settle-2; design 5.2): one idempotent step that clears what a
     copied disk carried that can act or hold by itself (the hold, the host's registration, the pids of runs in
     flight on the source, a dead session pid) and, for each host in the host list, that host's carried identity
     and in-flight turns, then marks the disk with this sandbox's id. The host list is `src/hosts.ts`: the one
